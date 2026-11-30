@@ -3,6 +3,7 @@
 // UI scale, the design's type scale, the game's own UI art by its configuration's field names, nine-slice and tinted
 // drawing, and the game's UI sounds. Experimental (KILNX033) while the redesign lands in 0.2.0-dev.32.2.
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 
 #pragma warning disable KILNX033 // this file defines the experimental surface
 
@@ -256,13 +257,9 @@ public sealed unsafe class UiTokens
 
     internal UiTokens(in ThemeNative.Tokens t) => _t = t;
 
-    internal ReadOnlySpan<byte> Bytes
-    {
-        get
-        {
-            fixed (ThemeNative.Tokens* p = &_t) return new ReadOnlySpan<byte>(p, sizeof(ThemeNative.Tokens));
-        }
-    }
+    // A span over this object's own bytes, by reference (the GC tracks it): not a pointer out of a fixed block, which stops
+    // pinning the object when the block ends.
+    internal ReadOnlySpan<byte> Bytes => MemoryMarshal.AsBytes(new ReadOnlySpan<ThemeNative.Tokens>(in _t));
 
     /// <summary>A colour token.</summary>
     public Color this[UiToken token]
@@ -625,7 +622,8 @@ public enum UiSound
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiPadFamily
 {
-    /// <summary>The family Kiln's hints draw now (the last controller and the player's glyph setting); Xbox until known.</summary>
+    /// <summary>The family Kiln's hints draw now: the player's controller glyph setting (Settings &gt; Kiln). Kiln does
+    /// not detect the controller's family yet, so the setting's Automatic draws Xbox.</summary>
     Current = 0,
     /// <summary>Xbox: A, B, X, Y, LB, RB.</summary>
     Xbox = 1,
@@ -769,7 +767,8 @@ public static unsafe class UiGameLook
 
     /// <summary>Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture
     /// ("inputAssets.gamepadButtons.xbox.faceBottom"). Null where kiln.ui.theme is not here or the path is not a dotted
-    /// name.</summary>
+    /// name. Pictures stay loaded for the session: Kiln keeps at most 4096 paths and 384 pictures (past them a new one is
+    /// <see cref="UiArtState.Missing"/> or <see cref="UiArtState.Failed"/>).</summary>
     [AnyThread]
     public static UiGameArt? ArtAt(string path)
     {
@@ -780,9 +779,11 @@ public static unsafe class UiGameLook
         if (table->GetArtPath(Utf8.Of(path), &a) != 0) return null;
         lock (PathCache)
         {
-            PathCache.TryGetValue(path, out var cached);
+            var known = PathCache.TryGetValue(path, out var cached);
             var art = Cached(ref cached, a, path);
-            if (!ReferenceEquals(art, cached) || !PathCache.ContainsKey(path)) PathCache[path] = art;
+            // as many paths as kiln.ui.theme keeps (past them it answers Missing): a mod asking for ever new paths does not
+            // grow this without bound
+            if (known ? !ReferenceEquals(art, PathCache[path]) : PathCache.Count < MaxPaths) PathCache[path] = art;
             return art;
         }
     }
@@ -839,6 +840,20 @@ public static unsafe class UiGameLook
     private static readonly string[] PadNames = Enumerable.Range(0, 4 * 25)
         .Select(i => $"{(UiPadFamily)(i / 25)}.{(UiPadButton)(i % 25)}").ToArray();
     private static readonly Dictionary<string, UiGameArt> PathCache = new(StringComparer.Ordinal);
+    internal const int MaxPaths = 4096;  // native/services/ui/game_art.cpp kMaxPaths
+
+    internal static int PathCacheCount
+    {
+        get
+        {
+            lock (PathCache) return PathCache.Count;
+        }
+    }
+
+    internal static void ResetPathsForTests()
+    {
+        lock (PathCache) PathCache.Clear();
+    }
 
     private static UiGameArt Cached(ref UiGameArt? slot, in ThemeNative.Art a, string path)
     {
