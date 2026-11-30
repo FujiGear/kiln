@@ -53,6 +53,7 @@ internal static class MapPopup
             TitleBar = false, AutoResize = true, Interactive = true, StartOpen = true,
             Position = (click.Pixel.X + 4, click.Pixel.Y + 4),
         });
+        w.NoBackdrop = true;  // a menu on the game's map: the map stays sharp behind it
         var size = click.View.ClientSize;
         if (size.X > 0 && size.Y > 0)
             w.MoveTo(Math.Clamp((click.Pixel.X + 4) / size.X, 0, 1), Math.Clamp((click.Pixel.Y + 4) / size.Y, 0, 1), 0, 0);
