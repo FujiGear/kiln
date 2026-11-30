@@ -160,7 +160,7 @@
       "2": { "wrap": "method" }
     } },
     "docs/kiln/modding/game-look-ui.md": { "cover": "all", "fences": {
-      "1": { "skip": "TODO(ui-docs): compiles once dev32/ui-b4 (UiWindowOptions.Backdrop) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "1": { "wrap": "method", "stubs": ["void Draw(UiDraw ui) { }"] },
       "2": { "wrap": "method", "stubs": ["UiDraw ui"] },
       "3": { "wrap": "method", "stubs": ["UiDraw ui"], "before": ["bool _plain = false;"] },
       "4": { "wrap": "method", "stubs": ["UiDraw ui"] },
@@ -180,7 +180,7 @@
       "18": { "wrap": "method", "stubs": ["UiDraw ui", "ItemId _fuel", "void Open() { }", "void PickFuel() { }"] },
       "19": { "wrap": "file" },
       "20": { "wrap": "members", "stubs": ["void Save() { }"] },
-      "21": { "skip": "TODO(ui-docs): compiles once dev32/ui-c3 (Ui.AddSettingsActions) is merged into dev32/ui (lane D2 then restores its wrap entry)" }
+      "21": { "wrap": "method", "stubs": ["bool _changed", "string _lightName", "void Relight() { }", "void Restore() { }"], "before": ["IDisposable? _actions;"] }
     } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }
