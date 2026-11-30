@@ -73,8 +73,9 @@ export default function CombatTally() {
           rows={rows}
           rowKey={(r) => r.steamId}
           maxHeight={560}
+          // the narrow set comes to 336 px with its gaps and padding (the player at least 90 px): a 360 px phone's table box
           columns={narrow ? [
-            { key: "name", header: t("kwDeck.tally.colPlayer"), width: "minmax(96px, 1fr)", sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="k-ellipsis">{r.name || t("admin.players.unknown")}</span> },
+            { key: "name", header: t("kwDeck.tally.colPlayer"), width: "minmax(90px, 1fr)", sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="k-ellipsis">{r.name || t("admin.players.unknown")}</span> },
             num("dealt", t("kwDeck.tally.colDealt"), dealt, "72px"),
             num("kills", t("kwDeck.tally.colKills"), (r) => r.kills + r.playerKills, "58px"),
             num("deaths", t("kwDeck.tally.colDeaths"), (r) => r.deaths, "64px"),
