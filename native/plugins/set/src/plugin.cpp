@@ -64,7 +64,7 @@ std::filesystem::path api_path(int32_t kind) {
     char buf[1024];
     size_t n = 0;
     if (g_api->path(kind, buf, sizeof buf, &n) != KILN_OK) return {};
-    return std::filesystem::u8path(std::string(buf, n));
+    return std::filesystem::path(std::u8string(buf, buf + n));  // the core's paths are UTF-8
 }
 
 std::string u8(const std::filesystem::path& p) {
