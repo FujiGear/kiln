@@ -65,11 +65,54 @@ public sealed unsafe class GateReloadTests : ModsFixture
             RegistryHost.Run((name, min) => host.Services.GetValueOrDefault(name), mods, null, (_, line) => lines.Add(line));
             Assert.Equal(1, _orders);
             Assert.DoesNotContain(lines, l => l.Contains("folders' order", StringComparison.Ordinal));
+            lock (Calls) Calls.Clear();
+            RegistryHost.GateReload((name, min) => host.Services.GetValueOrDefault(name), ["sample-hello"], 1, (_, _) => { });
+            lock (Calls) Assert.Single(Calls);
         }
         finally
         {
             NativeMemory.Free(t);
         }
+    }
+
+    [Fact]
+    public void An_unknown_registry_host_version_is_not_called_for_order_or_reload()
+    {
+        var t = (byte*)NativeMemory.AllocZeroed(96);
+        try
+        {
+            *(uint*)t = 96;
+            *(uint*)(t + 4) = 6;
+            *(delegate* unmanaged[Cdecl]<KilnStr, int>*)(t + 8) = &SetOrder;
+            *(delegate* unmanaged[Cdecl]<KilnStr, uint, int>*)(t + 80) = &GateReload;
+            var host = new FakeHost();
+            using var mods = NewManager(host);
+            _orders = 0;
+            lock (Calls) Calls.Clear();
+            RegistryHost.Run((_, _) => (nint)t, mods, null, (_, _) => { });
+            Assert.Equal(0, _orders);
+            RegistryHost.GateReload((_, _) => (nint)t, ["sample-hello"], 1, (_, _) => { });
+            lock (Calls) Assert.Empty(Calls);
+        }
+        finally
+        {
+            NativeMemory.Free(t);
+        }
+    }
+
+    [Theory]
+    [InlineData(4u, 88u, true)]
+    [InlineData(5u, 96u, true)]
+    [InlineData(6u, 96u, false)]
+    public void Runtime_passes_use_only_known_registry_host_versions(uint version, uint size, bool supported)
+    {
+        using var registry = new FakeRegistry { OffTick = true };
+        registry.Internal->Version = version;
+        registry.Internal->Size = size;
+        var native = new RegistryNative(registry.Host);
+        Assert.Equal("10", native.ReadPass(1, "items", "game:wood", "maxStackSize"));
+        Assert.Equal(supported, registry.PassReads != 0);
+        Assert.Equal(supported, native.OffTickAvailable);
     }
 
     public override void Dispose()

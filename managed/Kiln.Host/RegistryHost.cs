@@ -194,7 +194,8 @@ internal static unsafe class RegistryHost
         try
         {
             var t = (KilnRegistryHostApi*)service(KilnRegistryHostApi.Name, KilnRegistryHostApi.Version4);
-            if (t == null || t->Version < KilnRegistryHostApi.Version4 || t->Size < KilnRegistryHostApi.SizeV4 || t->GateReload == null) return;
+            if (t == null || t->Version < KilnRegistryHostApi.Version4 || t->Version > KilnRegistryHostApi.Version5 ||
+                t->Size < KilnRegistryHostApi.SizeV4 || t->GateReload == null) return;
             foreach (var id in mods.Distinct(StringComparer.Ordinal))
             {
                 var rc = NativeCalls.WithUtf8(id, s => t->GateReload(s, phase));
