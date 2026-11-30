@@ -132,6 +132,8 @@ public sealed class TablesTests
         ["P:Kiln.PlayerHostility.Available"] = "kiln.combat.hostility's table and its wraps (combat.pvp), read from the table",
         ["P:Kiln.ServerUi.Available"] = "the server channel's own state (ui.server_windows), no row lookup",
         ["P:Kiln.VillagerCombat.Available"] = "three services' parts asked in its code (villagers.combat's reason), no single row",
+        // 0.2.0-dev.31.35's (INT3f: merged under dev.32's rule)
+        ["P:Kiln.Places.Available"] = "a managed table read (Table() is not null: the game's places through kiln.assets), no row lookup",
         ["P:Kiln.Bases.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.ClientSkills.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.ClientStations.Available"] = "a status read, no row",
