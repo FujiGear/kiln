@@ -4582,8 +4582,78 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33",
+      "version": "0.2.0-dev.32.1",
       "status": "next",
+      "title": "Report fixes and more mod tools",
+      "summary": "A BETA test build on the beta channel only, for anyone who wants to try it: dev.32 plus fixes from your reports and new mod tools for calm and heal zones, equipment layouts, spell previews and movement. Mod API 0.2.34; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
+      "patch": true,
+      "note": "Beta 1 test builds of this patch are on the launcher's beta channel only (Settings > Updates > Channel). The release channel stays on 0.2.0-dev.32.",
+      "features": [
+        {
+          "title": "Beta channel and mod API 0.2.34",
+          "text": "How to get it: the launcher offers beta test builds; mods made for this beta need it. Additive API, MDK cache advice, Game save flag, and Nexus SDK packaging for the next Nexus release.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Content at join and network retries",
+          "text": "The server's content arrives even when a message is lost at the join; every network message Kiln drops is in kiln.log. Joining applies a big content state with fewer writes. Mod channels work at once in a world you host; a frozen client holds back only its own messages. NetChannel.Ready and ReachesServer.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Slot locks, equipment layouts and spell combat previews",
+          "text": "Slot locks when hosting, Sort Inventory and transfers respect Keeps; material tweaks without a false warning. Saved equipment layouts put gear in exact storage cells, and spell previews compute per-hit damage.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Building tools keep their names in mod windows",
+          "text": "Shapes keep their own names in lists; two kinds of name and shown icons let mods follow the game. kiln lint: recipe keys are checked correctly.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "NPC lines at join on older clients",
+          "text": "Kiln provides the framework for NPC dialogue mods. Speech and dialogue snapshots are sent again when the character exists. kiln.repl message receive hooks refuse an unsafe jump.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Open folder, Open file and command help",
+          "text": "Open folder and Open file on Linux get a clean AppImage environment, as do Steam, Wine, tar and link setup. launcher.log says started, not opened, when it cannot know. Open settings files in their app, Show in folder fallback, no app for the file type advice, and command help only shows your arguments.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Calm zones and heal zones",
+          "text": "Calm zones work through Kiln shelter, with enemy hits, aggro and buffs covered and documented hazard limits. Zone effects, partial edits keep the zone, saved in zones.json, and bases list their altars.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Zone presets and base altars",
+          "text": "The Zones page has the same tiles as the map; the PvP tile tells you when PvP is off. Zones say what they are, each Flame Altar of a base is listed, the map groups altars by base, a raid on a calm zone says so. Fixes and wording in eleven languages; what the pages read is documented. For hosts of @kiln/admin-ui, presets use the host feature switch.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Movement, glider tuning and registries",
+          "text": "Movement registry with live step heights, fall distances and discovery range, restart slope angles and six refused fields. Items schema 0.1.9, balance schema 0.1.4, component selectors, resource-patch remove by condition, and who won a registry field.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Unified EML Tweaks on reused ShroudForge starts",
+          "text": "ShroudForge export reuse and diagnostics keep pickaxe fade and saved settings working. kiln.log explains ShroudForge starts; startup pass state distinguishes ran and reused using the pass record. Read-only exports keep their content and flag.",
+          "area": "compat",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33",
+      "status": "planned",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
