@@ -148,9 +148,11 @@ internal sealed partial class PageSettings : IKilnPage
         var pw = Math.Min(c.Width, DirectoryWidth * s);
         SettingsDraw.MoveTo(ui, c.X + (c.Width - pw) / 2, c.Y);
         if (!ui.BeginGamePanel("kiln.settings.directory", UiPanelStyle.Book, pw / s, c.Height / s)) return;
+        var p = ui.Cursor;
+        var inside = SettingsDraw.BeginInside(ui, "kiln.settings.directory.in", scroll: false);
         try
         {
-            var p = ui.Cursor;
+            if (!inside) return;
             float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
             SettingsDraw.Text(ui, t, px + 33 * s, py + 31 * s, KilnText.T("settingspage.title"), GameTextStyle.UiScreenTitle);
 
@@ -222,6 +224,7 @@ internal sealed partial class PageSettings : IKilnPage
         }
         finally
         {
+            ui.EndChild();
             ui.EndGamePanel();
         }
     }
@@ -285,12 +288,16 @@ internal sealed partial class PageSettings : IKilnPage
         SettingsDraw.MoveTo(ui, c.X, c.Y);
         if (ui.BeginGamePanel("kiln.settings.form", UiPanelStyle.Book, formW / s, c.Height / s))
         {
+            var p = ui.Cursor;
+            var inside = SettingsDraw.BeginInside(ui, "kiln.settings.form.in", scroll: false);
             try
             {
-                using (ui.Id("kiln.settings.form." + id)) FormPanel(ui, ctx, t, owner, src);
+                if (inside)
+                    using (ui.Id("kiln.settings.form." + id)) FormPanel(ui, ctx, t, owner, src, p);
             }
             finally
             {
+                ui.EndChild();
                 ui.EndGamePanel();
             }
         }
@@ -302,10 +309,9 @@ internal sealed partial class PageSettings : IKilnPage
         }, src.Typed, (c.Width - formW - gutter) / s, c.Height / s);
     }
 
-    private void FormPanel(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src)
+    private void FormPanel(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src, UiCursor p)
     {
         var s = ctx.Scale;
-        var p = ui.Cursor;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
 
         // "‹ Settings": back to the directory (Back does the same)
@@ -644,6 +650,16 @@ internal static class SettingsDraw
     }
 
     public static (float W, float H) Measure(UiDraw ui, UiTokens t, string text, GameTextStyle style) => ui.MeasureStyledText(text, style);
+
+    /// <summary>A panel's whole inside as one region laid out by hand (its scroll range cannot then spill into the panel's own
+    /// scroll bar): at the cursor, the space left. <paramref name="scroll"/>: it scrolls when what it holds is taller. Call
+    /// EndChild whatever it answers.</summary>
+    public static bool BeginInside(UiDraw ui, string id, bool scroll)
+    {
+        var c = ui.Cursor;
+        var flags = UiWindowFlags.NoBackground | (scroll ? UiWindowFlags.None : UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse);
+        return ui.BeginChild(id, Math.Max(1, c.AvailWidth), Math.Max(1, c.AvailHeight), UiChildFlags.NavFlattened, flags);
+    }
 
     /// <summary>Puts the cursor at a point in screen pixels (Dear ImGui's cursor is window-local and moves with the window's
     /// scroll).</summary>

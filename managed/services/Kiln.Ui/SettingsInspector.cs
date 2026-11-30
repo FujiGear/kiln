@@ -66,13 +66,16 @@ internal sealed class SettingsInspector
         Action<string, object> apply, Func<string, string, object?> typed, float widthUnits, float heightUnits)
     {
         if (!ui.BeginGamePanel("kiln.settings.inspector", UiPanelStyle.Framed, widthUnits, heightUnits)) return;
+        var panel = ui.Cursor;
+        var inside = SettingsDraw.BeginInside(ui, "kiln.settings.inspector.in", scroll: true);
         try
         {
             using var _ = ui.Id("kiln.settings.inspector");
-            Body(ui, ctx, t, owner, f, shown, apply, typed);
+            if (inside) Body(ui, ctx, t, owner, f, shown, apply, typed, panel);
         }
         finally
         {
+            ui.EndChild();
             ui.EndGamePanel();
         }
     }
@@ -81,13 +84,13 @@ internal sealed class SettingsInspector
     // at 155, the name at 199, what it does from 250, a group caption 65 under the text before it and 55 under a pair, pairs 42
     // apart); a last item makes the panel as tall as what it holds, so it scrolls.
     private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
-        Action<string, object> apply, Func<string, string, object?> typed)
+        Action<string, object> apply, Func<string, string, object?> typed, UiCursor panel)
     {
         var s = ctx.Scale;
-        var p = ui.Cursor;
-        float x0 = p.WindowX + 35 * s, x1 = p.WindowX + p.WindowWidth - 35 * s - (p.ScrollMaxY > 0 ? 14 * s : 0);
+        var p = ui.Cursor;  // the panel's inside (it scrolls when the text is long)
+        float x0 = panel.WindowX + 35 * s, x1 = panel.WindowX + panel.WindowWidth - 35 * s - (p.ScrollMaxY > 0 ? 14 * s : 0);
         var w = x1 - x0;
-        var top = p.WindowY - p.ScrollY;
+        var top = panel.WindowY - p.ScrollY;
 
         // the motif: the game's cogwheel, a rule under it (style.css .motif)
         var cog = UiGameLook.ArtAt("icons.genericIcons.settings");
@@ -102,6 +105,9 @@ internal sealed class SettingsInspector
             return;
         }
         Centred(ui, t, x0, top + 155 * s, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption, null, s);
+        // the raw id on demand (DESIGN.md: ids only in a raw "#" view), at the caption line's end
+        ui.PlaceNextWidget(x1 - Math.Min(w * 0.45f, 190 * s), top + 141 * s, x1, top + 169 * s);
+        ui.CheckOption(KilnText.T("settingspage.inspector.raw") + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
         var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
         y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiBody, s);
@@ -133,12 +139,7 @@ internal sealed class SettingsInspector
         if (f.Error is { } error) y = SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, w, s);
         if (f.Kind == SettingKind.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
 
-        // the raw id, on demand (DESIGN.md: ids only in a raw "#" view)
-        y += 24 * s;
-        ui.PlaceNextWidget(x0, y, x0 + Math.Min(w, 260 * s), y + 30 * s);
-        ui.CheckOption(KilnText.T("settingspage.inspector.raw") + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
-        y += 30 * s;
-        if (_raw && f.RawId.Length > 0) y = SettingsDraw.Paragraph(ui, t, f.RawId, GameTextStyle.UiSecondary, UiToken.Muted, x0, y + 6 * s, w, s);
+        if (_raw && f.RawId.Length > 0) y = SettingsDraw.Paragraph(ui, t, f.RawId, GameTextStyle.UiSecondary, UiToken.Muted, x0, y + 18 * s, w, s);
         End(ui, x0, y, s);
     }
 
@@ -146,7 +147,7 @@ internal sealed class SettingsInspector
     private static void End(UiDraw ui, float x0, float y, float s)
     {
         SettingsDraw.MoveTo(ui, x0, y);
-        ui.Space(1, 24 * s);
+        ui.Space(1, 1);
     }
 
     // one line of a style with its middle at cy
