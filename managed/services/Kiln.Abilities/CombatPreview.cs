@@ -9,7 +9,7 @@ using System.Buffers.Binary;
 
 namespace Kiln;
 
-/// <summary>How a <see cref="CombatPreview.PreviewSpell"/> ended. Since 0.2.0-dev.32.</summary>
+/// <summary>How a <see cref="CombatPreview.PreviewSpell"/> ended. Since 0.2.0-dev.32.1.</summary>
 public enum SpellPreviewStatus
 {
     /// <summary>Evaluated against the context of the revision asked for.</summary>
@@ -29,7 +29,7 @@ public enum SpellPreviewStatus
     NotAPlayer = 6,
 }
 
-/// <summary>Why a <see cref="PreviewValue"/> has no number. Since 0.2.0-dev.32.</summary>
+/// <summary>Why a <see cref="PreviewValue"/> has no number. Since 0.2.0-dev.32.1.</summary>
 public enum PreviewGap
 {
     /// <summary>It has a number.</summary>
@@ -40,7 +40,7 @@ public enum PreviewGap
     NotApplicable = 2,
 }
 
-/// <summary>One number of a preview with its unit, or the reason it has none. Since 0.2.0-dev.32.</summary>
+/// <summary>One number of a preview with its unit, or the reason it has none. Since 0.2.0-dev.32.1.</summary>
 /// <param name="Value">The number; null when <paramref name="Gap"/> says why not.</param>
 /// <param name="Unit">What it counts (<c>damage points per hit</c>, <c>probability (0-1)</c>, <c>s</c>, ...).</param>
 /// <param name="Gap">None, or why there is no number.</param>
@@ -55,7 +55,7 @@ public readonly record struct PreviewValue(double? Value, string Unit, PreviewGa
     internal static PreviewValue NotApplicable(string unit, string why) => new(null, unit, PreviewGap.NotApplicable, why);
 }
 
-/// <summary>The target a preview assumes. Since 0.2.0-dev.32.</summary>
+/// <summary>The target a preview assumes. Since 0.2.0-dev.32.1.</summary>
 public enum SpellTargetKind
 {
     /// <summary>One eligible, dry target with no armour and no susceptibility, hit by a new cast at the first legal step, the
@@ -63,7 +63,7 @@ public enum SpellTargetKind
     Neutral = 0,
 }
 
-/// <summary>The target of a preview (only <see cref="Neutral"/> in this release). Since 0.2.0-dev.32.</summary>
+/// <summary>The target of a preview (only <see cref="Neutral"/> in this release). Since 0.2.0-dev.32.1.</summary>
 /// <param name="Kind">The kind of target.</param>
 public sealed record SpellTargetProfile(SpellTargetKind Kind)
 {
@@ -71,7 +71,7 @@ public sealed record SpellTargetProfile(SpellTargetKind Kind)
     public static SpellTargetProfile Neutral { get; } = new(SpellTargetKind.Neutral);
 }
 
-/// <summary>What a preview took into account, or names as left out. Since 0.2.0-dev.32.</summary>
+/// <summary>What a preview took into account, or names as left out. Since 0.2.0-dev.32.1.</summary>
 public enum PreviewEffectKind
 {
     /// <summary>The staff's power at its level.</summary>
@@ -92,7 +92,7 @@ public enum PreviewEffectKind
     Target,
 }
 
-/// <summary>One input of a preview: included in its numbers, or named as left out with the reason. Since 0.2.0-dev.32.</summary>
+/// <summary>One input of a preview: included in its numbers, or named as left out with the reason. Since 0.2.0-dev.32.1.</summary>
 /// <param name="Id">Kiln's id of the thing (an items or perks registry id, or a kind such as <c>caster.attributes</c>).</param>
 /// <param name="DisplayName">Its name for players, never null or empty.</param>
 /// <param name="DisplayNameSource">Where <paramref name="DisplayName"/> comes from.</param>
@@ -101,13 +101,13 @@ public enum PreviewEffectKind
 /// <param name="Detail">What it adds, or why it is left out.</param>
 public sealed record PreviewEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, PreviewEffectKind Kind, bool Included, string Detail);
 
-/// <summary>The part of a hit of one kind of damage. Since 0.2.0-dev.32.</summary>
+/// <summary>The part of a hit of one kind of damage. Since 0.2.0-dev.32.1.</summary>
 /// <param name="Kind">The kind (cut to poison).</param>
 /// <param name="Damage">Damage points per hit of that kind.</param>
 public readonly record struct SpellDamagePart(GearDamageKind Kind, double Damage);
 
 /// <summary>The caster's context a preview is evaluated against: one revision of the worn gear, the held item, the talents
-/// and the effects. Since 0.2.0-dev.32.</summary>
+/// and the effects. Since 0.2.0-dev.32.1.</summary>
 /// <param name="Actor">The caster.</param>
 /// <param name="Revision">The revision: any change of those parts is another (a 64-bit hash of their canonical bytes).</param>
 /// <param name="WornItems">How many equipment slots hold an item.</param>
@@ -118,7 +118,7 @@ public sealed record CombatPreviewContext(EntityId Actor, ulong Revision, int Wo
 /// <summary>
 /// What <see cref="CombatPreview.PreviewSpell"/> found: the numbers Kiln has mapped, each with its unit, and the others as
 /// gaps with their reason; the inputs it took into account and those it names as left out. Read-only: nothing was cast,
-/// equipped, paid or spawned. Since 0.2.0-dev.32.
+/// equipped, paid or spawned. Since 0.2.0-dev.32.1.
 /// </summary>
 /// <param name="Status">Ok, or why not.</param>
 /// <param name="Reason">Why, for anything but Ok (it starts with the status: <c>StaleContext: ...</c>).</param>
@@ -203,7 +203,7 @@ internal sealed record CombatPreviewContextParts(EntityId Actor, IReadOnlyList<P
 
 /// <summary>
 /// Read-only previews of combat: <see cref="PreviewSpell"/> (GitHub issue 166). Server side, tick thread, host first
-/// (the server's own world; a joined client has no route yet). Since 0.2.0-dev.32.
+/// (the server's own world; a joined client has no route yet). Since 0.2.0-dev.32.1.
 /// </summary>
 public static class CombatPreview
 {

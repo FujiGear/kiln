@@ -166,7 +166,7 @@ public static unsafe partial class Items
                 Off(Caps.EquipSets, text, Caps.Equip, Caps.Instances, Caps.Transaction, Caps.Read);
                 break;
         }
-        RefreshEquipLayouts();  // equipment layouts (kiln.items.layout, 0.2.0-dev.32): follows items.equip_sets
+        RefreshEquipLayouts();  // equipment layouts (kiln.items.layout, 0.2.0-dev.32.1): follows items.equip_sets
         var older = $"kiln.items v{t->Header.Version} has no {{0}} (update Kiln)";
         if (ResultTable != null) Capabilities.Report(Caps.ResultPeek, CapabilityState.Available);
         else Capabilities.Report(Caps.ResultPeek, CapabilityState.Unavailable, CapabilityReason.ServiceOlder, string.Format(older, "result peek"));

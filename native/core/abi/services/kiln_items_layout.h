@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * kiln.items.layout v1: equipment layouts, one all-or-nothing change of a player's worn gear together with the player's
- * own backpack and PlayerStorage cells (GitHub issue 168, on top of player storage, issue 128). Since 0.2.0-dev.32
+ * own backpack and PlayerStorage cells (GitHub issue 168, on top of player storage, issue 128). Since 0.2.0-dev.32.1
  * (mod API unchanged: an additive table). Served by kiln-items.dll. Usage: docs/kiln/services/items.md "Equipment
  * layouts". Managed face: Kiln.Items (Items.EquipLayout, GearLayout, GearLayoutResult).
  *

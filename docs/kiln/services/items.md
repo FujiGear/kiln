@@ -818,7 +818,7 @@ real runs.
   program boundary (chapter 10 §8: no attribute snapshot was taken), a fault of the game inside the transaction (only the
   host test injects one).
 
-## Equipment layouts (kiln.items.layout, since 0.2.0-dev.32)
+## Equipment layouts (kiln.items.layout, since 0.2.0-dev.32.1)
 A player's worn gear **and** the player's own backpack and [PlayerStorage](player-storage.md) cells changed together in
 **one inventory transaction**: a saved loadout swapped in one action, also with a full backpack, every removed piece
 going to an exact cell you name, the same item entities (gems, durability, level, perks) moving. Either every slot and

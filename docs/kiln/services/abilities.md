@@ -425,7 +425,7 @@ without paying its mana, as before; kiln.log says so once.
   native that Kiln's `ApplyBuff` program calls carries an item config into the buff entity was not traced, so a
   `usedItem` parameter could not be promised to give the item's values, effect lines or time.
 
-## Spell combat preview (since 0.2.0-dev.32)
+## Spell combat preview (since 0.2.0-dev.32.1)
 
 `CombatPreview.PreviewSpell` says what a cast of a spell with a given **owned staff** would deal, the staff substituted
 into one snapshot of the caster's gear, talents and effects, without casting, equipping, paying, spawning an impact or

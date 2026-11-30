@@ -191,9 +191,9 @@ call came from Kiln itself (a HUD pick): a mod that unloads meanwhile drops the 
 
 ## Equipment layouts: gear in and out of a storage in one transaction
 
-Since 0.2.0-dev.32 `Items.EquipLayout` changes a player's worn gear together with cells of the player's own storages (and
+Since 0.2.0-dev.32.1 `Items.EquipLayout` changes a player's worn gear together with cells of the player's own storages (and
 backpack) in one inventory transaction, with declared return cells, explicit empties and an all-or-nothing result, also
-with a full backpack (GitHub issue 168): [items.md "Equipment layouts"](items.md#equipment-layouts-kilnitemslayout-since-020-dev32).
+with a full backpack (GitHub issue 168): [items.md "Equipment layouts"](items.md#equipment-layouts-kilnitemslayout-since-020-dev321).
 The saving rule there: both halves are captured by the next save; `Status.Paired` after a rejoin says the copies matched.
 
 ## Capability and client boundaries

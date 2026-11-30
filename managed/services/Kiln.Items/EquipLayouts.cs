@@ -15,7 +15,7 @@ namespace Kiln;
 /// (<see cref="ItemInstanceRef.None"/>: the slot is left empty, an explicit clear). Build one with
 /// <see cref="Replace"/>, <see cref="Fill"/>, <see cref="Clear"/> or <see cref="Empty"/>. Every cell is one of the player's
 /// own: a backpack cell (not an equipment page, not the action bar) or a cell of one of the player's own
-/// <see cref="PlayerStorage"/> storages (<see cref="PlayerStorage.Slot"/>). Since 0.2.0-dev.32.
+/// <see cref="PlayerStorage"/> storages (<see cref="PlayerStorage.Slot"/>). Since 0.2.0-dev.32.1.
 /// </summary>
 /// <param name="Slot">A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon,
 /// arrow, spell and bait slots, whose items the game selects where they lie: its equip moves nothing; nor the
@@ -49,7 +49,7 @@ public sealed record GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, Sl
 /// or nothing changed (see <see cref="GearLayoutStatus.Indeterminate"/> for the one exception). Scoped to one
 /// session of the player (<see cref="Scope"/>: <see cref="Items.ScopeOf"/>, or a captured set's). An item that returns
 /// into the cell its replacement comes from passes through a free cell the layout names (one of
-/// <see cref="ExpectEmpty"/>, or a return cell that is empty until its own item arrives). Since 0.2.0-dev.32.
+/// <see cref="ExpectEmpty"/>, or a return cell that is empty until its own item arrives). Since 0.2.0-dev.32.1.
 /// </summary>
 /// <param name="Scope">This process, this server world and this session of the player.</param>
 /// <param name="Slots">The gear slots (a copy is kept).</param>
@@ -63,7 +63,7 @@ public sealed record GearLayout(EquipmentSetScope Scope, IReadOnlyList<GearLayou
     public IReadOnlyList<SlotId> ExpectEmpty { get; init; } = EquipmentLists.Freeze(ExpectEmpty ?? []);
 }
 
-/// <summary>How an <see cref="Items.EquipLayout"/> ended. Since 0.2.0-dev.32.</summary>
+/// <summary>How an <see cref="Items.EquipLayout"/> ended. Since 0.2.0-dev.32.1.</summary>
 public enum GearLayoutStatus
 {
     /// <summary>Every slot and cell is as the layout says, in one committed transaction.</summary>
@@ -95,7 +95,7 @@ public enum GearLayoutStatus
     Unavailable = 9,
 }
 
-/// <summary>One backpack or storage cell a committed layout changed. Since 0.2.0-dev.32.</summary>
+/// <summary>One backpack or storage cell a committed layout changed. Since 0.2.0-dev.32.1.</summary>
 /// <param name="Cell">The cell.</param>
 /// <param name="Before">What it held before (none: empty).</param>
 /// <param name="After">What it holds after the commit.</param>
@@ -104,7 +104,7 @@ public sealed record GearLayoutCellChange(SlotId Cell, EquipmentSlotValue Before
 /// <summary>
 /// What <see cref="Items.EquipLayout"/> did. <see cref="Ok"/> for Done, NoChange and Simulated; every other status
 /// changed nothing, except <see cref="GearLayoutStatus.Indeterminate"/> (<see cref="Indeterminate"/>). The changes
-/// are the slots and cells a commit really changed (empty otherwise). Since 0.2.0-dev.32.
+/// are the slots and cells a commit really changed (empty otherwise). Since 0.2.0-dev.32.1.
 /// </summary>
 /// <param name="Status">The outcome.</param>
 /// <param name="Reason">Why, for anything but Done, NoChange and Simulated; it starts with its code (<c>Stale: ...</c>,
@@ -326,7 +326,7 @@ public static unsafe partial class Items
     /// <summary>
     /// The scope of <paramref name="player"/>'s session now (this process, this server world, this life of the player),
     /// for an <see cref="GearLayout"/> or an <see cref="EquipmentSet"/> built by hand. Null when the entity is not a
-    /// player kiln.decisions can tell apart. Since 0.2.0-dev.32.
+    /// player kiln.decisions can tell apart. Since 0.2.0-dev.32.1.
     /// </summary>
     /// <param name="player">The player character.</param>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or inside the server world's step.</exception>
