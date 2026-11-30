@@ -1158,8 +1158,13 @@ const tickStats = Array.from({ length: 40 }, (_, i) => JSON.stringify({
 const logFiles: Record<string, string[]> = {
   "kiln/logs/kiln.log": KILN_LOG, "kiln/logs/proxy.log": PROXY_LOG, "enshrouded.log": GAME_LOG, "kiln/logs/tick-stats.jsonl": tickStats,
   "kiln/logs/mods/new-items.log": ["[I] new-items: 14 items registered", "[I] new-items: loot tables patched"],
+  // the launcher's own log (<data>/logs/launcher.log, kiln#164): the Logs page's Launcher tab
+  "launcher.log": [
+    "2026-11-29T08:52:55Z update: Kiln Launcher 0.2.0-dev (mock), channel dev, automatic checks on",
+    "2026-11-29T08:53:20Z open: the folder /home/player/.local/share/Steam/steamapps/common/Enshrouded/mods/first-person: xdg-open: opened",
+  ],
 };
-const kindOf = (n: string): LogFile["kind"] => (n.endsWith("proxy.log") ? "proxy" : n.includes("/mods/") ? "mod" : n.startsWith("kiln/") ? "kiln" : "game");
+const kindOf = (n: string): LogFile["kind"] => (n === "launcher.log" ? "launcher" : n.endsWith("proxy.log") ? "proxy" : n.includes("/mods/") ? "mod" : n.startsWith("kiln/") ? "kiln" : "game");
 const follows = new Map<string, ReturnType<typeof setInterval>>();
 let subSeq = 0;
 const mockReportFindings: ReportFinding[] = [
@@ -1973,7 +1978,8 @@ const handlers: Record<string, Handler> = {
   logs_list: (a) => {
     const t = a.target as LogTarget;
     const base = "game" in t ? gameOf(t.game).path : server.dir;
-    return Object.entries(logFiles).map(([name, lines]): LogFile => ({ name, path: `${base}/${name}`, size: lines.join("\n").length, modified: now(), kind: kindOf(name) }));
+    return Object.entries(logFiles).map(([name, lines]): LogFile => ({ name, path: name === "launcher.log" ? `${assets.root}/logs/launcher.log` : `${base}/${name}`,
+      size: lines.join("\n").length, modified: now(), kind: kindOf(name) }));
   },
   logs_read: (a) => {
     const lines = logFiles[S(a.file)] ?? reject("not_found", `No log ${S(a.file)}.`);

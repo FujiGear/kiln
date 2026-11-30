@@ -47,14 +47,14 @@
       "attention": "Requiere atención",
       "menus": "Entradas de menú",
       "menus_note": "Las entradas que los mods añadieron a los menús del juego. Elige una aquí para hacer lo que hace en el menú.",
-      "settings": "Ajustes de Kiln"
+      "settings": "Configuración de Kiln"
     },
     "captions": {
       "engines": "MOTORES",
       "all": "TODOS LOS MODS",
       "attention": "REQUIERE ATENCIÓN",
       "details": "DETALLES",
-      "settings": "AJUSTES DE KILN",
+      "settings": "CONFIGURACIÓN DE KILN",
       "pause_entries": "ENTRADAS DEL MENÚ DE PAUSA",
       "main_entries": "ENTRADAS DEL MENÚ PRINCIPAL"
     },
@@ -77,7 +77,7 @@
       "server": "Solo el servidor"
     },
     "details": {
-      "pick_list": "Elige un mod de la lista para ver qué es, si se cargó y sus ajustes.",
+      "pick_list": "Elige un mod de la lista para ver qué es, si se cargó y su configuración.",
       "pick": "Elige un mod para ver sus detalles.",
       "id_version": "{id}   ·   versión {version}",
       "wrong": "QUÉ SALIÓ MAL",
@@ -165,7 +165,7 @@
       "pending": "Se carga cuando le toca (por ejemplo, cuando se inicia un mundo).",
       "disabled": "Kiln lo desactivó tras demasiados errores. Vuelve a iniciar el juego para reintentarlo, o actualiza el mod.",
       "failed": "Lee el motivo de arriba. Actualiza el mod o lo que necesita en el Kiln Launcher y vuelve a iniciar el juego. kiln/logs/kiln.log tiene los detalles.",
-      "unloaded": "Se descargó con un comando. Vuelve a iniciar el juego para cargarlo.",
+      "unloaded": "Un comando lo quitó de la memoria. Vuelve a iniciar el juego para cargarlo.",
       "not_reported": "Está en el perfil, pero Kiln no lo cargó en este inicio.",
       "not_reported_help": "Vuelve a iniciar el juego. Si sigue así, revisa kiln/logs/kiln.log."
     },
@@ -193,7 +193,7 @@
       "waiting": "Se inicia cuando empieza un mundo tuyo."
     },
     "shroudtopia": {
-      "off": "Desactivado en los ajustes de Shroudtopia.",
+      "off": "Desactivado en la configuración de Shroudtopia.",
       "off_help": "En shroudtopia/shroudtopia.json, en la carpeta de configuración del perfil, pon active en true en la entrada de mods llamada \"{name}\" (el nombre de la línea Registered mod de kiln.log). Guarda el archivo; Shroudtopia lo vuelve a leer mientras el juego está en marcha.",
       "not_active": "Activado, pero el mod no indica que esté activo.",
       "not_active_help": "Kiln ejecuta los mods de Shroudtopia mediante la interfaz de mods de Shroudtopia 0.1.1 y sigue llamando a Activate de este mod. Un mod hecho para otra versión del juego, o compilado con otro Shroudtopia, puede quedarse así sin hacer nada. kiln/logs/kiln.log tiene sus propias líneas como [shroudtopia:{name}]; el autor del mod puede decirte si admite esta versión del juego."
@@ -235,9 +235,9 @@
       "set_off": "Desactivado en este inicio."
     },
     "sf": {
-      "hosted_menu": "ShroudForge: runtime alojado por Kiln. Elige un mod para activarlo o desactivarlo y cambiar sus ajustes aquí (la ventana Modloader propia de ShroudForge no está en marcha).",
-      "hosted": "ShroudForge: runtime alojado por Kiln. Elige un mod para activarlo o desactivarlo y cambiar sus ajustes.",
-      "self_hosted": "ShroudForge: su propio cargador ejecuta los mods; Kiln se hizo a un lado. Elige un mod para activarlo o desactivarlo y cambiar sus ajustes.",
+      "hosted_menu": "ShroudForge: runtime alojado por Kiln. Elige un mod para activarlo o desactivarlo y cambiar su configuración aquí (la ventana Modloader propia de ShroudForge no está en marcha).",
+      "hosted": "ShroudForge: runtime alojado por Kiln. Elige un mod para activarlo o desactivarlo y cambiar su configuración.",
+      "self_hosted": "ShroudForge: su propio cargador ejecuta los mods; Kiln se hizo a un lado. Elige un mod para activarlo o desactivarlo y cambiar su configuración.",
       "not_installed": "ShroudForge no está instalado, así que sus mods no pueden ejecutarse.",
       "off": "ShroudForge está desactivado en este inicio.",
       "off_why": "ShroudForge está desactivado: {reason}.",
@@ -247,7 +247,7 @@
       "runs_it": "ShroudForge lo ejecuta.",
       "fix_first": "Arregla primero ShroudForge (mira la línea del motor) y vuelve a iniciar el juego.",
       "unconfirmed": "ShroudForge se ejecuta, pero Kiln no pudo leer lo que dice sobre este mod (mira la línea del motor). Esto no prueba que el mod esté activo.",
-      "off_in_settings": "Desactivado en los ajustes de ShroudForge.",
+      "off_in_settings": "Desactivado en la configuración de ShroudForge.",
       "eml_failed_help": "Arregla primero ShroudForge (consulta kiln.log) y vuelve a iniciar el juego. El EML de Kiln se hizo a un lado y no aplicó este mod.",
       "eml_aside_but": "El EML de Kiln se hizo a un lado para ShroudForge, pero {note}",
       "eml_off": {
@@ -261,24 +261,26 @@
       "package_unreadable": "ShroudForge lee esta carpeta, pero Kiln no puede leer el paquete como lo hace ShroudForge ({error}); ShroudForge rechaza un paquete que no puede leer.",
       "eml_switch_off": "Está en la carpeta de mods de ShroudForge, pero su extended.mod.json (el archivo que guarda el interruptor de ShroudForge) dice enabled: false, así que nada lo aplica en este inicio.",
       "eml_no_switch": "Está en la carpeta de mods de ShroudForge, pero no tiene extended.mod.json, el archivo que guarda el interruptor de ShroudForge, y ShroudForge deja un paquete desactivado hasta que su interruptor esté activado, así que nada lo aplica en este inicio.",
-      "eml_press_play": "Pulsa Jugar en el Kiln Launcher (o vuelve a activar el perfil): Kiln lo activa en los ajustes de ShroudForge. Luego vuelve a iniciar el juego.",
+      "eml_press_play": "Pulsa Jugar en el Kiln Launcher (o vuelve a activar el perfil): Kiln lo activa en la configuración de ShroudForge. Luego vuelve a iniciar el juego.",
       "eml_other_side": "ShroudForge solo lo ejecuta en {sides}.",
       "and": " y ",
+      "side_client": "el cliente",
+      "side_server": "el servidor",
       "eml_unconfirmed": "Su interruptor de ShroudForge está activado, pero el registro de ShroudForge de la pasada de arranque de este inicio no lo incluye en esta versión, así que Kiln no puede confirmar que se aplicó.",
       "startup_failed": "La pasada de datos del juego de ShroudForge al arrancar falló en este inicio del juego.",
       "startup_failed_why": "La pasada de datos del juego de ShroudForge al arrancar falló en este inicio del juego: {error}",
       "startup_failed_help": "El registro de ShroudForge tiene los detalles. Vuelve a iniciar el juego cuando la causa esté arreglada.",
-      "startup_applied": "ShroudForge aplicó sus cambios en los datos del juego al comienzo de este inicio del juego (su registro de la pasada de arranque incluye este mod). Un cambio en sus ajustes se aplica en el siguiente inicio.",
-      "startup_current": "ShroudForge vio que sus cambios en los datos del juego de un inicio anterior siguen vigentes para los mods de este inicio (su registro de la pasada de arranque incluye este mod). Un cambio en sus ajustes se aplica en el siguiente inicio.",
-      "settings_unreadable": "No se pueden leer los ajustes de su paquete; la activación por mod de ShroudForge no está confirmada.",
+      "startup_applied": "ShroudForge aplicó sus cambios en los datos del juego al comienzo de este inicio del juego (su registro de la pasada de arranque incluye este mod). Un cambio en su configuración se aplica en el siguiente inicio.",
+      "startup_current": "ShroudForge vio que sus cambios en los datos del juego de un inicio anterior siguen vigentes para los mods de este inicio (su registro de la pasada de arranque incluye este mod). Un cambio en su configuración se aplica en el siguiente inicio.",
+      "settings_unreadable": "No se puede leer la configuración de su paquete; la activación por mod de ShroudForge no está confirmada.",
       "hand_off_help_live": "Actívalo abajo, o quita la carpeta y añade el mod con Añadir mods en el Kiln Launcher. ShroudForge lo inicia mientras juegas.",
       "hand_off_help_next": "Actívalo abajo, o quita la carpeta y añade el mod con Añadir mods en el Kiln Launcher. Se aplica en el siguiente inicio del juego.",
       "no_switch_help_live": "Actívalo abajo: Kiln escribe el extended.mod.json que escribe el Modloader propio de ShroudForge. ShroudForge lo inicia mientras juegas.",
       "no_switch_help_next": "Actívalo abajo: Kiln escribe el extended.mod.json que escribe el Modloader propio de ShroudForge. Se aplica en el siguiente inicio del juego.",
-      "off_ext": "Desactivado en los ajustes de ShroudForge (el extended.mod.json del mod).",
-      "off_ext_repair": "Desactivado en los ajustes de ShroudForge (el extended.mod.json del mod). {repair}",
+      "off_ext": "Desactivado en la configuración de ShroudForge (el extended.mod.json del mod).",
+      "off_ext_repair": "Desactivado en la configuración de ShroudForge (el extended.mod.json del mod). {repair}",
       "switch_on_below": "Actívalo abajo.",
-      "repair_help": "Cambia cualquiera de sus ajustes, o desactívalo y vuelve a activarlo, una vez en el menú de Kiln: eso lo repara.",
+      "repair_help": "Cambia cualquiera de sus opciones, o desactívalo y vuelve a activarlo, una vez en el menú de Kiln: eso lo repara.",
       "other_side": "Solo se ejecuta en {sides}.",
       "no_runtime": "Su interruptor está activado, pero ShroudForge no tiene un informe de runtime por mod actual. Esto no prueba que el mod esté activo.",
       "error": "ShroudForge: {error}",
@@ -372,7 +374,7 @@
     "pending_restart": "Guardado. Se aplica en el próximo inicio (ahora: {value})."
   },
   "configpage": {
-    "caption": "AJUSTES"
+    "caption": "CONFIGURACIÓN"
   },
   "settings": {
     "look": {
@@ -388,26 +390,26 @@
       "size": "Tamaño (%)",
       "game_read": "El aspecto del juego usa los colores y la fuente del propio juego, leídos de tu juego.",
       "game_not_read": "No se pudieron leer (aún) los colores de tu juego: se usa un tono oscuro neutro en su lugar.",
-      "saved": "Guardado en kiln/kiln.json (\"ui\"); los Ajustes del launcher muestran lo mismo. Los mods pueden ofrecer más aspectos."
+      "saved": "Guardado en kiln/kiln.json (\"ui\"); la Configuración del launcher muestra lo mismo. Los mods pueden ofrecer más aspectos."
     },
     "language": {
       "caption": "IDIOMA",
       "language": "Idioma",
       "auto": "Automático (el idioma del juego: {language})",
       "missing": "{language} (Kiln no tiene textos en este idioma)",
-      "saved": "Los menús y mensajes propios de Kiln; los textos de los mods siguen el idioma del juego. Guardado en kiln/kiln.json (\"ui\"), como muestran los Ajustes del launcher."
+      "saved": "Los menús y mensajes propios de Kiln; los textos de los mods siguen el idioma del juego. Guardado en kiln/kiln.json (\"ui\"), como muestra la Configuración del launcher."
     }
   },
   "set": {
-    "about": "Ajustes de mods de SET, compatibilidad, entidades, hooks, asignaciones, consola e informe de soporte local.",
+    "about": "Configuración de mods de SET, compatibilidad, entidades, hooks, asignaciones, consola e informe de soporte local.",
     "unavailable": "Las herramientas de SET no están disponibles (kiln-set no está en marcha).",
-    "open": "Ajustes y herramientas de SET",
+    "open": "Configuración y herramientas de SET",
     "open_failed": "Las herramientas de SET no están disponibles; revisa el estado del motor."
   },
   "shroudforge": {
     "labels": {
       "waits": "LO QUE ESPERA",
-      "settings": "INTERRUPTOR Y AJUSTES"
+      "settings": "INTERRUPTOR Y OPCIONES"
     },
     "news": {
       "label": "NOVEDADES DE ESTE MOD",
@@ -422,25 +424,25 @@
       "glide": "Que planees. Solo cambia el planeador mientras planeas, así que entre vuelos (y siempre que este menú esté abierto) indica que espera. Es normal: se aplica cuando despegas.",
       "other": "Algo que el mod necesita aún no está; sus propias palabras están en ESTADO, arriba."
     },
-    "reading": "Leyendo sus ajustes...",
-    "cannot_show": "No se pueden mostrar sus ajustes: {error}",
+    "reading": "Leyendo su configuración...",
+    "cannot_show": "No se puede mostrar su configuración: {error}",
     "files_unreadable": "no se pudieron leer sus archivos: {error}",
-    "value_unreadable": "no se puede leer el valor del ajuste {setting} ({error})",
-    "too_many": "demasiadas opciones, grupos o acciones para esta página (1000 en total como máximo). Cambia los ajustes en el extended.mod.json del mod; el archivo no ha cambiado.",
+    "value_unreadable": "no se puede leer el valor de la opción {setting} ({error})",
+    "too_many": "demasiadas opciones, grupos o acciones para esta página (1000 en total como máximo). Cambia la configuración en el extended.mod.json del mod; el archivo no ha cambiado.",
     "value_error": "no se puede leer un valor ({error})",
     "on": "Activado",
     "off": "Desactivado",
     "switch_live": "ShroudForge lo activa o desactiva mientras juegas.",
     "switch_next": "Activarlo o desactivarlo surte efecto en el siguiente inicio del juego (cambia datos del juego cuando el juego se inicia).",
     "switch_profile": "Tu perfil de Kiln incluye este mod: el Kiln Launcher pone este interruptor según el perfil cuando inicia el juego. Para conservar un cambio, hazlo también en el perfil.",
-    "repair": "ShroudForge rechaza este mod hasta que sus ajustes se guarden una vez: un Kiln anterior escribió {settings} sin su parte decimal.",
-    "repair_more": "ShroudForge rechaza este mod hasta que sus ajustes se guarden una vez: un Kiln anterior escribió {settings} y {more} más sin su parte decimal.",
-    "repair_here": "{repair} Cambiar aquí cualquier ajuste o su interruptor lo repara.",
-    "no_settings": "Este mod no tiene ajustes.",
-    "other_settings": "Otros ajustes",
+    "repair": "ShroudForge rechaza este mod hasta que su configuración se guarde una vez: un Kiln anterior escribió {settings} sin su parte decimal.",
+    "repair_more": "ShroudForge rechaza este mod hasta que su configuración se guarde una vez: un Kiln anterior escribió {settings} y {more} más sin su parte decimal.",
+    "repair_here": "{repair} Cambiar aquí cualquier opción o su interruptor lo repara.",
+    "no_settings": "Este mod no tiene opciones.",
+    "other_settings": "Otras opciones",
     "hidden": {
-      "one": "{count} ajuste más no se muestra aquí (este mod tiene {total}; la página muestra los primeros {shown}). Cámbialo en el extended.mod.json del mod.",
-      "other": "{count} ajustes más no se muestran aquí (este mod tiene {total}; la página muestra los primeros {shown}). Cámbialos en el extended.mod.json del mod."
+      "one": "{count} opción más no se muestra aquí (este mod tiene {total}; la página muestra las primeras {shown}). Cámbiala en el extended.mod.json del mod.",
+      "other": "{count} opciones más no se muestran aquí (este mod tiene {total}; la página muestra las primeras {shown}). Cámbialas en el extended.mod.json del mod."
     },
     "saved_to": "Guardado en el extended.mod.json del mod, el archivo que leen ShroudForge y el Kiln Launcher.",
     "next_start": "Se aplica en el siguiente inicio del juego.",
@@ -543,14 +545,14 @@
       "none": "Sin conexión a un servidor."
     },
     "sync": {
-      "applied": "contenido: {count} cambio(s) del servidor{reset}{errors} ({kib:F0} KiB)",
-      "reset": ", {count} cambio(s) propio(s) revertido(s)",
-      "errors": ", {count} error(es)",
+      "applied": "contenido, cambios del servidor: {count}{reset}{errors} ({kib:F0} KiB)",
+      "reset": ", cambios propios revertidos: {count}",
+      "errors": ", errores: {count}",
       "hosting": "contenido: anfitrión (el contenido del servidor es el de este juego)",
       "waiting": "contenido: {detail}",
       "failed": "contenido: sin sincronizar: {detail}",
       "none": "contenido: el servidor no envió ningún estado de contenido",
-      "configs": "configuraciones: {count} configuración(es) sincronizada(s) del servidor, {used} en uso aquí",
+      "configs": "configuraciones sincronizadas del servidor: {count}; en uso aquí: {used}",
       "configs_none": "configuraciones: el servidor no envió configuraciones sincronizadas"
     },
     "clients": {
@@ -599,8 +601,8 @@
       "back": "Volver a los mods",
       "shroudlink": "Menús de shroudlink",
       "count": "{loaded} cargados, {found} encontrados (lado: {side})",
-      "kiln_settings": "Ajustes de Kiln",
-      "kiln_settings_close": "Cerrar ajustes de Kiln",
+      "kiln_settings": "Configuración de Kiln",
+      "kiln_settings_close": "Cerrar la configuración de Kiln",
       "col_mod": "Mod",
       "col_version": "Versión",
       "col_side": "Lado",
@@ -611,7 +613,7 @@
         "disabled": "desactivado",
         "failed": "falló",
         "skipped": "omitido",
-        "unloaded": "descargado"
+        "unloaded": "quitado"
       },
       "config": "Config.",
       "config_close": "Cerrar",
@@ -630,11 +632,11 @@
   "gamemenu": {
     "scroll_crashed": "Kiln: el menú de pausa con desplazamiento cerró el juego la última vez, así que sigue desactivado; la página Mods de Kiln lista las entradas de menú de los mods.",
     "summary": {
-      "auto_scrolls": "El menú de pausa las muestra todas y se desplaza cuando no caben (Ajustes de Kiln, modEntries: Auto).",
-      "auto": "Un menú del juego las muestra mientras tenga 3 como máximo, para que sus propias entradas (Salir) sigan en pantalla (Ajustes de Kiln, modEntries: Auto; este menú no se desplaza aquí).",
-      "always": "Los menús del juego las muestran todas (Ajustes de Kiln, modEntries: Always).",
-      "never": "Los menús del juego no muestran ninguna (Ajustes de Kiln, modEntries: Never).",
-      "few": "Un menú del juego las muestra mientras tenga 3 como máximo, para que sus propias entradas (Salir) sigan en pantalla (Ajustes de Kiln, modEntries: Few).",
+      "auto_scrolls": "El menú de pausa las muestra todas y se desplaza cuando no caben (Configuración de Kiln, modEntries: Auto).",
+      "auto": "Un menú del juego las muestra mientras tenga 3 como máximo, para que sus propias entradas (Salir) sigan en pantalla (Configuración de Kiln, modEntries: Auto; este menú no se desplaza aquí).",
+      "always": "Los menús del juego las muestran todas (Configuración de Kiln, modEntries: Always).",
+      "never": "Los menús del juego no muestran ninguna (Configuración de Kiln, modEntries: Never).",
+      "few": "Un menú del juego las muestra mientras tenga 3 como máximo, para que sus propias entradas (Salir) sigan en pantalla (Configuración de Kiln, modEntries: Few).",
       "not_drawn": {
         "one": "{how} {count} de ellas no está ahora en el menú del juego; elígela aquí.",
         "other": "{how} {count} de ellas no están ahora en el menú del juego; elígelas aquí."
@@ -848,14 +850,14 @@
       "palettes": "Paletas de colores",
       "animal_food": "Comida para animales",
       "collectibles": "Coleccionables",
-      "blueprints": "Planos",
+      "blueprints": "Diseños",
       "currency": "Moneda"
     },
     "backpack": {
       "caption": "Mochila",
-      "holding": "Llevas {item} x{count}: haz clic en una casilla vacía (o en una con el mismo objeto).",
+      "holding": "Llevas {item} x{count}: haz clic en un espacio vacío (o en uno con el mismo objeto).",
       "put_back": "Devolver",
-      "hint": "Toma un objeto con \"Colocar...\" y luego haz clic en una casilla.",
+      "hint": "Toma un objeto con \"Colocar...\" y luego haz clic en un espacio.",
       "reading": "Leyendo tu mochila...",
       "unknown": "Objeto desconocido"
     },
@@ -865,13 +867,13 @@
       "level_fixed": "Nivel {level}",
       "rarity": "Rareza",
       "upgrades": "Mejoras",
-      "upgrades_tip": "Mejoras obtenidas, como en el banco de trabajo (cada una sube el nivel en 1). 5: todas las que tiene el objeto (su rareza decide cuántas).",
+      "upgrades_tip": "Mejoras obtenidas, como en la mesa de trabajo (cada una sube el nivel en 1). 5: todas las que tiene el objeto (su rareza decide cuántas).",
       "gem_slot": "Ranura de gema",
       "journey_level": "Solo lo que he encontrado: el nivel está limitado al nivel de tu personaje.",
       "count": "Cantidad",
       "take": "Tomar {count}",
       "place": "Colocar...",
-      "place_tip": "Tómalo y luego haz clic en una casilla de la cuadrícula de la mochila de abajo para ponerlo ahí.",
+      "place_tip": "Tómalo y luego haz clic en un espacio de la cuadrícula de la mochila de abajo para ponerlo ahí.",
       "technical": "Nombre interno: {name} ({id})"
     },
     "rarity": {
@@ -941,7 +943,7 @@
     "run_all": "Ejecutar todas",
     "refresh": "Recargar",
     "queued": "{count} más en cola",
-    "only_new": "Solo la(s) {count} prueba(s) nueva(s) en Kiln {version}",
+    "only_new": "Solo las pruebas nuevas en Kiln {version}: {count}",
     "none_server": "El servidor no lista ninguna prueba.",
     "none_mods": "Ningún mod cargado registró pruebas.",
     "area": "{area}  ({done}/{count} superadas)",
@@ -1092,7 +1094,7 @@
     "log": {
       "title": "Kiln: Registro del juego",
       "hide_noise": "Ocultar ruido",
-      "hidden": "({count} línea(s) antigua(s) sin dibujar; filtra para encontrarlas)"
+      "hidden": "(líneas antiguas sin dibujar: {count}; filtra para encontrarlas)"
     },
     "status": {
       "title": "Kiln: Estado",
@@ -1118,7 +1120,7 @@
       "scale": "Tamaño de renderizado",
       "render_scale": "Escala de renderizado (%)",
       "mode_scale": "{mode} (%)",
-      "scale_hint": "La parte de la resolución del juego a la que DLSS renderiza antes de escalar: más baja es más rápida, más alta es más nítida. DLAA siempre renderiza a tamaño completo. Los ajustes de DLSS se aplican la próxima vez que el juego prepara DLSS: al cargar un mundo, o al cambiar el modo de DLSS o la resolución en los ajustes del juego."
+      "scale_hint": "La parte de la resolución del juego a la que DLSS renderiza antes de escalar: más baja es más rápida, más alta es más nítida. DLAA siempre renderiza a tamaño completo. La configuración de DLSS se aplica la próxima vez que el juego prepara DLSS: al cargar un mundo, o al cambiar el modo de DLSS o la resolución en los ajustes del juego."
     },
     "scale": {
       "game": "La propia de DLSS para cada modo",
@@ -1146,12 +1148,12 @@
       "cap_on": "Límite de fotogramas: {fps} fps.",
       "cap_aside": "Límite de fotogramas ({fps} fps): desactivado, en manos de {tools}.",
       "fps": "Renderizados {rendered} fps, salida {output} fps, {ms} ms por fotograma.",
-      "dlss_aside": "Ajustes de DLSS: en manos de {tools}.",
+      "dlss_aside": "Configuración de DLSS: en manos de {tools}.",
       "dlss_active": "DLSS {mode}: de {render} a {output}, preset {preset}.",
       "dlss_limited": "Tu escala de renderizado está fuera de lo que DLSS permite en {mode}: renderiza al tamaño permitido más cercano (arriba).",
       "dlss_idle": "DLSS no está en uso ahora (el juego usa FSR 3, XeSS o ningún escalador, o no hay ningún mundo cargado).",
       "dlss_none": "El juego no ha preparado DLSS en esta sesión (DLSS necesita una tarjeta NVIDIA RTX y DLSS elegido en los ajustes del juego).",
-      "restart": "Reinicia el juego para los ajustes de DLSS de Kiln y la línea de DLSS del indicador: Kiln solo engancha DLSS si uno de ellos está activado cuando se inicia el juego."
+      "restart": "Reinicia el juego para la configuración de DLSS de Kiln y la línea de DLSS del indicador: Kiln solo engancha DLSS si una de ellas está activada cuando se inicia el juego."
     },
     "aside": {
       "optiscaler": "OptiScaler",
@@ -1174,11 +1176,11 @@
       "amd_fsr3": "FSR 3.1",
       "amd_fsr4": "FSR 4 (experimental)",
       "amd_hint": "Automático usa FSR 3.1 hasta que FSR 4 esté confirmado en este juego. FSR 4 (experimental) deja elegir a AMD: FSR 4 en las tarjetas gráficas y controladores que lo ejecutan, FSR 3.1 en los demás; puede mostrar las escenas oscuras demasiado oscuras.",
-      "hint": "Elige FSR 3 como escalador en los ajustes gráficos del juego: Kiln ejecuta tu elección en su lugar. Un cambio se aplica al momento mientras FSR 3 funciona en un mundo; si no, al cargar un mundo. Kiln necesita los archivos del fabricante para AMD FSR e Intel XeSS; el launcher de Kiln los descarga (Ajustes, Gráficos).",
+      "hint": "Elige FSR 3 como escalador en los ajustes gráficos del juego: Kiln ejecuta tu elección en su lugar. Un cambio se aplica al momento mientras FSR 3 funciona en un mundo; si no, al cargar un mundo. Kiln necesita los archivos del fabricante para AMD FSR e Intel XeSS; el launcher de Kiln los descarga (Configuración, Gráficos).",
       "files": {
         "present": "{name} {version}: los archivos están en {folder}.",
-        "missing": "Los archivos de {name} aún no están en este juego. Descárgalos en el launcher de Kiln (Ajustes, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego.",
-        "changed": "Faltan o han cambiado algunos archivos de {name} en {folder}. Vuelve a descargarlos en el launcher de Kiln (Ajustes, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego."
+        "missing": "Los archivos de {name} aún no están en este juego. Descárgalos en el launcher de Kiln (Configuración, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego.",
+        "changed": "Faltan o han cambiado algunos archivos de {name} en {folder}. Vuelve a descargarlos en el launcher de Kiln (Configuración, Gráficos) con el juego cerrado. Hasta entonces funciona el FSR 3 propio del juego."
       },
       "running": {
         "off": "El escalador de Kiln no está en uso detrás del FSR 3 del juego ahora.",
@@ -1212,7 +1214,7 @@
         "unknown": "{upscaler} no funciona (motivo {number}, de un Kiln más reciente), así que funciona el FSR 3 propio del juego."
       }
     },
-    "saved": "Guardado en kiln/kiln.json (la página Ajustes del launcher también los tiene)."
+    "saved": "Guardado en kiln/kiln.json (también está en la página Configuración del launcher)."
   },
   "native": {
     "menu": {

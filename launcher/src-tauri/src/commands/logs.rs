@@ -26,19 +26,63 @@ pub fn target_dir(target: &LogTarget) -> Result<PathBuf, Error> {
     }
 }
 
+/// The launcher's own log, `<data>/logs/launcher.log`, by this name in logs_list, logs_read and logs_follow: the Logs
+/// page shows it as its own tab (kiln#164: players were asked for it, and it was not there). No file of a game or
+/// server folder has this name (kiln_manage::logs reads only names under `kiln/` and `logs/`, and the game's own
+/// `enshrouded*.log`).
+pub const LAUNCHER_LOG: &str = "launcher.log";
+
+/// logs_list's entry for launcher.log in `logs` (the data folder's `logs/`), when it is there.
+fn launcher_entry(logs: &std::path::Path) -> Option<LogFile> {
+    let path = logs.join(LAUNCHER_LOG);
+    let md = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
+    Some(LogFile {
+        name: LAUNCHER_LOG.into(),
+        path: path.display().to_string(),
+        size: md.len(),
+        modified: kiln_manage::util::rfc3339(
+            md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64),
+        ),
+        kind: logs::LogKind::Launcher,
+    })
+}
+
+/// launcher.log in `logs`, read as logs_read reads a game's log (the name it answers with is [`LAUNCHER_LOG`]).
+fn read_launcher_log(logs: &std::path::Path, offset: Option<u64>, max_bytes: Option<u64>) -> Result<LogChunk, Error> {
+    let mut chunk = logs::read_path(&logs.join(LAUNCHER_LOG), offset, max_bytes)?;
+    chunk.file = LAUNCHER_LOG.into();
+    Ok(chunk)
+}
+
 #[tauri::command]
 pub async fn logs_list(target: LogTarget) -> Result<Vec<LogFile>, Error> {
-    blocking(move || logs::list(&target_dir(&target)?)).await
+    blocking(move || {
+        let mut files = logs::list(&target_dir(&target)?)?;
+        files.extend(crate::state::dirs().ok().and_then(|d| launcher_entry(&d.logs())));
+        Ok(files)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn logs_read(target: LogTarget, file: String, offset: Option<u64>, max_bytes: Option<u64>) -> Result<LogChunk, Error> {
-    blocking(move || logs::read(&target_dir(&target)?, &file, offset, max_bytes)).await
+    blocking(move || {
+        if file == LAUNCHER_LOG {
+            return read_launcher_log(&crate::state::dirs()?.logs(), offset, max_bytes);
+        }
+        logs::read(&target_dir(&target)?, &file, offset, max_bytes)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn logs_follow(target: LogTarget, file: String) -> Result<String, Error> {
     blocking(move || {
+        if file == LAUNCHER_LOG {
+            let logs = crate::state::dirs()?.logs();
+            read_launcher_log(&logs, None, Some(0))?;
+            return crate::watch::follow(target, file, logs.join(LAUNCHER_LOG));
+        }
         let dir = target_dir(&target)?;
         // the same name check as logs_read (a zero-byte read)
         logs::read(&dir, &file, None, Some(0))?;
@@ -214,4 +258,33 @@ pub async fn report_save(app: tauri::AppHandle, target: Option<LogTarget>, path:
 pub async fn report_summary(app: tauri::AppHandle, target: Option<LogTarget>) -> Result<String, Error> {
     let input = report_input(&app, target)?;
     blocking(move || Ok(kiln_manage::report::build(&input).short)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// kiln#164: launcher.log is listed and read by its name from the data folder's logs/, and the name can never
+    /// reach a game folder's file (kiln_manage::logs refuses it there).
+    #[test]
+    fn launcher_log_by_its_name() {
+        let root = std::env::temp_dir().join(format!("kiln-logs-launcher-{}", std::process::id()));
+        let logs = root.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        assert_eq!(launcher_entry(&logs), None, "not there yet: not listed");
+        std::fs::write(logs.join(LAUNCHER_LOG), "2026-11-29T08:52:55Z update: Kiln Launcher\n2026-11-29T08:53:20Z open: the folder /x: xdg-open: opened\n").unwrap();
+        let e = launcher_entry(&logs).unwrap();
+        assert_eq!((e.name.as_str(), e.kind, e.size), (LAUNCHER_LOG, logs::LogKind::Launcher, 102));
+        assert_eq!(e.path, logs.join(LAUNCHER_LOG).display().to_string());
+        let c = read_launcher_log(&logs, None, None).unwrap();
+        assert_eq!(c.file, LAUNCHER_LOG);
+        assert!(c.text.ends_with("open: the folder /x: xdg-open: opened\n"), "{}", c.text);
+        assert_eq!(read_launcher_log(&logs, None, Some(0)).unwrap().text, "");
+        assert_eq!(serde_json::to_value(&e).unwrap()["kind"], "launcher");
+        // a game folder with its own launcher.log: never read under that name
+        std::fs::write(root.join(LAUNCHER_LOG), "a game's file").unwrap();
+        assert!(logs::read(&root, LAUNCHER_LOG, None, None).is_err());
+        assert!(logs::list(&root).unwrap().iter().all(|f| f.name != LAUNCHER_LOG));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

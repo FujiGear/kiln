@@ -1,6 +1,6 @@
-// /logs: kiln.log, the game log, proxy.log, mod logs, crash reports, tick stats. A full-height well; Follow, Pause and
-// Filter in the toolbar; the support report (one zip for a bug report) above the tabs. LogsFor is reused by servers
-// (their Logs page) with its own tabs.
+// /logs: kiln.log, the game log, proxy.log, the launcher's own launcher.log (kiln#164), mod logs, crash reports, tick
+// stats. A full-height well; Follow, Pause and Filter in the toolbar; the support report (one zip for a bug report)
+// above the tabs. LogsFor is reused by servers (their Logs page) with its own tabs.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/commands";
@@ -12,12 +12,13 @@ import { TICKS, TickStats } from "./ticks";
 import { EngineStatusList, RestoreVanillaOffer } from "../components/EngineStatus";
 import { SupportReport } from "../components/SupportReport";
 
-export type LogTab = "kiln" | "game" | "proxy" | "mods" | "crash" | "ticks" | "engines";
+export type LogTab = "kiln" | "game" | "proxy" | "launcher" | "mods" | "crash" | "ticks" | "engines";
 function tabLabel(t: TFunction, tab: LogTab): string {
   switch (tab) {
     case "kiln": return "Kiln";
     case "game": return t("logs.tab.game");
     case "proxy": return t("logs.tab.proxy");
+    case "launcher": return t("logs.tab.launcher");
     case "mods": return t("logs.tab.mods");
     case "crash": return t("logs.tab.crash");
     case "ticks": return t("logs.tab.ticks");
@@ -33,7 +34,7 @@ export default function LogsPage() {
 }
 
 /** Logs of a game or a server. `embedded`: inside a layout with its own title (a server); `tabs`: which tabs show. */
-export function LogsFor({ target, folder, embedded, tabs: wanted = ["kiln", "game", "proxy", "mods", "crash", "ticks", "engines"] }: { target: LogTarget; folder?: string; embedded?: boolean; tabs?: LogTab[] }) {
+export function LogsFor({ target, folder, embedded, tabs: wanted = ["kiln", "game", "proxy", "launcher", "mods", "crash", "ticks", "engines"] }: { target: LogTarget; folder?: string; embedded?: boolean; tabs?: LogTab[] }) {
   const t = useT();
   // Engines: the engine plugins' state files, a game's only (engine_status)
   const tabs = "game" in target ? wanted : wanted.filter((tb) => tb !== "engines");
@@ -45,7 +46,7 @@ export function LogsFor({ target, folder, embedded, tabs: wanted = ["kiln", "gam
   const list = files.data ?? [];
   // the files of a tab, the usual one first (kiln.log, enshrouded.log, proxy.log), then the newest
   const MAIN: Partial<Record<LogTab, RegExp>> = { kiln: /(^|\/)kiln\.log$/, game: /(^|\/)enshrouded\.log$/, proxy: /(^|\/)proxy\.log$/ };
-  const KIND: Partial<Record<LogTab, LogFile["kind"]>> = { kiln: "kiln", game: "game", proxy: "proxy", mods: "mod" };
+  const KIND: Partial<Record<LogTab, LogFile["kind"]>> = { kiln: "kiln", game: "game", proxy: "proxy", launcher: "launcher", mods: "mod" };
   const ofTab = (tb: LogTab) => list.filter((f) => f.kind === KIND[tb] && !f.name.endsWith(".jsonl"))
     .sort((a, b) => Number(MAIN[tb]?.test(b.name) ?? 0) - Number(MAIN[tb]?.test(a.name) ?? 0) || b.modified.localeCompare(a.modified));
   const tabFiles = ofTab(tab);
@@ -55,7 +56,9 @@ export function LogsFor({ target, folder, embedded, tabs: wanted = ["kiln", "gam
   const say = files.error ? errorText(files.error) : !isFile ? (tab === "ticks" ? t("logs.say.ticks") : tab === "engines" ? t("logs.say.engines")
     : t("logs.say.crash"))
     : file ? t("logs.say.file", { name: file.name.split("/").pop(), size: fmtBytes(file.size), ago: fmtAgo(file.modified) }) : t("logs.say.notYet");
-  const openFolder = folder && <Button onClick={() => api.appOpenPath(folder).catch((e) => toast.error(e))}>{t("logs.openFolder")}</Button>;
+  // on the Launcher tab: launcher.log shown in its own folder (the launcher's data folder, not the game's)
+  const openPath = tab === "launcher" ? file?.path : folder;
+  const openFolder = openPath && <Button onClick={() => api.appOpenPath(openPath).catch((e) => toast.error(e))}>{t("logs.openFolder")}</Button>;
   const body = (
     <>
       {!embedded && <PageHeader title={t("logs.title")} sub={say} actions={openFolder} />}
