@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "../layout.h"
@@ -48,12 +49,14 @@ struct FakeGame final : LayoutEngine {
     bool pending_set[kSelectionSlots] = {};
     bool open = false;
     int fail_step = -1;
+    uint8_t deselect_error = 0;
     long fault_call = -1;
     bool guards_roll_back = false, commit_rolls_back = false, corrupt_commit = false, rollback_leaks = false;
     long calls = 0, calls_after_fault = 0;
     bool faulted = false;
     int tx_opens = 0, commits = 0, rollbacks = 0, frees = 0, steps = 0, swaps = 0;
     bool rollback_after_commit = false;
+    std::vector<std::string> log;
     std::map<uint32_t, std::vector<uint8_t>> own;  // each item's own bytes (gem, durability, ...): outside the canonical model
 
     bool enter() {
@@ -67,6 +70,7 @@ struct FakeGame final : LayoutEngine {
             if (const Stack* s = live.stack_of(r.pide)) r.contained = s->slot, r.owner = KILN_SLOT_INVENTORY(s->slot);
     }
     void mv(uint64_t from, uint64_t to) {
+        log.emplace_back("move");
         Stack& a = at(from);
         Stack& b = at(to);
         const Stack moving = a, old = b;
@@ -114,14 +118,26 @@ struct FakeGame final : LayoutEngine {
         *out = s ? *s : Stack{};
         return true;
     }
+    void queue_deselect(uint8_t game_slot, uint32_t pide, uint8_t* error) {
+        log.push_back("deselect " + std::to_string(game_slot) + " " + std::to_string(pide));
+        *error = deselect_error;
+        if (*error) return;
+        const int x = selection_index(game_slot);
+        pending[x] = 0, pending_set[x] = true;  // the selection removal, written at the commit
+    }
+    bool deselect(uint8_t game_slot, uint32_t pide, uint32_t, uint8_t* error) override {
+        if (!enter()) return false;
+        if (step()) return *error = 0x11, true;
+        queue_deselect(game_slot, pide, error);
+        return true;
+    }
     bool remove_to(uint8_t game_slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t, uint8_t* error) override {
         if (!enter()) return false;
         if (step()) return *error = 0x11, true;
         if (at(equipped).pide != pide || !is_empty(at(to))) return *error = 0x15, true;
-        *error = 0;
+        queue_deselect(game_slot, pide, error);
+        if (*error) return true;
         mv(equipped, to);
-        const int x = selection_index(game_slot);
-        pending[x] = 0, pending_set[x] = true;  // the selection removal, written at the commit
         return true;
     }
     bool move(uint64_t from, uint64_t to, uint8_t* error) override {
@@ -296,6 +312,78 @@ uint32_t worn(const FakeGame& g, uint8_t game_slot) {
 uint32_t in_cell(const FakeGame& g, uint64_t c) {
     const Stack* s = g.live.stack_at(c);
     return s && !is_empty(*s) ? (s->pide ? s->pide : s->item) : 0;
+}
+
+void run_deselect() {
+    FakeGame g = world();
+    LayoutEngine& engine = g;
+    const SetModel before = g.live;
+    const auto own_before = g.own;
+    std::vector<uint8_t> baseline, staged, expected, done;
+    encode(prefix(), before, &baseline);
+    check(engine.tx_open(false), "deselect only: open one transaction");
+    uint8_t error = 0xFF;
+    check(engine.deselect(kHead, W1, Helm, &error) && error == 0, "deselect only: success clears the native error");
+    check(g.log == std::vector<std::string>{"deselect 5 5001"}, "deselect only: records slot and item entity, no move");
+    encode(prefix(), g.live, &staged);
+    check(staged == baseline, "deselect only: no selection or cell changes before commit");
+    check(engine.commit() && engine.free_arrays(), "deselect only: commit and free succeed");
+    bool selections = true;
+    for (uint32_t x = 0; x < kSelectionSlots; ++x)
+        selections = selections && g.live.equipment[x] == (x == static_cast<uint32_t>(selection_index(kHead)) ? 0 : before.equipment[x]);
+    check(selections, "deselect only: commit clears only the named slot's raw selection");
+    SetModel wanted = before;
+    wanted.equipment[selection_index(kHead)] = 0;
+    encode(prefix(), wanted, &expected);
+    encode(prefix(), g.live, &done);
+    check(done == expected && g.own == own_before && g.swaps == 0, "deselect only: every cell, item and owner stays untouched");
+    check(g.tx_opens == 1 && g.commits == 1 && g.rollbacks == 0 && g.frees == 1, "deselect only: one transaction, one commit, one free");
+}
+
+void run_deselect_error() {
+    FakeGame g = world();
+    LayoutEngine& engine = g;
+    g.deselect_error = 0x2A;
+    std::vector<uint8_t> baseline, after;
+    encode(prefix(), g.live, &baseline);
+    check(engine.tx_open(false), "deselect error: open one transaction");
+    uint8_t error = 0;
+    const bool called = engine.deselect(kHead, W1, Helm, &error);
+    if (called && error == 0) engine.move(g.live.equipment[selection_index(kHead)], slot(S2, 0), &error);
+    check(called && error == 0x2A, "deselect error: the native error propagates through the out parameter");
+    check(g.log == std::vector<std::string>{"deselect 5 5001"} && g.steps == 1 &&
+              std::none_of(std::begin(g.pending_set), std::end(g.pending_set), [](bool pending) { return pending; }),
+          "deselect error: the caller queues no move or selection change after refusal");
+    check(engine.rollback() && engine.free_arrays() && g.commits == 0 && g.rollbacks == 1 && g.frees == 1,
+          "deselect error: one rollback and one free, no commit");
+    encode(prefix(), g.live, &after);
+    check(after == baseline, "deselect error: selection and all cells stay as before");
+
+    FakeGame h = world();
+    h.deselect_error = 0x2A;
+    const SetJob j = job_of(h, to_b());
+    const SetOutcome o = execute_layout(h, j, rules());
+    check(o.status == SetStatus::Refused && o.game_error == 0x2A && o.failed_operation == 0 && o.steps == 1,
+          "remove_to deselect error: the layout reports the native error at the first step");
+    check(h.log == std::vector<std::string>{"deselect 5 5001"} && h.rollbacks == 1 && h.frees == 1 && h.commits == 0,
+          "remove_to deselect error: no transfer or later layout step is queued, one rollback and free");
+    encode(j.prefix, h.live, &after);
+    check(after == j.baseline, "remove_to deselect error: the whole canonical model is restored");
+}
+
+void run_remove_order() {
+    FakeGame g = world();
+    LayoutEngine& engine = g;
+    const uint64_t equipped = g.live.equipment[selection_index(kHead)], to = slot(S2, 0);
+    check(engine.tx_open(false), "remove_to: open one transaction");
+    uint8_t error = 0xFF;
+    check(engine.remove_to(kHead, equipped, to, W1, Helm, &error) && error == 0, "remove_to: deselection and transfer succeed");
+    check(g.log == std::vector<std::string>{"deselect 5 5001", "move"}, "remove_to: deselect slot pide is recorded before move");
+    check(g.live.equipment[selection_index(kHead)] == equipped && in_cell(g, equipped) == 0 && in_cell(g, to) == W1,
+          "remove_to: the stack moves now, selection is unchanged until commit");
+    check(engine.commit() && engine.free_arrays() && g.live.equipment[selection_index(kHead)] == 0 && in_cell(g, to) == W1 &&
+              g.tx_opens == 1 && g.commits == 1 && g.rollbacks == 0 && g.frees == 1,
+          "remove_to: commit clears the selection and keeps the transferred item");
 }
 
 void run_ab_a() {
@@ -600,6 +688,9 @@ int main() {
     run_rules();
     run_snapshot();
     run_reader();
+    run_deselect();
+    run_deselect_error();
+    run_remove_order();
     run_ab_a();
     run_stale();
     run_refusals();

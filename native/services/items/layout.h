@@ -434,6 +434,9 @@ class LayoutEngine : public SetEngine {
 public:
     // the staged stack of one cell (all zero when empty); false: the call faulted
     virtual bool peek(uint64_t cell, Stack* out) = 0;
+    // the game's selection removal of game_slot (cell none) for item entity pide of item, queued in the open
+    // transaction, no move: *error 0 when it took
+    virtual bool deselect(uint8_t game_slot, uint32_t pide, uint32_t item, uint8_t* error) = 0;
     // the game's selection removal of `game_slot` (cell none, item entity `pide` of `item`), then its slot transfer from
     // `equipped` into `to`: *error 0 when both took
     virtual bool remove_to(uint8_t game_slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item, uint8_t* error) = 0;

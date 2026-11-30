@@ -185,12 +185,8 @@ bool g_peek(const Access* a, uint64_t cell, Stack* out) {
     }
 }
 
-// The game's unequip with a declared cell (docs/re/items.md section 24): UnequipItem queues its selection removal
-// (SelectEquipment: remove 1, the cell "none" = 0, the item's ItemInfo and its entity) and then moves the stack with
-// the slot transfer (mode 0, the whole stack) out of the equipment cell; here the destination is `to` instead of the
-// first free Generic cell the game searches for (a search that queues nothing).
-bool g_remove(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item,
-              uint8_t* error) {
+// Only the selection removal: queued on this transaction, with no stack transfer.
+bool g_deselect(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uint32_t pide, uint32_t item, uint8_t* error) {
     __try {
         PtrSize sel{};
         E.read_other(&sel, a->storage, a->acc[A_SLOTSEL], player);
@@ -198,7 +194,22 @@ bool g_remove(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uin
         if (!sel.ptr || !info) return *error = 0x1f, true;
         alignas(8) Result12 out[3] = {};
         E.select_equipment(&out[0], tx, 1, player, sel.ptr, slot, 0, info, pide);
-        if (out[0].error) return *error = out[0].error, true;
+        *error = out[0].error;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's unequip with a declared cell (docs/re/items.md section 24): UnequipItem queues its selection removal
+// (SelectEquipment: remove 1, the cell "none" = 0, the item's ItemInfo and its entity) and then moves the stack with
+// the slot transfer (mode 0, the whole stack) out of the equipment cell; here the destination is `to` instead of the
+// first free Generic cell the game searches for (a search that queues nothing).
+bool g_remove(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item,
+              uint8_t* error) {
+    __try {
+        if (!g_deselect(tx, a, player, slot, pide, item, error)) return false;
+        if (*error) return true;
         alignas(8) Result12 moved[3] = {};
         E.slot_transfer(&moved[0], tx, to, equipped, 0);
         *error = moved[0].error ? moved[0].error : moved[0].value != 1 ? 0x11 : 0;
@@ -230,6 +241,9 @@ public:
         return roots_ ? g_read_roots(&reader_, &l_, player_, *roots_, m, st) : g_read(&reader_, &l_, player_, m, st);
     }
     bool peek(uint64_t cell, Stack* out) override { return g_peek(&a_, cell, out); }
+    bool deselect(uint8_t slot, uint32_t pide, uint32_t item, uint8_t* error) override {
+        return g_deselect(tx_, &a_, player_, slot, pide, item, error);
+    }
     bool remove_to(uint8_t slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item, uint8_t* error) override {
         return g_remove(tx_, &a_, player_, slot, equipped, to, pide, item, error);
     }
