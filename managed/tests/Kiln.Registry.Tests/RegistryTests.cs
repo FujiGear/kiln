@@ -212,6 +212,41 @@ public class RegistryTests
     }
 
     [Fact]
+    public void DifficultyPresetsRegistryIsTyped()
+    {
+        Assert.Equal(typeof(RegistryEntries<DifficultyPresetEntry>), typeof(RegistryStage).GetProperty("DifficultyPresets")!.PropertyType);
+        Assert.Equal("0.1.0", RegistrySchema.Versions["difficultyPresets"]);
+        var cells = new FakeCells();
+        cells.Values[(DifficultyPresetFields.PresetId, -1)] = "hard";
+        var hard = new DifficultyPresetEntry(RegistryId.Game("hard"), cells);
+        hard.PlayerHealthFactor = 2.5;
+        hard.TombstoneMode = DifficultyPresetTombstoneMode.NoTombstone;
+        hard.DayTimeDuration = TimeSpan.FromSeconds(90);
+        Assert.Equal(RegistryId.Game("hard"), hard.Id);
+        Assert.Equal("difficultyPresets", hard.Registry);
+        Assert.Equal("Hard", hard.DisplayName);
+        Assert.Equal(DifficultyPresetIdentity.Hard, hard.PresetId);
+        Assert.Null(typeof(DifficultyPresetEntry).GetProperty("PresetId")!.SetMethod);
+        Assert.True(RegistrySchema.Find("difficultyPresets.presetId")!.ReadOnly);
+        Assert.Equal(2.5, hard.PlayerHealthFactor);
+        Assert.Equal(DifficultyPresetTombstoneMode.NoTombstone, hard.TombstoneMode);
+        Assert.Equal(TimeSpan.FromSeconds(90), hard.DayTimeDuration);
+        Assert.Equal(new[]
+        {
+            $"set {DifficultyPresetFields.PlayerHealthFactor:x8}[-1] = 2.5",
+            $"set {DifficultyPresetFields.TombstoneMode:x8}[-1] = noTombstone",
+            $"set {DifficultyPresetFields.DayTimeDuration:x8}[-1] = 00:01:30",
+        }, cells.Edits);
+        foreach (var field in new[] { "playerHealthFactor", "tombstoneMode", "dayTimeDuration" })
+        {
+            var spec = RegistrySchema.Find("difficultyPresets." + field)!;
+            Assert.Equal(RegistryApplies.Restart, spec.Applies);
+            Assert.Equal("serverOnly", spec.JoinedClient);
+            Assert.False(spec.ReadOnly);
+        }
+    }
+
+    [Fact]
     public void MovementRegistryIsTyped()
     {
         // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall

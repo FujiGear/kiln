@@ -47,6 +47,7 @@
 [KILNX031]Kiln.Registry.MovementStepHeight.Props.set -> void
 [KILNX031]Kiln.Registry.MovementStepHeight.Voxels.get -> double
 [KILNX031]Kiln.Registry.MovementStepHeight.Voxels.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.DifficultyPresets.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.DifficultyPresetEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Movement.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MovementEntry!>!
 [KILNX031]Kiln.Registry.BalanceFishing
 [KILNX031]Kiln.Registry.BalanceFishing.Easy.get -> Kiln.Registry.BalanceFishingEasy!
