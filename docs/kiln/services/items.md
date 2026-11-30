@@ -199,6 +199,16 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   `DisplayName`, else its base item's name). On a dedicated server (no texts in its data), and until the game's texts are read
   (the first call starts that in the background), the English name Kiln ships. Null for an id Kiln knows no name of
   (`ItemInfo.DisplayName` is never null: it ends with a name made from the debug name). Icons: `Ui.ItemImage` ([ui.md](../ui.md#item-icons-and-names)).
+- **The item itself, or what a slot shows** (since 0.2.0-dev.32): `DisplayName` names the item itself; for what a player sees
+  in a slot use `InventorySlot.DisplayName` / `InventorySlot.ShownItem`. A building tool's slot holds the shape or brush last
+  picked with it (the Construction Hammer's slot holds e.g. `Blueprint_Terrain_05m`), and the game names and draws that slot
+  as the tool. `Items.ShownAs(item)` and `ItemInfo.ShownAs` give the item shown (a shape: the Construction Hammer; a Decay
+  shape: the Decay Tool; an Overgrowth brush: the Overgrowth Tool; a Sparkworks item: the Sparkworks Tool; a villager: the
+  Summoning Staff); `InventorySlot.DisplayName`, `InventorySlot.ShownItem` and `PlayerItem.DisplayName` follow it, and
+  `ui.ItemIconAsShown(item)` draws it. `ItemInfo.DisplayName`, `Items.DisplayName`, `DisplayNameIn`, `Description` and the
+  registries' entry names keep the item's own name, so every shape stays apart in catalogs and search; the shown item's name
+  by id is `Items.DisplayName(Items.ShownAs(item))`. Give, take and move `InventorySlot.Item`. Table and sources:
+  [display names](../modding/display-names.md#the-item-the-game-shows).
 - Descriptions and names in a chosen language (since 0.2.0-dev.31.13, mod API 0.2.22; any side, any thread, never waits):
   `Items.Description(item)` / `Items.DescriptionIn(item, language)` (the description without markup),
   `Items.DisplayNameIn(item, language)` and `Items.TextTags(item)` (the loca tag ids of the item type's name, caption,

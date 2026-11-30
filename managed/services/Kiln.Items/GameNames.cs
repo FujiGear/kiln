@@ -142,6 +142,7 @@ internal static class GameNames
     {
         public required GameNameLayout Layout;
         public required Dictionary<uint, Guid> Items;                              // the game's item ids -> GUIDs
+        public Dictionary<uint, Guid> NewItems = new();                            // kiln.content's new items listed then -> GUIDs
         public required Dictionary<uint, (uint NameTag, uint Item)> Workshops;
         public required Dictionary<uint, (uint NameTag, uint FirstOutput)> Recipes;
     }
@@ -235,17 +236,19 @@ internal static class GameNames
             if (ResourceStore.Available && GameNameLayout.Reflected() is { } layout)
             {
                 var items = new Dictionary<uint, Guid>();
+                var added = new Dictionary<uint, Guid>();
                 Span<byte> g = stackalloc byte[16];
                 foreach (var id in ResourceStore.List(ItemInfoType))
-                    if (id.Part == 0 && !ResourceStore.IsNew(id))
+                    if (id.Part == 0)
                     {
                         id.Guid.TryWriteBytes(g);
-                        items.TryAdd(GameNameData.Fnv16(g), id.Guid);
+                        (ResourceStore.IsNew(id) ? added : items).TryAdd(GameNameData.Fnv16(g), id.Guid);
                     }
                 d = new Loaded
                 {
                     Layout = layout,
                     Items = items,
+                    NewItems = added,
                     Workshops = One("keen::WorkshopRegistryResource") is { } w ? GameNameData.Workshops(w, layout) : new(),
                     Recipes = One("keen::RecipeRegistryResource") is { } r ? GameNameData.Recipes(r, layout) : new(),
                 };
@@ -282,6 +285,11 @@ internal static class GameNames
     /// worker thread) the first call reads the data now; else null until it is read.</summary>
     public static Guid? ItemGuid(ItemId id, bool wait = false) =>
         Data(wait) is { } d && d.Items.TryGetValue(id.Value, out var g) ? g : null;
+
+    /// <summary>The GUID of an item's ItemInfo resource: a game item's (<see cref="ItemGuid"/>), else a new item's of
+    /// kiln.content listed when the data was read (since 0.2.0-dev.32: ShownItems reads its flags). Never waits.</summary>
+    public static Guid? AnyItemGuid(ItemId id) =>
+        Data() is { } d && (d.Items.TryGetValue(id.Value, out var g) || d.NewItems.TryGetValue(id.Value, out g)) ? g : null;
 
     /// <summary>The text of a loca tag in <see cref="Language"/>, markup out and trimmed; null while the table loads (GameTextStore
     /// reads it on a worker, started here), on a server (no texts in its data), or for an unknown or empty text. A language the

@@ -190,6 +190,11 @@ internal static class ContentNames
 
     [ThreadStatic] private static int _depth;
 
+    /// <summary>Kiln.Items' ShownItems asks this (by reflection, since 0.2.0-dev.32) for a new item's GUID: the GUID of its
+    /// ItemInfo resource, whose flags say what a slot holding it shows on a client that joined another's world. Null: no new
+    /// item (yet) by this id. Never waits (a miss reads the listing again in the background, as <see cref="Find"/>).</summary>
+    internal static Guid? GuidOf(uint id) => Find(id)?.Guid;
+
     /// <summary>Kiln.Items' <c>Items.DisplayName</c> asks this (by reflection) for a new item's name: its definition's, else its
     /// base item's (a new item keeps the base's texts where its definition gives none). Null: no new item (yet) by this id.</summary>
     internal static string? NameOf(uint id, string language)

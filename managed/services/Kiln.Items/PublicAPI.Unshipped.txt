@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.InventorySlot.ShownItem.get -> Kiln.ItemId
+Kiln.ItemInfo.ShownAs.get -> Kiln.ItemId
+static Kiln.Items.ShownAs(Kiln.ItemId item) -> Kiln.ItemId

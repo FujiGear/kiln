@@ -331,32 +331,52 @@ public static class DisplayNames
 
     // ---- items (Kiln.Items), for the types of services that do not reference it ------------------------------------
 
-    /// <summary>Tests: what Kiln.Items would answer.</summary>
+    /// <summary>Tests: what Kiln.Items would answer for the item itself (and for the item shown, without
+    /// <see cref="ItemAsShownOverride"/>).</summary>
     internal static Func<uint, string?, (string Name, DisplayNameSource Source)?>? ItemOverride;
 
-    private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items;
+    /// <summary>Tests: what Kiln.Items would answer for the item a slot or a hand shows (<see cref="ItemAsShown"/>).</summary>
+    internal static Func<uint, string?, (string Name, DisplayNameSource Source)?>? ItemAsShownOverride;
+
+    private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items, _itemsShown;
     private static int _itemsTried;
 
     /// <summary>An item's name as <c>ItemInfo.DisplayName</c> gives it (Kiln.Items' chain: the game's text, Kiln's shipped name,
-    /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). Kiln.Items is found by
-    /// reflection: the services that name items without referencing it (Kiln.Players' PlayerItem) use this.</summary>
+    /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). It names the item itself
+    /// (a placed prop's item, a voxel material's label), never the building tool a slot shows for it: for what sits in a
+    /// slot or a hand use <see cref="ItemAsShown"/>. Kiln.Items is found by reflection: the services that name items without
+    /// referencing it (Kiln.Build's props, Kiln.Content's voxel materials) use this.</summary>
     internal static (string Name, DisplayNameSource Source) Item(uint id, string? debugName, string? language = null)
     {
-        if (id != 0 && ItemLookup(id, language) is { } known) return known;
+        if (id != 0 && ItemLookup(id, language, shown: false) is { } known) return known;
         return (Derived(debugName, id == 0 ? null : $"item_{id:x8}"), DisplayNameSource.Derived);
     }
 
-    private static (string Name, DisplayNameSource Source)? ItemLookup(uint id, string? language)
+    /// <summary>The name players see for an item in a slot or a hand (since 0.2.0-dev.32): as <see cref="Item"/>, of the item
+    /// the game shows for it (Kiln.Items' <c>Items.ShownAs</c>: a building tool's slot holds the shape or brush last picked
+    /// with it and is named as the tool), as <c>InventorySlot.DisplayName</c> gives it. Kiln.Players' <c>PlayerItem</c> (a held,
+    /// worn or used item) uses this.</summary>
+    internal static (string Name, DisplayNameSource Source) ItemAsShown(uint id, string? debugName, string? language = null)
     {
+        if (id != 0 && ItemLookup(id, language, shown: true) is { } known) return known;
+        return (Derived(debugName, id == 0 ? null : $"item_{id:x8}"), DisplayNameSource.Derived);
+    }
+
+    private static (string Name, DisplayNameSource Source)? ItemLookup(uint id, string? language, bool shown)
+    {
+        if (shown && ItemAsShownOverride is { } so) return so(id, language);
         if (ItemOverride is { } o) return o(id, language);
         if (Interlocked.Exchange(ref _itemsTried, 1) == 0)
         {
             try
             {
-                var m = Type.GetType("Kiln.ItemNames, Kiln.Items")?.GetMethod("Known",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(uint), typeof(string)]);
-                if (m != null) Volatile.Write(ref _items, m.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
+                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
+                                                           System.Reflection.BindingFlags.NonPublic;
+                var names = Type.GetType("Kiln.ItemNames, Kiln.Items");
+                if (names?.GetMethod("KnownAsShown", Any, [typeof(uint), typeof(string)]) is { } a)
+                    Volatile.Write(ref _itemsShown, a.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
+                if (names?.GetMethod("Known", Any, [typeof(uint), typeof(string)]) is { } m)
+                    Volatile.Write(ref _items, m.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
             }
             catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
                                            or MemberAccessException or BadImageFormatException)
@@ -366,7 +386,9 @@ public static class DisplayNames
         }
         try
         {
-            return Volatile.Read(ref _items) is { } f ? f(id, language) : null;
+            // a Kiln.Items without the shown chain (never in one release): the item's own name
+            var f = shown ? Volatile.Read(ref _itemsShown) ?? Volatile.Read(ref _items) : Volatile.Read(ref _items);
+            return f is { } call ? call(id, language) : null;
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {
@@ -637,6 +659,7 @@ public static class DisplayNames
     {
         EnglishOverride = null;
         ItemOverride = null;
+        ItemAsShownOverride = null;
         ResourceTagOverride = null;
         lock (ResourceTags) ResourceTags.Clear();
         GameNameTags.Buffs.ResetForTests();

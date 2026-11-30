@@ -139,6 +139,10 @@ public sealed record ItemInfo(
     /// <see cref="DisplayNameSource"/> says which: a mod that wants to know whether any source names the item (and fall
     /// back to a name of its own) tests <c>DisplayNameSource != DisplayNameSource.Derived</c>. Worked out at each read
     /// (the game's texts load in the background). Setting it (<c>with { DisplayName = ... }</c>) sets the catalog name.
+    /// It names the item itself: every shape and blueprint has a name of its own ("Single Terrain Block 0,5m"), as catalogs,
+    /// search and the registries' entries name it. For what a player sees in a slot, where the game shows a building tool's
+    /// shape or brush as the tool ("Construction Hammer"), use <see cref="InventorySlot.DisplayName"/> and
+    /// <see cref="InventorySlot.ShownItem"/> (or <see cref="ShownAs"/> with <see cref="Items.DisplayName(ItemId)"/>).
     /// </summary>
     /// <remarks>Any thread; never waits.</remarks>
     [System.Diagnostics.CodeAnalysis.NotNull]
@@ -152,6 +156,19 @@ public sealed record ItemInfo(
     /// name for the item. Since 0.2.0-dev.31.35.</summary>
     /// <remarks>Any thread; never waits.</remarks>
     public DisplayNameSource DisplayNameSource => ItemNames.Of(Id.Value, _catalogName, Name).Source;
+
+    /// <summary>
+    /// The item the game shows for this one in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32): <see cref="Id"/>
+    /// itself, except for the items the game shows as a building tool, by their <see cref="Flags"/> as the game's item view
+    /// reads them: a blueprint (a building or terrain shape, IsBlueprint) as the Construction Hammer, an Overgrowth brush as
+    /// the Overgrowth Tool, a Decay shape as the Decay Tool, a Sparkworks item as the Sparkworks Tool, a villager (IsNpc) as
+    /// the Summoning Staff; the improved tools as their tool too, as the game shows them. A tool's slot holds the shape or
+    /// brush last picked with it, so this is what a player sees there (<see cref="InventorySlot.ShownItem"/>,
+    /// <see cref="InventorySlot.DisplayName"/>). <see cref="DisplayName"/> keeps naming this item itself; the name of the item
+    /// shown is <c>Items.DisplayName(info.ShownAs)</c>. See <see cref="Items.ShownAs"/>.
+    /// </summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public ItemId ShownAs => new(ShownItems.ShownOf(Id.Value, Flags));
 
     /// <summary>The same as <see cref="DisplayName"/>, never null (kept for mods built before 0.2.0-dev.31.35, when it was
     /// the catalog name or else the debug name).</summary>
@@ -328,14 +345,24 @@ public sealed record InventorySlot(
     /// <summary>True when the slot holds no item or a count of 0.</summary>
     public bool IsEmpty => Item.IsNone || Count == 0;
 
-    /// <summary>The name players see for the slot's item, as <see cref="ItemInfo.DisplayName"/> gives it; "Empty" for a slot
-    /// without an item. Never null or empty. Since 0.2.0-dev.31.35.</summary>
+    /// <summary>The item the game shows in this slot (since 0.2.0-dev.32): <see cref="Item"/>, except in a building tool's
+    /// slot, which holds the shape or brush last picked with it and shows the tool (<see cref="Items.ShownAs"/>);
+    /// <see cref="ItemId.None"/> for a slot without an item. <see cref="DisplayName"/> names it; draw its icon with
+    /// <c>ui.ItemIconAsShown(slot.Item)</c>. Give, take and move <see cref="Item"/>.</summary>
     /// <remarks>Any thread; never waits.</remarks>
-    public string DisplayName => Item.IsNone ? DisplayNames.EmptySlot : ItemNames.Of(Item).Name;
+    public ItemId ShownItem => Item.IsNone ? ItemId.None : Items.ShownAs(Item);
+
+    /// <summary>The name players see in the slot: the <see cref="ItemInfo.DisplayName"/> chain's name of
+    /// <see cref="ShownItem"/> (since 0.2.0-dev.32: a building tool's slot is named as the tool, "Construction Hammer", as
+    /// the game names it, though <see cref="Item"/> is the shape last picked with it); "Empty" for a slot without an item.
+    /// Never null or empty. Since 0.2.0-dev.31.35. The name of <see cref="Item"/> itself is
+    /// <see cref="Items.DisplayName(ItemId)"/>.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => Item.IsNone ? DisplayNames.EmptySlot : ItemNames.OfShown(Item).Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for an empty slot too).
     /// Since 0.2.0-dev.31.35.</summary>
-    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
+    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.OfShown(Item).Source;
 
     /// <summary>The item in this slot as one particular item, with the stamp kiln.items gave it at this read: equal to
     /// the <c>Ref</c> of the same item in a give, take or move result and in any later read while it lives.
