@@ -104,12 +104,12 @@ for (const [size, viewport] of SIZES) {
       await expect(list).toHaveScreenshot(`content-entry-picker-${size}.png`, LOOK);
       // an entry nobody has a display name for: the guess, in its own style
       await box.fill("Drop_Test");
-      await expect(list.getByRole("option", { name: /Drop_Test_Creature_A/ })).toBeVisible(LOAD);
+      await expect(list.locator('[role="option"][title*="Drop_Test_Creature_A"]')).toBeVisible(LOAD);
       await still(page);
       await expect(list).toHaveScreenshot(`content-entry-picker-guess-${size}.png`, LOOK);
       // a recipe's card: what it makes as its name and tile, its ingredients as rows, its fields as typed controls
       await box.fill("Recipe_Test_Weapon_Sword_T1");
-      await list.getByRole("option", { name: /Recipe_Test_Weapon_Sword_T1/ }).click(LOAD);
+      await list.locator('[role="option"][title*="Recipe_Test_Weapon_Sword_T1"]').click(LOAD);
       const entry = page.locator(".ka-entry");
       await expect(entry.getByRole("group", { name: "Needs" })).toBeVisible(LOAD);
       await still(page);

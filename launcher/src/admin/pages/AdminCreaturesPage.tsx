@@ -107,7 +107,7 @@ function NearCard({ players, onPick, picked }: { players: AdminPlayer[]; onPick:
             columns={[
               { key: "e", header: t("admin.combat.colEntity"), width: "80px", render: (r) => <span className="k-mono">{r.entity}</span> },
               // what players call it (the catalog's name for the template); the template name is the small text
-              { key: "n", header: t("admin.spawn.creature"), render: (r) => <span className="ka-item-cell"><CreatureIcon kind={r.kind} size={30} /><NameId name={<Name label={creature(r.templateName)} />} id={r.templateName} /></span> },
+              { key: "n", header: t("admin.spawn.creature"), render: (r) => <span className="ka-item-cell"><CreatureIcon kind={r.kind} size={30} /><NameId name={<Name label={creature(r.templateName)} rawId={r.templateName} />} /></span> },
               { key: "l", header: t("admin.players.level"), width: "60px", align: "right", render: (r) => r.level },
               { key: "s", header: t("admin.players.colState"), width: "110px", render: (r) => (r.dead ? <Badge tone="err">{t("admin.combat.dead")}</Badge> : r.state) },
               { key: "h", header: t("admin.players.colHealth"), width: "120px", render: (r) => <HealthBar health={r.health} max={r.healthMax} /> },
@@ -171,7 +171,7 @@ function InspectCard({ entity, setEntity, players }: { entity: number | null; se
         {c ? (
           <>
             <div className="ka-inline">
-              <CreatureIcon kind={c.kind} size={38} /><span><b><Name label={creature(c.templateName)} /></b> <span className="k-hint k-mono">{c.templateName}</span></span> <Badge>{c.kind}</Badge> <Badge tone="info">{c.faction}</Badge> {c.layers ? <Badge tone="ember">{t("admin.creatures.layers", { n: c.layers })}</Badge> : null}
+              <CreatureIcon kind={c.kind} size={38} /><span><b><Name label={creature(c.templateName)} rawId={c.templateName} /></b></span> <Badge>{c.kind}</Badge> <Badge tone="info">{c.faction}</Badge> {c.layers ? <Badge tone="ember">{t("admin.creatures.layers", { n: c.layers })}</Badge> : null}
               <HealthBar health={c.health} max={c.healthMax} />
             </div>
             <KeyValue rows={[
@@ -272,7 +272,7 @@ function FieldValue({ field, c, value, onChange }: { field: string; c: Creature;
 /** Who a command aims at: a player in the world, or any entity id typed as it is. */
 function TargetPicker({ players, value, onChange }: { players: AdminPlayer[]; value: number | null; onChange: (e: number | null) => void }) {
   const t = useT();
-  const options = useMemo<PickOption[]>(() => players.map((p) => ({ id: String(p.entity), name: playerName(p), sub: `#${p.entity}` })), [players]);
+  const options = useMemo<PickOption[]>(() => players.map((p) => ({ id: String(p.entity), name: playerName(p), ref: `#${p.entity}` })), [players]);
   return (
     <EntityPicker aria-label={t("admin.creatures.targetEntity")} placeholder={t("admin.creatures.targetPick")} rawPlaceholder={t("admin.creatures.targetPlaceholder")} value={value === null ? "" : String(value)} options={options}
       normalizeRaw={(s) => (/^#?\d+$/.test(s.trim()) ? s.trim().replace(/^#/, "") : null)} onChange={(v) => onChange(v && Number(v) >= 1 ? Number(v) : null)} />
@@ -311,7 +311,7 @@ function CatalogCard({ players, onSpawned }: { players: AdminPlayer[]; onSpawned
         {q.error ? <div className="k-error-text">{q.error.message}</div> : null}
         <Table aria-label={t("admin.creatures.catalogTable")} rows={list} rowKey={(tpl) => tpl.guid} maxHeight={380}
           columns={[
-            { key: "n", header: t("admin.spawn.colTemplate"), render: (tpl) => <span className="ka-item-cell"><CreatureIcon kind={tpl.kind} boss={tpl.boss} modded={tpl.runtime} size={30} /><NameId name={<Name label={creatureLabel(tpl)} />} id={tpl.name} /></span>, sort: (a, b) => creatureLabel(a).name.localeCompare(creatureLabel(b).name) },
+            { key: "n", header: t("admin.spawn.colTemplate"), render: (tpl) => <span className="ka-item-cell"><CreatureIcon kind={tpl.kind} boss={tpl.boss} modded={tpl.runtime} size={30} /><NameId name={<Name label={creatureLabel(tpl)} rawId={tpl.name} />} /></span>, sort: (a, b) => creatureLabel(a).name.localeCompare(creatureLabel(b).name) },
             { key: "k", header: t("admin.items.colKind"), width: "90px", render: (tpl) => tpl.kind },
             { key: "f", header: t("admin.creatures.faction"), width: "110px", render: (tpl) => tpl.faction },
             { key: "l", header: t("admin.players.level"), width: "80px", render: (tpl) => `${tpl.level}-${tpl.levelMax}` },

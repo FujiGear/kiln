@@ -1,6 +1,6 @@
 // What the admin pages call an item, a creature or a registry entry. The name players see leads everywhere (owner
-// 2026-11-29: never "Material_T2_Ore_Copper" as a name); a debug name is only the small second line, a search key and
-// the raw-id box. Where a name comes from, best first:
+// 2026-11-29: never "Material_T2_Ore_Copper" as a name, nor as a line under it); a debug name is only a hover title
+// and screen-reader text (<Name rawId>, EntityPicker), a search key and the raw-id box. Where a name comes from, best first:
 //   1. the host's game names in the UI language (AdminHost.gameNames: the Kiln Launcher gives its own game art's
 //      names/names.json, made from the user's installed game, by item number; Kilnwarden its asset API);
 //   2. what the server says (item_search's `name`, content_search's `display`, creature_catalog's `display`: the
@@ -128,10 +128,18 @@ export function entryLabel(h: NamedEntry, src: NameSources = {}): Label {
 
 /** A label as text in a row, a cell or a title: a real name as it is; a guess in its subtle style, with a tooltip that
  *  says what it is. */
-export function Name({ label }: { label: Label }): ReactNode {
+/** A name as players see it; a guess in its own style. `rawId`: what it is inside the game (its debug name, its
+ *  number), never drawn as text: the name's hover title, and visually hidden text for screen readers. */
+export function Name({ label, rawId }: { label: Label; rawId?: string | null }): ReactNode {
   const t = useT();
-  if (!label.guess) return label.name;
-  return <span className="ka-name-guess" title={t("admin.pick.name.guess")}>{label.name}</span>;
+  const id = rawId?.trim() && rawId.trim() !== label.name ? rawId.trim() : null;
+  if (!label.guess && !id) return label.name;
+  const guess = t("admin.pick.name.guess");
+  return (
+    <span className={label.guess ? "ka-name-guess" : undefined} title={label.guess ? (id ? `${guess}\n${id}` : guess) : id!} data-raw-id={id ?? undefined}>
+      {label.name}{id ? <span className="k-sr-only"> ({id})</span> : null}
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------- the host's game names

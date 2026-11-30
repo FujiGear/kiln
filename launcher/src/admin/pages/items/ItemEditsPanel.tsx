@@ -101,8 +101,8 @@ export function ItemEditsPanel({ item }: { item?: string }) {
       </> : null}
       <Table aria-label={t("admin.itemEdits.saved")} rows={list.data ?? []} rowKey={(r) => `${r.item}|${r.field}`}
         columns={[
-          // the item by a readable name (the picker above shows its real one); its debug name is the small text
-          { key: "i", header: t("admin.itemEdits.item"), render: (r) => <NameId name={<Name label={itemLabel({ debug: r.item.replace(/^game:/i, "") })} />} id={r.item} /> },
+          // the item by a readable name (the picker above shows its real one); its debug name is only its hover title
+          { key: "i", header: t("admin.itemEdits.item"), render: (r) => <NameId name={<Name label={itemLabel({ debug: r.item.replace(/^game:/i, "") })} rawId={r.item} />} /> },
           { key: "f", header: t("admin.itemEdits.field"), render: (r) => <span className="k-mono">{r.field}</span> },
           { key: "v", header: t("admin.itemEdits.value"), render: (r) => String(r.value) },
           { key: "a", header: t("admin.itemEdits.when"), render: (r) => <AppliesBadge applies={r.applies} /> },

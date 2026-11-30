@@ -71,7 +71,7 @@ function GameDataPage() {
                 <Table aria-label={t("admin.gameData.entries")} rows={browse.data ?? []} rowKey={(h) => h.id} maxHeight={420} selectedKey={entry?.section === only ? entry.id : null} onRowClick={setEntry}
                   empty={<EmptyState title={t("admin.gameData.nothingFound")} hint={t("admin.gameData.nothingFoundHint")} />}
                   columns={[
-                    { key: "n", header: t("admin.gameData.entry"), render: (h) => <span className="ka-item-cell"><EntryIcon hit={{ kind: h.section, name: h.name }} size={30} /><NameId name={<><Name label={shown(h)} /> {h.modified ? <Badge tone="ember">{t("admin.gameData.changed")}</Badge> : null} {h.clone ? <Badge tone="info">{t("admin.gameData.clone")}</Badge> : null}</>} id={h.name} /></span>, sort: (a, b) => shown(a).name.localeCompare(shown(b).name) },
+                    { key: "n", header: t("admin.gameData.entry"), render: (h) => <span className="ka-item-cell"><EntryIcon hit={{ kind: h.section, name: h.name }} size={30} /><NameId name={<><Name label={shown(h)} rawId={h.name} /> {h.modified ? <Badge tone="ember">{t("admin.gameData.changed")}</Badge> : null} {h.clone ? <Badge tone="info">{t("admin.gameData.clone")}</Badge> : null}</>} /></span>, sort: (a, b) => shown(a).name.localeCompare(shown(b).name) },
                     { key: "i", header: t("admin.items.colId"), width: "110px", render: (h) => <span className="k-mono">{h.id}</span> },
                   ]} />
               ) : <span className="k-hint">{t("admin.gameData.browseHint")}</span>}
@@ -143,8 +143,8 @@ function EntryCard({ hit }: { hit: Hit }) {
       <span className="ka-entry-head">
         <EntryIcon hit={{ kind: hit.section, name: hit.name }} size={48} />
         <span className="ka-entry-titles">
-          <span className="ka-entry-name"><Name label={entryLabel(asHit(hit), { game })} /></span>
-          <span className="ka-entry-sub"><span className="k-badge k-tone-ember">{hit.section}</span><span className="k-mono">{hit.name}</span>{hit.id ? <span className="k-mono">{hit.id}</span> : null}{hit.guid ? <span className="k-mono">{hit.guid}</span> : null}</span>
+          <span className="ka-entry-name"><Name label={entryLabel(asHit(hit), { game })} rawId={[hit.name, hit.id, hit.guid].filter(Boolean).join(" · ")} /></span>
+          <span className="ka-entry-sub"><span className="k-badge k-tone-ember">{hit.section}</span></span>
         </span>
       </span>}
       actions={canReset && (hit.modified || touched.size) ? <Button size="s" variant="ghost" loading={reset.isPending} title={t("admin.gameData.resetAllTip")} onClick={() => void resetAll()}>{t("admin.gameData.resetAll")}</Button> : null}>

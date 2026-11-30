@@ -32,7 +32,7 @@ export function playerOptions(players: readonly KnownPlayer[], exclude: readonly
   return [...by.values()]
     .sort((a, b) => Number(!!b.online) - Number(!!a.online) || Number(!a.name) - Number(!b.name) || (a.name ?? "").localeCompare(b.name ?? "") || a.steamId.localeCompare(b.steamId))
     .map((p) => ({
-      id: p.steamId, name: p.name || tr("admin.players.unknown"), sub: p.steamId,
+      id: p.steamId, name: p.name || tr("admin.players.unknown"), ref: p.steamId,
       tags: p.online ? [{ label: tr("admin.pick.player.online"), tone: "ok" }] : [],
       group: p.online ? tr("admin.pick.player.inWorld") : tr("admin.pick.player.seen"), data: p,
     }));

@@ -84,8 +84,8 @@ function Lookup() {
   );
 }
 
-/** A recipe's ingredients or results as rows: the item's icon and the name players see (its debug name small under
- *  it), and how many (a stepper where the registry lets the count be set). */
+/** A recipe's ingredients or results as rows: the item's icon and the name players see (its debug name only its hover
+ *  title), and how many (a stepper where the registry lets the count be set). */
 function IngredientRows({ title, stacks, prefix, count }: { title: string; stacks?: RecipeStack[]; prefix: string; count: (path: string, shown: ReactNode) => ReactNode }) {
   const t = useT();
   const mod = useModItemNames();
@@ -99,7 +99,7 @@ function IngredientRows({ title, stacks, prefix, count }: { title: string; stack
           <ItemIcon name={i.name ?? null} size={36} />
           <span className="ka-ingredient-name">
             {i.name
-              ? <><span className="ka-ingredient-shown"><Name label={itemLabel({ id: i.id ?? i.item, debug: i.name, name: i.display }, { game, mod })} /></span><small className="k-mono">{i.name}</small></>
+              ? <span className="ka-ingredient-shown"><Name label={itemLabel({ id: i.id ?? i.item, debug: i.name, name: i.display }, { game, mod })} rawId={i.name} /></span>
               : <span className="ka-ingredient-shown">{i.category && i.category !== "0" ? t("admin.content.anyOfCategory", { category: String(i.category) }) : i.item}</span>}
           </span>
           <span className="ka-ingredient-count">{count(`${prefix}[${n}].count`, <span className="k-mono">× {i.count}</span>)}</span>
@@ -133,7 +133,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   if (q.error) return <Banner tone="warn">{q.error.message}</Banner>;
   const x = q.data;
   if (!x) return <div className="k-muted">{t("admin.content.readingName", { name: entryLabel({ kind, name }, { game, mod }).name })}</div>;
-  // what players call the entry: it leads the card and the toasts; the debug name is in the small line
+  // what players call the entry: it leads the card and the toasts; the debug name and ids are only its hover title
   const shown = entryLabel({ kind, id: x.id, name: x.name, display: x.display, item: x.item, icon: x.icon }, { game, mod });
   const f0 = filter.toLowerCase();
   const list = x.fields.filter((f) => (!editable || f.writable) && (!changedOnly || f.changed) && (!f0 || f.path.toLowerCase().includes(f0))).sort((a, b) => Number(!!b.changed) - Number(!!a.changed));
@@ -183,12 +183,11 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
       <span className="ka-entry-head">
         <EntryIcon hit={{ kind, name: x.name, icon: x.icon, rarity: x.rarity, category: x.category }} size={48} />
         <span className="ka-entry-titles">
-          <span className={cx("ka-entry-name", rarityTone(x.rarity))}><Name label={shown} /></span>
+          <span className={cx("ka-entry-name", rarityTone(x.rarity))}><Name label={shown} rawId={[x.name, x.id, x.guid].filter(Boolean).join(" · ")} /></span>
           <span className="ka-entry-sub">
             <span className="k-badge k-tone-ember">{kinds().find((k) => k.id === kind)?.label ?? kind}</span>
             {x.category && !/^\d+$/.test(x.category) ? <span className="k-badge k-tone-idle">{categoryLabel(x.category)}</span> : null}
             {x.rarity && !/^\d+$/.test(x.rarity) ? <span className={cx("k-badge", rarityTone(x.rarity))}>{rarityWord(x.rarity)}</span> : null}
-            <span className="k-mono">{x.name}</span><span className="k-mono">{x.id}</span><span className="k-mono">{x.guid}</span>
           </span>
         </span>
       </span>}
@@ -202,7 +201,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
               <tr key={s.index}>
                 <td>{s.index}</td>
                 <td><span className="ka-item-cell"><ItemIcon name={s.name ?? null} size={34} /><span className="ka-ingredient-name">{s.name
-                  ? <><span className="ka-ingredient-shown"><Name label={itemLabel({ id: s.id ?? s.item, debug: s.name, name: s.display }, { game, mod })} /></span><small className="k-mono">{s.name}</small></>
+                  ? <span className="ka-ingredient-shown"><Name label={itemLabel({ id: s.id ?? s.item, debug: s.name, name: s.display }, { game, mod })} rawId={s.name} /></span>
                   : <span className="ka-ingredient-shown k-mono">{s.item}</span>}</span></span></td>
                 <td className="num"><span className="ka-inline" style={{ justifyContent: "flex-end" }}>{cell(`[${s.index}].countMin`, s.countMin)}<span>–</span>{cell(`[${s.index}].countMax`, s.countMax)}</span></td>
                 <td className="num">{cell(`[${s.index}].spawnProbability`, s.chance)}</td>
@@ -324,7 +323,7 @@ function DefinitionStacks({ title, list, names, defs }: { title: string; list: u
       {rows.map((i, n) => (
         <div key={n} className="ka-ingredient">
           <ItemIcon name={i.item} size={36} />
-          <span className="ka-ingredient-name"><span className="ka-ingredient-shown"><Name label={itemLabel({ debug: i.item, name: own(i.item) })} /></span><small className="k-mono">{i.item}</small></span>
+          <span className="ka-ingredient-name"><span className="ka-ingredient-shown"><Name label={itemLabel({ debug: i.item, name: own(i.item) })} rawId={i.item} /></span></span>
           <span className="ka-ingredient-count k-mono">× {i.count ?? 1}</span>
         </div>
       ))}
@@ -360,7 +359,7 @@ function Definitions() {
           selectedKey={open}
           onRowClick={(d) => setOpen(open === d.guid ? null : d.guid)}
           columns={[
-            { key: "n", header: t("admin.spawn.colName"), sort: (a, b) => (shown.get(a.guid) ?? a.name).localeCompare(shown.get(b.guid) ?? b.name), render: (d) => <NameId name={<Name label={itemLabel({ debug: d.name, name: shown.get(d.guid) })} />} id={d.name} /> },
+            { key: "n", header: t("admin.spawn.colName"), sort: (a, b) => (shown.get(a.guid) ?? a.name).localeCompare(shown.get(b.guid) ?? b.name), render: (d) => <NameId name={<Name label={itemLabel({ debug: d.name, name: shown.get(d.guid) })} rawId={d.name} />} /> },
             { key: "k", header: t("admin.items.colKind"), width: "80px", render: (d) => d.kind },
             { key: "b", header: t("admin.content.basedOn"), render: (d) => <span className="k-mono">{d.base ?? "-"}</span> },
             { key: "m", header: t("admin.content.mod"), width: "120px", render: (d) => d.mod ?? d.owner ?? "" },
@@ -370,7 +369,7 @@ function Definitions() {
         />
       </Card>
       {sel ? (
-        <Card title={<span className="ka-item-cell">{sel.kind === "item" ? <ItemIcon name={sel.name} size={44} /> : null}<span className="ka-entry-name"><Name label={itemLabel({ debug: sel.name, name: shown.get(sel.guid) })} /></span></span>} sub={<span className="k-mono">{sel.name} · {sel.guid} · {sel.id}</span>}>
+        <Card title={<span className="ka-item-cell">{sel.kind === "item" ? <ItemIcon name={sel.name} size={44} /> : null}<span className="ka-entry-name"><Name label={itemLabel({ debug: sel.name, name: shown.get(sel.guid) })} rawId={[sel.name, sel.guid, sel.id].filter(Boolean).join(" · ")} /></span></span>}>
           <div className="k-stack">
             <KeyValue rows={[
               [t("admin.items.colKind"), sel.kind],

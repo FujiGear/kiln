@@ -92,7 +92,7 @@ function SpawnPage() {
         <SplitPage form aside={
           <form className="k-stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); const p = fromText(); if (!p) toastError({ message: t("admin.spawn.pickCreature") }); else run(p); }}>
             <span className="k-card-title">{t("admin.spawn.formTitle")}</span>
-            <Field label={t("admin.spawn.creature")} htmlFor="spawn-what" hint={picked && picked.template ? <span className="k-mono">{picked.guid}</span> : undefined}>
+            <Field label={t("admin.spawn.creature")} htmlFor="spawn-what">
               <CreaturePickerView id="spawn-what" by="guid" value={guid} onChange={setGuid} rows={all} has={server.has} loading={server.loading}
                 placeholder={all.length ? t("admin.spawn.searchCreatures", { n: all.length }) : t("admin.spawn.pasteGuid")} />
             </Field>

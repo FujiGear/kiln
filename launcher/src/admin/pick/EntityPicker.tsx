@@ -2,14 +2,16 @@
 // nodes), instead of a text box that wants an id. The base of ./CreaturePicker.tsx, ./ItemPicker.tsx and the others.
 //
 // It is the ARIA combobox: a text box (role combobox) that owns a list (listbox, groups, options). The box shows the
-// stored id's name, with the id itself in small text under it. Typing narrows the list; the arrows move through it,
+// stored id's name, with its facts under it. Typing narrows the list; the arrows move through it,
 // Enter picks, Esc closes it (./logic.ts keyStep). Free text stays possible everywhere:
 //   - a row "Use ... as typed" takes what was typed as a raw id, and so does leaving the box with a pasted id in it;
 //   - the "#" button turns the picker into a plain id box ("Advanced: paste a raw id") and back;
 //   - where the server has no list at all (`unavailable`: an older Kiln.Admin, a role without the op) it is that plain
 //     box with a hint, as before the picker.
 // A row is two lines: the name on top, always whole (a guessed name in its own style: ./names.tsx), and under it,
-// muted, the row's facts and its id. A debug name or an id is never the first line.
+// muted, the row's facts. A debug name or an id is never drawn as text (owner 2026-11-29: no "Material_T1_Wood_Acid ·
+// #1635234852" line): what an entry is inside the game (./logic.ts optionRef) is the row's and the box's hover title
+// and their screen-reader description (aria-describedby), and the "#" view's text; typing it still finds the entry.
 // The open list is drawn on the page's body (a portal, `position: fixed`, ./logic.ts placeList), so it can be wider
 // than a picker in a narrow column and no scroll box clips it; in a modal dialog it is drawn inside the dialog instead
 // (./logic.ts listHost: screen readers keep to an open aria-modal dialog). It follows its box, and is not drawn while
@@ -24,7 +26,7 @@ import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useSt
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import { IconButton, TextInput, cx } from "../ui";
-import { exactPick, groupOptions, inView, isExact, keyStep, listHost, optionFor, pickOnBlur, placeList, rankOptions, type Box, type HostNode, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
+import { exactPick, groupOptions, inView, isExact, keyStep, listHost, optionFor, optionRef, pickOnBlur, placeList, rankOptions, type Box, type HostNode, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
 
 export interface EntityPickerProps<T = unknown> {
   /** the stored id ("": nothing chosen) */
@@ -248,11 +250,17 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   }
 
   const shown = text ?? selected?.name ?? p.value;
+  // what the stored entry is inside the game: the box's hover title and description, never a line of its own
+  const selRef = text === null && selected ? optionRef(selected) : null;
+  const selSub = selected?.sub && selected.sub !== selected.name ? selected.sub : null;
   const unknown = !!p.value && !selected && !p.loading && p.options.length > 0 && !p.ranked;
   const guessTitle = t("admin.pick.name.guess");
   const current = (p.value ?? "").trim().toLowerCase();
   const waiting = !!p.loading && !flat.length && !tooShort;
   let n = 0;
+  // the rows' refs, for their screen-reader descriptions: hidden text the rows point at (an option's own content is its
+  // name, so the ref is not inside it)
+  const refs: ReactElement[] = [];
   const listbox = st.open ? (
     <div ref={list} id={listId} role="listbox" aria-label={p["aria-label"] ?? t("admin.pick.results")} aria-busy={p.loading || undefined}
       className={cx("ka-pick-list", place?.sheet && "sheet", place?.away && "away")} data-placed={place ? "" : undefined} data-above={place?.above ? "" : undefined}
@@ -268,18 +276,21 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
       {rows.map((g) => {
         const opts = g.options.map((o) => {
           const i = n++;
-          const sub = o.sub ?? o.id;
+          const sub = o.sub && o.sub !== o.name ? o.sub : null;
+          const ref = optionRef(o);
+          if (ref) refs.push(<span key={i} id={`${id}-opt-${i}-ref`}>{ref}</span>);
           const isCurrent = !!current && o.id.toLowerCase() === current;
           return (
             <button key={`${o.id}\u0000${i}`} id={`${id}-opt-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === st.at} className={cx("ka-pick-row", i === st.at && "sel", isCurrent && "cur")}
+              title={ref ?? undefined} aria-describedby={ref ? `${id}-opt-${i}-ref` : undefined}
               onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
               {p.renderIcon ? <span className="ka-pick-icon">{p.renderIcon(o)}</span> : null}
               <span className="ka-pick-text">
-                <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? guessTitle : undefined}>{o.name}</span>
-                {o.tags?.length || sub !== o.name ? (
+                <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? (ref ? `${guessTitle}\n${ref}` : guessTitle) : undefined}>{o.name}</span>
+                {o.tags?.length || sub ? (
                   <span className="ka-pick-meta">
                     <PickTags tags={o.tags} />
-                    {sub !== o.name ? <small className="k-mono">{sub}</small> : null}
+                    {sub ? <small>{sub}</small> : null}
                   </span>
                 ) : null}
               </span>
@@ -307,6 +318,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
             ? <EmptyRows icon={<SearchX />} title={t("admin.pick.noneTitle", { text: typed })} hint={p.closed ? t("admin.pick.noneClosed") : t("admin.pick.none")} />
             : <EmptyRows icon={<Inbox />} title={t("admin.pick.emptyTitle")} hint={p.emptyHint ?? (p.closed ? undefined : t("admin.pick.emptyHint"))} />)
             : more > 0 ? <div className="ka-pick-note">{t("admin.pick.more", { n: more })}</div> : null}
+      {refs.length ? <div hidden>{refs}</div> : null}
     </div>
   ) : null;
   if (listbox) lastList.current = listbox;
@@ -335,7 +347,8 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           aria-activedescendant={st.open && st.at >= 0 ? `${id}-opt-${st.at}` : undefined}
           data-esc-clears={st.open ? "" : undefined}
           className={cx(text === null && selected?.tone, text === null && selected?.guess && "ka-name-guess")}
-          title={text === null && selected?.guess ? guessTitle : undefined}
+          title={text === null && selected?.guess ? (selRef ? `${guessTitle}\n${selRef}` : guessTitle) : selRef ?? undefined}
+          aria-describedby={selRef ? `${id}-ref` : undefined}
           value={shown}
           placeholder={p.placeholder}
           disabled={p.disabled}
@@ -351,12 +364,13 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           <IconButton size="s" className="ka-pick-mode" label={t("admin.pick.rawToggle")} icon={<Hash aria-hidden />} disabled={p.disabled}
             onMouseDown={(e) => e.preventDefault()} onClick={() => { setRaw(true); done(); }} />
         )}
+        {selRef ? <span id={`${id}-ref`} hidden>{selRef}</span> : null}
         {drawn ? (host ? createPortal(drawn, host) : drawn) : null}
       </div>
-      {p.value && text === null ? (
+      {p.value && text === null && (selSub || selected?.tags?.length || unknown) ? (
         <div key={p.value} className="ka-pick-line">
-          {selected && (selected.sub ?? selected.id) !== selected.name ? <span className="ka-pick-id k-mono" title={selected.sub ?? selected.id}>{selected.sub ?? selected.id}</span> : null}
           {selected ? <PickTags tags={selected.tags} /> : null}
+          {selSub ? <small className="ka-pick-sub">{selSub}</small> : null}
           {unknown ? <span className="k-hint">{t("admin.pick.notListed")}</span> : null}
         </div>
       ) : null}
