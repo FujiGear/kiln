@@ -7,11 +7,12 @@
 //   sht run      the whole run for the calling bot (about 90 s); "shelter-test: summary: N PASS, M FAIL" at its end
 //   sht hold     a hold for the calling bot, kept: its leave must end it ("PASS the hold ended with the leave")
 //   sht status   the row and whether each player is sheltered
+//   sht buffs    an enemy's buffs on the sheltered bot (ShelterBuffs.cs, about 3 min); "shelter-test: summary: ..." at its end
 using Kiln;
 
 namespace ShelterTest;
 
-public sealed class ShelterTestMod : Mod
+public sealed partial class ShelterTestMod : Mod
 {
     private int _pass, _fail;
     private IDisposable? _cmd;
@@ -19,7 +20,7 @@ public sealed class ShelterTestMod : Mod
 
     public override void OnLoad()
     {
-        _cmd = Commands.Register("sht", Run, CommandPermission.Admin, usage: "run | hold | status", description: "shelter-test (lab)");
+        _cmd = Commands.Register("sht", Run, CommandPermission.Admin, usage: "run | buffs | hold | status", description: "shelter-test (lab)");
         Players.Left += OnLeft;
         Info($"loaded; {Row()}");
     }
@@ -41,6 +42,10 @@ public sealed class ShelterTestMod : Mod
         {
             case "run":
                 _ = Scenario(me);
+                c.Reply("started");
+                return;
+            case "buffs":
+                _ = Buffs(me);
                 c.Reply("started");
                 return;
             case "hold":
