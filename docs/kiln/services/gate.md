@@ -194,10 +194,38 @@ first), and a ONCE's removal compares against the value the field holds.
   costs one decrement. The budget is 20,000 component reads per owner per step. It is soft by default (owner answer Q4:
   counted, with one warning per world), and `"frameBudget": {"reads": n, "hard": true}` makes it a refusal (`KILN_ERR_UNAVAILABLE`).
 - **Raw reads** (Advanced): `raw_read(owner, ref or address, out, n)`, SEH-guarded by the back-end, classified (unmapped
-  memory is refused), counted against the same budget, never journaled.
+  memory is refused), counted against the same budget, never journaled. A read the copy refuses (the memory changed since
+  it was classified, or the destination can't be written) is `KILN_ERR_UNAVAILABLE` and is not counted.
 - **Events** (D4): `event_write(owner, event_context, field, value)` from inside the event's dispatch only (the event's binder
   checks the context). One counter per (event field, mod) records writes and overrides, and never a record per cast. The
   report's `events[]` shows which mods touch which event.
+
+### How the frame-read budget counts
+
+One model for every path that reads for an owner: lease reads, raw reads and kiln.queries' charges (the full text, with
+the reasons, is the header of `gate_core.cpp`).
+
+- **What is counted.** A *charge* is what one call reads for an owner in a world: a raw read is 1, a lease read 1, a ray 1
+  (once it is cast), an entity query 1 per origin it read. It counts in the step the world was in when the call began, per
+  owner and world.
+- **A step's count** = the reads of that step that answered, plus (strict) the raw reads of it still in their copy. A raw
+  read answers when its copy does; a lease read and a query's reads when they are made. A refused or failed read never
+  counts.
+- **Strict** (`"hard": true`): a charge of n reads is admitted only when the count plus n fits the budget. A refused charge
+  is in no count, so it never holds a slot: it only adds its n reads to the reads past the budget. A raw read counted
+  before its copy that the copy then refuses gives back exactly its one read, in its own step, however long the copy took.
+- **Soft** (the default): a read counts once it answered. Nothing is reserved, so nothing is given back.
+- **Reads past the budget** (`frameOver`, per owner in `owners[]` and per world in `gate`; the world's is the sum of its
+  owners'): the refused reads, plus for every step max(0, answered - budget). One call's refund never takes back what
+  another call's reads added. `frameReads` per world: everything counted.
+- **No reads are lost, whatever the timing.** A soft raw read waits in its thread's slot (one per thread, kept for the
+  process, so the reads of a thread that has ended still count). It is counted at that thread's next locked read (once in
+  32 reads, or at another owner, world or step), at the world's next step, or before a report, whichever comes first.
+  A step's count is kept while any read of it is still in its copy, so a copy that stalls across many steps still counts,
+  or gives back, in its own step. There is no window of recent steps any more.
+- **A lease's share is not reserved.** `frame_open` gives the budget minus the count so far. A lease's reads count when it
+  settles (`frame_close`, or when the share runs out), in the lease's own step. With strict, another path's charges in
+  the same step can then take the count past the budget, and the excess counts as reads past it.
 
 ## Per-frame state: the frame kind (lane G10)
 
@@ -227,7 +255,10 @@ kiln.world registers the Gate's frame back-end (frame leases read its component 
   every step (kiln.log says so once).
 - **Query reads count too.** kiln.queries' `ray_voxels_by` / `entities_by` (Kiln.Queries uses them) charge what a query read
   to the asking mod's frame-read budget through kiln.internal.gate `frame_charge`: a ray as one read, an entity query as
-  one read per entity origin it read. Over a strict budget the query answers `ok = 0`, reason `FrameBudget`.
+  one read per entity origin it read. A ray is charged once it is cast. A ray refused before that (bad arguments, no world,
+  out of the grid, the shared ray budget spent) charges nothing. Over a strict budget the query answers `ok = 0`, reason
+  `FrameBudget`. A ray refused that way spends none of the shared ray budget, and the refused charge holds no slot (see
+  "How the frame-read budget counts").
 - **A declared ECS program is its mod's write slot** (owner answer Q6): its writes inside its update (declared write slots,
   `write_other`, the command buffer) apply in the step as they always did, never queued again; kiln.world counts them per
   program, read through `frame[world].programSlots`.
@@ -407,7 +438,9 @@ TM3/INT3 gate, once every lane has landed. Tests: `python3 -I tools/gate/test_ga
 - `test-gate-core.sh` (ASan/UBSan): order with generations and unnamed mods, same-turn writes, hold composition, cadences,
   budget carry-over and round-robin, journal bounds, revert/keep/drifted/parked, reload grace, transactions, revoke, wrong
   thread, sides, sub-owners, layered kinds, actions, events, PENDING, notices, the persistence seams;
-- `test-gate-raw.sh`: classification, coverage, generation 0 kept as today, revert, NOW, symbols, raw reads;
+- `test-gate-raw.sh`: classification, coverage, generation 0 kept as today, revert, NOW, symbols, raw reads, and the
+  frame-read accounting model against a reference (seeded runs: workers, stalled and failing copies, query charges, soft
+  and strict);
 - `test-gate-tsan.sh` (ThreadSanitizer): producers, readers, revokes and the world thread together; then a hosting client's
   two worlds on two threads with CHANGE and AFTER_PROGRAMS holds, completions, subscriptions, the load order and a kind
   registered while turns run;

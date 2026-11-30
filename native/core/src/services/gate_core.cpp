@@ -1,6 +1,34 @@
 // SPDX-License-Identifier: MIT
 // The Gate's core: see gate_core.h. No Windows dependency (host-tested); kiln-core.dll compiles it as a service source.
 // gate: binder core (the Gate's policy; it never dereferences game memory itself, binders and the raw back-end do)
+//
+// ---- The frame-read accounting model (one for every path that counts reads; Codex R4-01, R4-05, R4-06) --------------
+// The budget B (Config::frame_reads) is per owner, per world, per step: soft (the default: counted, warned once) or strict
+// (frame_hard: refused). Both are read per charge (kiln.json sets them once, at start).
+// A charge is what one call reads for an owner in a world: a raw read 1, a lease read 1, a ray 1 (kiln.queries charges it
+// once it casts it), an entity query the origins it read. It belongs to the step the world was in when it began: a raw
+// read's is the step its thread read before it counted (or took its slot), a lease's its own, a query's when it charges.
+// The Gate keeps one count C per (owner, world, step) (OwnerRec::frame_reads for the step now, frame_earlier for others):
+//  1. C = the reads of the step that answered, + (strict) the raw reads of it still in their copy. A raw read answers when
+//     its copy does; a lease read and a query's reads when they are made. A refused or failed read never answers.
+//  2. Strict: a charge of n is admitted only when C + n <= B (room first). A refused charge is in no count, so it holds no
+//     slot; its n reads count past the budget, once, when it is refused.
+//  3. Soft: a read counts once it answered, never before: nothing is reserved and nothing given back. A strict raw read
+//     (counted before its copy) that its copy refuses gives back exactly its one read, in its own step, however long the
+//     copy took (the step's count is kept while the read is in flight: rule 5).
+//  4. Reads past the budget (the owner's frameOver; the world's is the sum of its owners') = the refused reads + for every
+//     step max(0, answered - B). Every change of C moves them by what it changes of max(0, C - B) (count_reads,
+//     uncount_read, refuse_reads), so a refund never takes back what another call's reads added.
+//  5. No window of steps: a read counts in its own step whenever it is settled. A soft raw read waits in its thread's slot
+//     (ReadSlot: one per thread, kept for the process, so what a thread that ended read still counts) until the thread's
+//     next locked read, the world's next step (Gate::turn sweeps the world's slots: settle_reads) or a report. A thread
+//     marks its slot busy (seq_cst) before it reads the world's step, and a step leaves the owner's count only after a turn
+//     stored a newer one, so a sweep either sees a read in flight (and keeps that step's count: pinned) or the thread sees
+//     the newer step. An earlier step's count goes at the first sweep that finds nothing in flight in it.
+// Not held: a lease's share (B - C when it opens) is no reservation. A lease counts its reads when it settles (frame_close,
+// or when the share is spent), in its own step; with strict, what other paths counted meanwhile can then take C past B,
+// and what passes it counts by rule 4. A lease's share and a strict admission see C as settled so far: a soft raw read
+// still in its thread's slot is not in it yet (soft refuses nothing).
 #include "gate_core.h"
 
 #include <algorithm>
