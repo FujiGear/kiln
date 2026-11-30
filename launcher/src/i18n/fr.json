@@ -6590,6 +6590,7 @@
     "noGameHint": "Choisissez un jeu installé dans les Paramètres pour lire son instantané du registre.",
     "sub": "L'instantané enregistré du registre de ce jeu, pas des données en direct ni une prévision du prochain lancement.",
     "refresh": "Actualiser le rapport",
+    "showIds": "Afficher les id Kiln",
     "unavailable": "Rapport du registre indisponible",
     "missing": "Pas encore de rapport du registre",
     "missingHint": "Kiln n'a pas écrit kiln/state/registry.json pour ce jeu. Il n'y a aucun instantané du registre à consulter.",

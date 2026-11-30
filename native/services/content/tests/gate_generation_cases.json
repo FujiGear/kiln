@@ -1,5 +1,5 @@
 {
-  "about": "The Gate (DESIGN 3.3): a mod's generation from its manifest. 0 = built before the Gate (its relative ops keep a game-value base, today's numbers), 1 = built for it (they stack on the value beneath). The first signal that answers decides: kiln.mod.json \"gate\": 0 | 1 as written; else \"kilnBuild\": {\"api\"} >= switchApi, read only in a stamp Kiln.Host reads (kilnBuild.version a semantic version before any +build, api a semantic version; anything else is no answer, Codex R3-07); else a mod without entryAssembly (data only) whose apiVersion's lower bound >= switchApi; else 0. native.json: \"gate\": 0 | 1 as written, else 0 (its \"kiln\" member is a Kiln version range, not a mod API floor). Three readers run these cases and must agree: kiln.content's stage (native/services/content/registry/stage_generation.h, registry_stage_generation_test), Kiln.Host (managed/Kiln.Host/GateGeneration.cs, Kiln.Host.Tests) and kiln-manage (crates/kiln-manage/src/manifest.rs). switchApi is the mod API version of the release that ships the Gate (dev.32 final; beta 2 shipped 0.2.29, 31.33 0.2.30, 31.34 0.2.31 and 31.35 takes 0.2.32, all without the Gate, so their mods stay generation 0); work-f4 moves it if a release without the Gate takes it first (all three constants, the schema text, docs/kiln/modding/manifest.md and this file in one change; tools/gate/gate_check.py fails while they disagree).",
+  "about": "The Gate (DESIGN 3.3): a mod's generation from its manifest. 0 = built before the Gate (its relative ops keep a game-value base, today's numbers), 1 = built for it (they stack on the value beneath). The first signal that answers decides: kiln.mod.json \"gate\": 0 | 1 as written; else \"kilnBuild\": {\"api\"} >= switchApi, read only in a stamp Kiln.Host reads (kilnBuild.version a semantic version before any +build, api a semantic version; anything else is no answer, Codex R3-07); else a mod without entryAssembly (data only) whose apiVersion's lower bound >= switchApi; else 0. native.json: \"gate\": 0 | 1 as written, else 0 (its \"kiln\" member is a Kiln version range, not a mod API floor). A case's \"manifest\" (\"native\") is the file as an object, or as a string: that string is the file's text, and every reader parses it as it is, so the spellings JSON serialization does not keep reach all three (comments, trailing commas, whitespace, escapes; Codex R4-08). Every reader reads a file with Kiln.Host's JSONC rules (System.Text.Json with comments skipped and trailing commas allowed) and trims as string.Trim and str::trim do (Unicode whitespace). Three readers run these cases and must agree: kiln.content's stage (native/services/content/registry/stage_generation.h, registry_stage_generation_test), Kiln.Host (managed/Kiln.Host/GateGeneration.cs, Kiln.Host.Tests) and kiln-manage (crates/kiln-manage/src/manifest.rs). switchApi is the mod API version of the release that ships the Gate (dev.32 final; beta 2 shipped 0.2.29, 31.33 0.2.30, 31.34 0.2.31 and 31.35 takes 0.2.32, all without the Gate, so their mods stay generation 0); work-f4 moves it if a release without the Gate takes it first (all three constants, the schema text, docs/kiln/modding/manifest.md and this file in one change; tools/gate/gate_check.py fails while they disagree).",
   "switchApi": "0.2.33",
   "cases": [
     { "name": "an old code mod (no gate, no kilnBuild.api)", "generation": 0,
@@ -84,11 +84,31 @@
       "manifest": {"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "kilnBuild": {"version": "0.2.0-dev", "api": "0.2.32"}} },
     { "name": "a data-only mod at the release that ships the Gate (0.2.33)", "generation": 1,
       "manifest": {"id": "pack", "version": "1.0.0", "apiVersion": ">=0.2.33"} },
+    { "name": "Codex R4-08: a data-only pack's kilnBuild with a trailing comma is read (JSONC, as Kiln.Host and kiln-manage read it)", "generation": 1,
+      "manifest": "{\"id\": \"pack\", \"version\": \"1.0.0\", \"apiVersion\": \">=0.2\", \"kilnBuild\": {\"version\": \"0.2.0-dev\", \"api\": \"0.2.33\",}}" },
+    { "name": "Codex R4-08: no-break spaces around a data-only pack's kilnBuild.api are trimmed (string.Trim, str::trim)", "generation": 1,
+      "manifest": "{\"id\": \"pack\", \"version\": \"1.0.0\", \"apiVersion\": \">=0.2\", \"kilnBuild\": {\"version\": \"0.2.0-dev\", \"api\": \"\u00a00.2.33\u00a0\"}}" },
+    { "name": "comments and trailing commas after the last member and in an array (JSONC)", "generation": 1,
+      "manifest": "// built by hand\n{\n  \"id\": \"m\", /* the id */ \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"M.dll\",\n  \"authors\": [\"a\",],\n  \"kilnBuild\": {\"version\": \"0.2.0-dev+20261128.0f0f0f0\", \"api\": \"0.2.33\"},\n}\n" },
+    { "name": "an ideographic space and a next-line character (U+3000, U+0085, written as escapes) around kilnBuild.api are trimmed", "generation": 1,
+      "manifest": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"M.dll\", \"kilnBuild\": {\"version\": \"0.2.0-dev\", \"api\": \"\\u30000.2.33\\u0085\"}}" },
+    { "name": "a no-break space before kilnBuild.version's build part is trimmed with the version (SemVersion.TryParse trims)", "generation": 1,
+      "manifest": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"M.dll\", \"kilnBuild\": {\"version\": \"0.2.0-dev\u00a0+20261128.0f0f0f0\", \"api\": \"0.2.33\"}}" },
+    { "name": "a zero-width space is no whitespace: a kilnBuild.api it starts is not read", "generation": 0,
+      "manifest": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"entryAssembly\": \"M.dll\", \"kilnBuild\": {\"version\": \"0.2.0-dev\", \"api\": \"\u200b0.2.33\"}}" },
+    { "name": "no-break spaces around a data-only mod's apiVersion are trimmed", "generation": 1,
+      "manifest": "{\"id\": \"pack\", \"version\": \"1.0.0\", \"apiVersion\": \"\u00a0>=0.2.33\u00a0\"}" },
+    { "name": "an ideographic space around an alternative of a data-only mod's apiVersion is trimmed (VersionRange trims each)", "generation": 1,
+      "manifest": "{\"id\": \"pack\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2.33 ||\u3000>=0.2.40\"}" },
+    { "name": "a no-break space between a comparator and its version (VersionRange reads the version trimmed)", "generation": 1,
+      "manifest": "{\"id\": \"pack\", \"version\": \"1.0.0\", \"apiVersion\": \">=\u00a00.2.33\"}" },
     { "name": "a native mod without gate", "generation": 0,
       "native": { "id": "mynative", "version": "1.0.0", "dlls": ["mynative.dll"], "kiln": ">=0.2.0-dev.32" } },
     { "name": "a native mod with gate 1", "generation": 1,
       "native": { "id": "mynative", "version": "1.0.0", "dlls": ["mynative.dll"], "gate": 1 } },
     { "name": "a native mod with gate 0", "generation": 0,
-      "native": { "id": "mynative", "version": "1.0.0", "dlls": ["mynative.dll"], "gate": 0 } }
+      "native": { "id": "mynative", "version": "1.0.0", "dlls": ["mynative.dll"], "gate": 0 } },
+    { "name": "a native.json with comments and trailing commas (JSONC, as the core reads it)", "generation": 1,
+      "native": "{\"id\": \"mynative\", /* a comment */ \"version\": \"1.0.0\", \"dlls\": [\"mynative.dll\",], \"gate\": 1,}" }
   ]
 }

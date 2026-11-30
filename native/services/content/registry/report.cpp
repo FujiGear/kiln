@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace kc::registry {
@@ -234,6 +235,47 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
                         {"removed", r.removed.size() - doc["removed"].size()},
                         {"writers", writers_cut}};
     return doc;
+}
+
+// ---- names (report.h) ----
+
+const char* name_source_word(uint32_t source) {
+    switch (source) {
+        case 0: return "derived";  // KILN_REGISTRY_NAME_DERIVED
+        case 1: return "game";     // KILN_REGISTRY_NAME_GAME
+        case 2: return "catalog";  // KILN_REGISTRY_NAME_CATALOG
+        case 3: return "mod";      // KILN_REGISTRY_NAME_MOD
+        default: return nullptr;
+    }
+}
+
+void add_names(json& doc, const NameFn& names) {
+    if (!names || !doc.is_object()) return;
+    std::map<std::pair<std::string, std::string>, std::optional<std::pair<std::string, std::string>>> known;  // once per entry
+    for (const char* list : {"fields", "conflicts", "refused", "added", "removed"}) {
+        const auto rows = doc.find(list);
+        if (rows == doc.end() || !rows->is_array()) continue;
+        for (json& row : *rows) {
+            if (!row.is_object()) continue;
+            const auto reg = row.find("registry"), id = row.find("id");
+            if (reg == row.end() || id == row.end() || !reg->is_string() || !id->is_string() || id->get_ref<const std::string&>().empty()) continue;
+            auto [at, fresh] = known.try_emplace({reg->get<std::string>(), id->get<std::string>()});
+            if (fresh) {
+                std::string name, source;
+                bool ok = false;
+                try {
+                    ok = names(at->first.first, at->first.second, &name, &source);
+                } catch (...) {
+                    ok = false;  // never into the writer: that entry has no name
+                }
+                if (ok && !name.empty() && !source.empty()) at->second = std::make_pair(std::move(name), std::move(source));
+            }
+            if (at->second) {
+                row["displayName"] = at->second->first;
+                row["displayNameSource"] = at->second->second;
+            }
+        }
+    }
 }
 
 // ---- the Gate's members (report.h) ----

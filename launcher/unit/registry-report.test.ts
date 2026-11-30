@@ -551,3 +551,51 @@ test("every locale has the archive-writer texts, the EML pass's field-level ones
     expect(String(at(loc, "journal.read")).includes(old[name]), `${name}: journal.read says recipes and loot are never named`).toBe(false);
   }
 });
+
+// dev.32 (owner 11-29, option A): registry.json's rows name their entries ("displayName", "displayNameSource", native report.cpp
+// add_names); a row shows the name, the id stays its identity (hover, search). A report without names reads as before.
+describe("entry names", () => {
+  const named = () => {
+    const r = registryFixture();
+    return {
+      ...r,
+      fields: r.fields.map(f => ({ ...f, displayName: "Fixture Stack", displayNameSource: "game" })),
+      conflicts: r.conflicts.map(c => ({ ...c, displayName: "Fixture Stack", displayNameSource: "game" })),
+      refused: [{ ...r.refused[0], id: "game:balance", displayName: "Balance", displayNameSource: "derived" }, r.refused[1],
+        { mod: "adv", source: "", stage: "alter", n: 2, registry: "items", id: "game:x", field: "secret.member", raw: true, reason: "Unproven: hidden", displayName: "X" }],
+      added: [{ registry: "items", id: "blades:edge", state: "registered", mod: "blades", displayName: "Keen‮ Edge\u0007", displayNameSource: "mod" }],
+      counts: { ...r.counts, refused: 3, added: 1 },
+    };
+  };
+  test("each row carries its entry's name beside the id", () => {
+    const r = parse(named());
+    expect(r.fields[0].name).toBe("Fixture Stack");
+    expect(r.fields[0].id).toBe("game:fixture_stack");
+    expect(r.conflicts[0]).toMatchObject({ name: "Fixture Stack", registry: "items", id: "game:fixture_stack", place: "maxStack", field: "items[game:fixture_stack].maxStack" });
+    expect(r.refused[0]).toMatchObject({ name: "Balance", registry: "balance", id: "game:balance", place: "levelCap", field: "balance · game:balance · levelCap" });
+    expect(r.entries[0]).toMatchObject({ name: "Keen Edge", id: "blades:edge" });  // controls and bidi marks are dropped
+  });
+  test("a report without names reads as before (the rows show their ids)", () => {
+    const r = parse(registryFixture());
+    expect(r.fields[0].name).toBe("");
+    expect(r.conflicts.every(c => c.name === "")).toBe(true);
+    expect(r.refused.every(x => x.name === "")).toBe(true);
+    expect(r.refused[1]).toMatchObject({ name: "", field: "items · maxStack", place: "maxStack" });
+  });
+  test("a hidden field's row takes no name and never shows its raw path", () => {
+    const r = parse(named());
+    expect(r.refused[2]).toMatchObject({ name: "", place: "" });
+    expect(JSON.stringify(r.refused[2])).not.toContain("secret.member");
+    const conflict = parse({ ...named(), conflicts: [{ ...named().conflicts[0], raw: true, field: "items[game:fixture_stack].raw:Desc.m_secret" }] }).conflicts[0];
+    expect(conflict.name).toBe("");
+    expect(JSON.stringify(conflict)).not.toContain("m_secret");
+  });
+  test("a name that is not text is no name, and a blank one too", () => {
+    const r = named();
+    r.fields[0] = { ...r.fields[0], displayName: 7 as unknown as string };
+    r.conflicts[0] = { ...r.conflicts[0], displayName: "   " };
+    const p = parse(r);
+    expect(p.fields[0].name).toBe("");
+    expect(p.conflicts[0].name).toBe("");
+  });
+});

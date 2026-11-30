@@ -84,8 +84,11 @@ public interface IRegistryEntry
 internal static class RegistryDisplayNames
 {
     /// <summary>The name of entry <paramref name="id"/> of <paramref name="registry"/> (a registry's or a view's name).</summary>
-    internal static (string Name, DisplayNameSource Source) Of(string registry, RegistryId id) =>
-        RegistrySchema.IsSingleton(registry) ? DisplayNames.Singleton(registry) : DisplayNames.Entry(registry, id.Value);
+    internal static (string Name, DisplayNameSource Source) Of(string registry, RegistryId id) => Of(registry, id.Value);
+
+    /// <summary>The same by the id's text (registry.json's rows: RegistryReportNames).</summary>
+    internal static (string Name, DisplayNameSource Source) Of(string registry, string id) =>
+        RegistrySchema.IsSingleton(registry) ? DisplayNames.Singleton(registry) : DisplayNames.Entry(registry, id);
 
     /// <summary>The name of a registry's one entry (balance, world, difficulty, limits, lootRules).</summary>
     internal static (string Name, DisplayNameSource Source) Singleton(string registry) => DisplayNames.Singleton(registry);

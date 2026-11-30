@@ -6886,6 +6886,7 @@
     "noGameHint": "Wybierz zainstalowaną grę w Ustawieniach, aby odczytać jej migawkę rejestru.",
     "sub": "Zapisana migawka rejestru tej gry, a nie dane na żywo ani przewidywanie następnego uruchomienia.",
     "refresh": "Odśwież raport",
+    "showIds": "Pokaż identyfikatory Kiln",
     "unavailable": "Raport rejestru niedostępny",
     "missing": "Brak jeszcze raportu rejestru",
     "missingHint": "Kiln nie zapisał kiln/state/registry.json dla tej gry. Nie ma migawki rejestru do przejrzenia.",

@@ -249,14 +249,37 @@ static void detection_cases(const std::string& cases_path) {
         const std::string name = c.value("name", std::string("?"));
         const int want = c.value("generation", -1);
         int got = -1;
-        if (c.contains("manifest")) got = gate::manifest_generation(c["manifest"].dump());
-        else if (c.contains("native")) got = gate::native_generation(c["native"].dump());
+        // a string is the file's text, read as it is (Codex R4-08: a trailing comma or a comment survives); an object is serialized
+        const auto text = [](const json& v) { return v.is_string() ? v.get<std::string>() : v.dump(); };
+        if (c.contains("manifest")) got = gate::manifest_generation(text(c["manifest"]));
+        else if (c.contains("native")) got = gate::native_generation(text(c["native"]));
         if (got != want) std::printf("  case %s: generation %d, want %d\n", name.c_str(), got, want);
         CHECK(got == want, ("detection case: " + name).c_str());
         ++n;
     }
     std::printf("detection: %d shared cases\n", n);
     CHECK(gate::manifest_generation("not json") == 0, "an unreadable manifest is generation 0");
+    // Codex R4-08: trim takes off what string.Trim (char.IsWhiteSpace) and str::trim (White_Space) take off, every such character
+    // at either end and no other (U+180E, U+200B, U+FEFF and the neighbours of each range stay)
+    const auto utf8 = [](uint32_t cp) {
+        std::string s;
+        if (cp < 0x80) s += static_cast<char>(cp);
+        else if (cp < 0x800) s += static_cast<char>(0xC0 | (cp >> 6)), s += static_cast<char>(0x80 | (cp & 0x3F));
+        else s += static_cast<char>(0xE0 | (cp >> 12)), s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), s += static_cast<char>(0x80 | (cp & 0x3F));
+        return s;
+    };
+    std::vector<uint32_t> spaces = {0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000};
+    for (uint32_t cp = 0x09; cp <= 0x0D; ++cp) spaces.push_back(cp);
+    for (uint32_t cp = 0x2000; cp <= 0x200A; ++cp) spaces.push_back(cp);
+    std::string missed;
+    for (uint32_t cp : spaces)
+        if (gate::trim(utf8(cp) + utf8(cp) + "0.2.33" + utf8(cp)) != "0.2.33") missed += " U+" + std::to_string(cp);
+    for (uint32_t cp : {0x08u, 0x0Eu, 0x84u, 0x86u, 0x9Fu, 0xA1u, 0x167Fu, 0x1681u, 0x180Eu, 0x1FFFu, 0x200Bu, 0x2027u, 0x202Au, 0x202Eu,
+                        0x2030u, 0x205Eu, 0x2060u, 0x2FFFu, 0x3001u, 0xFEFFu})
+        if (gate::trim(utf8(cp) + "0.2.33" + utf8(cp)) != utf8(cp) + "0.2.33" + utf8(cp)) missed += " not U+" + std::to_string(cp);
+    CHECK(missed.empty(), ("trim: Unicode whitespace as string.Trim and str::trim (decimal code points):" + missed).c_str());
+    CHECK(gate::trim("\xC2\xA0") .empty() && gate::trim("") .empty() && gate::trim("a\xC2\xA0" "b") == "a\xC2\xA0" "b",
+          "trim: only whitespace is nothing; whitespace inside stays");
     // Kiln.Host's order rows as the Gate's owner table takes them (kiln.internal.gate set_mod_order)
     const std::string rows = gate::gate_mod_order(R"([{"mod":"bigstacks","version":"1.5.0","gate":1},{"mod":"old","version":"1","registry":true},{"mod":"odd","gate":"1"}])");
     CHECK(rows == R"([{"gate":1,"mod":"bigstacks","state":"loaded"},{"gate":0,"mod":"old","state":"loaded"},{"gate":0,"mod":"odd","state":"loaded"}])", ("the Gate's order rows: " + rows).c_str());

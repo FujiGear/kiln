@@ -499,6 +499,8 @@
             "type": "string",
             "description": "The entry it was refused on (the one that failed, an exact selector's, an add's), when there is one."
           },
+          "displayName": { "$ref": "#/$defs/displayName" },
+          "displayNameSource": { "$ref": "#/$defs/displayNameSource" },
           "field": {
             "type": "string",
             "description": "The Kiln field (or element path, or raw path) it named."
@@ -1573,6 +1575,16 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Since 0.2.0-dev.32: the entry's name, what players read instead of its id (the name the C# entry's DisplayName gives: the game's text, Kiln's catalog, the adding mod's name, or one made from the id). Absent when Kiln had none to give (no Kiln.Registry name callback, kiln_registry.h set_names, or it failed): readers show the id. The id stays the row's identity."
+    },
+    "displayNameSource": {
+      "enum": ["derived", "game", "catalog", "mod"],
+      "description": "Since 0.2.0-dev.32, beside displayName: where it came from (C# Kiln.DisplayNameSource): derived = made from the id or a debug name, game = the game's own text, catalog = Kiln's shipped English names, mod = the mod that added the entry."
+    },
     "assetEntry": {
       "description": "One asset: its id (game:<kind>/<id>[/<part>], game:resource.<type hash>/<id>, <mod>:... for what a mod adds, game:blob/<size>-<h0>-<h1>-<h2>, <mod>:<kind>/<name> for a reference a Kiln service declared), its kind, whether the game has it, where the served bytes come from, the winner (the served layer's mod) and every layer in the store's order.",
       "type": "object",
@@ -1733,6 +1745,8 @@
       "properties": {
         "registry": { "type": "string" },
         "id": { "type": "string" },
+        "displayName": { "$ref": "#/$defs/displayName" },
+        "displayNameSource": { "$ref": "#/$defs/displayNameSource" },
         "state": { "enum": ["pendingWorld", "registered", "hidden", "disabled"] },
         "mod": { "type": "string" },
         "source": { "type": "string" },
@@ -1763,6 +1777,8 @@
           "type": "string",
           "description": "The entry's Kiln id."
         },
+        "displayName": { "$ref": "#/$defs/displayName" },
+        "displayNameSource": { "$ref": "#/$defs/displayNameSource" },
         "field": {
           "type": "string",
           "description": "The Kiln field, or (raw: true) the game member path as the first edit wrote it."
@@ -2085,6 +2101,8 @@
         "id": {
           "type": "string"
         },
+        "displayName": { "$ref": "#/$defs/displayName" },
+        "displayNameSource": { "$ref": "#/$defs/displayNameSource" },
         "kind": {
           "enum": [
             "overridden",

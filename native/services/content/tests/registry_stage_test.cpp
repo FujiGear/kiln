@@ -487,6 +487,91 @@ void one_start(const std::string& dir) {
     check(cached_times, "the second start's times say its base came from the base cache");
 }
 
+// dev.32 (owner 11-29, option A): state/registry.json names its entries through Env::names (kiln.registry set_names): the start's
+// file and every live report's, asked outside the runner's lock, on the report writer's thread when there is one (the start writes
+// its file first, then again with the names unless a newer report is in it); kiln.registry's report_json text has none.
+void the_file_names_its_entries(const std::string& dir) {
+    auto named_rows = [](const json& rep, const std::string& id, std::string* name) {
+        size_t n = 0;
+        for (const char* list : {"fields", "conflicts", "refused", "added", "removed"})
+            for (const json& x : rep[list])
+                if (x.value("id", "") == id && x.contains("displayName")) ++n, *name = x.value("displayName", "") + "/" + x.value("displayNameSource", "");
+        return n;
+    };
+    std::map<std::string, int> asked;
+    auto names = [&asked](const std::string& reg, const std::string& id, std::string* name, std::string* source) {
+        ++asked[reg + "|" + id];
+        if (id == "game:plank") return *name = "Plank", *source = "game", true;
+        if (id == "game:balance") return *name = "Balance", *source = "derived", true;
+        return false;
+    };
+    {  // no report writer thread: on the writing thread, after the runner's lock
+        TreeView view = world();
+        Files files;
+        stage::Env e = env_of(&view, &files, dir, &sections);
+        e.names = names;
+        stage::Runner r(std::move(e));
+        std::function<void(const Result&, bool)> live_report;
+        const Result* live_result = nullptr;
+        r.set_live([&](const stage::LiveHandoff& h) { live_report = h.report, live_result = h.result; });
+        const auto docs = old_patch();
+        const auto boot = r.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
+        r.finish({{boot[0].fields[0].field, true, Value::integer(60), ""}});
+        const json rep = json::parse(files.report);
+        std::string plank, balance;
+        check(named_rows(rep, "game:plank", &plank) >= 1 && plank == "Plank/game" && named_rows(rep, "game:balance", &balance) >= 1 && balance == "Balance/derived",
+              "names: the start's file names its entries: " + plank + " " + balance);
+        std::string other;
+        check(named_rows(rep, "game:material_t1_wood_logs", &other) == 0, "names: an entry the callback has no name for has none (readers show its id)");
+        std::string text;
+        check(r.report_json(&text) == KILN_OK && text.find("displayName") == std::string::npos, "names: kiln.registry's report_json text has none");
+        bool once = !asked.empty();
+        for (const auto& [k, n] : asked) once = once && n == 1;
+        check(once, "names: each entry asked once for the start's file");
+        live_report(*live_result, true);
+        check(named_rows(json::parse(files.report), "game:plank", &plank) >= 1 && json::parse(files.report)["phase"] == "worldLoad",
+              "names: a live report's file names them too");
+    }
+    {  // a report writer thread (production): the start's file at once without names, then with them on that thread
+        TreeView view = world();
+        Files files;
+        std::vector<std::function<void()>> posted;
+        stage::Env e = env_of(&view, &files, dir, &sections);
+        e.names = names;
+        e.post_report = [&posted](std::function<void()> fn) { posted.push_back(std::move(fn)); };
+        stage::Runner r(std::move(e));
+        std::function<void(const Result&, bool)> live_report;
+        const Result* live_result = nullptr;
+        r.set_live([&](const stage::LiveHandoff& h) { live_report = h.report, live_result = h.result; });
+        const auto docs = old_patch();
+        const auto boot = r.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
+        r.finish({{boot[0].fields[0].field, true, Value::integer(60), ""}});
+        std::string plank;
+        check(!files.report.empty() && named_rows(json::parse(files.report), "game:plank", &plank) == 0 && posted.size() == 1,
+              "names: the start writes its file at once, without names, and posts the names to the report writer");
+        posted[0]();
+        check(named_rows(json::parse(files.report), "game:plank", &plank) >= 1 && json::parse(files.report)["phase"] == "start",
+              "names: the report writer writes the start's file again with them");
+        // a live report written before the start's names ran: the names never put the older report back
+        TreeView view2 = world();
+        Files files2;
+        std::vector<std::function<void()>> posted2;
+        stage::Env e2 = env_of(&view2, &files2, dir, &sections);
+        e2.names = names;
+        e2.post_report = [&posted2](std::function<void()> fn) { posted2.push_back(std::move(fn)); };
+        stage::Runner r2(std::move(e2));
+        r2.set_live([&](const stage::LiveHandoff& h) { live_report = h.report, live_result = h.result; });
+        const auto boot2 = r2.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
+        r2.finish({{boot2[0].fields[0].field, true, Value::integer(60), ""}});
+        live_report(*live_result, true);
+        check(posted2.size() == 2, "names: the start's names and the live report both wait for the writer");
+        posted2[1]();
+        posted2[0]();
+        check(json::parse(files2.report)["phase"] == "worldLoad" && named_rows(json::parse(files2.report), "game:plank", &plank) >= 1,
+              "names: the newer live report stays in the file (named); the start's names do not write over it");
+    }
+}
+
 void host_order_and_code(const std::string& dir) {
     TreeView view = world();
     Files files;
@@ -3660,6 +3745,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
+        {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
         {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
         
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},

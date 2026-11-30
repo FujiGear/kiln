@@ -627,12 +627,19 @@ the PublicAPI record, the XML docs of a Release build and the ledger above, and 
 - `tools/check.sh` stage `index` regenerates it in memory from the build it made and fails when the committed copy
   differs (a changed API line, doc comment or ledger row makes it stale). The fix is the command the failure prints:
   `python3 -I tools/docs-site/api_index.py --xml <KILN_OUT>/dotnet/bin`, then commit.
-- `release.sh` runs the generator before the export (step "agent API index"). A release builds a commit, so when the
-  index was out of date the release stops at once, says so, and wants the regenerated files committed
-  (`skill: regenerate the API index`) before it runs again. After the checks, `promote` moves the Unshipped lines and
-  appends their ledger rows; release.sh then regenerates the index once more from the same XML docs, and the closing text
-  lists the API record, `managed/api-history.tsv` and the index as one commit (`api: ship the API of <version>`). Test
-  builds (`--beta`, `--worktree`, `--launcher-only`) skip both runs and export the committed index.
+- A line still in `PublicAPI.Unshipped.txt` (a native row without a ledger row) shows `upcoming`. Only the release that
+  ships it may show its mod API, and the tree alone can't say which release that is (a branch that merged a tagged release
+  before its promote commit has that release's mod API and lines of its own), so the generator takes it as an input:
+  `--release-api X.Y.Z`, the commit's `Kiln.Mods.ApiVersion`. Until that release is promoted, its unshipped lines then
+  carry X.Y.Z, and `INDEX.md` says it is the release form. `--check` compares with the form the committed `INDEX.md` names
+  while the tree's mod API is that one, so `tools/check.sh` passes on a release commit too.
+- `release.sh` runs the generator before the export (step "agent API index"), with `--release-api` and the mod API of the
+  commit it builds. A release builds a commit, so when the index was out of date the release stops at once, says so, and
+  wants the regenerated files committed (`skill: regenerate the API index`) before it runs again. After the checks,
+  `promote` moves the Unshipped lines and appends their ledger rows; release.sh then regenerates the index once more from
+  the same XML docs, in the plain form (the ledger has the release's rows now: the same marks, without the release form's
+  line), and the closing text lists the API record, `managed/api-history.tsv` and the index as one commit (`api: ship the
+  API of <version>`). Test builds (`--beta`, `--worktree`, `--launcher-only`) skip both runs and export the committed index.
 
 **The doc gate**: every public type and member has an XML summary, a positional record has a documented property for each
 parameter, and `undocumented-baseline.txt` is empty.

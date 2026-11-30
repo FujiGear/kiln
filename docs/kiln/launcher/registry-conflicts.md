@@ -26,6 +26,11 @@ version, one of its edits is refused on that game build, or it would change what
 ([registries README](../modding/registries/README.md#plans-and-rollback)). The same as `kilnctl registry rollback`. A new
 report (the game started again) reads the plans again.
 
+**Names** (since 0.2.0-dev.32): a row shows its entry's name (registry.json `displayName`: the game's text, Kiln's
+catalog, the adding mod's name, or one made from the id) with its facts, and no id line under it. The id is on a hover
+(the name's title), and **Show Kiln ids** switches every row to its ids (the raw-id view). The filter finds a field by
+its name or its id. A report from an older Kiln has no names: its rows show their ids as before.
+
 A missing file is different from a valid snapshot with no edits. Unreadable, malformed, unsupported and oversized
 reports show an error with **Refresh report** available. A stopped game, a report older than the current process start,
 an old snapshot (over 24 hours), or an unverifiable process start/clock is marked **Stale snapshot**. Its saved values

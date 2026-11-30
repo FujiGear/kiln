@@ -216,12 +216,15 @@ class Repo:
 
 
 class Base(unittest.TestCase):
+    """The small repository as a release builds it: mod API 0.2.15 raised and not promoted yet (no ledger row has it), generated
+    with release.sh's --release-api 0.2.15, so its unshipped lines carry 0.2.15 (the plain form: Types and ReleaseForm)."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
         self.repo = Repo(self.tmp)
-        self.files = self.repo.generate()
+        self.files = self.repo.generate(release_api="0.2.15")
         self.items = self.files["Items.md"]
 
     def lines(self, name):
@@ -301,7 +304,8 @@ class Types(Base):
         """Codex R3-09: between releases Kiln.Mods.ApiVersion is still the released mod API (the ledger has rows of it). A line
         of Unshipped.txt, or a native row the ledger lacks, is in no release yet: the MDK of that mod API does not have it, so
         the index must not show it as that API (dev.32's NpcLineKind read 0.2.31, 31.34's API, a compile error for a mod built
-        with 31.34's MDK). It reads `upcoming` until the release raises ApiVersion (api-gate.sh bump-api), then that one."""
+        with 31.34's MDK). It reads `upcoming`, also once ApiVersion is raised (Codex R4-09): only the release's own run
+        (--release-api, release.sh) gives the lines its mod API."""
         with tempfile.TemporaryDirectory() as tmp:
             r = Repo(tmp, ledger={("Kiln.Items", "static Kiln.Items.Available.get -> bool"): ("0.2.0-dev.31", "0.2.15")})
             files = r.generate()
@@ -324,12 +328,67 @@ class Types(Base):
             idx = files["INDEX.md"]
             self.assertIn("# Kiln mod API index (mod API 0.2.15)", idx)
             self.assertIn("`upcoming`: in no stable release yet", idx)
-            # the release raises the mod API: the same lines read the new one
+            self.assertIsNone(ai.release_claim(idx))
+            # the release raises the mod API: still `upcoming` in a plain checkout (the tree can't say these lines ship in it)
             r.write("managed/Kiln.Api/Mods.cs", 'public const string ApiVersion = "0.2.16";\n')
-            files = r.generate()
+            self.assertIn("## UpgradeInfo `upcoming` — What an upgrade costs.", r.generate()["Items.md"])
+            # the release's own run (release.sh: --release-api 0.2.16): the same lines read it, and INDEX.md says which form it is
+            files = r.generate(release_api="0.2.16")
             self.assertIn("## UpgradeInfo `0.2.16` — What an upgrade costs.", files["Items.md"])
             self.assertIn("- kiln_items.h `KilnItemsApi.upgrade` @48 `0.2.16` — a \\< b", files["native.md"])
             self.assertFalse([l for f in files.values() for l in f.split("\n") if re.search(r" `upcoming`( — |$)", l)])  # no mark
+            self.assertEqual(ai.release_claim(files["INDEX.md"]), "0.2.16")
+            self.assertIn("- This copy is the release form for mod API 0.2.16 (`api_index.py --release-api 0.2.16`, as release.sh "
+                          "runs it)", files["INDEX.md"])
+            # a release input that is not the tree's mod API is refused
+            with self.assertRaisesRegex(ai.Problem, r"--release-api 0.2.17 is not this tree's mod API \(managed/Kiln.Api/Mods.cs says 0.2.16\)"):
+                r.generate(release_api="0.2.17")
+
+    def test_a_branch_only_member_stays_upcoming_with_a_tagged_release_merged_in(self):
+        """Codex R4-09: the tag v0.2.0-dev.31.35 names mod API 0.2.32, and its ledger has no row of 0.2.32 (the promote commit
+        comes after the tag). dev.32 with those sources merged in, before that commit: ApiVersion 0.2.32, 31.35's lines and
+        dev.32's own NpcLineKind all in Unshipped.txt. The tree can't tell them apart, so a plain checkout shows both `upcoming`
+        (NpcLineKind showed 0.2.32, which 31.35's MDK does not have); 31.35's own run (--release-api 0.2.32) gives its lines
+        0.2.32, and after the promote the ledger does, while NpcLineKind stays `upcoming`, with or without --release-api."""
+        tag_ledger = {("Kiln.Items", "static Kiln.Items.Available.get -> bool"): ("0.2.0-dev.31.34", "0.2.31")}  # 31.34's row
+        branch = "Kiln.NpcLineKind\nKiln.NpcLineKind.Greeting = 0 -> Kiln.NpcLineKind\n"
+        xml = ITEMS_XML.replace("</members>", member("T:Kiln.NpcLineKind", "What a villager's line is.") +
+                                member("F:Kiln.NpcLineKind.Greeting", "A greeting.") + "</members>")
+
+        def repo(sub, **kw):
+            r = Repo(os.path.join(tmp, sub), **kw)
+            r.write("managed/Kiln.Api/Mods.cs", 'public const string ApiVersion = "0.2.32";\n')
+            r.write_xml("Kiln.Items", xml)
+            return r
+
+        def line(files, name):
+            return [l for l in files["Items.md"].split("\n") if name in l][0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # dev.32 with the tag merged in: 31.35's UpgradeRarity and dev.32's NpcLineKind, both unshipped
+            merged = repo("merged", ledger=tag_ledger, items_unshipped=ITEMS_UNSHIPPED + branch)
+            files = merged.generate()
+            self.assertEqual(line(files, "## NpcLineKind"), "## NpcLineKind `upcoming` — What a villager's line is.")
+            self.assertIn("`upcoming`", line(files, "UpgradeRarity"))
+            self.assertFalse([l for n, f in files.items() if n != "INDEX.md" for l in f.split("\n") if "`0.2.32`" in l])
+            self.assertIsNone(ai.release_claim(files["INDEX.md"]))
+            # 31.35's own release run (the tag's tree, release.sh's --release-api 0.2.32): its lines carry 0.2.32
+            tag = repo("tag", ledger=tag_ledger)
+            files = tag.generate(release_api="0.2.32")
+            self.assertIn("`0.2.32`", line(files, "UpgradeRarity"))
+            self.assertEqual(ai.release_claim(files["INDEX.md"]), "0.2.32")
+            # dev.32 after the promote merged in: 31.35's lines shipped with ledger rows of 0.2.32, NpcLineKind still unshipped
+            moved = [l for l in ai.read_lines(merged.root / "managed/services/Kiln.Items/PublicAPI.Unshipped.txt")
+                     if l not in ai.read_lines(merged.root / "managed/services/Kiln.Items/PublicAPI.Shipped.txt") and
+                     not l.startswith("*REMOVED*") and "NpcLineKind" not in l]
+            removed = [l[len("*REMOVED*"):] for l in ITEMS_UNSHIPPED.split("\n") if l.startswith("*REMOVED*")]
+            shipped = "".join(l + "\n" for l in ITEMS_SHIPPED.split("\n") if l and l not in removed) + "".join(l + "\n" for l in moved)
+            promoted = repo("promoted", items_shipped=shipped, items_unshipped="#nullable enable\n" + branch,
+                            ledger={**tag_ledger, **{("Kiln.Items", l): ("0.2.0-dev.31.35", "0.2.32") for l in moved}})
+            files = promoted.generate()
+            self.assertIn("`0.2.32`", line(files, "UpgradeRarity"))
+            self.assertEqual(line(files, "## NpcLineKind"), "## NpcLineKind `upcoming` — What a villager's line is.")
+            self.assertEqual(promoted.generate(release_api="0.2.32"), files)    # promoted: the release input changes nothing
 
     def test_a_property_shipped_before_one_of_its_accessors_keeps_its_first_mod_api(self):
         """An overload group or a property takes its first mod API: `upcoming` sorts after every released one."""
@@ -661,6 +720,55 @@ class Check(unittest.TestCase):
     def test_check_never_writes(self):
         self.run_main("--check")
         self.assertFalse(self.out.exists())
+
+    def test_a_release_commits_form_is_checked_as_that_form_until_it_no_longer_fits(self):
+        """Codex R4-09: release.sh commits the release form (--release-api) before its export, and the promote's commit replaces
+        it. A check between the two (tools/check.sh on the release commit, a fix before a second run) compares with the form
+        INDEX.md names while the tree's ApiVersion is that one; a plain write never makes it."""
+        rc, out, _ = self.run_main("--release-api", "0.2.15")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(ai.release_claim((self.out / "INDEX.md").read_text(encoding="utf-8")), "0.2.15")
+        rc, out, _ = self.run_main("--check")
+        self.assertEqual((rc, out.strip().split(", ", 2)[-1]), (0, "current, the release form for mod API 0.2.15"), out)
+        self.assertEqual(self.run_main("--check", "--release-api", "0.2.15")[0], 0)
+        # the promote: the ledger has rows of 0.2.15, so the release form is the plain one again and the committed copy is stale
+        text = (self.repo.root / "managed/api-history.tsv").read_text(encoding="utf-8")
+        self.repo.write("managed/api-history.tsv", text.replace("\t0.2.0-dev.28\t0.2.3\n", "\t0.2.0-dev.28\t0.2.15\n"))
+        rc, out, _ = self.run_main("--check")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("says it is the release form for mod API 0.2.15; only release.sh makes that form", out)
+        self.repo.write("managed/api-history.tsv", text)
+        # a bump past it: the claim no longer fits (checked as the plain form: stale)
+        self.run_main("--release-api", "0.2.15")
+        self.repo.write("managed/Kiln.Api/Mods.cs", 'public const string ApiVersion = "0.2.16";\n')
+        rc, out, _ = self.run_main("--check")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("differs: INDEX.md", out)
+        # a plain write is the plain form, whatever the committed copy said; a release input of another API is refused
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertIsNone(ai.release_claim((self.out / "INDEX.md").read_text(encoding="utf-8")))
+        self.assertEqual(self.run_main("--check")[1].strip().split(", ")[-1], "current")
+        rc, _, err = self.run_main("--release-api", "0.2.15")
+        self.assertEqual(rc, 2)
+        self.assertIn("--release-api 0.2.15 is not this tree's mod API", err)
+
+
+class ReleaseScript(unittest.TestCase):
+    def test_release_sh_passes_its_mod_api_before_the_export_and_not_after_the_promote(self):
+        """Codex R4-09: the release input is explicit. release.sh's step "agent API index" passes the commit's Kiln.Mods.ApiVersion
+        (api-gate.sh api-version) as --release-api to both of its runs; the run after the promote passes none (the ledger then
+        has the release's rows, and the closing commit holds the plain form)."""
+        text = (HERE.parent / "release" / "release.sh").read_text(encoding="utf-8")
+        step0 = text.split("# ---------------------------------------------------------------- 0. the agent API index")[1]
+        step0 = step0.split("# ---------------------------------------------------------------- 1. export")[0]
+        calls = [l for l in step0.split("\n") if "api_index.py" in l and "python3" in l]
+        self.assertEqual(len(calls), 2, calls)
+        for c in calls:
+            self.assertIn('--release-api "$api_release"', c)
+        self.assertRegex(step0, r'api_release=\$\("\$here/api-gate\.sh" api-version "\$commit"\)')
+        after = text.split('step "API record: Unshipped.txt lines into Shipped.txt"')[1]
+        post = [l for l in after.split("\n") if "api_index.py" in l and "python3" in l][0]
+        self.assertNotIn("--release-api", post)
 
 
 class ServicesTable(unittest.TestCase):

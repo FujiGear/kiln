@@ -12,7 +12,8 @@
 // native.json: "gate": 0 | 1 as written, else 0 (its "kiln" member is a Kiln version range, and every dev build is 0.2.0-dev).
 // Hosted loader packages (EMF, ShroudForge, EML, ...) are always 0: they never reach this.
 // The same rules are Kiln.Host's GateGeneration.cs and kiln-manage's manifest.rs (gate_generation); all three run
-// native/services/content/tests/gate_generation_cases.json. Header only (nlohmann json), no Kiln state.
+// native/services/content/tests/gate_generation_cases.json. They read the file as Kiln.Host does (parse_manifest: comments and
+// trailing commas) and trim as string.Trim does (trim: Unicode whitespace; Codex R4-08). Header only (nlohmann json), no Kiln state.
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -21,6 +22,8 @@
 #include <vector>
 
 #include "nlohmann/json.hpp"
+// JSON with comments and trailing commas, at most 64 nested containers: what System.Text.Json reads for Manifest.cs
+#include "../../../core/abi/kiln_blocks_json.hpp"
 // Kiln.Host's SemVersion.TryParse (managed/Kiln.Host/SemVer.cs), ported with its parity fixtures; header only, no Kiln state
 #include "../../../core/src/native_mods_semver.h"
 
@@ -30,8 +33,43 @@ namespace kc::registry::gate {
 // manifest.rs GATE_SWITCH_API and gate_generation_cases.json in one change).
 inline constexpr const char* kSwitchApi = "0.2.33";
 
+// A manifest's JSON as Kiln.Host reads it (Manifest.cs: System.Text.Json with comments skipped and trailing commas allowed, at most 64
+// nested containers) and kiln-manage (jsonc.rs): anything else is a discarded value (no manifest). Folder discovery reads with it
+// too (packs.cpp discover_packs, the stage's version_of, kiln::boot::mod_id_of), so a mod is found by the id the Host loads it by.
+template <class Json = nlohmann::json>
+inline Json parse_manifest(const std::string& text) { return ::kiln::blocks_json::parse_relaxed<Json>(text); }
+
+// The whitespace C#'s string.Trim (char.IsWhiteSpace) and Rust's str::trim (White_Space) take off, in UTF-8: the byte length of
+// such a character starting at s[i], 0 when none. U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028, U+2029,
+// U+202F, U+205F, U+3000; never U+200B or U+FEFF (no whitespace to either). Codex R4-08: an api between no-break spaces.
+inline size_t space_at(std::string_view s, size_t i) {
+    const size_t n = i < s.size() ? s.size() - i : 0;
+    const auto b = [&](size_t k) { return static_cast<unsigned char>(s[i + k]); };
+    if (n >= 1 && (b(0) == 0x20 || (b(0) >= 0x09 && b(0) <= 0x0D))) return 1;
+    if (n >= 2 && b(0) == 0xC2 && (b(1) == 0x85 || b(1) == 0xA0)) return 2;
+    if (n >= 3) {
+        if (b(0) == 0xE1 && b(1) == 0x9A && b(2) == 0x80) return 3;  // U+1680
+        if (b(0) == 0xE2 && b(1) == 0x80 && ((b(2) >= 0x80 && b(2) <= 0x8A) || b(2) == 0xA8 || b(2) == 0xA9 || b(2) == 0xAF)) return 3;
+        if (b(0) == 0xE2 && b(1) == 0x81 && b(2) == 0x9F) return 3;  // U+205F
+        if (b(0) == 0xE3 && b(1) == 0x80 && b(2) == 0x80) return 3;  // U+3000
+    }
+    return 0;
+}
+// s without that whitespace at either end (string.Trim, str::trim). A UTF-8 lead byte is never a continuation byte, so a space
+// matched at the end is a whole character.
+inline std::string_view trim_view(std::string_view s) {
+    for (size_t n; !s.empty() && (n = space_at(s, 0)) != 0;) s.remove_prefix(n);
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t k = 1; k <= 3 && !more; ++k)
+            if (s.size() >= k && space_at(s, s.size() - k) == k) s.remove_suffix(k), more = true;
+    }
+    return s;
+}
+inline std::string trim(std::string_view s) { return std::string(trim_view(s)); }
+
 // A version as the rules compare it: major.minor.patch, a pre-release below its release (S has none, so its order beyond that
-// does not matter). Wildcards (x, X, *) read 0.
+// does not matter). Wildcards (x, X, *) read 0. Its text is trimmed first, as SemVersion.TryParse trims it (">=\u00a00.2.33").
 struct Ver {
     uint64_t major = 0, minor = 0, patch = 0;
     bool pre = false;
@@ -43,6 +81,7 @@ struct Ver {
     }
 };
 inline std::optional<Ver> parse_ver(std::string s) {
+    s = trim(s);
     if (const size_t plus = s.find('+'); plus != std::string::npos) s.resize(plus);
     Ver v;
     if (const size_t dash = s.find('-'); dash != std::string::npos) {
@@ -64,15 +103,11 @@ inline std::optional<Ver> parse_ver(std::string s) {
     }
     return v;
 }
-inline std::string trim(const std::string& s) {
-    const size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return {};
-    return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
-}
 // The lowest version a range admits, by its text (VersionRange's grammar: bare versions, comparators, ^ ~ =, hyphen ranges,
 // wildcards, Maven intervals, || alternatives): the smallest over the alternatives of the largest lower bound in each.
 // An exclusive lower bound counts as its version (conservative: such a mod stays generation 0 unless the bound is past S).
-// nullopt: not a range these rules read (no decision: generation 0).
+// Each alternative and each version is trimmed as VersionRange trims it (string.Trim). nullopt: not a range these rules read (no
+// decision: generation 0).
 inline std::optional<Ver> range_floor(const std::string& text) {
     std::vector<std::string> alts;
     for (size_t at = 0;;) {
@@ -159,24 +194,26 @@ inline std::optional<int> gate_member(const nlohmann::json& root) {
 // take it: only in a stamp they read, an object whose "version" is a string with a semantic version before any "+build", and
 // only when it is a semantic version itself. Else nullopt: they ignore it (a warning), so it is no answer here either (Codex
 // R3-07: {"api": "0.2.33"} without a version made a pack generation 1 in the folder fallback, 0 for the Host and the launcher).
+// Both texts are trimmed as string.Trim and str::trim trim them (Codex R4-08: "\u00a00.2.33\u00a0" is 0.2.33 to the Host and the
+// launcher), and what is before the version's "+build" once more, as SemVersion.TryParse trims its text ("0.2.0-dev\u00a0+b").
 inline std::optional<std::string> kiln_build_api(const nlohmann::json& root) {
     const auto kb = root.find("kilnBuild");
     if (kb == root.end() || !kb->is_object()) return std::nullopt;
     const auto version = kb->find("version");
     if (version == kb->end() || !version->is_string()) return std::nullopt;
-    const std::string_view v = ::kiln::semver::detail::trim(version->get_ref<const std::string&>());
+    const std::string_view v = trim_view(version->get_ref<const std::string&>());
     ::kiln::semver::Version parsed;
-    if (v.empty() || !::kiln::semver::parse(v.substr(0, v.find('+')), &parsed)) return std::nullopt;
+    if (v.empty() || !::kiln::semver::parse(trim_view(v.substr(0, v.find('+'))), &parsed)) return std::nullopt;
     const auto api = kb->find("api");
     if (api == kb->end() || !api->is_string()) return std::nullopt;
-    const std::string a(::kiln::semver::detail::trim(api->get_ref<const std::string&>()));
+    const std::string a = trim(api->get_ref<const std::string&>());
     if (!::kiln::semver::parse(a, &parsed)) return std::nullopt;
     return a;
 }
 
 // A kiln.mod.json's generation (text: the file; unreadable: 0).
 inline int manifest_generation(const std::string& text) {
-    const nlohmann::json root = nlohmann::json::parse(text, nullptr, false, true);
+    const nlohmann::json root = parse_manifest(text);
     if (!root.is_object()) return 0;
     if (const auto g = gate_member(root)) return *g;
     if (const auto api = kiln_build_api(root))
@@ -192,7 +229,7 @@ inline int manifest_generation(const std::string& text) {
 
 // A native.json's generation: "gate" as written, else 0.
 inline int native_generation(const std::string& text) {
-    const nlohmann::json root = nlohmann::json::parse(text, nullptr, false, true);
+    const nlohmann::json root = parse_manifest(text);
     if (!root.is_object()) return 0;
     return gate_member(root).value_or(0);
 }

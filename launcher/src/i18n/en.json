@@ -7766,6 +7766,7 @@
     "noGameHint": "Choose an installed game in Settings to read its registry snapshot.",
     "sub": "The saved registry snapshot for this game, not live telemetry or a prediction of the next start.",
     "refresh": "Refresh report",
+    "showIds": "Show Kiln ids",
     "unavailable": "Registry report unavailable",
     "missing": "No registry report yet",
     "missingHint": "Kiln has not written kiln/state/registry.json for this game. There is no registry snapshot to inspect.",

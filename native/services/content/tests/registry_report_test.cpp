@@ -6,10 +6,13 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <map>
+#include <stdexcept>
 #include <string>
 
 #include "../registry/report.h"
 #include "../registry/status_fill.h"
+#include "services/kiln_registry.h"
 
 using namespace kc::registry;
 
@@ -510,7 +513,54 @@ int main(int argc, char** argv) {
         CHECK(fill_status(&small, v) == KILN_ERR_INVALID_ARGUMENT, "status: a size under 40 is refused");
     }
 
+    // ---- names (dev.32, owner 11-29 option A): the file's rows name their entries (kiln.registry set_names; the launcher shows
+    // the name, the id on a hover). add_names asks once per entry; a row whose entry has no name stays as it was ----
+    json named = doc;
+    {
+        std::map<std::string, int> asked;
+        const NameFn names = [&](const std::string& reg, const std::string& id, std::string* name, std::string* source) -> bool {
+            ++asked[reg + "|" + id];
+            if (id == kStone) return false;                                       // no name (the callback said so, or failed)
+            if (id == "game:nothing") throw std::runtime_error("a name that throws");  // never reaches the writer
+            if (id == kSword) return *name = "", *source = "game", true;          // an empty name is no name
+            if (id == "blades:edge") return *name = "Keen Edge", *source = "mod", true;
+            if (id == kLogs) return *name = "Wood Logs (T1)", *source = "game", true;
+            return *name = "Balance", *source = "derived", true;
+        };
+        add_names(named, names);
+        size_t rows = 0, with = 0;
+        bool right = true;
+        for (const char* list : {"fields", "conflicts", "refused", "added", "removed"})
+            for (const json& x : named[list]) {
+                if (!x.contains("id")) continue;
+                ++rows;
+                const std::string id = x.value("id", "");
+                const bool has = x.contains("displayName");
+                with += has;
+                if (id == kLogs) right = right && x.value("displayName", "") == "Wood Logs (T1)" && x.value("displayNameSource", "") == "game";
+                else if (id == "blades:edge") right = right && x.value("displayName", "") == "Keen Edge" && x.value("displayNameSource", "") == "mod";
+                else if (id == "game:balance") right = right && x.value("displayName", "") == "Balance" && x.value("displayNameSource", "") == "derived";
+                else right = right && !has && !x.contains("displayNameSource");  // kStone, kSword, game:nothing: no name
+            }
+        CHECK(right && rows > with && with > 0, "names: each row with an entry gets its name and source; one without a name stays as it was");
+        bool once = !asked.empty();
+        for (const auto& [k, n] : asked) once = once && n == 1;
+        CHECK(once && asked.count("items|" + kLogs) && asked.count("balance|game:balance") && asked.count("items|blades:edge") && asked.count("items|game:nothing"),
+              "names: asked once per entry, though several rows (a field, a conflict line, a refusal, an added entry) name it");
+        CHECK(named["fields"].size() == doc["fields"].size() && named["counts"] == doc["counts"] && !doc["fields"][0].contains("displayName"),
+              "names: rows only gain the two members; report_json's own document has none (kiln.registry's report_json text)");
+        json same = doc;
+        add_names(same, NameFn{});
+        CHECK(same == doc, "names: no callback: the document as it was");
+        CHECK(std::string(name_source_word(KILN_REGISTRY_NAME_DERIVED)) == "derived" && std::string(name_source_word(KILN_REGISTRY_NAME_GAME)) == "game" &&
+                  std::string(name_source_word(KILN_REGISTRY_NAME_CATALOG)) == "catalog" && std::string(name_source_word(KILN_REGISTRY_NAME_MOD)) == "mod" &&
+                  name_source_word(4) == nullptr,
+              "names: the source words of kiln_registry.h's tags; another number is none");
+    }
+
     if (argc > 1) {
+        std::ofstream names_out(std::string(argv[1]) + ".names.json");
+        names_out << named.dump(2) << "\n";
         std::ofstream gate_out(std::string(argv[1]) + ".gate.json");
         gate_out << gate_doc.dump(2) << "\n";
         std::ofstream gen_out(std::string(argv[1]) + ".generation.json");

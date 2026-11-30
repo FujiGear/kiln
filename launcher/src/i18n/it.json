@@ -6590,6 +6590,7 @@
     "noGameHint": "Scegli un gioco installato nelle Impostazioni per leggere la sua istantanea del registro.",
     "sub": "L'istantanea salvata del registro di questo gioco, non dati in tempo reale né una previsione del prossimo avvio.",
     "refresh": "Aggiorna il rapporto",
+    "showIds": "Mostra gli id Kiln",
     "unavailable": "Rapporto del registro non disponibile",
     "missing": "Ancora nessun rapporto del registro",
     "missingHint": "Kiln non ha scritto kiln/state/registry.json per questo gioco. Non c'è alcuna istantanea del registro da esaminare.",

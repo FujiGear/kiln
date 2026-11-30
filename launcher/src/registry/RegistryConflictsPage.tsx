@@ -4,7 +4,7 @@ import { useGame, useGameStatus, usePoll } from "../api/hooks";
 import { useLanguage, useT } from "../i18n";
 import { Banner, Button, Card, EmptyState, Page, PageHeader, Skeleton, StatusPill, Toggle, WellInput, errorText } from "../ui";
 import { readRegistryReport, registryReplayOpt, registryReplayOptIns, registryRollback, type RegistryRollback } from "./api";
-import { parseRegistryReport, reportFreshness, type RegistryField, type RegistryReplayRow, type RegistryReport } from "./report";
+import { parseRegistryReport, reportFreshness, type RegistryField, type RegistryRefusal, type RegistryReplayRow, type RegistryReport } from "./report";
 import "./registry.css";
 
 export default function RegistryConflictsPage() {
@@ -27,12 +27,18 @@ function RegistryFor({ gameId }: { gameId: string }) {
     return text === null ? null : parseRegistryReport(text);
   } });
   const [filter, setFilter] = useState("");
+  // the raw-id view (owner 11-29): rows show their entries' ids instead of their names
+  const [ids, setIds] = useState(false);
   const r = query.data;
   const stale = r ? reportFreshness(r.written, status.data) : null;
-  const fields = r?.fields.filter(f => `${f.registry} ${f.id} ${f.field} ${f.winner} ${f.writers.map(w => w.owner).join(" ")}`.toLowerCase().includes(filter.toLowerCase())) ?? [];
+  // the search finds a row by its entry's name or its id, whichever the row shows
+  const fields = r?.fields.filter(f => `${f.registry} ${f.id} ${f.name} ${f.field} ${f.winner} ${f.writers.map(w => w.owner).join(" ")}`.toLowerCase().includes(filter.toLowerCase())) ?? [];
   return <Page className="registry-conflicts">
     <PageHeader title={t("registry.title")} sub={t("registry.sub")}
-      actions={<Button loading={query.isFetching} onClick={() => { void query.refetch(); void status.refetch(); }}>{t("registry.refresh")}</Button>} />
+      actions={<>
+        <Toggle checked={ids} onChange={setIds} label={t("registry.showIds")} />
+        <Button loading={query.isFetching} onClick={() => { void query.refetch(); void status.refetch(); }}>{t("registry.refresh")}</Button>
+      </>} />
     {query.isLoading ? <Skeleton /> : query.error ? <EmptyState title={t("registry.unavailable")} hint={errorText(query.error)} />
       : !r ? <EmptyState title={t("registry.missing")} hint={t("registry.missingHint")} />
       : <>
@@ -54,28 +60,29 @@ function RegistryFor({ gameId }: { gameId: string }) {
             {r.restart.total > r.restart.rows.length ? t("registry.restartOmitted", { count: r.restart.total - r.restart.rows.length }) : t("registry.restartHint")}
           </Banner>
           <Rows rows={r.restart.rows} empty={t("registry.noRefused")} render={(x, i) => <article key={i} className="registry-line" data-testid="registry-restart-row">
-            <strong>{x.owner}</strong>{x.field && <div className="k-mono">{x.field}</div>}<p>{x.reason}</p>
+            <strong>{x.owner}</strong>{x.field && <div className="k-mono"><RefusalPlace x={x} ids={ids} /></div>}<p>{x.reason}</p>
           </article>} />
         </Card>}
         {r.empty ? <EmptyState title={t("registry.empty")} hint={t("registry.emptyHint")} /> : <>
           <Card title={t("registry.refused")} sub={t("registry.refusedSub")}>
             <Rows rows={r.refused} empty={t("registry.noRefused")} render={(x, i) => <article key={i} className="registry-line">
-              <strong>{x.owner}</strong> · {x.stage}{x.field && <div className="k-mono">{x.field}</div>}<p>{x.reason}</p>
+              <strong>{x.owner}</strong> · {x.stage}{x.field && <div className="k-mono"><RefusalPlace x={x} ids={ids} /></div>}<p>{x.reason}</p>
             </article>} />
           </Card>
           <Card title={t("registry.conflicts")} sub={t("registry.conflictsSub")}>
             <Rows rows={r.conflicts} empty={t("registry.noConflicts")} render={(x, i) => <article key={i} className="registry-line">
-              <div className="registry-line-head"><strong>{x.field}</strong><StatusPill tone={x.certain ? "ok" : "warn"}>{x.certainty}</StatusPill></div>
+              <div className="registry-line-head"><strong>{x.name && !ids ? <>{x.registry} · <EntryName id={x.id} name={x.name} /> · {x.place}</> : x.field}</strong>
+                <StatusPill tone={x.certain ? "ok" : "warn"}>{x.certainty}</StatusPill></div>
               <p>{t("registry.conflictLine", { kind: x.kind, winner: x.winner, loser: x.loser })}</p><p>{x.text}</p>
               {x.rawMap && <p className="k-mono k-tone-warn">{t("registry.rawMapConflict", { key: x.rawMap })}</p>}
             </article>} />
           </Card>
           <Card title={t("registry.fields")} sub={t("registry.fieldsSub")}>
             <WellInput label={t("registry.filter")} value={filter} onChange={e => setFilter(e.target.value.slice(0, 256))} onClear={() => setFilter("")} />
-            <Rows key={filter} rows={fields} empty={filter ? t("registry.noMatch") : t("registry.noFields")} render={x => <FieldChain key={x.key} field={x} />} />
+            <Rows key={filter} rows={fields} empty={filter ? t("registry.noMatch") : t("registry.noFields")} render={x => <FieldChain key={x.key} field={x} ids={ids} />} />
           </Card>
           {r.entries.length > 0 && <Card title={t("registry.entries")}><Rows rows={r.entries} empty={t("registry.noEntries")} render={(x, i) => <article key={i} className="registry-line">
-            <p>{x.kind} · {x.registry} · {x.id}{x.state && ` · ${x.state}`}</p>
+            <p>{x.kind} · {x.registry} · <EntryName id={x.id} name={ids ? "" : x.name} />{x.state && ` · ${x.state}`}</p>
             {(x.owner || x.source) && <p className="k-mono">{[x.owner, x.source].filter(Boolean).join(" · ")}</p>}
             {x.reason && <p>{x.reason}</p>}
           </article>} /></Card>}
@@ -99,11 +106,23 @@ function Rows<T>({ rows, render, empty }: { rows: T[]; render: (row: T, index: n
   </>;
 }
 
-function FieldChain({ field: f }: { field: RegistryField }) {
+/** An entry as a row shows it (owner 11-29, 10:20 pm): its name, the id only on a hover; the id itself when the report gives
+ * no name (an older Kiln) or the page shows ids. Never an id line under the name. */
+function EntryName({ id, name }: { id: string; name: string }) {
+  return name ? <span className="registry-name" title={id} data-testid="registry-name">{name}</span> : <>{id}</>;
+}
+
+/** A refused edit's place: registry, the entry's name and the field; as the report writes it without a name. */
+function RefusalPlace({ x, ids }: { x: RegistryRefusal; ids: boolean }) {
+  if (!x.name || ids) return <>{x.field}</>;
+  return <>{x.registry && `${x.registry} · `}<EntryName id={x.id} name={x.name} />{x.place && ` · ${x.place}`}</>;
+}
+
+function FieldChain({ field: f, ids }: { field: RegistryField; ids: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return <details className="registry-field" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary><strong>{f.registry} · {f.id} · {f.field}</strong><span>{t("registry.summary", { winner: f.winner, result: f.result })}{f.writersOmitted > 0 && ` · ${t("registry.summaryOmitted", { count: f.writersOmitted })}`}</span></summary>
+    <summary><strong>{f.registry} · <EntryName id={f.id} name={ids ? "" : f.name} /> · {f.field}</strong><span>{t("registry.summary", { winner: f.winner, result: f.result })}{f.writersOmitted > 0 && ` · ${t("registry.summaryOmitted", { count: f.writersOmitted })}`}</span></summary>
     {open && <div className="registry-chain">
       <p>{t("registry.applies", { applies: f.applies, origin: f.baseOrigin })}</p><p className="k-mono">{t("registry.baseValue", { value: f.base })}</p>
       {f.mixed && <p className="k-tone-warn" data-testid="registry-mixed">{t("registry.mixedField")}</p>}

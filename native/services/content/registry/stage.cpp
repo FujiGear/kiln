@@ -648,7 +648,7 @@ struct Runner::Impl {
             built = job && job->seq <= report_built;  // report_json made its text already
         }
         if (!job || job->seq <= report_written) return;  // an earlier run wrote it, or the start wrote a newer one
-        const json doc = report_doc(*job);
+        json doc = report_doc(*job);
         // The text outside mu (review of Q1): the tick takes mu each step (status, reads, the next publish), and a large
         // report's dump takes tens of milliseconds (51 ms at 10,000 fields on the host bench).
         if (!built) {
@@ -656,8 +656,17 @@ struct Runner::Impl {
             std::lock_guard l(mu);
             if (job->seq > report_built) report = std::move(text), report_built = job->seq;
         }
+        if (env.names) add_names(doc, env.names);  // the file's names only (dev.32); report_json's text has none
         if (env.write_report && !env.write_report(report_dump(doc, 1))) log(1, "registry: state/registry.json could not be written");
         report_written = job->seq;
+    }
+    // The start's report again with its entries' names (dev.32), after the start wrote it without (finish: the names are asked
+    // outside the runner's lock, off the stage thread when there is a report writer), unless a newer report is in the file.
+    void write_start_names(json& doc, uint64_t seq) {
+        std::lock_guard w(write_mu);
+        if (report_written != seq || !env.names) return;
+        add_names(doc, env.names);
+        if (env.write_report && !env.write_report(report_dump(doc, 1))) log(1, "registry: state/registry.json could not be written");
     }
     std::vector<BootResource> boot;
     // P3x: the stage's steps, timed: kiln.log "registry: stage times: ..." at the end of finish (the lab measures a start with it)
@@ -2743,6 +2752,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     uint64_t gen = 0;
     std::string plan_rel, plan_text, report_text;  // written after the runner's lock is released (review finding 10)
     uint64_t start_seq = 0;                        // this start's report (a live report written later is newer)
+    std::shared_ptr<json> named;                   // this start's report for its names (Env::names), after the file was written
     {
         std::lock_guard lk(d.mu);
         if (phase_.load() == Phase::Start || phase_.load() == Phase::WorldLoad) return;
@@ -2972,9 +2982,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             d.meta.plan = {hash, "kiln/data/content/registry/plans/" + hash + ".json", previous};
         }
         d.meta.saves = d.saves_json(d.result);
-        const json doc = ::kc::registry::report_json(d.schema, d.result, d.meta);
+        json doc = ::kc::registry::report_json(d.schema, d.result, d.meta);
         d.report = report_dump(doc);
         report_text = report_dump(doc, 1);
+        if (d.env.names) named = std::make_shared<json>(std::move(doc));
         d.report_job.reset();
         start_seq = d.report_built = ++d.report_seq;
         // refusals first (warnings, never crowded out by conflict lines), then the conflict lines, then one total
@@ -3085,6 +3096,9 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             d.report_written = start_seq;
         }
     }
+    // the names (dev.32): never on the stage thread when there is a report writer, never inside the runner's lock
+    if (named && d.env.post_report) d.env.post_report([d = d_.get(), named, start_seq] { d->write_start_names(*named, start_seq); });
+    else if (named) d.write_start_names(*named, start_seq);
     // The installer copies borrowed handoff maps outside this lock (store -> runner is the lock order).
     // Fail closed for polling readers until that copy completes; preparation must not mutate those maps concurrently.
     const double t_handoff = d.ms();

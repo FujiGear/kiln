@@ -6931,6 +6931,7 @@
     "noGameHint": "在设置中选择一个已安装的游戏，即可读取它的注册表快照。",
     "sub": "此游戏保存的注册表快照，不是实时数据，也不是对下次启动的预测。",
     "refresh": "刷新报告",
+    "showIds": "显示 Kiln ID",
     "unavailable": "无法读取注册表报告",
     "missing": "尚无注册表报告",
     "missingHint": "Kiln 尚未为此游戏写入 kiln/state/registry.json，没有可查看的注册表快照。",

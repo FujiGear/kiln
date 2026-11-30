@@ -1,6 +1,8 @@
 {
   "added": [
     {
+      "displayName": "Keen Edge",
+      "displayNameSource": "mod",
       "id": "blades:edge",
       "registry": "items"
     }
@@ -12,6 +14,8 @@
   "conflicts": [
     {
       "certainty": "certain",
+      "displayName": "Wood Logs",
+      "displayNameSource": "game",
       "field": "items[game:material_t1_wood_logs].maxStack",
       "id": "game:material_t1_wood_logs",
       "kind": "composedOn",
@@ -137,6 +141,8 @@
         "origin": "archive",
         "value": 10
       },
+      "displayName": "Wood Logs",
+      "displayNameSource": "game",
       "field": "maxStack",
       "id": "game:material_t1_wood_logs",
       "registry": "items",
@@ -252,6 +258,8 @@
   "plan": null,
   "refused": [
     {
+      "displayName": "Balance",
+      "displayNameSource": "derived",
       "field": "levelCap",
       "id": "game:balance",
       "mod": "caps",
