@@ -426,6 +426,50 @@ public sealed class ConfirmPanelTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ThePanelSitsWhereThePlateHasIt()
+    {
+        // plate 11 at 1920x1080 (1 pixel a unit): the panel 635 x 399 centred on the display, the hint bar from 996
+        Assert.Equal((642f, 340f), ConfirmPanel.Place(1920, 1080, 996, 635, 399, 40));
+        // a tall panel moves up off the hint bar, never above the top margin
+        Assert.Equal((642f, 76f), ConfirmPanel.Place(1920, 1080, 996, 635, 880, 40));
+        Assert.Equal((642f, 40f), ConfirmPanel.Place(1920, 1080, 996, 635, 1000, 40));
+        // 4K at 2 pixels a unit: the same place, twice the pixels
+        Assert.Equal((1285f, 681f), ConfirmPanel.Place(3840, 2160, 1992, 1270, 798, 80));
+    }
+
+    [Fact]
+    public void LinesAndChoicesHaveThePlatesSizes()
+    {
+        Assert.Equal(38 * 1.1f, ConfirmPanel.LineBox(38, 1.1f, 1, 30), 3);   // h2: 38 at 1.1
+        Assert.Equal(23 * 1.36f * 2, ConfirmPanel.LineBox(23, 1.36f, 2, 40), 3);  // p: 23 at 1.36, at 2 pixels a unit
+        Assert.Equal(38 * 1.1f, ConfirmPanel.LineBox(38, 1.1f, 1, 46), 3);   // the font's taller box is centred, not stacked
+        Assert.Equal(80, ConfirmPanel.LineBox(23, 1.36f, 1, 80), 3);         // a far taller font gets its own height
+        Assert.Equal(160, ConfirmPanel.ButtonWidth(122, 1), 3);              // "Keep settings": 19 each side
+        Assert.Equal(120, ConfirmPanel.ButtonWidth(20, 1), 3);               // "OK": a target still
+    }
+
+    [Fact]
+    public void TheSafeChoiceShowsItsFocusOutlineFromTheFirstFrameAndNeverTwice()
+    {
+        Assert.False(ConfirmPanel.RingOff(fresh: true, navKey: false, wasOff: true));   // a new question: the panel draws it
+        Assert.False(ConfirmPanel.RingOff(fresh: false, navKey: false, wasOff: false)); // the pointer away, frames later: still
+        Assert.True(ConfirmPanel.RingOff(fresh: false, navKey: true, wasOff: false));   // an arrow, Tab or the d-pad: ImGui's own
+        Assert.True(ConfirmPanel.RingOff(fresh: false, navKey: false, wasOff: true));   // and it stays ImGui's for that question
+    }
+
+    [Fact]
+    public void TheCrestShowsThePatternAtItsOwnAspect()
+    {
+        // a 512 x 512 pattern drawn 660 wide behind a 559 x 64 crest: centred across, 57 % down
+        var (u0, v0, u1, v1) = ConfirmPanel.PatternCrop(559, 64, 660, 512, 512);
+        Assert.Equal(50.5f / 660, u0, 4);
+        Assert.Equal(609.5f / 660, u1, 4);
+        Assert.Equal((660 - 64) * 0.57f / 660, v0, 4);
+        Assert.Equal(64f / 660, v1 - v0, 4);  // no stretching: as tall a share as the crest is of the drawn pattern
+        Assert.Equal((0f, 0f, 1f, 1f), ConfirmPanel.PatternCrop(559, 64, 0, 512, 512));
+    }
+
     [Theory]
     [InlineData(200, 500, 800, 200, false)]   // fits
     [InlineData(600, 900, 800, 500, true)]    // 100 too tall: the words' view gives it up and scrolls
