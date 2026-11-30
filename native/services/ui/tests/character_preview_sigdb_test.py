@@ -41,6 +41,9 @@ ENTRIES = {
     "StockTarget": 0x858710, "Description": 0xBACD80, "ViewConfig": 0xB70E60, "PredicateResult": 0x388EF7,
     # step 2c: the stock factory config's source, the client teardown guard, the RecordFrame hooks' sites
     "ClientCreate": 0x84BD50, "ClientTeardown": 0x84E300, "TeardownHook": 0x84E7E6,
+    # step 3: the Vulkan backend's texture creation (pinned through the vtable thunk right before it) and the backend's
+    # constructor (its vtable)
+    "VulkanCreateTexture": 0xFE4520, "VulkanBackendInit": 0xFC3730,
 }
 CAPTURED = {
     "SelectionTarget": 0x384420, "DegreesToRadians": 0x13D6498, "UiContext": 0x283F4A8,
@@ -50,7 +53,14 @@ CAPTURED = {
     # Render's inner render and its engine-format accessor
     "FactorySize": 0x1D68788, "ImagePending": 0x1031520, "ImageSize": 0x1030C60, "InnerRender": 0xF6870,
     "ImageFormatOf": 0x1030B00,
+    # step 3: the engine image's backing texture (graphics::createTextureWithMemory), the backend's createTexture
+    # dispatch, the engine-to-Vulkan format converter, the Vulkan backend's vtable (.rdata)
+    "TextureCreate": 0xFE50E0, "BackendCreateTexture": 0xFE4B50, "VkFormatOf": 0xFF7E50, "VulkanBackendVtable": 0x1DC6CF0,
 }
+# Read by the static assertions only, never by sigdb: the reference resolver, the backend's factory, the device
+# function loader, createTexture's vtable thunk and the graphics device's texture destroy.
+STATIC_ONLY = {"TextureOf": 0x10308E0, "VulkanBackendCreate": 0xFE5F50, "DeviceFunctions": 0xFFA2D0,
+               "CreateTextureThunk": 0xFE4510, "TextureDestroy": 0xFEBE20}
 GUIDS = {
     "AnimationGuidText": "d86c7efa-d930-40d3-b1df-348406c20af4",
     "HashGuidText": "001b080f-0069-419c-b981-5ca01ffcb1d1",
@@ -231,6 +241,87 @@ CONSTANTS_2C = {"app.options": 0x34428, "app.client_host": 0x352A0, "client_host
                 "image.desc_format": 0x15, "ui.bundle": 0xC8}
 LEAF_SCOPES = {"preview/ImageFormatOf", "preview/ImageSize"}
 
+# ---- step 3 (kiln#167): engine image reference -> VkImage, the overlay's sampling bridge. ----
+# ref = {owner u64, index u32 at +8 (a u16, flags bits 24..27 clear), 0 u32}; object = [[owner+0x178]+index*8] is the
+# graphics texture createTextureWithMemory([owner+8], desc) returned; it is made by the device's backend
+# [[owner+8]+0x278] through vtable slot +0x50 = thunk (rcx += 0x1690) -> VulkanCreateTexture, which stores the VkImage
+# vkCreateImage([backend+0x1690+0x798], ..., &object[+0x30]) made, and the width/height/layers/type/format/samples/mips/
+# usage it was made with.
+INSTRUCTIONS_3 = {
+    # allocate: the backing texture from createTextureWithMemory([owner+8], desc) into owner+0x178[index]; the
+    # reference written is {owner, index, 0}
+    "ImageAllocate": {0x17: ("mov", "rbp, rdx"), 0x1A: ("mov", "rsi, rcx"), 0x87: ("mov", "rcx, qword ptr [rbp + 8]"),
+                      0x8B: ("mov", "rdx, r14"), 0x93: ("mov", "rdx, rax"), 0x96: ("test", "rax, rax"),
+                      0x10F: ("mov", "rax, qword ptr [rbp + 0x178]"), 0x116: ("movzx", "r15d, r8w"),
+                      0x11A: ("mov", "qword ptr [rax + r15*8], rdx"),
+                      0x208: ("mov", "qword ptr [rsp + 0x28], 0"), 0x220: ("mov", "dword ptr [rsp + 0x28], r15d"),
+                      0x22A: ("mov", "qword ptr [rsp + 0x20], rbp"), 0x22F: ("movups", "xmm0, xmmword ptr [rsp + 0x20]"),
+                      0x234: ("mov", "rax, rsi"), 0x237: ("movups", "xmmword ptr [rsi], xmm0")},
+    # the reference resolver (a leaf): owner = [ref], index = u16 [ref+8], object = [[owner+0x178]+index*8]
+    "TextureOf": {0x0: ("mov", "rax, qword ptr [rcx]"), 0x8: ("movzx", "ecx, word ptr [rcx + 8]"),
+                  0xC: ("mov", "rax, qword ptr [rax + 0x178]"), 0x13: ("mov", "rax, qword ptr [rax + rcx*8]"),
+                  0x17: ("ret", "")},
+    # createTextureWithMemory(device RCX, desc RDX): the backend's texture, memory bound, returned in RAX
+    "TextureCreate": {0x15: ("mov", "r14, rdx"), 0x18: ("mov", "rsi, rcx"), 0x20: ("mov", "rbx, rax"),
+                      0x1A4: ("mov", "rax, rbx")},
+    # the device's backend [device+0x278], its vtable slot +0x50 (RCX = backend, RDX = desc)
+    "BackendCreateTexture": {0x16: ("mov", "rdi, rcx"), 0x1C: ("mov", "rsi, rdx"),
+                             0x24: ("mov", "rcx, qword ptr [rdi + 0x278]"), 0x2B: ("mov", "rdx, rsi"),
+                             0x2E: ("mov", "rax, qword ptr [rcx]"), 0x31: ("call", "qword ptr [rax + 0x50]"),
+                             0x34: ("mov", "rdi, rax"), 0x9D: ("mov", "rax, rdi")},
+    # the vtable's thunk: RCX = backend + 0x1690, then createTexture
+    "CreateTextureThunk": {0x0: ("add", "rcx, 0x1690"), 0x7: ("jmp", "0x140fe4520")},
+    # VulkanCreateTexture(state R13 = backend+0x1690, desc RDI): the object RSI keeps the description's size, layers,
+    # type, format, samples, mips and usage; vkCreateImage(device [R13+0x798], &info, allocator, &object[+0x30]) with
+    # imageType from desc+0x14, format = VkFormatOf(desc+0x15), extent desc+4/+8/+0xc, mips desc+0x12, layers desc+0x10,
+    # samples desc+0x13, tiling OPTIMAL, initial layout UNDEFINED; RAX = the object only when it succeeded.
+    "VulkanCreateTexture": {0x15: ("mov", "r13, rcx"), 0x18: ("mov", "rdi, rdx"), 0x1B: ("movzx", "ecx, byte ptr [rdx + 0x15]"),
+                            0x24: ("mov", "r15d, eax"), 0xBA: ("mov", "rsi, rax"), 0xCC: ("mov", "r12d, 1"),
+                            0x119: ("mov", "dword ptr [rsi + 0x10], ecx"), 0x124: ("mov", "dword ptr [rsi + 0x14], ecx"),
+                            0x12A: ("mov", "dword ptr [rsi + 0x18], ecx"), 0x13E: ("mov", "word ptr [rsi + 0x1e], cx"),
+                            0x142: ("movzx", "eax, byte ptr [rdi + 0x14]"), 0x146: ("mov", "byte ptr [rsi + 0x20], al"),
+                            0x149: ("movzx", "eax, byte ptr [rdi + 0x15]"), 0x14D: ("mov", "byte ptr [rsi + 0x21], al"),
+                            0x150: ("movzx", "eax, byte ptr [rdi + 0x13]"), 0x154: ("mov", "byte ptr [rsi + 0x22], al"),
+                            0x157: ("movzx", "eax, byte ptr [rdi + 0x12]"), 0x15B: ("mov", "byte ptr [rsi + 0x24], al"),
+                            0x15E: ("movzx", "eax, byte ptr [rdi + 0x16]"), 0x162: ("mov", "byte ptr [rsi + 0x25], al"),
+                            0x198: ("xor", "r14d, r14d"), 0x19F: ("mov", "dword ptr [rbp - 0x50], 0xe"),
+                            0x247: ("mov", "dword ptr [rbp - 0x3c], eax"), 0x24D: ("mov", "dword ptr [rbp - 0x34], eax"),
+                            0x253: ("mov", "dword ptr [rbp - 0x30], eax"), 0x259: ("mov", "dword ptr [rbp - 0x2c], eax"),
+                            0x25C: ("movzx", "eax, byte ptr [rdi + 0x12]"), 0x260: ("mov", "dword ptr [rbp - 0x28], eax"),
+                            0x263: ("mov", "dword ptr [rbp - 0x38], r15d"), 0x280: ("mov", "dword ptr [rbp - 0x24], ecx"),
+                            0x283: ("movzx", "ecx, byte ptr [rdi + 0x13]"), 0x294: ("mov", "dword ptr [rbp - 0x20], eax"),
+                            0x29A: ("mov", "dword ptr [rbp - 0x1c], r14d"), 0x2E9: ("mov", "dword ptr [rbp], r14d"),
+                            0x2F0: ("mov", "dword ptr [rbp - 0x18], eax"),
+                            0x4E5: ("lea", "r9, [rsi + 0x30]"), 0x4E9: ("mov", "rax, qword ptr [r13 + 0x780]"),
+                            0x4F0: ("lea", "rdx, [rbp - 0x50]"), 0x4F4: ("mov", "rcx, qword ptr [r13 + 0x798]"),
+                            0x4FE: ("mov", "r10, qword ptr [rax + 0x210]"), 0x505: ("call", "r10"),
+                            0x50E: ("test", "eax, eax"), 0x510: ("je", "0x140fe4a98"), 0x578: ("mov", "r14, rsi"),
+                            0x592: ("mov", "rax, r14")},
+    # the Vulkan backend's constructor stores its vtable; its factory allocates 0x30e0 bytes, constructs, then
+    # initializes (0x140fd0dd0: two engine frame slots, r167c section 3)
+    "VulkanBackendInit": {0x17: ("lea", "rax, [rip + 0xe035a2]"), 0x1E: ("mov", "qword ptr [rcx], rax")},
+    "VulkanBackendCreate": {0x36: ("mov", "edx, 0x30e0"), 0x59: ("mov", "rcx, rax")},
+    # the device function table: vkCreateImage's pointer goes to +0x210, the device to +8
+    "DeviceFunctions": {0x1F: ("mov", "qword ptr [rcx], rdx"), 0x25: ("mov", "qword ptr [rcx + 8], r8"),
+                        0x15E7: ("call", "rax"), 0x15E9: ("mov", "r12, rax"),
+                        0x165A: ("mov", "qword ptr [rdi + 0x210], r12")},
+    # release: the graphics device destroys the backing texture, then the entry and the reference are cleared
+    "ImageRelease": {0xB7: ("lea", "r14, [rdi + 0x178]"), 0xC4: ("mov", "rax, qword ptr [r14]"),
+                     0xCA: ("lea", "rdx, [rax + rcx*8]"), 0xCE: ("mov", "rcx, qword ptr [rdi + 8]"),
+                     0x169: ("mov", "qword ptr [rax + r15*8], r12")},
+    # the converter's range check: engine formats 0..0x92, anything else is fatal
+    "VkFormatOf": {0x4: ("cmp", "cl, 0x92"), 0x7: ("ja", "0x140ff842e")},
+}
+CALLS_3 = {
+    "ImageAllocate": {0x8E: 0xFE50E0}, "TextureCreate": {0x1B: 0xFE4B50}, "VulkanCreateTexture": {0x1F: 0xFF7E50},
+    "ImageRelease": {0xD2: 0xFEBE20}, "VulkanBackendCreate": {0x5C: 0xFC3730, 0x75: 0xFD0DD0},
+}
+CONSTANTS_3 = {"owner.device": 0x8, "owner.textures": 0x178, "device.backend": 0x278, "backend.create_texture": 0x50,
+               "backend.vulkan": 0x1690, "vulkan.dispatch": 0x780, "vulkan.device": 0x798, "dispatch.create_image": 0x210,
+               "texture.width": 0x10, "texture.height": 0x14, "texture.layers": 0x1E, "texture.type": 0x20,
+               "texture.format": 0x21, "texture.samples": 0x22, "texture.mips": 0x24, "texture.usage": 0x25,
+               "texture.image": 0x30, "vk_format.max": 0x92}
+
 
 def engine_guid(text):
     """0x1402b1ab0's parse: Data1/Data2/Data3 as big-endian hex numbers stored little-endian, then eight bytes."""
@@ -339,9 +430,10 @@ def cases(client, server):
                 self.skipTest("feature resolution is a prerequisite, asserted separately")
 
         def decode(self, name):
-            start = ENTRIES[name] if name in ENTRIES else CAPTURED[name]
+            start = ENTRIES[name] if name in ENTRIES else CAPTURED[name] if name in CAPTURED else STATIC_ONLY[name]
+            size = 0x1800 if name == "DeviceFunctions" else 0x1600  # the device-function loader's vkCreateImage block
             return {i.address - self.client.base - start: i for i in
-                    self.decoder.disasm(self.client.img[start:start + 0x1600], self.client.base + start)}
+                    self.decoder.disasm(self.client.img[start:start + size], self.client.base + start)}
 
         def test_producer_store_golden_and_gate_path_partition(self):
             code = self.decode("LocalProducer")
@@ -687,6 +779,107 @@ def cases(client, server):
             cases = [self.client.base + struct.unpack_from("<i", self.client.img, table + 4 * n)[0] for n in range(13)]
             start = self.client.base + ENTRIES["ClientCreate"]
             self.assertFalse([c for c in cases if start + 0x58 < c <= start + 0x1CB])
+
+        # ---- step 3 ----
+        def test_3_reference_to_vkimage_chain(self):
+            for name, expected in INSTRUCTIONS_3.items():
+                code = self.decode(name)
+                for offset, want in expected.items():
+                    with self.subTest(function=name, offset=hex(offset)):
+                        self.assertIn(offset, code)
+                        self.assertEqual((code[offset].mnemonic, code[offset].op_str), want)
+            for name, expected in CALLS_3.items():
+                code = self.decode(name)
+                for offset, target in expected.items():
+                    with self.subTest(function=name, offset=hex(offset)):
+                        self.assertEqual(code[offset].mnemonic, "call")
+                        self.assertEqual(code[offset].operands[0].imm, self.client.base + target)
+            # the "vkCreateImage" lookup the +0x210 slot holds (DeviceFunctions+0x15d3 names it, +0x15e7 resolves it)
+            loader = self.decode("DeviceFunctions")
+            lea = loader[0x15D3]
+            at = lea.address + lea.size + lea.operands[1].mem.disp - self.client.base
+            self.assertEqual(self.client.img[at:at + 14], b"vkCreateImage\0")
+            # VulkanCreateTexture's vtable thunk is the 16 bytes right before it (CC padding in between)
+            thunk = STATIC_ONLY["CreateTextureThunk"]
+            self.assertEqual(self.client.img[thunk + 0xC:thunk + 0x10], b"\xcc" * 4)
+            self.assertEqual(thunk + 0x10, ENTRIES["VulkanCreateTexture"])
+
+        def test_3_vulkan_backend_vtable_and_slots(self):
+            self.need_resolution()
+            vtable = self.symbols["preview/VulkanBackendVtable"]["rva"]
+            rdata = self.client.sections[".rdata"]
+            self.assertTrue(rdata[0] <= vtable < rdata[0] + rdata[1])
+            slot = lambda off: struct.unpack_from("<Q", self.client.img, vtable + off)[0] - self.client.base  # noqa: E731
+            # +0x50 createTexture = the thunk into VulkanCreateTexture; +0x158 = the Vulkan frame submission (r167c)
+            self.assertEqual(slot(self.constants["preview/backend.create_texture"]["value"]), STATIC_ONLY["CreateTextureThunk"])
+            self.assertEqual(slot(0x158), 0x1010FD0)
+            self.assertEqual(slot(0x58), 0xFE4C00)  # createTextureView: the view path r167b names, also +0x1690
+            self.assertEqual(self.client.img[0xFE4C00:0xFE4C07], bytes.fromhex("4881C190160000"))
+            # the vtable's only constructor reference is VulkanBackendInit (and its two code refs are the ctor/dtor)
+            text = self.client.img[self.client.text_va:self.client.text_va + len(self.client.text)]
+            leas = []
+            for m in re.finditer(rb"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]", text):
+                at = self.client.text_va + m.start()
+                if at + 7 + struct.unpack_from("<i", self.client.img, at + 3)[0] == vtable:
+                    leas.append(at)
+            self.assertIn(ENTRIES["VulkanBackendInit"] + 0x17, leas)
+            self.assertEqual(len(leas), 3)
+
+        def test_3_engine_format_is_the_vulkan_format(self):
+            # every one of the converter's 0x93 cases returns its own number: engine format n is VkFormat n
+            table = 0xFF8450
+            lea = self.decode("VkFormatOf")
+            # RDX = the image base (lea rdx, [rip - 0xff7e64]), the case table at base + 0xff8450
+            self.assertEqual((lea[0xD].mnemonic, lea[0xD].op_str), ("lea", "rdx, [rip - 0xff7e64]"))
+            for n in range(0x93):
+                target = struct.unpack_from("<I", self.client.img, table + 4 * n)[0]
+                ins = next(self.decoder.disasm(self.client.img[target:target + 16], self.client.base + target))
+                with self.subTest(format=n):
+                    if n == 0:
+                        self.assertEqual((ins.mnemonic, ins.op_str), ("xor", "eax, eax"))
+                    else:
+                        self.assertEqual((ins.mnemonic, ins.op_str), ("mov", f"eax, {n:#x}" if n > 9 else f"eax, {n}"))
+            self.assertEqual(self.constants["preview/vk_format.max"]["value"], 0x92)
+            self.assertEqual((lea[0x14].mnemonic, lea[0x17].mnemonic), ("movzx", "mov"))
+            self.assertEqual(lea[0x17].op_str, "eax, dword ptr [rdx + rax*4 + 0xff8450]")
+
+        def test_3_type_samples_and_usage_translation(self):
+            # desc+0x14 type 1 -> VK_IMAGE_TYPE_2D (eax = r12d = 1); not a cube (0x1408a1c40: types 3 and 6 only)
+            table = 0xFE4B30
+            entry = struct.unpack_from("<I", self.client.img, table + 4)[0]
+            ins = next(self.decoder.disasm(self.client.img[entry:entry + 8], self.client.base + entry))
+            self.assertEqual((ins.mnemonic, ins.op_str), ("mov", "eax, r12d"))
+            cube = list(self.decoder.disasm(self.client.img[0x8A1C40:0x8A1C50], self.client.base + 0x8A1C40))
+            self.assertEqual([(i.mnemonic, i.op_str) for i in cube[:2]], [("cmp", "cl, 3"), ("je", "0x1408a1c4d")])
+            self.assertEqual((cube[2].mnemonic, cube[2].op_str), ("cmp", "cl, 6"))
+            # samples 1 -> VK_SAMPLE_COUNT_1_BIT: index 0 of the byte table, case 0 of the dword table returns 1
+            self.assertEqual(self.client.img[0xFF5C60], 0)
+            case = struct.unpack_from("<I", self.client.img, 0xFF5C40)[0]
+            ins = next(self.decoder.disasm(self.client.img[case:case + 8], self.client.base + case))
+            self.assertEqual((ins.mnemonic, ins.op_str), ("mov", "eax, 1"))
+            # usage: engine bit 0x01 TRANSFER_SRC, 0x02 TRANSFER_DST, 0x04 SAMPLED, 0x08 COLOR_ATTACHMENT, 0x40 STORAGE;
+            # the targets' 0x4c is SAMPLED | COLOR_ATTACHMENT | STORAGE (r167b: 0x1c)
+            code = self.decode("VulkanCreateTexture")
+            want = {0x297: ("and", "ecx, r12d"), 0x2A0: ("or", "edx, 2"), 0x2A3: ("test", "r8b, 2"),
+                    0x2AC: ("or", "ecx, 4"), 0x2AF: ("test", "r8b, 4"), 0x2B8: ("or", "edx, 0x10"),
+                    0x2BB: ("test", "r8b, 8"), 0x2DA: ("or", "eax, 8"), 0x2E1: ("test", "r8b, 0x40")}
+            for off, ins in want.items():
+                self.assertEqual((code[off].mnemonic, code[off].op_str), ins)
+            usage = 0x4C
+            vk = (usage & 1) | (2 if usage & 2 else 0) | (4 if usage & 4 else 0) | (0x10 if usage & 8 else 0) | \
+                 (0x20 if usage & 0x30 else 0) | (8 if usage & 0x40 else 0)
+            self.assertEqual(vk, 0x1C)
+            self.assertEqual(self.constants["preview/target.usage"]["value"], 0x4C)
+            # exclusive sharing: desc+0x17 bit 0 picks CONCURRENT; the targets' word 0x004c leaves +0x17 zero
+            self.assertEqual((code[0x30B].mnemonic, code[0x30B].op_str), ("test", "byte ptr [rdi + 0x17], r12b"))
+
+        def test_3_constants(self):
+            self.need_resolution()
+            for name, value in CONSTANTS_3.items():
+                with self.subTest(constant=name):
+                    self.assertEqual(self.constants[PREFIX + name]["value"], value)
+            # the reference resolver and allocate agree on the table, VulkanCreateTexture on the fields
+            self.assertEqual(self.constants["preview/image.desc_format"]["value"], 0x15)
 
         def test_entry_and_guard_mutations_disable_the_gate(self):
             self.need_resolution()

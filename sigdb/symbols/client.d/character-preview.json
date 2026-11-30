@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln#167 step 2a: static-only engine-site qualification for the future isolated character-preview backend. Client 26430625 (5d9ef2f1); r167b/r167c research. Steps 2a/2b: static sites and the producer result hook; step 2c installs the recording hooks and calls the engine backend; no Vulkan bridge yet. Every entry pin and semantic guard is mandatory: missing/ambiguous patterns or changed captured layouts disable ui.character_preview_backend. Main animation GUID text d86c7efa-d930-40d3-b1df-348406c20af4 and hash-source GUID text 001b080f-0069-419c-b981-5ca01ffcb1d1 are captured from Description; the gender GUID bytes and FNV hash are statically checked. The initialized shared scene resource GUIDs are NOT invented: use the captured directory offsets later. .rdata payload verification is static-test-only; the runtime resolver scans .text. Step 2c adds the instance/target/record contracts (ClientCreate, ClientTeardown/TeardownHook, RecordFrame application/client/publication guards, the image accessors) used by the client-only backend; still no server entry.",
+  "comment": "kiln#167 step 2a: static-only engine-site qualification for the future isolated character-preview backend. Client 26430625 (5d9ef2f1); r167b/r167c research. Steps 2a/2b: static sites and the producer result hook; step 2c installs the recording hooks and calls the engine backend; no Vulkan bridge yet. Every entry pin and semantic guard is mandatory: missing/ambiguous patterns or changed captured layouts disable ui.character_preview_backend. Main animation GUID text d86c7efa-d930-40d3-b1df-348406c20af4 and hash-source GUID text 001b080f-0069-419c-b981-5ca01ffcb1d1 are captured from Description; the gender GUID bytes and FNV hash are statically checked. The initialized shared scene resource GUIDs are NOT invented: use the captured directory offsets later. .rdata payload verification is static-test-only; the runtime resolver scans .text. Step 2c adds the instance/target/record contracts (ClientCreate, ClientTeardown/TeardownHook, RecordFrame application/client/publication guards, the image accessors) used by the client-only backend; still no server entry. Step 3 adds the bridge's names: an engine image reference's texture ([owner+0x178][index], TextureCreate, BackendCreateTexture), the Vulkan backend (VulkanBackendInit's vtable, VulkanCreateTexture's thunk and fields) and the format converter's range; Kiln reads the VkImage, its size and format from them and samples it in its overlay. Still no server entry.",
   "symbols": {
     "preview/Factory": {
       "comment": "RCX=result record, RDX=allocator, R8=config (fields through +0x28). Allocates 0x510 aligned to 8; writes preview at result+8, success status 0 at +0 and zero at +4, returns result. Not a placement constructor.",
@@ -904,6 +904,121 @@
           "pattern": "48 8B 9D CC 09 00 00 4C 8B BD D4 09 00 00 48 8B CB 49 33 4E 28"
         }
       ]
+    },
+    "preview/VulkanCreateTexture": {
+      "comment": "Step 3: the Vulkan backend's createTexture (0x140fe4520), pinned through its vtable thunk 16 bytes before it (add rcx,0x1690; jmp here; CC x4): the backend's Vulkan state is backend+0x1690. It keeps the description's width/height/layers/type/format/samples/mips/usage in the texture object and vkCreateImage([state+0x798], &info, allocator, &object[+0x30]) writes the VkImage there. Data-contract anchor, never hooked or called.",
+      "find": [
+        {
+          "pattern": "48 81 C1 {preview/backend.vulkan:d32} E9 {preview/VulkanCreateTexture:rel32} CC CC CC CC 40 55 57 41 54 41 55 41 57 48 8D 6C 24 90 48 81 EC 70 01 00 00 4C 8B E9 48 8B FA 0F B6 4A 15 E8",
+          "offset": 16
+        }
+      ]
+    },
+    "@preview/VulkanCreateTexture.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 81 C1 {preview/backend.vulkan:d32} E9 {preview/VulkanCreateTexture:rel32} CC CC CC CC 40 55 57 41 54 41 55 41 57 48 8D 6C 24 90 48 81 EC 70 01 00 00 4C 8B E9 48 8B FA 0F B6 4A 15 E8",
+          "offset": 16
+        }
+      ]
+    },
+    "@preview/VulkanCreateTexture.contract": {
+      "comment": "Step 3: format = VkFormatOf(desc+0x15) at entry; the texture object's fields (+0x114..+0x162); the vkCreateImage call writing object+0x30 with the device [state+0x798] (+0x4de..+0x505).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/VulkanCreateTexture",
+            "size": 1580
+          },
+          "pattern": "0F B6 4A {preview/image.desc_format:d8} E8 {preview/VkFormatOf:rel32} 44 8B F8 85 C0 75"
+        },
+        {
+          "scope": {
+            "symbol": "preview/VulkanCreateTexture",
+            "size": 1580
+          },
+          "pattern": "8B 4F 04 84 C0 89 4E {preview/texture.width:d8} BA 06 00 00 00 8B 4F 08 89 4E {preview/texture.height:d8} 8B 4F 0C 89 4E 18 41 8B CC 0F B7 47 10 66 0F 45 CA 0F B7 C9 0F AF C8 66 89 4E {preview/texture.layers:d8} 0F B6 47 14 88 46 {preview/texture.type:d8} 0F B6 47 15 88 46 {preview/texture.format:d8} 0F B6 47 13 88 46 {preview/texture.samples:d8} 0F B6 47 12 88 46 {preview/texture.mips:d8} 0F B6 47 16 88 46 {preview/texture.usage:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/VulkanCreateTexture",
+            "size": 1580
+          },
+          "pattern": "4D 8B 85 40 12 00 00 4C 8D 4E {preview/texture.image:d8} 49 8B 85 {preview/vulkan.dispatch:d32} 48 8D 55 B0 49 8B 8D {preview/vulkan.device:d32} 4D 8B 00 4C 8B 90 {preview/dispatch.create_image:d32} 41 FF D2"
+        }
+      ]
+    },
+    "@preview/VkFormatOf.range": {
+      "comment": "Step 3: the engine-to-Vulkan format converter accepts engine formats 0..0x92 (larger is fatal); the static test checks that each of its 0x93 cases returns its own number (engine format n is VkFormat n).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/VkFormatOf",
+            "size": 2124
+          },
+          "pattern": "48 83 EC 28 80 F9 {preview/vk_format.max:d8} 0F 87 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 0F B6 C1 8B 84 82 ?? ?? ?? ?? 48 03 C2 FF E0"
+        }
+      ]
+    },
+    "preview/VulkanBackendInit": {
+      "comment": "Step 3: the Vulkan backend's constructor (0x140fc3730, called by its factory 0x140fe5f50 before 0x140fd0dd0); stores VulkanBackendVtable at +0. Kiln compares a device's backend vtable with it before it reads Vulkan handles. Data-contract anchor, never hooked or called.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 0F 10 05 ?? ?? ?? ?? 66 C7 41 08 00 00 48 8D 05 {preview/VulkanBackendVtable:rel32} 48 89 01 33 FF 89 79 18 48 8D 05 ?? ?? ?? ?? 48 89 41 10"
+        }
+      ]
+    },
+    "@preview/VulkanBackendInit.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 0F 10 05 ?? ?? ?? ?? 66 C7 41 08 00 00 48 8D 05 {preview/VulkanBackendVtable:rel32} 48 89 01 33 FF 89 79 18 48 8D 05 ?? ?? ?? ?? 48 89 41 10"
+        }
+      ]
+    },
+    "@preview/ImageAllocate.texture": {
+      "comment": "Step 3: allocate's backing texture = TextureCreate([owner+8], desc), stored at [owner+0x178][index]; the reference it returns is {owner, index}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ImageAllocate",
+            "size": 596
+          },
+          "pattern": "48 8B 4D {preview/owner.device:d8} 49 8B D6 E8 {preview/TextureCreate:rel32} 48 8B D0 48 85 C0"
+        },
+        {
+          "scope": {
+            "symbol": "preview/ImageAllocate",
+            "size": 596
+          },
+          "pattern": "48 8B 85 {preview/owner.textures:d32} 45 0F B7 F8 4A 89 14 F8"
+        }
+      ]
+    },
+    "@preview/TextureCreate.backend": {
+      "comment": "Step 3: graphics::createTextureWithMemory(device, desc) gets its texture from BackendCreateTexture and returns it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/TextureCreate",
+            "size": 451
+          },
+          "pattern": "4C 8B F2 48 8B F1 E8 {preview/BackendCreateTexture:rel32} 48 8B D8 48 85 C0 0F 84"
+        }
+      ]
+    },
+    "@preview/BackendCreateTexture.slot": {
+      "comment": "Step 3: the device's backend is [device+0x278]; its createTexture is vtable slot +0x50 (VulkanBackendVtable+0x50 = the thunk into VulkanCreateTexture, static test).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/BackendCreateTexture",
+            "size": 171
+          },
+          "pattern": "48 8B 8F {preview/device.backend:d32} 48 8B D6 48 8B 01 FF 50 {preview/backend.create_texture:d8} 48 8B F8 48 85 C0"
+        }
+      ]
     }
   },
   "constants": {
@@ -1101,6 +1216,75 @@
     "preview/AnimationGuid.word3": {
       "value": 4094345734,
       "comment": "d86c7efa-d930-40d3-b1df-348406c20af4 (GUID bytes_le dword 3), as 0x1402b1ab0 parses AnimationGuidText"
+    },
+    "preview/backend.vulkan": {
+      "value": 5776,
+      "comment": "the backend's Vulkan state = backend + this (createTexture's thunk)"
+    },
+    "preview/vulkan.device": {
+      "value": 1944,
+      "comment": "VkDevice at Vulkan state + this: vkCreateImage's first argument"
+    },
+    "preview/vulkan.dispatch": {
+      "value": 1920,
+      "comment": "the device function table at Vulkan state + this"
+    },
+    "preview/dispatch.create_image": {
+      "value": 528,
+      "comment": "vkCreateImage in the device function table (0x140ffa2d0+0x15d3..+0x165a)"
+    },
+    "preview/owner.device": {
+      "value": 8,
+      "comment": "the render-graph owner's graphics device"
+    },
+    "preview/owner.textures": {
+      "value": 376,
+      "comment": "the render-graph owner's texture table: [owner+0x178][index] is a reference's texture"
+    },
+    "preview/device.backend": {
+      "value": 632,
+      "comment": "the graphics device's backend (vtable VulkanBackendVtable)"
+    },
+    "preview/backend.create_texture": {
+      "value": 80,
+      "comment": "createTexture's vtable slot"
+    },
+    "preview/texture.width": {
+      "value": 16
+    },
+    "preview/texture.height": {
+      "value": 20
+    },
+    "preview/texture.layers": {
+      "value": 30,
+      "comment": "u16"
+    },
+    "preview/texture.type": {
+      "value": 32,
+      "comment": "engine texture type; 1 = VK_IMAGE_TYPE_2D"
+    },
+    "preview/texture.format": {
+      "value": 33,
+      "comment": "engine format = VkFormat (0..0x92)"
+    },
+    "preview/texture.samples": {
+      "value": 34,
+      "comment": "engine sample count; 1 = VK_SAMPLE_COUNT_1_BIT"
+    },
+    "preview/texture.mips": {
+      "value": 36
+    },
+    "preview/texture.usage": {
+      "value": 37,
+      "comment": "engine usage byte; bit 0x04 = VK_IMAGE_USAGE_SAMPLED_BIT"
+    },
+    "preview/texture.image": {
+      "value": 48,
+      "comment": "the VkImage vkCreateImage wrote"
+    },
+    "preview/vk_format.max": {
+      "value": 146,
+      "comment": "the converter's last engine format"
     }
   },
   "features": {
@@ -1108,6 +1292,7 @@
       "symbols": [
         "@preview/AppearancePrefix.contract",
         "@preview/AppearancePrefix.pin",
+        "@preview/BackendCreateTexture.slot",
         "@preview/ClientCreate.factory",
         "@preview/ClientCreate.pin",
         "@preview/ClientTeardown.pin",
@@ -1126,6 +1311,7 @@
         "@preview/FrameFinalize.pin",
         "@preview/ImageAllocate.contract",
         "@preview/ImageAllocate.pin",
+        "@preview/ImageAllocate.texture",
         "@preview/ImageFormat.pin",
         "@preview/ImageFormatOf.body",
         "@preview/ImagePending.body",
@@ -1149,14 +1335,20 @@
         "@preview/StockTarget.contract",
         "@preview/StockTarget.pin",
         "@preview/StockTarget.renderer",
+        "@preview/TextureCreate.backend",
         "@preview/Update.contract",
         "@preview/Update.layout",
         "@preview/Update.pin",
         "@preview/ViewConfig.bundle",
         "@preview/ViewConfig.contract",
         "@preview/ViewConfig.pin",
+        "@preview/VkFormatOf.range",
+        "@preview/VulkanBackendInit.pin",
+        "@preview/VulkanCreateTexture.contract",
+        "@preview/VulkanCreateTexture.pin",
         "preview/AnimationGuidText",
         "preview/AppearancePrefix",
+        "preview/BackendCreateTexture",
         "preview/ClientCreate",
         "preview/ClientTeardown",
         "preview/DegreesToRadians",
@@ -1185,9 +1377,14 @@
         "preview/SelectionTarget",
         "preview/StockTarget",
         "preview/TeardownHook",
+        "preview/TextureCreate",
         "preview/UiContext",
         "preview/Update",
-        "preview/ViewConfig"
+        "preview/ViewConfig",
+        "preview/VkFormatOf",
+        "preview/VulkanBackendInit",
+        "preview/VulkanBackendVtable",
+        "preview/VulkanCreateTexture"
       ],
       "constants": [
         "preview/AnimationGuid.word0",
@@ -1205,6 +1402,8 @@
         "preview/app.client_host",
         "preview/app.options",
         "preview/app.target_renderer",
+        "preview/backend.create_texture",
+        "preview/backend.vulkan",
         "preview/bundle.full",
         "preview/client.color_helper",
         "preview/client.preview",
@@ -1218,6 +1417,8 @@
         "preview/client_host.client",
         "preview/description.bytes",
         "preview/description.guid_hash",
+        "preview/device.backend",
+        "preview/dispatch.create_image",
         "preview/frame.context.disp8",
         "preview/image.desc_format",
         "preview/image.descs",
@@ -1228,6 +1429,8 @@
         "preview/instance.recorded",
         "preview/options.snapshot_bytes",
         "preview/options.valid",
+        "preview/owner.device",
+        "preview/owner.textures",
         "preview/play.beard_color",
         "preview/play.hair_color",
         "preview/play.prefix",
@@ -1247,8 +1450,20 @@
         "preview/selection.stride",
         "preview/target.desc_flags",
         "preview/target.usage",
+        "preview/texture.format",
+        "preview/texture.height",
+        "preview/texture.image",
+        "preview/texture.layers",
+        "preview/texture.mips",
+        "preview/texture.samples",
+        "preview/texture.type",
+        "preview/texture.usage",
+        "preview/texture.width",
         "preview/ui.bundle",
-        "preview/ui.resource_slot"
+        "preview/ui.resource_slot",
+        "preview/vk_format.max",
+        "preview/vulkan.device",
+        "preview/vulkan.dispatch"
       ]
     }
   }
