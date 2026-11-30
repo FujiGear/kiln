@@ -9911,6 +9911,78 @@
       },
       "sha256": "ac1c1759d67bbf77ea9d5ff6ba259dbf96b5810c3d2e70176af7e9557f562cbe"
     },
+    "native/core/abi/services/kiln_ui_chrome.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnUiChromeApi": {
+          "align": 8,
+          "fields": {
+            "begin": 8,
+            "end": 16,
+            "header": 0,
+            "hud": 32,
+            "push_classic": 56,
+            "scale_here": 48,
+            "set_options": 40,
+            "toasts": 24
+          },
+          "size": 64
+        },
+        "KilnUiChromeLine": {
+          "align": 8,
+          "fields": {
+            "color": 16,
+            "icon": 24,
+            "reserved": 20,
+            "text": 0,
+            "value": 32
+          },
+          "size": 48
+        },
+        "KilnUiChromeOptions": {
+          "align": 4,
+          "fields": {
+            "match_game_scale": 4,
+            "reserved": 8,
+            "size": 0
+          },
+          "size": 32
+        },
+        "KilnUiChromeToast": {
+          "align": 8,
+          "fields": {
+            "age_ms": 72,
+            "body": 56,
+            "caption": 24,
+            "delay_ms": 80,
+            "hold_ms": 76,
+            "id": 16,
+            "place": 8,
+            "reserved": 84,
+            "size": 0,
+            "state": 12,
+            "title": 40,
+            "tone": 4
+          },
+          "size": 96
+        },
+        "KilnUiChromeWindow": {
+          "align": 8,
+          "fields": {
+            "caption": 8,
+            "flags": 4,
+            "mark": 24,
+            "panel_alpha": 36,
+            "reserved": 40,
+            "size": 0,
+            "window_flags": 32
+          },
+          "size": 56
+        }
+      },
+      "sha256": "daa38a54d63e64ba78fa0d531591cec1804a2cda9396651ba64ce08b643aa69a"
+    },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -12025,7 +12097,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "ab9bb2838c1ac093de67c5a49e3c65ef219e720658d1cec0d81c55b973eca499",
+    "src/layout.rs": "99a8452ba76f48bc406fc79df6d853536a95748309f1eb2f0f380f1a7ceb358a",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12117,6 +12189,7 @@
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
+    "src/services/kiln_ui_chrome.rs": "1cdf5618bd59f8967621572529066b6c93cc26ccdf1c4fef2599c7b41ea9ff81",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_input.rs": "ca41ea703688fae4155a7c8e051b5eaf3ba1ea69954f6c2dd4415025497529bf",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
@@ -12133,7 +12206,7 @@
     "src/services/kiln_world.rs": "44098b84c8f7fb60fa61c35cb71aab364cfe9006efd6d760eae72b3a3cfacabd",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "e16fa6df866b69e580b448a2e6846d166143dd355a49828fe3420b814da1bf1c"
+    "src/services/mod.rs": "b3a8ef1e6686b25dc050cca2bb2f1dd5006256aa0886ab26a8638e0e6de5863c"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

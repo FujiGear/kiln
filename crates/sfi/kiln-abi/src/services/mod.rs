@@ -91,6 +91,7 @@ pub mod kiln_ui;
 pub mod kiln_ui_ammo;
 pub mod kiln_ui_blocks;
 pub mod kiln_ui_chest;
+pub mod kiln_ui_chrome;
 pub mod kiln_ui_hudline;
 pub mod kiln_ui_input;
 pub mod kiln_ui_inventory;
