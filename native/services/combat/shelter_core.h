@@ -265,12 +265,13 @@ inline bool buff_drops(const BuffCall& c, const Bits& b, G& g, BuffSeen* seen = 
 
 // Why buffs are not dropped here ("" when they are). feature: sigdb combat.shelter.buffs; layout: its captured constants
 // are the ones the attachment reads by (target args[1], ImpactVariable offset +0x0e, data at NativeCtx+0x10, the iterator
-// at NativeCtx+0x30, value 1 = applied); attach: kiln.abilities with native attachments; types: the reflected
+// at NativeCtx+0x30, value 1 = applied); attach: kiln.abilities with native attachments whose natives hook is in
+// (native_counters' NATIVES flag; without it every native_attach answers UNAVAILABLE); types: the reflected
 // ImpactHierarchy.rootImpactId.
 inline std::string buffs_why(bool feature, bool layout, bool attach, bool types) {
     if (!feature) return "sigdb feature combat.shelter.buffs did not resolve on this build";
     if (!layout) return "the game's applyBuff reads its arguments differently on this build (sigdb combat/shelter constants)";
-    if (!attach) return "kiln.abilities with native attachments is not here";
+    if (!attach) return "kiln.abilities has no native attachments here (older than 0.2.0-dev.29, or its natives are off on this build)";
     if (!types) return "the reflected ImpactHierarchy.rootImpactId was not found on this build";
     return "";
 }

@@ -321,6 +321,9 @@ static void texts() {
     CHECK(buffs_why(false, true, true, true).find("combat.shelter.buffs") != std::string::npos);
     CHECK(buffs_why(true, false, true, true).find("arguments") != std::string::npos);
     CHECK(buffs_why(true, true, false, true).find("kiln.abilities") != std::string::npos);
+    // attach false also when kiln.abilities is new enough but its natives hook is not in (native_counters' NATIVES flag):
+    // every native_attach would answer UNAVAILABLE, so the row says so from the start, not at the first hold
+    CHECK(buffs_why(true, true, false, true).find("natives are off") != std::string::npos);
     CHECK(buffs_why(true, true, true, false).find("rootImpactId") != std::string::npos);
 }
 

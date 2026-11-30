@@ -371,7 +371,8 @@ void sync_buffs(bool closing = false) {
         if (g_buff_attach) return;
         uint32_t refusal = 0;
         KilnHandle h = 0;
-        // Before, high priority: the shelter answers before any mod's Before on applyBuff
+        // Before, priority 1000: the shelter answers before a mod's Before or Natives.Wrap of a lower priority (0 by
+        // default); one that calls CallOriginal anyway (Decided not checked) still runs the game's native
         const KilnResult rc = g_ab->native_attach(g_owner, KILN_NATIVE_APPLY_BUFF, nullptr, KILN_NATIVE_BEFORE, 1000,
                                                   &on_apply_buff, nullptr, &h, &refusal);
         if (rc == KILN_OK) {
@@ -503,10 +504,18 @@ void on_ready() {
         if (g_ab && (g_ab->header.size < offsetof(KilnAbilitiesApi, native_attach_state) + sizeof(void*) || !g_ab->native_attach ||
                      !g_ab->native_detach))
             g_ab = nullptr;
+        // kiln.abilities decides its natives hook at its load: without it every native_attach answers UNAVAILABLE, so the
+        // row says buffs: false from here on, not only after the first hold's refused attachment
+        bool natives = false;
+        if (g_ab && g_ab->native_counters) {
+            KilnNativeCounters nc{};
+            nc.size = sizeof nc;
+            natives = g_ab->native_counters(&nc) == KILN_OK && (nc.flags & KILN_NATIVE_COUNTERS_NATIVES) != 0;
+        }
         int64_t root = -1;
         const KilnType* hier = g_types && g_types->type_by_name ? g_types->type_by_name(ks("keen::ecs::ImpactHierarchy")) : nullptr;
         const bool types = hier && field(hier, "rootImpactId", &root) && root >= 0 && root + 4 <= size_of(hier);
-        const std::string why = buffs_why(feature, layout, g_ab != nullptr, types);
+        const std::string why = buffs_why(feature, layout, g_ab != nullptr && natives, types);
         if (why.empty()) {
             g_iter_self = reinterpret_cast<IterSelfFn>(iter_self);
             g_ctx_iter = ctx_iter;
