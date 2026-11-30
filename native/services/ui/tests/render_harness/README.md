@@ -22,7 +22,12 @@ Scenes (`harness.cpp`, `kScenes`): `window` (a plain ImGui window under `push_lo
 `push_tokens`), `type` (the `KILN_TEXT_STYLE_UI_*` type scale, the four faces, the text-scale steps), `panel` (the
 ornamented frame, panel body and pattern by nine-slice; primary, secondary and destructive buttons with and without the
 hover glow and at two widths; toggles, slider knob, scroll rail; one frame at three sizes), `masks` (the game's white
-masks tinted with the colour tokens). Add one by writing a `scene_*` function and listing it.
+masks tinted with the colour tokens), `components` (plate 13: every kiln.ui.widgets control in its six states, drawn
+through the service table with `kui::widgets_specimen` for the hover / pressed / focused / open states;
+`scene_components.h`; compare with the plate at its own size: `run.sh --scene components --size 2400x2520
+--game-ui-scale 1.25`, one pixel per unit), `hints` (key hints for the keyboard and the three pad families). Add one by
+writing a `scene_*` function and listing it. `--check` also runs kiln.ui.widgets' checks (`widgets_check` in
+`scene_components.h`: what a mod leaves open or unused, the drop-down's placement, a 300-widget page's cost).
 
 Game data: when the game is installed, `game_ui_data.py` reads what kiln.ui would read at run time with `tools/kfc` (the
 UI configuration `keen::FbUiBundle`, the reflection of its types, the texture resources and pixel blobs of the art the
