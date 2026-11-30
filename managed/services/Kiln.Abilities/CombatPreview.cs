@@ -173,7 +173,12 @@ public sealed record SpellCombatPreview(SpellPreviewStatus Status, string? Reaso
 internal sealed record SpellPreviewInput(EntityId Actor, ulong Revision, ItemInstanceRef Staff, string StaffDisplayName, DisplayNameSource StaffDisplayNameSource,
     int StaffLevel, int StaffUnlocked, ItemId StaffGem, PreviewItemDamage StaffDamage, ItemId Spell, string SpellDisplayName,
     DisplayNameSource SpellDisplayNameSource, int SpellLevel, PreviewItemDamage SpellDamage, IReadOnlyList<PreviewPerk> StaffPerks,
-    SpellTargetProfile Target, int WornItems, int Talents, int Effects);
+    SpellTargetProfile Target, int WornItems, int Talents, int Effects)
+{
+    /// <summary>The staff's and the spell's items registry ids (<c>game:&lt;debug name&gt;</c>); null: the item ids' hex form.</summary>
+    public string? StaffKilnId { get; init; }
+    public string? SpellKilnId { get; init; }
+}
 
 /// <summary>An item's power at the level used (Kiln.Content's damage solver, GearStats.PowerAt) and its damage shares.</summary>
 internal sealed record PreviewItemDamage(int Power, IReadOnlyDictionary<GearDamageKind, double> Shares);
@@ -282,7 +287,8 @@ public static class CombatPreview
         var input = new SpellPreviewInput(actor, revision, staff, staffName, staffSource, staffLevel, at.Record.PerksUnlocked, at.Record.Gem,
             new PreviewItemDamage(staffGear.PowerAt(staffLevel), SharesOf(staffGear)), spell, spellInfo.DisplayName, spellInfo.DisplayNameSource, spellLevel,
             new PreviewItemDamage(spellGear.PowerAt(spellLevel), SharesOf(spellGear)), PerksOf(staffEntry), target,
-            parts.Worn.Count, parts.Talents.Count, parts.Effects.Count);
+            parts.Worn.Count, parts.Talents.Count, parts.Effects.Count)
+        { StaffKilnId = KilnIdOf(staffEntry.Name), SpellKilnId = KilnIdOf(spellEntry!.Name) };
         return Evaluate(input);
     }
 
@@ -291,9 +297,9 @@ public static class CombatPreview
     {
         var effects = new List<PreviewEffect>
         {
-            new(x.Staff.Item.ToString(), x.StaffDisplayName, x.StaffDisplayNameSource, PreviewEffectKind.Staff, true,
+            new(x.StaffKilnId ?? x.Staff.Item.ToString(), x.StaffDisplayName, x.StaffDisplayNameSource, PreviewEffectKind.Staff, true,
                 $"power {x.StaffDamage.Power} at level {x.StaffLevel} (substituted for the held weapon)"),
-            new(x.Spell.ToString(), x.SpellDisplayName, x.SpellDisplayNameSource, PreviewEffectKind.Spell, true,
+            new(x.SpellKilnId ?? x.Spell.ToString(), x.SpellDisplayName, x.SpellDisplayNameSource, PreviewEffectKind.Spell, true,
                 $"power {x.SpellDamage.Power} at level {x.SpellLevel}, its kinds of damage"),
         };
         // the shares a hit is dealt in: the spell's, the staff's, and those of the staff's unlocked simple damage perks
@@ -469,10 +475,13 @@ public static class CombatPreview
             if (isSet)
                 foreach (var k in HitKinds)
                     if (perk.Get("damageModifier.distribution." + Member(k)).AsDouble is var v and not 0) shares[k] = v;
-            list.Add(new PreviewPerk(id, perk.Name.ToLowerInvariant(), perk.DisplayName, perk.DisplayNameSource, isSet, shares));
+            list.Add(new PreviewPerk(id, KilnIdOf(perk.Name), perk.DisplayName, perk.DisplayNameSource, isSet, shares));
         }
         return list;
     }
+
+    // A game entry's Kiln id, as the items and perks registries name it (game:<debug name in lower case>).
+    private static string KilnIdOf(string debugName) => "game:" + debugName.ToLowerInvariant();
 
     private static string Member(GearDamageKind k) => k switch
     {
