@@ -92,3 +92,16 @@
 [KILNX031]Kiln.Registry.RegistryAmmunition.FishingBait = 3 -> Kiln.Registry.RegistryAmmunition
 [KILNX031]Kiln.Registry.RegistryAmmunition.None = 0 -> Kiln.Registry.RegistryAmmunition
 [KILNX031]Kiln.Registry.RegistryAmmunition.Spell = 2 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryFieldOutcome
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Applied.get -> System.Text.Json.Nodes.JsonNode?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Applies.get -> Kiln.RegistryApplies?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Field.get -> string?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Id.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Mine.get -> System.Text.Json.Nodes.JsonNode?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Refused.get -> string?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Registry.get -> string!
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Winner.get -> string?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Won.get -> bool
+[KILNX031]override Kiln.Registry.RegistryFieldOutcome.ToString() -> string!
+[KILNX031]static Kiln.Registry.Registries.Outcomes() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryFieldOutcome!>!

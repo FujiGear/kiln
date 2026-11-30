@@ -83,3 +83,20 @@ public sealed class Leveler : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_modding_registries_README_5
+{
+    public sealed partial class Snippet : Mod
+    {
+        public override void OnLoad()
+        {
+#line 913 "docs/kiln/modding/registries/README.md"
+Registries.Ready += _ =>
+{
+    foreach (var o in Registries.Outcomes().Where(o => !o.Won))
+        Log.Info(o.Refused is { } why ? $"{o.DisplayName}: not applied ({why})" : $"{o.DisplayName}: {o.Winner ?? "the game"} sets {o.Applied}");
+};
+#line default
+        }
+    }
+}
