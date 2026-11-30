@@ -834,6 +834,22 @@ void test_forget_release_is_not_target_none() {
     check(f.internal() == 0 && f.internal(false) == 1 && newest(j).at("terminal") == "released" &&
               newest(j).at("active") == false,
           "test_forget_release_is_not_target_none: the last claim's release closes the record");
+    for (bool all : {false, true}) {
+        Fixture pending;
+        pending.slot(0, 200);
+        pending.forget({sheltered(200, {{1, 501}, {2, 502}})});
+        pending.apply();  // the pair committed, but its receipt has not reached the next Pre yet
+        const auto selected = pending.sel(), aggro = pending.aggro();
+        pending.release(all ? std::vector<uint64_t>{1, 2} : std::vector<uint64_t>{1});
+        pending.deliver();
+        const auto receipt = newest(nlohmann::json::parse(pending.journal()));
+        check(receipt.at("shares").size() == (all ? 0u : 1u) &&
+                  (all || receipt.at("shares")[0].at("owner") == 502) &&
+                  receipt.at("active") == !all && (all ? receipt.at("terminal") == "released" : true),
+              "test_forget_release_is_not_target_none: a receipt cannot revive claims released after application");
+        check(pending.sel() == selected && pending.aggro() == aggro && pending.notes.size() == 2,
+              "test_forget_release_is_not_target_none: late release preserves bytes and both actual causal notes");
+    }
 }
 void test_forget_claims_released_before_it_runs() {
     Fixture f;

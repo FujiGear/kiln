@@ -1012,7 +1012,10 @@ class Backend {
         r.spans = merged(r.spans, spans, w.after_a, w.after_b);
         r.actual = spans;
         for (const auto &claim : w.forgotten) {
-            if (std::none_of(r.shares.begin(), r.shares.end(), [&](const ShelterClaim &x) { return x.same(claim); }))
+            // Receipt delivery can follow a release in the same Pre. Keep the actual cause below, but never
+            // revive a claim that ended after the pair applied and before its receipt arrived.
+            if (live_.count({claim.service, claim.hold}) &&
+                std::none_of(r.shares.begin(), r.shares.end(), [&](const ShelterClaim &x) { return x.same(claim); }))
                 r.shares.push_back(claim);
             if (std::find(r.entities.begin(), r.entities.end(), claim.entity) == r.entities.end())
                 r.entities.push_back(claim.entity);
@@ -1020,6 +1023,8 @@ class Backend {
             if (std::none_of(w.notes.begin(), w.notes.end(), [&](const Work::Note &n) { return n.owner == claim.owner; }))
                 w.notes.push_back({claim.owner, w.before_id, w.after_id});
         }
+        if (r.shares.empty())
+            r.active = false, r.terminal = "released";
         bound_records(c);
     }
     // mu_ held: a preference's evidence (one record per owner while its claim lasts) and its note
