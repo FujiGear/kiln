@@ -66,6 +66,7 @@ internal static class ServiceNames
         "kiln.npcspeech",
         "kiln.pacing",
         "kiln.pets",
+        "kiln.pins",
         "kiln.playeranim",
         "kiln.players",
         "kiln.playerstate",
