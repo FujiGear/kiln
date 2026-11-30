@@ -1,8 +1,9 @@
 // Settings of another engine's mod in a profile (engine_settings_get/set; docs/kiln/engines.md): ShroudForge's
 // `extended.mod.json` settings (JSON Schema with x-kiln-* hints) and Shroudtopia's `shroudtopia.json` (schema derived
 // from the values) on the shared SchemaForm, one form per x-kiln-group. Kinds without settings show the backend's note.
-// Each change writes one top-level key at once, like the config editor. "Open <file>" shows the file the engine reads
-// (`openFile`: shroudtopia.json once it exists, the copy in the game's mods folder ShroudForge runs, never the Library's).
+// Each change writes one top-level key at once, like the config editor. "Open <file>" opens the file the engine reads
+// (`openFile`: shroudtopia.json once it exists, the copy in the game's mods folder ShroudForge runs, never the Library's)
+// in the desktop's app for it (app_open_file), "Show in folder" shows it selected in its folder (app_open_path).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import * as api from "../api/commands";
@@ -111,8 +112,17 @@ function LiteralSetting({ entry, parts, value, disabled, onChange }: {
   </Field>;
 }
 
-/** The Open button for the settings file the engine reads (sosmic, 0.2.0-dev.31.25), or a plain line saying it is not
- *  there yet. Nothing for kinds without a settings file. */
+/** "Open <file>": the file in the desktop's app for its type; when no app took it, it is shown in its folder, and the
+ *  toast says so (the button promised the file; kiln#164 follow-up, 0.2.0-dev.32.1). */
+export function openSettingsFile(path: string, file: string): Promise<void> {
+  return api.appOpenFile(path)
+    .then((r) => { if (r.shownInFolder) toast.info(t("engineSettings.shownInFolder", { file }), t("engineSettings.noAppHint", { file })); })
+    .catch((e) => { toast.error(e); });
+}
+
+/** The Open and Show in folder buttons for the settings file the engine reads (sosmic, 0.2.0-dev.31.25; Open opens it
+ *  since 0.2.0-dev.32.1, before it was shown in its folder), or a plain line saying it is not there yet. Nothing for
+ *  kinds without a settings file. */
 export function SettingsFileOpen({ s }: { s: EngineSettings }) {
   const t = useT();
   if (s.format === "none" || !s.file) return null;
@@ -120,7 +130,8 @@ export function SettingsFileOpen({ s }: { s: EngineSettings }) {
   const open = s.openFile;
   if (open) {
     return <div className="k-row" data-settings-file="open">
-      <Button size="s" onClick={() => api.appOpenPath(open).catch((e) => toast.error(e))}>{t("engineSettings.openFile", { file })}</Button>
+      <Button size="s" onClick={() => void openSettingsFile(open, file)}>{t("engineSettings.openFile", { file })}</Button>
+      <Button size="s" variant="ghost" onClick={() => api.appOpenPath(open).catch((e) => toast.error(e))}>{t("engineSettings.showInFolder")}</Button>
     </div>;
   }
   return <span className="k-hint" data-settings-file="missing">
