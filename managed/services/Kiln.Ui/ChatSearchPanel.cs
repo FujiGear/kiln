@@ -28,8 +28,8 @@ internal static unsafe class ChatSearchPanel
         var rows = Math.Max(1, count);
         // The non-focusable list does not steal Enter/Tab/Escape from the
         // native chat key router. Same flags and player theme as completion.
-        const uint flags = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
-                           (1u << 8) | (1u << 12) | (1u << 18) | (1u << 19);
+        const uint flags = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar |
+                           ImGuiFlags.NoSavedSettings | ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
         var hovered = false;
         ui.PushStyleRaw(UiStyle.Player);  // first: the sizes below are at the look's scale, as its text (Ui.Scale is the look's)
         try

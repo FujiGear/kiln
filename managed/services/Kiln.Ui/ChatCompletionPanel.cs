@@ -229,9 +229,8 @@ internal static unsafe class ChatCompletionPanel
         // widget in control of keyboard typing and Enter/Escape.
         // Explicitly sized anchored popup; AlwaysAutoResize (1<<6) fought
         // SetNextWindowSize and clipped its first row at the top of chat.
-        const uint flags = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
-                           (1u << 8) | (1u << 12) |
-                           (1u << 18) | (1u << 19);
+        const uint flags = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar |
+                           ImGuiFlags.NoSavedSettings | ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
         var count = Math.Min(MaxVisible, _suggestions.Length);
         var hovered = false;
         ui.PushStyleRaw(UiStyle.Player);  // first: the sizes below are at the look's scale, as its text (Ui.Scale is the look's)

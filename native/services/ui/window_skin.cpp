@@ -265,8 +265,8 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     // the surface is the chrome's own (below): ImGui's background and title bar stay clear
     for (ImGuiCol col : {ImGuiCol_WindowBg, ImGuiCol_TitleBg, ImGuiCol_TitleBgActive, ImGuiCol_TitleBgCollapsed})
         ImGui::PushStyleColor(col, ImVec4(0, 0, 0, 0));
-    // no collapse (the title row has no arrow); no "unsaved" bullet of ImGui's own title bar in the title row (Kiln.Ui's
-    // input-less windows pass bit 18, ImGui 1.89's NoNavInputs, which is UnsavedDocument in 1.93)
+    // no collapse (the title row has no arrow); no "unsaved" bullet of ImGui's own title bar in the title row (a caller
+    // still on ImGui 1.89's numbers passes bit 18 for NoNavInputs, which is UnsavedDocument in 1.93)
     ImGuiWindowFlags flags = (static_cast<ImGuiWindowFlags>(o.window_flags) | ImGuiWindowFlags_NoCollapse) & ~ImGuiWindowFlags_UnsavedDocument;
     if (row) flags &= ~ImGuiWindowFlags_NoTitleBar;
     else flags |= ImGuiWindowFlags_NoTitleBar;

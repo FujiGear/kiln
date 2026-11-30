@@ -996,12 +996,13 @@ internal static class ModManagerChrome
 {
     // no title bar, resize, move, scrollbar, mouse-wheel scroll, collapse, background, saved settings; and no bringing to
     // front on a click: the page covers the display, so a window opened over it (SET's tools) would go behind it
-    public const uint PageWindowFlags = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 7) | (1u << 8) | (1u << 13);
+    public const uint PageWindowFlags = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar |
+        ImGuiFlags.NoScrollWithMouse | ImGuiFlags.NoCollapse | ImGuiFlags.NoBackground | ImGuiFlags.NoSavedSettings | ImGuiFlags.NoBringToFrontOnFocus;
 
     /// <summary>The page's flags for this frame. On the frame it appears it may come to the front (ImGui brings a window
     /// that appears to the front unless it has NoBringToFrontOnFocus): a mod's full-screen screen open before would
     /// otherwise hide the menu. After that a click on it does not raise it.</summary>
-    public static uint PageFlags(bool appearing) => appearing ? PageWindowFlags & ~(1u << 13) : PageWindowFlags;
+    public static uint PageFlags(bool appearing) => appearing ? PageWindowFlags & ~ImGuiFlags.NoBringToFrontOnFocus : PageWindowFlags;
 
     /// <summary>The widest the page's content gets, in UI units (1920x1080 = 1 unit per pixel). 16:9 and 16:10 pages are
     /// narrower (1760 units inside the game's padding); on ultrawide displays the rest stays empty on the right, so lines

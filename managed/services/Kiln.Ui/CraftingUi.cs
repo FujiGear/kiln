@@ -266,8 +266,8 @@ public static unsafe partial class Ui
                 // placed once (then the player may drag it; ImGui keeps the spot in kiln/data/kiln.ui/imgui.ini)
                 ui.NextWindowPos(x, py, 4 /* first use ever */, px, ppy);
                 ui.NextWindowSize(w, 0, 1);
-                uint flags = (1u << 1) | (1u << 5) | (1u << 6) | (1u << 12); // no resize/collapse, auto-size, no focus on appearing
-                if (!o.Interactive) flags |= (1u << 9) | (1u << 18) | (1u << 19);
+                uint flags = ImGuiFlags.NoResize | ImGuiFlags.NoCollapse | ImGuiFlags.AlwaysAutoResize | ImGuiFlags.NoFocusOnAppearing;
+                if (!o.Interactive) flags |= ImGuiFlags.NoInputs;
                 var open = true;
                 if (ui.BeginWindowNoClose($"{p.Title}{p.Id}", flags))
                 {

@@ -552,14 +552,14 @@ internal static unsafe class UiEngine
         var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner, classic);  // the game look's frame and title row (UiWindowChrome.cs)
         if (o.BackgroundAlpha is { } a && !chrome) ui.NextWindowAlpha(a);
         uint flags = 0;
-        if (o.AutoResize) flags |= 1u << 6;
-        if (!o.TitleBar) flags |= 1u << 0;
-        if (!o.Interactive && !ui.Capturing) flags |= (1u << 9) | (1u << 18) | (1u << 19);  // no inputs
+        if (o.AutoResize) flags |= ImGuiFlags.AlwaysAutoResize;
+        if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
+        if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
         var open = true;
         bool shown;
         if (chrome)
         {
-            shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & (1u << 9)) == 0,
+            shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
                 UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed);
             if (closed) open = false;
         }
@@ -604,7 +604,8 @@ internal static unsafe class UiEngine
             ui.NextWindowPos(0, 0, 1);
             ui.NextWindowSize(ui.Width, ui.Height, 1);
             ui.NextWindowAlpha(0.45f * GameColors.Backdrop);
-            uint dim = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 9) | (1u << 12) | (1u << 13) | (1u << 18) | (1u << 19);
+            const uint dim = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar | ImGuiFlags.NoCollapse |
+                             ImGuiFlags.NoInputs | ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoBringToFrontOnFocus;
             ui.PushStyleRaw(UiStyle.Player);
             if (ui.BeginWindowNoClose("###kiln.screens.dim", dim)) { }
             ui.EndWindow();
@@ -634,10 +635,10 @@ internal static unsafe class UiEngine
                 s.FocusNext = false;
                 ui.FocusNextWindow();
             }
-            uint flags = (1u << 5);  // no collapse
-            if (!o.Resizable) flags |= 1u << 1;
-            if (!o.TitleBar) flags |= 1u << 0;
-            if (o.FullScreen) flags |= (1u << 0) | (1u << 1) | (1u << 2) | (1u << 8);  // no title bar, resize, move or saved settings
+            uint flags = ImGuiFlags.NoCollapse;
+            if (!o.Resizable) flags |= ImGuiFlags.NoResize;
+            if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
+            if (o.FullScreen) flags |= ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoSavedSettings;
             var keep = true;
             ui.CurrentScreen = s;
             var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner, classic);  // the game look's frame (UiWindowChrome.cs)
@@ -991,7 +992,7 @@ internal static unsafe class UiEngine
         ui.NextWindowSize(760 * s, 520 * s, 4);
         ui.NextWindowPos(ui.Width / 2, ui.Height / 2, 8 /* Appearing: centred whenever it opens */, 0.5f, 0.5f);
         var open = true;
-        if (ui.BeginWindow($"Kiln {Game.KilnVersion}###kiln.menu.main", ref open, 1u << 5))
+        if (ui.BeginWindow($"Kiln {Game.KilnVersion}###kiln.menu.main", ref open, ImGuiFlags.NoCollapse))
         {
             if (ui.BeginTabBar("kiln.menu.tabs"))
             {

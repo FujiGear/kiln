@@ -86,7 +86,7 @@ public sealed unsafe partial class UiDraw
 
     [ThreadStatic] private static byte[]? _textBuf;
 
-    private const uint InputReadOnly = 1u << 9;  // ImGuiInputTextFlags_ReadOnly (the ImGui kiln.ui is built with)
+    private const uint InputReadOnly = ImGuiFlags.InputReadOnly;  // the ImGui kiln.ui is built with (ImGuiFlags.cs)
 
     /// <summary>Copies <paramref name="value"/> as UTF-8 into <paramref name="buf"/> (at most <paramref name="maxBytes"/>
     /// bytes, then a NUL). False when ImGui could not show all of it (too long, or a NUL inside): the field then shows
@@ -122,7 +122,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>A header that folds what follows it; true while it is open. <paramref name="defaultOpen"/>: starts open.</summary>
-    public bool CollapsingHeader(string label, bool defaultOpen = false) => T->CollapsingHeader(Utf8.Of(label), defaultOpen ? 1u << 5 : 0) != 0;
+    public bool CollapsingHeader(string label, bool defaultOpen = false) => T->CollapsingHeader(Utf8.Of(label), defaultOpen ? ImGuiFlags.TreeDefaultOpen : 0) != 0;
 
     /// <summary>A tree node; call <see cref="TreePop"/> when it returns true.</summary>
     public bool TreeNode(string label) => T->TreeNode(Utf8.Of(label)) != 0;
@@ -161,7 +161,8 @@ public sealed unsafe partial class UiDraw
     public bool BeginTable(string id, params string[] columns)
     {
         if (columns.Length == 0) return false;
-        if (T->BeginTable(Utf8.Of(id), columns.Length, (1u << 0) | (1u << 6) | (1u << 7)) == 0) return false;  // resizable, borders, row bg
+        // resizable columns, row backgrounds, lines between rows (as since the table came)
+        if (T->BeginTable(Utf8.Of(id), columns.Length, ImGuiFlags.TableResizable | ImGuiFlags.TableRowBg | ImGuiFlags.TableBordersInnerH) == 0) return false;
         foreach (var c in columns) T->TableSetupColumn(Utf8.Of(c), 0, 0);
         T->TableHeadersRow();
         return true;

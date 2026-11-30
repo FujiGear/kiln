@@ -318,8 +318,8 @@ internal static unsafe class UiInventoryScreens
             ui.NextWindowPos(x, y, 1 /* always: docked to the game's screen */, 0, 0);
             ui.NextWindowSize(w, 0, 1);
             // no resize/move/collapse, auto-size, no focus on appearing
-            uint flags = (1u << 1) | (1u << 2) | (1u << 5) | (1u << 6) | (1u << 12);
-            if (!o.Interactive) flags |= (1u << 9) | (1u << 18) | (1u << 19);
+            uint flags = ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoCollapse | ImGuiFlags.AlwaysAutoResize | ImGuiFlags.NoFocusOnAppearing;
+            if (!o.Interactive) flags |= ImGuiFlags.NoInputs;
             if (ui.BeginWindowNoClose($"{p.Title}{p.Id}", flags))
             {
                 var inner = ui.LookDepth;

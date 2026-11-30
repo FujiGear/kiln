@@ -371,6 +371,26 @@ public sealed unsafe class WindowChromeTests : IDisposable
             screen.Close();
             screen.Dispose();
         }
+        // a window the player only looks at: no mouse and no keyboard or pad focus (ImGui 1.93's NoInputs), never the unsaved
+        // bullet, framed or not; no close button in its title row
+        ImGuiBegun.Clear();
+        var hudWindow = UiEngine.AddWindow(new UiWindow("Gauge", _ => { }, new UiWindowOptions { Interactive = false, ClassicLook = true }, current));
+        var hudFramed = UiEngine.AddWindow(new UiWindow("Gauge 2", _ => { }, new UiWindowOptions { Interactive = false }, current));
+        try
+        {
+            UiEngine.DrawWindow(ui, hudWindow);
+            UiEngine.DrawWindow(ui, hudFramed);
+            Assert.Equal(ImGuiFlags.NoInputs, ImGuiBegun.Single() & ImGuiFlags.NoInputs);
+            Assert.Equal(0u, ImGuiBegun.Single() & (ImGuiFlags.UnsavedDocument | (1u << 19)));
+            Assert.Equal(ImGuiFlags.NoInputs, Begun[^1].WindowFlags & ImGuiFlags.NoInputs);
+            Assert.Equal(0u, Begun[^1].WindowFlags & (ImGuiFlags.UnsavedDocument | (1u << 19)));
+            Assert.Equal(ChromeNative.TitleRow, Begun[^1].Flags);
+        }
+        finally
+        {
+            hudWindow.Dispose();
+            hudFramed.Dispose();
+        }
         // with a theme or Kiln's look the option changes nothing (drawn as they always were)
         Classic.Clear();
         Assert.True(ui.PushWindowLook(null, UiStyle.Kiln, current, classic: true));
