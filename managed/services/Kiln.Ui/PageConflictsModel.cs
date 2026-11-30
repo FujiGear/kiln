@@ -31,8 +31,11 @@ internal readonly record struct GateChange(string Who, string WhoId, string Valu
 internal sealed record GateRecord(string Area, string Title, IReadOnlyList<GateChange> Changes, string Result, string Why, string Raw, bool Live,
     string Detail = "")
 {
-    /// <summary>The mods' names, joined for a row's second line.</summary>
+    /// <summary>The mods' names (each once, in applied order).</summary>
     public IEnumerable<string> Mods => Changes.Select(c => c.Who).Distinct();
+
+    /// <summary>The mods' names joined for a card's second line, the one applied last (in effect) first (plate 05; made once).</summary>
+    public string ModsLine { get; } = string.Join("  ·  ", Enumerable.Reverse(Changes).Select(c => c.Who).Distinct());
 
     /// <summary>The effective change, or null (live values compose).</summary>
     public GateChange? Winner => Changes.Any(c => c.Effective) ? Changes.Last(c => c.Effective) : null;

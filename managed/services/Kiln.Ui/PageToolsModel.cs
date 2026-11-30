@@ -96,13 +96,14 @@ internal sealed class KilnLogTail
     public volatile LogRow[] Rows = [];
 
     /// <summary>Reads what was added to <paramref name="path"/> since the last pass (a file shorter than before is read from
-    /// its tail again).</summary>
+    /// its tail again; one that grew by more than a pass reads in, the Log tab back after a long time or a flood of lines,
+    /// from its tail too: the rows are the newest lines at once, never megabytes read in steps).</summary>
     public void Pass(string path, Func<string, string?> modName)
     {
         if (!File.Exists(path)) return;
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.None);
         var len = fs.Length;
-        if (_offset < 0 || len < _offset)
+        if (_offset < 0 || len < _offset || len - _offset > MaxReadPerPass)
         {
             _offset = Math.Max(0, len - TailBytes);
             _skipFirst = _offset > 0;

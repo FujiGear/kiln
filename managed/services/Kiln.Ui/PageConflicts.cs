@@ -24,6 +24,7 @@ internal sealed class PageConflicts : IKilnPage
     private int _busy;
     private int _chosen;
     private bool _raw;
+    private string[] _hitIds = [], _focusKeys = [];
 
     /// <summary>How often the report is read again while the shell shows (milliseconds).</summary>
     internal const long ReadEveryMs = 5000;
@@ -75,6 +76,7 @@ internal sealed class PageConflicts : IKilnPage
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 _unavailable = true;
+                _records ??= [];  // "not here", never "Reading…" for good
                 UiEngine.Log(LogLevel.Debug, "the Conflicts page could not read the registry report: " + e.Message);
             }
             finally
@@ -84,16 +86,21 @@ internal sealed class PageConflicts : IKilnPage
         }, null);
     }
 
+    /// <summary>The largest report the page reads (characters of kiln.registry's, bytes of registry.json): a bigger one is
+    /// "not here" (its parse every few seconds would cost more than the page is worth).</summary>
+    internal const int MaxReport = 8 << 20;
+
     // kiln.registry's report now, else the last one written to kiln/state/registry.json (null: none)
     private static string? ReportText()
     {
         try
         {
-            if (RegistryReads.Backend() is { } b && b.Report(out var json) == RegistryReads.Ok && json.Length > 0) return json;
+            if (RegistryReads.Backend() is { } b && b.Report(out var json) == RegistryReads.Ok && json.Length > 0)
+                return json.Length <= MaxReport ? json : null;
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException) { }
         var path = Path.Combine(KilnPaths.State, "registry.json");
-        if (!File.Exists(path) || new FileInfo(path).Length > 8 << 20) return null;
+        if (!File.Exists(path) || new FileInfo(path).Length > MaxReport) return null;
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var r = new StreamReader(fs);
         return r.ReadToEnd();
@@ -197,9 +204,16 @@ internal sealed class PageConflicts : IKilnPage
     private float Card(SystemDraw d, GateRecord r, int i, float x0, float x1, float y, float view0, float view1)
     {
         var h = d.U(138);
-        var key = "conflicts:" + i;
+        if (i >= _hitIds.Length)
+        {
+            // the ids of the cards, made once for as many as the list has had (MaxRecords at most)
+            var n = Math.Max(i + 1, _hitIds.Length * 2);
+            _hitIds = [.. Enumerable.Range(0, n).Select(k => "##kiln.conflicts.r" + k)];
+            _focusKeys = [.. Enumerable.Range(0, n).Select(k => "conflicts:" + k)];
+        }
+        var key = _focusKeys[i];
         var focusNow = d.Ctx.WantsFocus(key) || (i == _chosen && d.Ctx.WantsDefaultFocus());
-        var (clicked, item) = d.Hit("##kiln.conflicts.r" + i, x0, y, x1, y + h, focusNow);
+        var (clicked, item) = d.Hit(_hitIds[i], x0, y, x1, y + h, focusNow);
         if (item.Focused)
         {
             d.Ctx.Focused(key);
@@ -239,7 +253,7 @@ internal sealed class PageConflicts : IKilnPage
         ty += ch + d.U(6);
         d.Text(tx, ty, d.Fit(r.Title, GameTextStyle.UiSubsection, 28, room), GameTextStyle.UiSubsection, 28, ink);
         ty += th + d.U(6);
-        d.Text(tx, ty, d.Fit(string.Join("  ·  ", r.Mods), GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18, sub);
+        d.Text(tx, ty, d.Fit(r.ModsLine, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18, sub);
         var (_, chev) = d.Measure("›", GameTextStyle.UiSubsection, 29);
         d.Text(x1 - d.U(22), y + (h - chev) / 2, "›", GameTextStyle.UiSubsection, 29, focusFill ? UiToken.FocusInk : UiToken.Trim, TextAlign.Center);
         return y + h;
@@ -266,7 +280,7 @@ internal sealed class PageConflicts : IKilnPage
     {
         var ui = d.Ui;
         float x0 = r.X + d.U(35), x1 = r.Right - d.U(35);
-        var buttonTop = r.Bottom - d.U(30) - d.U(49);
+        var buttonTop = d.FootBottom(r) - d.U(49);
         if (rec is null)
         {
             var y0 = d.InfoTop(r, "icons.genericIcons.protectionShield", KilnText.T("conflictspage.history"), KilnText.T("conflictspage.none_title"));
@@ -276,7 +290,7 @@ internal sealed class PageConflicts : IKilnPage
         var y = d.InfoTop(r, "icons.genericIcons.protectionShield", KilnText.T("conflictspage.history"), rec.Title);
         var line = rec.Live ? KilnText.Plural("conflictspage.holders", rec.Changes.Count, ("area", rec.Area))
             : KilnText.Plural("conflictspage.changes", rec.Changes.Count, ("area", rec.Area));
-        y += d.Paragraph(x0, y, x1 - x0, line, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 2, lineGap: 1.36f) + d.U(14);
+        y += d.Paragraph(x0, y, x1 - x0, line, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 2, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
         y = d.Divider(x0, x1, y, KilnText.T(rec.Live ? "conflictspage.holding" : "conflictspage.order"));
         // the raw view: the record's place (and the registry's sentence) over the button
         var rawTop = buttonTop - d.U(15);
@@ -291,7 +305,9 @@ internal sealed class PageConflicts : IKilnPage
             if (detail is not null) d.Paragraph(x0, ry, x1 - x0, detail, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: 3);
         }
         y = Timeline(d, rec, x0, x1, y + d.U(20), rawTop - d.U(60));
-        d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
+        // why that value: only where the timeline does not say it with its Effective badge (live values compose, or the
+        // game's own value stands); "applies last in the load order" is the badge's (plate 05)
+        if (rec.Live || rec.Winner is null) d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
         d.At(x0, buttonTop);
         if (ui.ActionButton((_raw ? KilnText.T("conflictspage.hide_raw") : KilnText.T("conflictspage.show_raw")) + "##kiln.conflicts.raw",
                 UiButtonKind.Secondary))

@@ -179,6 +179,8 @@ internal sealed class PageTools : IKilnPage
 
     private string[]? _levels;
     private int _levelsGen = -1;
+    private (LogRow[] All, int Level, List<LogRow> Rows) _rowsOf = ([], -1, []);
+    private string[] _rowIds = [];
 
     private void Log(SystemDraw d, PageRect b, float x0, float x1, float y)
     {
@@ -198,11 +200,17 @@ internal sealed class PageTools : IKilnPage
             _log.ScrollToTop();
         }
         y = Math.Max(bottom, y + d.U(58)) + d.U(6);
-        // in the order written (plate 06); the level filter keeps that level and the ones above it
+        // in the order written (plate 06); the level filter keeps that level and the ones above it (filtered again only when
+        // the tail has new rows or the level changed)
         var all = _tail.Rows;
-        var rows = new List<LogRow>(all.Length);
-        foreach (var r0 in all)
-            if (_level == 0 || (int)r0.Level >= _level - 1) rows.Add(r0);
+        if (!ReferenceEquals(all, _rowsOf.All) || _rowsOf.Level != _level)
+        {
+            var list = new List<LogRow>(all.Length);
+            foreach (var r0 in all)
+                if (_level == 0 || (int)r0.Level >= _level - 1) list.Add(r0);
+            _rowsOf = (all, _level, list);
+        }
+        var rows = _rowsOf.Rows;
         // new lines while the list shows its end (and does not fit): it follows them, the newest selected
         if (rows.Count > _logShown && _logShown > 0 && !_log.Fits && (_log.AtBottom || _log.Selected == _logShown - 1))
         {
@@ -231,7 +239,8 @@ internal sealed class PageTools : IKilnPage
                 };
                 // the list's row (its place, selection, focus fill, sounds) with plate 06's content over it: the time, the
                 // words in bold over their source, the level's badge
-                if (ui.ListRow("##kiln.tools.l" + i, new UiRowContent { SmallIcon = true, Height = 83 }, new UiWidgetOptions { Selected = i == _log.Selected }))
+                if (i >= _rowIds.Length) _rowIds = [.. Enumerable.Range(0, Math.Max(KilnLogTail.MaxRows, i + 1)).Select(k => "##kiln.tools.l" + k)];
+                if (ui.ListRow(_rowIds[i], new UiRowContent { SmallIcon = true, Height = 83 }, new UiWidgetOptions { Selected = i == _log.Selected }))
                     _log.Selected = i;
                 var st = ui.LastWidget;
                 if (st.Width <= 0) continue;
@@ -419,7 +428,8 @@ internal sealed class PageTools : IKilnPage
         {
             float x0 = r.X + d.U(35), x1 = r.Right - d.U(35);
             var y = d.InfoTop(r, "icons.genericIcons.settings", KilnText.T("toolspage.info.caption"), KilnText.T("toolspage.info.title"));
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("toolspage.info.text"), GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 3, lineGap: 1.36f) + d.U(12);
+            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("toolspage.info.text"), GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 3, lineGap: 1.36f) +
+                 d.U(12 + SystemDraw.InfoSectionGap);
             y = d.Divider(x0, x1, y, KilnText.T("toolspage.info.services"));
             var st = Ui.Status;
             var overlayOk = st.Hooked && st.Swapchain && st.Error.Length == 0;
@@ -430,7 +440,7 @@ internal sealed class PageTools : IKilnPage
             y = d.Pair(x0, x1, y, KilnText.T("toolspage.info.hooks"), hooks + " / 4", hooks == 4 ? UiToken.Ink : UiToken.Warn);
             var failed = ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).Problems;
             d.Pair(x0, x1, y, KilnText.T("toolspage.info.failed"), ToolsWords.N(failed), failed > 0 ? UiToken.Bad : UiToken.Ink);
-            d.At(x0, r.Bottom - d.U(30) - d.U(49));
+            d.At(x0, d.FootBottom(r) - d.U(49));
             if (ui.ActionButton(KilnText.T("toolspage.test_notice") + "##kiln.tools.toast", UiButtonKind.Primary))
             {
                 Hud.Toast(KilnText.T("overlay.test_toast_text"), ToastKind.Success);

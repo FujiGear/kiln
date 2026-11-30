@@ -74,15 +74,19 @@ internal sealed class SystemDraw
         using (Ui.TokenOverride(InkOf(style, ink.Value))) Ui.StyledText(x, y, text, style, size, align);
     }
 
-    private UiTokenOverride InkOf(GameTextStyle style, UiToken ink)
+    private UiTokenOverride InkOf(GameTextStyle style, UiToken ink) => InkOf(T, style, ink);
+
+    /// <summary>The override that draws <paramref name="style"/> in <paramref name="ink"/> under tokens <paramref name="t"/>
+    /// (made once per tokens' revision). Render thread.</summary>
+    internal static UiTokenOverride InkOf(UiTokens t, GameTextStyle style, UiToken ink)
     {
-        if (T.Revision != _inksRevision)
+        if (t.Revision != _inksRevision)
         {
             Inks.Clear();
-            _inksRevision = T.Revision;
+            _inksRevision = t.Revision;
         }
         if (!Inks.TryGetValue((style, ink), out var o))
-            Inks[(style, ink)] = o = new UiTokenOverride().SetType(style, T.TypeOf(style) with { Color = ink });
+            Inks[(style, ink)] = o = new UiTokenOverride().SetType(style, t.TypeOf(style) with { Color = ink });
         return o;
     }
 
@@ -250,7 +254,7 @@ internal sealed class SystemDraw
     /// <summary>The book's head: the screen title in capitals and a counter on the right. Answers the head's bottom.</summary>
     public float Head(PageRect book, string title, string? counter, UiTone? counterTone = null)
     {
-        float x = book.X + U(33), y = book.Y + U(31);
+        float x = book.X + U(33), y = book.Y + U(26);
         Text(x, y, title.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiScreenTitle, 46);
         var (_, th) = Measure("A", GameTextStyle.UiScreenTitle, 46);
         if (!string.IsNullOrEmpty(counter))
@@ -260,12 +264,25 @@ internal sealed class SystemDraw
             if (counterTone is { } tone) Badge(right, cy, counter, tone);
             else
             {
+                // style.css .counter: 19 units, #d3c7a9 (the warm caption's colour, not the frames' gold)
                 var (_, ch) = Measure(counter, GameTextStyle.UiSecondary, 19);
-                Text(right, cy - ch / 2, counter, GameTextStyle.UiSecondary, 19, UiToken.Trim, TextAlign.Right);
+                Text(right, cy - ch / 2, counter, GameTextStyle.UiSecondary, 19, UiToken.CaptionGold, TextAlign.Right);
             }
         }
-        return y + th + U(25);
+        return y + th + U(30);
     }
+
+    /// <summary>Units from the inspector's bottom edge to its foot's buttons' bottom: more than the framed panel's padding
+    /// (32), or the panel (an ImGui child without NoScrollbar) scrolls by the difference: a scrollbar shows and the focus
+    /// scrolls its items away from what the page draws at fixed places.</summary>
+    internal const float InfoFoot = 34;
+
+    /// <summary>Units between the inspector's paragraph and its first divider (style.css .info p's margin and the section
+    /// head's).</summary>
+    internal const float InfoSectionGap = 13;
+
+    /// <summary>Where the inspector's foot buttons end (screen pixels).</summary>
+    public float FootBottom(PageRect info) => info.Bottom - U(InfoFoot);
 
     /// <summary>The inspector's motif (the section's icon over the rule) and its caption and heading; answers where the body
     /// starts.</summary>
@@ -275,10 +292,10 @@ internal sealed class SystemDraw
         var motif = U(102);
         IconOr(icon, x0 + U(2), y - U(4) + (motif - U(61)) / 2, U(61), C(UiToken.Trim));
         Rule(x0, x1, y - U(4) + motif, UiToken.Divider, 0.8f);
-        y += motif + U(18);
+        y += motif + U(12);
         Text(x0, y, caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-        y += Measure("A", GameTextStyle.UiCaption, 16).H + U(11);
-        y += Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f) + U(11);
+        y += Measure("A", GameTextStyle.UiCaption, 16).H + U(9);
+        y += Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f) + U(12);
         return y;
     }
 
@@ -354,6 +371,10 @@ internal static class TextFit
         }
         return [.. lines];
     }
+
+    /// <summary>Text for a widget's label that carries words from elsewhere (a mod's name, a server's window title): its
+    /// "##" broken up, as ImGui shows a label only up to its first "##" and takes what follows as the widget's id.</summary>
+    public static string NoId(string text) => text.Contains("##", StringComparison.Ordinal) ? text.Replace("##", "# #", StringComparison.Ordinal) : text;
 
     /// <summary><paramref name="text"/>, or its start and "…" when it is wider than <paramref name="width"/>.</summary>
     public static string Ellipsize(string text, float width, Func<string, float> measure)
