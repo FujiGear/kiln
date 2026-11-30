@@ -70,6 +70,8 @@ def validate(cfg):
         f = p.get("file")
         if not isinstance(f, str) or not SAFE_NAME.match(f) or ".." in f:
             errors.append(f"{pid}: file {f!r} is not a plain file name")
+        if p.get("input", "keyboard") not in ("keyboard", "xbox", "playstation", "switch"):
+            errors.append(f"{pid}: input {p.get('input')!r} is none of keyboard, xbox, playstation, switch")
         size = p.get("size")
         if not (isinstance(size, list) and len(size) == 2 and all(isinstance(v, int) and v > 0 for v in size)):
             errors.append(f"{pid}: size {size!r} is not [width, height]")
@@ -195,6 +197,8 @@ def compare_plate(cfg, plate, renders, plates_dir, out, run_id=None):
     res["source"] = str(theme.get("source", "none"))
     res["widgets"] = theme.get("widgets")
     res["notes"] = [str(n) for n in status.get("notes") or []]
+    res["drawn_by"] = str(status.get("drawn_by", ""))
+    res["input"] = str(status.get("input", ""))
     if run_id is not None and status.get("run") != run_id:
         res["error"] = f"{pid}.png is from another run ({status.get('run')!r}, this run is {run_id!r}): the scene did not render this time"
         res["state"] = "stale"
@@ -349,7 +353,8 @@ def report(results, out, failing):
         base = "-" if r.get("baseline") is None else f"{r['baseline']:.1f}"
         lines.append(f"| {r['id']} | {r['state']} | {r['source']} | {score} | {base} | {verdict} |")
     for r in results:
-        lines += ["", f"## {r['id']}: {r.get('what', '')}", "", f"State: **{r['state']}** (theme data: {r['source']})."]
+        lines += ["", f"## {r['id']}: {r.get('what', '')}", "", f"State: **{r['state']}** (theme data: {r['source']}"
+                  + (f"; scene: {r['drawn_by']}" if r.get("drawn_by") else "") + (f"; input: {r['input']}" if r.get("input") else "") + ")."]
         if r.get("error"):
             lines.append(f"Error: {r['error']}")
         for n in r.get("notes", []):

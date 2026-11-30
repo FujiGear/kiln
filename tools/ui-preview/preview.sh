@@ -10,6 +10,9 @@
 #                               with kiln.ui.theme / kiln.ui.widgets over the render harness's game data (or its
 #                               placeholders), scored against the plates by compare.py: $KILN_OUT/preview/plates/report.md
 #                               (--require C2: a region plates.json gives to C2 that the scene leaves not implemented fails)
+#   --glyphs keyboard|xbox|playstation|switch   the input the widgets see (default: keyboard and mouse; with --plates, each
+#                               plate's plates.json "input", e.g. plate 12 is drawn with an Xbox pad)
+#   --build-only                build the shim and the preview app (a missing symbol stops the link with its name), no render
 # (--no-game-font also leaves the game's colours out: the game look is then its neutral stand-in)
 # Output: $KILN_OUT/preview/*.png (KILN_OUT default: <repo>/.out). Builds the shim and the preview app first; one run at a
 # time per KILN_OUT (a second one waits).
@@ -23,7 +26,7 @@ if command -v flock >/dev/null; then  # the objects, the app and the plates' out
   exec 9>>"$KILN_OUT/ui-preview/.lock"
   flock -n 9 || { echo "preview: another preview run uses $KILN_OUT; waiting for it" >&2; flock 9; }
 fi
-font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales="" plates=0 plate="" reportonly=0 require=()
+font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales="" plates=0 plate="" reportonly=0 require=() glyphs="" buildonly=0
 while (($#)); do
   case $1 in
     --font) font=$2; shift 2 ;;
@@ -40,6 +43,9 @@ while (($#)); do
     --no-game) gamefont=0; shift ;;
     --report-only) reportonly=1; shift ;;
     --require) require+=(--require "$2"); shift 2 ;;
+    --glyphs) glyphs=$2; shift 2
+      [[ $glyphs =~ ^(keyboard|xbox|playstation|switch)$ ]] || { echo "--glyphs: keyboard, xbox, playstation or switch" >&2; exit 2; } ;;
+    --build-only) buildonly=1; shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -63,24 +69,53 @@ inc=(-I"$repo/native/services/ui/tests/stubs" -I"$repo/native/services/ui" -I"$r
 pids=()
 g++ -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -c "$here/shim.cpp" "${inc[@]}" -o "$b/shim.o" & pids+=($!)
 g++ -std=c++20 -O2 -fPIC -w -c "$here/theme_shim.cpp" "${inc[@]}" -o "$b/theme_shim.o" & pids+=($!)
-# kiln.ui's own code: the looks and fonts, kiln.ui.theme (tokens, look, styled text, game art, scale) and the widget set
-# (kiln.ui.widgets: whatever widgets*.cpp this tree has; none yet is fine, the scenes say "not implemented")
-srcs=(style theme game_art ui_scale render)
-for f in "$repo"/native/services/ui/widgets*.cpp; do [[ -f $f ]] && srcs+=("$(basename "$f" .cpp)"); done
-for f in "${srcs[@]}"; do
-  g++ -std=c++20 -O2 -fPIC -w -c "$repo/native/services/ui/$f.cpp" "${inc[@]}" -o "$b/ui-$f.o" & pids+=($!)
+# kiln.ui's own code, by rule (no list to keep up to date):
+# - drawn, linked whole: the looks and fonts (style), kiln.ui.theme (theme, game_art, ui_scale, render's styled text) and
+#   the widget set (every widgets*.cpp; none yet is fine, the scenes say "not implemented"). One that does not build stops
+#   the preview.
+# - every other native/services/ui/*.cpp that builds without the game goes into an archive the linker takes a file from
+#   only when the drawn code calls into it; one that does not build here (Win32, Vulkan, hooks: input.cpp, ui.cpp, vk.cpp)
+#   is left out, and shim.cpp / theme_shim.cpp stand in for what the drawn code needs from it (the KilnUiApi table, the
+#   widgets' input snapshot).
+# The link takes -Wl,--no-undefined: a symbol nothing defines stops it with the symbol's name, never a widget that draws
+# nothing or a crash on the first call.
+ui=$repo/native/services/ui
+drawn=(style theme game_art ui_scale render)
+for f in "$ui"/widgets*.cpp; do [[ -f $f ]] && drawn+=("$(basename "$f" .cpp)"); done
+for f in "${drawn[@]}"; do
+  g++ -std=c++20 -O2 -fPIC -w -c "$ui/$f.cpp" "${inc[@]}" -o "$b/ui-$f.o" & pids+=($!)
 done
 failed=0
 for p in "${pids[@]}"; do wait "$p" || failed=1; done
 ((failed == 0)) || { echo "preview: the shim did not build (above)" >&2; exit 1; }
-rm -f "$b/style.o"  # (built as ui-style.o now)
+rm -f "$b/style.o" "$b"/extra-*.o "$b"/extra-*.log "$b/libkiln_ui_extra.a"
+extra=() left=()
+for f in "$ui"/*.cpp; do
+  n=$(basename "$f" .cpp)
+  [[ " ${drawn[*]} " == *" $n "* ]] || extra+=("$n")
+done
+for n in "${extra[@]}"; do
+  while (($(jobs -rp | wc -l) >= 6)); do wait -n || true; done
+  { g++ -std=c++20 -O2 -fPIC -w -c "$ui/$n.cpp" "${inc[@]}" -o "$b/extra-$n.o" 2>"$b/extra-$n.log" || rm -f "$b/extra-$n.o"; } &
+done
+wait
+for n in "${extra[@]}"; do [[ -f $b/extra-$n.o ]] || left+=("$n"); done
+built=("$b"/extra-*.o)
+[[ -e ${built[0]} ]] && ar rcs "$b/libkiln_ui_extra.a" "${built[@]}"
 objs=()
-for f in "${srcs[@]}"; do objs+=("$b/ui-$f.o"); done
-g++ -shared -pthread "$b/shim.o" "$b/theme_shim.o" "${objs[@]}" "$b/bc7decomp.o" "$b/rgbcx.o" "$b"/imgui*.o -lz -o "$b/libkiln_ui_preview.so"
+for f in "${drawn[@]}"; do objs+=("$b/ui-$f.o"); done
+[[ -f $b/libkiln_ui_extra.a ]] && objs+=("$b/libkiln_ui_extra.a")
+if ! g++ -shared -pthread -Wl,--no-undefined "$b/shim.o" "$b/theme_shim.o" "$b/bc7decomp.o" "$b/rgbcx.o" "$b"/imgui*.o "${objs[@]}" \
+    -lz -o "$b/libkiln_ui_preview.so"; then
+  echo "preview: the shim did not link: kiln.ui's drawn code needs the symbols above, which nothing in the preview defines." >&2
+  echo "  Left out (they do not build without the game; their errors: $b/extra-<name>.log): ${left[*]:-none}" >&2
+  echo "  Give the preview its own stand-in for them in tools/ui-preview/theme_shim.cpp (as for input.cpp's widgets input)." >&2
+  exit 1
+fi
 # theme_shim.cpp asks for kui::widgets_table() weakly (null = no widget set): when the tree has widgets*.cpp, one of them
 # must define it, or every widget region would quietly read "not implemented"
-if [[ ${#srcs[@]} -gt 5 ]] && command -v nm >/dev/null && ! nm -D --defined-only "$b/libkiln_ui_preview.so" | grep -q ' _ZN3kui13widgets_tableEv$'; then
-  echo "preview: the tree has ${srcs[*]:5} but none defines kui::widgets_table() (kiln.ui.widgets would read as absent)" >&2
+if ((${#drawn[@]} > 5)) && ! nm -D --defined-only "$b/libkiln_ui_preview.so" | grep -q ' _ZN3kui13widgets_tableEv$'; then
+  echo "preview: the tree has ${drawn[*]:5} but none defines kui::widgets_table() (kiln.ui.widgets would read as absent)" >&2
   exit 1
 fi
 
@@ -126,6 +161,9 @@ fi
 warnings=$(grep -E ": warning " "$blog" | sort -u | wc -l)
 ((warnings == 0)) || echo "preview: the preview app built with $warnings warnings (log: $blog)" >&2
 app=$KILN_OUT/dotnet/bin/Kiln.Ui.Preview/debug/Kiln.Ui.Preview.dll
+if ((buildonly)); then echo "preview: built $b/libkiln_ui_preview.so and $app"; exit 0; fi
+input=()
+[[ -n $glyphs ]] && input=(--glyphs "$glyphs")
 
 if ((plates)); then
   # the theme's game data as the render harness reads it (game_ui_data.py, outside the tree), else its placeholders
@@ -148,7 +186,7 @@ if ((plates)); then
   # this run's id goes into every status.json: a picture an earlier run left (a scene that crashed this time) fails
   run="$(date +%s%N)-$$"
   for s in "${psizes[@]}"; do
-    args=(--shim "$b/libkiln_ui_preview.so" --out "$pout" --size "$s" --plates "$here/plates.json" --run-id "$run" "${data[@]}")
+    args=(--shim "$b/libkiln_ui_preview.so" --out "$pout" --size "$s" --plates "$here/plates.json" --run-id "$run" "${data[@]}" "${input[@]}")
     [[ -n $plate ]] && args+=(--scene "$plate")
     dotnet "$app" "${args[@]}" 9>&- || echo "plates: the $s run ended with $? (its plates count as not rendered)" >&2
   done
@@ -169,6 +207,7 @@ for s in "${sizes[@]}"; do
   [[ -n $scene ]] && args+=(--scene "$scene")
   [[ -n $language ]] && args+=(--language "$language")
   [[ -n $locales ]] && args+=(--locales "$locales")
+  ((${#input[@]})) && args+=("${input[@]}")
   ((${#fontres[@]})) && args+=("${fontres[@]}")
   dotnet "$app" "${args[@]}"
 done

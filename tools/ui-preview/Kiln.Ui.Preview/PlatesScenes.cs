@@ -36,6 +36,46 @@ internal static unsafe class PlateScenes
         ["default-icons"] = DefaultIcons,
     };
 
+    // ---- a lane's own scenes: its own file, so no two lanes edit this one ----
+
+    private static readonly Dictionary<string, Action<PlateRun>> Baseline = new(All, StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> Lanes = new(StringComparer.Ordinal);
+    private static readonly List<string> Clashes = [];
+
+    /// <summary>A lane's scene for its plates, replacing the baseline above. Call it from a [ModuleInitializer] in the lane's
+    /// own file (Plates&lt;Page&gt;.cs, e.g. <c>PlateScenes.Use("settings", "C3", r => ...)</c>). Two lanes giving the same
+    /// scene, or a scene no plate of plates.json has, stop the run (<see cref="Problems"/>) instead of one quietly losing.</summary>
+    public static void Use(string scene, string lane, Action<PlateRun> draw)
+    {
+        lock (Lanes)
+        {
+            if (Lanes.TryGetValue(scene, out var other) && other != lane) Clashes.Add($"scene \"{scene}\" is drawn by both {other} and {lane}");
+            Lanes[scene] = lane;
+            All[scene] = draw;
+        }
+    }
+
+    /// <summary>Who draws <paramref name="scene"/>: the lane that gave it (<see cref="Use"/>), the baseline here, or a lane
+    /// file that set All[...] directly.</summary>
+    public static string DrawnBy(string scene)
+    {
+        lock (Lanes)
+        {
+            if (Lanes.TryGetValue(scene, out var lane)) return lane;
+            return Baseline.TryGetValue(scene, out var first) && All.TryGetValue(scene, out var now) && ReferenceEquals(first, now)
+                ? "baseline (PlatesScenes.cs)" : "a lane's file (PlateScenes.All set directly)";
+        }
+    }
+
+    /// <summary>What stops the run: two lanes on one scene, a scene name no plate has (a typo would leave the plate on its
+    /// baseline, every region "not implemented").</summary>
+    public static List<string> Problems(IEnumerable<string> plateScenes)
+    {
+        var known = plateScenes.ToHashSet(StringComparer.Ordinal);
+        lock (Lanes)
+            return [.. Clashes, .. All.Keys.Where(k => !known.Contains(k)).Select(k => $"scene \"{k}\" ({DrawnBy(k)}) is no plate's scene in plates.json")];
+    }
+
     // ---- the fixture catalog ----
 
     private static void Catalog(PlateRun r)

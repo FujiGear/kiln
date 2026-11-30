@@ -38,6 +38,10 @@ namespace kui {
 const KilnUiWidgetsApi* widgets_table() __attribute__((weak));
 }  // namespace kui
 #endif
+#if __has_include("input_device.h")
+#include "input_device.h"  // the input snapshot's rules (device, glyph family), shared with input.cpp
+#define PREVIEW_HAS_INPUT_DEVICE 1
+#endif
 
 // ---- the parts of kiln.ui the theme's files call that live in ui.cpp, vk.cpp and outline.cpp in the game ----
 namespace kui {
@@ -62,6 +66,37 @@ KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRende
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
 }  // namespace kui
+
+// ---- input.cpp's kiln.ui.widgets input (Win32 messages and the XInput hooks in the game): the preview's own ----
+// The device and pad glyph family the plate asks for (kiln_preview_input: plates.json "input", or --glyphs), nothing held,
+// sticks and triggers at rest, LIVE from the first frame (in game: once the input layer latched a frame), TEXT_ACTIVE
+// while an ImGui text field has the keyboard. The snapshot is built by input_device.h's fill(), as input.cpp builds it.
+namespace {
+uint32_t g_input_device = 0;   // KILN_UI_DEVICE_KEYBOARD (1: _GAMEPAD)
+uint32_t g_glyph_setting = 0;  // the glyph setting: 0 Auto, 1 Xbox, 2 PlayStation, 3 Switch (the header's names changed)
+}  // namespace
+#ifdef PREVIEW_HAS_INPUT_DEVICE
+namespace kui {
+KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
+    if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
+    device::Facts f;
+    f.device = g_input_device;
+    f.glyph_setting = g_glyph_setting;
+    f.detected = 0;  // Auto: no game to ask for its controller style, so the setting, else Xbox
+    f.flags = KILN_UI_INPUT_LIVE | (g_input_device == 1 ? KILN_UI_INPUT_PAD_CONNECTED : 0u);
+    if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) f.flags |= KILN_UI_INPUT_TEXT_ACTIVE;
+    f.frame = ImGui::GetCurrentContext() ? static_cast<uint64_t>(ImGui::GetFrameCount()) : 0;
+    f.device_frame = f.frame ? 1 : 0;
+    device::fill(f, out);
+    return KILN_OK;
+}
+KilnResult input_set_glyphs(uint32_t family) {
+    if (!device::valid_setting(family)) return KILN_ERR_INVALID_ARGUMENT;
+    g_glyph_setting = family;
+    return KILN_OK;
+}
+}  // namespace kui
+#endif
 
 namespace {
 using namespace harness;
@@ -145,6 +180,15 @@ __attribute__((visibility("default"))) const void* kiln_preview_theme_service(Ki
     if (n == KILN_TYPES_SERVICE) return G().types.empty() ? nullptr : &g_types;
     if (n == KILN_AUDIO_SERVICE) return &g_audio;
     return nullptr;
+}
+
+// The input the widgets see (input_widgets_input above): device 0 keyboard and mouse, 1 gamepad; glyph setting 0 Auto
+// (resolves to Xbox), 1 Xbox, 2 PlayStation, 3 Switch. 0: set; 1: not a device or family (nothing changed).
+__attribute__((visibility("default"))) int kiln_preview_input(uint32_t device, uint32_t glyph_setting) {
+    if (device > 1 || glyph_setting > 3) return 1;
+    g_input_device = device;
+    g_glyph_setting = glyph_setting;
+    return 0;
 }
 
 // The same by a C string, for the managed side (Kiln.Ui.Preview's backend answers Services.Get with it).
