@@ -219,7 +219,7 @@ awaited id and server link can supply a response. Disconnects and world-session 
 index, outstanding request and pending Use. Hosted games use a bounded local slot drained on the
 server tick for the actual local player, with the same permission and rate checks.
 
-This base predates `NetChannel.Ready`/`ReachesServer`: it checks `Network.Server.State` and
+The client checks `Network.Server.State` and
 `HasChannel("kiln:commands")` (the negotiated name/version table) before sending. Older/vanilla
 servers receive no requests. The index covers only Kiln.Commands, not other loaders' commands.
 See [the player guide](../chat-history.md#command-browser) for Copy and Use.
