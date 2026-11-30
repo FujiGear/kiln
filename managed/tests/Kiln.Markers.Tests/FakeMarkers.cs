@@ -332,7 +332,12 @@ internal sealed class FakeBackend : IKilnBackend
     public string Version => "test";
     public bool IsTickThread => true;
     public bool HasFeature(string name) => false;
-    public void Log(ulong owner, LogLevel level, string text) => Lines.Add($"{level}: {text}");
+    public Action? DuringLog;
+    public void Log(ulong owner, LogLevel level, string text)
+    {
+        Lines.Add($"{level}: {text}");
+        DuringLog?.Invoke();
+    }
     public Action<string>? DuringService;
     public unsafe nint Service(string name, uint minVersion)
     {

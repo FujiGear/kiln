@@ -218,8 +218,8 @@ public static unsafe partial class Markers
         /// <summary>Calls <paramref name="handler"/> with each change of the player's pins, once per client step after the
         /// game's update, on the client's main thread, as code of the mod that subscribed. No replay: read
         /// <see cref="Snapshot"/> for the state now. A <see cref="PinEventKind.Reset"/> starts each new copy (the first one
-        /// included when you subscribed before it). A handler that throws is logged and removed; a mod's handlers go when
-        /// it unloads.</summary>
+        /// included when you subscribed before it). A handler that throws is removed, with faults logged once per mod;
+        /// a mod's handlers go when it unloads.</summary>
         /// <param name="handler">The handler.</param>
         /// <returns>Dispose it to stop the handler.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
@@ -480,7 +480,7 @@ internal static unsafe class PinRequests
 /// each change and raises the handlers, each as code of the mod that added it (as Markers.Changed).</summary>
 internal static unsafe class PinEvents
 {
-    internal static readonly MarkerHandlers<Action<PinEvent>> Handlers = new("Markers.Pins");
+    internal static readonly MarkerHandlers<Action<PinEvent>> Handlers = new("Markers.Pins", logFaultOncePerMod: true);
 
     internal sealed class Subscription(Action<PinEvent> handler) : IDisposable
     {
