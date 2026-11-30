@@ -283,3 +283,81 @@ service path, not the proven mechanism of that combined probe.
 mechanism, not directly attributed. Mount still sank 3 m/s when horizontal speed reached 0. Later guarded/pinned run
 survived and landed; render pin fixed drawn rider alignment but not camera or prediction. Full product fall waiver,
 dismount/teleport and guard-removal behavior remains unimplemented/unverified.
+
+## The movement registry: the player templates' slope, step, fall and map values (0.2.0-dev.32.1; server 26430253 / client 26430625)
+
+S `f0d824be…`, C `5d9ef2f1…` (svn 1287369). Sources: the reflection (`tools/kfc` types), the game data (`kfc.py
+find-templates`, `decode` of the three templates), the ECS program catalogs (`sigdb/programs/<side>/`), Ghidra headless
+decompiles and capstone scans of both exes (read-only copies, never run). Asked for by EMBER (JaceTheGrayOne's report,
+Appendix A, "Player"). Kiln's page: `docs/kiln/modding/registries/movement.md`.
+
+**The entries** **[data] [static]**. Three templates hold `PlayerLocomotion` (and `FogOfWarDiscovery`, `PlayerState`,
+`UnlockedSkillNodes`): `1_Player` (`c3db66d6-89a5-4a6c-a8e3-d9a1f6009812`), `1_Player_AG2` and `AutomatedPlayer` (the game's
+own test player, spawned by its `FakePlayerSpawner`). Only `1_Player`'s GUID is in the code: S `.rdata 0xbeeb60` /
+`0x131e290`, C `0x152fcf0` / `0x1dace78` (the player spawn, [labbot.md](labbot.md): every player character is made from it);
+the other two are data only. `Player_Vukah_Melee` has `PlayerState` but no `PlayerLocomotion` or `FogOfWarDiscovery` (a
+debug body). The three hold the same values: slope 45 / 55 / 65 / 10 (degrees), slide 0.0625 / 0.25 / 0.6 / 4 / 10, step
+heights 0.9 (voxels) and 0.51 (props), fall damage 8 m / 16 m, discovery range 300.
+
+**The members** **[refl]** (both exes the same):
+
+| Component (size) | Member | Offset | Type |
+|---|---|---|---|
+| `SlopeConfig` (32) | `slopeDefinition.{steepFloorAngle, slidingAngle, fallDamageAngle, slidingMaterialMinAngle}` | +0, +4, +8, +0xc | `keen::Angle` = f32, degrees |
+| | `slopeDefinitionObject` | +0x10 | `ObjectReference<SlopeDefinition>`: null on all three; the archive holds no `SlopeDefinition` resource |
+| `Locomotion` (632) | `slideConfig.{downhillAccelerationFactor, downhillAcceleration, lateralAcceleration, uphillAcceleration, maxUphillSpeed}` | +0x58..+0x68 | f32 |
+| `MovementColliderConfig` (32) | `maxStepHeightVoxels`, `maxStepHeightProps` | +8, +0xc | f32, metres |
+| `FallDamage` (24) | `fallDamageStartDistance`, `fallDamageLethalDistance` | +0, +4 | f32, metres |
+| `FogOfWarDiscovery` (4) | `discoveryRange` | +0 | f32, metres (a diameter, below) |
+
+**Template data or a copy** **[static]**. Every program of both catalogs that names `Locomotion`, `MovementColliderConfig`,
+`FallDamage` or `FogOfWarDiscovery` names it `tpl`, `tpl_opt` or `other_tpl` only: the entity's template slot, a pointer into the
+template's own bytes ([world.md](world.md), "Template data"); none reads or writes a copy. So whatever reads these members reads
+the template resource at the program's run, every step. `SlopeConfig` is the other kind: 14 programs `read` / `read_opt` it
+(the entity's own component), none writes it, so an entity's angles are what its template held when the entity was made. A
+character file keeps no component data (`player_character`: appearance, level, XP, nodes, equipment, inventory;
+[characters.md](characters.md) section 1), so a player's character is made from the template at each join (server) and each
+time a player's game makes its own copy of the character (client: its own template data; `SlopeConfig` is not replicated).
+
+**Who reads each member** **[dis]** (server RVA / client RVA; each client function is the server's byte for byte, rel32 and rip
+displacements masked):
+- `FallDamage` start and lethal: `fall_damage_calculation` (S `0x89cb0` / C `0x277fc0`, every step, interval 1) per entity:
+  `if start < lethal and distance >= start: pct += clamp((distance - start) / (lethal - start), 0, 1)`; `start >= lethal`
+  gives no fall damage at all ([combat.md](combat.md), "Fall damage"). The server's infliction decides the health; a player's
+  game runs the same programs for its own prediction (descriptor flags 0).
+- `maxStepHeightVoxels`: `locomotion_state` (S `0x1e0240` / C `0x440980`): `isNearGround = results set and groundDistance <
+  maxStepHeightVoxels` (`DynamicLocomotion +0xe1`, against `MovementCollider +0x34`); the actor collider step (S `0x95890` /
+  C `0x283ba0`, `resolve_actor_collider`): the ground snap below a grounded character (`+8` against the gap). Both every step.
+- `maxStepHeightProps`: the collider step's query builder S `0x3a210` / C `0x21cf60` (`movss xmm0, [rdx+0xc]`, the collision
+  mask `0x50003`), called from the collider step (S `0x95dd6`) with the template's `MovementColliderConfig`. Every step.
+- `discoveryRange`: the client program `fog_of_war` (C update `0x30c670`, no update in the server exe) passes it to
+  `FogDiscover` every frame; the radius in texels is `range x 0.125 x 0.5`, so the value is the revealed circle's
+  **diameter** ([creative-mode-146.md](creative-mode-146.md), "1. Map reveal"). A dedicated server never reads it.
+- `SlopeConfig` (the entity's copy, degrees converted with `pi/180` at each use; 0.0174533 at S `.rdata 0xbdb928`):
+  - `fallDamageAngle` (+8): the locomotion state (S `0x1c5180` / C `0x4259a0`): ground at least this steep, of a material
+    that is not a sliding one, makes the state **Falling** (so the fall's distance counts towards fall damage); also
+    S `0x1c5ce0` / C `0x426500` (`actor_jump`, the same test), the sliding mover S `0x1d3260` / C `0x4339a0` (the slide's span).
+  - `slidingAngle` (+4): S `0x1c5d40` / C `0x426560`: ground at least this steep and below `fallDamageAngle` makes the state
+    **Sliding** (1 degree less while already sliding); an **Exhausted** character (actor flag 6, no stamina) slides from a fixed
+    45 degrees whatever the value; also S `0x1c5e40` / C `0x426660` (`actor_jump`), S `0x1c5d10` / C `0x426530` (steep but not
+    sliding: above a fixed 45 degrees), `locomotion_friction` S `0x1de200` / C `0x43e940` (cos of it), the collider step.
+  - `slidingMaterialMinAngle` (+0xc): S `0x1c5d40` and `0x1c5df0` / C `0x426560`, `0x426610`: on a ground material the game
+    marks as sliding (the terraforming registry's flag, S `0x94c3f0`), the character slides from this angle; values below 2
+    degrees count as 2.
+  - `steepFloorAngle` (+0): **no reader** in either exe. Every multiplication by `pi/180` in both exes was listed with the member
+    it converts (constant in memory: S 60 sites, C 69; held in a register: S 74, C 124): `+4`, `+8` and `+0xc` of the slope
+    config appear, `+0` never (the three loads with no offset are of other structs: the template's `Flying` angles in `locomotion_animation`, S `0x1cf770` from its third slot, and two functions of animal, NPC and other code). The game's
+    steep checks use a fixed 45 degrees (above).
+- `slideConfig` (five members): **no reader** found in either exe. The sliding mover (S `0x1d3260` / C `0x4339a0`, reached
+  through the grounded mover S `0x1d4370` by the sliding share) accelerates with fixed numbers (6 + 14 t or 5 + 17 t, 2.5, 25)
+  and never reads the iterator's `Locomotion` slot; every float read at `+0x58..+0x68` in the locomotion code (S
+  `0x1c0000..0x1e3000`) is another struct's (a collision list, a written component), and no function of either exe reads four
+  or more of the five offsets off one pointer except unrelated ones (fishing, the hook shot, a farm animal).
+
+**What the registry makes of it** (`regmap/common/movement.json`): `stepHeight.*`, `fallDamage.*` and `discoveryRange` are read at
+use from the template: live (kiln.gamedata's templates section), `now`, and the content sync carries the server's values to Kiln
+clients, whose own prediction (and map) reads them. `slope.*` is copied when a character's entity is made, on each side from its
+own template: boot (the start's copy of the template), `restart`, and the join compares it. `slope.steepFloor` and the five
+`slide.*` stay unproven: no game code reads them, so an edit would change nothing.
+
+**Not run.** A playerless lab never slides, falls from a height or reveals a map; the effects need a player in a real game.
