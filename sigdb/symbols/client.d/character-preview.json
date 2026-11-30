@@ -1,0 +1,785 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln#167 step 2a: static-only engine-site qualification for the future isolated character-preview backend. Client 26430625 (5d9ef2f1); r167b/r167c research. No hook, engine call, backend or Vulkan bridge is installed here. Every entry pin and semantic guard is mandatory: missing/ambiguous patterns or changed captured layouts disable ui.character_preview_backend. Main animation GUID text d86c7efa-d930-40d3-b1df-348406c20af4 and hash-source GUID text 001b080f-0069-419c-b981-5ca01ffcb1d1 are captured from Description; the gender GUID bytes and FNV hash are statically checked. The initialized shared scene resource GUIDs are NOT invented: use the captured directory offsets later. .rdata payload verification is static-test-only; the runtime resolver scans .text.",
+  "symbols": {
+    "preview/Factory": {
+      "comment": "RCX=result record, RDX=allocator, R8=config (fields through +0x28). Allocates 0x510 aligned to 8; writes preview at result+8, success status 0 at +0 and zero at +4, returns result. Not a placement constructor.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 F7 FF FF 48 81 EC 00 0A 00 00 48 8B 02 4C 8B FA 49 8B F8 C6 44 24 20 00 4C 8B E1 41 B1 08 BA {preview/instance.bytes:d32}"
+        }
+      ]
+    },
+    "@preview/Factory.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 F7 FF FF 48 81 EC 00 0A 00 00 48 8B 02 4C 8B FA 49 8B F8 C6 44 24 20 00 4C 8B E1 41 B1 08 BA {preview/instance.bytes:d32}"
+        }
+      ]
+    },
+    "@preview/Factory.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Factory",
+            "size": 1281
+          },
+          "pattern": "48 8B 02 4C 8B FA 49 8B F8 C6 44 24 20 00 4C 8B E1 41 B1 08 BA {preview/instance.bytes:d32} 41 B8 {preview/instance.align:d32} 49 8B CF FF 50 08 33 DB"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Factory",
+            "size": 1281
+          },
+          "pattern": "4D 89 3E 48 8D 54 24 38 48 8B 07 49 89 46 08 48 8B 47 10 49 89 46 10 48 8B 47 18 49 89 46 18"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Factory",
+            "size": 1281
+          },
+          "pattern": "80 7F 28 00 89 4D 80 74 2D 66 C7 44 24 30 01 0D 4C 8D 44 24 30 8B C3 66 0F 1F 44 00 00 41 0F B6 10 49 FF C0 0F AB D0 48 8D 54 24 32 4C 3B C2 75 EC 0B C1 89 45 80 48 8B 47 20 4C 8D 44 24 40 48 8B 57 08 48 8D 4D 10 48 89 45 8C C7 45 C4 01 00 00 00 C6 45 C0 00 E8 ?? ?? ?? ?? 80 7D 10 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Factory",
+            "size": 1281
+          },
+          "pattern": "4D 89 74 24 08 49 89 86 98 00 00 00 41 C6 04 24 00 4C 8D 9C 24 00 0A 00 00 41 89 5C 24 04 49 8B 5B 30 49 8B C4"
+        }
+      ]
+    },
+    "preview/Destroy": {
+      "comment": "RCX=allocator, RDX=preview. Clears options validity, calls update, releases inner context and frees outer allocation through allocator vtable +0x10. The separately supplied helper is not owned.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 00 09 00 00 33 DB 48 8B FA 4C 8B F1 48 39 5A 20 74 2B 48 8B CA E8 ?? ?? ?? ?? 44 8B CB 88 9C 24 F0 08 00 00 44 8B C3"
+        }
+      ]
+    },
+    "@preview/Destroy.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 00 09 00 00 33 DB 48 8B FA 4C 8B F1 48 39 5A 20 74 2B 48 8B CA E8 ?? ?? ?? ?? 44 8B CB 88 9C 24 F0 08 00 00 44 8B C3"
+        }
+      ]
+    },
+    "@preview/Destroy.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Destroy",
+            "size": 302
+          },
+          "pattern": "33 DB 48 8B FA 4C 8B F1 48 39 5A 20 74 2B 48 8B CA E8 ?? ?? ?? ?? 44 8B CB 88 9C 24 F0 08 00 00 44 8B C3 48 8D 54 24 20 48 8B CF E8 {preview/Update:rel32} 48 8D 4F 20 E8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Destroy",
+            "size": 302
+          },
+          "pattern": "48 89 5F 78 45 33 C0 48 89 5F 70 48 8B D7 49 8B 06 49 8B CE FF 50 10"
+        }
+      ]
+    },
+    "preview/Update": {
+      "comment": "RCX=preview, RDX=options[0x8d4], R8=current engine time, R9=elapsed engine time. Payload 0x8d0 followed by validity byte; resource loads remain asynchronous.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 4C 89 4C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 90 EC FF FF B8 70 14 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 60 14 00 00 49 8B F8 48 8B DA 0F 29 BC 24 50 14 00 00"
+        }
+      ]
+    },
+    "@preview/Update.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 4C 89 4C 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 90 EC FF FF B8 70 14 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 29 B4 24 60 14 00 00 49 8B F8 48 8B DA 0F 29 BC 24 50 14 00 00"
+        }
+      ]
+    },
+    "@preview/Update.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "44 38 AB {preview/options.valid:d32} 0F 84 FE 00 00 00 48 8B D3 E8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "49 8B 56 08 4C 8D 45 80 48 8D 8D B0 13 00 00 48 89 5D 80 4C 89 7D 88 48 C7 45 90 BE 8E C6 2B 4C 89 6D 98 E8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "49 8B 56 08 4C 8D 45 80 48 8D 8D B0 13 00 00 48 89 5D 80 4C 89 7D 88 48 C7 45 90 DA AE C6 03 4C 89 6D 98 E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "preview/Render": {
+      "comment": "RCX=preview, RDX=engine ref16 address, R8=0, R9=borrowed active frame context, stack arg5=options. Caller supplies the target. Terminal engine layout 7 / final use 0x400 are not GPU completion.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 48 20 4C 89 40 18 48 89 50 10 55 41 56 41 57 48 8D A8 88 F9 FF FF 48 81 EC 60 07 00 00 4C 8B 79 08 0F 57 C0 48 89 58 E0 0F 57 C9 8B 59 38 48 89 70 D8 48 8B F1 4C 89 68 C0 33 C0"
+        }
+      ]
+    },
+    "@preview/Render.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 48 20 4C 89 40 18 48 89 50 10 55 41 56 41 57 48 8D A8 88 F9 FF FF 48 81 EC 60 07 00 00 4C 8B 79 08 0F 57 C0 48 89 58 E0 0F 57 C9 8B 59 38 48 89 70 D8 48 8B F1 4C 89 68 C0 33 C0"
+        }
+      ]
+    },
+    "@preview/Render.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Render",
+            "size": 1852
+          },
+          "pattern": "44 38 AB {preview/options.valid:d32} 0F 84 E6 05 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Render",
+            "size": 1852
+          },
+          "pattern": "48 8B 85 88 06 00 00 4C 8D 4D C0 4C 8B 85 98 06 00 00 48 8D 4C 24 60 48 8B 56 20 44 89 6D B0 0F 10 00 48 8B 85 90 06 00 00 48 89 45 A8 48 8D 45 98 48 89 44 24 20 0F 11 45 98 C6 45 B4 {preview/render.layout:d8} 48 C7 45 B8 {preview/render.final_use:d32} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "preview/EquipmentSelection": {
+      "comment": "Client-only qualification via LocalProducer +0x2c9 capture. The raw prologue also exists in the server: never use it as a global fallback. Eleven-pointer input record -> 24 records of 0x30; retains no borrowed registry pointers.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 4C 89 40 18 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 B0 48 81 EC 50 01 00 00 8B 3A 4D 8B F9 0F 29 78 A8 48 8B D9 49 8B 41 18 48 85 C0 74 47 8B 70 34 44 8B EE",
+          "scope": {
+            "symbol": "preview/SelectionTarget",
+            "size": 2312
+          }
+        }
+      ]
+    },
+    "@preview/EquipmentSelection.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 4C 89 40 18 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 B0 48 81 EC 50 01 00 00 8B 3A 4D 8B F9 0F 29 78 A8 48 8B D9 49 8B 41 18 48 85 C0 74 47 8B 70 34 44 8B EE",
+          "scope": {
+            "symbol": "preview/SelectionTarget",
+            "size": 2312
+          }
+        }
+      ]
+    },
+    "@preview/EquipmentSelection.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/EquipmentSelection",
+            "size": 2312
+          },
+          "pattern": "33 C0 41 0F B6 DC 0F 57 C0 89 45 00 0F 11 45 04 4F 8D 2C 64 48 89 45 14 49 C1 E5 04 0F 57 FF 4C 03 E9 89 45 1C 0F A3 DF 4C 89 6D E8"
+        },
+        {
+          "scope": {
+            "symbol": "preview/EquipmentSelection",
+            "size": 2312
+          },
+          "pattern": "83 FB 17 0F 87 4F 06 00 00 4C 8D 05 ?? ?? ?? ?? 41 8B 94 98 28 4D 38 00 49 03 D0 FF E2"
+        },
+        {
+          "scope": {
+            "symbol": "preview/EquipmentSelection",
+            "size": 2312
+          },
+          "pattern": "48 8B 8D 98 00 00 00 0F 10 44 24 30 4C 8B B5 A0 00 00 00 48 89 74 24 48 0F 10 4C 24 40 41 0F 11 45 00 41 0F 11 4D 10 41 0F 11 7D 20 8B 86 1C 01 00 00 09 01 48 8B 4C 24 60 4D 85 F6 74 10 8B 86 18 01 00 00 41 09 06 EB 05"
+        },
+        {
+          "scope": {
+            "symbol": "preview/EquipmentSelection",
+            "size": 2312
+          },
+          "pattern": "48 8B 4C 24 60 33 D2 8B 75 88 49 FF C4 44 8B 75 8C 49 83 FC {preview/selection.count:d8} 0F 82 23 F8 FF FF"
+        }
+      ]
+    },
+    "preview/AppearancePrefix": {
+      "comment": "RCX=out 0x840, RDX=out mask, R8=CharacterSetup, R9=24x0x30 selections, stack args item/preset registries. Produces 24x0x58 appearance records; not the complete description.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 4D 89 4B 20 4D 89 43 18 49 89 4B 08 48 81 EC 08 01 00 00 49 89 5B F8 0F 57 C0 49 89 6B F0 48 8B C1 49 89 73 E8 33 C9 49 89 7B E0 0F 57 C9 4D 89 63 D8 49 8B F1 0F 11 44 24 4C 4D 89 6B D0"
+        }
+      ]
+    },
+    "@preview/AppearancePrefix.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 4D 89 4B 20 4D 89 43 18 49 89 4B 08 48 81 EC 08 01 00 00 49 89 5B F8 0F 57 C0 49 89 6B F0 48 8B C1 49 89 73 E8 33 C9 49 89 7B E0 0F 57 C9 4D 89 63 D8 49 8B F1 0F 11 44 24 4C 4D 89 6B D0"
+        }
+      ]
+    },
+    "@preview/AppearancePrefix.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "48 83 44 24 30 {preview/selection.stride:d8} 49 FF C5 4C 8B 74 24 30 48 83 C6 {preview/prefix.stride:d8} 48 8B 94 24 20 01 00 00 49 83 FD {preview/selection.count:d8} 0F 82 09 FD FF FF"
+        },
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "48 8B C8 4D 89 7B C0 4D 8B F8 E8 ?? ?? ?? ?? 4C 8B AC 24 38 01 00 00 C6 84 24 18 01 00 00 01"
+        }
+      ]
+    },
+    "preview/ImageAllocate": {
+      "comment": "RCX=out ref16, RDX=render-graph owner, R8=description 0x30. StockTarget guards the description assembly and call contract.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 55 56 41 56 48 83 EC 40 4D 8B F0 48 8D 9A 68 01 00 00 48 8B EA 48 8B F1 F0 81 03 00 00 01 00 48 8B CB E8 ?? ?? ?? ?? 84 C0 75 11 E8 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 74 EF"
+        }
+      ]
+    },
+    "@preview/ImageAllocate.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 55 56 41 56 48 83 EC 40 4D 8B F0 48 8D 9A 68 01 00 00 48 8B EA 48 8B F1 F0 81 03 00 00 01 00 48 8B CB E8 ?? ?? ?? ?? 84 C0 75 11 E8 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ?? 84 C0 74 EF"
+        }
+      ]
+    },
+    "@preview/ImageAllocate.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ImageAllocate",
+            "size": 222
+          },
+          "pattern": "48 8D 9A 68 01 00 00 48 8B EA 48 8B F1 F0 81 03 00 00 01 00 48 8B CB E8 ?? ?? ?? ?? 84 C0 75 11 E8 ?? ?? ?? ?? 48 8B CB E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "preview/ImageRelease": {
+      "comment": "RCX=render-graph owner, RDX=ref16 address. Releases image and clears the reference; callers must drain producer and overlay use first.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 57 48 81 EC 88 00 00 00 48 83 3A 00 48 8B EA 48 8B F9 0F 84 33 02 00 00 48 89 58 08 8B 5A 08 0F BA E3 19 0F 82 1A 02 00 00 48 89 70 10 48 8D B1 68 01 00 00 4C 89 60 18 4C 89 70 20"
+        }
+      ]
+    },
+    "@preview/ImageRelease.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 57 48 81 EC 88 00 00 00 48 83 3A 00 48 8B EA 48 8B F9 0F 84 33 02 00 00 48 89 58 08 8B 5A 08 0F BA E3 19 0F 82 1A 02 00 00 48 89 70 10 48 8D B1 68 01 00 00 4C 89 60 18 4C 89 70 20"
+        }
+      ]
+    },
+    "@preview/ImageRelease.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ImageRelease",
+            "size": 601
+          },
+          "pattern": "49 8B 06 0F B7 CB 48 8D 14 C8 48 8B 4F 08 E8 ?? ?? ?? ?? 45 33 E4 0F BA E3 18"
+        },
+        {
+          "scope": {
+            "symbol": "preview/ImageRelease",
+            "size": 601
+          },
+          "pattern": "4C 8B A4 24 B0 00 00 00 0F 10 05 ?? ?? ?? ?? 0F 11 45 00"
+        }
+      ]
+    },
+    "preview/RenderGraphOwner": {
+      "comment": "Leaf getter: renderer -> [renderer+0xe30]. StockTarget guards both call sites.",
+      "find": [
+        {
+          "pattern": "48 8B 81 30 0E 00 00 C3"
+        }
+      ]
+    },
+    "@preview/RenderGraphOwner.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 8B 81 30 0E 00 00 C3"
+        }
+      ]
+    },
+    "preview/ImageFormat": {
+      "comment": "Dynamically selected engine format, not hard-coded RGBA8. StockTarget guards storage at description+0x15.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 40 48 8B F9 32 C0 48 8B 89 20 0B 00 00 48 85 C9 74 09 E8 ?? ?? ?? ?? 0F B6 40 08 80 BF F8 1F 02 00 00 48 8B 97 48 0E 00 00 0F B6 D8 B8 25 00 00 00 0F 45 D8 48 85 D2"
+        }
+      ]
+    },
+    "@preview/ImageFormat.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 40 48 8B F9 32 C0 48 8B 89 20 0B 00 00 48 85 C9 74 09 E8 ?? ?? ?? ?? 0F B6 40 08 80 BF F8 1F 02 00 00 48 8B 97 48 0E 00 00 0F B6 D8 B8 25 00 00 00 0F 45 D8 48 85 D2"
+        }
+      ]
+    },
+    "preview/RecordFrame": {
+      "comment": "Application/main-loop recording entry. Capture application RCX here in a later step; RBX is branch-dependent at RecordHook. Borrow the existing frame context; never begin/finalize an extra frame.",
+      "find": [
+        {
+          "pattern": "40 55 53 57 48 8D AC 24 30 EF FF FF B8 D0 11 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 10 05 ?? ?? ?? ?? 48 8B D9 48 8B FA 0F 11 81 C0 4D 03 00 48 8B 89 B8 05 00 00 48 85 C9 0F 84 DB 05 00 00 48 83 7A 10 00"
+        }
+      ]
+    },
+    "@preview/RecordFrame.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "40 55 53 57 48 8D AC 24 30 EF FF FF B8 D0 11 00 00 E8 ?? ?? ?? ?? 48 2B E0 0F 10 05 ?? ?? ?? ?? 48 8B D9 48 8B FA 0F 11 81 C0 4D 03 00 48 8B 89 B8 05 00 00 48 85 C9 0F 84 DB 05 00 00 48 83 7A 10 00"
+        }
+      ]
+    },
+    "@preview/RecordFrame.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "E8 ?? ?? ?? ?? F3 0F 10 83 B0 52 03 00 F3 0F 11 45 04 48 89 45 {preview/frame.context.disp8:d8} 48 85 C0 0F 84 75 05 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "41 B8 {preview/options.snapshot_bytes:d32} 0F 11 75 18 E8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "4C 8B 83 C8 D4 47 00 48 B9 FF FF FF FF FF FF FF 7F 48 8B 93 D0 D4 47 00 4C 3B C1 75 0C 45 33 C9 48 3B D1 4C 0F 45 C9 EB 32 48 B8 00 00 00 00 00 00 00 80 4C 3B C0 75 0C 45 33 C9 48 3B D0 4C 0F 45 C8 EB 17 48 3B D1 75 05 4C 8B C8 EB 0D 4D 8B C8 4C 2B CA 48 3B D0 4C 0F 44 C9"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8D 55 28 49 8B CA E8 {preview/Update:rel32} 0F 10 45 18 4C 8B 4D 10 48 8D 45 28 48 8B 8B 00 6B 46 00 48 8D 54 24 40 45 33 C0 0F 29 44 24 40 48 89 44 24 20 E8 {preview/Render:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8B 4D {preview/frame.context.disp8:d8} E8 {preview/FrameFinalize:rel32} 0F 28 B4 24 C0 11 00 00"
+        }
+      ]
+    },
+    "preview/FrameFinalize": {
+      "comment": "Guard companion, NOT a call for the preview backend: closes the existing pass and clears context+0/+8/+0x10. RecordHook is immediately before its call.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 55 41 56 41 57 48 8D AC 24 20 F0 FF FF B8 E0 10 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 31 4C 8D 05 ?? ?? ?? ?? 48 8B 51 10 4C 8B F1 48 8D 4C 24 30 E8 ?? ?? ?? ?? 83 BE 94 6C 01 00 00"
+        }
+      ]
+    },
+    "@preview/FrameFinalize.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 74 24 20 55 41 56 41 57 48 8D AC 24 20 F0 FF FF B8 E0 10 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 31 4C 8D 05 ?? ?? ?? ?? 48 8B 51 10 4C 8B F1 48 8D 4C 24 30 E8 ?? ?? ?? ?? 83 BE 94 6C 01 00 00"
+        }
+      ]
+    },
+    "@preview/FrameFinalize.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/FrameFinalize",
+            "size": 722
+          },
+          "pattern": "48 8D 4C 24 30 E8 ?? ?? ?? ?? 49 C7 06 00 00 00 00 4C 8D 9C 24 E0 10 00 00 49 C7 46 08 00 00 00 00 49 C7 46 10 00 00 00 00"
+        }
+      ]
+    },
+    "preview/LocalProducer": {
+      "comment": "Resolve only; do not patch in this step. Matches local entity before checking HUD-screen predicate at +0x92. Selection call +0x2c9, prefix call +0x2fe. No hidden stock menu.",
+      "find": [
+        {
+          "pattern": "40 55 57 48 8D AC 24 68 FB FF FF 48 81 EC 98 05 00 00 41 B8 68 00 00 00 48 8D 54 24 30 48 8B F9 E8 ?? ?? ?? ?? 41 B8 68 00 00 00 48 8D 54 24 30 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 45 03 00 00"
+        }
+      ]
+    },
+    "@preview/LocalProducer.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "40 55 57 48 8D AC 24 68 FB FF FF 48 81 EC 98 05 00 00 41 B8 68 00 00 00 48 8D 54 24 30 48 8B F9 E8 ?? ?? ?? ?? 41 B8 68 00 00 00 48 8D 54 24 30 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 45 03 00 00"
+        }
+      ]
+    },
+    "@preview/LocalProducer.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "48 8B 5C 24 68 48 8D 95 C8 04 00 00 48 8B CF E8 ?? ?? ?? ?? 48 8B D3 8B 08 E8 ?? ?? ?? ?? 84 C0 0F 84 D4 02 00 00 48 8B 4C 24 78 0F B6 89 {preview/producer.hud_screen:d32} E8 ?? ?? ?? ?? 84 C0 0F 84 BB 02 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "48 C7 45 A8 18 00 00 00 E8 {preview/SelectionTarget:rel32} 48 8B 44 24 60 4C 8D 4D 10 48 8B 4C 24 78 48 8D 95 B8 04 00 00 4C 8B 44 24 38 48 81 C1 C0 08 00 00 48 89 44 24 28 48 8B 44 24 70 48 89 44 24 20 E8 {preview/AppearancePrefix:rel32}"
+        }
+      ]
+    },
+    "preview/StockTarget": {
+      "comment": "Data-contract anchor, not a hook or backend call. Guards engine desc0x30, format byte +0x15, usage word 0x004c at +0x16, owner lookup, allocate and release.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 55 57 41 54 41 56 41 57 48 8B EC 48 83 EC 70 48 8B F9 48 8B 89 A0 05 00 00 E8 ?? ?? ?? ?? 48 8B 8F A8 05 00 00 45 33 C0 48 8B D0 48 89 45 30 E8 ?? ?? ?? ?? 8B 45 34"
+        }
+      ]
+    },
+    "@preview/StockTarget.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 55 57 41 54 41 56 41 57 48 8B EC 48 83 EC 70 48 8B F9 48 8B 89 A0 05 00 00 E8 ?? ?? ?? ?? 48 8B 8F A8 05 00 00 45 33 C0 48 8B D0 48 89 45 30 E8 ?? ?? ?? ?? 8B 45 34"
+        }
+      ]
+    },
+    "@preview/StockTarget.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/StockTarget",
+            "size": 494
+          },
+          "pattern": "C6 45 C8 00 89 5D CC 89 45 D0 44 89 65 D4 C7 45 D8 {preview/target.desc_flags:d32} 44 88 65 DC E8 {preview/ImageFormat:rel32} 48 8B 8F A0 05 00 00 88 45 DD 33 C0 48 89 45 E0 48 89 45 E8 89 45 F0 88 45 F4 88 45 F6 66 C7 45 DE {preview/target.usage:d16} E8 {preview/RenderGraphOwner:rel32} 48 8B D0 4C 8D 45 C8 48 8D 4D B0 E8 {preview/ImageAllocate:rel32} 0F 10 00 0F 11 87 F8 06 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/StockTarget",
+            "size": 494
+          },
+          "pattern": "48 8B 8F A0 05 00 00 E8 {preview/RenderGraphOwner:rel32} 48 8B C8 48 8D 97 F8 06 00 00 E8 {preview/ImageRelease:rel32} E9 D4 FE FF FF"
+        }
+      ]
+    },
+    "preview/Description": {
+      "comment": "Data-contract anchor, not a hook or backend call. Shared resource directory scene/post offsets and GUID references belong to the stock equipment-description assembly, not a retained stock-menu object.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 40 18 48 89 50 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 58 F3 FF FF 48 81 EC 68 0D 00 00 0F 29 70 A8 48 8B F1 0F 29 78 98 33 FF 44 0F 29 40 88 4C 8B EA 44 0F 29 88 78 FF FF FF"
+        }
+      ]
+    },
+    "@preview/Description.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 40 18 48 89 50 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 58 F3 FF FF 48 81 EC 68 0D 00 00 0F 29 70 A8 48 8B F1 0F 29 78 98 33 FF 44 0F 29 40 88 4C 8B EA 44 0F 29 88 78 FF FF FF"
+        }
+      ]
+    },
+    "@preview/Description.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "48 8B 81 {preview/ui.resource_slot:d32} 48 8B 00 48 85 C0 75 05 48 8B C7 EB 04 48 8B 40 {preview/resources.directory:d8} 0F 10 80 {preview/resources.scene:d32} 0F 11 85 5C 0B 00 00 48 8B 81 D0 00 00 00 48 8B 08 48 8B C7 48 85 C9 74 04 48 8B 41 48 0F 10 80 {preview/resources.post:d32} 48 8D 15 {preview/AnimationGuidText:rel32} 48 8D 4D 90 0F 11 85 6C 0B 00 00 0F 10 0B 0F 11 8D 4C 0B 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "48 8D 15 {preview/HashGuidText:rel32} 48 8B C1 89 8D 7C 0B 00 00 48 C1 E8 20 66 89 85 80 0B 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "85 C9 74 1F 83 F9 01 74 11 48 89 7C 24 40 48 89 7C 24 48 0F 10 44 24 40 EB 10 0F 10 05 {preview/Gender1Guid:rel32} EB 07 0F 10 05 {preview/Gender0Guid:rel32} 48 8D 05 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "preview/ViewConfig": {
+      "comment": "Data-contract anchor, not a hook or backend call. FbUiBundle.characterViews.equipmentBodyPartViews.full starts +0xd168; authored pitch/yaw/FOV are multiplied by degrees-to-radians.",
+      "find": [
+        {
+          "pattern": "4C 89 74 24 20 55 48 8D AC 24 50 EC FF FF B8 B0 14 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 45 33 F6 48 8B 88 D0 00 00 00 48 8B 01 48 85 C0 75 05 41 8B C6 EB 04 48 8B 40 38 4C 39 B0 B8 67 46 00"
+        }
+      ]
+    },
+    "@preview/ViewConfig.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "4C 89 74 24 20 55 48 8D AC 24 50 EC FF FF B8 B0 14 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 45 33 F6 48 8B 88 D0 00 00 00 48 8B 01 48 85 C0 75 05 41 8B C6 EB 04 48 8B 40 38 4C 39 B0 B8 67 46 00"
+        }
+      ]
+    },
+    "@preview/ViewConfig.contract": {
+      "comment": "Required semantic guards inside the pinned function. Cited offsets are checked independently by character_preview_sigdb_test.py.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/ViewConfig",
+            "size": 1220
+          },
+          "pattern": "F3 0F 10 05 {preview/DegreesToRadians:rel32} 48 8D 9E BC 00 00 00 48 8B 05 {preview/UiContext:rel32} 48 8B 88 C8 00 00 00 F3 0F 10 B1 78 D1 00 00 8B 81 70 D1 00 00 F2 0F 10 91 {preview/bundle.full:d32} F3 0F 10 99 7C D1 00 00 F3 0F 10 A9 80 D1 00 00 F3 0F 10 89 74 D1 00 00"
+        }
+      ]
+    },
+    "preview/RecordHook": {
+      "comment": "RecordFrame +0x5ef, 0x140861f7f: before mov rcx,[rbp-0x38] and the finalizer call. frame.context.disp8 is the encoded signed displacement 0xc8 = -56; capture application at RecordFrame entry, never assume RBX still holds it. No hook installed here.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RecordFrame",
+            "size": 1571
+          },
+          "pattern": "48 8B 4D {preview/frame.context.disp8:d8} E8 {preview/FrameFinalize:rel32} 0F 28 B4 24 C0 11 00 00"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "preview/instance.bytes": {
+      "value": 1296
+    },
+    "preview/instance.align": {
+      "value": 8
+    },
+    "preview/options.valid": {
+      "value": 2256
+    },
+    "preview/render.layout": {
+      "value": 7
+    },
+    "preview/render.final_use": {
+      "value": 1024
+    },
+    "preview/selection.count": {
+      "value": 24
+    },
+    "preview/selection.stride": {
+      "value": 48
+    },
+    "preview/prefix.stride": {
+      "value": 88
+    },
+    "preview/frame.context.disp8": {
+      "value": 200
+    },
+    "preview/options.snapshot_bytes": {
+      "value": 2260
+    },
+    "preview/producer.hud_screen": {
+      "value": 7384
+    },
+    "preview/target.desc_flags": {
+      "value": 16842753
+    },
+    "preview/target.usage": {
+      "value": 76
+    },
+    "preview/ui.resource_slot": {
+      "value": 208
+    },
+    "preview/resources.directory": {
+      "value": 72
+    },
+    "preview/resources.scene": {
+      "value": 2256
+    },
+    "preview/resources.post": {
+      "value": 2320
+    },
+    "preview/bundle.full": {
+      "value": 53608
+    },
+    "preview/Gender0Guid.word0": {
+      "value": 2235286725,
+      "comment": "853bc4c5-c554-4416-b5b9-122aed6659c6 (GUID bytes_le dword 0)"
+    },
+    "preview/Gender0Guid.word1": {
+      "value": 1142342996,
+      "comment": "853bc4c5-c554-4416-b5b9-122aed6659c6 (GUID bytes_le dword 1)"
+    },
+    "preview/Gender0Guid.word2": {
+      "value": 705870261,
+      "comment": "853bc4c5-c554-4416-b5b9-122aed6659c6 (GUID bytes_le dword 2)"
+    },
+    "preview/Gender0Guid.word3": {
+      "value": 3327747821,
+      "comment": "853bc4c5-c554-4416-b5b9-122aed6659c6 (GUID bytes_le dword 3)"
+    },
+    "preview/Gender1Guid.word0": {
+      "value": 1737837099,
+      "comment": "67954a2b-7377-4add-b367-46ea8a4f17ce (GUID bytes_le dword 0)"
+    },
+    "preview/Gender1Guid.word1": {
+      "value": 1256026999,
+      "comment": "67954a2b-7377-4add-b367-46ea8a4f17ce (GUID bytes_le dword 1)"
+    },
+    "preview/Gender1Guid.word2": {
+      "value": 3930482611,
+      "comment": "67954a2b-7377-4add-b367-46ea8a4f17ce (GUID bytes_le dword 2)"
+    },
+    "preview/Gender1Guid.word3": {
+      "value": 3457634186,
+      "comment": "67954a2b-7377-4add-b367-46ea8a4f17ce (GUID bytes_le dword 3)"
+    },
+    "preview/description.guid_hash": {
+      "value": 2651430140,
+      "comment": "FNV-1a32 over GUID bytes_le for 001b080f-0069-419c-b981-5ca01ffcb1d1, as the stock description builder stores at +0x8b8."
+    },
+    "preview/description.bytes": {
+      "value": 2256,
+      "comment": "Payload only; options.snapshot_bytes includes validity and padding."
+    },
+    "preview/image_ref.bytes": {
+      "value": 16
+    },
+    "preview/image_desc.bytes": {
+      "value": 48
+    }
+  },
+  "features": {
+    "ui.character_preview_backend": {
+      "symbols": [
+        "@preview/AppearancePrefix.contract",
+        "@preview/AppearancePrefix.pin",
+        "@preview/Description.contract",
+        "@preview/Description.pin",
+        "@preview/Destroy.contract",
+        "@preview/Destroy.pin",
+        "@preview/EquipmentSelection.contract",
+        "@preview/EquipmentSelection.pin",
+        "@preview/Factory.contract",
+        "@preview/Factory.pin",
+        "@preview/FrameFinalize.contract",
+        "@preview/FrameFinalize.pin",
+        "@preview/ImageAllocate.contract",
+        "@preview/ImageAllocate.pin",
+        "@preview/ImageFormat.pin",
+        "@preview/ImageRelease.contract",
+        "@preview/ImageRelease.pin",
+        "@preview/LocalProducer.contract",
+        "@preview/LocalProducer.pin",
+        "@preview/RecordFrame.contract",
+        "@preview/RecordFrame.pin",
+        "@preview/Render.contract",
+        "@preview/Render.pin",
+        "@preview/RenderGraphOwner.pin",
+        "@preview/StockTarget.contract",
+        "@preview/StockTarget.pin",
+        "@preview/Update.contract",
+        "@preview/Update.pin",
+        "@preview/ViewConfig.contract",
+        "@preview/ViewConfig.pin",
+        "preview/AnimationGuidText",
+        "preview/AppearancePrefix",
+        "preview/DegreesToRadians",
+        "preview/Description",
+        "preview/Destroy",
+        "preview/EquipmentSelection",
+        "preview/Factory",
+        "preview/FrameFinalize",
+        "preview/Gender0Guid",
+        "preview/Gender1Guid",
+        "preview/HashGuidText",
+        "preview/ImageAllocate",
+        "preview/ImageFormat",
+        "preview/ImageRelease",
+        "preview/LocalProducer",
+        "preview/RecordFrame",
+        "preview/RecordHook",
+        "preview/Render",
+        "preview/RenderGraphOwner",
+        "preview/SelectionTarget",
+        "preview/StockTarget",
+        "preview/UiContext",
+        "preview/Update",
+        "preview/ViewConfig"
+      ],
+      "constants": [
+        "preview/Gender0Guid.word0",
+        "preview/Gender0Guid.word1",
+        "preview/Gender0Guid.word2",
+        "preview/Gender0Guid.word3",
+        "preview/Gender1Guid.word0",
+        "preview/Gender1Guid.word1",
+        "preview/Gender1Guid.word2",
+        "preview/Gender1Guid.word3",
+        "preview/bundle.full",
+        "preview/description.bytes",
+        "preview/description.guid_hash",
+        "preview/frame.context.disp8",
+        "preview/image_desc.bytes",
+        "preview/image_ref.bytes",
+        "preview/instance.align",
+        "preview/instance.bytes",
+        "preview/options.snapshot_bytes",
+        "preview/options.valid",
+        "preview/prefix.stride",
+        "preview/producer.hud_screen",
+        "preview/render.final_use",
+        "preview/render.layout",
+        "preview/resources.directory",
+        "preview/resources.post",
+        "preview/resources.scene",
+        "preview/selection.count",
+        "preview/selection.stride",
+        "preview/target.desc_flags",
+        "preview/target.usage",
+        "preview/ui.resource_slot"
+      ]
+    }
+  }
+}

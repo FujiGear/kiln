@@ -210,3 +210,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 "$here/render_sigdb_test.py"
 # chat history's sigdb names are all gated by chat.ui.input; with the client exe installed, its layout resolves (read only)
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/chat_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$here/per_caller_test.py"
+# Optional exact-build qualification only: these .exe paths are read as PE data, NEVER launched (kiln#167 step 2a).
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
+    : "${KILN_SERVER_EXE:?character preview qualification also needs a read-only server executable copy}"
+    python3 -I "$here/character_preview_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+fi
