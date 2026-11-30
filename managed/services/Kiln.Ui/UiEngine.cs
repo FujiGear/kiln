@@ -313,6 +313,8 @@ internal static unsafe class UiEngine
         FrameHandlers.RemoveOwnedBy(mod);
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
+        PlayerLook.FlushSave();  // nor a change of Settings > Kiln or Graphics that waits for its half second (kiln.json)
+        GraphicsTools.FlushSave();
     }
 
     /// <summary>Tells the native overlay how much there is to draw and whether input must be captured.</summary>
@@ -1003,6 +1005,32 @@ internal static unsafe class UiEngine
         else if (pages.Length == 0)
         {
             ui.TextDisabled(KilnText.T("classic.mods.no_pages"));
+        }
+    }
+
+    /// <summary>Whether <paramref name="modId"/> has anything in the Kiln menu's Settings: generated fields of a typed config, a page
+    /// of its own (Ui.AddConfigPage) or an action row (Ui.AddSettingsActions). The Settings directory lists such a mod and the Mods
+    /// page offers its Settings button; the route "owner:&lt;modId&gt;" opens its form. One definition: SettingsOwners.Has.</summary>
+    internal static bool HasSettingsFor(string modId) => SettingsOwners.Has(modId);
+
+    /// <summary>The mods that added a page of their own with Ui.AddConfigPage (the Settings directory lists them).</summary>
+    internal static IReadOnlyList<string> ConfigPageMods()
+    {
+        lock (Lock) return _configPages.Select(p => p.ModId).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>The pages <paramref name="modId"/> added with Ui.AddConfigPage, drawn as its mod's code (Settings, the mod's form).</summary>
+    internal static void DrawConfigPages(UiDraw ui, string modId)
+    {
+        (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] pages;
+        lock (Lock) pages = _configPages;
+        foreach (var p in pages)
+        {
+            if (p.ModId != modId) continue;
+            var looks = ui.LookDepth;
+            if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
+                p.H.Dispose();
+            ui.RestoreLooks(looks);
         }
     }
 

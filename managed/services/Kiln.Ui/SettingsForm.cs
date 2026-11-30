@@ -1,0 +1,701 @@
+// SPDX-License-Identifier: MIT
+// The Settings section's model without drawing (the in-game UI redesign, 0.2.0-dev.32.2, lane C3; DESIGN.md "Settings and
+// actions", plates 02, 16, 17; the mock's settings.js): what a page of settings is made of and the rules it follows, so the
+// tests reach them without a game.
+//  - SettingField: one setting as the form shows it (a toggle, a slider, a choice or a text), with its words (never a raw
+//    key: a config's "trackingRadius" is "Tracking radius"; the raw id only in the inspector's "# Show raw ID"), its value,
+//    default, range or choices, who may change it, whether it applies at the next launch and what runs until then;
+//  - SettingsOwner: Kiln, Graphics, or a mod, with its fields; its marker in the directory (Needs restart before Modified);
+//  - SettingsDirectory: the directory's search and order (Kiln's own entries first, then the mods by name);
+//  - SettingsEditor / SettingsHistory: live apply (no Apply button), one Undo step per gesture (a slider drag, typing a text),
+//    per-owner Undo of the last change, Reset to defaults as one step that keeps locked values;
+//  - ConfigFields: a mod's typed configs (Kiln.Api's registry, ConfigScreens' model) as fields, and a field's value back;
+//  - SettingsText: the words (Humanize), number and range texts, and line wrapping for the inspector.
+// Render thread for the editor (the page's); the rest is pure.
+using System.Globalization;
+using System.Text;
+
+namespace Kiln;
+
+/// <summary>How a setting is edited (the form's visual pickers).</summary>
+internal enum SettingControl
+{
+    /// <summary>The game's switch (bool).</summary>
+    Toggle = 0,
+    /// <summary>A slider over a range, with the value typed by clicking it (a number).</summary>
+    Slider = 1,
+    /// <summary>A drop-down of named choices (an enum).</summary>
+    Choice = 2,
+    /// <summary>A text field (a name, a duration, a list).</summary>
+    Text = 3,
+}
+
+/// <summary>Who may change a setting (the inspector's "Changed by").</summary>
+internal enum SettingWho
+{
+    /// <summary>The player, here.</summary>
+    Player = 0,
+    /// <summary>Whoever hosts the world (a server config: editable here while you host or play alone).</summary>
+    Host = 1,
+    /// <summary>The server you are on (read-only here while connected).</summary>
+    Server = 2,
+    /// <summary>The game's own settings (read-only here).</summary>
+    Game = 3,
+}
+
+/// <summary>A setting's marker in the directory and on its owner (DESIGN.md: Needs restart takes precedence).</summary>
+internal enum SettingsMarker
+{
+    None = 0,
+    /// <summary>At least one editable value differs from its default.</summary>
+    Modified = 1,
+    /// <summary>A saved launch-time value differs from the value running this session.</summary>
+    NeedsRestart = 2,
+}
+
+/// <summary>One choice of a <see cref="SettingControl.Choice"/> field: the value stored and the words shown.</summary>
+internal readonly record struct SettingChoice(string Value, string Label);
+
+/// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
+/// <see cref="SettingChoice.Value"/>; Text).</summary>
+internal sealed record SettingField
+{
+    /// <summary>Unique within its owner ("menus-client/modEntries", "look.size").</summary>
+    public required string Key { get; init; }
+
+    /// <summary>The setting's name, in words.</summary>
+    public required string Label { get; init; }
+
+    /// <summary>What it does (a config entry's comment); null: none.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
+    public string? Section { get; init; }
+
+    public SettingControl Kind { get; init; }
+
+    public object? Value { get; init; }
+
+    /// <summary>The default; null: it has none (Reset leaves it, it never counts as modified).</summary>
+    public object? Default { get; init; }
+
+    /// <summary>The value running this session, for a setting that applies at the next launch; null for any other.</summary>
+    public object? Active { get; init; }
+
+    /// <summary>A change applies at the next launch (the inspector's "Takes effect").</summary>
+    public bool RequiresRestart { get; init; }
+
+    public double Min { get; init; }
+    public double Max { get; init; }
+
+    /// <summary>The slider's step; 0: continuous.</summary>
+    public double Step { get; init; }
+
+    /// <summary>The range's low end only ends the slider: lower values may be typed (the inspector's exact value).</summary>
+    public bool SoftMin { get; init; }
+
+    /// <summary>The range's high end only ends the slider: higher values may be typed.</summary>
+    public bool SoftMax { get; init; }
+
+    /// <summary>The decimals numbers show with.</summary>
+    public int Digits { get; init; }
+
+    /// <summary>Put after numbers as it is (" m", "%").</summary>
+    public string Unit { get; init; } = "";
+
+    public IReadOnlyList<SettingChoice> Choices { get; init; } = [];
+
+    /// <summary>Why it cannot be changed here now (shown under its name); null: it can.</summary>
+    public string? Locked { get; init; }
+
+    public SettingWho Who { get; init; }
+
+    /// <summary>Why the last change was refused; null: it was not.</summary>
+    public string? Error { get; init; }
+
+    /// <summary>A text field's format ("a duration: 30s, 5m, 1h30m"); null: none.</summary>
+    public string? Hint { get; init; }
+
+    /// <summary>The raw id, for the inspector's "# Show raw ID" only.</summary>
+    public string RawId { get; init; } = "";
+
+    /// <summary>A slider drag applies as it moves (cheap and harmless, the player sees the effect); otherwise the value
+    /// applies when the drag ends. One Undo step either way.</summary>
+    public bool LiveDrag { get; init; }
+
+    /// <summary>It can be changed here now.</summary>
+    public bool Editable => Locked is null;
+
+    /// <summary>A saved launch-time value differs from what runs this session.</summary>
+    public bool RestartPending => RequiresRestart && Active is not null && !SettingValues.Same(Value, Active);
+
+    /// <summary>It holds its default (or has none).</summary>
+    public bool IsDefault => Default is null || SettingValues.Same(Value, Default);
+
+    /// <summary>The index of <paramref name="value"/> among <see cref="Choices"/>, -1 for none.</summary>
+    public int ChoiceIndex(object? value)
+    {
+        if (value is not string v) return -1;
+        for (var i = 0; i < Choices.Count; i++)
+            if (string.Equals(Choices[i].Value, v, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+}
+
+/// <summary>Kiln (its own preferences), Graphics, or a mod, as the directory lists it.</summary>
+internal enum SettingsOwnerKind
+{
+    Kiln = 0,
+    Graphics = 1,
+    Mod = 2,
+}
+
+/// <summary>A row of the directory and the page it opens. <paramref name="HasPage"/>: the mod draws a page of its own too
+/// (Ui.AddConfigPage); <paramref name="HasActions"/>: it added action buttons (Ui.AddSettingsActions); <paramref name="Order"/>:
+/// the mod's place in the load order (the directory's order, as the Mods page lists them), <see cref="int.MaxValue"/> unknown.</summary>
+internal sealed record SettingsOwner(string Id, string Name, SettingsOwnerKind Kind, IReadOnlyList<SettingField> Fields,
+    string? ModId = null, bool HasPage = false, bool HasActions = false, int Order = int.MaxValue)
+{
+    public SettingsMarker Marker => SettingsMarkers.Of(Fields);
+}
+
+internal static class SettingsMarkers
+{
+    /// <summary>Needs restart when any field waits for the next launch, else Modified when an editable field is off its
+    /// default, else none.</summary>
+    public static SettingsMarker Of(IEnumerable<SettingField> fields)
+    {
+        var modified = false;
+        foreach (var f in fields)
+        {
+            if (f.RestartPending) return SettingsMarker.NeedsRestart;
+            if (f.Editable && !f.IsDefault) modified = true;
+        }
+        return modified ? SettingsMarker.Modified : SettingsMarker.None;
+    }
+}
+
+internal static class SettingValues
+{
+    /// <summary>The same setting value: numbers within a rounding error, texts and choices as written.</summary>
+    public static bool Same(object? a, object? b) => (a, b) switch
+    {
+        (null, null) => true,
+        (double x, double y) => Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Max(Math.Abs(x), Math.Abs(y))),
+        (string x, string y) => string.Equals(x, y, StringComparison.Ordinal),
+        _ => Equals(a, b),
+    };
+}
+
+/// <summary>The directory's search and order.</summary>
+internal static class SettingsDirectory
+{
+    /// <summary>The owner matches the search term (its name or its mod id, any case; a blank term matches all).</summary>
+    public static bool Matches(SettingsOwner o, string? query)
+    {
+        var q = query?.Trim() ?? "";
+        if (q.Length == 0) return true;
+        return o.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
+               o.ModId is { } id && id.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The matches in the directory's two groups: Kiln's own (Kiln, then Graphics) and the mods' (in load order as the
+    /// Mods page lists them, then by name).</summary>
+    public static (IReadOnlyList<SettingsOwner> Kiln, IReadOnlyList<SettingsOwner> Mods) Filter(IEnumerable<SettingsOwner> owners, string? query)
+    {
+        var all = owners.Where(o => Matches(o, query)).ToList();
+        var kiln = all.Where(o => o.Kind != SettingsOwnerKind.Mod).OrderBy(o => o.Kind).ToArray();
+        var mods = all.Where(o => o.Kind == SettingsOwnerKind.Mod).OrderBy(o => o.Order)
+            .ThenBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.Id, StringComparer.Ordinal).ToArray();
+        return (kiln, mods);
+    }
+}
+
+/// <summary>What the form changes a setting through: the owner's source (a config, kiln.json).</summary>
+internal interface ISettingsTarget
+{
+    /// <summary>Applies <paramref name="value"/> to <paramref name="owner"/>'s field <paramref name="key"/> now.</summary>
+    void Set(string owner, string key, object value);
+}
+
+/// <summary>Per owner, the changes Undo takes back: one step per change (a gesture, a reset), the last one first.</summary>
+internal sealed class SettingsHistory
+{
+    /// <summary>Changes of one field this close together are one step (wheel notches, a held arrow key).</summary>
+    public const double MergeMs = 1000;
+
+    /// <summary>The steps kept per owner.</summary>
+    public const int Depth = 32;
+
+    /// <summary>One field's value before a step.</summary>
+    public readonly record struct Edit(string Key, object? Before);
+
+    private sealed class Step(List<Edit> edits, bool reset, double at)
+    {
+        public List<Edit> Edits { get; } = edits;
+        public bool Reset { get; } = reset;
+        public double At { get; set; } = at;
+    }
+
+    private readonly Dictionary<string, List<Step>> _steps = new(StringComparer.Ordinal);
+
+    /// <summary>The owner has a step to take back.</summary>
+    public bool CanUndo(string owner) => _steps.TryGetValue(owner, out var l) && l.Count > 0;
+
+    /// <summary>Steps kept for the owner.</summary>
+    public int Count(string owner) => _steps.TryGetValue(owner, out var l) ? l.Count : 0;
+
+    /// <summary>A change of one field from <paramref name="before"/>. A change of the same field within <see cref="MergeMs"/> of
+    /// the last one joins that step (its first value is what Undo restores).</summary>
+    public void Record(string owner, string key, object? before, double nowMs)
+    {
+        var l = List(owner);
+        if (l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
+        {
+            top.At = nowMs;
+            return;
+        }
+        Push(l, new Step([new Edit(key, before)], false, nowMs));
+    }
+
+    /// <summary>A reset: every field it changed, one step.</summary>
+    public void RecordReset(string owner, IEnumerable<Edit> edits, double nowMs)
+    {
+        var list = edits.ToList();
+        if (list.Count > 0) Push(List(owner), new Step(list, true, nowMs));
+    }
+
+    /// <summary>Takes the last step off: the fields' values before it, in the order to restore them; null when none.</summary>
+    public IReadOnlyList<Edit>? Pop(string owner)
+    {
+        if (!_steps.TryGetValue(owner, out var l) || l.Count == 0) return null;
+        var top = l[^1];
+        l.RemoveAt(l.Count - 1);
+        var r = new List<Edit>(top.Edits);
+        r.Reverse();
+        return r;
+    }
+
+    public void Clear(string owner) => _steps.Remove(owner);
+
+    private List<Step> List(string owner)
+    {
+        if (!_steps.TryGetValue(owner, out var l)) _steps[owner] = l = [];
+        return l;
+    }
+
+    private static void Push(List<Step> l, Step s)
+    {
+        l.Add(s);
+        if (l.Count > Depth) l.RemoveAt(0);
+    }
+}
+
+/// <summary>Live apply: a widget's change is applied at once and recorded for Undo; a gesture (a slider drag, typing) is held
+/// (shown, applied as it moves only for <see cref="SettingField.LiveDrag"/>) and applied and recorded once when it ends.</summary>
+internal sealed class SettingsEditor
+{
+    private sealed record Held(string Owner, string Key, object? Before, object Value, bool Live);
+
+    private Held? _held;
+
+    public SettingsHistory History { get; } = new();
+
+    /// <summary>The value to show for a field: the held one while its gesture runs.</summary>
+    public object? Shown(string owner, SettingField f) =>
+        _held is { } h && h.Owner == owner && h.Key == f.Key ? h.Value : f.Value;
+
+    /// <summary>A gesture of this field is held.</summary>
+    public bool Holding(string owner, string key) => _held is { } h && h.Owner == owner && h.Key == key;
+
+    /// <summary>Any gesture is held.</summary>
+    public bool HoldingAny => _held is not null;
+
+    /// <summary>A widget gave <paramref name="f"/> <paramref name="value"/>. <paramref name="inGesture"/>: a drag or typing is
+    /// running (held until <see cref="End"/>). A locked field takes nothing.</summary>
+    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs)
+    {
+        if (!f.Editable) return;
+        if (_held is { } other && (other.Owner != owner || other.Key != f.Key)) Flush(target, nowMs);
+        var before = _held is { } h ? h.Before : f.Value;
+        if (inGesture)
+        {
+            _held = new Held(owner, f.Key, before, value, f.LiveDrag);
+            if (f.LiveDrag) target.Set(owner, f.Key, value);
+            return;
+        }
+        _held = null;
+        Commit(target, owner, f.Key, before, value, nowMs);
+    }
+
+    /// <summary>The gesture of the field ended (the drag let go, Enter in a text): its value applies, one Undo step.</summary>
+    public void End(ISettingsTarget target, string owner, string key, double nowMs)
+    {
+        if (_held is not { } h || h.Owner != owner || h.Key != key) return;
+        _held = null;
+        Commit(target, owner, key, h.Before, h.Value, nowMs);
+    }
+
+    /// <summary>The gesture of the field was cancelled (Esc in a text): the value it started from stays.</summary>
+    public void Cancel(ISettingsTarget target, string owner, string key)
+    {
+        if (_held is not { } h || h.Owner != owner || h.Key != key) return;
+        _held = null;
+        if (h.Live && h.Before is not null) target.Set(owner, key, h.Before);
+    }
+
+    /// <summary>Applies a held gesture now (its widget is gone, another field changed, the page closes).</summary>
+    public void Flush(ISettingsTarget target, double nowMs)
+    {
+        if (_held is not { } h) return;
+        _held = null;
+        Commit(target, h.Owner, h.Key, h.Before, h.Value, nowMs);
+    }
+
+    /// <summary>Undo: the owner's last step taken back. False when there is none.</summary>
+    public bool Undo(ISettingsTarget target, string owner, double nowMs)
+    {
+        Flush(target, nowMs);
+        if (History.Pop(owner) is not { } edits) return false;
+        foreach (var e in edits)
+            if (e.Before is not null) target.Set(owner, e.Key, e.Before);
+        return true;
+    }
+
+    /// <summary>What Reset to defaults changes: every editable field with a default it does not hold.</summary>
+    public static IReadOnlyList<SettingField> ResetPlan(IEnumerable<SettingField> fields) =>
+        fields.Where(f => f.Editable && f.Default is not null && !f.IsDefault).ToArray();
+
+    /// <summary>Reset to defaults (after the player confirmed): the plan's fields to their defaults, one Undo step. Locked
+    /// values stay. Answers how many changed.</summary>
+    public int Reset(ISettingsTarget target, string owner, IEnumerable<SettingField> fields, double nowMs)
+    {
+        Flush(target, nowMs);
+        var plan = ResetPlan(fields);
+        foreach (var f in plan) target.Set(owner, f.Key, f.Default!);
+        History.RecordReset(owner, plan.Select(f => new SettingsHistory.Edit(f.Key, f.Value)), nowMs);
+        return plan.Count;
+    }
+
+    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs)
+    {
+        if (SettingValues.Same(before, value)) return;
+        target.Set(owner, key, value);
+        History.Record(owner, key, before, nowMs);
+    }
+}
+
+/// <summary>The form's words.</summary>
+internal static class SettingsText
+{
+    // the words of the keys seen (a form is built again a few times a second: its words are made once); any thread
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Words = new(StringComparer.Ordinal);
+
+    /// <summary>A key in words: "trackingRadius" "Tracking radius", "max_FPS" "Max FPS", "DimOnly" "Dim only", "pvp.enabled"
+    /// "Enabled" (the last part of a path). Capitals runs stay (acronyms); the first word starts with a capital.</summary>
+    public static string Humanize(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return "";
+        if (Words.TryGetValue(key, out var known)) return known;
+        var words = MakeWords(key);
+        if (Words.Count > 8192) Words.Clear();
+        Words[key] = words;
+        return words;
+    }
+
+    /// <summary>A section path in words, its parts joined by " · " ("map.compass": "Map · Compass").</summary>
+    public static string SectionWords(string path)
+    {
+        if (Words.TryGetValue("\u0001" + path, out var known)) return known;
+        var words = string.Join(" · ", path.Split('.').Select(Humanize));
+        if (Words.Count > 8192) Words.Clear();
+        Words["\u0001" + path] = words;
+        return words;
+    }
+
+    /// <summary>Why a value was refused, in words for the form: a config's message without its id ("flame-altars-client: ") and
+    /// with the entry's quoted key path ("'mapAndCompass.trackingRadius'") as the setting's name (<paramref name="label"/>);
+    /// starts with a capital.</summary>
+    public static string Reason(string error, string configId, string path, string label)
+    {
+        var r = error.Trim();
+        if (r.StartsWith(configId + ":", StringComparison.OrdinalIgnoreCase)) r = r[(configId.Length + 1)..].TrimStart();
+        foreach (var q in new[] { "\"", "'" })
+            r = r.Replace(q + path + q, label, StringComparison.OrdinalIgnoreCase);
+        return r.Length == 0 ? r : char.ToUpper(r[0], CultureInfo.CurrentCulture) + r[1..];
+    }
+
+    private static string MakeWords(string key)
+    {
+        var k = key.Trim();
+        var dot = k.LastIndexOf('.');
+        if (dot >= 0 && dot < k.Length - 1) k = k[(dot + 1)..];
+        var words = new List<string>();
+        var w = new StringBuilder();
+        void Cut()
+        {
+            if (w.Length > 0) words.Add(w.ToString());
+            w.Clear();
+        }
+        for (var i = 0; i < k.Length; i++)
+        {
+            var c = k[i];
+            if (c is '_' or '-' or ' ' or '.')
+            {
+                Cut();
+                continue;
+            }
+            if (w.Length > 0)
+            {
+                var p = k[i - 1];
+                var next = i + 1 < k.Length ? k[i + 1] : '\0';
+                // a capital after a small letter or a digit starts a word; the last capital of a run starts one before a
+                // small letter ("HTTPServer": HTTP Server)
+                if (char.IsUpper(c) && (char.IsLower(p) || char.IsDigit(p) || char.IsUpper(p) && char.IsLower(next))) Cut();
+            }
+            w.Append(c);
+        }
+        Cut();
+        if (words.Count == 0) return "";
+        var sb = new StringBuilder();
+        for (var i = 0; i < words.Count; i++)
+        {
+            var word = words[i];
+            var acronym = word.Length > 1 && word.Count(char.IsLetter) > 1 && word.Where(char.IsLetter).All(char.IsUpper);
+            if (i > 0) sb.Append(' ');
+            if (acronym) sb.Append(word);
+            else if (i == 0) sb.Append(char.ToUpperInvariant(word[0])).Append(word[1..].ToLowerInvariant());
+            else sb.Append(word.ToLowerInvariant());
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>A number as the field shows it: its decimals and its unit ("180 m", "85%").</summary>
+    public static string Number(SettingField f, double v) =>
+        v.ToString("F" + Math.Clamp(f.Digits, 0, 6), CultureInfo.InvariantCulture) + f.Unit;
+
+    /// <summary>A value in words: On / Off, a number, a choice's words, a text.</summary>
+    public static string Value(SettingField f, object? v) => f.Kind switch
+    {
+        SettingControl.Toggle => v is true ? KilnText.T("settingspage.on") : KilnText.T("settingspage.off"),
+        SettingControl.Slider => v is double d ? Number(f, d) : "",
+        SettingControl.Choice => f.ChoiceIndex(v) is var i and >= 0 ? f.Choices[i].Label : Humanize(v as string),
+        _ => v as string ?? "",
+    };
+
+    /// <summary>"40–240 m": the range with the unit once; a soft end says that values past it are allowed.</summary>
+    public static string Range(SettingField f)
+    {
+        var lo = f.Min.ToString("F" + Math.Clamp(f.Digits, 0, 6), CultureInfo.InvariantCulture);
+        return lo + "–" + Number(f, f.Max) +
+               (f.SoftMin || f.SoftMax ? " " + KilnText.T(f.SoftMin && f.SoftMax ? "settingspage.inspector.soft_both"
+                   : f.SoftMin ? "settingspage.inspector.soft_min" : "settingspage.inspector.soft_max") : "");
+    }
+
+    /// <summary>The choices in words, "A · B · C" (a toggle's: Off · On).</summary>
+    public static string ChoiceList(SettingField f) => f.Kind == SettingControl.Toggle
+        ? KilnText.T("settingspage.off") + " · " + KilnText.T("settingspage.on")
+        : string.Join(" · ", f.Choices.Select(c => c.Label));
+
+    /// <summary>The slider's printf format: the field's decimals and its unit ("%" written "%%").</summary>
+    public static string SliderFormat(SettingField f) =>
+        "%." + Math.Clamp(f.Digits, 0, 6).ToString(CultureInfo.InvariantCulture) + "f" + f.Unit.Replace("%", "%%", StringComparison.Ordinal);
+
+    /// <summary>The decimals a step shows with: 0.25 has 2, 10 has 0.</summary>
+    public static int DigitsOf(double step)
+    {
+        if (!(step > 0) || !double.IsFinite(step)) return 0;
+        for (var d = 0; d <= 6; d++)
+            if (Math.Abs(Math.Round(step, d) - step) <= 1e-9 * Math.Max(1, step)) return d;
+        return 6;
+    }
+
+    /// <summary><paramref name="text"/> in lines no wider than <paramref name="width"/> (as <paramref name="measure"/> says),
+    /// broken at spaces; a word wider than a line has a line of its own; line breaks in the text are kept.</summary>
+    public static IReadOnlyList<string> Wrap(string? text, float width, Func<string, float> measure)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrEmpty(text)) return lines;
+        foreach (var para in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            var line = "";
+            foreach (var word in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var tryLine = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && measure(tryLine) > width)
+                {
+                    lines.Add(line);
+                    line = word;
+                }
+                else line = tryLine;
+            }
+            lines.Add(line);
+        }
+        return lines;
+    }
+}
+
+/// <summary>A mod's typed configs (Kiln.Api's registry: <see cref="Config.All"/>) as the form's fields, through ConfigScreens'
+/// model (the value it edits, a value applied that waits for the tick, a refused change's reason) and back.</summary>
+internal static class ConfigFields
+{
+    /// <summary>A field's key: "&lt;config id&gt;/&lt;path&gt;".</summary>
+    public static string Key(ConfigFile f, ConfigEntry e) => f.Id + "/" + e.Path;
+
+    /// <summary>The configs of a mod ("kiln" for Kiln's own), in registration order.</summary>
+    public static IReadOnlyList<ConfigFile> FilesOf(string modId)
+    {
+        try { return Config.All.Where(f => f.ModId == modId).ToArray(); }
+        catch (Exception) { return []; }
+    }
+
+    /// <summary>The caption of a config's top-level entries when an owner has more than one config: the file's own name in
+    /// words without the mod's id and the kind ("menus-client" "Menus", "flame-altars-server" "Server"); the mod's main
+    /// file (its id alone) is "General".</summary>
+    public static string FileCaption(ConfigFile f)
+    {
+        var id = f.Id;
+        var kind = "-" + f.Kind.ToString().ToLowerInvariant();
+        if (id.StartsWith(f.ModId + "-", StringComparison.OrdinalIgnoreCase)) id = id[(f.ModId.Length + 1)..];
+        else if (string.Equals(id, f.ModId, StringComparison.OrdinalIgnoreCase)) id = "";
+        else if (id.EndsWith(kind, StringComparison.OrdinalIgnoreCase)) id = id[..^kind.Length];
+        return id.Length == 0 ? KilnText.T("settingspage.general") : SettingsText.Humanize(id);
+    }
+
+    /// <summary>Every entry of the configs as fields (but <paramref name="skip"/>'s). Sections: an entry's path ("map.radius":
+    /// "Map"), else the file's caption when there are several files or <paramref name="captionFiles"/> (<see cref="FileCaption"/>).</summary>
+    public static List<SettingField> Of(IReadOnlyList<ConfigFile> files, string? skip = null, bool captionFiles = false)
+    {
+        var fields = new List<SettingField>();
+        foreach (var f in files)
+        {
+            IReadOnlyList<ConfigEntry> entries;
+            try { entries = f.Entries; }
+            catch (Exception) { continue; }
+            var readOnly = ConfigScreens.ReadOnly(f);
+            var caption = files.Count > 1 || captionFiles ? FileCaption(f) : null;
+            foreach (var e in entries)
+            {
+                var key = Key(f, e);
+                if (key == skip) continue;
+                fields.Add(Field(f, e, readOnly, caption));
+            }
+        }
+        // an entry outside every section, among sectioned ones, would read as part of the section drawn before it
+        if (fields.Any(x => x.Section is not null) && fields.Any(x => x.Section is null))
+            for (var i = 0; i < fields.Count; i++)
+                if (fields[i].Section is null) fields[i] = fields[i] with { Section = KilnText.T("settingspage.general") };
+        return fields;
+    }
+
+    /// <summary>One entry as a field.</summary>
+    public static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption)
+    {
+        var dot = e.Path.LastIndexOf('.');
+        var section = dot > 0 ? SettingsText.SectionWords(e.Path[..dot]) : fileCaption;
+        var kind = KindOf(e);
+        var label = SettingsText.Humanize(e.Path);
+        var locked = e.FromServer ? KilnText.T("settingspage.locked.server") : readOnly is null ? null : KilnText.T("settingspage.locked.server_config");
+        var who = e.FromServer || readOnly is not null ? SettingWho.Server : f.Kind == ConfigKind.Server ? SettingWho.Host : SettingWho.Player;
+        var step = kind == SettingControl.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
+        var digits = e.Type == "int" ? 0 : step > 0 ? SettingsText.DigitsOf(step) : Span(e) >= 100 ? 0 : Span(e) >= 10 ? 1 : 2;
+        var shown = locked is null ? ConfigScreens.Shown(f, e) : ConfigScreens.Display(e, e.Value);
+        return new SettingField
+        {
+            Key = Key(f, e),
+            Label = label,
+            Description = e.Comment,
+            Section = section,
+            Kind = kind,
+            Value = ToSetting(e, kind, shown),
+            Default = e.Default is null ? null : ToSetting(e, kind, ConfigScreens.Display(e, e.Default)),
+            Active = e.RequiresRestart && !e.FromServer ? ToSetting(e, kind, ConfigScreens.Display(e, e.Value)) : null,
+            RequiresRestart = e.RequiresRestart,
+            Min = e.Min ?? 0,
+            Max = e.Max ?? 0,
+            Step = step,
+            SoftMin = e.SoftMin,
+            SoftMax = e.SoftMax,
+            Digits = digits,
+            Choices = kind == SettingControl.Choice ? e.Options.Select(o => new SettingChoice(o, SettingsText.Humanize(o))).ToArray() : [],
+            Locked = locked,
+            Who = who,
+            Error = ConfigScreens.ErrorOf(f, e.Path) is { } refused ? SettingsText.Reason(refused, f.Id, e.Path, label) : null,
+            Hint = e.Type switch
+            {
+                "duration" => KilnText.T("config.hint.duration"),
+                var t when t.StartsWith("list", StringComparison.Ordinal) => KilnText.T("config.hint.list"),
+                _ => null,
+            },
+            RawId = f.Id + " · " + e.Path,
+        };
+    }
+
+    private static double Span(ConfigEntry e) => (e.Max ?? 0) - (e.Min ?? 0);
+
+    /// <summary>The picker for an entry (ConfigScreens' rules): bool a toggle; a number with a range a slider (a whole
+    /// number over at most 100 000); an enum a choice; anything else a text.</summary>
+    public static SettingControl KindOf(ConfigEntry e) => e.Type switch
+    {
+        "bool" => SettingControl.Toggle,
+        "int" when e.Min is { } lo && e.Max is { } hi && hi - lo <= 100_000 => SettingControl.Slider,
+        "float" when e.Min is not null && e.Max is not null => SettingControl.Slider,
+        "enum" when e.Options.Count > 0 => SettingControl.Choice,
+        _ => SettingControl.Text,
+    };
+
+    /// <summary>A config value (as ConfigScreens.Display makes it) as the field's value.</summary>
+    public static object? ToSetting(ConfigEntry e, SettingControl kind, object? v) => kind switch
+    {
+        SettingControl.Toggle => v is true,
+        SettingControl.Slider => v is null ? 0.0 : Convert.ToDouble(v, CultureInfo.InvariantCulture),
+        SettingControl.Choice => e.Options.FirstOrDefault(o => string.Equals(o, v?.ToString(), StringComparison.OrdinalIgnoreCase)) ?? v?.ToString() ?? "",
+        _ => v as string ?? ConfigScreens.Show(e, v),
+    };
+
+    /// <summary>A field's value as ConfigScreens commits it for the entry: bool, int, double (snapped to the slider's step),
+    /// an enum's name, or text for ConfigFile.TrySet to read.</summary>
+    public static object FromSetting(ConfigEntry e, object value) => KindOf(e) switch
+    {
+        SettingControl.Toggle => value is true,
+        SettingControl.Slider when e.Type == "int" => Math.Round(Convert.ToDouble(value, CultureInfo.InvariantCulture)) is var d &&
+                                                   d >= int.MinValue && d <= int.MaxValue
+            ? (int)d
+            : d.ToString("R", CultureInfo.InvariantCulture),  // a long entry past a soft side: as text, which TrySet reads
+        // a value past a soft end (the inspector's exact value) as typed: SliderValue would put it back inside the range
+        SettingControl.Slider when Convert.ToDouble(value, CultureInfo.InvariantCulture) is var x && (x < e.Min || x > e.Max) => x,
+        SettingControl.Slider => ConfigScreens.SliderValue(e, Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+        _ => value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+    };
+
+    /// <summary>Applies a field's value to its entry (live; the tick saves it). False when the key names no entry here or the
+    /// config is read-only now.</summary>
+    public static bool Apply(IReadOnlyList<ConfigFile> files, string key, object value)
+    {
+        var slash = key.IndexOf('/');
+        if (slash <= 0) return false;
+        var id = key[..slash];
+        var path = key[(slash + 1)..];
+        var f = files.FirstOrDefault(x => x.Id == id);
+        if (f is null || ConfigScreens.ReadOnly(f) is not null) return false;
+        ConfigEntry? e;
+        try { e = f.Entries.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)); }
+        catch (Exception) { return false; }
+        if (e is null || e.FromServer) return false;
+        ConfigScreens.SetLive(f, e.Path, FromSetting(e, value));
+        return true;
+    }
+
+    /// <summary>A typed exact value for a slider with a soft side (the inspector's field): the value when it is a number the
+    /// entry takes (ConfigScreens.TryNumber), else null.</summary>
+    public static object? Typed(IReadOnlyList<ConfigFile> files, string key, string text)
+    {
+        var slash = key.IndexOf('/');
+        if (slash <= 0) return null;
+        var f = files.FirstOrDefault(x => x.Id == key[..slash]);
+        ConfigEntry? e;
+        try { e = f?.Entries.FirstOrDefault(x => string.Equals(x.Path, key[(slash + 1)..], StringComparison.OrdinalIgnoreCase)); }
+        catch (Exception) { return null; }
+        return e is not null && ConfigScreens.TryNumber(e, text, out var v) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : null;
+    }
+}

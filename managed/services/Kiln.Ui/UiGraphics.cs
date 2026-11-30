@@ -344,6 +344,13 @@ internal static unsafe class GraphicsTools
         }
     }
 
+    /// <summary>Writes a change that still waits for its half second now: a mod's unload (UiEngine.Retire), which the game's quit
+    /// is too, so a change made just before quitting is kept. Not on the render thread.</summary>
+    internal static void FlushSave()
+    {
+        if (_savePending) SaveNow();
+    }
+
     private static void SaveNow()
     {
         var s = _current;

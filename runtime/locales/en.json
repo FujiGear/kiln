@@ -192,6 +192,81 @@
       "hidden": "{mod}   ·   not in the game's menu now"
     }
   },
+  "modspage": {
+    "title": "Installed mods",
+    "count": {
+      "one": "{count} mod",
+      "other": "{count} mods"
+    },
+    "search": "Search mods or authors",
+    "engines": {
+      "all": "All engines",
+      "other": "Other"
+    },
+    "engine": {
+      "native": "Native DLL",
+      "plugin": "Kiln plugin",
+      "chain": "Chain DLL"
+    },
+    "state": {
+      "all": "All",
+      "on": "On",
+      "off": "Off",
+      "error": "Error",
+      "restart": "Needs restart",
+      "not_loaded": "Not loaded",
+      "do_not_save": "Do not save",
+      "off_this_start": "Off this start"
+    },
+    "list": {
+      "range": "{first}–{last} of {count}",
+      "range_none": "0 of {count}",
+      "device": "Installed on this device",
+      "scroll": "Scroll list",
+      "wheel": "Wheel",
+      "entries": "Menu entries ({count})"
+    },
+    "empty": {
+      "no_match": "No matching mods",
+      "no_match_hint": "Try another name, author, or filter.",
+      "clear": "Clear filters"
+    },
+    "detail": {
+      "caption": "Mod details",
+      "pick": "Select a matching mod",
+      "kind": "{engine} mod",
+      "by_version": "By {author}   ·   Version {version}",
+      "by": "By {author}",
+      "version": "Version {version}",
+      "installation": "Installation",
+      "runs_on": "Runs on",
+      "load_order": "Load order",
+      "position": "Position {number}",
+      "not_loaded": "Not loaded",
+      "missing_requirement": "Missing requirement",
+      "failed": "This mod did not load.",
+      "enable": "Enable mod",
+      "disable": "Disable mod",
+      "view_installation": "View installation",
+      "view_error": "View error",
+      "hide_installation": "Hide installation",
+      "show_details": "Show the folder and ids",
+      "hide_details": "Hide the folder and ids",
+      "settings": "Settings",
+      "raw_id": "Mod id",
+      "raw_engine": "Engine",
+      "raw_folder": "Folder",
+      "needs": "Needs",
+      "status": "Status",
+      "entries": "In the game's menu"
+    },
+    "safety": {
+      "do_not_save": "Do not save",
+      "off_this_start": "Off this start",
+      "hide": "Hide the banner",
+      "hidden": "The banner is hidden. It shows again on entering a world, on a new warning and at each save."
+    }
+  },
   "catalog": {
     "chip": {
       "loaded": "Loaded",
@@ -495,6 +570,122 @@
       "auto": "Automatic (the game's language: {language})",
       "missing": "{language} (Kiln has no texts in this language)",
       "saved": "Kiln's own menus and messages; mods' texts follow the game's language. Saved in kiln/kiln.json (\"ui\"), as the launcher's Settings show."
+    }
+  },
+  "settingspage": {
+    "title": "Settings",
+    "title_short": "Settings",
+    "search": "Search Kiln or a mod",
+    "group": {
+      "kiln": "Kiln preferences",
+      "mods": "Mod settings"
+    },
+    "count": {
+      "one": "{count} setting",
+      "other": "{count} settings"
+    },
+    "count_page": "Its own settings page",
+    "count_actions": "Actions",
+    "marker": {
+      "restart": "Needs restart",
+      "modified": "Modified"
+    },
+    "empty": {
+      "title": "No matching settings",
+      "hint": "Try another mod name.",
+      "clear": "Clear search"
+    },
+    "on": "On",
+    "off": "Off",
+    "general": "General",
+    "now": "Now",
+    "applies_next": "Applies at the next launch",
+    "actions": "{mod} actions",
+    "actions_failed": "Something went wrong here. The mod's log says what.",
+    "undo": "Undo",
+    "reset": {
+      "button": "Reset to defaults",
+      "ask": {
+        "one": "Reset {count} setting to its default?",
+        "other": "Reset {count} settings to their defaults?"
+      },
+      "keep": "Keep settings",
+      "confirm": "Reset"
+    },
+    "locked": {
+      "server": "Server-locked",
+      "server_config": "The server's setting while you are connected"
+    },
+    "who": {
+      "player": "Player",
+      "host": "World host",
+      "server": "Server host",
+      "game": "The game"
+    },
+    "when": {
+      "now": "Immediately",
+      "world": "When a world runs",
+      "next_launch": "Next launch"
+    },
+    "inspector": {
+      "caption": "Setting details",
+      "none": "This mod has no settings of its own here: its page and its actions follow.",
+      "value": "Value",
+      "scope": "Scope",
+      "current": "Current",
+      "default": "Default",
+      "range": "Range",
+      "increment": "Increment",
+      "choices": "Choices",
+      "format": "Format",
+      "changed_by": "Changed by",
+      "takes_effect": "Takes effect",
+      "active": "Active this session · {value}",
+      "soft_min": "(lower values can be typed)",
+      "soft_max": "(higher values can be typed)",
+      "soft_both": "(other values can be typed)",
+      "exact": "Exact value",
+      "exact_refused": "Not a value this setting takes.",
+      "raw": "# Show raw ID"
+    },
+    "kiln": {
+      "name": "Kiln",
+      "appearance": "Appearance",
+      "look": "Look",
+      "look_about": "The look of mods' windows in Kiln's UI: the game's own, the game's look translucent, Kiln's classic ember look, or a look a mod offers.",
+      "background": "Background opacity",
+      "background_about": "How solid the background of a translucent window is.",
+      "opacity": "Opacity",
+      "opacity_about": "How opaque Kiln's windows are, text included.",
+      "size": "Size",
+      "size_about": "The size of Kiln's UI, on top of the game's own UI scale. Applies when you let go of the slider.",
+      "text_scale": "Text size",
+      "text_scale_about": "The size of the text in Kiln's menu and in windows drawn in the game's look. Applies when you let go of the slider.",
+      "blur": "Blur behind menus",
+      "blur_about": "What is drawn behind Kiln's menu and its windows. On: the world is blurred and dimmed, as behind the game's own menus. Dim only: Kiln's plain dim behind its menu and full-screen pages, nothing behind ordinary windows. Off: nothing behind its menu, pages and windows (only the older-style pages keep their dim, so their text stays readable).",
+      "blur_on": "On",
+      "blur_dim": "Dim only",
+      "blur_off": "Off",
+      "feedback": "Sound, motion and controller",
+      "sounds": "Interface sounds",
+      "sounds_about": "The game's own menu sounds when you move between Kiln's controls and change them.",
+      "reduced_motion": "Reduced motion",
+      "reduced_motion_about": "Kiln's menu, its panels and controls, and the notices drawn in the game's look appear and change at once, without sliding or fading.",
+      "glyphs": "Controller glyphs",
+      "glyphs_about": "The button symbols the hints show for a controller. Automatic shows the Xbox style for now: Kiln does not tell controllers apart yet. On a PlayStation or Nintendo Switch controller, choose its style here.",
+      "glyph": {
+        "auto": "Automatic (Xbox style for now)",
+        "xbox": "Xbox",
+        "playstation": "PlayStation",
+        "switch": "Nintendo Switch"
+      },
+      "language_caption": "Language",
+      "language": "Language"
+    },
+    "graphics": {
+      "name": "Graphics",
+      "preset_default": "Default",
+      "render_scale": "Render scale"
     }
   },
   "set": {

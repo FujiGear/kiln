@@ -138,6 +138,10 @@ How it works:
   plates.json has (a typo would leave the plate on its baseline), stop the run with the reason; each status.json and the
   report say who drew the plate (`drawn_by`: the lane, the baseline, or a file that set `PlateScenes.All[...]` directly,
   which still works but is not checked for clashes).
+- Shell plates (the Kiln menu with a page in it): C1's `PlatesShell.cs` gives them with `PlateScenes.UseShell` (the shell
+  with today's page, only C1's regions implemented); the page lane's `PlateScenes.Use` replaces that scene (either order,
+  no clash) and opens the shell with `PlatesShell.Open(r, section, target)`, leaving no region not implemented, so one
+  scene scores both lanes (C2: 01, 07, 12, 15; C3 does the same for 02, 08, 16, 17 and C4 for 03-06, 14).
 - `compare.py`: per region a colour score (mean CIE76 delta E after a 2 px blur: the plate shifted 3 px scores 2, 15 %
   darker 4, another page of the design 10, today's menu 10-16; limit 6), a structure score (how far the edges differ
   after a 3 px blur, 0..1: a 3 px shift 0.25-0.4, today's menu 0.8-0.95; limit 0.55) and a coverage score (the share of
