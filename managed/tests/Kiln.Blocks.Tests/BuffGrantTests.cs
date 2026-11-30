@@ -17,6 +17,8 @@ public sealed class BuffGrantTests
         public readonly List<string> Calls = [];
         public readonly Dictionary<ModContext, Action> Retired = [];
         public bool Pending;  // Renew's impact has not applied the buff yet
+        public bool RefuseRenew;
+        public TaskCompletionSource<BuffRemoveResult>? PendingRemoval;
         public bool Tick = true;  // on the tick thread
 
         public long NowMs => Now;
@@ -29,12 +31,14 @@ public sealed class BuffGrantTests
         public Task<EntityId> Renew(EntityId t, uint id, TimeSpan d, EntityId source)
         {
             Calls.Add($"renew {(long)d.TotalMilliseconds / 1000} s");
+            if (RefuseRenew) return Task.FromException<EntityId>(new InvalidOperationException("impact refused"));
             if (!Pending) Ends[(t, id)] = Now + (long)d.TotalMilliseconds;
             return Task.FromResult(new EntityId(9000));
         }
         public Task<BuffRemoveResult> Remove(EntityId t, uint id)
         {
             Calls.Add("remove");
+            if (PendingRemoval != null) return PendingRemoval.Task;
             var had = Ends.Remove((t, id));
             return Task.FromResult(new BuffRemoveResult(t, id, had, had ? null : Abilities.NotRemovedText));
         }
@@ -259,6 +263,99 @@ public sealed class BuffGrantTests
         var again = Done(l.Grant(Player, Aura, S(60), Player, a));
         l.EndAll();  // the world stops
         Assert.False(again.Active);
+    }
+
+    [Fact]
+    public void ARefusedShorteningReturnsTheGameFailure()
+    {
+        var (game, ledger, a, b) = Setup();
+        var first = Done(ledger.Grant(Player, Aura, S(120), Player, a));
+        var second = Done(ledger.Grant(Player, Aura, S(60), Player, b));
+        game.RefuseRenew = true;
+        var result = Done(first.Remove());
+        Assert.False(result.Ok);
+        Assert.Contains("impact refused", result.Reason);
+        Assert.True(second.Active);
+    }
+
+    [Fact]
+    public void AFaultedRenewalKeepsTheOriginalGrantDeadline()
+    {
+        var (game, ledger, mod, _) = Setup();
+        var grant = Done(ledger.Grant(Player, Aura, S(60), Player, mod));
+        game.RefuseRenew = true;
+        Assert.True(grant.Renew(S(600)).IsFaulted);
+        Assert.Equal(S(60), grant.Remaining);
+    }
+
+    [Fact]
+    public void DelayedReadbackOfAShorteningDoesNotInventAForeignShare()
+    {
+        var (game, ledger, a, b) = Setup();
+        var first = Done(ledger.Grant(Player, Aura, S(120), Player, a));
+        var second = Done(ledger.Grant(Player, Aura, S(60), Player, b));
+        game.Pending = true; // the old 120 s is still visible until the shortening impact runs
+        Assert.True(Done(first.Remove()).Ok);
+        Assert.True(Done(second.Remove()).Ok);
+        Assert.Contains("remove", game.Calls);
+    }
+
+    [Fact]
+    public void AForeignRenewalAfterShorteningIsStillProtected()
+    {
+        var (game, ledger, a, b) = Setup();
+        var longGrant = Done(ledger.Grant(Player, Aura, S(600), Player, a));
+        var shortGrant = Done(ledger.Grant(Player, Aura, S(60), Player, b));
+        Done(longGrant.Remove());
+        game.Ends[(Player, Aura)] = game.Now + 300_000; // neither the prior 600 s nor the requested 60 s
+        Done(shortGrant.Remove());
+        Assert.Equal(game.Now + 300_000, game.EndOf(Player, Aura));
+    }
+
+    [Fact]
+    public void ReadingBeforeAnExtensionAppliesKeepsItsPendingDeadline()
+    {
+        var (game, ledger, a, b) = Setup();
+        var first = Done(ledger.Grant(Player, Aura, S(60), Player, a));
+        game.Pending = true;
+        Done(first.Renew(S(600)));
+        var second = Done(ledger.Grant(Player, Aura, S(120), Player, b));
+        Assert.Equal(["renew 60 s", "renew 600 s"], game.Calls);
+        game.Ends[(Player, Aura)] = game.Now + 600_000;
+        Done(second.Remove());
+        Done(first.Remove());
+        Assert.Contains("remove", game.Calls);
+    }
+
+    [Fact]
+    public void ACleanseEndsOldGrantsBeforeTheNextSweep()
+    {
+        var (game, ledger, a, b) = Setup();
+        var old = Done(ledger.Grant(Player, Aura, S(600), Player, a));
+        game.Now += BuffGrants.SettleMs;
+        game.Ends.Remove((Player, Aura));
+        Assert.True(old.Renew(S(600)).IsFaulted);
+        Assert.False(old.Active);
+        var again = Done(ledger.Grant(Player, Aura, S(60), Player, b));
+        Assert.True(again.Active);
+        Assert.Equal(game.Now + 60_000, game.EndOf(Player, Aura));
+    }
+
+    [Fact]
+    public void ANewGrantCannotBeAcceptedWhileTheLastRemovalIsInFlight()
+    {
+        var (game, ledger, a, b) = Setup();
+        var last = Done(ledger.Grant(Player, Aura, S(120), Player, a));
+        game.PendingRemoval = new();
+        var removing = last.Remove();
+        ledger.Sweep();
+        Assert.False(removing.IsCompleted);
+        Assert.True(ledger.Grant(Player, Aura, S(60), Player, b).IsFaulted);
+        game.Ends.Remove((Player, Aura));
+        game.PendingRemoval.SetResult(new BuffRemoveResult(Player, Aura, true, null));
+        var again = Done(ledger.Grant(Player, Aura, S(60), Player, b));
+        Assert.True(again.Active);
+        Assert.Equal(game.Now + 60_000, game.EndOf(Player, Aura));
     }
 
     [Fact]

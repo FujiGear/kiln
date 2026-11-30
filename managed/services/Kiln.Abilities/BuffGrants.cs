@@ -139,6 +139,8 @@ internal sealed class BuffGrants
         public readonly List<BuffGrant> Grants = [];
         public long ForeignEndMs = -1;  // the end of the buff someone else gave (Forever: no time left given), -1 none
         public long KnownEndMs = -1;    // the game's end as Kiln last set or read it, -1 not on
+        public long PriorEndMs = -1;    // latest previous end still visible while a shortening impact is pending
+        public Task<BuffRemoveResult>? Removal;
         public long WroteMs = -1;       // when Kiln last wrote the buff
     }
 
@@ -180,7 +182,10 @@ internal sealed class BuffGrants
         Sync();
         if (!_game.InWorld(target)) throw new ArgumentException($"entity {target} is not in the world (no position)", nameof(target));
         var key = (target, buffId);
-        if (!_shares.TryGetValue(key, out var s)) _shares[key] = s = new Share();
+        _shares.TryGetValue(key, out var s);
+        if (s?.Removal is { IsCompleted: false })
+            throw new InvalidOperationException($"the previous removal of buff 0x{buffId:x8} on {target} is still running; retry after it completes");
+        if (s == null || s.Removal != null) _shares[key] = s = new Share();
         var now = _game.NowMs;
         Prune(s, now);
         var game = Observe(key, s, now);
@@ -211,8 +216,15 @@ internal sealed class BuffGrants
         var now = _game.NowMs;
         Prune(s, now);
         var game = Observe(key, s, now);
+        if (g.Ended) throw new InvalidOperationException($"{g}: the buff was removed; grant it again");
+        var oldEnd = g.EndMs;
         g.EndMs = now + Ms(duration);
-        return await Apply(key, s, now, game, g.Source);
+        try { return await Apply(key, s, now, game, g.Source); }
+        catch
+        {
+            g.EndMs = oldEnd;
+            throw;
+        }
     }
 
     internal Task<BuffRemoveResult> Remove(BuffGrant g)
@@ -240,13 +252,22 @@ internal sealed class BuffGrants
         {
             // another share holds it: never off; shorter when this grant was the latest end (a foreign end above every end
             // Kiln gave was taken into the shares by Observe, so it is never cut short)
-            if (game is { } end && end != Forever && want != Forever && end > want + ToleranceMs &&
-                Write(s, g.Target, g.BuffId, want - now, now, g.Source) is { IsFaulted: true } t)
-                _game.Warn($"{g}: the buff could not be shortened to the shares left ({t.Exception?.GetBaseException().Message})");
+            if (game is { } end && end != Forever && want != Forever && end > want + ToleranceMs)
+            {
+                var write = Write(s, g.Target, g.BuffId, want - now, now, g.Source);
+                if (!write.IsCompletedSuccessfully)
+                {
+                    var why = $"the buff could not be shortened to the shares left ({write.Exception?.GetBaseException().Message ?? "renewal canceled"})";
+                    _game.Warn($"{g}: {why}");
+                    return Task.FromResult(new BuffRemoveResult(g.Target, g.BuffId, false, why));
+                }
+            }
             return ok;
         }
+        var removal = game is null ? ok : _game.Remove(g.Target, g.BuffId);
+        s.Removal = removal;
         Drop(key, s);
-        return game is null ? ok : _game.Remove(g.Target, g.BuffId);
+        return removal;
     }
 
     // ---- the shares ----
@@ -261,11 +282,21 @@ internal sealed class BuffGrants
         {
             // Kiln's write of a moment ago is not on yet (its impact applies it a step or two later): as written
             if (s.WroteMs >= 0 && now - s.WroteMs < SettleMs && s.KnownEndMs > now) return s.KnownEndMs;
+            foreach (var grant in s.Grants) grant.Ended = true;
+            s.Grants.Clear();
             s.ForeignEndMs = -1;
             s.KnownEndMs = -1;
             return null;
         }
         var end = remaining is { } r ? now + Ms(r) : Forever;
+        // A renewal is staged now and applied in a later game step. An earlier or later end from before
+        // the impact cannot replace its pending deadline. A new end beyond both can still be foreign.
+        if (end != Forever && s.WroteMs >= 0 && now - s.WroteMs < SettleMs)
+        {
+            if (Math.Abs(end - s.KnownEndMs) <= ShortMs) s.PriorEndMs = -1; // the latest write is visible
+            else if (end < s.KnownEndMs || (s.PriorEndMs >= 0 && Math.Abs(end - s.PriorEndMs) <= ToleranceMs))
+                return s.KnownEndMs;
+        }
         if (end == Forever) s.ForeignEndMs = Forever;
         else if (s.KnownEndMs < 0 || end > s.KnownEndMs + ToleranceMs) s.ForeignEndMs = Math.Max(s.ForeignEndMs, end);
         if (s.ForeignEndMs != Forever && s.ForeignEndMs <= now) s.ForeignEndMs = -1;
@@ -295,7 +326,8 @@ internal sealed class BuffGrants
     private Task<EntityId> Write(Share s, EntityId target, uint id, long ms, long now, EntityId source)
     {
         var t = _game.Renew(target, id, TimeSpan.FromMilliseconds(ms), source);
-        if (t.IsFaulted) return t;
+        if (!t.IsCompletedSuccessfully) return t;
+        s.PriorEndMs = s.WroteMs >= 0 && now - s.WroteMs < SettleMs ? Math.Max(s.PriorEndMs, s.KnownEndMs) : s.KnownEndMs;
         s.KnownEndMs = now + ms;
         s.WroteMs = now;
         return t;
@@ -315,7 +347,7 @@ internal sealed class BuffGrants
     {
         if (all)
             foreach (var g in s.Grants) g.Ended = true;
-        if (all || s.Grants.Count == 0) _shares.Remove(key);
+        if (all || (s.Grants.Count == 0 && s.Removal is not { IsCompleted: false })) _shares.Remove(key);
     }
 
     private void Watch(ModContext? mod)
@@ -451,6 +483,8 @@ public static partial class Abilities
     /// not take that one off. A plain <see cref="RemoveBuff(EntityId, uint)"/> of the id still takes the one buff off for
     /// everyone. A bad argument faults the task: buff id 0, no target, a target not in the world, a duration of zero or
     /// less or over 7 days. Tick thread, server: a dedicated server, and a game that hosts its world (a solo world too).
+    /// If the last grant's <see cref="BuffGrant.Remove"/> is still running, the task faults with an
+    /// <see cref="InvalidOperationException"/>. Retry after the game has finished that removal.
     /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
     /// <example><code>
     /// var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
