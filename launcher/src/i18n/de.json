@@ -6590,6 +6590,7 @@
     "noGameHint": "Wähle in den Einstellungen ein installiertes Spiel, um seinen Register-Snapshot zu lesen.",
     "sub": "Der gespeicherte Register-Snapshot dieses Spiels, keine Live-Daten und keine Vorhersage des nächsten Starts.",
     "refresh": "Bericht neu laden",
+    "showIds": "Kiln-IDs zeigen",
     "unavailable": "Registerbericht nicht verfügbar",
     "missing": "Noch kein Registerbericht",
     "missingHint": "Kiln hat für dieses Spiel noch keine kiln/state/registry.json geschrieben. Es gibt keinen Register-Snapshot zum Ansehen.",

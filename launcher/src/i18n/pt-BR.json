@@ -6590,6 +6590,7 @@
     "noGameHint": "Escolha um jogo instalado em Configurações para ler o retrato do registro dele.",
     "sub": "O retrato salvo do registro deste jogo, não dados ao vivo nem uma previsão da próxima inicialização.",
     "refresh": "Atualizar relatório",
+    "showIds": "Mostrar ids do Kiln",
     "unavailable": "Relatório do registro indisponível",
     "missing": "Ainda não há relatório do registro",
     "missingHint": "O Kiln não gravou kiln/state/registry.json para este jogo. Não há retrato do registro para inspecionar.",

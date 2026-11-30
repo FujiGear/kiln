@@ -9,3 +9,6 @@
 .registry-chain ol { padding-left: 24px; }
 .registry-chain li { padding: 8px 0; }
 .registry-paging { display: flex; align-items: center; gap: 12px; padding-top: 12px; flex-wrap: wrap; }
+/* an entry's name (dev.32): inline in its row, the id on a hover (title) */
+.registry-name { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.registry-field summary .registry-name { display: inline; margin: 0; color: inherit; }

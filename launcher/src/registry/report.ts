@@ -33,6 +33,9 @@ export interface RegistryField {
   /** registry|id|field|n (n: earlier rows with the same place): a React key that follows the row across pages and refetches. */
   key: string;
   registry: string; id: string; field: string; applies: string; baseOrigin: string; base: string;
+  /** The entry's name (registry.json "displayName", since 0.2.0-dev.32: the game's text, Kiln's catalog, the adding mod's, or
+   * one made from the id); "" when the report gives none: show the id. The id stays the row's identity (hover, search). */
+  name: string;
   result: string; winner: string; writers: RegistryWriter[]; writersOmitted: number; formulaInputs: string;
   /** A raw map key's own row (since 0.2.0-dev.32: the raw tier, what the key means is not proven). */
   rawMap: boolean;
@@ -56,8 +59,13 @@ export interface RegistryDeclared { text: string; refused: string[] }
 export interface RegistryAsset { text: string; layers: string[] }
 /** rawMap: the raw map key a side named a named field by (since 0.2.0-dev.32: "configs.0xfe2ff8bc", one target, two names), else
  * "" (also on a conflict of a key's own chain, whose field is labelled raw map instead). */
-export interface RegistryConflict { field: string; kind: string; winner: string; loser: string; certainty: string; certain: boolean; text: string; rawMap: string }
-export interface RegistryRefusal { owner: string; field: string; stage: string; reason: string }
+/** field: the place as the report writes it ("items[game:x].maxStack", or a hidden or unknown field's label); with a name
+ * (since 0.2.0-dev.32) a row shows registry, name and `place` (the field part alone) instead, the id on a hover. */
+export interface RegistryConflict { field: string; kind: string; winner: string; loser: string; certainty: string; certain: boolean; text: string; rawMap: string;
+  registry: string; id: string; name: string; place: string }
+/** field: "registry · id · field" (or a hidden or unknown field's label); with a name (since 0.2.0-dev.32) a row shows
+ * registry, name and `place` (the field alone) instead, the id on a hover. */
+export interface RegistryRefusal { owner: string; field: string; stage: string; reason: string; registry: string; id: string; name: string; place: string }
 /** Edits that wait for a restart: refused rows whose reason starts with the stable token
  * "RestartRequired: " (native report.h). total: counts.restartRequired (every row, also those the native cap left out). */
 export interface RegistryRestart { total: number; rows: RegistryRefusal[] }
@@ -73,7 +81,7 @@ export interface RegistryReport {
    * (and per opted-in one it does not); empty: none. */
   replay: RegistryReplayRow[];
   fields: RegistryField[]; conflicts: RegistryConflict[]; refused: RegistryRefusal[]; restart: RegistryRestart;
-  entries: { kind: string; registry: string; id: string; state: string; owner: string; source: string; reason: string }[]; omitted: number; empty: boolean;
+  entries: { kind: string; registry: string; id: string; name: string; state: string; owner: string; source: string; reason: string }[]; omitted: number; empty: boolean;
   /** Earlier writers left out of field chains: native's truncated.writers plus this view's own 64-writer cut. */
   writersOmitted: number;
   /** The Gate's live side; null: a report without it (a Kiln before the Gate). gateUnreadable: it was there but did not read. */
@@ -117,6 +125,9 @@ export function redactRaw(s: string): string {
 }
 const omitted = (x: unknown): number => x === undefined ? 0 : count(x);
 const optional = (x: unknown): string => x === undefined ? "" : text(x);
+// A row's entry name (registry.json "displayName", since 0.2.0-dev.32; owner 11-29: rows show the name, the id on a hover):
+// "" when the report has none (an older Kiln, no names callback), and the row shows its id as before.
+const displayName = (row: ObjectRow): string => typeof row.displayName === "string" ? text(row.displayName).trim() : "";
 // A replayed package's stand-in writer (stage.cpp effect replay: mod "replay.sf.<id>" / "replay.eml.<id>", its writer rows
 // marked "standIn"); null: not that form. Only ids a standIn row carries are read so: a Kiln mod may have such an id too.
 // `packages`: the replay rows' stand-in mod ids -> the package (an id with a capital letter carries a hash in its mod id).
@@ -277,7 +288,7 @@ export function parseRegistryReport(input: string): RegistryReport {
     seen.set(place, n + 1);
     return {
       key: `${place}|${n}`,
-      registry: text(f.registry), id: text(f.id), field, applies: text(f.applies),
+      registry: text(f.registry), id: text(f.id), field, applies: text(f.applies), name: displayName(f),
       baseOrigin: text(b.origin), base: value(b.value, b.entriesLeftOut), result: value(f.result, f.resultEntriesLeftOut), winner: owner(f.winner),
       formulaInputs: f.formulaInputs === undefined ? "" : value(f.formulaInputs), rawMap,
       writersOmitted: omitted(f.writersLeftOut) + skip,
@@ -306,7 +317,9 @@ export function parseRegistryReport(input: string): RegistryReport {
     const raw = f.raw === true;
     const unknown = !raw && !!field && !isKilnField(registry, field);
     const place = [registry, optional(f.id), field].filter(Boolean).join(" · ");
-    return { owner: text(f.mod), field: raw ? ADVANCED_FIELD() : unknown ? unknownField(place) : place,
+    // a name stands for the id (never on a hidden or an unknown field's row, whose label stays as it is)
+    const name = raw || unknown || !optional(f.id) ? "" : displayName(f);
+    return { owner: text(f.mod), field: raw ? ADVANCED_FIELD() : unknown ? unknownField(place) : place, registry, id: optional(f.id), name, place: raw ? "" : field,
       stage: text(f.stage), reason: raw ? `${reason.startsWith("RestartRequired:") ? "RestartRequired: " : reason.startsWith("Unproven:") ? "Unproven: " : ""}${t("registry.advancedReason")}` : reason };
   });
   const restartRows = refusedRows.filter(x => x.reason.startsWith(RESTART_TOKEN));
@@ -337,6 +350,7 @@ export function parseRegistryReport(input: string): RegistryReport {
       // a raw map key's own chain (no named field takes part): labelled raw map; c.rawMap names it too, which is no second name
       const keyed = !raw && !unknown && isRawMapKey(registry, own);
       return { field: raw ? ADVANCED_FIELD() : unknown ? unknownField(field) : keyed ? t("registry.rawMapField", { field }) : field, kind: text(c.kind),
+        registry, id: text(c.id), name: raw || unknown ? "" : displayName(c), place: raw || unknown ? "" : keyed ? t("registry.rawMapField", { field: own }) : own,
         winner: owner(c.winner), loser: c.loser === null ? t("registry.noOwner") : owner(c.loser),
         certainty: certainty(c.certainty, [c.winner, c.loser].some(p => typeof p === "string" && runtimeNamed.has(`${field}|${p}`))),
         certain: c.certainty === "certain", text: raw ? t("registry.advancedConflict") : redactRaw(text(c.text)),
@@ -346,7 +360,7 @@ export function parseRegistryReport(input: string): RegistryReport {
     entries: [added, removed].flatMap((rows, index) => rows.slice(0, REPORT_LIMITS.rows).map(x => {
       const e = object(x);
       const state = typeof e.state === "string" && ["pendingWorld", "registered", "hidden", "disabled"].includes(e.state) ? e.state : "";
-      return { kind: index === 0 ? t("registry.added") : t("registry.removed"), registry: text(e.registry), id: text(e.id), state,
+      return { kind: index === 0 ? t("registry.added") : t("registry.removed"), registry: text(e.registry), id: text(e.id), name: displayName(e), state,
         owner: optional(e.mod), source: optional(e.source), reason: redactRaw(optional(e.reason)) };
     })),
     omitted: left, empty: total === 0,

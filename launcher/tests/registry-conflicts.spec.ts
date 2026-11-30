@@ -258,3 +258,57 @@ test("a report without the Gate shows no Gate sections", async ({ page }) => {
   await expect(page.getByTestId("registry-live")).toHaveCount(0);
   await expect(page.getByTestId("registry-raw")).toHaveCount(0);
 });
+
+// dev.32 (owner 11-29, option A, and the 10:20 pm rule): a row shows its entry's name (registry.json "displayName") and the facts,
+// never an id line under the name; the id is on a hover (title) and in the raw-id view (Show Kiln ids); the search finds a row by
+// its name or its id. A report without names shows the ids as before.
+test("rows show their entries' names, the id on a hover or with Show Kiln ids, and the search finds either", async ({ page }) => {
+  const r = registryFixture();
+  await report(page, {
+    ...r,
+    fields: r.fields.map(f => ({ ...f, displayName: "Fixture Stack", displayNameSource: "game" })),
+    conflicts: r.conflicts.map(c => ({ ...c, displayName: "Fixture Stack", displayNameSource: "game" })),
+    refused: [{ ...r.refused[0], id: "game:balance", displayName: "Balance", displayNameSource: "derived" }, r.refused[1]],
+    added: [{ registry: "items", id: "blades:edge", state: "registered", mod: "blades", displayName: "Keen Edge", displayNameSource: "mod" }],
+    counts: { ...r.counts, added: 1 },
+  });
+  const summary = page.locator(".registry-field summary").first();
+  await expect(summary).toContainText("items · Fixture Stack · maxStack");
+  await expect(summary).not.toContainText("game:fixture_stack");
+  await expect(summary.getByTestId("registry-name")).toHaveAttribute("title", "game:fixture_stack");
+  const conflict = page.locator(".registry-line").filter({ hasText: "stacker composes on earlier" });
+  await expect(conflict.locator("strong").first()).toHaveText("items · Fixture Stack · maxStack");
+  await expect(conflict).not.toContainText("game:fixture_stack");
+  const restart = page.getByTestId("registry-restart-row");
+  await expect(restart).toContainText("balance · Balance · levelCap");
+  await expect(restart.getByTestId("registry-name")).toHaveAttribute("title", "game:balance");
+  const entries = page.locator(".registry-line").filter({ hasText: "Keen Edge" });
+  await expect(entries).toHaveCount(1);
+  await expect(entries).not.toContainText("blades:edge");
+  // the search: by the id (on a hover only) and by the name
+  const filter = page.getByRole("textbox", { name: "Filter fields or owners" });
+  await filter.fill("fixture_stack");
+  await expect(page.locator(".registry-field")).toHaveCount(1);
+  await filter.fill("fixture stack");
+  await expect(page.locator(".registry-field")).toHaveCount(1);
+  await filter.fill("not-present");
+  await expect(page.locator(".registry-field")).toHaveCount(0);
+  await filter.fill("");
+  // the raw-id view
+  await page.locator("label.k-toggle").filter({ hasText: "Show Kiln ids" }).click();
+  await expect(page.getByRole("switch", { name: "Show Kiln ids" })).toBeChecked();
+  await expect(summary).toContainText("items · game:fixture_stack · maxStack");
+  await expect(summary).not.toContainText("Fixture Stack");
+  await expect(conflict.locator("strong").first()).toHaveText("items[game:fixture_stack].maxStack");
+  await expect(restart).toContainText("balance · game:balance · levelCap");
+  await expect(page.locator(".registry-line").filter({ hasText: "blades:edge" })).toHaveCount(1);
+});
+
+test("a report without names shows the ids as before", async ({ page }) => {
+  await report(page, registryFixture());
+  const summary = page.locator(".registry-field summary").first();
+  await expect(summary).toContainText("items · game:fixture_stack · maxStack");
+  await expect(page.getByTestId("registry-name")).toHaveCount(0);
+  await expect(page.locator(".registry-line").filter({ hasText: "stacker composes on earlier" }).locator("strong").first())
+    .toHaveText("items[game:fixture_stack].maxStack");
+});
