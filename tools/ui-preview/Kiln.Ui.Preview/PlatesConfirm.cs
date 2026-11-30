@@ -21,7 +21,7 @@ internal static unsafe class PlatesConfirm
 
     private static void Scene(PlateRun r)
     {
-        PlatesSettings.Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius");
+        PlatesSettings.Scene(r, "flame-altars", "flame-altars/mapAndCompass.showAltarPins");  // the plate inspects Show altar pins
         if (ConfirmPanel.Ask(ConfirmQuestion.ResetSettings("Flame Altars"), _ => { }) is not { } request)
         {
             r.NotImplemented("dialog", "no Kiln surface took the question (the shell is not open in this tree)");
