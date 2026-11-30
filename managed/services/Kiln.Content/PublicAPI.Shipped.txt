@@ -61,6 +61,8 @@ Kiln.ContentEntry.CraftingDuration.get -> System.TimeSpan
 Kiln.ContentEntry.CraftingDuration.set -> void
 Kiln.ContentEntry.CraftingWater.get -> int
 Kiln.ContentEntry.CraftingWater.set -> void
+Kiln.ContentEntry.DisplayName.get -> string!
+Kiln.ContentEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.ContentEntry.Get(string! path) -> Kiln.ContentValue
 Kiln.ContentEntry.GetNumber(string! path) -> double
 Kiln.ContentEntry.GetRef(string! path) -> System.Guid
@@ -451,6 +453,8 @@ Kiln.GameDataDefinition.Warnings.init -> void
 Kiln.GameDataEntry
 Kiln.GameDataEntry.Address.get -> ulong
 Kiln.GameDataEntry.Config(string! alias) -> Kiln.GameDataConfig!
+Kiln.GameDataEntry.DisplayName.get -> string!
+Kiln.GameDataEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.GameDataEntry.Event(string! type, int k = 0) -> Kiln.GameDataEvent!
 Kiln.GameDataEntry.Fields(string? prefix = null, int limit = 0) -> System.Collections.Generic.IReadOnlyList<Kiln.GameDataField!>!
 Kiln.GameDataEntry.Get(string! path) -> Kiln.ContentValue
@@ -836,6 +840,8 @@ Kiln.VoxelMaterial.<Clone>$() -> Kiln.VoxelMaterial!
 Kiln.VoxelMaterial.CellId.get -> int
 Kiln.VoxelMaterial.CellId.init -> void
 Kiln.VoxelMaterial.Deconstruct(out int CellId, out Kiln.VoxelMaterialKind Kind, out System.Guid Guid, out string! Name, out Kiln.ItemId LootItem, out int? ExchangeRate, out System.Collections.Generic.IReadOnlyList<Kiln.ItemId>! PlacingItems, out string? Hardness, out int HealthPoints, out string? Label, out Kiln.VoxelMaterialLabelSource LabelSource) -> void
+Kiln.VoxelMaterial.DisplayName.get -> string!
+Kiln.VoxelMaterial.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.VoxelMaterial.Equals(Kiln.VoxelMaterial? other) -> bool
 Kiln.VoxelMaterial.ExchangeRate.get -> int?
 Kiln.VoxelMaterial.ExchangeRate.init -> void

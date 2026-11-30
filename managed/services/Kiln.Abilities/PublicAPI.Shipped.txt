@@ -155,6 +155,14 @@ Kiln.AttachResult.Ok.get -> bool
 Kiln.AttachResult.Ok.init -> void
 Kiln.AttachResult.Reason.get -> string?
 Kiln.AttachResult.Reason.init -> void
+Kiln.BuffGrant
+Kiln.BuffGrant.Active.get -> bool
+Kiln.BuffGrant.BuffId.get -> uint
+Kiln.BuffGrant.Owner.get -> Kiln.ModInfo?
+Kiln.BuffGrant.Remaining.get -> System.TimeSpan
+Kiln.BuffGrant.Remove() -> System.Threading.Tasks.Task<Kiln.BuffRemoveResult!>!
+Kiln.BuffGrant.Renew(System.TimeSpan duration) -> System.Threading.Tasks.Task<Kiln.EntityId>!
+Kiln.BuffGrant.Target.get -> Kiln.EntityId
 Kiln.BuffRemoveResult
 Kiln.BuffRemoveResult.<Clone>$() -> Kiln.BuffRemoveResult!
 Kiln.BuffRemoveResult.Buff.get -> uint
@@ -233,6 +241,9 @@ Kiln.DamageSetup.Wood.set -> void
 Kiln.EntityBuff
 Kiln.EntityBuff.<Clone>$() -> Kiln.EntityBuff!
 Kiln.EntityBuff.Deconstruct(out uint Id, out string! Slot, out System.TimeSpan? Remaining, out int Level) -> void
+Kiln.EntityBuff.DisplayName.get -> string!
+Kiln.EntityBuff.DisplayNameIn(string? language) -> string!
+Kiln.EntityBuff.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.EntityBuff.EntityBuff(uint Id, string! Slot, System.TimeSpan? Remaining = null, int Level = 0) -> void
 Kiln.EntityBuff.Equals(Kiln.EntityBuff? other) -> bool
 Kiln.EntityBuff.Id.get -> uint
@@ -436,6 +447,7 @@ Kiln.GemInfo.Configs.init -> void
 Kiln.GemInfo.Deconstruct(out Kiln.ItemId Item, out string! Name, out string? DisplayName, out Kiln.ItemRarity Rarity, out int LevelMin, out int LevelMax, out System.Guid Program, out System.Collections.Generic.IReadOnlyDictionary<uint, Kiln.GemConfigValue!>! Configs, out bool FromMod) -> void
 Kiln.GemInfo.DisplayName.get -> string?
 Kiln.GemInfo.DisplayName.init -> void
+Kiln.GemInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.GemInfo.Equals(Kiln.GemInfo? other) -> bool
 Kiln.GemInfo.FromMod.get -> bool
 Kiln.GemInfo.FromMod.init -> void
@@ -1021,6 +1033,7 @@ override Kiln.AbilityCost.ToString() -> string!
 override Kiln.AttachResult.Equals(object? obj) -> bool
 override Kiln.AttachResult.GetHashCode() -> int
 override Kiln.AttachResult.ToString() -> string!
+override Kiln.BuffGrant.ToString() -> string!
 override Kiln.BuffRemoveResult.Equals(object? obj) -> bool
 override Kiln.BuffRemoveResult.GetHashCode() -> int
 override Kiln.BuffRemoveResult.ToString() -> string!
@@ -1111,6 +1124,8 @@ static Kiln.Abilities.Available.get -> bool
 static Kiln.Abilities.BuffsOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityBuff!>!
 static Kiln.Abilities.Cast(Kiln.EntityId caster, string! abilityId, Kiln.CastOrigin origin = Kiln.CastOrigin.Server) -> Kiln.CastResult!
 static Kiln.Abilities.CooldownLeft(Kiln.EntityId caster, string! abilityId) -> System.TimeSpan
+static Kiln.Abilities.GrantBuff(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.EntityId source = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.BuffGrant!>!
+static Kiln.Abilities.GrantsOf(Kiln.EntityId target) -> System.Collections.Generic.IReadOnlyList<Kiln.BuffGrant!>!
 static Kiln.Abilities.HashOf(string! name) -> uint
 static Kiln.Abilities.HoldPrograms(params uint[]! programIds) -> System.IDisposable!
 static Kiln.Abilities.IdOf(System.Guid guid) -> uint

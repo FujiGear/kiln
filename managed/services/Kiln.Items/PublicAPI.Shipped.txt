@@ -651,6 +651,8 @@ Kiln.InventorySlot.Category.init -> void
 Kiln.InventorySlot.Count.get -> int
 Kiln.InventorySlot.Count.init -> void
 Kiln.InventorySlot.Deconstruct(out Kiln.SlotId Slot, out Kiln.ItemId Item, out int Count, out Kiln.EntityId ItemEntity, out int Level, out Kiln.ItemRarity? Rarity, out Kiln.InventoryCategory Category, out int Link, out bool IsGear, out bool IsEquipped, out bool IsBroken, out ushort ItemState) -> void
+Kiln.InventorySlot.DisplayName.get -> string!
+Kiln.InventorySlot.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.InventorySlot.Equals(Kiln.InventorySlot? other) -> bool
 Kiln.InventorySlot.InventorySlot(Kiln.SlotId Slot, Kiln.ItemId Item, int Count, Kiln.EntityId ItemEntity, int Level, Kiln.ItemRarity? Rarity, Kiln.InventoryCategory Category, int Link, bool IsGear, bool IsEquipped, bool IsBroken, ushort ItemState) -> void
 Kiln.InventorySlot.IsBroken.get -> bool
@@ -744,6 +746,7 @@ Kiln.ItemInfo.Category.init -> void
 Kiln.ItemInfo.Deconstruct(out Kiln.ItemId Id, out string! Name, out string? DisplayName, out int MaxStack, out Kiln.ItemCategory Category, out Kiln.ItemRarity Rarity, out bool IsGear, out int LevelMin, out int LevelMax, out byte EquipSlot, out uint Flags, out System.Guid Guid) -> void
 Kiln.ItemInfo.DisplayName.get -> string?
 Kiln.ItemInfo.DisplayName.init -> void
+Kiln.ItemInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.ItemInfo.Equals(Kiln.ItemInfo? other) -> bool
 Kiln.ItemInfo.EquipSlot.get -> byte
 Kiln.ItemInfo.EquipSlot.init -> void

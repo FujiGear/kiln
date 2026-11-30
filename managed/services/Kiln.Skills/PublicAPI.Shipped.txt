@@ -20,6 +20,8 @@ Kiln.ClientSkillNode.ClientSkillNode(uint Id, int Index, Kiln.SkillNodeType Type
 Kiln.ClientSkillNode.Cost.get -> int
 Kiln.ClientSkillNode.Cost.init -> void
 Kiln.ClientSkillNode.Deconstruct(out uint Id, out int Index, out Kiln.SkillNodeType Type, out int ClassAlignment, out int Cost, out int MaxLevel, out int Level, out bool Unlocked, out bool Shadow, out float UiX, out float UiY, out int Incoming, out int Outgoing) -> void
+Kiln.ClientSkillNode.DisplayName.get -> string!
+Kiln.ClientSkillNode.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.ClientSkillNode.Equals(Kiln.ClientSkillNode other) -> bool
 Kiln.ClientSkillNode.Id.get -> uint
 Kiln.ClientSkillNode.Id.init -> void
@@ -110,6 +112,8 @@ Kiln.GameNodeDefinition.UnlocksAbility.init -> void
 Kiln.GameNodeInfo
 Kiln.GameNodeInfo.<Clone>$() -> Kiln.GameNodeInfo!
 Kiln.GameNodeInfo.Deconstruct(out System.Guid Guid, out uint Id, out string! Name, out string! Owner, out string! Source, out string! State, out int Index, out int LevelIndex, out string? Error) -> void
+Kiln.GameNodeInfo.DisplayName.get -> string!
+Kiln.GameNodeInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.GameNodeInfo.Equals(Kiln.GameNodeInfo? other) -> bool
 Kiln.GameNodeInfo.Error.get -> string?
 Kiln.GameNodeInfo.Error.init -> void

@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.SelectedEntity.DisplayNameSource.get -> Kiln.DisplayNameSource

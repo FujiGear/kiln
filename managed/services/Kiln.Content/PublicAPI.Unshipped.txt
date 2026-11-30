@@ -1,7 +1,1 @@
 #nullable enable
-Kiln.ContentEntry.DisplayName.get -> string!
-Kiln.ContentEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
-Kiln.GameDataEntry.DisplayName.get -> string!
-Kiln.GameDataEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
-Kiln.VoxelMaterial.DisplayName.get -> string!
-Kiln.VoxelMaterial.DisplayNameSource.get -> Kiln.DisplayNameSource

@@ -3,6 +3,9 @@ Kiln.Boss
 Kiln.Boss.<Clone>$() -> Kiln.Boss!
 Kiln.Boss.Boss(string! Id, string! Template, string? Spawner, uint NameTag, Kiln.WorldPosition Position, Kiln.ProgressFact? Kill) -> void
 Kiln.Boss.Deconstruct(out string! Id, out string! Template, out string? Spawner, out uint NameTag, out Kiln.WorldPosition Position, out Kiln.ProgressFact? Kill) -> void
+Kiln.Boss.DisplayName.get -> string!
+Kiln.Boss.DisplayNameIn(string? language) -> string!
+Kiln.Boss.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Boss.Equals(Kiln.Boss? other) -> bool
 Kiln.Boss.Id.get -> string!
 Kiln.Boss.Id.init -> void
@@ -243,6 +246,9 @@ Kiln.FlameShrine.<Clone>$() -> Kiln.FlameShrine!
 Kiln.FlameShrine.Deconstruct(out string! Id, out Kiln.ShrineKind Kind, out string! Region, out string? Template, out uint NameTag, out Kiln.WorldPosition? Position, out Kiln.ProgressFact! Discovery) -> void
 Kiln.FlameShrine.Discovery.get -> Kiln.ProgressFact!
 Kiln.FlameShrine.Discovery.init -> void
+Kiln.FlameShrine.DisplayName.get -> string!
+Kiln.FlameShrine.DisplayNameIn(string? language) -> string!
+Kiln.FlameShrine.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.FlameShrine.Equals(Kiln.FlameShrine? other) -> bool
 Kiln.FlameShrine.FlameShrine(string! Id, Kiln.ShrineKind Kind, string! Region, string? Template, uint NameTag, Kiln.WorldPosition? Position, Kiln.ProgressFact! Discovery) -> void
 Kiln.FlameShrine.FoundBy(Kiln.Player! player) -> bool?
@@ -283,6 +289,9 @@ Kiln.Journal
 Kiln.JournalQuest
 Kiln.JournalQuest.<Clone>$() -> Kiln.JournalQuest!
 Kiln.JournalQuest.Deconstruct(out int Index, out uint EntryId, out uint NameTag, out Kiln.QuestSource Source, out Kiln.QuestType Type, out bool IsMain, out bool IsTutorial, out bool ForAllPlayers, out int Priority, out System.Collections.Generic.IReadOnlyList<Kiln.JournalStep!>! Steps, out int Rewards, out System.Collections.Generic.IReadOnlyList<uint>! RewardExperience, out System.Collections.Generic.IReadOnlyList<uint>! RewardItems) -> void
+Kiln.JournalQuest.DisplayName.get -> string!
+Kiln.JournalQuest.DisplayNameIn(string? language) -> string!
+Kiln.JournalQuest.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.JournalQuest.EntryId.get -> uint
 Kiln.JournalQuest.EntryId.init -> void
 Kiln.JournalQuest.Equals(Kiln.JournalQuest? other) -> bool
@@ -435,6 +444,9 @@ Kiln.KnowledgeNpc.CraftingAssistant.init -> void
 Kiln.KnowledgeNpc.DebugName.get -> string!
 Kiln.KnowledgeNpc.DebugName.init -> void
 Kiln.KnowledgeNpc.Deconstruct(out int Index, out string! DebugName, out uint NpcId, out uint NameTag, out uint Workshop, out uint SummonItem, out Kiln.KnowledgeQuery Unlock, out bool? Unlocked, out bool CraftingAssistant) -> void
+Kiln.KnowledgeNpc.DisplayName.get -> string!
+Kiln.KnowledgeNpc.DisplayNameIn(string? language) -> string!
+Kiln.KnowledgeNpc.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.KnowledgeNpc.Equals(Kiln.KnowledgeNpc? other) -> bool
 Kiln.KnowledgeNpc.Index.get -> int
 Kiln.KnowledgeNpc.Index.init -> void
@@ -1100,6 +1112,9 @@ Kiln.QuestEntry.Active.get -> bool
 Kiln.QuestEntry.Deconstruct(out string! Id, out string? Name, out Kiln.QuestKind Kind, out Kiln.QuestStatus Status, out int Step, out int Steps, out string? StepId, out uint NameTag, out Kiln.JournalQuest? Journal, out Kiln.QuestDefinition? Definition) -> void
 Kiln.QuestEntry.Definition.get -> Kiln.QuestDefinition?
 Kiln.QuestEntry.Definition.init -> void
+Kiln.QuestEntry.DisplayName.get -> string!
+Kiln.QuestEntry.DisplayNameIn(string? language) -> string!
+Kiln.QuestEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.QuestEntry.Done.get -> bool
 Kiln.QuestEntry.Equals(Kiln.QuestEntry? other) -> bool
 Kiln.QuestEntry.Id.get -> string!
@@ -1475,6 +1490,9 @@ Kiln.Spire.Beacon.get -> Kiln.ProgressFact?
 Kiln.Spire.Beacon.init -> void
 Kiln.Spire.BeaconLit.get -> bool?
 Kiln.Spire.Deconstruct(out string! Id, out string! Template, out uint NameTag, out Kiln.WorldPosition Position, out Kiln.ProgressFact! Unlock, out Kiln.ProgressFact? TopReached, out Kiln.ProgressFact? Beacon) -> void
+Kiln.Spire.DisplayName.get -> string!
+Kiln.Spire.DisplayNameIn(string? language) -> string!
+Kiln.Spire.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Spire.Equals(Kiln.Spire? other) -> bool
 Kiln.Spire.Id.get -> string!
 Kiln.Spire.Id.init -> void
@@ -1498,6 +1516,9 @@ Kiln.SpireUnlockedEvent.TopReached.get -> bool
 Kiln.Survivor
 Kiln.Survivor.<Clone>$() -> Kiln.Survivor!
 Kiln.Survivor.Deconstruct(out string! Id, out uint NameTag, out Kiln.ProgressFact! Rescue) -> void
+Kiln.Survivor.DisplayName.get -> string!
+Kiln.Survivor.DisplayNameIn(string? language) -> string!
+Kiln.Survivor.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Survivor.Equals(Kiln.Survivor? other) -> bool
 Kiln.Survivor.Id.get -> string!
 Kiln.Survivor.Id.init -> void
@@ -1562,6 +1583,8 @@ Kiln.SurvivorInfo.Bed.init -> void
 Kiln.SurvivorInfo.DebugName.get -> string!
 Kiln.SurvivorInfo.DebugName.init -> void
 Kiln.SurvivorInfo.Deconstruct(out Kiln.SurvivorId Id, out string! DebugName, out bool Unlocked, out Kiln.ItemId SummonTool, out Kiln.EntityId Entity, out Kiln.EntityId Bed, out System.Guid? BaseId, out Kiln.WorldPosition? Home) -> void
+Kiln.SurvivorInfo.DisplayName.get -> string!
+Kiln.SurvivorInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SurvivorInfo.Entity.get -> Kiln.EntityId
 Kiln.SurvivorInfo.Entity.init -> void
 Kiln.SurvivorInfo.Equals(Kiln.SurvivorInfo? other) -> bool
@@ -2089,6 +2112,7 @@ static Kiln.SurvivorRecruitOptions.operator ==(Kiln.SurvivorRecruitOptions? left
 static Kiln.SurvivorResult.operator !=(Kiln.SurvivorResult? left, Kiln.SurvivorResult? right) -> bool
 static Kiln.SurvivorResult.operator ==(Kiln.SurvivorResult? left, Kiln.SurvivorResult? right) -> bool
 static Kiln.Survivors.AssignBed(Kiln.SurvivorId id, Kiln.EntityId bed, Kiln.SurvivorAssignmentOptions! options) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!
+static Kiln.Survivors.AssignBedIfFree(Kiln.SurvivorId id, Kiln.EntityId bed, Kiln.SurvivorAssignmentOptions! options) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!
 static Kiln.Survivors.BaseAt(Kiln.WorldPosition position) -> System.Guid?
 static Kiln.Survivors.BedOccupant(Kiln.EntityId bed) -> Kiln.SurvivorId?
 static Kiln.Survivors.Find(Kiln.SurvivorId id) -> Kiln.SurvivorInfo?

@@ -1082,6 +1082,7 @@ Kiln.ClientStationInfo.CraftsLoaded.get -> int
 Kiln.ClientStationInfo.CraftsLoaded.init -> void
 Kiln.ClientStationInfo.Deconstruct(out Kiln.EntityId Station, out uint Workshop, out uint SelectedRecipe, out Kiln.BaseId Base, out Kiln.WorldPosition Position, out Kiln.StationState State, out Kiln.StationNeeds Needs, out System.Collections.Generic.IReadOnlyList<Kiln.CategoryChoice>! SelectedChoices, out bool UseAllOptions, out int CraftsLoaded, out int Water, out int WaterMax, out bool NeedsEnergy, out System.TimeSpan? CraftDuration, out System.TimeSpan? CraftRemaining, out System.TimeSpan? Remaining, out float? Progress, out System.Collections.Generic.IReadOnlyList<Kiln.StationStack>? Outputs, out ulong Step) -> void
 Kiln.ClientStationInfo.DisplayName.get -> string?
+Kiln.ClientStationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.ClientStationInfo.Equals(Kiln.ClientStationInfo? other) -> bool
 Kiln.ClientStationInfo.IsRunning.get -> bool
 Kiln.ClientStationInfo.Needs.get -> Kiln.StationNeeds
@@ -2524,8 +2525,10 @@ Kiln.NoticeDelivery.None = 0 -> Kiln.NoticeDelivery
 Kiln.NoticeDelivery.Sent = 2 -> Kiln.NoticeDelivery
 Kiln.NoticeDelivery.Shown = 1 -> Kiln.NoticeDelivery
 Kiln.NoticePlace
+Kiln.NoticePlace.Banner = 6 -> Kiln.NoticePlace
 Kiln.NoticePlace.BottomLeft = 1 -> Kiln.NoticePlace
 Kiln.NoticePlace.BottomRight = 0 -> Kiln.NoticePlace
+Kiln.NoticePlace.GameLine = 5 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopCenter = 4 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopLeft = 3 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopRight = 2 -> Kiln.NoticePlace
@@ -2915,6 +2918,17 @@ Kiln.PerkRef.PerkRef() -> void
 Kiln.PerkRef.PerkRef(string? Value) -> void
 Kiln.PerkRef.Value.get -> string?
 Kiln.PerkRef.Value.init -> void
+Kiln.Place
+Kiln.Place.Category.get -> string!
+Kiln.Place.Contains(Kiln.WorldPosition position) -> bool
+Kiln.Place.DebugName.get -> string!
+Kiln.Place.DisplayName.get -> string!
+Kiln.Place.DisplayNameIn(string? language) -> string!
+Kiln.Place.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.Place.Kind.get -> Kiln.PlaceKind
+Kiln.Place.NameTag.get -> uint
+Kiln.Place.Position.get -> Kiln.WorldPosition
+Kiln.Place.Radius.get -> double
 Kiln.PlaceBlock
 Kiln.PlaceBlock.At.get -> double[]?
 Kiln.PlaceBlock.At.init -> void
@@ -2930,6 +2944,15 @@ Kiln.PlaceBlock.Near.get -> string?
 Kiln.PlaceBlock.Near.init -> void
 Kiln.PlaceBlock.PlaceBlock() -> void
 Kiln.PlaceBlock.PlaceBlock(Kiln.PlaceBlock! original) -> void
+Kiln.PlaceChangedEvent
+Kiln.PlaceChangedEvent.From.get -> Kiln.Place?
+Kiln.PlaceChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlaceChangedEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlaceChangedEvent.To.get -> Kiln.Place?
+Kiln.PlaceKind
+Kiln.PlaceKind.Dungeon = 1 -> Kiln.PlaceKind
+Kiln.PlaceKind.PointOfInterest = 2 -> Kiln.PlaceKind
+Kiln.PlaceKind.Region = 0 -> Kiln.PlaceKind
 Kiln.PlacedDelivery
 Kiln.PlacedDelivery.Look.get -> Kiln.ProjectileLook!
 Kiln.PlacedDelivery.Look.init -> void
@@ -2957,6 +2980,7 @@ Kiln.PlacementBlock.Snap.get -> bool?
 Kiln.PlacementBlock.Snap.init -> void
 Kiln.PlacementBlock.Water.get -> bool?
 Kiln.PlacementBlock.Water.init -> void
+Kiln.Places
 Kiln.PlayerStateRef
 Kiln.PlayerStateRef.Deconstruct(out string! Name) -> void
 Kiln.PlayerStateRef.Equals(Kiln.PlayerStateRef other) -> bool
@@ -3880,6 +3904,7 @@ Kiln.StationInfo.CraftsLoaded.init -> void
 Kiln.StationInfo.Deconstruct(out Kiln.EntityId Entity, out uint Workshop, out Kiln.WorldPosition Position, out Kiln.BaseId Base, out int BaseIndex, out Kiln.StationState State, out bool StoppedByPlayer, out bool UseAllOptions, out Kiln.StationNeeds Needs, out uint RunningRecipe, out uint SelectedRecipe, out System.Collections.Generic.IReadOnlyList<Kiln.CategoryChoice>! SelectedChoices, out int CraftsLoaded, out System.TimeSpan Duration, out double Progress, out int? Water, out int? WaterMax, out System.Collections.Generic.IReadOnlyList<Kiln.InventorySlot!>! Slots, out System.Collections.Generic.IReadOnlyList<Kiln.InventorySlot!>! Outputs, out System.Collections.Generic.IReadOnlyList<Kiln.InventorySlot!>! Leftovers, out bool StopPending, out string? Template) -> void
 Kiln.StationInfo.DisplayName.get -> string?
 Kiln.StationInfo.DisplayName.init -> void
+Kiln.StationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.StationInfo.Duration.get -> System.TimeSpan
 Kiln.StationInfo.Duration.init -> void
 Kiln.StationInfo.Entity.get -> Kiln.EntityId
@@ -4024,6 +4049,7 @@ Kiln.StationRecipe.AlwaysUnlocked.init -> void
 Kiln.StationRecipe.Deconstruct(out uint Id, out uint Workshop, out System.Collections.Generic.IReadOnlyList<Kiln.StationInput>! Inputs, out System.Collections.Generic.IReadOnlyList<Kiln.StationStack>! Outputs, out System.TimeSpan Duration, out int WaterCharges, out bool AlwaysUnlocked) -> void
 Kiln.StationRecipe.DisplayName.get -> string?
 Kiln.StationRecipe.DisplayName.init -> void
+Kiln.StationRecipe.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.StationRecipe.Duration.get -> System.TimeSpan
 Kiln.StationRecipe.Duration.init -> void
 Kiln.StationRecipe.Equals(Kiln.StationRecipe? other) -> bool
@@ -4112,6 +4138,8 @@ Kiln.StationStack
 Kiln.StationStack.Count.get -> int
 Kiln.StationStack.Count.init -> void
 Kiln.StationStack.Deconstruct(out Kiln.ItemId Item, out int Count) -> void
+Kiln.StationStack.DisplayName.get -> string!
+Kiln.StationStack.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.StationStack.Equals(Kiln.StationStack other) -> bool
 Kiln.StationStack.Item.get -> Kiln.ItemId
 Kiln.StationStack.Item.init -> void
@@ -5738,6 +5766,7 @@ const Kiln.Crafting.SourcesCapability = "crafting.sources" -> string!
 const Kiln.Notices.Capability = "ui.notices" -> string!
 const Kiln.Notices.MaxTextBytes = 512 -> int
 const Kiln.Notices.PerPlayerBurst = 4 -> int
+const Kiln.Places.Capability = "world.places" -> string!
 const Kiln.Stations.ControlCapability = "stations.control" -> string!
 const Kiln.Stations.CraftSourcesCapability = "stations.craft_sources" -> string!
 const Kiln.Stations.CraftUiCapability = "stations.craft_ui" -> string!
@@ -6215,9 +6244,11 @@ override Kiln.PerkBlock.GetHashCode() -> int
 override Kiln.PerkBlock.ToString() -> string!
 override Kiln.PerkRef.GetHashCode() -> int
 override Kiln.PerkRef.ToString() -> string!
+override Kiln.Place.ToString() -> string!
 override Kiln.PlaceBlock.Equals(object? obj) -> bool
 override Kiln.PlaceBlock.GetHashCode() -> int
 override Kiln.PlaceBlock.ToString() -> string!
+override Kiln.PlaceChangedEvent.ToString() -> string!
 override Kiln.PlacedDelivery.Equals(object? obj) -> bool
 override Kiln.PlacedDelivery.GetHashCode() -> int
 override Kiln.PlacedDelivery.ToString() -> string!
@@ -7222,6 +7253,7 @@ static Kiln.Factions.Get(Kiln.Faction a, Kiln.Faction b) -> Kiln.Relation
 static Kiln.Factions.Relate(Kiln.Faction a, Kiln.Faction b, Kiln.Relation relation, bool mutual = true) -> void
 static Kiln.Factions.Reset() -> void
 static Kiln.Factions.Status.get -> Kiln.FactionStatus?
+static Kiln.Factions.TryBetween(Kiln.EntityId a, Kiln.EntityId b) -> (bool Fights, bool Friends)?
 static Kiln.FillInput.operator !=(Kiln.FillInput left, Kiln.FillInput right) -> bool
 static Kiln.FillInput.operator ==(Kiln.FillInput left, Kiln.FillInput right) -> bool
 static Kiln.FillOptions.operator !=(Kiln.FillOptions? left, Kiln.FillOptions? right) -> bool
@@ -7422,6 +7454,11 @@ static Kiln.PlacedDelivery.operator !=(Kiln.PlacedDelivery? left, Kiln.PlacedDel
 static Kiln.PlacedDelivery.operator ==(Kiln.PlacedDelivery? left, Kiln.PlacedDelivery? right) -> bool
 static Kiln.PlacementBlock.operator !=(Kiln.PlacementBlock? left, Kiln.PlacementBlock? right) -> bool
 static Kiln.PlacementBlock.operator ==(Kiln.PlacementBlock? left, Kiln.PlacementBlock? right) -> bool
+static Kiln.Places.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.Place!>!
+static Kiln.Places.AllAt(Kiln.WorldPosition position) -> System.Collections.Generic.IReadOnlyList<Kiln.Place!>!
+static Kiln.Places.At(Kiln.WorldPosition position) -> Kiln.Place?
+static Kiln.Places.Available.get -> bool
+static Kiln.Places.Nearest(Kiln.WorldPosition position, double maxDistance = 1000) -> Kiln.Place?
 static Kiln.PlayerStateRef.implicit operator Kiln.PlayerStateRef(Kiln.PlayerStateId state) -> Kiln.PlayerStateRef
 static Kiln.PlayerStateRef.implicit operator Kiln.PlayerStateRef(string! name) -> Kiln.PlayerStateRef
 static Kiln.PlayerStateRef.operator !=(Kiln.PlayerStateRef left, Kiln.PlayerStateRef right) -> bool
