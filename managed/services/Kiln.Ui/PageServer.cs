@@ -564,7 +564,7 @@ internal sealed class PageServer : IKilnPage
             var (_, xh) = d.Measure("×", GameTextStyle.UiControl, 24);
             d.Text(ix1 - d.U(17), y + d.U(11) - xh / 2, "×", GameTextStyle.UiControl, 24, UiToken.Ink, TextAlign.Center);
             if (closed) keep = false;
-            y += d.U(TopUnits - 22);
+            y += d.U(TopUnits - 30);  // the title under the kicker line: the dialog's top is TopUnits
             var titleH = d.Paragraph(ix0, y, ix1 - ix0, title, GameTextStyle.UiWindowTitle, 36, maxLines: 2, lineGap: 1.1f) + d.U(14);
             _titleH = titleH;
             y += titleH;

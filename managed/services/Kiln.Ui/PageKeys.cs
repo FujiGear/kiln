@@ -405,7 +405,7 @@ internal sealed class PageKeys : IKilnPage
             }
         }
         var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device;
-        if (clicked && accepts && !UiEngine.CaptureJustEnded(BoxId))
+        if (clicked && accepts && !d.Ctx.ModalUp && !UiEngine.CaptureJustEnded(BoxId))
         {
             _selected = a.Id;
             if (listening) StopCapture();
