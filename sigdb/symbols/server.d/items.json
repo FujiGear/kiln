@@ -243,6 +243,30 @@
         { "pattern": "48 89 4C 24 08 55 53 56 57 41 54 41 56 48 8D AC 24 A8 FC FF FF" }
       ]
     },
+    "items/SortTxReady": {
+      "comment": "the game's sort (gameplay/InventorySort, the SortInventoryAction handler): the instruction after its own transaction's init (items/InventoryTxInit), r14 the program context, the transaction at rbp + items/sort.tx. kiln.items reads the sorted inventory there and which of its slots transfer rules keep (EMBER #1; docs/re/items.md section 13). Server 26430253 0x19f632, client 26430625 0x3fe352",
+      "find": [
+        { "scope": { "symbol": "gameplay/InventorySort", "size": 2600 }, "offset": 17, "pattern": "66 0F 7F 85 ?? ?? 00 00 48 89 7D ?? E8 {items/InventoryTxInit:rel32} 48 8B 8D ?? ?? 00 00 0F 57 C0" }
+      ]
+    },
+    "@items/SortTxReady.input": {
+      "comment": "the sort's program context word that holds PlayerInput (SortInventoryAction.targetInventoryId at gameplay/pi.sort.target), with r14 = the context for the whole take",
+      "find": [
+        { "scope": { "symbol": "gameplay/InventorySort", "size": 96 }, "pattern": "48 8B 5A {items/sort.input:d8} 4C 8B F2 48 8B 92 ?? ?? ?? ?? 48 8B F9 8B 5B {gameplay/pi.sort.target:d8} 44 8B C3 E8" }
+      ]
+    },
+    "items/SortTake": {
+      "comment": "the sort's take of one slot: ebx the page entity, dil the slot index (0..7), then takeFromSlot on the sort's transaction; items/SortTakeNext is the next slot (the branch a failed take takes). Kiln skips the take of a kept slot there. Server 26430253 0x19f760, client 26430625 0x3fe480",
+      "find": [
+        { "scope": { "symbol": "gameplay/InventorySort", "size": 2600 }, "pattern": "40 0F B6 D7 8B CB E8 ?? ?? ?? ?? 45 33 C9 C6 44 24 20 01 4C 8B C0 48 8D 95 {items/sort.tx:d32} 48 8D 4C 24 30 E8 ?? ?? ?? ?? 80 7C 24 30 00 0F 85 {items/SortTakeNext:rel32}" }
+      ]
+    },
+    "items/SortPut": {
+      "comment": "the sort's put of its r15-th stack, right after the slot id was made (rax: page r15 / 8 of the page array at rbp + items/sort.pages, slot r15 % 8). Kiln puts it into the r15-th slot that is not kept instead. Server 26430253 0x19fb11, client 26430625 0x3fe831",
+      "find": [
+        { "scope": { "symbol": "gameplay/InventorySort", "size": 2600 }, "offset": 29, "pattern": "48 8B 45 {items/sort.pages:d8} 41 0F B6 D7 49 8B CF 80 E2 07 48 C1 E9 03 48 8B 0C C8 8B 09 E8 ?? ?? ?? ?? 89 7C 24 28 48 8D 95 {items/sort.tx:d32}" }
+      ]
+    },
     "items/SetString": {
       "comment": "stores a custom string (a chest's name) in the game's string table: (out, CustomPlayerStringsSystem*, u64 oldId, {char*, u64 len}*) -> id = FNV-1a 64 of the text at out+8. Server 26430253 0x915b80 (shroudlink hook point `set_string`)",
       "find": [
@@ -361,6 +385,9 @@
     }
   },
   "constants": {
+    "items/sort.tx": { "min_votes": 2 },
+    "items/sort.pages": { "min_votes": 1 },
+    "items/sort.input": { "min_votes": 1 },
     "items/pide.list": { "min_votes": 1 },
     "items/pide.count": { "min_votes": 1 },
     "items/item.category": { "min_votes": 1 },
@@ -447,6 +474,11 @@
     },
     "items.transfer": {
       "symbols": ["items/QuickStack", "items/MoveAll", "items/AreaDeposit"]
+    },
+    "items.transfer.sort": {
+      "comment": "the game's sort leaves the stacks of transfer keep rules in place (EMBER #1): three mid hooks in its handler, installed with the transfer hooks",
+      "symbols": ["gameplay/InventorySort", "items/SortTxReady", "@items/SortTxReady.input", "items/SortTake", "items/SortTakeNext", "items/SortPut"],
+      "constants": ["items/sort.tx", "items/sort.pages", "items/sort.input", "gameplay/pi.sort.target"]
     },
     "items.names": {
       "symbols": ["GetComponent", "items/SetString", "@items/SetString.fields"],

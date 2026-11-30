@@ -204,6 +204,20 @@ void OnTransfer(InventoryTransferEvent e) =>
   is one stack from `SourceSlot` to `TargetSlot`. That works on a dedicated server, not for a Quick Stack Station.
 - **Cost.** Nothing is hooked until the first rule or subscriber. After that, with nothing registered, a call reads one flag
   and passes through. The hooks are never removed (below). `Items.Transfers.Status()` counts the calls it saw.
+- **The sort** (Sort Inventory, since 0.2.0-dev.32): a `Keep` or `KeepItem` stack stays in its slot when the game sorts that
+  inventory, and the sort puts nothing over it; the other stacks are sorted around it. `TransferKinds.Any` (the default)
+  covers the sort, `TransferKinds.Sort` is the sort alone. An empty kept slot keeps nothing (a sort may fill it). `Deny`
+  does not stop a sort (it moves nothing in or out): cancel the sort with `ContainerActionEvent` (Kiln.Gameplay), and
+  `Deny(container, TransferKinds.Sort)` is an `ArgumentException`. A sort posts no `InventoryTransferEvent`.
+  `Items.Transfers.SortKeepsAvailable` is false on a Kiln before 0.2.0-dev.32 (its sort ignores keep rules) or on a game
+  build without the sort's hook points.
+- **A world a player hosts** (since 0.2.0-dev.32): the rules work there as on a dedicated server. The hosting player's game
+  runs each transfer twice, as its server and as its own prediction; only the server's is the real one, and the prediction's
+  copy is left alone. Before 0.2.0-dev.32 the first such copy turned the rules off for the session.
+- **`Items.Transfers.Available`** is false where the rules cannot work: a game build without the hooks, an older Kiln, or a
+  server-world transfer whose layout kiln.items does not know (the hooks then pass through until a restart, and
+  `Items.Transfers.Status().Detail` names the check that failed). Read it live; a rule added then throws
+  `NotSupportedException` with that reason.
 
 ### Native handlers (shroudlink's `keep` and `on_transfer`)
 
@@ -460,6 +474,8 @@ items themselves (`InstanceData`), and build a fresh set from what the player ha
 2. With a deny rule on a chest, R next to it moves nothing (and the game shows what it shows for "nothing to deposit").
 3. A Quick Stack Station with three chests in range: one `InventoryTransferEvent` per chest.
 4. Tap R: move all; a keep rule holds its stack back. The action bar stays unless the game's own move all takes it.
+4a. In a world you host (not a dedicated server), 1 and 4 again: the kept stack stays, and `InventoryTransferEvent` comes once per transfer.
+4b. Sort Inventory with a keep rule on a backpack slot: that stack stays in its slot, the rest is sorted around it, and nothing lands on it.
 5. `Items.Move` from a player's backpack to a chest, with the player's window open: the slot empties on the player's screen and the gear is in the chest with its level and upgrades.
 6. A move of equipped or held gear is refused (`Refused`) by default. With `MoveOptions.Equipped`, check the game's
    unequip behaviour and the resulting equipment and inventory on the player.

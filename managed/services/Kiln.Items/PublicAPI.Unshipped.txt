@@ -120,3 +120,5 @@ static Kiln.ItemSelection.operator !=(Kiln.ItemSelection? left, Kiln.ItemSelecti
 static Kiln.ItemSelection.operator ==(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
 Kiln.ItemsResult.Ok.get -> bool
 Kiln.ItemsResult.Reason.get -> string?
+Kiln.TransferKinds.Sort = 4 -> Kiln.TransferKinds
+static Kiln.Items.Transfers.SortKeepsAvailable.get -> bool

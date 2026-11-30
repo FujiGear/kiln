@@ -475,6 +475,37 @@ PASS move all by the game's function: All Done 280 item(s) in 8 stack(s) 1127 ->
 PASS native handler: it moved a stack itself first (4 of 0x95c119cb), the game moved the rest: 32 items in all, B 60 -> 92
 PASS native handler: cancel: the game's move all did not run; only the handler's own move happened (4 items, canceled 1, A 275 -> 271)
 ```
+**A hosting client runs the transfer twice (EMBER #1, 0.2.0-dev.32) [dis].** `inventory_actions` is a predicted program
+(descriptor flags `0x200`, docs/re/player-state.md), and the client exe's copy of the transfer handler calls quick stack
+and move all as the server's does (C `0x3fd924` quick stack `0x413c90`, C `0x3fdc96` move all `0x414410`; S `0x19ec04` /
+`0x19ef76`). So in a world a player hosts the hooks see the player's transfer in the server world and again as the
+prediction, in one process; the prediction's storage kind byte (`storage + 8`) is not 0 (0 server, 1 prediction, 2
+client: docs/re/network.md). Up to 0.2.0-dev.32 `access_from_tx` refused it like a broken layout and the hooks latched
+off. Since then another world's transaction passes through and only a server-world one that does not check out turns
+them off (xfer_logic.h `world_check`, `tx_action`).
+
+**The sort (`gameplay/InventorySort`, S `0x19f360` / C `0x3fe080`, the SortInventoryAction handler; EMBER #1) [dis].**
+Structurally the same function on both exes (591 instructions, only displacements differ). `(rcx ProgramContext, rdx the
+program's accessor block: [rdx+0x10] PlayerInput, target at +0x74)`, r14 = rdx for the whole function. It builds its own
+transaction in its frame (`rbp+0xeb0`: ctor `0x3ed10`, init `0x1b9300` from a setup block at `rbp+0x60` that has **no Fuel
+and no AttributeRegistry**, so kiln.items reads it with `access_from_tx_reads`), then:
+1. the target's page list (`0x19c340` → records `{u32 entity, u8 kind}`); for each page of kind 4 that is not one of a
+   player's two action-bar pages (`SlotSelection +0xa0/+0xa4`) and has an Inventory, the record pointer goes into an
+   array at `rbp-0x48` (`{data, count @-0x40, capacity @-0x38, grow @-0x30}`), and each of its 8 slots is taken in the
+   transaction (`0x19f760`: `edx = dil` the index, `ecx = ebx` the page entity, slot id `0x926ad0` = entity | index << 32,
+   takeFromSlot `0x1b9620`; a failed or empty take branches to `0x19f88a`, the next slot). Selection tracking remembers
+   the item and pide of the selected and equipped slots it takes;
+2. the taken stacks (24-byte records `{item, count, pide, ItemInfo*}` at `rbp+0x280`) are ordered (`0x19d4c0`) and
+   adjacent stacks of one item merged up to the max stack;
+3. stack i is put (`0x1b79f0`) into page `i >> 3`, slot `i & 7` of the array (`0x19faf4..0x19fb32`: r15 = i, the slot id
+   in rax after `0x926ad0` at `0x19fb0c`, then copied to r8 and rsi), the selection follows its stack (`0x95ac20` after the
+   commit), and the transaction commits (`0x1af860`) or, on any put error, rolls back (`0x1b7310`).
+kiln.items' three mid hooks: `items/SortTxReady` (`0x19f632`, after the init: reads the target and the rules' kept slots),
+`items/SortTake` (`0x19f760`: a kept slot's take is skipped, rip = `items/SortTakeNext` `0x19f88a`), `items/SortPut`
+(`0x19fb11`: rax = the r15-th slot that is not kept). Puts never exceed the free slots (only the slots taken come back,
+merged), a kept stack is never in the array, and the selection of a kept slot is never retracked, so it stays on that slot.
+Pinned by `native/services/items/tests/sort_keep_sigdb_test.py`. Not run in a game yet.
+
 Not known: what the client shows after a server-side move while the player's window is open (the game's own drag is predicted by the
 client, a server move is not); the meaning of move all's `mode` (kiln.items passes 1 as the game's own caller does for a client
 action); how quick stack's `feedback` reaches the client; whether anything in a real player's tx (operator, events) changes

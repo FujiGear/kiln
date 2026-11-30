@@ -12,6 +12,8 @@ using Xunit;
 
 namespace Kiln.ItemsTests;
 
+// swaps Items' table for a made-up one: never at the same time as another test that does
+[Collection("items table")]
 public sealed unsafe class CheckedMoveTests : IDisposable
 {
     private sealed class Backend(params string[] features) : IKilnBackend
