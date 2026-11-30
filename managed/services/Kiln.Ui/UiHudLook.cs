@@ -16,11 +16,29 @@ internal static unsafe class UiHudLook
     /// <summary>A line's colour for kiln.ui.chrome: 0 (the look's ink) for the default white, else its own.</summary>
     internal static uint ColorOf(Color c) => c == Color.White ? 0u : c.Rgba;
 
+    /// <summary>A HUD line's text as the box's lines: a text with line breaks is several lines of its colour (it was in the
+    /// look before: ImGui's text), at most 32 in all.</summary>
+    internal static IReadOnlyList<(string Text, Color Color)> Split(IReadOnlyList<(string Text, Color Color)> lines)
+    {
+        var breaks = false;
+        foreach (var (text, _) in lines) breaks |= text.AsSpan().IndexOfAny('\n', '\r') >= 0;
+        if (!breaks) return lines;  // every frame: no copy
+        var all = new List<(string, Color)>(lines.Count + 2);
+        foreach (var (text, color) in lines)
+        {
+            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0) all.Add((text, color));
+            else foreach (var part in text.Replace("\r\n", "\n").Split('\n', '\r')) all.Add((part, color));
+            if (all.Count >= 32) break;
+        }
+        return all.Count > 32 ? all.GetRange(0, 32) : all;
+    }
+
     /// <summary>One anchor's box with its lines (render thread).</summary>
-    internal static void Draw(HudAnchor anchor, IReadOnlyList<(string Text, Color Color)> lines)
+    internal static void Draw(HudAnchor anchor, IReadOnlyList<(string Text, Color Color)> given)
     {
         var t = ChromeNative.T;
-        if (t == null || lines.Count == 0) return;
+        if (t == null || given.Count == 0) return;
+        var lines = Split(given);
         var n = Math.Min(lines.Count, 32);
         var bytes = 0;
         for (var i = 0; i < n; i++) bytes += System.Text.Encoding.UTF8.GetByteCount(lines[i].Text);
