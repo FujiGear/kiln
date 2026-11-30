@@ -1,0 +1,34 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "mapMarkerLooks",
+  "typeName": "MapMarkerLook",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "side": "client",
+  "doc": "How the map treats each kind of map marker on this player's game: whether it offers the fast-travel action on it and draws it as a fast-travel point. One entry per kind of marker, named by the marker's own id, never its place in the game's list. Presentation only: the server decides where a player may travel, and the server has no marker settings. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "ids": {
+    "game": "game:marker_<the marker kind's 32-bit id, 8 hex digits>",
+    "mod": "(none: the kinds of map markers are the game's)",
+    "rule": "An entry has its marker kind's own 32-bit id as eight lower-case hex digits: game:marker_1095684e. The game's list order is never part of the id, so a game update that reorders the list moves no edit.",
+    "names": "The marker kind's name in the game's text where it has one, else a name made from its icon's name in the game's data, else one made from the id (Marker 1095684e)."
+  },
+  "traits": {},
+  "fields": {
+    "fastTravelAction": {
+      "type": "bool",
+      "applies": "restart",
+      "joinedClient": "localOnly",
+      "ops": "set",
+      "doc": "Whether the map offers its fast-travel action and draws the marker as a fast-travel point on this player's game (true for six markers on this build). Presentation, not permission: it does not make a place a destination the server accepts. Since 0.2.0-dev.32.2."
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.",
+    "remove": false,
+    "removeDoc": "Every kind of marker stays the game's: one cannot be removed."
+  },
+  "raw": "allowed"
+}

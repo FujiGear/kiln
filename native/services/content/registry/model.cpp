@@ -247,7 +247,8 @@ class TreeSource final : public Source {
     bool count(const Place& p, size_t* n, std::string* why) override {
         const json* v = nullptr;
         if (!value_of(p, &v, why)) return false;
-        const json* a = member_ci(*v, p.array);
+        json held;
+        const json* a = array_at(*v, p.array, &held);
         if (!a || !a->is_array()) return *why = p.array + " is not a list here", false;
         *n = a->size();
         return true;
@@ -256,8 +257,9 @@ class TreeSource final : public Source {
         const json* v = nullptr;
         if (!value_of(p, &v, why)) return false;
         bool tmpl = p.type == "keen::ecs::TemplateResource";
+        json held;
         if (p.element >= 0) {
-            const json* a = member_ci(*v, p.array);
+            const json* a = array_at(*v, p.array, &held);
             if (!a || !a->is_array() || static_cast<size_t>(p.element) >= a->size()) return *why = p.array + "[" + std::to_string(p.element) + "] is not there", false;
             v = &(*a)[static_cast<size_t>(p.element)];
             tmpl = false;
@@ -280,6 +282,12 @@ class TreeSource final : public Source {
     }
 
    private:
+    // an entry source's array member, a member of a member too ("mapMarkers.values", 0.2.0-dev.32.2), as the live bytes resolve it
+    static const json* array_at(const json& v, const std::string& array, json* held) {
+        if (array.find('.') == std::string::npos) return member_ci(v, array);
+        std::string why;
+        return jwalk(v, array, false, held, &why) ? held : nullptr;
+    }
     bool value_of(const Place& p, const json** v, std::string* why) {
         if (released_) return *why = "the model's reads are over", false;
         const std::string k = key_hex(p.key);

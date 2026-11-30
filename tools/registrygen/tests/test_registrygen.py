@@ -1265,6 +1265,28 @@ class Repository(unittest.TestCase):
             self.assertEqual((rm["paths"], rm["conv"]), ([f"preGame.startUpSequence.{member}"], "time"))
         self.assertTrue(rg.singleton(reg))
 
+    def test_map_marker_looks_registry(self):
+        """51: how the map treats each kind of marker (rlooks sections 1 and 4): one entry per element of the marker registry's
+        kinds, named by the kind's own 32-bit id (game:marker_<8 hex>), never its place in the list; its fast-travel action flag
+        (presentation, not permission). Names: the game's text, else the icon's name, else made from the id."""
+        reg, rows, mapping = self.client_look(
+            "mapMarkerLooks", "MapMarkerLook", 51,
+            {"kind": "array", "resourceType": "keen::MapMarkerRegistryResource", "array": "mapMarkers.values", "id": "markerId",
+             "unnamed": "marker_%08x", "side": "client"})
+        self.assertEqual(list(rows), ["fastTravelAction"])
+        self.assertEqual((rows["fastTravelAction"].kind, rows["fastTravelAction"].ops), ("bool", "set"))
+        self.assertEqual((mapping["rows"]["fastTravelAction"]["paths"], mapping["rows"]["fastTravelAction"]["conv"]), (["isFastTravelDestination"], "bool"))
+        self.assertFalse(rg.singleton(reg))
+        self.assertIn("not permission", rows["fastTravelAction"].spec["doc"])
+        for words in ("game's text", "icon", "made from the id"):
+            self.assertIn(words, reg.doc["ids"]["names"])
+        # ids from the kinds' own 32-bit ids, never their positions: the same kinds in another order keep their ids
+        import regmap_ids
+        kinds = [0x1095684e, 0xcdaabf52, 0xa447cba3, 0x6a56c5b3]
+        for order in (kinds, list(reversed(kinds))):
+            ids, notes = regmap_ids.derive("mapMarkerLooks", mapping["entries"], {}, [{"guid": "", "name": "", "id": k} for k in order])
+            self.assertEqual((ids, notes), ([f"game:marker_{k:08x}" for k in order], []))
+
     def test_movement_registry(self):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step

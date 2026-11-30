@@ -5420,6 +5420,50 @@
         }
       }
     },
+    "mapMarkerLooks": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "fastTravelAction"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the mapMarkerLooks registry (docs/kiln/modding/registries/mapMarkerLooks.md).",
+          "properties": {
+            "registry": {
+              "const": "mapMarkerLooks"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/mapMarkerLooks/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -5550,6 +5594,9 @@
         },
         {
           "$ref": "#/$defs/intro/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/mapMarkerLooks/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

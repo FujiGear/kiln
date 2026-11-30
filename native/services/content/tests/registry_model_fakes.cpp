@@ -523,6 +523,55 @@ std::vector<uint8_t> fog_bytes() {
     f(0xe0, 0.35f), f(0xf8, 0.5f), f(0x114, 0.3f);
     return b;
 }
+// ---- the client's map marker registry (keen::MapMarkerRegistryResource, rlooks section 1) in the game's own layout: a 24-byte root,
+// its mapMarkers a keen::MapMarkerMap {entries +0, keys +8, values +16: BlobArray<keen::MapMarkerType>}, each type 80 bytes with
+// markerId (keen::MapMarkerTypeId, a typedef of HashKey32 {value u32}) at +0x10 and isFastTravelDestination (bool) at +0x18. The
+// kinds in `ids` order, each one's flag `fast`; the values array behind the root at 0x40.
+void marker_types() {
+    using namespace kc::gd;
+    static TType b, u8, u32, f32, guid, key, kind, sorting, type, values, keys, entry, entries, map, res;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    b.name = b.brief = "keen::bool", b.kind = K_BOOL, b.size = 1;
+    u8.name = u8.brief = "keen::uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "keen::uint32", u32.kind = K_U32, u32.size = 4;
+    f32.name = f32.brief = "keen::float32", f32.kind = K_F32, f32.size = 4;
+    guid.name = guid.brief = "keen::LocaTagReference", guid.kind = K_GUID, guid.size = 16;
+    key.name = "keen::HashKey32", key.brief = "HashKey32", key.kind = K_STRUCT, key.size = 4, key.fields = {{"value", rec(u32), 0}};
+    kind.name = "keen::MapMarkerTypeId", kind.brief = "MapMarkerTypeId", kind.kind = K_TYPEDEF, kind.size = 4, kind.inner_rec = rec(key);
+    sorting.name = "keen::MarkerTypeSorting", sorting.brief = "MarkerTypeSorting", sorting.kind = K_ENUM, sorting.size = 1, sorting.inner_rec = rec(u8);
+    sorting.en = std::make_shared<EnumInfo>();
+    sorting.en->values = {{"None", 0}, {"FlameRelated", 1}, {"Dungeons", 2}, {"Locations", 3}, {"CustomMarker", 4}};
+    type.name = "keen::MapMarkerType", type.brief = "MapMarkerType", type.kind = K_STRUCT, type.size = 80;
+    type.fields = {{"typeName", rec(guid), 0}, {"markerId", rec(kind), 0x10}, {"sortingCategory", rec(sorting), 0x14}, {"isHighlightable", rec(b), 0x16},
+                   {"canBeFiltered", rec(b), 0x17}, {"isFastTravelDestination", rec(b), 0x18}, {"isCustomMarkerType", rec(b), 0x19},
+                   {"iconDisplaySize", rec(f32), 0x3c}};
+    values.name = values.brief = "keen::BlobArray<keen::MapMarkerType>", values.kind = K_BLOBARRAY, values.size = 8, values.inner_rec = rec(type);
+    keys.name = keys.brief = "keen::BlobArray<keen::MapMarkerTypeId>", keys.kind = K_BLOBARRAY, keys.size = 8, keys.inner_rec = rec(kind);
+    entry.name = "keen::StaticHashMapEntry", entry.brief = "StaticHashMapEntry", entry.kind = K_STRUCT, entry.size = 8;
+    entry.fields = {{"start", rec(u32), 0}, {"count", rec(u32), 4}};
+    entries.name = entries.brief = "keen::BlobArray<keen::StaticHashMapEntry>", entries.kind = K_BLOBARRAY, entries.size = 8, entries.inner_rec = rec(entry);
+    map.name = "keen::MapMarkerMap", map.brief = "MapMarkerMap", map.kind = K_STRUCT, map.size = 24;
+    map.fields = {{"entries", rec(entries), 0}, {"keys", rec(keys), 8}, {"values", rec(values), 16}};
+    res.name = "keen::MapMarkerRegistryResource", res.brief = "MapMarkerRegistryResource", res.kind = K_STRUCT, res.size = 24;
+    res.fields = {{"mapMarkers", rec(map), 0}};
+    named()[res.name] = &res;
+}
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds) {
+    const size_t values = 0x40, keys = values + 80 * kinds.size();
+    std::vector<uint8_t> b(keys + 4 * kinds.size(), 0);
+    auto u32 = [&](size_t at, uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    u32(8, static_cast<uint32_t>(keys - 8)), u32(12, static_cast<uint32_t>(kinds.size()));
+    u32(16, static_cast<uint32_t>(values - 16)), u32(20, static_cast<uint32_t>(kinds.size()));
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        const size_t at = values + 80 * i;
+        u32(at + 0x10, kinds[i].first);
+        b[at + 0x14] = static_cast<uint8_t>(i % 4), b[at + 0x16] = 1, b[at + 0x17] = 1, b[at + 0x18] = kinds[i].second ? 1 : 0;
+        const float size = 48.0f + float(i);
+        std::memcpy(b.data() + at + 0x3c, &size, 4);
+        u32(keys + 4 * i, kinds[i].first);
+    }
+    return b;
+}
 }  // namespace rbtest
 }  // namespace kc
 

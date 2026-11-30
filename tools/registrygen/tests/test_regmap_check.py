@@ -1285,6 +1285,27 @@ class ClientLooksIntro(ClientLooks):
         self.assertTrue(any("intro.logoFade" in e for e in bad.errors), bad.errors)
 
 
+MARKERS = [T("keen::bool", 1, 1), T("keen::uint8", 2, 1), T("keen::uint32", 6, 4), T("keen::float32", 10, 4),
+           T("keen::ObjectReference<keen::LocaTag>", 28, 16), T("keen::LocaTagReference", 17, 16, inner="keen::ObjectReference<keen::LocaTag>"),
+           T("keen::HashKey32", 18, 4, fields=[("value", "keen::uint32", 0)]), T("keen::MapMarkerTypeId", 17, 4, inner="keen::HashKey32"),
+           T("keen::MapMarkerType", 18, 80, fields=[("typeName", "keen::LocaTagReference", 0), ("markerId", "keen::MapMarkerTypeId", 16),
+                                                     ("canBeFiltered", "keen::bool", 23), ("isFastTravelDestination", "keen::bool", 24)]),
+           T("keen::BlobArray<keen::MapMarkerType>", 24, 8, inner="keen::MapMarkerType"),
+           T("keen::BlobArray<keen::MapMarkerTypeId>", 24, 8, inner="keen::MapMarkerTypeId"),
+           T("keen::MapMarkerMap", 18, 24, fields=[("keys", "keen::BlobArray<keen::MapMarkerTypeId>", 8), ("values", "keen::BlobArray<keen::MapMarkerType>", 16)]),
+           T("keen::MapMarkerRegistryResource", 18, 24, fields=[("mapMarkers", "keen::MapMarkerMap", 0)])]
+
+
+class ClientLooksMarkers(ClientLooks):
+    def test_map_marker_looks_rows_are_the_clients(self):
+        root = self.client_only("mapMarkerLooks", MARKERS, ("keen::MapMarkerType", "isFastTravelDestination"))
+        # the kinds' id member is checked too: a layout without it fails the source, never names entries by position
+        broken = copy.deepcopy(MARKERS)
+        broken[8]["fields"] = [f for f in broken[8]["fields"] if f["name"] != "markerId"]
+        bad = rc.check(root, rc.TypeDb.from_refl({"types": broken, "side": "client"}))
+        self.assertTrue(any("entries.id markerId" in e for e in bad.errors), bad.errors)
+
+
 class Repository(unittest.TestCase):
     def test_committed_records_are_bound_to_the_trees_common(self):
         self.assertEqual(rc.record_problems(REPO), [])

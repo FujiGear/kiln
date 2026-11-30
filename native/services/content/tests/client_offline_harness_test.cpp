@@ -30,6 +30,7 @@ namespace kc::rbtest {  // registry_model_fakes.cpp: the client's UI bundle (the
 extern const char* const kUiOptions[29];
 std::vector<uint8_t> ui_bundle_bytes();
 std::vector<uint8_t> fog_bytes();
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 
 namespace {
@@ -394,6 +395,28 @@ void proves_intro_offline(const fs::path& dir) {
     const json& s = by.at("intro.afterLogos");
     check(s["read"] == 0.6 && s["allowed"] == json::array({json::array({104, 8})}), "a time: its eight bytes, read in seconds: " + s.dump());
 }
+
+void proves_map_marker_looks_offline(const fs::path& dir) {
+    json types = json::array({T("keen::bool", 1, 1), T("keen::uint8", 2, 1), T("keen::uint32", 6, 4), T("keen::float32", 10, 4),
+                              T("keen::ObjectReference<keen::LocaTag>", 28, 16), T("keen::LocaTagReference", 17, 16, "keen::ObjectReference<keen::LocaTag>"),
+                              T("keen::HashKey32", 18, 4, nullptr, json::array({F("value", "keen::uint32", 0)})),
+                              T("keen::MapMarkerTypeId", 17, 4, "keen::HashKey32"),
+                              T("keen::MapMarkerType", 18, 80, nullptr, json::array({F("typeName", "keen::LocaTagReference", 0), F("markerId", "keen::MapMarkerTypeId", 0x10),
+                                                                                    F("canBeFiltered", "keen::bool", 0x17), F("isFastTravelDestination", "keen::bool", 0x18),
+                                                                                    F("iconDisplaySize", "keen::float32", 0x3c)})),
+                              T("keen::BlobArray<keen::MapMarkerType>", 24, 8, "keen::MapMarkerType"),
+                              T("keen::BlobArray<keen::MapMarkerTypeId>", 24, 8, "keen::MapMarkerTypeId"),
+                              T("keen::MapMarkerMap", 18, 24, nullptr, json::array({F("keys", "keen::BlobArray<keen::MapMarkerTypeId>", 8),
+                                                                                   F("values", "keen::BlobArray<keen::MapMarkerType>", 16)})),
+                              T("keen::MapMarkerRegistryResource", 18, 24, nullptr, json::array({F("mapMarkers", "keen::MapMarkerMap", 0)}))});
+    const std::vector<uint8_t> b = kc::rbtest::marker_bytes({{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}});
+    const json req = look_request(dir, "mapMarkerLooks", types, "d165e819-f603-42a3-8f7d-827e9e8cb97a", "keen::MapMarkerRegistryResource",
+                                  std::string(b.begin(), b.end()));
+    const auto by = proves_shipped(dir, "mapMarkerLooks", req, 1, {});
+    const json& s = by.at("mapMarkerLooks.fastTravelAction");
+    check(s["entry"] == "game:marker_5f4e9d84" && s["read"] == false && s["probe"] == true && s["allowed"] == json::array({json::array({0x40 + 0x18, 1})}),
+          "an array entry: its own element's flag byte, the entry named by its kind's id: " + s.dump());
+}
 }  // namespace
 
 int main() {
@@ -409,7 +432,8 @@ int main() {
                                                                        {"proves_difficulty_ui_offline", proves_difficulty_ui_offline},
                                                                        {"proves_fog_offline", proves_fog_offline},
                                                                        {"proves_map_zoom_offline", proves_map_zoom_offline},
-                                                                       {"proves_intro_offline", proves_intro_offline}};
+                                                                       {"proves_intro_offline", proves_intro_offline},
+                                                                       {"proves_map_marker_looks_offline", proves_map_marker_looks_offline}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

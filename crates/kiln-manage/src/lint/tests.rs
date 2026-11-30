@@ -433,6 +433,7 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
     check("client-look-fog", "none", "fog", "deadly.density", Some("mod"));
     check("client-look-zoom", "kiln", "mapZoom", "levels[2].scale", Some("mod"));
     check("client-look-intro", "none", "intro", "logoFade", Some("mod"));
+    check("client-look-markers", "kiln", "mapMarkerLooks", "fastTravelAction", Some("mod"));
 }
 
 // G13: Kiln's own declared registries are in KL213's table; a pack that edits another linted mod's declared registry gets the

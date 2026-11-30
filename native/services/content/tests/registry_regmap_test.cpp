@@ -419,6 +419,7 @@ int main(int argc, char** argv) {
         client_look_map(argv[1], "fog", 17, {"height.density", "height.extinction"});
         client_look_map(argv[1], "mapZoom", 2, {});
         client_look_map(argv[1], "intro", 4, {});
+        client_look_map(argv[1], "mapMarkerLooks", 1, {});
     }
     // ---- the repository's regmap: every file loads, every row routes as the schema says, the records are whole
     if (argc > 1) {

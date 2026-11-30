@@ -124,7 +124,9 @@ def random_loot(src, g):
 def client_registries(src, side, root=HERE.parent.parent):
     """0.2.0-dev.32.2 (client-looks): the entries of the registries whose source only the client has (regmap/common entries.side
     client: the UI bundle, the fog, the map markers), from this build's own archive, and only on the client: the server has none
-    of their resources and is never asked for one. A one-resource source (kind single) is its resource by GUID."""
+    of their resources and is never asked for one. A one-resource source (kind single) is its resource by GUID; an array source
+    (kind array) the elements of its first resource's list (`array`, a member path: "mapMarkers.values") by their 32-bit `id`
+    member, in the list's order, never by their index (the stable name is the source's unnamed pattern over the id)."""
     out = {}
     if side != "client":
         return out
@@ -135,6 +137,19 @@ def client_registries(src, side, root=HERE.parent.parent):
         if e.get("kind") == "single":
             guid = str(e.get("resourceGuid") or "").lower()
             out[p.stem] = [{"guid": k.guid, "name": "", "id": 0} for k in src.keys(e["resourceType"]) if k.guid.lower() == guid]
+        elif e.get("kind") == "array" and e.get("id"):
+            keys = src.keys(e["resourceType"])
+            if not keys:
+                out[p.stem] = []
+                continue
+            from bootdata import live
+            g = src.g
+            at, at_t = src.path(src.need(e["resourceType"]), e["array"])
+            el = g.resolved(g.inner(g.resolved(at_t)))
+            id_at, _ = src.path(el, e["id"])
+            b = live.Blob(src.kfc.read(keys[0]))
+            first, count = _blob_elements(b, at)
+            out[p.stem] = [{"guid": "", "name": "", "id": b.u32(first + i * el.size + id_at)} for i in range(count)]
     return out
 
 

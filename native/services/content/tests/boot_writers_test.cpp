@@ -32,6 +32,8 @@ std::vector<uint8_t> ui_bundle_bytes();
 std::vector<float> ui_steps(size_t i);
 void fog_types();  // keen::VolumetricFog3Resource in the game's layout, and its shipped values
 std::vector<uint8_t> fog_bytes();
+void marker_types();  // keen::MapMarkerRegistryResource in the game's layout: mapMarkers.values[] of 80-byte kinds
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 
 namespace {
@@ -434,6 +436,43 @@ void intro_writes() {
               "intro." + field + ": its nanoseconds, nothing else (" + (out.empty() ? std::string() : out[0].why) + ")");
     }
 }
+
+// mapMarkerLooks: an array entry (an element of mapMarkers.values) is written through "mapMarkers.values[<its element>]." in the copy:
+// only its own flag's byte changes, never another kind's or the list's root
+void map_marker_looks_writes() {
+    kc::rbtest::marker_types();
+    const map::RegistryMap reg = shipped("mapMarkerLooks");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("mapMarkerLooks");
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}, {0x0000002au, false}};
+    const std::vector<uint8_t> base = kc::rbtest::marker_bytes(kinds);
+    const char* type = "keen::MapMarkerRegistryResource";
+    check(reg.entries.kind == map::EntryKind::Array && reg.entries.array == "mapMarkers.values", "the shipped source: the kinds' list by its path");
+    for (const auto& [element, value] : std::vector<std::pair<int32_t, bool>>{{2, false}, {0, true}, {3, true}}) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"mapMarkerLooks", "game:marker", "fastTravelAction"}, &reg, &reg.rows.at("fastTravelAction"),
+                             rs.fields.at("fastTravelAction"), {set_row(Value::boolean(value))}, element});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, &copy, rb, &out, &notes);
+        const size_t at = 0x40 + 80 * static_cast<size_t>(element) + 0x18;
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && n == 1 && first == at && copy[at] == (value ? 1 : 0),
+              "mapMarkerLooks element " + std::to_string(element) + ": only its own flag (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+    // without its element (a stage that lost it): refused, nothing written at the list's root
+    stage::BootResource rb;
+    rb.type = type, rb.side = "client";
+    rb.fields.push_back({FieldRef{"mapMarkerLooks", "game:marker", "fastTravelAction"}, &reg, &reg.rows.at("fastTravelAction"),
+                         rs.fields.at("fastTravelAction"), {set_row(Value::boolean(false))}});
+    std::vector<uint8_t> copy = base;
+    std::vector<stage::BootOutcome> out;
+    std::vector<std::string> notes;
+    boothook::write(rb.key, type, &copy, rb, &out, &notes);
+    check(out.size() == 1 && !out[0].ok && copy == base, "mapMarkerLooks without its element: refused, nothing written");
+}
 }  // namespace
 
 int main() {
@@ -444,6 +483,7 @@ int main() {
         fog_writes();
         map_zoom_writes();
         intro_writes();
+        map_marker_looks_writes();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

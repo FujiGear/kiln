@@ -289,6 +289,33 @@ public class RegistryTests
     }
 
     [Fact]
+    public void MapMarkerLooksRegistryIsTyped()
+    {
+        // 51: how the map treats each kind of marker on each player's own game, by the kind's own id; its fast-travel action flag
+        Assert.Equal(typeof(RegistryEntries<MapMarkerLookEntry>), typeof(RegistryStage).GetProperty("MapMarkerLooks")!.PropertyType);
+        ClientLook("mapMarkerLooks", 1);
+        Assert.Equal(typeof(bool), typeof(MapMarkerLookEntry).GetProperty("FastTravelAction")!.PropertyType);
+        var cells = new FakeCells();
+        var altar = new MapMarkerLookEntry(RegistryId.Game("marker_1095684e"), cells);
+        Assert.Equal("mapMarkerLooks", altar.Registry);
+        altar.FastTravelAction = false;
+        Assert.Equal([$"set {MapMarkerLookFields.FastTravelAction:x8}[-1] = False"], cells.Edits);
+        // a kind no service names yet: a name made from the id, never empty
+        DisplayNames.ResetForTests();
+        DisplayNames.EntryProvidersEnabled = false;
+        try
+        {
+            Assert.Equal(("Marker 1095684e", DisplayNameSource.Derived), (altar.DisplayName, altar.DisplayNameSource));
+            DisplayNames.RegisterEntries("mapMarkerLooks", id => id == "game:marker_1095684e" ? ("Flame Shrine", DisplayNameSource.Game) : null);
+            Assert.Equal(("Flame Shrine", DisplayNameSource.Game), (altar.DisplayName, altar.DisplayNameSource));
+        }
+        finally
+        {
+            DisplayNames.ResetForTests();
+        }
+    }
+
+    [Fact]
     public void MovementRegistryIsTyped()
     {
         // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall

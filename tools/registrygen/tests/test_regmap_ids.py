@@ -262,6 +262,44 @@ class Entries(unittest.TestCase):
         ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
         self.assertEqual(self.client_rows("intro", {"keen::FbUiBundle": [self.Key(ui)]}), [{"guid": ui, "name": "", "id": 0}])
 
+    def test_map_marker_looks_entries_are_the_kinds_ids_from_the_client_alone(self):
+        """The kinds of the marker registry's list (mapMarkers.values) by their own 32-bit id members, in the list's order; the
+        resource's bytes as the game lays them out (its list's header at 16 of the root, 80-byte kinds, markerId at 16)."""
+        import struct
+
+        class Type:
+            def __init__(self, name, size):
+                self.name, self.size = name, size
+
+        class G:
+            def resolved(self, t):
+                return t
+
+            def inner(self, t):
+                return Type("keen::MapMarkerType", 80) if t.name == "keen::BlobArray<keen::MapMarkerType>" else None
+
+            def get(self, name):
+                return Type(name, 0)
+
+        g = G()
+        ids = [0x5f4e9d84, 0x1095684e, 0xa17072be]
+        blob = bytearray(0x40 + 80 * len(ids))
+        struct.pack_into("<iI", blob, 16, 0x40 - 16, len(ids))
+        for i, k in enumerate(ids):
+            struct.pack_into("<I", blob, 0x40 + 80 * i + 16, k)
+        guid = "d165e819-f603-42a3-8f7d-827e9e8cb97a"
+        src = self.Src({"keen::MapMarkerRegistryResource": [self.Key(guid)]}, {guid: bytes(blob)})
+        src.g = g
+        src.need = lambda name: Type(name, 24)
+        paths = {("keen::MapMarkerRegistryResource", "mapMarkers.values"): (16, Type("keen::BlobArray<keen::MapMarkerType>", 8)),
+                 ("keen::MapMarkerType", "markerId"): (16, Type("keen::MapMarkerTypeId", 4))}
+        src.path = lambda t, dotted: paths[(t.name, dotted)]
+        re_ = self.entries_module()
+        self.assertNotIn("mapMarkerLooks", re_.client_registries(src, "server"))
+        self.assertEqual(src.asked, [])
+        got = re_.client_registries(src, "client")["mapMarkerLooks"]
+        self.assertEqual(got, [{"guid": "", "name": "", "id": k} for k in ids])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

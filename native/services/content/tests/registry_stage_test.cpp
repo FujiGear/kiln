@@ -546,6 +546,16 @@ void intro_stage(const std::string& dir) {
     });
 }
 
+// the tree source reads the kinds through the list's path (a member of a member), as the live bytes do
+void map_marker_looks_stage(const std::string& dir) {
+    client_look_stage(dir, "mapMarkerLooks", "game:marker_a17072be", "fastTravelAction", false, true, "keen::MapMarkerRegistryResource", [](TreeView& v) {
+        json kinds = json::array();
+        for (const auto& [id, fast] : std::vector<std::pair<uint32_t, bool>>{{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}})
+            kinds.push_back({{"markerId", id}, {"isFastTravelDestination", fast}, {"canBeFiltered", true}});
+        v.add("keen::MapMarkerRegistryResource", "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", kinds}}}});
+    });
+}
+
 void client_only_report_is_additive() {
     const Schema schema = generated_schema(); Result result; ReportMeta meta;
     Refusal bad{"bad", "content/bad.json", Stage::Alter, 7, "existing refusal", "", "balance", "game:balance", "levelCap"};
@@ -4165,7 +4175,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"map_zoom_stage", [&] { map_zoom_stage(dir); }}, {"intro_stage", [&] { intro_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"map_zoom_stage", [&] { map_zoom_stage(dir); }}, {"intro_stage", [&] { intro_stage(dir); }}, {"map_marker_looks_stage", [&] { map_marker_looks_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

@@ -482,6 +482,7 @@ public static class DisplayNames
         ["buffs"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
         ["materials"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
         ["terrainMaterials"] = ("Kiln.Content", "Kiln.ContentRegistryNames"),
+        ["mapMarkerLooks"] = ("Kiln.Markers", "Kiln.MarkerRegistryNames"),  // 0.2.0-dev.32.2 (client-looks)
     };
 
     private static readonly HashSet<string> EntryProvidersTried = new(StringComparer.Ordinal);
@@ -700,6 +701,10 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
     /// <summary>The game's skill tree: <c>keen::SkillTreeResource.nodes[] {id, name}</c>.</summary>
     public static readonly GameNameTags Skills = new("keen::SkillTreeResource", "nodes", "id", "name");
 
+    /// <summary>The kinds of map markers (since 0.2.0-dev.32.2): <c>keen::MapMarkerRegistryResource.mapMarkers.values[] {markerId,
+    /// typeName}</c> (a client's resource; most kinds have no name tag).</summary>
+    public static readonly GameNameTags MapMarkers = new("keen::MapMarkerRegistryResource", "mapMarkers.values", "markerId", "typeName");
+
     private readonly object _gate = new();
     private Dictionary<uint, uint>? _tags;
     private Task? _loading;
@@ -776,14 +781,23 @@ internal sealed class GameNameTags(string resourceType, string arrayField, strin
                              Id + 4 <= Stride && Name + NameSize <= Stride;
     }
 
-    /// <summary>The layout from the game's reflection, or null when a type or field is missing or has an unexpected shape.</summary>
+    /// <summary>The layout from the game's reflection, or null when a type or field is missing or has an unexpected shape. The array
+    /// field may be a member of a member (<c>mapMarkers.values</c>): its offset is the sum of the members'.</summary>
     private TagLayout? Layout(GameType type)
     {
-        if (type.Resolved.Field(arrayField) is not { } array) return null;
-        var arrayType = array.Type.Resolved;
-        if (arrayType.Kind != GameTypeKind.BlobArray || arrayType.Inner?.Resolved is not { Kind: GameTypeKind.Struct } element) return null;
+        var at = 0;
+        var owner = type.Resolved;
+        GameType? arrayType = null;
+        foreach (var part in arrayField.Split('.'))
+        {
+            if (arrayType is not null) owner = arrayType;
+            if (owner.Field(part) is not { } member) return null;
+            at += member.Offset;
+            arrayType = member.Type.Resolved;
+        }
+        if (arrayType is null || arrayType.Kind != GameTypeKind.BlobArray || arrayType.Inner?.Resolved is not { Kind: GameTypeKind.Struct } element) return null;
         if (element.Field(idField) is not { } id || element.Field(nameField) is not { } name) return null;
-        var l = new TagLayout(array.Offset, element.Size, id.Offset, id.Type.Size, name.Offset, name.Type.Size);
+        var l = new TagLayout(at, element.Size, id.Offset, id.Type.Size, name.Offset, name.Type.Size);
         return l.Valid ? l : null;
     }
 

@@ -267,3 +267,11 @@
 [KILNX031]Kiln.Registry.IntroEntry.MenuFade.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.IntroEntry.MenuFade.set -> void
 [KILNX031]Kiln.Registry.RegistryStage.Intro.get -> Kiln.Registry.IntroEntry!
+[KILNX031]Kiln.Registry.MapMarkerLookEntry
+[KILNX031]Kiln.Registry.MapMarkerLookEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.MapMarkerLookEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.MapMarkerLookEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.MapMarkerLookEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.MapMarkerLookEntry.FastTravelAction.get -> bool
+[KILNX031]Kiln.Registry.MapMarkerLookEntry.FastTravelAction.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.MapMarkerLooks.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MapMarkerLookEntry!>!

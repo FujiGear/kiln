@@ -7655,6 +7655,29 @@
         }
       },
       "retired": {}
+    },
+    "mapMarkerLooks": {
+      "id": 51,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "fastTravelAction": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly"
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}

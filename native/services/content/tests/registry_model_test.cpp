@@ -9,6 +9,7 @@
 // with gd::resolve / gd::node_json) on hand-made types.
 #include <cstdarg>
 #include <cstdio>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -33,6 +34,8 @@ std::vector<uint8_t> ui_bundle_bytes();
 std::vector<float> ui_steps(size_t i);
 void fog_types();
 std::vector<uint8_t> fog_bytes();
+void marker_types();
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 }  // namespace kc
 
@@ -628,6 +631,39 @@ void intro_model(const std::string& dir) {
         check(v && v->numeric() && std::abs(v->as_double() - seconds) < 1e-9, "intro." + field + ": seconds from the nanoseconds: " + (v ? v->to_json().dump() : why));
     }
     check(c.m->take_notes().empty(), "no note on the client");
+}
+
+// mapMarkerLooks: one entry per kind of marker, named by its own 32-bit id (game:marker_<8 hex>), never its place in the game's list:
+// a reordered list gives the same ids, and each id keeps its own flag
+void map_marker_looks_model(const std::string& dir) {
+    kc::rbtest::marker_types();
+    const std::string guid = "d165e819-f603-42a3-8f7d-827e9e8cb97a";
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}, {0x0000002au, false}};
+    client_look_server_side(dir, "mapMarkerLooks", guid, "keen::MapMarkerRegistryResource", kc::rbtest::marker_bytes(kinds));
+    for (const bool reversed : {false, true}) {
+        auto order = kinds;
+        if (reversed) std::reverse(order.begin(), order.end());
+        ClientLook c(dir, "client", guid, "keen::MapMarkerRegistryResource", kc::rbtest::marker_bytes(order));
+        std::string want;
+        for (const auto& [id, fast] : order) {
+            char b[32];
+            std::snprintf(b, sizeof b, "game:marker_%08x", id);
+            want += (want.empty() ? "" : ",") + std::string(b);
+        }
+        check(ids_of(*c.m, "mapMarkerLooks") == want, "the kinds by their own ids, in the list's order: " + ids_of(*c.m, "mapMarkerLooks"));
+        std::string why;
+        for (const auto& [id, fast] : kinds) {
+            char b[32];
+            std::snprintf(b, sizeof b, "game:marker_%08x", id);
+            const model::Entry* e = c.m->find("mapMarkerLooks", b);
+            check(e && e->num == id, std::string(b) + ": found by its id, its number the kind's id");
+            const auto& es = *c.m->entries("mapMarkerLooks", &why);
+            const size_t i = static_cast<size_t>(e - es.data());
+            const auto v = c.m->value("mapMarkerLooks", i, "fastTravelAction", &why);
+            check(v && *v == Value::boolean(fast), std::string(b) + ": its own flag wherever the list puts it: " + (v ? v->to_json().dump() : why));
+        }
+        check(c.m->take_notes().empty(), "no note on the client");
+    }
 }
 
 void live_bytes(const std::string& dir) {
@@ -1388,7 +1424,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"difficulty_ui_model", difficulty_ui_model}, {"fog_model", fog_model}, {"map_zoom_model", map_zoom_model}, {"intro_model", intro_model}, {"map_marker_looks_model", map_marker_looks_model}, {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

@@ -136,6 +136,11 @@ public sealed class RegistryStage
     /// game:1_player): the step heights, the fall damage distances and the map's discovery range (read at use: editable live),
     /// and the slope angles (taken when a character is made: editable only at game start). Since 0.2.0-dev.32.1.</summary>
     public RegistryEntries<MovementEntry> Movement { get { Context.Ensure(); return new(this, "movement", static (id, cells) => new(id, cells)); } }
+    /// <summary>How the map treats each kind of map marker on this player's game, by Kiln id (game:marker_&lt;the kind's 32-bit id in
+    /// hex&gt;, never its place in the game's list): whether it offers the fast-travel action on it (presentation, not permission);
+    /// client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or compared at the
+    /// join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    public RegistryEntries<MapMarkerLookEntry> MapMarkerLooks { get { Context.Ensure(); return new(this, "mapMarkerLooks", static (id, cells) => new(id, cells)); } }
     /// <summary>The singleton balance table. Its restart fields are editable only at game start.</summary>
     public BalanceEntry Balance { get { Context.Ensure(); return new(new("game:balance"), Cells("balance", "game:balance")); } }
     /// <summary>The world's build rules from its scene (no-build zones, the big dungeons' playable areas). Restart fields: editable
