@@ -376,6 +376,33 @@ public class RegistryTests
         Assert.True(RegistrySchema.Find("balance.flameLevelMax")!.ReadOnly);
     }
 
+    // EMBER Q2: balance's other names (its page's "Other names"): playerLevelMax is xpCurve.levelMax, shroudTime is fogResistance;
+    // both names reach the same cells, and RegistrySchema.Find reads the other name as the field
+    [Fact]
+    public void BalanceAliasesAreTheSameFields()
+    {
+        var c = new FakeCells();
+        var b = new BalanceEntry(RegistryId.Game("balance"), c);
+        b.PlayerLevelMax = 120;
+        b.ShroudTime.Base = 300;
+        b.ShroudTime.PerFlameLevel = 30;
+        Assert.Equal(new[]
+        {
+            $"set {BalanceFields.XpCurveLevelMax:x8}[-1] = 120",
+            $"set {BalanceFields.FogResistanceBase:x8}[-1] = 300",
+            $"set {BalanceFields.FogResistancePerFlameLevel:x8}[-1] = 30",
+        }, c.Edits);
+        Assert.Equal(120, b.XpCurve.LevelMax);
+        Assert.Equal(300, b.FogResistance.Base);
+        Assert.Same(RegistrySchema.Find("balance.xpCurve.levelMax"), RegistrySchema.Find("balance.playerLevelMax"));
+        Assert.Same(RegistrySchema.Find("balance.fogResistance.base"), RegistrySchema.Find("balance.shroudTime.base"));
+        Assert.Same(RegistrySchema.Find("balance.fogResistance.perFlameLevel"), RegistrySchema.Find("balance.shroudTime.perFlameLevel"));
+        Assert.Null(RegistrySchema.Find("balance.shroudTime"));  // a struct is no field, under either name
+        Assert.Equal("0.1.3", RegistrySchema.Versions["balance"]);
+        // one property per field carries its [RegistryField]: the other name's property does not
+        Assert.Null(typeof(BalanceEntry).GetProperty(nameof(BalanceEntry.PlayerLevelMax))!.GetCustomAttribute<RegistryFieldAttribute>());
+    }
+
     [Fact]
     public void ReadOnlyFieldsHaveNoSetter()
     {

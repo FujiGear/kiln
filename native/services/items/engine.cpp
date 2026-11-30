@@ -9,6 +9,7 @@
 #include "upgrade_logic.h"
 #include "equip_logic.h"
 #include "storage_guard.h"
+#include "xfer_logic.h"
 
 #include <windows.h>
 
@@ -1150,15 +1151,22 @@ void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMo
 // ---- the game's own transaction, seen from the quick-stack / move-all hooks ----
 std::atomic<void*> g_tx_registry{nullptr};  // the ECS registry whose component map the tx words were checked against
 
-bool access_from_tx_impl(void* tx, Access* a) {
-    if (!tx || !E.job_storage || !E.component_map_find) return false;
+bool access_from_tx_impl(void* tx, Access* a, TxWhy* why) {
+    auto no = [why](TxCheck c, int accessor = -1) {
+        why->check = c;
+        why->accessor = accessor;
+        return false;
+    };
+    if (!tx || !E.job_storage || !E.component_map_find) return no(TxCheck::NoSymbols);
     auto* w = static_cast<void**>(tx);
     a->ctx = w[0];
-    if (!a->ctx) return false;
+    if (!a->ctx) return no(TxCheck::NoContext);
     a->job = *static_cast<void**>(a->ctx);
-    if (!a->job) return false;
+    if (!a->job) return no(TxCheck::NoJob);
     a->storage = E.job_storage(a->job);
-    if (!a->storage || rd<uint8_t>(a->storage, 8) != 0) return false;  // the server world only
+    if (!a->storage) return no(TxCheck::NoStorage);
+    // the server world only: a hosting client's prediction and client worlds run the player's transfer too
+    if (const TxCheck world = world_check(rd<uint8_t>(a->storage, 8)); world != TxCheck::Ok) return no(world);
     a->items = w[1];
     a->balancing = w[2];
     a->attributes = w[0xF];
@@ -1169,17 +1177,18 @@ bool access_from_tx_impl(void* tx, Access* a) {
     a->acc[A_ITEMSTATE] = reinterpret_cast<uint64_t>(w[5]);
     a->acc[A_OWNER] = reinterpret_cast<uint64_t>(w[0x12]);
     a->acc[A_SLOTSEL] = reinterpret_cast<uint64_t>(w[0x1D]);
-    if (!a->items) return false;
+    if (!a->items) return no(TxCheck::NoItems);
     void* registry = *static_cast<void**>(a->storage);
-    if (!registry) return false;
+    if (!registry) return no(TxCheck::NoRegistry);
     if (g_tx_registry.load(std::memory_order_acquire) == registry) return true;
     for (int i = 0; i < A_COUNT; ++i) {
-        if (!a->acc[i]) return false;
+        if (!a->acc[i]) return no(TxCheck::NullAccessor, i);
         const uint32_t h = kAccHashes[i];
         const uint16_t* p = E.component_map_find(static_cast<uint8_t*>(registry) + E.registry_components, &h);
-        if (!p || *reinterpret_cast<const uint16_t*>(a->acc[i]) != *p) return false;
+        if (!p || *reinterpret_cast<const uint16_t*>(a->acc[i]) != *p) return no(TxCheck::Accessor, i);
     }
     g_tx_registry.store(registry, std::memory_order_release);
+    why->check = TxCheck::Ok;
     return true;
 }
 }  // namespace
@@ -1408,15 +1417,21 @@ uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t 
 }
 
 namespace {
-bool access_from_tx_reads_impl(void* tx, Access* a) {
-    if (!tx || !E.job_storage || !E.component_map_find) return false;
+bool access_from_tx_reads_impl(void* tx, Access* a, TxWhy* why) {
+    auto no = [why](TxCheck c, int accessor = -1) {
+        why->check = c;
+        why->accessor = accessor;
+        return false;
+    };
+    if (!tx || !E.job_storage || !E.component_map_find) return no(TxCheck::NoSymbols);
     auto* w = static_cast<void**>(tx);
     a->ctx = w[0];
-    if (!a->ctx) return false;
+    if (!a->ctx) return no(TxCheck::NoContext);
     a->job = *static_cast<void**>(a->ctx);
-    if (!a->job) return false;
+    if (!a->job) return no(TxCheck::NoJob);
     a->storage = E.job_storage(a->job);
-    if (!a->storage || rd<uint8_t>(a->storage, 8) != 0) return false;  // the server world only
+    if (!a->storage) return no(TxCheck::NoStorage);
+    if (const TxCheck world = world_check(rd<uint8_t>(a->storage, 8)); world != TxCheck::Ok) return no(world);  // the server world only
     a->items = w[1];
     a->balancing = w[2];
     a->attributes = w[0xF];
@@ -1427,33 +1442,46 @@ bool access_from_tx_reads_impl(void* tx, Access* a) {
     a->acc[A_ITEMSTATE] = reinterpret_cast<uint64_t>(w[5]);
     a->acc[A_OWNER] = reinterpret_cast<uint64_t>(w[0x12]);
     a->acc[A_SLOTSEL] = reinterpret_cast<uint64_t>(w[0x1D]);
-    if (!a->items) return false;
+    if (!a->items) return no(TxCheck::NoItems);
     void* registry = *static_cast<void**>(a->storage);
-    if (!registry) return false;
+    if (!registry) return no(TxCheck::NoRegistry);
     for (const int i : {static_cast<int>(A_SETUP), static_cast<int>(A_INVENTORY)}) {
-        if (!a->acc[i]) return false;
+        if (!a->acc[i]) return no(TxCheck::NullAccessor, i);
         const uint32_t h = kAccHashes[i];
         const uint16_t* p = E.component_map_find(static_cast<uint8_t*>(registry) + E.registry_components, &h);
-        if (!p || *reinterpret_cast<const uint16_t*>(a->acc[i]) != *p) return false;
+        if (!p || *reinterpret_cast<const uint16_t*>(a->acc[i]) != *p) return no(TxCheck::Accessor, i);
     }
+    why->check = TxCheck::Ok;
     return true;
 }
 }  // namespace
 
-bool access_from_tx_reads(void* tx, Access* a) {
+bool access_from_tx_reads(void* tx, Access* a, TxWhy* why) {
     __try {
-        return access_from_tx_reads_impl(tx, a);
+        return access_from_tx_reads_impl(tx, a, why);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        why->check = TxCheck::Fault;
+        return false;
+    }
+}
+
+bool access_from_tx_reads(void* tx, Access* a) {
+    TxWhy why;
+    return access_from_tx_reads(tx, a, &why);
+}
+
+bool access_from_tx(void* tx, Access* a, TxWhy* why) {
+    __try {
+        return access_from_tx_impl(tx, a, why);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        why->check = TxCheck::Fault;
         return false;
     }
 }
 
 bool access_from_tx(void* tx, Access* a) {
-    __try {
-        return access_from_tx_impl(tx, a);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    TxWhy why;
+    return access_from_tx(tx, a, &why);
 }
 
 bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code) {

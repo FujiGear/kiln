@@ -346,6 +346,32 @@ public sealed class NetChannel : IDisposable
             handler, direction);
     }
 
+    /// <summary>
+    /// Raised when this channel starts to reach a peer, with that peer: on a client, the server (its WELCOME has the channel
+    /// under the same version, or a later channel table adds it); on a server, a client whose game has the channel (its
+    /// handshake, or its game opening the channel later). From then on <see cref="SendToServer{T}"/> (client) or
+    /// <see cref="SendTo{T}(NetPeer, T)"/> (server) to that peer can deliver, and that peer's messages on this channel reach
+    /// its handlers. Raised again after a reconnect. Client: the main thread; server: the tick thread. A handler runs as the
+    /// mod that added it and goes when that mod unloads. One added while the channel already reaches a peer is not called for
+    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). Since 0.2.0-dev.32.1.
+    /// </summary>
+    /// <example><code>
+    /// var ch = Network.Channel("mymod:main", "1", required: false).Register&lt;Hello&gt;(OnHello, NetDirection.ToServer);
+    /// ch.Ready += peer => { if (peer.IsServer) ch.SendToServer(new Hello()); };   // the first send that can arrive
+    /// if (ch.ReachesServer) ch.SendToServer(new Hello());                          // already connected
+    /// </code></example>
+    public event Action<NetPeer>? Ready
+    {
+        add => NetChannelReady.Add(this, value);
+        remove => NetChannelReady.Remove(this, value);
+    }
+
+    /// <summary>Client side: this channel reaches the server now (connected to a Kiln server that has it under the same
+    /// version, handshake done): <see cref="SendToServer{T}"/> can deliver. Any thread. Since 0.2.0-dev.32.1.</summary>
+    [ClientOnly]
+    [AnyThread]
+    public bool ReachesServer => !Closed && NetEngine.ServerLink is { State: NetPeerState.Ready } link && link.HasChannel(Name);
+
     /// <summary>Receives every message of this channel whose id has no registered type (raw bytes).</summary>
     public NetChannel OnRaw(NetRawHandler handler)
     {

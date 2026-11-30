@@ -21,6 +21,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <unordered_set>
 
@@ -589,6 +590,11 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
             errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": " + perr);
             continue;
         }
+        // a leaf value, and the ids that follow it below: no path is resolved through them (store_layout_pending). What
+        // pair_tooltip reads from memory (a config's locaTag and valueFormat, a row's locaId) is flushed before the next path, as before.
+        const std::string leaf_name = last_name(r.path);
+        std::optional<StoreLeafPuts> leaf;
+        if (leaf_name != "locaTag" && leaf_name != "valueFormat" && leaf_name != "locaId") leaf.emplace();
         if (reset) store_drop(owner, at);
         else if (!put(owner, seq, section, e, r.path, f, at, b, source)) {
             errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": not readable");
@@ -1469,9 +1475,12 @@ int gd_item_path(KilnOwner owner, uint64_t seq, const Entry& e, const std::strin
     std::lock_guard lock(store_mutex());
     const GRegistry& I = greg(KILN_GD_ITEMS);
     if (!I.type) return 0;
-    {
+    // Resolve against the effective layers (see gd_pack_sections): pending list headers, drops and reverts are written first.
+    // Values put as leaves (a config's value, an item field) move no path, so a sync document's thousands of item config values
+    // no longer cost a write batch each (EMBER #3); they are written with the rest at the document's end.
+    if (store_layout_pending()) {
         std::string ferr;
-        store_flush(&ferr);  // resolve against the effective layers (see gd_pack_sections)
+        store_flush(&ferr);
     }
     GEntry g;
     g.id = e.id, g.name = e.name, g.addr = e.addr;

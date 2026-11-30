@@ -775,6 +775,7 @@ namespace {
 struct Renamer {
     const Schema& schema;
     std::vector<std::string> notes;
+    bool aliased = false;  // an alias was read as its field (EMBER Q2): no note, the edit simply names the field
     // name through every step of registry reg, oldest first; empty: no step renames it
     std::string chain(const RegistrySpec& reg, const std::string& name, bool field, std::string* steps) const {
         std::string cur = name, first, last;
@@ -793,7 +794,8 @@ struct Renamer {
     void note(const RegistrySpec& reg, const std::string& from, const std::string& to, const std::string& steps, bool field) {
         notes.push_back((field ? reg.name + "." + from + " -> " + reg.name + "." + to : from + " -> " + to) + " (" + steps + ")");
     }
-    // A field path ("stackSize", "inputs[2].count", "inputs[*].item"): renamed only where this schema does not have it.
+    // A field path ("stackSize", "inputs[2].count", "inputs[*].item"): renamed only where this schema does not have it. Another
+    // name of a field (the schema's aliases: "playerLevelMax") is read as that field first.
     void field(const RegistrySpec& reg, json* f) {
         if (!f->is_string()) return;
         const std::string path = f->get<std::string>();
@@ -801,6 +803,11 @@ struct Renamer {
         const size_t open = path.find('[');
         if (open == std::string::npos) {
             if (reg.field(path)) return;
+            if (const auto a = reg.aliases.find(path); a != reg.aliases.end()) {
+                *f = a->second;
+                aliased = true;
+                return;
+            }
             const std::string to = chain(reg, path, true, &steps);
             if (!to.empty()) note(reg, path, to, steps, true), *f = to;
             return;
@@ -851,8 +858,8 @@ struct Renamer {
             if (k.empty()) k = it.key();
             if (const auto seen = written.find(k); seen != written.end()) {
                 if (error.empty())
-                    error = "names " + what + k + " twice (" + (seen->second == k ? it.key() : seen->second) + " is its name before a schema migration): " +
-                            "use " + k + " only";
+                    error = "names " + what + k + " twice (" + (seen->second == k ? it.key() : seen->second) +
+                            " is another name of it: an alias, or its name before a schema migration): use " + k + " only";
                 return;
             }
             written[k] = it.key();
@@ -1057,16 +1064,16 @@ bool parse_batch(const json& doc, const Schema& schema, Batch* out, std::vector<
             // id migrations first: an old field or id is read as the running schema's before the edit is checked and matched
             const RegistrySpec* reg = e.is_object() && e.contains("registry") && e["registry"].is_string() ? schema.registry(e["registry"].get<std::string>()) : nullptr;
             bool any_steps = false;
-            if (reg) any_steps = !reg->migrations.empty();
+            if (reg) any_steps = !reg->migrations.empty() || !reg->aliases.empty();  // EMBER Q2: aliases are read here too
             for (const auto& [n, r] : schema.registries) any_steps = any_steps || (!r.migrations.empty() && reg);
             if (any_steps) {
                 json m = e;
-                Renamer rn{schema, {}, {}};
+                Renamer rn{schema, {}, false, {}};
                 rn.edit(*reg, &m);
                 if (!rn.error.empty()) {
                     ok = false;
                     why = "the edit " + rn.error;
-                } else if (!rn.notes.empty()) {
+                } else if (!rn.notes.empty() || rn.aliased) {
                     for (const std::string& note : rn.notes) out->migrated.push_back("#" + std::to_string(x.n) + ": " + note);
                     ok = edit_of(m, *out, schema, &x, &why);
                 } else {

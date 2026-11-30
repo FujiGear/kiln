@@ -554,6 +554,44 @@ void hook_tests() {
           "report: one record on the tick thread, from, to, kept and moved");
     g_reports.clear();
 
+    // EMBER #1: a hosting client's prediction world runs the player's quick stack too (its storage kind byte is 1). That
+    // copy passes straight through and the hooks stay on: the server world's quick stack after it still keeps the slot.
+    // (Before: the hooks took it for a broken layout and passed everything through from then on.)
+    fill_for_transfer();
+    g_storage_bytes[8] = 1;
+    g_vanilla_calls = 0;
+    call_qs(B, A, tx, out);
+    g_storage_bytes[8] = 0;
+    xfer_status(&st);
+    check(g_vanilla_calls == 1 && count_at(A, 2) == 0 && st.transfer_hooks == 1 && !std::strstr(st.detail, "pass through"),
+          "EMBER #1: the prediction world's copy of a quick stack passes through untouched and the hooks stay on");
+    check(std::strstr(st.detail, "a sort ignores the keep rules") != nullptr,
+          "a build without the sort's hook points says so in the status (the fake has none)");
+    xfer_deliver();
+    check(g_reports.empty(), "EMBER #1: the prediction world's copy is not reported");
+    fill_for_transfer();
+    call_qs(B, A, tx, out);
+    check(count_at(A, 2) == 4 && item_at(A, 2) == WOOD && count_at(A, 0) == 0,
+          "EMBER #1: the server world's quick stack after it still keeps the locked slot");
+    xfer_deliver();
+    check(g_reports.size() == 1 && g_reports[0].kept == 1, "EMBER #1: and that one is reported, with its kept stack");
+    g_reports.clear();
+    {
+        KilnItemsTransferRule sort_only{sizeof sort_only, KILN_TRANSFER_KEEP_SLOT, KILN_TRANSFER_SORT, 0, 0, 0, KILN_SLOT_ID(A, 0)};
+        KilnItemsTransferRule sort_deny{sizeof sort_deny, KILN_TRANSFER_DENY, KILN_TRANSFER_SORT, B, 0, 0, 0};
+        KilnItemsTransferRule bad_kind{sizeof bad_kind, KILN_TRANSFER_KEEP_SLOT, 8, 0, 0, 0, KILN_SLOT_ID(A, 0)};
+        uint64_t h1 = 0, h2 = 0, h3 = 0;
+        check(xfer_add_rule(7, &sort_only, &h1) == KILN_OK && xfer_add_rule(7, &sort_deny, &h2) == KILN_ERR_INVALID_ARGUMENT &&
+                  xfer_add_rule(7, &bad_kind, &h3) == KILN_ERR_INVALID_ARGUMENT,
+              "the sort kind: a keep of the sort registers; a deny of the sort alone and an unknown kind bit are refused");
+        fill_for_transfer();
+        call_qs(B, A, tx, out);
+        check(count_at(A, 0) == 0, "a keep of the sort alone does not keep a stack in a quick stack");
+        xfer_deliver();
+        g_reports.clear();
+        xfer_end(h1);
+    }
+
     // deny cancels
     fill_for_transfer();
     KilnItemsTransferRule dr{sizeof dr, KILN_TRANSFER_DENY, KILN_TRANSFER_QUICK_STACK, B, 0, 0, 0};
@@ -646,6 +684,30 @@ void hook_tests() {
     const double ns = (t1.QuadPart - t0.QuadPart) * 1e9 / f.QuadPart / 200000;
     std::printf("INFO a hooked quick stack with nothing registered: %.0f ns per call (fake work included)\n", ns);
     check(ns < 2000, "the pass-through costs well under 2 microseconds per call");
+
+    // last (the hooks stay off for the process): a server-world transaction whose layout does not check out turns them
+    // off, the status says so and names the check (Items.Transfers.Available follows transfer_hooks), and new rules
+    // are refused with KILN_ERR_UNAVAILABLE
+    uint64_t late = 0;
+    KilnItemsTransferRule kr2{sizeof kr2, KILN_TRANSFER_KEEP_SLOT, 0, 0, 0, 0, KILN_SLOT_ID(A, 2)};
+    check(xfer_add_rule(8, &kr2, &late) == KILN_OK, "broken layout: a rule registers before");
+    g_tx_registry.store(nullptr);  // the accessors are checked again
+    FakeTx bad;
+    bad.words[4] = &g_type[T_FUEL];  // the Inventory accessor of another component type
+    fill_for_transfer();
+    g_vanilla_calls = 0;
+    call_qs(B, A, bad, out);
+    xfer_status(&st);
+    std::printf("INFO broken: hooks %u detail '%s'\n", st.transfer_hooks, st.detail);
+    check(g_vanilla_calls == 1 && count_at(A, 2) == 0 && st.transfer_hooks == 0 && std::strstr(st.detail, "Inventory accessor") &&
+              !(st.reserved & KILN_ITEMS_HAS_SORT_KEEP),
+          "broken layout: the call passes through, transfer_hooks is 0 and the detail names the Inventory accessor");
+    fill_for_transfer();
+    call_qs(B, A, tx, out);
+    uint64_t refused = 0;
+    check(count_at(A, 2) == 0 && xfer_add_rule(8, &kr2, &refused) == KILN_ERR_UNAVAILABLE,
+          "broken layout: the hooks pass through until a restart, and a new rule is refused");
+    xfer_end_owner(8);
 }
 
 Result12* no_transfer(void* p) { return static_cast<Result12*>(p); }

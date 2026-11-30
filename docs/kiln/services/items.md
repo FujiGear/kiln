@@ -7,7 +7,7 @@ entity, and the change is replicated and saved like a vanilla one. Evidence and 
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.gear`, `items.gear.rolls`); `sigdb/symbols/server.d/dev29-10-equipment-sets.json` (`items.equip_sets`, used by the client unchanged) |
+| Symbols | `sigdb/symbols/server.d/items.json` (features `items.transaction`, `items.program`, `items.read`, `items.catalog`, `items.scan`, `items.recipe`, `items.fuel`, `items.pide_options`, `items.move`, `items.transfer`, `items.transfer.sort`, `items.names`, `items.rename`, `items.instances`, `items.equip`, `items.gear`, `items.gear.rolls`); `sigdb/symbols/server.d/dev29-10-equipment-sets.json` (`items.equip_sets`, used by the client unchanged) |
 | C table | `native/core/abi/services/kiln_items.h` (`kiln.items` v6: v1 + water + moves, container names, transfer rules and events + item instances + equip and unequip + equipment sets) |
 | Native | `native/services/items/` → `kiln/services/kiln-items.dll` |
 | Managed | `managed/services/Kiln.Items/` → `kiln/host/Kiln.Items.dll` (namespace `Kiln`, class `Items`) |
@@ -324,6 +324,31 @@ transaction, in the step it runs, so nothing changes between the check and the m
 - Tests: `native/services/items/tests/move_test.cpp` (`checked_move_test`), `managed/tests/Kiln.Items.Tests/CheckedMoveTests.cs`;
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
+
+**Transfer rules in a world a player hosts, and in the game's sort** (0.2.0-dev.32.1, EMBER #1, thanks JaceTheGrayOne).
+- A hosting client runs a player's quick stack and move all twice in one process: in its server world, the real one, and as
+  its own prediction (`inventory_actions` is a predicted program, docs/re/player-state.md). Up to 0.2.0-dev.32 the hooks took
+  the prediction's transaction (its storage is not the server world's) for a layout they did not know, logged "the game's
+  transaction does not match the layout kiln.items knows" and passed every transfer through from then on, while
+  `Items.Transfers.Available` stayed true. Now another world's copy passes through untouched and the hooks stay on; the
+  server world's transfer keeps, denies and reports as on a dedicated server. Only a server-world transaction that does not
+  check out turns them off (until a restart): kiln.log and `Items.Transfers.Status().Detail` name the check (the ProgramContext,
+  the job, the storage, the item registry or which accessor), `status2.transfer_hooks` is 0, `Items.Transfers.Available` is
+  false (read live) and the `items.transfer` row says why within 25 steps; a new rule, handler or report listener is then
+  refused (`KILN_ERR_UNAVAILABLE`).
+- The game's sort (Sort Inventory) leaves the stacks of `Keep` and `KeepItem` rules in their slots and puts nothing over them
+  (feature `items.transfer.sort`: three mid hooks in the sort handler, installed with the transfer hooks; docs/re/items.md
+  section 13). The default `TransferKinds.Any` covers the sort, so rules written before keep working there; `TransferKinds.Sort`
+  (native `KILN_TRANSFER_SORT`, 4) is the sort alone. `Deny` does not stop a sort (it moves nothing in or out;
+  `ContainerActionEvent` cancels one) and refuses the sort's bit alone. No `InventoryTransferEvent`, report or handler call
+  for a sort. `Items.Transfers.SortKeepsAvailable` (native: `KILN_ITEMS_HAS_SORT_KEEP` in `status2.reserved`) says whether
+  a sort keeps them on this build. Another world's sort is left alone too.
+- Tests: `native/services/items/tests/xfer_logic_test.cpp` (the world check, the failed check's words, which slots a sort
+  keeps and where its stacks go: host, no Wine), `move_test.cpp` (the prediction world's copy and a broken layout against the
+  fake inventory world), `sort_keep_sigdb_test.py` (the sort's three sites, their registers and the skip target on both
+  exes), `managed/tests/Kiln.Items.Tests/TransferRulesTests.cs`. Not seen in a real game yet: what the host's own screen shows
+  for the prediction's copy that the server's answer corrects (the same as a joined player on a dedicated server), and a
+  sort with a kept slot.
 
 C (header size >= `sizeof(KilnItemsApi)` of v3): `move` (a `KilnItemsMoveRequest`: STACK, QUICK_STACK or MOVE_ALL; callback with a
 `KilnItemsMoveResult` and its ledger, tick thread Pre), `container_name` (tick thread), `transfer_rule` / `transfer_listen` /

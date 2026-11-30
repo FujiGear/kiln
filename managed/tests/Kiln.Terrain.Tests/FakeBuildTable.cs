@@ -89,6 +89,8 @@ internal static unsafe class FakeBuildTable
     [StructLayout(LayoutKind.Sequential)]
     private struct Vec { public double X, Y, Z; }
     public static uint BlockRequestSize, BlockFlags, FindFlags;
+    /// <summary>KilnBuildWrite.flags of the last write_cells call.</summary>
+    public static uint LastWriteFlags;
     public static double TerrainScale, TerrainExpiry, SphereRadius, SphereMargin, SphereMinimum;
     public static byte SelectionFirst;
     public static uint BreakRefusalCode;
@@ -187,6 +189,7 @@ internal static unsafe class FakeBuildTable
     {
         lock (Lock)
         {
+            LastWriteFlags = w->Flags;
             if (!_loaded)
             {
                 r->Flags = 1u << 4; // KILN_BUILD_R_NOT_LOADED

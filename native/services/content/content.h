@@ -420,6 +420,20 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
 std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
+// Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
+// memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one.
+struct StoreLeafPuts {
+    StoreLeafPuts();
+    ~StoreLeafPuts();
+    StoreLeafPuts(const StoreLeafPuts&) = delete;
+    StoreLeafPuts& operator=(const StoreLeafPuts&) = delete;
+};
+// A change is waiting for the next flush that may move where a path through memory leads (a list header, a drop, a revert,
+// anything not put as a leaf value). gd_item_path flushes before it resolves only then: a flush per item config value made
+// a write batch (two VirtualQuery and two VirtualProtect calls) per value of a big content state on the joining game's
+// main thread (EMBER #3).
+bool store_layout_pending();
+uint64_t store_flush_count();  // flushes that had something to write since the start (kiln.log's apply line)
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn);
 std::string owner_label(KilnOwner owner);
 void set_owner_label(KilnOwner owner, const std::string& label);

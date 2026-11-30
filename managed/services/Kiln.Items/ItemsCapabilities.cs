@@ -192,6 +192,7 @@ public static unsafe partial class Items
             {
                 if (step % 25 != 0) return;
                 RefreshMoves();
+                RefreshTransfers();
                 RefreshEquip();
                 RefreshGiveEquip();
                 RefreshEquipSets();
@@ -410,6 +411,14 @@ public static unsafe partial class Items
         _moves = now;
         _movesEpoch = Capabilities.CurrentBinding.Epoch;
         Capabilities.Report(Caps.Moves, now.Item1, now.Item2, now.Item3);
+    }
+
+    // items.transfer follows kiln.items every 25 steps (EMBER #1): when a server-world transaction did not check out, the
+    // hooks are off until a restart and the row says why (lowered only, never raised; Items.Transfers.Available reads it
+    // live as well)
+    private static void RefreshTransfers()
+    {
+        if (Status3() is { TransferHooks: false } s3 && Capabilities.Is(Caps.Transfer)) Off(Caps.Transfer, s3.Detail, Caps.Transaction);
     }
 
     // items.equip follows what kiln.items says every 25 steps: off for good when its program was refused or broke; off for

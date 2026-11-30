@@ -132,6 +132,21 @@
       "type": "string",
       "pattern": "^[A-Z][A-Za-z0-9]*$",
       "description": "The C# name of an entry (ItemEntry is typeName Item + Entry); default: the registry's name in Pascal case."
+    },
+    "aliases": {
+      "type": "object",
+      "description": "Other names of fields (since 0.2.0-dev.32.1): an edit naming one is read as the field. A leaf alias names one scalar field; a struct alias names a struct at the root, every leaf of it under the alias's name. Reports and conflicts name the field.",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["of", "doc", "since"],
+        "properties": {
+          "of": { "type": "string", "description": "The field (\"xpCurve.levelMax\") or the struct at the root (\"fogResistance\") it names." },
+          "doc": { "type": "string", "minLength": 1, "description": "Why the other name." },
+          "since": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "The schema version that added it." }
+        }
+      }
     }
   },
   "allOf": [

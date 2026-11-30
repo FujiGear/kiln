@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.NetChannel.ReachesServer.get -> bool
+Kiln.NetChannel.Ready -> System.Action<Kiln.NetPeer!>?

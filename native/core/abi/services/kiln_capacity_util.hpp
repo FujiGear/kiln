@@ -319,7 +319,10 @@ inline bool pending_store_write(const pending_io::TrustedBase& base,const std::f
     PendingScan stats;pending_files_bounded(base,root,&stats);
     pending_io::Directory mod;
     uint64_t old=UINT64_MAX;
-    if (mod.open(base,file.parent_path())) old=mod.size(file.filename());
+    // Only a file that is there has an old size: a definition written for the first time is no refusal (EMBER #4: the
+    // probe of a file that did not exist yet said "refused: unavailable: open file for size (code 2)"). A link or an
+    // unreadable entry is write_atomic's refusal below, with its own line.
+    if (mod.open(base,file.parent_path()) && mod.regular(file.filename())==1) old=mod.size(file.filename());
     const bool exists=old!=UINT64_MAX;
     if ((exists && old>stats.bytes) || !stats.complete || stats.files+(exists?0:1)>pending_max_files ||
         stats.bytes-(exists?old:0)+bytes.size()>pending_max_bytes) {

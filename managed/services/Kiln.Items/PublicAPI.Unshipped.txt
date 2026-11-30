@@ -1,4 +1,6 @@
 #nullable enable
 Kiln.InventorySlot.ShownItem.get -> Kiln.ItemId
 Kiln.ItemInfo.ShownAs.get -> Kiln.ItemId
+Kiln.TransferKinds.Sort = 4 -> Kiln.TransferKinds
 static Kiln.Items.ShownAs(Kiln.ItemId item) -> Kiln.ItemId
+static Kiln.Items.Transfers.SortKeepsAvailable.get -> bool

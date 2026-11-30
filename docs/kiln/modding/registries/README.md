@@ -40,6 +40,15 @@ its new one, is refused (which value it meant is unknown). kiln.log (`registry: 
 through the generated properties of the Kiln.Registry they run with, so their edits always carry the running names. No
 registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a range), and Kiln ships no migration rows.
 
+**Other names** (since 0.2.0-dev.32.1, EMBER Q2). A schema may give a field another name (`"aliases"`): `balance.playerLevelMax`
+is `balance.xpCurve.levelMax`, `balance.shroudTime.base` and `.perFlameLevel` are `balance.fogResistance.base` and
+`.perFlameLevel`. Kiln reads an edit naming one as the field, always and with no note: in every place an edit names a field
+(its `field`, an add's `fields`, a `where`), in `RegistrySchema.Find`, and in C# through the entry's property of that name
+(`BalanceEntry.PlayerLevelMax`, `BalanceEntry.ShroudTime`), which is the field's. The stage, conflicts, kiln.log and
+registry.json name the field; an edit that names one field by both names is refused, as for a migration. The old names stay
+the fields' own. Each registry's page lists its other names (Other names).
+
+
 ## Every registry
 
 Each registry has one page, **the same on all of them**: what it holds, its ids and fields (made from the schema), then how a data

@@ -11,7 +11,7 @@ internal static class RegistryHints
     internal static readonly (string Name, string Version)[] Registries = {
         ("abilities", "0.1.1"),
         ("arsenals", "0.1.0"),
-        ("balance", "0.1.2"),
+        ("balance", "0.1.3"),
         ("buffs", "0.1.2"),
         ("creatures", "0.1.2"),
         ("difficulty", "0.1.1"),

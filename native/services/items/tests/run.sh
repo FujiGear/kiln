@@ -22,6 +22,9 @@ for run in "items-client-stations-native-test.exe" "items-storage-native-test.ex
   # shellcheck disable=SC2086
   wine "$bin/"$run || fail=1
 done
+# the transfer hooks' world check and the sort's kept slots (xfer_logic.h, EMBER #1) on the host (no Wine, no game)
+echo "== xfer_logic_test (host)"
+bash "$here/xfer_logic_test.sh" || fail=1
 # kiln.items.inventory_kinds' pure part (inventory_kinds_logic.h, GitHub issue #138) on the host (no Wine, no game)
 echo "== inventory_kinds_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_test.cpp" -o "$KILN_OUT/inventory_kinds_test" &&
@@ -76,6 +79,12 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/item_fill_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
 else
   echo "SKIP item fill signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+echo "== sort_keep_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/sort_keep_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+else
+  echo "SKIP sort keep signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
 echo "== give_equip_instance_ammo_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then

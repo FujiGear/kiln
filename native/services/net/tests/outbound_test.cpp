@@ -4,8 +4,9 @@
 // queue keeps order and stops at the first refusal; 2 age and gone peers drop; 3 the frame bound holds also behind a
 // peer's earlier frames; 4 the shutdown line drops what waits and closes both roles for good; 5 the shutdown begins
 // while a flush is sending: nothing more goes out; 6 the server world's stop closes the server role until the next
-// start; 7 threads: queue, flush and the shutdown line at once; 9 a peer the game has refused for longer than the stuck
-// bound (a frozen client) holds back only its own frames, not the other peers' (jace-net).
+// start; 7 threads: queue, flush and the shutdown line at once; 8 the drops reach kiln.log, at most one line a second per
+// peer (EMBER #2: they were only counted); 9 a peer the game has refused for longer than the stuck bound (a frozen
+// client) holds back only its own frames, not the other peers' (jace-net).
 #include <atomic>
 #include <cstdio>
 #include <map>
@@ -170,6 +171,31 @@ void t7_threads() {
     }
 }
 
+void t8_drop_log() {
+    Outbound o(100, 2000);
+    knet::DropLog log(1000);
+    for (uint8_t i = 0; i < 3; ++i) q(o, 0x81, i, 0);
+    q(o, 0x82, 9, 0);
+    Wire w;
+    w.refuse_after = 0;  // a frozen client: the game takes nothing
+    const auto f = o.flush(2001, w.send(), [&](uint32_t peer) { log.add(peer); });
+    CHECK(f.dropped == 4, "every frame older than 2 s dropped (%zu)", f.dropped);
+    auto lines = log.due(2001);
+    CHECK(lines.size() == 2 && lines[0].peer == 0x81 && lines[0].frames == 3 && lines[1].peer == 0x82 && lines[1].frames == 1,
+          "one line per peer with its count (%zu lines)", lines.size());
+    log.add(0x81, 5);
+    CHECK(log.due(2500).empty(), "a peer's next drops within a second of its line wait");
+    log.add(0x81, 2);
+    lines = log.due(3001);
+    CHECK(lines.size() == 1 && lines[0].frames == 7 && lines[0].total == 10, "then one line sums them (%zu frames, %llu in all)",
+          lines.empty() ? 0 : lines[0].frames, lines.empty() ? 0ULL : static_cast<unsigned long long>(lines[0].total));
+    CHECK(log.due(9000).empty(), "nothing new, no line");
+    log.add(0x82, 4);
+    const auto gone = log.take(0x82);
+    CHECK(gone.frames == 4 && gone.total == 5 && log.due(9000).empty(), "a peer that goes: its last drops in its line, then forgotten");
+    CHECK(log.take(0x99).frames == 0, "a peer with no drops: nothing");
+}
+
 void t9_stuck_peer() {
     Outbound o(100, 2000);  // the stuck bound kiln.net runs with (250 ms)
     q(o, 0x81, 0, 0);  // the frozen client's frame
@@ -221,6 +247,7 @@ int main() {
     t5_shutdown_during_flush();
     t6_world_stop();
     t7_threads();
+    t8_drop_log();
     t9_stuck_peer();
     std::printf("outbound host: %s %d checks\n", g_failures ? "FAIL" : "PASS", g_checks);
     return g_failures ? 1 : 0;

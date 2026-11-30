@@ -34,8 +34,15 @@ std::map<uintptr_t, Slot>::iterator walk_to(std::map<uintptr_t, Slot>::iterator 
     return g_slots.lower_bound(addr);
 }
 
-void mark(uintptr_t addr, Slot& s) {
+// A dirty slot that was not put as a leaf value (StoreLeafPuts): a list header, a drop, an evaluation, a revert. Until the next
+// flush, a path resolved through memory may lead elsewhere than the layers say (store_layout_pending; EMBER #3).
+bool g_layout_pending = false;
+thread_local int t_leaf_puts = 0;
+uint64_t g_flushes = 0;  // store_flush calls that wrote or checked something (store_flush_count)
+
+void mark(uintptr_t addr, Slot& s, bool leaf = false) {
     ++g_gen;
+    if (!leaf) g_layout_pending = true;
     if (s.dirty) return;
     s.dirty = true;
     g_dirty.push_back(addr);
@@ -262,6 +269,17 @@ std::string lock_report(bool reset) {
 }
 
 StoreMutex& store_mutex() { return g_mu; }
+
+StoreLeafPuts::StoreLeafPuts() { ++t_leaf_puts; }
+StoreLeafPuts::~StoreLeafPuts() { --t_leaf_puts; }
+bool store_layout_pending() {
+    std::lock_guard lock(g_mu);
+    return g_layout_pending;
+}
+uint64_t store_flush_count() {
+    std::lock_guard lock(g_mu);
+    return g_flushes;
+}
 bool store_locked_here() { return tl_depth > 0; }
 uint64_t next_code_seq() { return kCodeSeq | ++g_code_seq; }
 
@@ -323,7 +341,7 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
     if (is_registry_layer_seq(seq)) s.registry = true;
     else s.old_changed = true, ++g_below_gen;
-    mark(addr, s);
+    mark(addr, s, t_leaf_puts > 0 && !l->eval);
     if (l->eval) g_evals[{s.kind, s.id}].insert(addr);
     else mark_entry_evals(s.kind, s.id, addr);
     return true;
@@ -722,6 +740,7 @@ uint32_t store_reset(bool revert, std::string* error) {
         g_pristine.clear();
     }
     g_dirty.clear();
+    g_layout_pending = false;
     g_txns.clear();
     g_skipped.clear();
     g_evals.clear();
@@ -799,6 +818,8 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     for (uintptr_t a : g_dirty)
         if (auto it = g_slots.find(a); it != g_slots.end() && it->second.dirty) dirty.push_back(it);
     g_dirty.clear();
+    g_layout_pending = false;  // every dirty slot is written below (or found refused): memory holds the layers' values
+    if (!dirty.empty()) ++g_flushes;
     for (auto& d : dirty) {
         const uintptr_t addr = d->first;
         Slot& s = d->second;
@@ -1188,6 +1209,7 @@ KilnResult set_field(KilnOwner owner, uint64_t seq, uint32_t kind, const Entry& 
     if (f.bytes > 8 || !encode(f, v, b, why)) return KILN_ERR_INVALID_ARGUMENT;
     const Registry& r = reg(kind);
     const int32_t index = static_cast<int32_t>(&f - r.schema.fields.data());
+    StoreLeafPuts leaf;  // a schema field is a scalar: no path is resolved through it
     if (!store_put(owner, seq, kind, e.id, index, sub, e.addr + f.offset, f.bytes, b, source)) {
         if (why) *why = "the field is not readable";
         return KILN_ERR_INTERNAL;

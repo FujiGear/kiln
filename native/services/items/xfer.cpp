@@ -12,6 +12,14 @@
 // Threads: the hooks run inside the game's inventory program, on a game worker thread. The registry is a snapshot
 // replaced as a whole (a registration copies it), so the hook never takes a lock. Handlers run there; reports are
 // queued and delivered in Pre.
+//
+// Worlds (EMBER #1): a hosting client runs the player's transfer twice in one process, in its server world and as its
+// prediction (inventory_actions is a predicted program). Only the server world's transfer is the real one: another
+// world's passes straight through, and the hooks stay on. Only a server-world transaction whose layout does not check out
+// turns them off (until a restart), lowers Items.Transfers.Available and names the check.
+//
+// The sort (EMBER #1): the game's sort of an inventory (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM
+// rules in their slots, through three mid hooks in its handler installed with the transfer hooks (sort_* below).
 #include <windows.h>
 
 #include <algorithm>
@@ -21,12 +29,14 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <vector>
 
 #include "engine.h"
 #include "names.h"
 #include "kiln_hook.hpp"
 #include "xfer.h"
+#include "xfer_logic.h"
 
 namespace kitems {
 
@@ -130,8 +140,18 @@ std::atomic<uint64_t> g_seen{0}, g_canceled{0};
 std::atomic<uint64_t> g_step{0};
 std::atomic<bool> g_installed{false};
 bool g_install_failed = false;  // g_mu
-std::atomic<bool> g_broken{false};  // the game's transaction did not match what the hook expects: pass through
+std::atomic<bool> g_broken{false};  // a server-world transaction did not match what the hook expects: pass through
 char g_detail[160] = "";         // g_mu
+TxWhy g_broken_tx;               // g_mu: the check that failed (set once, with g_broken): the status detail (broken_detail)
+std::atomic<uint64_t> g_other_world{0};  // calls of another world (a hosting client's prediction) passed through
+
+// The game's sort (EMBER #1): its three mid hooks, all in or none (g_sort_on), installed with the transfer hooks.
+kiln::MidHook2 h_sort_ready, h_sort_take, h_sort_put;
+std::atomic<bool> g_sort_on{false};
+bool g_sort_failed = false;       // g_mu
+char g_sort_detail[120] = "";     // g_mu
+std::atomic<bool> g_sort_warned{false};
+std::atomic<uint64_t> g_sorts_kept{0};  // sorts that kept a stack in place
 
 // Raw kiln.hooks links on quick stack and move all (kiln::RawHook is never unhooked by its destructor, and these are
 // never revoked either: another loader may hook on top). Installed in place: a game thread may enter the hook at once.
@@ -170,19 +190,40 @@ struct Call {
 };
 
 // ---- guarded game access (plain data in, plain data out) ----
-bool prepare(Call* c) {
+// What the transaction is: the server world's (Ok, then the call is read), another world's, or a layout the hooks do
+// not know (the failed check).
+TxWhy prepare(Call* c) {
+    TxWhy why;
     __try {
-        if (!access_from_tx(c->tx, &c->a)) return false;
+        if (!access_from_tx(c->tx, &c->a, &why)) return why;
         bool init = false;
         if (!read_pages(c->a, c->from, &c->from_pages, &init)) c->from_pages.n = 0;
         PlayerGuard gf, gt;
         player_guard(c->a, c->from, &gf);
         player_guard(c->a, c->to, &gt);
         c->player = gf.is_player ? c->from : gt.is_player ? c->to : 0;
-        return true;
+        return why;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
+        why.check = TxCheck::Fault;
+        return why;
     }
+}
+
+// A server-world transaction that does not check out: the hooks pass through from now on (until a restart), the status
+// says why, and Items.Transfers.Available follows (kiln.items' status: transfer_hooks 0).
+void break_hooks(const TxWhy& why) {
+    if (g_broken.load(std::memory_order_acquire)) return;
+    char text[120];
+    tx_why_text(why, kAccNames, A_COUNT, text, sizeof text);
+    {
+        std::lock_guard lock(g_mu);
+        if (g_broken.load(std::memory_order_relaxed)) return;
+        g_broken_tx = why;
+        g_broken.store(true, std::memory_order_release);
+    }
+    items_log(KILN_LOG_WARN, "transfer hooks: the game's transaction does not match the layout kiln.items knows (%s); quick stack "
+              "and move all pass straight through until a restart, and the transfer rules are off (Items.Transfers.Available "
+              "is false)", text);
 }
 
 // Items the source lost since prepare() read it (handlers' own moves and the game's transfer together): the game's own
@@ -368,11 +409,15 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
     c.from = from;
     c.to = to;
     c.flags = by_mod ? (KILN_TRANSFER_BY_MOD | (t_dry_run ? KILN_TRANSFER_DRY_RUN : 0u)) : 0u;
-    if (!prepare(&c)) {
-        if (!g_broken.exchange(true))
-            items_log(KILN_LOG_WARN, "transfer hooks: the game's transaction does not match the layout kiln.items knows; "
-                      "quick stack and move all pass straight through");
-        return vanilla(arg);
+    switch (const TxWhy why = prepare(&c); tx_action(why.check)) {
+        case TxAction::Run:
+            break;
+        case TxAction::PassThrough:  // a hosting client's own copy of the transfer: the server world's is the real one
+            g_other_world.fetch_add(1, std::memory_order_relaxed);
+            return vanilla(arg);
+        case TxAction::Broken:
+            break_hooks(why);
+            return vanilla(arg);
     }
     apply_rules(reg->views.data(), reg->views.size(), kind, from, to, c.from_pages.p, c.from_pages.n, &c.verdict);
     for (const HandlerRec& h : reg->handlers) {
@@ -427,6 +472,149 @@ Result12* __fastcall hk_move_all(Result12* out, void* tx, uint32_t from, uint32_
     return around(KILN_TRANSFER_MOVE_ALL, tx, from, to, &vanilla_ma, &a, out);
 }
 
+// ---- the game's sort (EMBER #1): kept stacks stay in their slots ----
+// The sort handler (gameplay/InventorySort; docs/re/items.md section 13) takes every stack off the inventory's Generic
+// pages, orders and merges them and puts them back one after another: stack i into page i / 8, slot i % 8 of the pages it
+// took from. Its own transaction lives in its frame (rbp + items/sort.tx), its page array too (rbp + items/sort.pages:
+// {Page** data, u64 count}). Three mid hooks on the game's worker thread:
+//  - items/SortTxReady, after the transaction's init: the sorted inventory (PlayerInput's SortInventoryAction target)
+//    and the slots the keep rules hold (xfer_logic.h sort_keeps). Another world's sort (a hosting client's prediction)
+//    is left alone;
+//  - items/SortTake, at each slot's take (ebx the page entity, dil the index): a kept slot's take is skipped
+//    (rip = items/SortTakeNext, the branch a failed take takes), so its stack stays;
+//  - items/SortPut, after the put's slot id is made (rax): the r15-th stack goes to the r15-th slot that is not kept.
+// Nothing else changes: the game's ordering, merging, selection tracking and commit run as they are. No event, report or
+// handler call (they stay quick stack and move all).
+struct SortCall {
+    bool armed = false;
+    uint32_t inventory = 0;
+    uint32_t skipped_n = 0;
+    uint64_t skipped[kMaxKeeps];  // the kept slots whose take was skipped, in the game's order
+    Verdict keep;                 // the slots the rules keep
+    PageSet pages;                // the sorted inventory's pages (Kiln's read, for the rules)
+};
+// One per thread that ever sorted with a keep rule (about 14 KB, so not in every game thread's TLS); never freed.
+thread_local SortCall* t_sort = nullptr;
+
+enum class SortRead { Ok, OtherWorld, Failed };
+// The sorted inventory and its pages, from the sort's transaction (no Fuel accessor: access_from_tx_reads) and its
+// program context (r14). Plain data only: SEH-guarded.
+SortRead sort_read(uintptr_t rbp, uintptr_t ctx, SortCall* s, TxWhy* why) {
+    __try {
+        Access a;
+        void* tx = reinterpret_cast<uint8_t*>(rbp) + E.sort_tx;
+        if (!access_from_tx_reads(tx, &a, why)) return why->check == TxCheck::OtherWorld ? SortRead::OtherWorld : SortRead::Failed;
+        const auto* input = *reinterpret_cast<const uint8_t* const*>(reinterpret_cast<const uint8_t*>(ctx) + E.sort_input);
+        if (!input) return why->check = TxCheck::NoContext, SortRead::Failed;
+        std::memcpy(&s->inventory, input + E.sort_target, 4);
+        bool init = false;
+        if (!s->inventory || !read_pages(a, s->inventory, &s->pages, &init)) return why->check = TxCheck::Fault, SortRead::Failed;
+        return SortRead::Ok;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        why->check = TxCheck::Fault;
+        return SortRead::Failed;
+    }
+}
+
+bool any_sort_keep(const Registry& reg) {
+    for (const RuleView& v : reg.views)
+        if ((v.type == KILN_TRANSFER_KEEP_SLOT || v.type == KILN_TRANSFER_KEEP_ITEM) && kinds_cover_sort(v.kinds)) return true;
+    return false;
+}
+
+void sort_ready_mid(KilnRegisters& r) {
+    if (SortCall* last = t_sort) last->armed = false, last->skipped_n = 0;
+    if (!g_sort_on.load(std::memory_order_acquire) || g_broken.load(std::memory_order_relaxed)) return;
+    const auto reg = snapshot();
+    if (!reg || !any_sort_keep(*reg)) return;
+    if (!t_sort) t_sort = new (std::nothrow) SortCall();
+    if (!t_sort) return;
+    SortCall& s = *t_sort;
+    TxWhy why;
+    switch (sort_read(r.rbp, r.r14, &s, &why)) {
+        case SortRead::OtherWorld: return;
+        case SortRead::Failed:
+            if (!g_sort_warned.exchange(true)) {
+                char text[120];
+                tx_why_text(why, kAccNames, A_COUNT, text, sizeof text);
+                items_log(KILN_LOG_WARN, "transfer hooks: a sort's transaction did not check out (%s): this sort ignores the keep "
+                          "rules (said once)", text);
+            }
+            return;
+        case SortRead::Ok:
+            break;
+    }
+    s.keep.deny = false;
+    s.keep.keep_count = 0;
+    sort_keeps(reg->views.data(), reg->views.size(), s.inventory, s.pages.p, s.pages.n, &s.keep);
+    s.armed = s.keep.keep_count > 0;
+}
+
+void sort_take_mid(KilnRegisters& r) {
+    if (!t_sort || !t_sort->armed) return;
+    SortCall& s = *t_sort;
+    const uint64_t slot = KILN_SLOT_ID(static_cast<uint32_t>(r.rbx), static_cast<uint8_t>(r.rdi));
+    if (!slot_kept(s.keep.keep, s.keep.keep_count, slot) || s.skipped_n >= kMaxKeeps) return;
+    s.skipped[s.skipped_n++] = slot;
+    r.rip = E.sort_take_next;  // the take is skipped: the stack stays, and the game goes on with the next slot
+}
+
+// The page entities of the sort's page array (plain data: SEH-guarded); 0 pages when it cannot be read.
+uint32_t sort_page_ids(uintptr_t rbp, uint32_t* out, uint32_t cap) {
+    __try {
+        const auto* arr = reinterpret_cast<const uint8_t*>(rbp) + E.sort_pages;
+        const auto* const* data = *reinterpret_cast<const uint32_t* const* const*>(arr);
+        const uint64_t count = *reinterpret_cast<const uint64_t*>(arr + 8);
+        if (!data || count > cap) return 0;
+        for (uint64_t i = 0; i < count; ++i) out[i] = *data[i];
+        return static_cast<uint32_t>(count);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void sort_put_mid(KilnRegisters& r) {
+    if (!t_sort || !t_sort->armed || t_sort->skipped_n == 0) return;
+    SortCall& s = *t_sort;
+    uint32_t pages[KILN_ITEMS_MAX_INVENTORIES];
+    const uint32_t n = sort_page_ids(r.rbp, pages, KILN_ITEMS_MAX_INVENTORIES);
+    // none (an unreadable array, or every slot kept): the game's own slot, a kept one; its put fails and the game rolls
+    // the whole sort back, so nothing is sorted over a kept stack
+    const uint64_t slot = n ? sort_put_slot(pages, n, s.skipped, s.skipped_n, r.r15) : 0;
+    if (!slot) return;
+    r.rax = slot;
+    if (r.r15 == 0) g_sorts_kept.fetch_add(1, std::memory_order_relaxed);
+}
+
+// g_mu held, after the transfer hooks went in: the sort's three hooks, last the one that arms them, so the other two never
+// see an armed sort before all three are in. A failure takes back what went in; the transfer hooks are not affected.
+void install_sort_locked() {
+    if (g_sort_on.load() || g_sort_failed) return;
+    if (!E.sort_ok) {
+        g_sort_failed = true;
+        std::snprintf(g_sort_detail, sizeof g_sort_detail, "the sort's hook points (items.transfer.sort) are not available on this build");
+        items_log(KILN_LOG_INFO, "transfer hooks: a sort ignores the keep rules on this build (items.transfer.sort is off)");
+        return;
+    }
+    const bool put = h_sort_put.install_checked(items_api(), items_owner(), E.sort_put, &sort_put_mid, "items/SortPut");
+    const bool take = put && h_sort_take.install_checked(items_api(), items_owner(), E.sort_take, &sort_take_mid, "items/SortTake");
+    const bool ready = take && h_sort_ready.install_checked(items_api(), items_owner(), E.sort_ready, &sort_ready_mid, "items/SortTxReady");
+    if (!ready) {
+        const char* err = !put ? h_sort_put.error() : !take ? h_sort_take.error() : h_sort_ready.error();
+        h_sort_ready.revoke();
+        h_sort_take.revoke();
+        h_sort_put.revoke();
+        g_sort_failed = true;
+        std::snprintf(g_sort_detail, sizeof g_sort_detail, "hooking the game's sort failed (%s)", err ? err : "?");
+        items_log(KILN_LOG_WARN, "transfer hooks: hooking the game's sort failed (%s); a sort ignores the keep rules, quick stack and "
+                  "move all keep them", err ? err : "?");
+        return;
+    }
+    g_sort_on.store(true, std::memory_order_release);
+    items_log(KILN_LOG_INFO, "transfer hooks: the game's sort keeps the stacks of keep rules in place (items/SortTxReady %p, SortTake %p, "
+              "SortPut %p)", reinterpret_cast<void*>(E.sort_ready), reinterpret_cast<void*>(E.sort_take), reinterpret_cast<void*>(E.sort_put));
+}
+
 // The first registration installs the hooks (g_mu held). They are links in kiln.hooks' chain on each function: a hook
 // another loader already put there is chained over by the registry (logged as "chained over <module>") and still runs,
 // after ours.
@@ -458,19 +646,20 @@ bool install_locked(HookFactory create = &make_hook) {
     g_installed.store(true);
     items_log(KILN_LOG_INFO, "transfer hooks: quick stack %p and move all %p hooked (chained with any hook already there; never "
               "removed)", reinterpret_cast<void*>(E.quick_stack), reinterpret_cast<void*>(E.move_all));
+    install_sort_locked();
     return true;
 }
 
 bool rule_ok(const KilnItemsTransferRule* r) {
     if (!r || r->size < sizeof(KilnItemsTransferRule) || r->reserved != 0) return false;
-    if (r->kinds & ~static_cast<uint32_t>(KILN_TRANSFER_ANY)) return false;
+    if (r->kinds & ~static_cast<uint32_t>(KILN_TRANSFER_ANY | KILN_TRANSFER_SORT)) return false;
     switch (r->type) {
         case KILN_TRANSFER_KEEP_SLOT:
             return r->slot != 0 && (r->slot >> 40) == 0 && KILN_SLOT_INDEX(r->slot) <= 7 && KILN_SLOT_INVENTORY(r->slot) != 0;
         case KILN_TRANSFER_KEEP_ITEM:
             return r->item != 0;
-        case KILN_TRANSFER_DENY:
-            return r->entity != 0;
+        case KILN_TRANSFER_DENY:  // a sort moves nothing in or out: a deny of the sort alone denies nothing
+            return r->entity != 0 && r->kinds != KILN_TRANSFER_SORT;
         default:
             return false;
     }
@@ -492,7 +681,7 @@ void xfer_set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed
 KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uint64_t* handle) {
     if (!rule_ok(rule) || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
-    if (!E.transfer_ok) return KILN_ERR_UNAVAILABLE;
+    if (!E.transfer_ok || g_broken.load()) return KILN_ERR_UNAVAILABLE;  // broken: the status names the check
     auto cur = snapshot();
     if (cur->rules.size() >= kMaxPerKind) return KILN_ERR_UNAVAILABLE;
     if (!install_locked()) return KILN_ERR_UNAVAILABLE;
@@ -508,7 +697,7 @@ KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uin
 KilnResult xfer_add_handler(KilnOwner owner, KilnItemsTransferFn fn, void* user, uint64_t* handle) {
     if (!fn || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
-    if (!E.transfer_ok) return KILN_ERR_UNAVAILABLE;
+    if (!E.transfer_ok || g_broken.load()) return KILN_ERR_UNAVAILABLE;  // broken: the status names the check
     auto cur = snapshot();
     if (cur->handlers.size() >= kMaxPerKind) return KILN_ERR_UNAVAILABLE;
     if (!install_locked()) return KILN_ERR_UNAVAILABLE;
@@ -524,7 +713,7 @@ KilnResult xfer_add_handler(KilnOwner owner, KilnItemsTransferFn fn, void* user,
 KilnResult xfer_add_reporter(KilnOwner owner, KilnItemsTransferReportFn fn, void* user, uint64_t* handle) {
     if (!fn || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
-    if (!E.transfer_ok) return KILN_ERR_UNAVAILABLE;
+    if (!E.transfer_ok || g_broken.load()) return KILN_ERR_UNAVAILABLE;  // broken: the status names the check
     auto cur = snapshot();
     if (cur->reporters.size() >= kMaxPerKind) return KILN_ERR_UNAVAILABLE;
     if (!install_locked()) return KILN_ERR_UNAVAILABLE;
@@ -620,18 +809,21 @@ void xfer_deliver() {
 
 void xfer_status(KilnItemsStatus2* st) {
     const auto reg = snapshot();
-    st->transfer_hooks = E.transfer_ok ? 1 : 0;
+    const bool broken = g_broken.load();
+    std::lock_guard lock(g_mu);
+    // 0 where the rules cannot work: no hook points, a failed install, or a server-world transaction that did not check out
+    st->transfer_hooks = E.transfer_ok && !broken && !g_install_failed ? 1 : 0;
     st->hooks_installed = g_installed.load() ? 1 : 0;
     st->rules = static_cast<uint32_t>(reg->rules.size());
     st->handlers = static_cast<uint32_t>(reg->handlers.size());
     st->reporters = static_cast<uint32_t>(reg->reporters.size());
     st->transfers_seen = g_seen.load();
     st->transfers_canceled = g_canceled.load();
-    if (g_broken.load()) std::snprintf(st->detail, sizeof st->detail, "the transfer hooks pass through: the game's transaction layout did not check out");
-    else {
-        std::lock_guard lock(g_mu);
-        if (g_detail[0]) std::snprintf(st->detail, sizeof st->detail, "%s", g_detail);
-    }
+    // the sort keeps kept stacks where the sort hooks are (or can be) in, while the transfer hooks run
+    if (E.transfer_ok && E.sort_ok && !broken && !g_sort_failed && !g_install_failed) st->reserved |= KILN_ITEMS_HAS_SORT_KEEP;
+    if (broken) broken_detail(g_broken_tx, kAccNames, A_COUNT, st->detail, sizeof st->detail);
+    else if (g_detail[0]) std::snprintf(st->detail, sizeof st->detail, "%s", g_detail);
+    else if (g_sort_failed && E.transfer_ok) std::snprintf(st->detail, sizeof st->detail, "a sort ignores the keep rules: %s", g_sort_detail);
 }
 
 }  // namespace kitems

@@ -71,6 +71,8 @@ enum: Exact, Major, Any
 - `MessagesOut -> long` — Traffic counters for this channel, summed over all peers.
 - `Name { get; } -> string` — The channel's name.
 - `OnRaw(NetRawHandler handler) -> NetChannel` — Receives every message of this channel whose id has no registered type (raw bytes).
+- `ReachesServer { get; } -> bool` `upcoming` — Client side: this channel reaches the server now (connected to a Kiln server that has it under the same version...
+- `Ready -> Action<NetPeer>?` `upcoming` — Raised when this channel starts to reach a peer, with that peer: on a client, the server (its WELCOME has the...
 - `Register<T>(Action<T, NetContext>? handler = null, NetDirection direction = NetDirection.Both) -> NetChannel` — Registers `T` (its own Encode/Decode) under the next free id.
 - `Register<T>(ushort id, Action<T, NetContext>? handler, NetDirection direction = NetDirection.Both) -> NetChannel` — Registers `T` (its own Encode/Decode) under `id`.
 - `Register<T>(ushort id, Action<T, NetWriter> encode, NetDecoder<T> decode, Action<T, NetContext>? handler = null, NetDirection direction = NetDirection.Both) -> NetChannel` — Registers message type `T` under `id` with explicit codecs.

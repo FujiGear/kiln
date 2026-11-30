@@ -1,1 +1,4 @@
 #nullable enable
+[KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.get -> int
+[KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.set -> void
+[KILNX031]Kiln.Registry.BalanceEntry.ShroudTime.get -> Kiln.Registry.BalanceFogResistance!

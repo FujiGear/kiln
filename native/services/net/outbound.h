@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <vector>
 
@@ -70,6 +71,35 @@ private:
     mutable std::mutex mu_;
     std::deque<Pending> q_;
     std::atomic<bool> shutdown_{false}, server_down_{false};
+};
+
+// Frames kiln.net dropped (the retry queue's: refused by the game for longer than its age bound, a peer with no socket, the
+// gate closed; a client frame too big for the socket), for kiln.log: every drop is in a line, but a peer gets at most one line
+// per `every_ms` (the drops in between are summed into its next line), so a frozen peer does not flood the log. They used to
+// be counted only (EMBER #2). Thread rule: any thread.
+class DropLog {
+public:
+    explicit DropLog(uint64_t every_ms) : every_ms_(every_ms) {}
+    struct Line {
+        uint32_t peer = 0;
+        size_t frames = 0;   // dropped since this peer's last line
+        uint64_t total = 0;  // dropped for this peer so far
+    };
+    void add(uint32_t peer, size_t frames = 1);
+    // The lines due now: each peer with drops not yet in a line whose last line is at least every_ms old (or has none).
+    std::vector<Line> due(uint64_t now_ms);
+    // The peer is gone: its drops not yet in a line (frames 0: none), and it is forgotten.
+    Line take(uint32_t peer);
+
+private:
+    struct Peer {
+        size_t pending = 0;
+        uint64_t total = 0, last = 0;
+        bool logged = false;
+    };
+    const uint64_t every_ms_;
+    std::mutex mu_;
+    std::map<uint32_t, Peer> peers_;
 };
 
 }  // namespace knet

@@ -412,6 +412,12 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
     check("loot-rules", "kiln", "lootRules", "rarityWeights.legendary", Some("none"));
     check("random-loot", "kiln", "randomLoot", "level.value", Some("none"));
     check("good-random-loot", "none", "randomLoot", "rarity.epic.weight", None);
+    // 0.2.0-dev.32.1 (EMBER Q2): a field's other name (the schema's "aliases") asks what the field asks: playerLevelMax is
+    // xpCurve.levelMax, shroudTime.base is fogResistance.base (restart fields both sides bake)
+    check("level-max", "kiln", "balance", "xpCurve.levelMax", Some("mod"));
+    check("alias-level-max", "kiln", "balance", "playerLevelMax", Some("mod"));
+    check("alias-shroud-time", "kiln", "balance", "shroudTime.base", Some("mod"));
+    check("good-alias-shroud-time", "mod", "balance", "shroudTime.perFlameLevel", None);
 }
 
 // G13: Kiln's own declared registries are in KL213's table; a pack that edits another linted mod's declared registry gets the

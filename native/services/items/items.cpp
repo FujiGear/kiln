@@ -1486,7 +1486,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->moves = E.move_ok && g_program.load() == KILN_ITEMS_PROGRAM_RUNNING;
     out->names = E.names_ok && E.read_ok;
     xfer_status(out);
-    out->reserved = KILN_ITEMS_HAS_CHECKED_MOVE;
+    out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {
@@ -2198,6 +2198,24 @@ void resolve() {
         E.area_deposit = area;
         E.move_ok = E.tx_ok && feat("items.move") && qs && mv;
         E.transfer_ok = E.tx_ok && feat("items.transfer") && qs && area != 0;
+        // EMBER #1 (feature items.transfer.sort): three sites in the game's sort where a keep rule's stack stays in its
+        // slot; the frame offsets must look like the sort handler's (the page array below rbp, the transaction above it)
+        {
+            int64_t pages = 0;
+            E.sort_ok = E.transfer_ok && feat("items.transfer.sort") && sym("items/SortTxReady", &E.sort_ready) &&
+                        sym("items/SortTake", &E.sort_take) && sym("items/SortTakeNext", &E.sort_take_next) &&
+                        sym("items/SortPut", &E.sort_put) && cst("items/sort.tx", &E.sort_tx) && cst("items/sort.pages", &pages) &&
+                        cst("items/sort.input", &E.sort_input) && cst("gameplay/pi.sort.target", &E.sort_target);
+            E.sort_pages = static_cast<int8_t>(static_cast<uint8_t>(pages));  // a disp8 below rbp ([rbp-0x48])
+            if (E.sort_ok && !(E.sort_tx > 0 && E.sort_tx < 0x8000 && (E.sort_tx & 7) == 0 && E.sort_pages < 0 && (E.sort_pages & 7) == 0 &&
+                               E.sort_input > 0 && E.sort_input < 0x200 && (E.sort_input & 7) == 0 && E.sort_target > 0 &&
+                               E.sort_target < 0x5C0 && (E.sort_target & 3) == 0)) {
+                E.sort_ok = false;
+                LOGW("the sort's keep hooks are off: its frame layout (tx 0x%llx, pages %lld, input 0x%llx, target 0x%llx) is not the one "
+                     "kiln.items knows", static_cast<unsigned long long>(E.sort_tx), static_cast<long long>(E.sort_pages),
+                     static_cast<unsigned long long>(E.sort_input), static_cast<unsigned long long>(E.sort_target));
+            }
+        }
         uintptr_t str = 0, add = 0;
         sym("items/SetString", &str);
         sym("items/AddComponent", &add);
@@ -2298,10 +2316,11 @@ void resolve() {
         if (!g_tx) E.tx_ok = false;
     }
     LOGI("resolved: transaction %s (tx %lld bytes), read %s, catalog %s, scan %s, own program registration %s, recipe path %s, "
-         "tracked Fuel writes %s, moves %s, transfer hooks %s, container names %s (renames %s), item instances %s, equip %s, equipment sets %s",
+         "tracked Fuel writes %s, moves %s, transfer hooks %s (a sort keeps their stacks: %s), container names %s (renames %s), item instances %s, equip %s, "
+         "equipment sets %s",
          E.tx_ok ? "on" : "OFF", static_cast<long long>(E.tx_size), E.read_ok ? "on" : "OFF",
          E.catalog_ok ? "on" : "OFF", E.scan_ok ? "on" : "OFF", E.program_ok ? "possible" : "OFF",
-         E.recipe_apply ? "on" : "OFF", E.fuel_ok ? "on" : "OFF", E.move_ok ? "on" : "OFF", E.transfer_ok ? "possible" : "OFF",
+         E.recipe_apply ? "on" : "OFF", E.fuel_ok ? "on" : "OFF", E.move_ok ? "on" : "OFF", E.transfer_ok ? "possible" : "OFF", E.sort_ok ? "possible" : "OFF",
          E.names_ok ? "on" : "OFF", E.rename_ok ? "on" : "OFF", E.instances_ok ? "on" : "OFF", E.equip_ok ? "possible" : "OFF",
          E.sets_ok ? "possible" : "OFF");
     // dev.28 (chapter 16b): the durability debit's functions and frames; needs the attribute lookup and the item reads
