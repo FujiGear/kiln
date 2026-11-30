@@ -2101,13 +2101,14 @@ pub(crate) fn restart(how: &Relaunch) -> std::io::Error {
 /// Self-update's AppImage restart: Tauri's pre-exit cleanup, a fresh host environment, and no inherited mount pipe.
 /// Returns only on failure; the caller logs it and falls back to Tauri's restart.
 #[cfg(target_os = "linux")]
-pub(crate) fn restart_clean(app: &tauri::AppHandle, target: &Path) -> std::io::Error {
+pub(crate) fn restart_clean<R: tauri::Runtime>(app: &tauri::AppHandle<R>, target: &Path) -> std::io::Error {
     use std::os::unix::process::CommandExt;
     // Tauri 2.12.5's AppHandle::restart calls this before its direct process restart (tauri/src/app.rs).
     app.cleanup_before_exit();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     // A normal restart is no crash, just as in restart(): clear the render-start breadcrumbs.
     before_restart(&Relaunch::default());
+    log(&format!("restart: {} (the AppImage)", target.display()));
     let mut cmd = restart_command(target, true, &args, std::env::vars_os(), &Relaunch::default());
     // Last step before exec: in particular, the old AppImage runtime's keepalive pipe must not go along.
     if let Err(e) = cloexec_all_from(3) {
@@ -2537,6 +2538,22 @@ mod tests {
         // a plain executable inherits the environment as it is
         let plain = restart_command(Path::new("/usr/bin/kiln-launcher"), false, &a, vars, &Relaunch::software_fallback());
         assert_eq!(envs(&plain), vec![(os(RESTARTED), Some(os("1")))]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn clean_restart_logs_the_appimage_target_even_when_exec_fails() {
+        let _serial = crate::folder::test_serial();
+        let dirs = crate::folder::current().dirs().unwrap();
+        // A missing path exercises the real failed-exec path without running any executable or starting a window.
+        let target = dirs.root.join("missing-updated-launcher");
+        assert!(!target.exists());
+        let app = tauri::test::mock_app();
+        let err = restart_clean(app.handle(), &target);
+        assert_eq!(err.raw_os_error(), Some(libc::ENOENT));
+        let text = std::fs::read_to_string(dirs.logs().join("launcher.log")).unwrap_or_default();
+        let expected = format!("render: restart: {} (the AppImage)", target.display());
+        assert!(text.contains(&expected), "missing restart target {expected:?} in launcher.log: {text:?}");
     }
 
     #[cfg(target_os = "linux")]
