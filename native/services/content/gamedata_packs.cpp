@@ -27,6 +27,7 @@
 
 #include "gamedata.h"
 #include "registry_entries.h"
+#include "resource_read.h"
 
 namespace kc {
 namespace gd {
@@ -1460,6 +1461,11 @@ bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list,
     Root root_kind;
     Node root;
     if (!registry_root(section, e, &root_kind, &root, why)) return false;
+    uint64_t size = 0;
+    const uintptr_t base = res_data(e.guid, root.t->hash, &size);
+    if (!base || base != root.addr || !size || size > SIZE_MAX)
+        return *why = "the ability's resource bounds are not readable", false;
+    ResourceReadScope bounds(reinterpret_cast<const void*>(base), static_cast<size_t>(size));
     std::vector<Resolved> rs;
     if (!resolve(root_kind, root, list, &rs, why) || rs.size() != 1 || !rs[0].node.t)
         return *why = "the ability's events list is not readable", false;
@@ -1470,23 +1476,29 @@ bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list,
         return *why = "the ability's event kind is not mapped on this build", false;
     const uintptr_t header = rs[0].node.addr;
     uint8_t ob[16];
-    if (!original_bytes(header, 8, ob)) return *why = "the ability's events are not readable", false;
+    if (!ResourceReadScope::contains(header, 8) || !original_bytes(header, 8, ob)) return *why = "the ability's events are not readable", false;
     int32_t rel = 0;
     uint32_t n = 0;
     std::memcpy(&rel, ob, 4), std::memcpy(&n, ob + 4, 4);
     if (n > 4096 || (n && !rel)) return *why = "the ability's events header is invalid", false;
     const uintptr_t data = header + static_cast<intptr_t>(rel);
+    if (n && !ResourceReadScope::contains(data, static_cast<size_t>(n) * 12))
+        return *why = "the ability's event headers extend past its resource", false;
     for (uint32_t i = 0; i < n; ++i) {
         uint32_t h = 0, sz = 0;
         uintptr_t d = 0;
         if (!blob_variant(data + static_cast<uintptr_t>(i) * 12, &h, &d, &sz)) return *why = "an ability event is not readable", false;
         if (h != vt->hash) continue;
+        if (sz < vt->size || !ResourceReadScope::contains(d, sz))
+            return *why = "an ability event's payload is truncated", false;
         std::vector<GdValueSlot> leaves;
         for (const std::string& path : paths) {
             GdValueSlot slot;
             if (!value_slot(section, e.id, e.name, Root::Plain, Node{vt, d}, path, "the event", &slot, why)) {
                 if (!slot.absent) return false;
             } else {
+                if (!ResourceReadScope::contains(slot.addr, slot.f.bytes))
+                    return *why = "an ability event's value extends past its resource", false;
                 const std::string named = "events[" + vt->brief + "#" + std::to_string(out->size()) + "]." + path;
                 name_slot(section, e, named, slot.f, slot.addr, &slot);
             }
