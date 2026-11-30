@@ -200,8 +200,10 @@ bool read_ring(Ring* out) {
 void push_banner() {
     Ring ring;
     if (!read_ring(&ring)) return;
-    g_q->ring_seen(ring.data, ring.head, ring.tail);
-    if (!(ring.head >= ring.tail && ring.head - ring.tail < static_cast<uint64_t>(g_l.capacity))) return;
+    const auto capacity = static_cast<uint64_t>(g_l.capacity);
+    if (ring.head < ring.tail || ring.head - ring.tail > capacity) return;
+    g_q->ring_seen(ring.data, ring.head, ring.tail, capacity);
+    if (ring.head - ring.tail == capacity) return;
     hudline::Row r;
     if (!g_q->next_banner(&r)) return;
     uintptr_t app = 0, cfg = 0;
@@ -217,8 +219,8 @@ void push_banner() {
     const text::GameText main{r.p, r.n, r.fnv}, second{kEmpty, 0, kFnvBasis};
     std::memcpy(e + 0x08, &main, sizeof main);
     std::memcpy(e + 0x20, &second, sizeof second);
-    // the game copies the entry into slot `head` and keeps the text's pointer until it pops it (its tail passes head)
-    g_q->in_ring(r, ring.data, ring.head);
+    // The entry keeps the text pointer in this physical slot until popped.
+    g_q->in_ring(r, ring.data, ring.head % capacity);
     uint64_t rax = 0;
     if (!env().call_game || !env().call_game(g_l.push, reinterpret_cast<uintptr_t>(e), 0, &rax))
         off(KILN_UI_HUDLINE_BANNER, "the game's centre message push faulted");  // its text stays: the ring may hold it

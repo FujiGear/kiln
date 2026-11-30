@@ -415,6 +415,26 @@ void run() {
     ring(1, 0);  // another world: the game's centre ring started again
     for (int f = 0; f < 20; ++f) frame();
     CHECK(pushed.size() == 2 && hudline_texts_for_tests() == 0, "hudline: a ring that started again holds none of Kiln's banners");
+
+    // CenterMessagePush(31) writes slot 15, sets head to 16 and subtracts 16 from tail.
+    // Both this banner and one already waiting still belong to the same live ring.
+    setup();
+    state_now(KILN_UI_HUDLINE_BANNER);
+    ring(29, 27);
+    T()->post_banner(KilnStr{"earlier", 7});
+    frame();
+    ring(31, 27);
+    T()->post_banner(KilnStr{"at wrap", 7});
+    frame();
+    ring(16, 11);
+    for (int f = 0; f < 20; ++f) frame();
+    CHECK(hudline_texts_for_tests() == 2, "hudline: rebased counters retain both queued banner texts");
+    ring(16, 14);
+    for (int f = 0; f < 20; ++f) frame();
+    CHECK(hudline_texts_for_tests() == 1, "hudline: the rebased tail releases only the earlier banner");
+    ring(16, 16);
+    for (int f = 0; f < 20; ++f) frame();
+    CHECK(hudline_texts_for_tests() == 0, "hudline: the last popped banner releases its text");
 }
 
 }  // namespace hltest

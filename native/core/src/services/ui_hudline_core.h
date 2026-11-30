@@ -166,20 +166,20 @@ public:
         banners_.push_front(r);
     }
 
-    // The banner taken by next_banner went into the game's ring `ring` at position `seq` (the ring's head before the
-    // push): its text stays until ring_seen says the game has popped it.
-    void in_ring(const Row& r, uintptr_t ring, uint64_t seq) {
+    // Hold the text while the game can read the entry in this physical slot.
+    void in_ring(const Row& r, uintptr_t ring, uint64_t slot) {
         std::lock_guard lk(mu_);
-        ring_.push_back({r, ring, seq});
+        ring_.push_back({r, ring, slot});
         ++pushed_;
     }
 
-    // UI thread: the game's ring `ring` with its head and tail now. A banner the game has popped (the tail is past it),
-    // or one of a ring that is gone (another address, or counters that started again), lets go of its text.
-    void ring_seen(uintptr_t ring, uint64_t head, uint64_t tail) {
+    // CenterMessagePush periodically subtracts the capacity from both counters. Slots and their distance
+    // from the tail survive that adjustment. A slot outside the occupied interval can release its text.
+    void ring_seen(uintptr_t ring, uint64_t head, uint64_t tail, uint64_t capacity) {
         std::lock_guard lk(mu_);
         for (auto it = ring_.begin(); it != ring_.end();) {
-            if (it->ring != ring || tail > it->seq || head < it->seq) {
+            const uint64_t distance = (it->slot + capacity - tail % capacity) % capacity;
+            if (it->ring != ring || distance >= head - tail) {
                 release(it->row);
                 it = ring_.erase(it);
             } else {
@@ -222,7 +222,7 @@ private:
     struct InRing {
         Row row;
         uintptr_t ring = 0;
-        uint64_t seq = 0;
+        uint64_t slot = 0;
     };
 
     // mu_ held. The text's copy for one more holder; false: kTexts texts are kept (or the text is empty).
