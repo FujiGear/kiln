@@ -215,9 +215,9 @@ and `content_entry`.
 | | `backup_restore` | name (staged for the next start) |
 | | `backup_cancel_restore` | - |
 | | `backup_delete` (0.2.0-dev.31.31) | name (a backup's `folder` from `backup_list`) -> `{deleted, bytes}`. Only a folder `backup_list` lists, by name (A-Z a-z 0-9 - _ ., no separators, no `..`, nothing absolute), directly in Kiln.Saves' backup folder, never one staged for restore and never one that is or holds a link; kiln.log says who deleted what. Kilnwarden's backup schedules use it for their own backups only (keep-K) |
-| gameplay (Ops.Gameplay.cs) | `gameplay_status` | - |
+| gameplay (Ops.Gameplay.cs) | `gameplay_status` | - -> Kiln.Gameplay's counters; since 0.2.0-dev.32's next patch also `zoneEffects: ["heal", "calm"]` (the zone effects this Kiln.Admin has: a client shows the heal and calm switches only when listed), `calmActive`, `calmReason` (as in zones_list) |
 | | `zones_list` | - |
-| | `zones_add` | name, x, y, z, radius, deny?, owners?, allowAdmins?; since 0.2.0-dev.31.33 also kinds?, pvp?, base? (below) |
+| | `zones_add` | name, x, y, z, radius, deny?, owners?, allowAdmins?; since 0.2.0-dev.31.33 also kinds?, pvp?, base?; since 0.2.0-dev.32's next patch heal?, calm? (below). On a zone that is there already, a `deny` left out keeps the zone's list (before, it went back to the five defaults: build, break, terraform, interact, loot, which a new zone still gets) |
 | | `zones_remove` | name |
 | content (Ops.Content.cs) | `content_status` | - (also definitions, placeholders, missing[]) |
 | | `content_get` | kind, entry, field |
@@ -274,7 +274,7 @@ and `content_entry`.
 | | `groups_set` | name, lines (1-16): [{what, count (1-20), level?, health?, damage?, loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
 | | `groups_remove` | name (refused while a raid uses it) -> the list |
 | | `raids_list` | - -> {raids: [{id, name, group, zone, place, everyMinutes, onlyWhenOccupied, warnSeconds, enabled, nextAt, waiting, running}], active: [run], recent: [run]} |
-| | `raids_set` | id?, name, group, zone \| place, everyMinutes? (15-1440; none: no schedule), onlyWhenOccupied (true), warnSeconds (0-300, 30), enabled (true) -> as raids_list |
+| | `raids_set` | id?, name, group, zone \| place, everyMinutes? (15-1440; none: no schedule), onlyWhenOccupied (true), warnSeconds (0-300, 30), enabled (true) -> as raids_list; a raid on a calm zone is kept, with `warning` in the answer (its creatures leave the players inside alone) |
 | | `raids_remove` | id (a running raid ends) -> as raids_list |
 | | `raid_launch` | id, warnSeconds? \| group, zone \| place, name?, warnSeconds? (0) -> the run |
 | | `raid_stop` | id? (a run id or a raid id; none: every running raid) -> as raids_list |
@@ -434,7 +434,8 @@ docs/re/admin-protect.md 4).
 | `pvp_get` | `{}` → `{mode: off\|everywhere\|arenas, playersMayCreateTeams, available, reason, hostilePairs, players: [{entity, steamId, name, team, group, where: open\|safe\|arena}], status?}` |
 | `pvp_set` | `{mode?, playersMayCreateTeams?}` → as `pvp_get`; a mode other than off is refused where Kiln.PlayerHostility is not available |
 | `zones_add` (extended) | adds `kinds?: [container, door, station, altar, bed, switch, portal, npc, creature, other]` (what the zone's interact, loot and transfer denies cover; none = all), the deny actions `transfer` and `altar`, `pvp?: "safe" \| "arena" \| null`, `base?` (a Flame Altar's id: the zone is that base's box and follows it; x, y, z and radius are then not needed). On a zone that is there already, a `kinds`, `pvp` or `base` the request leaves out keeps what the zone had (`null` clears it), so a client that sends only the older fields (the Kiln Launcher's Zones page, the map's radius edit) never turns a safe zone into a plain one or a base's zone into a sphere. `zones_list` shows `kinds`, `pvp`, `base`, `baseFound`, `shape` (sphere or box), `min`, `max` |
-| `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`) |
+| `zones_add` (zone effects, 0.2.0-dev.32's next patch) | adds `heal?: number \| null` (1 to 25: percent of the maximum health every 2 s; the Kilnwarden preset uses 4) and `calm?: bool` (enemies leave the players inside alone). Both keep their value when left out; `null` clears heal, `null` or `false` turns calm off. A zone must do something: deny an action, or be a safe or arena zone, or heal, or be calm (a zone that only heals or calms has no Kiln.Gameplay zone, `id` 0). `zones_list` shows `heal` (null when none), `calm`, `calmActive` (calm works here now) and `calmReason` (why not, when a calm zone's `calmActive` is false; null otherwise) |
+| `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id, pos?, level?, name?}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`). Since 0.2.0-dev.32's next patch an altar line also has altars_list's `pos`, `level` (null when not known) and `name` (when a player named it), matched by entity; without kiln.build (no altars_list) the lines are entity and id only |
 | `bases_set` | `{altar, team? (null clears), players?[], founder? ("" clears), protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}` → as `bases_list`; a missing key keeps what the base had |
 | `objects_list` | `{}` → `[{id, template, templateName, pos, entity, protection, deny[], team, players[], slots, label, allowAdmins, missingSince}]` |
 | `objects_protect` | `{id?, entity \| template + x, y, z, deny?: [interact, loot, transfer, break, altar, craft], team? \| players?[], slots?[], label?, allowAdmins?}` → the list |
@@ -481,6 +482,19 @@ docs/re/admin-protect.md 4).
   minute, names its founder: the altar's own placement (earliest on a tie), not a prop someone sets beside it before the
   bases are read again. A founder is shown and kept, and grants nothing: owners and protection are what `bases_set` says. Altars there before the server started have none unless an admin sets
   one (`bases_set founder`).
+- **Zone effects** (Ops.ZoneEffects.cs, 0.2.0-dev.32's next patch, AlphaNovaLight). Inside a zone is the PvP zones'
+  test (the sphere, or a base zone's box). **Heal**: Kiln.Admin's own loop, as the heal aura: every 49 steps (2 s) each
+  player inside a heal zone who is alive (not dead or dying) and below their maximum regains the zone's percent of their
+  maximum (rounded up, at least 1) through `Combat.Heal`, up to the maximum. Where heal zones overlap the highest rate
+  counts, not the sum. It never revives. **Calm**: in the PvP pass (every 10 steps, and at once after a zone change, PvP
+  on or off) each player inside a calm zone is sheltered with `Combat.Shelter` (capability `combat.shelter`): no hit from
+  a creature that is not on the players' side lands on them (melee, projectiles, area), and enemies neither pick them as
+  a target nor keep them. Players stepping out, leaving the game, a zone's calm turned off or removed, and a Kiln.Admin
+  reload or unload let go of them (Kiln also ends a mod's shelters when it unloads). Bosses are covered; spawners are not
+  (deny `spawn` covers them); pets, mounts and Living Legends villagers, player hits on creatures, PvP, falls, drowning
+  and the Shroud are unchanged. Without `combat.shelter` (a Kiln before lane dev32/sheltered) calm does nothing:
+  `calmActive: false` and `calmReason` says why. `zones.json` keeps `Heal` and `Calm`; an older file loads (no heal, not
+  calm), and an older Kiln.Admin reads a newer file, skipping the two fields (it drops them at its next save).
 - **Base zones.** A `zones_add` zone with `base` covers that base's box and moves with it; its `pos` and `radius` (and so
   a raid aimed at it) are the box's centre and half the diagonal of its floor, kept current. A base that is not there
   keeps the box it had (`baseFound: false`).
