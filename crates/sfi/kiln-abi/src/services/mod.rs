@@ -44,6 +44,7 @@ pub mod kiln_items_storage;
 pub mod kiln_labbot;
 pub mod kiln_launch;
 pub mod kiln_log;
+pub mod kiln_loot;
 pub mod kiln_map;
 pub mod kiln_markers;
 pub mod kiln_markers_lab;

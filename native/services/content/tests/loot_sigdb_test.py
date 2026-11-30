@@ -225,6 +225,47 @@ def cases(side, path):
                       and any(i.reg_name(r) in {"r15", "r15d", "r15w", "r15b"} for r in i.regs_access()[1])]
             self.assertEqual(writes, [])
 
+        def test_server_world_context_provenance(self):
+            # The producer's RCX is ProgramContext, passed unchanged to IterBegin. Its retained R14 survives both
+            # callees to our seam; using its job storage distinguishes a host's authority from its prediction world.
+            begin, job_storage = {"server": (0x663B30, 0x65BA10), "client": (0x9C7B80, 0x9BFB80)}[side]
+            producer = self.decode(self.producer, 0x736)
+            self.assert_instruction(producer, 0x25, "mov", "r14, rcx")
+            self.assertEqual(producer[0x28].mnemonic, "call")
+            self.assertEqual(producer[0x28].operands[0].imm, begin)
+            iterator = self.decode(begin, 0x17)
+            self.assert_instruction(iterator, 0x14, "mov", "r9, qword ptr [rcx]")
+            r14 = {"r14", "r14d", "r14w", "r14b"}
+            # The producer's early-return restore at +0x5b is not on the generation branch.
+            for label, ins, lo, hi in (("producer", producer, 0x61, 0x731),
+                                       ("container", self.decode(self.start, 0xDB), 0, 0xDB)):
+                writes = [off for off, i in ins.items() if lo <= off < hi and i.mnemonic != "call"
+                          and any(i.reg_name(r) in r14 for r in i.regs_access()[1])]
+                self.assertEqual(writes, [], label)
+            builder = self.decode(self.builder, 0x189)
+            self.assert_instruction(builder, 0x10, "push", "r14")
+            self.assert_instruction(builder, 0x185, "pop", "r14")
+            helper = self.decode(job_storage, 5)
+            self.assert_instruction(helper, 0, "mov", "rax, qword ptr [rcx + 0x30]")
+            self.assert_instruction(helper, 4, "ret", "")
+            names = ("items/InventoryAddItems", "@items/InventoryAddItems.fields")
+            doc = {"symbols": {n: self.tree.doc["symbols"][n] for n in names},
+                   "constants": {"storage.kind": self.tree.doc["constants"]["storage.kind"]}}
+            symbols, constants, _ = Resolver(self.image, doc).run()
+            self.assertTrue(symbols["items/JobStorage"]["ok"])
+            self.assertEqual(symbols["items/JobStorage"]["rva"], job_storage)
+            self.assertTrue(constants["storage.kind"]["ok"])
+            self.assertEqual(constants["storage.kind"]["value"], 8)
+            # Complete-text direct-call scan: no other direct origin is silently assumed for this qualified seam.
+            calls, at = [], self.image.text_va
+            end = self.image.text_va + len(self.image.text)
+            while (at := self.image.img.find(b"\xe8", at, end - 4)) != -1:
+                target = at + 5 + int.from_bytes(self.image.img[at + 1:at + 5], "little", signed=True)
+                if target == self.start:
+                    calls.append(at)
+                at += 1
+            self.assertEqual(calls, [self.producer + 0x731])
+
         def test_accepted_event_host_pointer_reaches_container(self):
             ins = self.decode(self.producer, 0x736)
             self.assert_instruction(ins, 0x116, "lea", "r13, [r15 + 0x14]")
