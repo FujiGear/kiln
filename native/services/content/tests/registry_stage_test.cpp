@@ -368,6 +368,61 @@ void client_only_stage(const std::string& dir) {
     for (const auto& line : client_files.log) check(line.find("inputs have a kept plan") == std::string::npos, "ownership flip does not reuse a cached plan");
 }
 
+// A list's element edits compose into its parent outcome, but personal leaves must not re-enter the join through that parent.
+void client_only_list_join(const std::string& dir) {
+    auto run = [&](const std::string& side, int personal, bool shared_leaf, bool failed_local = false, bool unwritten_local = false) {
+        TreeView view = world(); Files files;
+        files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side; e.prepare_live = true; e.schema = generated_schema();
+        for (auto& [name, f] : e.schema->registries.at("recipes").fields)
+            if (name == "inputs" || name.starts_with("inputs[].")) {
+                f.applies = Applies::Restart; f.joined_client = "restart";
+            }
+        auto& local = e.schema->registries.at("recipes").fields.at("inputs[].count");
+        local.side = "client"; local.joined_client = "localOnly";
+        link_elements(&*e.schema);
+        const auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors); rm->side = side;
+            for (auto& [name, row] : rm->registries.at("recipes").rows)
+                if (name == "inputs" || name.starts_with("inputs[].")) {
+                    row.backend = map::Backend::Boot; row.client_needs = true;
+                }
+            return ok;
+        };
+        e.data = [=](const Schema& schema) {
+            json edits = json::array({{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                      {{"registry", "recipes"}, {"select", "game:craft_planks"}, {"field", "inputs[0].count"}, {"op", personal}}});
+            if (shared_leaf) edits.push_back({{"registry", "recipes"}, {"select", "game:craft_planks"}, {"field", "inputs[0].item"}, {"op", "game:plank"}});
+            return stage::read_sections("mixed", "1", {{"content/mixed.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"mixed","version":"1","side":"both","registry":true}])");
+        const auto boot = runner.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot) for (const auto& f : resource.fields) {
+            const bool local_list = f.field.field == "inputs";
+            if (local_list && unwritten_local) continue;
+            outcomes.push_back({f.field, !(local_list && failed_local), f.rows.back().after, "test: local list write failed"});
+        }
+        runner.finish(outcomes);
+        const auto report = json::parse(files.report);
+        check(report["counts"]["refused"] == (failed_local ? 1 : 0), "mixed list edits are admitted: " + report["refused"].dump());
+        return report;
+    };
+    for (bool shared_leaf : {false, true}) {
+        const auto server = run("server", 4, shared_leaf), client = run("client", 4, shared_leaf), changed = run("client", 5, shared_leaf);
+        check(client["fields"] != changed["fields"], "personal list leaves remain in local reports");
+        check(server["bootSync"] == client["bootSync"], "personal list leaves do not rejoin through their shared parent");
+        check(client["bootSync"] == changed["bootSync"], "personal list leaves change no values, field or contribution/order hashes");
+        check(client["bootSync"]["fields"].contains("recipes.inputs") == shared_leaf, "only shared list edits contribute a parent join field");
+    }
+    const auto server = run("server", 4, false);
+    check(run("client", 4, false, true)["bootSync"] == server["bootSync"], "a failed personal leaf write does not suppress shared joins");
+    check(run("client", 4, false, false, true)["bootSync"] == server["bootSync"], "an unwritten personal leaf does not suppress shared joins");
+}
+
 void client_only_report_is_additive() {
     const Schema schema = generated_schema(); Result result; ReportMeta meta;
     Refusal bad{"bad", "content/bad.json", Stage::Alter, 7, "existing refusal", "", "balance", "game:balance", "levelCap"};
@@ -3987,7 +4042,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

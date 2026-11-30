@@ -2818,6 +2818,21 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 d.log(0, "registry: " + x.mod + "'s " + x.key + " stays a resource patch: " + x.why);
         }
         d.meta.front_ends = front_rows.empty() ? json(nullptr) : std::move(front_rows);
+        // One eligibility rule for refusal checks, values, per-field hashes and contribution/order hashes.
+        auto joins = [&](const std::string& registry, const std::string& field) {
+            auto reg = d.rm.registries.find(registry);
+            if (reg == d.rm.registries.end()) return false;
+            std::string g = generic_path(field);
+            auto row = reg->second.rows.find(g);
+            if (row == reg->second.rows.end() && g.size() > 2 && g.ends_with("[]")) row = reg->second.rows.find(g.substr(0, g.size() - 2));
+            const RegistrySpec* rs = d.schema.registry(registry);
+            const FieldSpec* f = rs ? rs->field(field) : nullptr;
+            return f && f->joined_client != "localOnly" && row != reg->second.rows.end() &&
+                   (row->second.backend == map::Backend::Boot || row->second.backend == map::Backend::Hook) && row->second.client_needs;
+        };
+        auto row_field = [](const FieldRef& ref, const ChainRow& c) {
+            return c.element.on && !c.element.leaf.empty() ? c.element.list + "[]." + c.element.leaf : ref.field;
+        };
         for (const BootOutcome& o : outcomes) {
             auto fo = d.result.fields.find(o.field);
             if (fo == d.result.fields.end()) continue;
@@ -2831,8 +2846,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             for (const ChainRow& c : fo->second.chain)
                 if (c.kind == WriterKind::Registry)
                 {
+                    // A personal leaf's failed write must not become a refusal of its shared parent at the join.
+                    const std::string path = row_field(o.field, c);
+                    const std::string field = joins(o.field.registry, o.field.field) && !joins(o.field.registry, path) ? path : o.field.field;
                     const Refusal x{c.mod, c.source, c.stage, c.n, o.why == CLIENT_ONLY_SKIP_REASON ? o.why : o.field.registry + " " + o.field.id + ": " + o.field.field + ": " + o.why + "; this edit was not applied", "",
-                                    o.field.registry, o.field.id, o.field.field};
+                                    o.field.registry, o.field.id, field};
                     d.result.refused.push_back(x);
                     d.outside.push_back(x);
                 }
@@ -2865,17 +2883,16 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         // and Kiln.Host's layer shares its mod id with the mod's own edits, so neither the side nor the mod could tell it)
         auto own_bound = [](const ChainRow& c) { return c.source == "kiln.settings"; };
         auto side_both_edit = [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod) && !own_bound(c); };
-        // One eligibility rule for refusal checks, values, per-field hashes and contribution/order hashes.
-        auto joins = [&](const std::string& registry, const std::string& field) {
-            auto reg = d.rm.registries.find(registry);
-            if (reg == d.rm.registries.end()) return false;
-            std::string g = generic_path(field);
-            auto row = reg->second.rows.find(g);
-            if (row == reg->second.rows.end() && g.size() > 2 && g.ends_with("[]")) row = reg->second.rows.find(g.substr(0, g.size() - 2));
-            const RegistrySpec* rs = d.schema.registry(registry);
-            const FieldSpec* f = rs ? rs->field(field) : nullptr;
-            return f && f->joined_client != "localOnly" && row != reg->second.rows.end() &&
-                   (row->second.backend == map::Backend::Boot || row->second.backend == map::Backend::Hook) && row->second.client_needs;
+        // Element edits live in the list's outcome. Keep personal leaves in the local report and plan, not in any join digest.
+        auto join_value = [&](const FieldRef& ref, const Value& value) {
+            json j = value.to_json();
+            const RegistrySpec* rs = d.schema.registry(ref.registry);
+            const FieldSpec* f = rs ? rs->field(ref.field) : nullptr;
+            if (f && f->type == FieldType::List && f->element == FieldType::Struct && j.is_array())
+                for (json& element : j)
+                    for (const FieldSpec& leaf : f->element_fields)
+                        if (!joins(ref.registry, ref.field + "[]." + leaf.name)) element.erase(leaf.name);
+            return j;
         };
         // Both sides hash their own fields, so a field one side leaves out and the other keeps would make every join differ, with
         // nothing the player can change. The part is published only when this start applied each client-held boot edit of the mods
@@ -2894,9 +2911,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
         }
         for (const auto& [ref, fo] : d.boot_fields) {
+            auto joined_row = [&](const ChainRow& c) { return joins(ref.registry, row_field(ref, c)); };
+            auto shared_edit = [&](const ChainRow& c) { return joined_row(c) && side_both_edit(c); };
             if (!written.count(ref)) {
                 // a refused write left d.result (the refusal scan above names it); this one no write reached at all
-                if (not_compared.empty() && joins(ref.registry, ref.field) && std::any_of(fo.chain.begin(), fo.chain.end(), side_both_edit))
+                if (not_compared.empty() && joins(ref.registry, ref.field) && std::any_of(fo.chain.begin(), fo.chain.end(), shared_edit))
                     not_compared = ref.text() + " has a side-both mod's edit that no boot write reached";
                 continue;
             }
@@ -2904,9 +2923,9 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             // a field a side server/client mod writes (any writer kind) differs by design: the other side never runs that mod. It
             // stays out on both sides only while no side-both mod edits it too (the other side keeps such a field).
             const auto foreign = std::find_if(fo.chain.begin(), fo.chain.end(),
-                                              [&](const ChainRow& c) { return own_bound(c) || (!c.mod.empty() && one_side(c.mod)); });
+                                              [&](const ChainRow& c) { return joined_row(c) && (own_bound(c) || (!c.mod.empty() && one_side(c.mod))); });
             if (foreign != fo.chain.end()) {
-                const bool shared = std::any_of(fo.chain.begin(), fo.chain.end(), side_both_edit);
+                const bool shared = std::any_of(fo.chain.begin(), fo.chain.end(), shared_edit);
                 if (shared && not_compared.empty())
                     not_compared = own_bound(*foreign)
                                        ? ref.text() + " holds this process's own settings bound (kiln.settings, mod " + foreign->mod +
@@ -2916,17 +2935,18 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             }
             bool edited = false;
             for (const auto& c : fo.chain) {
-                if (c.kind != WriterKind::Registry) continue;
+                if (c.kind != WriterKind::Registry || !joined_row(c)) continue;
                 edited = true;
                 auto& edits = contributions[c.mod];
                 if (edits.is_null()) edits = json::array();
-                edits.push_back({ref.registry, ref.id, ref.field, stage_name(c.stage), c.after.to_json()});
+                edits.push_back({ref.registry, ref.id, ref.field, stage_name(c.stage), join_value(ref, c.after)});
             }
             if (edited) {
-                values.push_back({ref.registry, ref.id, ref.field, fo.result.to_json()});
+                const json value = join_value(ref, fo.result);
+                values.push_back({ref.registry, ref.id, ref.field, value});
                 json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
                 if (rows.is_null()) rows = json::array();
-                rows.push_back({ref.id, ref.field, fo.result.to_json()});
+                rows.push_back({ref.id, ref.field, value});
             }
         }
         for (const auto& o : d.meta.order) {
