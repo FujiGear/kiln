@@ -64,7 +64,7 @@
       "comment": "client_cursor (0x294620 on 26430625) copies its own cursor's verdict into the ClientPlayerInput it sends, right after the two cursor transforms (the secondary's last qword, ClientCursor +0x78, to cursorInput +0x68): ClientCursor.primaryFlags (+0x80) to cpi.cursor_flags (cursorInput.primaryFlags) and secondaryFlags (+0x84) to the word after it. Its capture confirms the fixed constant on this build",
       "find": [
         {
-          "pattern": "F2 0F 10 4E 78 F2 41 0F 11 8D ?? ?? ?? ?? 8B 86 80 00 00 00 41 89 85 {client/cpi.cursor_flags:d32} 8B 86 84 00 00 00 41 89 85 ?? ?? ?? ??"
+          "pattern": "F2 0F 10 4E 78 F2 41 0F 11 8D ?? ?? ?? ?? 8B 86 80 00 00 00 41 89 85 {client/cpi.cursor_flags:d32} 8B 86 84 00 00 00 41 89 85 6C 03 00 00"
         }
       ]
     },

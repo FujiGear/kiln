@@ -330,6 +330,14 @@ class VerdictOnTheClient(unittest.TestCase):
         self.assertTrue(feats[FEATURE] and feats["client.input_observation"])
         self.assertEqual(872, consts[FLAGS]["value"])
 
+    def test_a_moved_secondary_verdict_disables_only_this_feature(self):
+        # apply() clears the word immediately after primaryFlags. The copy probe must verify that the game's
+        # secondaryFlags still live there, not accept a build that moved only that store elsewhere.
+        consts, feats = self.resolve_fragment([(C_COPY_SECONDARY + 9, struct.pack("<I", 880))])
+        self.assertTrue(consts[FLAGS]["ok"])  # the primary word itself did not move
+        self.assertTrue(feats["client.input_observation"])
+        self.assertFalse(feats[FEATURE], "secondaryFlags moved from +876 to +880 but the verdict feature stayed on")
+
     def test_mutated_builds_are_refused(self):
         img = self.image.img
         primary, secondary = C_MERGE[0], C_MERGE[1]
