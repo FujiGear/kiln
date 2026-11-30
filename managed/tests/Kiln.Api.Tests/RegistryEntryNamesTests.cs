@@ -205,6 +205,25 @@ public sealed class RegistryEntryNamesTests : IDisposable
         Assert.Equal(("Player", DisplayNameSource.Catalog), DisplayNames.Entry("movement", "game:1_player"));
     }
 
+    // review-movement: a name read before Kiln.Spawn's start makes Kiln.Api start Kiln.Spawn's resolvers itself, for every
+    // registry Kiln.Spawn names (movement was missing from that table: its entries were named from the id until some other
+    // template registry's name was read)
+    [Fact]
+    public void Every_template_registry_starts_Kiln_Spawn_s_names_when_one_is_read_first()
+    {
+        var player = new TemplateInfo(Guid.Parse("c3db66d6-89a5-4a6c-a8e3-d9a1f6009812"), "1_Player", "Player", TemplateKind.Other, true, true);
+        foreach (var registry in TemplateRegistryNames.Registries)
+        {
+            DisplayNames.ResetForTests();  // no resolver registered yet, and the providers enabled
+            DisplayNames.EnglishOverride = _ => null;
+            DisplayNames.EntryClock = () => _now;
+            TemplateRegistryNames.ResetForTests();
+            TemplateRegistryNames.ListOverride = () => [player];
+            var (name, source) = DisplayNames.Entry(registry, "game:1_player");
+            Assert.Equal((registry, "Player", DisplayNameSource.Catalog), (registry, name, source));
+        }
+    }
+
     [Fact]
     public void A_template_id_not_in_the_index_reads_the_templates_again_at_most_once_a_minute()
     {

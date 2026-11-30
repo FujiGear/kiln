@@ -472,6 +472,7 @@ public static class DisplayNames
         ["impacts"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["storage"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["spawns"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
+        ["movement"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),  // 0.2.0-dev.32.1 (review-movement)
         ["arsenals"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["drops"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
         ["template"] = ("Kiln.Spawn", "Kiln.TemplateRegistryNames"),
