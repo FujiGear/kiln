@@ -201,9 +201,10 @@ void scene_library_draw(int which, const LibraryScene& sc) {
     in.size = sizeof in;
     in.device = sc.pad ? KILN_UI_DEVICE_GAMEPAD : KILN_UI_DEVICE_KEYBOARD;
     in.glyphs = KILN_UI_PAD_GLYPHS_XBOX;
+    in.glyph_setting = KILN_UI_PAD_GLYPHS_AUTO;
     in.flags = KILN_UI_INPUT_LIVE | (sc.pad ? static_cast<uint32_t>(KILN_UI_INPUT_PAD_CONNECTED) : 0u);
     in.frame = static_cast<uint64_t>(ImGui::GetFrameCount()) + 1;
-    kui::widgets_input_publish(in);
+    kui::g_harness_input = in;  // the harness's input facts (harness.cpp)
 
     shell_frame(t);
     const std::vector<FixtureMod>& mods = springlands();
@@ -296,9 +297,7 @@ void scene_library_draw(int which, const LibraryScene& sc) {
     detail_pane(t, mods[static_cast<size_t>(std::clamp<int32_t>(st.selected, 0, static_cast<int32_t>(mods.size()) - 1))]);
 
     // the hints' device goes back to the default after this scene (the other scenes draw the keyboard's)
-    KilnUiWidgetsInput none{};
-    none.size = sizeof none;
-    kui::widgets_input_publish(none);
+    kui::g_harness_input = kui::wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
 
     // plate 15's position, reached by dragging the thumb: press on it, move, release (one input event per frame)
     if (sc.scroll_units > 0) {

@@ -83,7 +83,6 @@ constexpr uint32_t kMaxHints = 16;  // a hint bar's hints
 // ---- small helpers ----
 inline uint32_t tok(const w::Env& e, int token) { return w::color(e, token); }
 inline bool str_ok(KilnStr s) { return !s.len || s.ptr; }
-inline uint32_t bit(bool on, uint32_t b) { return on ? b : 0u; }
 inline size_t len_of(KilnStr s) { return s.ptr ? s.len : 0; }
 inline ImU32 im(uint32_t rgba, float alpha) {
     const float a = std::clamp(static_cast<float>(rgba & 0xffu) * alpha, 0.0f, 255.0f);
@@ -303,12 +302,13 @@ void draw_library_row(ImDrawList* d, const w::Env& e, const w::Item& it, const K
         w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_SELECTED), a);
         selected_band(d, e, x0, y0, x1, y1, a);
         w::rect(d, x0, y0, x0 + w::px(e, e.t.metrics[KILN_UI_METRIC_SELECTED_BAR]), y1, tok(e, KILN_UI_TOKEN_SELECTED_BAR), a);
-    } else if (boxed) {
-        w::rect(d, x0, y0, x1, y1, ws::mix(tok(e, KILN_UI_TOKEN_HOVER), tok(e, KILN_UI_TOKEN_HOVER_CONTROL), it.hover), a);
-    } else if (it.hover > 0) {
+    } else if (boxed) {  // plate 13's row: a raised box (the toolkit's hover glow and state filter brighten or darken it)
+        if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);
+        w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_HOVER), a);
+    } else if (it.hover > 0) {  // a library row: the hover band (.modrow:hover)
         w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_HOVER), a * it.hover);
     }
-    if (it.press > 0 && !focus_fill)  // pressed: darker (plate 13's brightness .82)
+    if (!boxed && it.press > 0 && !focus_fill)  // a library row pressed: a little darker
         w::rect(d, x0, y0, x1, y1, ws::alpha_times(tok(e, KILN_UI_TOKEN_PANEL_DARK), 0.35f * it.press), a);
     if (boxed && !focus_fill)
         w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_FIELD_EDGE), a, w::px(e, 1));
@@ -388,6 +388,7 @@ void record_list(const ListCtx& c, const w::Env& e, uint32_t result) {
     it.x0 = c.frame.Min.x, it.y0 = c.frame.Min.y, it.x1 = c.frame.Max.x, it.y1 = c.frame.Max.y;
     it.visible = true;
     it.result = result;
+    it.vtx0 = ImGui::GetWindowDrawList()->VtxBuffer.Size;
     w::end(it, e);
 }
 
@@ -563,9 +564,9 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     st->first = rg.first, st->last = rg.last, st->first_full = rg.first_full, st->last_full = rg.last_full;
     st->count = count;
     const L::Cuts cut = L::cuts(geom, shown);
-    st->flags = bit(sel != sel_in, KILN_UI_LIST_SELECTION_MOVED) | bit(std::fabs(shown - prev) >= 0.5f, KILN_UI_LIST_SCROLLED) |
-                bit(!cut.top, KILN_UI_LIST_AT_TOP) | bit(!cut.bottom, KILN_UI_LIST_AT_BOTTOM) | bit(L::fits(geom), KILN_UI_LIST_FITS) |
-                bit(had_focus, KILN_UI_LIST_FOCUSED);
+    st->flags = w::on(sel != sel_in, KILN_UI_LIST_SELECTION_MOVED) | w::on(std::fabs(shown - prev) >= 0.5f, KILN_UI_LIST_SCROLLED) |
+                w::on(!cut.top, KILN_UI_LIST_AT_TOP) | w::on(!cut.bottom, KILN_UI_LIST_AT_BOTTOM) | w::on(L::fits(geom), KILN_UI_LIST_FITS) |
+                w::on(had_focus, KILN_UI_LIST_FOCUSED);
     st->scroll = shown / s;
     st->scroll_max = L::scroll_max(geom) / s;
     st->row_height = row;
@@ -618,8 +619,8 @@ void KILN_CALL w_list_end(KilnUiListState* st) {
     }
     const bool hovered = ImGui::IsMouseHoveringRect(c.frame.Min, c.frame.Max, false) && g.HoveredWindow &&
                          g.HoveredWindow->RootWindow == win->RootWindow;
-    record_list(c, e, bit(hovered, KILN_UI_W_HOVERED) | bit(c.focus_row >= 0, KILN_UI_W_FOCUSED) | bit(c.rail_held, KILN_UI_W_ACTIVE) |
-                          bit(c.sel != c.sel_in, KILN_UI_W_CHANGED));
+    record_list(c, e, w::on(hovered, KILN_UI_W_HOVERED) | w::on(c.focus_row >= 0, KILN_UI_W_FOCUSED) | w::on(c.rail_held, KILN_UI_W_ACTIVE) |
+                          w::on(c.sel != c.sel_in, KILN_UI_W_CHANGED));
     --g_depth;
 }
 
@@ -686,6 +687,7 @@ uint32_t KILN_CALL w_list_row(KilnStr id, const KilnUiRow* row, uint32_t flags) 
     }
     ImDrawList* d = ImGui::GetWindowDrawList();
     const bool focus_fill = it.focus_shown;
+    if (!boxed) it.travel = 0;  // a library row does not move when pressed (the mock's .modrow)
     RowText tx{row->title.ptr, len_of(row->title), row->subtitle.ptr, len_of(row->subtitle), false};
     if (c && (len_of(row->error) || (flags & KILN_UI_W_ERROR))) {
         if (len_of(row->error)) tx.sub = row->error.ptr, tx.sub_n = row->error.len;
@@ -699,6 +701,7 @@ uint32_t KILN_CALL w_list_row(KilnStr id, const KilnUiRow* row, uint32_t flags) 
         c->focus_alpha = it.alpha;
         it.focus_shown = false;  // not the generic outline in w::end
     }
+    if (!boxed) it.hover = it.press = 0;  // a library row shows hover and press itself: no state filter, no pressed line
     w::end(it, e);
     return it.result;
 }
@@ -728,11 +731,10 @@ uint32_t KILN_CALL w_card(KilnStr id, const KilnUiCard* card, uint32_t flags) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float a = it.alpha, x0 = it.x0, y0 = it.y0 + it.travel, x1 = it.x1, y1 = it.y1 + it.travel;
     const bool focus_fill = it.focus_shown;
-    // the ground: the game's widget background tinted, brighter on hover, cream when focused, darker pressed
-    uint32_t ground = focus_fill ? tok(e, KILN_UI_TOKEN_FOCUS_FILL)
-                                 : ws::mix(tok(e, KILN_UI_TOKEN_HOVER), tok(e, KILN_UI_TOKEN_HOVER_CONTROL), it.hover);
+    // the ground: the game's widget background tinted, cream when focused (hover and press: the toolkit's glow and filter)
+    if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);
+    uint32_t ground = focus_fill ? tok(e, KILN_UI_TOKEN_FOCUS_FILL) : tok(e, KILN_UI_TOKEN_HOVER);
     if (it.selected && !focus_fill) ground = tok(e, KILN_UI_TOKEN_SELECTED);
-    ground = ws::shade(ground, 1.0f - (1.0f - ws::kPressedShade) * it.press);
     if (!w::art(d, e, KILN_UI_ART_CARD, x0, y0, x1, y1, ground, a)) w::rect(d, x0, y0, x1, y1, ground, a);
     if (!focus_fill) w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_FIELD_EDGE), a, w::px(e, 1));
     if (it.selected && !focus_fill)
@@ -777,14 +779,15 @@ uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgb
     // the slot: a dark ground lit from below in the rarity's colour (.rare's radial gradient), the game's slot mask
     const uint32_t ground = rare ? ws::mix(base, rarity_rgba | 0xffu, 0.10f) : base;
     const uint32_t lit = ws::mix(ground, rare ? (rarity_rgba | 0xffu) : tok(e, KILN_UI_TOKEN_EDGE), rare ? 0.45f : 0.6f);
-    const float brighten = 1.0f + 0.22f * it.hover - (1.0f - ws::kPressedShade) * it.press;
-    if (!w::art(d, e, KILN_UI_ART_SLOT, x0, y0, x1, y1, ws::shade(ground, brighten), a, nullptr, nullptr, KILN_UI_NINE_STRETCH))
-        w::rect(d, x0, y0, x1, y1, ws::shade(ground, brighten), a);
+    if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);  // hover and press: the toolkit's glow and filter
+    if (!w::art(d, e, KILN_UI_ART_SLOT, x0, y0, x1, y1, ground, a, nullptr, nullptr, KILN_UI_NINE_STRETCH)) w::rect(d, x0, y0, x1, y1, ground, a);
     const float sz = x1 - x0;
-    if (!w::art(d, e, KILN_UI_ART_SOFT_GLOW, x0 - sz * 0.2f, y0 + sz * 0.35f, x1 + sz * 0.2f, y1 + sz * 0.5f, ws::shade(lit, brighten), a,
-                nullptr, nullptr, KILN_UI_NINE_STRETCH))
+    d->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
+    if (!w::art(d, e, KILN_UI_ART_SOFT_GLOW, x0 - sz * 0.2f, y0 + sz * 0.35f, x1 + sz * 0.2f, y1 + sz * 0.5f, lit, a, nullptr, nullptr,
+                KILN_UI_NINE_STRETCH))
         d->AddRectFilledMultiColor(ImVec2(x0, (y0 + y1) * 0.5f), ImVec2(x1, y1), im(lit, 0), im(lit, 0), im(lit, a * 0.6f),
                                    im(lit, a * 0.6f));
+    d->PopClipRect();
     w::art(d, e, KILN_UI_ART_SLOT_OUTLINE, x0, y0, x1, y1, ws::alpha_times(edge, geo::kSlotOutlineAlpha), a, nullptr, nullptr,
            KILN_UI_NINE_STRETCH);
     w::rect(d, x0, y0, x1, y1, edge, a, w::px(e, 1));
@@ -825,6 +828,7 @@ uint32_t KILN_CALL w_meter(KilnStr id, float fraction, KilnStr label, uint32_t f
     const float a = it.alpha, cy = (it.y0 + it.y1) * 0.5f + it.travel;
     const float x0 = std::round(it.x0 + pad), x1 = std::round(x0 + track), y0 = std::round(cy - bar_h * 0.5f), y1 = y0 + bar_h;
     const float f = L::meter_fill(fraction);
+    if (it.hover > 0.001f) w::hover_glow(d, e, it.x0, it.y0, it.x1, it.y1, it.hover, a);
     if (!w::art(d, e, KILN_UI_ART_PROGRESS_TRACK, x0, y0, x1, y1, 0, a)) {
         w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_FIELD), a);
         w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_DIVIDER), a, w::px(e, 1));

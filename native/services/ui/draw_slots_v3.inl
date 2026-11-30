@@ -238,6 +238,9 @@ inline ImGuiKey key_of(uint32_t k) {
         case KILN_UI_KEY_GAMEPAD_Y: return ImGuiKey_GamepadFaceUp;
         case KILN_UI_KEY_GAMEPAD_START: return ImGuiKey_GamepadStart;
         case KILN_UI_KEY_GAMEPAD_BACK: return ImGuiKey_GamepadBack;
+        case KILN_UI_KEY_GAMEPAD_LT: return ImGuiKey_GamepadL2;  // fed down from a pull of 30 (input.cpp feed_pad)
+        case KILN_UI_KEY_GAMEPAD_RT: return ImGuiKey_GamepadR2;
+        case KILN_UI_KEY_GAMEPAD_B: return ImGuiKey_GamepadFaceRight;
         default: return ImGuiKey_None;
     }
 }

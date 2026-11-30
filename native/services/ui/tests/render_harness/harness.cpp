@@ -86,6 +86,14 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
+// kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
+KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
+KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
+    if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = g_harness_input;
+    return KILN_OK;
+}
+KilnResult input_set_glyphs(uint32_t family) { return family <= KILN_UI_PAD_GLYPHS_SWITCH ? KILN_OK : KILN_ERR_INVALID_ARGUMENT; }
 }  // namespace kui
 
 namespace {
@@ -564,6 +572,7 @@ void scene_masks() {
     }
 }
 
+#include "scene_components.h"  // plate 13: kiln.ui.widgets in every state (lane B1)
 #include "scene_library.h"  // plates 01, 12, 15: kiln.ui.widgets' lists (lane B2)
 
 struct Scene {
@@ -571,6 +580,7 @@ struct Scene {
     void (*draw)();
 };
 const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
+                        {"components", &scene_components}, {"hints", &scene_hints},
                         {"library", &scene_library}, {"library-scrolled", &scene_library_scrolled}, {"library-pad", &scene_library_pad}};
 
 void setup_imgui() {
