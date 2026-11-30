@@ -725,7 +725,7 @@ struct Gate::Impl {
         std::string before_json, after_json;
     };
     struct Ev {
-        uint64_t step = 0;
+        uint64_t step = 0, effect_revision = 0;
         uint32_t kind = 0;
         std::string who;
         Value before{}, after{};
@@ -734,6 +734,7 @@ struct Gate::Impl {
         CellKey key;
         KilnGateKey gkey{};
         bool journal = false;
+        uint64_t effect_revision = 0;  // opted-in applications only (never a scalar equality test)
         Value base{}, last{};
         bool has_last = false;
         uint64_t since = 0, touched = 0;
@@ -876,6 +877,7 @@ struct Gate::Impl {
         std::vector<std::pair<CellKey, Value>> pubs;  // published values to store (flush_published)
         size_t journal_cells = 0, journal_bytes = 0, orphans = 0;
         uint64_t row_order = 0;
+        uint64_t effect_revision = 0;  // monotonic across cell removal and world reuse
         size_t waiting = 0;  // of the orphans: restored rows waiting for their mod's live owner (kInfTurn)
         Stats stats;
         // the world thread's own hold work (each world's turn runs on its own thread: a hosting client's server world
@@ -889,6 +891,28 @@ struct Gate::Impl {
     World worlds[KILN_WORLD_KINDS];
     std::atomic<uint64_t> server_turn_no{0};
 
+    // Owned callbacks can finish later with a different actual before/after. Only this application revision may
+    // reconcile the cell; causal row orders also prevent a receipt changing a newer write of the same mod.
+    struct EffectPending {
+        uint64_t session = 0, revision = 0;
+        uint32_t event = 0, flags = 0;
+        bool private_ticket = false, base_from_receipt = false, journal_base = false;
+        bool has_base = false;
+        Value base{}, asked{};
+        struct Row {
+            std::string mod;
+            uint64_t order = 0;
+            bool before = false, after = false;
+            std::optional<OwnerRow> prior;
+        };
+        std::vector<Row> rows;
+        std::vector<KilnHandle> holds;
+        std::string terminal;
+        // Failed applications undo only their own optimistic scalar publication, never a newer revision.
+        Value prior_last{}, prior_left{}, prior_unheld{}, prior_published{};
+        bool had_last = false, had_left = false, had_unheld = false, had_published = false, prior_held = false;
+    };
+
     // ---- results ----
     struct Slot {
         KilnGateResult r{};
@@ -896,6 +920,7 @@ struct Gate::Impl {
         KilnOwner owner = 0;
         uint64_t created = 0;
         uint32_t reads = 0;
+        std::shared_ptr<EffectPending> effect;  // leader only; absent for all existing fields
         std::vector<uint64_t> followers;  // other tickets waiting for this same binder write
         std::string ref;
         uint32_t world = 0;
@@ -1541,7 +1566,8 @@ struct Gate::Impl {
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
         out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
-        out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA)) |
+        out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA |
+                                      KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS)) |
                      ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
@@ -1878,6 +1904,10 @@ struct Gate::Impl {
             return;
         }
         if (k->desc.flags & KILN_GATE_KIND_LAYERED) return;  // the binder's layer semantics decide
+        if ((f->desc.flags & KILN_GATE_FIELD_SET_ONLY) && e.wop != KILN_GATE_OP_SET) {
+            *reason = "gate:not_exact: " + f->name + " takes SET only";
+            return;
+        }
         if (e.wop != KILN_GATE_OP_SET) {
             const uint32_t t = cv_of(f->desc.type);
             if (t != KILN_CV_INT && t != KILN_CV_FLOAT) { *reason = "gate:not_exact: add and mul take number fields"; return; }
@@ -2556,6 +2586,176 @@ struct Gate::Impl {
         }
     }
 
+    static bool owns_effects(const Bind& b) { return (b.flags & KILN_GATE_FIELD_OWNED_EFFECTS) != 0; }
+
+    // Called only from the owning turn (or world-stop hook). The hold array is complete, including equal claims.
+    std::shared_ptr<EffectPending> beffect(World& W, Cell& c, const Bind& b, KilnGateBindWrite& w,
+                                         KilnGateResult* out, const Value& expected, uint32_t event, uint32_t flags,
+                                         KilnHandle claim = 0, std::string_view mod = {}) {
+        std::vector<KilnGateEffectHold> claims;
+        for (const HoldRec* h : active_holds(c))
+            claims.push_back({h->handle, h->owner, h->gen, h->removal, h->lo, h->hi,
+                              KilnStr{h->mod.data(), h->mod.size()}, KilnStr{h->source.data(), h->source.size()}});
+        KilnGateBindEffect effect{sizeof(KilnGateBindEffect), event, flags, static_cast<uint32_t>(claims.size()),
+                                 W.session, claim, KilnStr{mod.data(), mod.size()}, expected, claims.data()};
+        std::shared_ptr<EffectPending> p;
+        c.effect_revision = ++W.effect_revision;
+        if (!(flags & KILN_GATE_EFFECT_F_NO_MEMORY)) {
+            p = std::make_shared<EffectPending>();
+            p->session = W.session, p->revision = c.effect_revision, p->event = event, p->flags = flags;
+            p->asked = w.value;
+            p->private_ticket = w.ticket == 0;
+            p->journal_base = !c.journal || (!c.has_last && c.rows.size() == c.holds.size());
+            p->prior_last = c.last, p->prior_left = c.left, p->prior_unheld = c.unheld, p->prior_published = c.published;
+            p->had_last = c.has_last, p->had_left = c.has_left, p->had_unheld = c.has_unheld;
+            p->had_published = c.has_published, p->prior_held = c.held_made;
+            for (const auto& h : claims) p->holds.push_back(h.handle);
+            if (!w.ticket) w.ticket = new_ticket(w.owner, c.key.field, W.kind, 0, &c.gkey);
+            pend(W, w.ticket, expected, w.value, 0);
+            {
+                std::lock_guard l(rmu);
+                results.at(w.ticket).effect = p;
+                W.binding_ticket.store(w.ticket, std::memory_order_release);
+            }
+        }
+        *out = KilnGateResult{};
+        out->size = sizeof *out, out->ticket = w.ticket, out->field = c.key.field, out->step = W.step;
+        out->before = expected;
+        out->after = (flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) ? w.value : expected;
+        out->outcome = KILN_GATE_APPLIED;
+        w.size = sizeof w, w.field = b.local, w.op = KILN_GATE_OP_SET, w.step = W.step;
+        KilnResult rc = KILN_ERR_INTERNAL;
+        if (!b.desc.owned_effect || !guarded(*b.kind, [&] {
+                rc = b.desc.owned_effect(b.desc.user, &c.gkey, &w, &effect, out);
+            })) {
+            out->outcome = KILN_GATE_REFUSED;
+            set_reason(out->reason, "gate:no_binder: the binder of " + b.reg() + " faulted");
+        } else if (rc != KILN_OK && out->outcome == KILN_GATE_APPLIED) {
+            out->outcome = KILN_GATE_REFUSED;
+            if (!out->reason[0]) set_reason(out->reason, "gate:no_key: the binder refused the owned effect");
+        }
+        return p;
+    }
+
+    void effect_receipt(World& W, Cell& c, const EffectPending& p, const KilnGateResult& r) {
+        if (p.session != W.session || p.revision != c.effect_revision) return;
+        const bool applied = r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED;
+        if (!applied) {
+            if (p.event != KILN_GATE_EFFECT_APPLY) return;  // pending cleanup never published success
+            c.last = p.prior_last, c.has_last = p.had_last;
+            c.left = p.prior_left, c.has_left = p.had_left;
+            c.unheld = p.prior_unheld, c.has_unheld = p.had_unheld, c.held_made = p.prior_held;
+            c.published = p.prior_published, c.has_published = p.had_published;
+            for (const auto& row : p.rows) {
+                auto it = std::find_if(c.rows.begin(), c.rows.end(), [&](const OwnerRow& x) {
+                    return x.mod == row.mod && x.kind == KILN_GATE_ONCE && x.last_order == row.order;
+                });
+                if (it == c.rows.end()) continue;
+                if (row.prior) {
+                    // The write's values roll back, not a revoke/reload that happened while it was pending.
+                    OwnerRow prior = *row.prior;
+                    prior.owner = it->owner, prior.orphan = it->orphan, prior.away = it->away, prior.deadline = it->deadline;
+                    *it = std::move(prior);
+                } else {
+                    if (it->orphan && W.orphans) --W.orphans;
+                    if (it->orphan && it->deadline == kInfTurn && W.waiting) --W.waiting;
+                    W.journal_bytes -= std::min(W.journal_bytes, sizeof(OwnerRow) + it->mod.size() + it->label.size());
+                    c.rows.erase(it);
+                }
+            }
+            if (c.has_published) publish(W, c, c.published);
+            else {
+                std::lock_guard l(W.pmu);
+                W.published.erase(c.key);
+                std::erase_if(W.pubs, [&](const auto& pub) { return pub.first == c.key; });
+            }
+            return;
+        }
+        if (r.after.type == KILN_CV_NONE) return;
+        if ((p.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && !same(p.asked, r.after))
+            c.asked = p.asked, c.kept_value = r.after, c.has_kept = true, c.kept_step = W.step;
+        if (p.journal_base && r.before.type != KILN_CV_NONE) c.base = r.before;
+        for (const auto& row : p.rows)
+            for (OwnerRow& x : c.rows) {
+                if (x.mod != row.mod || x.kind != KILN_GATE_ONCE || x.last_order != row.order) continue;
+                if (row.before && r.before.type != KILN_CV_NONE) x.before = r.before;
+                if (row.after) x.after = r.after;
+            }
+        Ev* first = nullptr;
+        Ev* last = nullptr;
+        for (size_t i = 0; i < c.ring_n; ++i) {
+            Ev& e = c.ring[(c.ring_pos + c.ring.size() - c.ring_n + i) % c.ring.size()];
+            if (e.effect_revision != p.revision) continue;
+            if (!first) first = &e;
+            last = &e;
+        }
+        if (first && r.before.type != KILN_CV_NONE) first->before = r.before;
+        if (last) last->after = r.after;
+        if (p.has_base) {
+            c.unheld = p.base_from_receipt && r.before.type != KILN_CV_NONE ? r.before
+                       : (p.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && same(p.base, p.asked) ? r.after : p.base;
+            c.has_unheld = true;
+        }
+        if (p.base_from_receipt && r.before.type != KILN_CV_NONE)
+            for (HoldRec* h : c.holds)
+                if (std::find(p.holds.begin(), p.holds.end(), h->handle) != p.holds.end())
+                    h->before = r.before, h->has_before = true;
+        c.last = r.after, c.has_last = true, c.left = r.after, c.has_left = true;
+        c.held_made = c.has_unheld && !same(r.after, c.unheld);
+        c.published = r.after, c.has_published = true;
+        publish(W, c, r.after);
+        W.serial.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    // Publish the context before releasing an early/other-thread completion. For synchronous work the same receipt
+    // reconciliation runs here. Public tickets are finished by compose_cell; private tickets have no public caller.
+    void effect_ready(World& W, Cell& c, KilnGateBindWrite& w, const KilnGateResult& r,
+                      const std::shared_ptr<EffectPending>& p) {
+        if (!p) return;
+        std::optional<KilnGateResult> early;
+        {
+            std::lock_guard l(rmu);
+            W.binding_ticket.store(0, std::memory_order_release);
+            if (W.early_completion && W.early_completion->ticket == w.ticket)
+                early = std::exchange(W.early_completion, std::nullopt);
+            if (r.outcome != KILN_GATE_PENDING) {
+                auto it = results.find(w.ticket);
+                if (it != results.end()) {
+                    it->second.effect.reset();
+                    if (p->private_ticket) results.erase(it);
+                }
+            }
+        }
+        if (r.outcome != KILN_GATE_PENDING) effect_receipt(W, c, *p, r);
+        else if (early) complete(w.ticket, &*early);
+    }
+
+    void invalidate_effects(World& W, Cell& c) {
+        std::vector<uint64_t> dropped;
+        {
+            std::lock_guard l(rmu);
+            for (auto& [ticket, slot] : results) {
+                if (slot.world != W.kind || !slot.effect || slot.r.field != c.key.field ||
+                    !(cell_of(slot.r.field, slot.key) == c.key)) continue;
+                dropped.push_back(ticket);
+                dropped.insert(dropped.end(), slot.followers.begin(), slot.followers.end());
+                slot.effect.reset();
+                slot.followers.clear();
+                slot.r.outcome = KILN_GATE_DROPPED;
+            }
+        }
+        for (uint64_t ticket : dropped)
+            finish(W.kind, ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: owned effects invalidated");
+    }
+
+    void effect_invalidate(World& W, Cell& c, const Bind& b, uint32_t event) {
+        invalidate_effects(W, c);
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_HOLD;
+        KilnGateResult r{};
+        beffect(W, c, b, w, &r, Value{}, event, KILN_GATE_EFFECT_F_NO_MEMORY);
+    }
+
     // the value a binder's write left: the one asked, or the one the game kept (CLAMPED with its after)
     static Value kept(const KilnGateResult& r, const Value& asked) {
         return r.outcome == KILN_GATE_CLAMPED && r.after.type != KILN_CV_NONE ? r.after : asked;
@@ -2611,9 +2811,10 @@ struct Gate::Impl {
         return r;
     }
 
-    void ring_push(Cell& c, uint64_t step, uint32_t kind, const std::string& who, const Value& before, const Value& after) {
+    void ring_push(Cell& c, uint64_t step, uint32_t kind, const std::string& who, const Value& before, const Value& after,
+                   uint64_t effect_revision = 0) {
         Ev& e = c.ring[c.ring_pos];
-        e.step = step, e.kind = kind, e.who = who, e.before = before, e.after = after;
+        e.step = step, e.kind = kind, e.who = who, e.before = before, e.after = after, e.effect_revision = effect_revision;
         c.ring_pos = static_cast<uint8_t>((c.ring_pos + 1) % c.ring.size());
         if (c.ring_n < c.ring.size()) ++c.ring_n;
     }
@@ -2745,6 +2946,8 @@ struct Gate::Impl {
         }
         if (writes.empty() && !holds_changed && !c.recompose) return true;
         c.recompose = false;
+        // END_HOLD already issued the opted-in cleanup, with its own completion. Do not supersede it with an empty APPLY.
+        if (owns_effects(b) && writes.empty() && c.holds.empty()) return true;
         if (const int32_t a = alive(b, key); a != KILN_GATE_KEY_ALIVE) {
             const bool away = a == KILN_GATE_KEY_AWAY;  // not here now, back later under this key: its holds stay
             const std::string why = away ? "gate:stale_key: " + ref() + " is not here now" : "gate:stale_key: " + ref() + " names nothing now";
@@ -2806,13 +3009,18 @@ struct Gate::Impl {
             last_write = &x;
             if (x.e->wop == KILN_GATE_OP_SET && ws.size() > 1) absolutes.emplace_back(x.o().label, nv);
         }
-        const uint64_t bind_ticket = last_write ? last_write->e->ticket : 0;
+        uint64_t bind_ticket = last_write ? last_write->e->ticket : 0;
+        const bool owned = owns_effects(b);
+        if (owned && !bind_ticket)
+            for (HoldRec* h : active_holds(c)) if (h->ticket) { bind_ticket = h->ticket; break; }
         if (!last_write && beneath) v = c.unheld;
         HoldRec* changer = nullptr;
         const Value hv = apply_holds(c, v, &changer);
         bool wrote = false;
         KilnGateResult br{};
-        if (!same(hv, current)) {
+        KilnGateBindWrite effect_write{};
+        std::shared_ptr<EffectPending> effect;
+        if (!same(hv, current) || (owned && (last_write || !active_holds(c).empty()))) {
             KilnGateBindWrite bw{};
             // only the holds changed the value (a hold armed, released or restored): the binder gets a hold's write, as at
             // a hold check (Q3: a min hold of health never undoes a death; a ONCE write of a mod may revive)
@@ -2825,12 +3033,35 @@ struct Gate::Impl {
                 bw.source = KilnStr{e.source.data(), e.source.size()};
             }
             if (changer) bw.owner = changer->owner, bw.generation = changer->gen;
+            if (owned) {
+                bw.ticket = bind_ticket;
+                if (last_write) bw.removal = last_write->e->removal;
+                else {
+                    const auto hs = active_holds(c);
+                    if (!hs.empty()) {
+                        const HoldRec& h = *hs.back();
+                        bw.owner = h.owner, bw.generation = h.gen, bw.removal = h.removal, bw.flags = h.flags;
+                        bw.source = KilnStr{h.source.data(), h.source.size()};
+                    }
+                }
+            }
             if (txn_undo) bw.flags |= KILN_GATE_BIND_F_TXN;
             // Only ordinary writes can accept an early completion. A transactional binder must finish in bwrite.
-            W.binding_ticket.store(txn_undo ? 0 : bind_ticket, std::memory_order_release);
-            bwrite(W, b, key, bw, &br, current);
-            if (br.outcome != KILN_GATE_PENDING) W.binding_ticket.store(0, std::memory_order_release);
+            if (owned) {
+                const std::string cause = last_write ? last_write->o().mod : snap_mod(bw.owner);
+                effect = beffect(W, c, b, bw, &br, current, KILN_GATE_EFFECT_APPLY,
+                                 same(hv, current) ? 0 : KILN_GATE_EFFECT_F_WRITE_SCALAR, 0, cause);
+                effect_write = bw;
+                bind_ticket = bw.ticket;
+                effect->has_base = true, effect->base = v;
+                effect->base_from_receipt = !last_write && !beneath;
+            } else {
+                W.binding_ticket.store(txn_undo ? 0 : bind_ticket, std::memory_order_release);
+                bwrite(W, b, key, bw, &br, current);
+                if (br.outcome != KILN_GATE_PENDING) W.binding_ticket.store(0, std::memory_order_release);
+            }
             if (br.outcome == KILN_GATE_REFUSED) {
+                if (owned) effect_ready(W, c, effect_write, br, effect);
                 const std::string why = br.reason[0] ? br.reason : "gate:no_key: the binder refused the write";
                 for (W1& x : ws) if (x.ok) finish(W.kind, x.e->ticket, KILN_GATE_REFUSED, &current, &current, why, 0);
                 for (HoldRec* h : c.holds) if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, &current, &current, why, 0);
@@ -2849,7 +3080,8 @@ struct Gate::Impl {
         // the binder's CLAMPED (the game kept another value: its bounds) is what the field holds now: the results, the journal
         // and the next compare see that value, never the one asked
         const bool bclamped = wrote && br.outcome == KILN_GATE_CLAMPED && br.after.type != KILN_CV_NONE;
-        const Value out = bclamped ? br.after : hv;
+        const Value out = owned && wrote && !pending ? br.after : bclamped ? br.after : hv;
+        const Value receipt_before = owned && wrote && !pending ? br.before : current;
         if (bclamped) c.asked = hv, c.kept_value = br.after, c.has_kept = true, c.kept_step = W.step;
         // journal rows (D10: only where a mod is)
         const bool any = last_write || !c.holds.empty();
@@ -2858,7 +3090,20 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             for (W1& x : ws) {
                 if (!x.ok) continue;
+                std::optional<OwnerRow> prior;
+                if (effect) {
+                    for (const auto& row : c.rows)
+                        if (row.mod == x.o().mod && row.kind == KILN_GATE_ONCE) { prior = row; break; }
+                }
                 OwnerRow& r = row_of_locked(W, c, x.o(), KILN_GATE_ONCE);
+                if (effect) {
+                    auto row = std::find_if(effect->rows.begin(), effect->rows.end(), [&](const EffectPending::Row& p) {
+                        return p.mod == x.o().mod;
+                    });
+                    if (row == effect->rows.end()) {
+                        effect->rows.push_back({x.o().mod, r.last_order, !prior && same(x.below, current), &x == last_write, prior});
+                    } else row->order = r.last_order, row->after = &x == last_write;
+                }
                 // the value beneath this owner's first write: same-turn writes journal as if one came after the other
                 if (r.writes == 0 || r.orphan) r.before = x.below;
                 r.after = &x == last_write ? out : x.v;
@@ -2867,7 +3112,7 @@ struct Gate::Impl {
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
                 ++r.writes;
-                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after);
+                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after, effect ? effect->revision : 0);
             }
             c.last = out, c.has_last = true, c.touched = W.step;
             c.published = out, c.has_published = true;
@@ -2894,21 +3139,22 @@ struct Gate::Impl {
             if (pending) {
                 pend(W, x.e->ticket, current, hv, multi, bind_ticket);
             } else if (changer && !same(hv, v)) {
-                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &current, &out,
+                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &receipt_before, &out,
                        "gate:range: held by " + changer->label + " (" + hold_name(changer->kind) + ")", multi);
             } else if (bclamped) {
-                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &current, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", multi);
+                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &receipt_before, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", multi);
             } else {
-                finish(W.kind, x.e->ticket, KILN_GATE_APPLIED, &current, &hv, "", multi);
+                finish(W.kind, x.e->ticket, KILN_GATE_APPLIED, &receipt_before, owned ? &out : &hv, "", multi);
             }
         }
         for (HoldRec* h : c.holds)
             if (h->ticket) {
                 if (pending) pend(W, std::exchange(h->ticket, 0), current, hv, KILN_GATE_RESULT_HOLD, bind_ticket);
-                else if (bclamped) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_CLAMPED, &current, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", 0);
-                else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &current, &hv, "", 0);
+                else if (bclamped) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_CLAMPED, &receipt_before, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", 0);
+                else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &receipt_before, owned ? &out : &hv, "", 0);
             }
-        if (pending && bind_ticket) {
+        if (effect) effect_ready(W, c, effect_write, br, effect);
+        if (!owned && pending && bind_ticket) {
             std::optional<KilnGateResult> early;
             {
                 std::lock_guard l(rmu);
@@ -2991,6 +3237,10 @@ struct Gate::Impl {
     // a relative or absolute op on the value beneath, in the field's type
     bool op_value(const Bind& b, const Value& v, const Entry& e, Value* out, std::string* why) {
         if (b.flags & KILN_GATE_F_LIST) { *why = "gate:not_exact: list ops go to the binder"; return false; }
+        if ((b.flags & KILN_GATE_FIELD_SET_ONLY) && e.wop != KILN_GATE_OP_SET) {
+            *why = "gate:not_exact: " + b.nm() + " takes SET only";
+            return false;
+        }
         Value x{};
         if (e.wop == KILN_GATE_OP_SET) {
             if (!normalize(e.value, b.type, &x, why)) return false;
@@ -3069,7 +3319,9 @@ struct Gate::Impl {
         h.removal = e.removal, h.flags = e.flags, h.ticket = e.ticket, h.armed = true, h.armed_step = W.step;
         Value cur{};
         if (bread(b, e.key, &cur) == KILN_OK) h.before = cur, h.has_before = true;
+        std::optional<HoldRec> replaced;
         if (old) {
+            if (owns_effects(b)) replaced = *old;
             h.before = old->before, h.has_before = old->has_before;
             remove_hold_rec(W, c, old, /*forget*/ true);
         }
@@ -3093,6 +3345,15 @@ struct Gate::Impl {
         }
         if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
             W.after_programs[b.kind_index].insert(c.key);
+        }
+        if (replaced) {
+            KilnGateBindWrite w{};
+            w.bind = KILN_GATE_BIND_HOLD, w.value = cur, w.hi = cur;
+            w.owner = replaced->owner, w.generation = replaced->gen, w.removal = replaced->removal;
+            w.source = KilnStr{replaced->source.data(), replaced->source.size()};
+            KilnGateResult r{};
+            auto p = beffect(W, c, b, w, &r, cur, KILN_GATE_EFFECT_REPLACE_HOLD, 0, replaced->handle, replaced->mod);
+            effect_ready(W, c, w, r, p);
         }
         c.recompose = true;
         return true;
@@ -3121,6 +3382,56 @@ struct Gate::Impl {
         return true;
     }
 
+    // All opted-in terminal paths dispatch, even when only non-scalar effects need cleanup. A queued cleanup's
+    // report retains its requested meaning until the actual receipt; accepting work is not a successful revert.
+    void effect_cleanup(World& W, Cell& c, const Bind& b, KilnGateBindWrite& w, const Value& cur,
+                        const Value& base, bool has_base, uint32_t event, uint32_t flags, KilnHandle claim,
+                        const std::string& mod, const std::string& ref, const std::string& terminal,
+                        const std::string& who = {}) {
+        KilnGateResult r{};
+        auto p = beffect(W, c, b, w, &r, cur, event, flags, claim, mod);
+        if (p) p->terminal = terminal, p->has_base = has_base, p->base = base;
+        if (r.outcome == KILN_GATE_PENDING) removed_row(W, mod, ref, "pending", who, w.ticket);
+        else if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED)
+            removed_row(W, mod, ref, terminal, who);
+        else {
+            const std::string reason = r.reason;
+            removed_row(W, mod, ref, reason.rfind("gate:drifted", 0) == 0 ? "drifted" : "kept: " + reason, who);
+        }
+        effect_ready(W, c, w, r, p);
+    }
+
+    void end_owned_hold(World& W, Cell& c, const Bind& b, const HoldRec& h, uint32_t how,
+                        const std::string& ref, const char* why) {
+        Value cur{};
+        const bool live = alive(b, c.gkey) == KILN_GATE_KEY_ALIVE && bread(b, c.gkey, &cur) == KILN_OK;
+        const bool beneath = live && c.has_left && same(cur, c.left) && c.has_unheld;
+        Value base = beneath ? c.unheld : cur;
+        std::string outcome;
+        if (how == KILN_GATE_REMOVAL_KEEP) {
+            outcome = "kept";
+            base = cur;
+            // KEEP changes the logical value beneath remaining holds immediately, as on the unflagged path.
+            // A newer APPLY must inherit it even while the physical cleanup still awaits its receipt.
+            if (beneath) c.unheld = cur, c.has_unheld = true, c.held_made = false;
+        } else if (!c.holds.empty()) outcome = "released";
+        else if (!live) outcome = "dropped";
+        else if (!c.has_left || same(cur, c.left)) outcome = "reverted";
+        else outcome = "drifted";
+        Value target = cur;
+        if (live && cfg.holds && !c.holds.empty()) target = apply_holds(c, base, nullptr);
+        else if (live && how != KILN_GATE_REMOVAL_KEEP && beneath && c.held_made) target = base;
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_REVERT, w.value = target, w.hi = target;
+        w.owner = h.owner, w.generation = h.gen, w.removal = how, w.flags = h.flags;
+        w.source = KilnStr{h.source.data(), h.source.size()};
+        const uint32_t flags = !live ? KILN_GATE_EFFECT_F_NO_MEMORY
+                                    : !same(target, cur) ? KILN_GATE_EFFECT_F_WRITE_SCALAR : 0;
+        if (!live) invalidate_effects(W, c);
+        effect_cleanup(W, c, b, w, cur, base, live, KILN_GATE_EFFECT_END_HOLD, flags, h.handle,
+                       h.mod, ref, std::string(why) + ": " + outcome, outcome == "drifted" ? c.game_who : std::string());
+    }
+
     // a hold goes (release or removal): the value beneath the holds comes back (compare-before-write: only while the field
     // still holds what Kiln left), or, KEEP, the value stays as plain game data
     void end_hold(World& W, Cell& c, const Bind& b, HoldRec* h, uint32_t how, const std::string& ref, const char* why) {
@@ -3128,11 +3439,17 @@ struct Gate::Impl {
         const KilnOwner owner = h->owner;
         const uint32_t gen = h->gen;
         const bool removed = h->orphan;  // its mod's removal (expire_orphans), not a release
+        std::optional<HoldRec> departing;
+        if (owns_effects(b)) departing = *h;
         remove_hold_rec(W, c, h, true, "gate:no_hold: released before it applied");
         {
             std::lock_guard l(W.tmx);
             for (OwnerRow& r : c.rows)
                 if (r.mod == mod && r.kind == kRowHold) r.kind = kRowHoldClosed;  // a closed hold row
+        }
+        if (departing) {
+            end_owned_hold(W, c, b, *departing, how, ref, why);
+            return;
         }
         std::string outcome = "kept";
         Value cur{};
@@ -3251,6 +3568,7 @@ struct Gate::Impl {
         if (a == KILN_GATE_KEY_AWAY) return;  // not here now (a character not in game): its holds stay armed, checked when back
         if (a != KILN_GATE_KEY_ALIVE) {
             // the thing is gone: its holds go (dropped, reported), nothing to revert
+            if (owns_effects(b)) effect_invalidate(W, c, b, KILN_GATE_EFFECT_KEY_GONE);
             std::vector<HoldRec*> hs = c.holds;
             for (HoldRec* h : hs) {
                 removed_row(W, h->mod, b.reg() + "[" + key_text_bind(b, c.gkey) + "]." + b.nm(), "dropped: the key names nothing now", {});
@@ -3271,6 +3589,32 @@ struct Gate::Impl {
         const Value hv = apply_holds(c, base, nullptr);
         Value now = hv;
         const bool kept_now = !same(hv, cur) && c.has_kept && same(hv, c.asked) && same(cur, c.kept_value);
+        if (owns_effects(b)) {
+            const bool scalar = !same(hv, cur) && !(kept_now && step - c.kept_step < kKeptRetrySteps);
+            KilnGateBindWrite w{};
+            w.bind = KILN_GATE_BIND_HOLD, w.value = hv, w.hi = hv;
+            const auto hs = active_holds(c);
+            if (!hs.empty()) {
+                const HoldRec& h = *hs.back();
+                w.owner = h.owner, w.generation = h.gen, w.removal = h.removal, w.flags = h.flags;
+                w.source = KilnStr{h.source.data(), h.source.size()};
+            }
+            KilnGateResult r{};
+            auto p = beffect(W, c, b, w, &r, cur, KILN_GATE_EFFECT_APPLY,
+                            scalar ? KILN_GATE_EFFECT_F_WRITE_SCALAR : 0, 0, snap_mod(w.owner));
+            p->has_base = true, p->base = base, p->base_from_receipt = !beneath;
+            if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED || r.outcome == KILN_GATE_PENDING) {
+                if (scalar) ++W.stats.hold_writes;
+                now = r.outcome == KILN_GATE_PENDING ? (scalar ? hv : cur) : r.after;
+                if (r.outcome == KILN_GATE_CLAMPED) c.asked = hv, c.kept_value = r.after, c.has_kept = true, c.kept_step = step;
+            } else now = cur;
+            c.left = now, c.has_left = true;
+            c.unheld = base, c.has_unheld = true, c.held_made = !same(now, base);
+            c.published = now, c.has_published = true;
+            publish(W, c, now);
+            effect_ready(W, c, w, r, p);
+            return;
+        }
         if (kept_now && step - c.kept_step < kKeptRetrySteps) {
             now = cur;  // the game keeps this for the value the holds ask: nothing to send again (asked again later: kKeptRetrySteps)
         } else if (!same(hv, cur)) {
@@ -4176,6 +4520,31 @@ struct Gate::Impl {
             wait_away(W, r, ref);
             return;
         }
+        if (owns_effects(b) && r.kind == KILN_GATE_ONCE) {
+            Value cur{};
+            const bool live = alive(b, c.gkey) == KILN_GATE_KEY_ALIVE && bread(b, c.gkey, &cur) == KILN_OK;
+            Value target = cur;
+            if (r.removal == KILN_GATE_REMOVAL_KEEP) outcome = "kept";
+            else if (!live) outcome = "dropped";
+            else if (same(cur, r.after)) target = apply_holds(c, r.before, nullptr), outcome = "reverted";
+            else {
+                outcome = "drifted";
+                for (const OwnerRow& o : c.rows)
+                    if (&o != &r && o.step >= r.step && o.kind == KILN_GATE_ONCE) who = o.label;
+                if (who.empty()) who = c.game_who.empty() ? "unknown" : c.game_who;
+            }
+            KilnGateBindWrite w{};
+            w.bind = KILN_GATE_BIND_REVERT, w.value = target, w.hi = target;
+            w.owner = r.owner, w.generation = r.gen, w.removal = r.removal, w.flags = r.flags;
+            w.source = KilnStr{r.source.data(), r.source.size()};
+            const uint32_t flags = !live ? KILN_GATE_EFFECT_F_NO_MEMORY
+                                        : !same(target, cur) ? KILN_GATE_EFFECT_F_WRITE_SCALAR : 0;
+            r.kind = kRowClosed;
+            if (!live) invalidate_effects(W, c);
+            effect_cleanup(W, c, b, w, cur, outcome == "reverted" ? r.before : cur, live,
+                           KILN_GATE_EFFECT_END_ONCE, flags, 0, r.mod, ref, outcome, who);
+            return;
+        }
         if (r.removal == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
         } else if (r.kind == kRowList) {
@@ -4971,7 +5340,20 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
         j += "{\"step\":" + std::to_string(e.step) + ",\"who\":" + jesc(e.who) + ",\"before\":" + vtext(e.before) +
              ",\"after\":" + vtext(e.after) + "}";
     }
-    j += "],\"holdLag\":" + std::to_string(c.lag(W.step)) + "}";
+    j += "],\"holdLag\":" + std::to_string(c.lag(W.step));
+    if (Impl::owns_effects(b) && b.desc.journal_json) {
+        std::string text(256 * 1024, '\0');
+        size_t len = 0;
+        KilnResult rc = KILN_ERR_INTERNAL;
+        if (!impl_->guarded(*b.kind, [&] {
+                rc = b.desc.journal_json(b.desc.user, &key, b.local, text.data(), text.size(), &len);
+            })) return KILN_ERR_INTERNAL;
+        if (rc != KILN_OK) return rc;
+        if (len >= text.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        text.resize(len);
+        j += ",\"effects\":" + text;
+    }
+    j += "}";
     return copy_out(j, buf, cap, out_len);
 }
 
@@ -5373,7 +5755,8 @@ KilnResult Gate::register_kind(KilnOwner service, const KilnGateKindDesc* d, uin
     for (uint32_t i = 0; i < d->field_count; ++i) {
         const KilnGateFieldDesc& f = d->fields[i];
         if (!readable(f.name) || f.name.len == 0 || f.name.len > 128 || !readable(f.reason) || f.type < 1 || f.type > 6 ||
-            !names.insert(std::string(sv(f.name))).second || f.mapping > 3 || f.cadence > KILN_GATE_CADENCE_INLINE)
+            !names.insert(std::string(sv(f.name))).second || f.mapping > 3 || f.cadence > KILN_GATE_CADENCE_INLINE ||
+            ((f.flags & KILN_GATE_FIELD_OWNED_EFFECTS) && !d->owned_effect))
             return KILN_ERR_INVALID_ARGUMENT;
     }
     auto k = std::make_unique<Impl::Kind>();
@@ -5512,6 +5895,7 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
         r->outcome > KILN_GATE_UNCERTAIN)
         return KILN_ERR_INVALID_ARGUMENT;
     std::vector<uint64_t> followers;
+    std::shared_ptr<EffectPending> effect;
     uint32_t world = 0;
     Value asked{};
     KilnGateKey key{};
@@ -5529,11 +5913,13 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
             return KILN_OK;
         }
         if (it->second.r.outcome != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;
+        effect = std::move(it->second.effect);
         KilnGateResult& s = it->second.r;
         asked = s.after;  // the value the binder was asked (pend)
         key = it->second.key, field = s.field;
         auto settle = [&](KilnGateResult& member) {
             member.outcome = r->outcome;
+            if (effect) member.before = r->before;
             member.after = r->after;
             std::memcpy(member.reason, r->reason, sizeof member.reason);
             member.reason[sizeof member.reason - 1] = 0;
@@ -5552,7 +5938,11 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
     // INT3: the game kept another value than the one asked (CLAMPED with it, or APPLIED with another after): the cell keeps
     // that value as Kiln's, so the next check sees no game change and a hold does not send its value again, and a ONCE's
     // row compares against it at its removal (it was the value asked: drifted)
-    if (key.size && field && r->after.type != KILN_CV_NONE && asked.type != KILN_CV_NONE && !same(r->after, asked) &&
+    if (effect) {
+        auto it = W.cells.find(cell_of(field, key));
+        if (it != W.cells.end()) effect_receipt(W, it->second, *effect, *r);
+    }
+    if (!effect && key.size && field && r->after.type != KILN_CV_NONE && asked.type != KILN_CV_NONE && !same(r->after, asked) &&
         (r->outcome == KILN_GATE_CLAMPED || r->outcome == KILN_GATE_APPLIED))
         kept_later(W, field, key, asked, r->after);
     // review-gate-g12: a removal's revert its binder answered PENDING: its row says now what became of it. APPLIED: reverted;
@@ -5561,7 +5951,8 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
     for (auto& row : W.removed)
         if (row.ticket == ticket && row.outcome == "pending") {
             const std::string why = r->reason;
-            if (r->outcome == KILN_GATE_APPLIED || r->outcome == KILN_GATE_CLAMPED) row.outcome = "reverted";
+            if (r->outcome == KILN_GATE_APPLIED || r->outcome == KILN_GATE_CLAMPED)
+                row.outcome = effect ? effect->terminal : "reverted";
             else if (r->outcome == KILN_GATE_DROPPED) row.outcome = "dropped";
             else if (r->outcome == KILN_GATE_UNCERTAIN) row.outcome = "uncertain";
             else if (why.rfind("gate:drifted", 0) == 0) row.outcome = "drifted", row.who = "unknown";
@@ -5704,6 +6095,10 @@ void Gate::world_stopping(uint32_t world_kind) {
     {
         std::lock_guard l(W.tmx);
         for (auto& [h, rec] : W.holds) handles.push_back(h);
+        for (auto& [key, c] : W.cells) {
+            const auto b = impl_->bind_of(key.field);
+            if (b.ok && Impl::owns_effects(b)) impl_->effect_invalidate(W, c, b, KILN_GATE_EFFECT_WORLD_END);
+        }
         W.cells.clear();
         W.holds.clear();
         W.rr.clear();

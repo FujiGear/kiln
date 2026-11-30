@@ -51,6 +51,478 @@ struct Fixture {
     }
 };
 
+struct EffectFixture : Fixture {
+    OwnedEffects owned;
+    EffectFixture() {
+        owned.add_owned(*g, svc);
+        owned.spawn(1);
+        g->world_started(KILN_WORLD_SERVER, 42);
+    }
+    uint64_t put_effect(KilnOwner o, int64_t v, uint32_t removal = 0) {
+        auto w = wr(owned.first, Creatures::key(1), vi(v));
+        w.removal = removal;
+        w.source = ks("test source");
+        uint64_t t = 0;
+        g->write(o, &w, &t);
+        return t;
+    }
+    KilnHandle pin(KilnOwner o, int64_t v, uint64_t* ticket = nullptr, uint32_t removal = 0) {
+        auto h = hd(owned.first, Creatures::key(1), KILN_GATE_PIN, vi(v));
+        h.removal = removal;
+        h.source = ks("pin source");
+        KilnHandle handle = 0;
+        g->hold(o, &h, &handle, ticket);
+        return handle;
+    }
+    const OwnedEffects::Effect* last(uint32_t event) const {
+        for (auto i = owned.effects.rbegin(); i != owned.effects.rend(); ++i)
+            if (i->event == event) return &*i;
+        return nullptr;
+    }
+    void expire(KilnOwner o) { core.revoke(o); turn(); turn(); turn(); }
+};
+
+void test_set_only_admission() {
+    EffectFixture f;
+    const auto m = f.mod("m");
+    for (auto op : {KILN_GATE_OP_ADD, KILN_GATE_OP_MUL}) {
+        auto w = wr(f.owned.first, Creatures::key(1), vi(2), op);
+        uint64_t t = 0;
+        f.g->write(m, &w, &t);
+        const auto r = res(*f.g, t);
+        check(r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == "gate:not_exact: ai.target takes SET only",
+              "test_set_only_admission: arithmetic refused at submission");
+        uint64_t txn = 0;
+        f.g->txn_begin(m, &txn);
+        w.txn = txn;
+        f.g->write(m, &w, &t);
+        check(res(*f.g, t).outcome == KILN_GATE_REFUSED, "test_set_only_admission: transaction member cannot stage arithmetic");
+        f.g->txn_commit(m, txn, &t);
+    }
+    f.turn();
+    check(f.owned.reads == 0 && f.owned.scalar_writes == 0 && f.owned.effects.empty(),
+          "test_set_only_admission: no binder reads or writes");
+    KilnGateField field{};
+    field.size = sizeof field;
+    f.g->resolve(ks("owned[e:1.1].ai.target"), &field, nullptr);
+    check(!(field.flags & (KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS)),
+          "test_set_only_admission: private flags not public");
+    OwnedEffects bad;
+    bad.build_owned();
+    bad.registry = "bad";
+    bad.kind.registry = ks(bad.registry);
+    bad.kind.owned_effect = nullptr;
+    check(f.g->register_kind(f.svc, &bad.kind, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "test_set_only_admission: owned flag requires callback");
+}
+
+void test_owned_effect_equal_apply() {
+    EffectFixture f;
+    const auto m = f.mod("m");
+    const auto t = f.put_effect(m, 100);
+    f.turn();
+    auto e = f.last(KILN_GATE_EFFECT_APPLY);
+    check(e && !(e->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && e->mod == "m" && e->session == 42 &&
+          e->owner == m && e->source == "test source" && res(*f.g, t).outcome == KILN_GATE_APPLIED,
+          "test_owned_effect_equal_apply: equal once dispatches with cause and no scalar write");
+    f.pin(m, 100);
+    f.turn();
+    e = f.last(KILN_GATE_EFFECT_APPLY);
+    check(e && e->holds.size() == 1 && f.owned.timer, "test_owned_effect_equal_apply: equal pin dispatches full claim");
+    const auto n = f.owned.effects.size();
+    f.g->run_holds(f.owned.kind_id, ++f.step);
+    f.g->run_holds(f.owned.kind_id, ++f.step);
+    check(f.owned.effects.size() == n + 2 && f.owned.scalar_writes == 0,
+          "test_owned_effect_equal_apply: every after-programs equality check dispatches, never write callback");
+    check(has(journal(*f.g, "owned[e:1.1].ai.target"), R"("effects":{"owned":true})"),
+          "test_owned_effect_equal_apply: ordinary journal nests backend effects");
+    // Installing a callback alone is not an opt-in: ordinary equality and bwrite are unchanged.
+    const auto before = f.cr.calls.size();
+    f.put(m, 0, 1, vi(100));
+    f.turn();
+    check(f.cr.calls.size() == before, "test_owned_effect_equal_apply: unflagged equality still skips binder");
+    OwnedEffects plain;
+    plain.build_owned();
+    plain.registry = "plain";
+    plain.kind.registry = ks(plain.registry);
+    plain.descs[0].flags &= ~(KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_FIELD_SET_ONLY);
+    f.g->register_kind(f.svc, &plain.kind, &plain.kind_id, &plain.first);
+    plain.spawn(1);
+    auto w = wr(plain.first, Creatures::key(1), vi(101));
+    uint64_t tplain = 0;
+    f.g->write(m, &w, &tplain);
+    f.turn();
+    check(plain.scalar_writes == 1 && plain.effects.empty(),
+          "test_owned_effect_equal_apply: callback without flag still uses old bwrite");
+    w.value = vi(101);
+    f.g->write(m, &w, &tplain);
+    f.turn();
+    check(plain.scalar_writes == 1 && plain.effects.empty(),
+          "test_owned_effect_equal_apply: callback without flag keeps equality optimization");
+    EffectFixture fault;
+    fault.owned.fault_effect = true;
+    const auto refused = fault.put_effect(fault.mod("fault"), 100);
+    fault.turn();
+    check(has(res(*fault.g, refused).reason, "gate:no_binder") && fault.core.logged("faulted"),
+          "test_owned_effect_equal_apply: owned callback uses existing fault guard");
+}
+
+void test_owned_effect_release_and_revert() {
+    for (const auto how : {KILN_GATE_REMOVAL_REVERT, KILN_GATE_REMOVAL_KEEP}) {
+        for (bool drift : {false, true}) {
+            EffectFixture f;
+            const auto m = f.mod("m");
+            const auto h = f.pin(m, 100);
+            f.turn();
+            if (drift) f.owned.set_health(1, 77);
+            f.g->release(m, h, how);
+            f.turn();
+            const auto e = f.last(KILN_GATE_EFFECT_END_HOLD);
+            check(e && e->claim == h && e->owner == m && e->removal == how && e->holds.empty() &&
+                  !(e->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && !f.owned.timer,
+                  "test_owned_effect_release_and_revert: timer-only release on equality, KEEP and drift");
+            check(f.owned.get(1).health == (drift ? 77 : 100), "test_owned_effect_release_and_revert: cleanup preserves scalar");
+        }
+    }
+    for (int mode = 0; mode < 4; ++mode) {
+        EffectFixture f;
+        const auto m = f.mod("m");
+        f.put_effect(m, mode == 0 ? 100 : 200, mode == 1 ? KILN_GATE_REMOVAL_KEEP : KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        if (mode == 2) f.owned.set_health(1, 77);
+        if (mode == 3) f.owned.ents.erase(1);
+        f.expire(m);
+        const auto e = f.last(KILN_GATE_EFFECT_END_ONCE);
+        check(e && e->mod == "m" && e->owner == m && (mode != 3 || (e->flags & KILN_GATE_EFFECT_F_NO_MEMORY)),
+              "test_owned_effect_release_and_revert: once cleanup on equality, KEEP, drift and absent key");
+    }
+    EffectFixture f;
+    const auto m = f.mod("m");
+    const auto h = f.pin(m, 200);
+    f.turn();
+    f.g->release(m, h, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(f.owned.get(1).health == 100 && f.last(KILN_GATE_EFFECT_END_HOLD),
+          "test_owned_effect_release_and_revert: scalar revert and effect cleanup are one callback");
+}
+
+void test_owned_effect_claims_and_reload() {
+    EffectFixture f;
+    f.g->set_mod_order(ks(R"([{"mod":"b","gate":1},{"mod":"a","gate":1}])"));
+    const auto a = f.mod("a"), b = f.mod("b");
+    const auto ha = f.pin(a, 100), hb = f.pin(b, 100);
+    f.turn();
+    const auto e = f.last(KILN_GATE_EFFECT_APPLY);
+    check(e && e->holds.size() == 2 && e->holds[0].handle == hb && e->holds[1].handle == ha &&
+          e->holds[0].source == "pin source" && e->holds[1].generation == 1,
+          "test_owned_effect_claims_and_reload: equal owners appear in active hold order");
+    f.g->release(a, ha, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    const auto end = f.last(KILN_GATE_EFFECT_END_HOLD);
+    check(end && end->holds.size() == 1 && end->holds[0].handle == hb && f.owned.timer,
+          "test_owned_effect_claims_and_reload: one owner leaving cannot disarm another");
+    f.g->mod_reload(ks("b"), KILN_GATE_RELOAD_BEGIN);
+    const auto n = f.owned.effects.size();
+    std::thread revoke([&] { f.core.revoke(b); });
+    revoke.join();
+    check(f.owned.effects.size() == n, "test_owned_effect_claims_and_reload: any-thread revoke does no callback");
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(!f.last(KILN_GATE_EFFECT_REPLACE_HOLD) && f.owned.timer,
+          "test_owned_effect_claims_and_reload: grace retains orphan claim");
+    const auto b2 = f.mod("b");
+    const auto hb2 = f.pin(b2, 100);
+    f.turn();
+    const auto replacement = f.last(KILN_GATE_EFFECT_REPLACE_HOLD);
+    check(replacement && replacement->claim == hb && replacement->owner == b && replacement->holds.size() == 1 &&
+          replacement->holds[0].handle == hb2 && replacement->holds[0].owner == b2 && f.owned.timer,
+          "test_owned_effect_claims_and_reload: replacement transfers old claim to new snapshot");
+    f.g->mod_reload(ks("b"), KILN_GATE_RELOAD_END);
+    f.turn(); f.turn();
+    check(f.owned.timer, "test_owned_effect_claims_and_reload: taken-again claim survives reload end");
+    EffectFixture keep;
+    const auto ka = keep.mod("ka"), kb = keep.mod("kb");
+    const auto kha = keep.pin(ka, 200), khb = keep.pin(kb, 300);
+    keep.turn();
+    keep.g->release(kb, khb, KILN_GATE_REMOVAL_KEEP);
+    keep.turn();
+    keep.g->release(ka, kha, KILN_GATE_REMOVAL_REVERT);
+    keep.turn();
+    check(keep.owned.get(1).health == 300 && !keep.owned.timer,
+          "test_owned_effect_claims_and_reload: KEEP beneath a remaining owner survives its later revert");
+    EffectFixture queued_keep;
+    const auto qa = queued_keep.mod("qa"), qb = queued_keep.mod("qb");
+    const auto qha = queued_keep.pin(qa, 200), qhb = queued_keep.pin(qb, 300);
+    queued_keep.turn();
+    const auto first_pending = queued_keep.owned.effects.size();
+    queued_keep.owned.pending = true;
+    queued_keep.g->release(qb, qhb, KILN_GATE_REMOVAL_KEEP);
+    queued_keep.turn();
+    for (size_t i = first_pending; i < queued_keep.owned.effects.size(); ++i) {
+        auto done = queued_keep.owned.receipt(i);
+        queued_keep.g->complete(queued_keep.owned.effects[i].ticket, &done);
+    }
+    queued_keep.owned.pending = false;
+    queued_keep.g->release(qa, qha, KILN_GATE_REMOVAL_REVERT);
+    queued_keep.turn();
+    check(queued_keep.owned.get(1).health == 300 && !queued_keep.owned.timer,
+          "test_owned_effect_claims_and_reload: queued KEEP preserves logical base across later application revision");
+}
+
+void test_owned_effect_completion_receipts() {
+    EffectFixture f;
+    const auto a = f.mod("a"), b = f.mod("b");
+    f.owned.pending = true;
+    uint64_t ta = 0, tb = 0;
+    f.pin(a, 200, &ta);
+    const auto hb = f.pin(b, 200, &tb);
+    f.turn();
+    const bool queued = !f.owned.effects.empty();
+    check(queued && f.owned.effects.back().ticket != 0 && res(*f.g, ta).outcome == KILN_GATE_PENDING &&
+          res(*f.g, tb).outcome == KILN_GATE_PENDING, "test_owned_effect_completion_receipts: hold-only leader and followers pending");
+    if (queued) {
+        const auto index = f.owned.effects.size() - 1;
+        f.owned.set_health(1, 123);  // changed between prepare and tracked application
+        auto done = f.owned.receipt(index);
+        f.g->complete(f.owned.effects[index].ticket, &done);
+        const auto ra = res(*f.g, ta), rb = res(*f.g, tb);
+        check(ra.outcome == KILN_GATE_APPLIED && rb.outcome == KILN_GATE_APPLIED && ra.before.i == 123 && rb.before.i == 123,
+              "test_owned_effect_completion_receipts: actual before receipt reaches leader and followers");
+    } else check(false, "test_owned_effect_completion_receipts: actual before receipt reaches leader and followers");
+    f.owned.pending = false;
+    f.expire(a);
+    f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(queued && f.owned.get(1).health == 123, "test_owned_effect_completion_receipts: hold base reconciled to actual before");
+    // ONCE rows use actual receipts; an older completion cannot replace the new row/cell.
+    EffectFixture once;
+    const auto m = once.mod("m");
+    once.owned.pending = true;
+    const auto old = once.put_effect(m, 200);
+    once.turn();
+    const auto newer = once.put_effect(m, 300);
+    once.turn();
+    const bool two = once.owned.effects.size() == 2;
+    check(two, "test_owned_effect_completion_receipts: separate application revisions queued");
+    if (two) {
+        auto done = once.owned.receipt(1, KILN_GATE_APPLIED, 150, 300);
+        once.g->complete(newer, &done);
+        done = once.owned.receipt(0, KILN_GATE_APPLIED, 123, 200);
+        once.g->complete(old, &done);
+        const auto j = journal(*once.g, "owned[e:1.1].ai.target");
+        check(has(j, R"("last":300)") && has(j, R"("after":300)"),
+              "test_owned_effect_completion_receipts: stale receipt does not overwrite newer state");
+        once.owned.set_health(1, 300);
+        once.owned.pending = false;
+        once.expire(m);
+        const auto cleanup = once.last(KILN_GATE_EFFECT_END_ONCE);
+        check(cleanup && cleanup->value.i == 100, "test_owned_effect_completion_receipts: later same-owner receipt preserves original base");
+    } else {
+        check(false, "test_owned_effect_completion_receipts: stale receipt does not overwrite newer state");
+        check(false, "test_owned_effect_completion_receipts: later same-owner receipt preserves original base");
+    }
+    EffectFixture cleanup;
+    const auto c = cleanup.mod("c");
+    const auto h = cleanup.pin(c, 200);
+    cleanup.turn();
+    cleanup.owned.pending = true;
+    cleanup.g->release(c, h, KILN_GATE_REMOVAL_KEEP);
+    cleanup.turn();
+    const auto ending = cleanup.last(KILN_GATE_EFFECT_END_HOLD);
+    check(ending && ending->ticket && has(report(*cleanup.g), R"("outcome":"pending")"),
+          "test_owned_effect_completion_receipts: queued KEEP cleanup has private ticket and pending report");
+    if (ending) {
+        auto done = cleanup.owned.receipt(cleanup.owned.effects.size() - 1, KILN_GATE_REFUSED);
+        cleanup.g->complete(ending->ticket, &done);
+        check(has(report(*cleanup.g), R"("outcome":"drifted")"), "test_owned_effect_completion_receipts: failed cleanup never reports reverted");
+    } else check(false, "test_owned_effect_completion_receipts: failed cleanup never reports reverted");
+    EffectFixture keep;
+    const auto k = keep.mod("k");
+    keep.put_effect(k, 200, KILN_GATE_REMOVAL_KEEP);
+    keep.turn();
+    keep.owned.pending = true;
+    keep.expire(k);
+    const auto ke = keep.last(KILN_GATE_EFFECT_END_ONCE);
+    if (ke) {
+        auto done = keep.owned.receipt(keep.owned.effects.size() - 1);
+        keep.g->complete(ke->ticket, &done);
+    }
+    check(ke && has(report(*keep.g), R"("outcome":"kept")"),
+          "test_owned_effect_completion_receipts: successful KEEP receipt retains terminal meaning");
+    EffectFixture actual;
+    const auto o = actual.mod("o");
+    actual.owned.pending = true;
+    const auto t = actual.put_effect(o, 200);
+    actual.turn();
+    if (!actual.owned.effects.empty()) {
+        auto done = actual.owned.receipt(0, KILN_GATE_APPLIED, 123, 200);
+        actual.g->complete(t, &done);
+    }
+    const auto actual_journal = journal(*actual.g, "owned[e:1.1].ai.target");
+    check(has(actual_journal, R"("before":123,"after":200)") && !has(actual_journal, R"("before":100,"after":200)"),
+          "test_owned_effect_completion_receipts: first causal once row and event take actual before and after");
+    EffectFixture early;
+    early.owned.pending = true;
+    early.owned.complete_inline = early.g.get();
+    const auto eo = early.mod("early");
+    uint64_t eh = 0;
+    early.pin(eo, 200, &eh);
+    const auto et = early.put_effect(eo, 150);
+    early.turn();
+    check(res(*early.g, et).outcome == KILN_GATE_APPLIED && res(*early.g, eh).outcome == KILN_GATE_APPLIED,
+          "test_owned_effect_completion_receipts: inline completion settles once leader and hold follower");
+    EffectFixture failed;
+    failed.owned.pending = true;
+    const auto ft = failed.put_effect(failed.mod("failed"), 200);
+    failed.turn();
+    auto failed_done = failed.owned.receipt(0, KILN_GATE_REFUSED);
+    failed.g->complete(ft, &failed_done);
+    const auto fj = journal(*failed.g, "owned[e:1.1].ai.target");
+    check(has(fj, R"("last":null)") && !has(fj, R"("kind":"once")"),
+          "test_owned_effect_completion_receipts: failed apply removes only its speculative causal row");
+    EffectFixture revoked;
+    const auto revoked_owner = revoked.mod("revoked");
+    revoked.put_effect(revoked_owner, 200);
+    revoked.turn();
+    revoked.owned.pending = true;
+    const auto failed_ticket = revoked.put_effect(revoked_owner, 300);
+    revoked.turn();
+    revoked.core.revoke(revoked_owner);
+    revoked.turn();
+    auto revoked_done = revoked.owned.receipt(revoked.owned.effects.size() - 1, KILN_GATE_REFUSED);
+    revoked.g->complete(failed_ticket, &revoked_done);
+    revoked.owned.pending = false;
+    revoked.turn(); revoked.turn();
+    check(revoked.owned.get(1).health == 100 && revoked.last(KILN_GATE_EFFECT_END_ONCE),
+          "test_owned_effect_completion_receipts: failed apply preserves later owner-revoke lifecycle on the prior row");
+    for (auto how : {KILN_GATE_REMOVAL_KEEP, KILN_GATE_REMOVAL_REVERT}) {
+        EffectFixture release;
+        const auto ro = release.mod("release");
+        const auto rh = release.pin(ro, 200);
+        release.turn();
+        release.owned.pending = true;
+        release.g->release(ro, rh, how);
+        release.turn();
+        const auto re = release.last(KILN_GATE_EFFECT_END_HOLD);
+        check(re && re->ticket && release.owned.get(1).health == 200 &&
+              has(report(*release.g), R"("outcome":"pending")"),
+              "test_owned_effect_completion_receipts: release waits for receipt, never reports early success");
+        if (re) {
+            auto done = release.owned.receipt(release.owned.effects.size() - 1);
+            release.g->complete(re->ticket, &done);
+        }
+        const std::string terminal = how == KILN_GATE_REMOVAL_KEEP ? "released: kept" : "released: reverted";
+        check(re && has(report(*release.g), "\"outcome\":\"" + terminal + "\"") &&
+              release.owned.get(1).health == (how == KILN_GATE_REMOVAL_KEEP ? 200 : 100),
+              "test_owned_effect_completion_receipts: successful release retains its requested terminal meaning");
+    }
+    EffectFixture kept;
+    kept.owned.pending = true;
+    const auto ko = kept.mod("kept");
+    uint64_t kt = 0;
+    kept.pin(ko, 200, &kt);
+    kept.turn();
+    auto kept_done = kept.owned.receipt(0, KILN_GATE_CLAMPED, 100, 180);
+    kept.owned.set_health(1, 180);
+    kept.g->complete(kt, &kept_done);
+    kept.g->run_holds(kept.owned.kind_id, ++kept.step);
+    const auto kept_check = kept.last(KILN_GATE_EFFECT_APPLY);
+    check(kept_check && !(kept_check->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR),
+          "test_owned_effect_completion_receipts: actual kept receipt preserves scalar retry optimization while dispatching");
+    EffectFixture kept_once;
+    kept_once.owned.pending = true;
+    const auto kot = kept_once.put_effect(kept_once.mod("kept_once"), 200);
+    kept_once.turn();
+    auto once_done = kept_once.owned.receipt(0, KILN_GATE_CLAMPED, 100, 180);
+    kept_once.owned.set_health(1, 180);
+    kept_once.g->complete(kot, &once_done);
+    kept_once.owned.pending = false;
+    const auto hold_owner = kept_once.mod("hold");
+    const auto kh = kept_once.pin(hold_owner, 300);
+    kept_once.turn();
+    kept_once.g->release(hold_owner, kh, KILN_GATE_REMOVAL_REVERT);
+    kept_once.turn();
+    check(kept_once.owned.get(1).health == 180,
+          "test_owned_effect_completion_receipts: kept once receipt becomes the value beneath later holds");
+}
+
+void test_owned_effect_world_end() {
+    EffectFixture f;
+    const auto m = f.mod("m");
+    f.pin(m, 100);
+    f.turn();
+    f.owned.spawn(1, 2);
+    const auto reads = f.owned.reads, memory = f.owned.memory_effects;
+    f.g->run_holds(f.owned.kind_id, ++f.step);
+    const auto gone = f.last(KILN_GATE_EFFECT_KEY_GONE);
+    check(gone && (gone->flags & KILN_GATE_EFFECT_F_NO_MEMORY) && gone->holds.size() == 1 &&
+          f.owned.reads == reads && f.owned.memory_effects == memory,
+          "test_owned_effect_world_end: key gone invalidates claims without game-memory access");
+    f.owned.spawn(1);
+    f.owned.pending = true;
+    const auto t = f.put_effect(m, 200);
+    f.turn();
+    const auto n = f.owned.effects.size();
+    f.g->world_stopping(KILN_WORLD_CLIENT);
+    check(f.owned.effects.size() == n, "test_owned_effect_world_end: another world is unaffected");
+    const auto reads2 = f.owned.reads, memory2 = f.owned.memory_effects;
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    const auto ended = f.last(KILN_GATE_EFFECT_WORLD_END);
+    check(ended && (ended->flags & KILN_GATE_EFFECT_F_NO_MEMORY) && ended->session == 42 &&
+          f.owned.reads == reads2 && f.owned.memory_effects == memory2,
+          "test_owned_effect_world_end: one world-end callback per opted-in cell, no memory");
+    f.g->world_started(KILN_WORLD_SERVER, 43);
+    f.owned.pending = false;
+    f.put_effect(m, 300);
+    f.turn();
+    KilnGateResult done{};
+    done.size = sizeof done; done.outcome = KILN_GATE_APPLIED; done.before = vi(100); done.after = vi(200);
+    const auto rc = f.g->complete(t, &done);
+    check(rc == KILN_ERR_NOT_FOUND && has(journal(*f.g, "owned[e:1.1].ai.target"), R"("last":300)"),
+          "test_owned_effect_world_end: old pending receipt invalidated before entity reuse");
+    EffectFixture pending;
+    pending.owned.pending = true;
+    uint64_t pa = 0, pb = 0;
+    pending.pin(pending.mod("a"), 200, &pa);
+    pending.pin(pending.mod("b"), 200, &pb);
+    pending.turn();
+    const auto leader = pending.owned.effects.back().ticket;
+    pending.owned.spawn(1, 2);
+    pending.g->run_holds(pending.owned.kind_id, ++pending.step);
+    check(res(*pending.g, pa).outcome == KILN_GATE_DROPPED && res(*pending.g, pb).outcome == KILN_GATE_DROPPED &&
+          pending.g->complete(leader, &done) == KILN_ERR_NOT_FOUND,
+          "test_owned_effect_world_end: key-gone invalidates pending leader and followers");
+    EffectFixture ending;
+    const auto owner = ending.mod("ending");
+    ending.pin(owner, 200);
+    ending.turn();
+    ending.g->session_ending(KILN_WORLD_SERVER);
+    ending.expire(owner);
+    check(!ending.last(KILN_GATE_EFFECT_END_HOLD) && ending.owned.timer,
+          "test_owned_effect_world_end: session ending preserves claims for final save");
+    EffectFixture host;
+    host.core.side = KILN_SIDE_CLIENT;
+    host.core.worlds[KILN_WORLD_CLIENT] = true;
+    OwnedEffects client;
+    client.world_kind = KILN_WORLD_CLIENT, client.side = KILN_SIDE_CLIENT;
+    client.build_owned();
+    client.registry = "ownedClient";
+    client.kind.registry = ks(client.registry);
+    host.g->register_kind(host.svc, &client.kind, &client.kind_id, &client.first);
+    client.spawn(1);
+    const auto ho = host.mod("host");
+    host.pin(ho, 200);
+    auto ch = hd(client.first, Creatures::key(1), KILN_GATE_PIN, vi(200));
+    KilnHandle client_handle = 0;
+    host.g->hold(ho, &ch, &client_handle, nullptr);
+    host.turn(); host.turn(KILN_WORLD_CLIENT);
+    const auto client_count = client.effects.size();
+    host.g->world_stopping(KILN_WORLD_SERVER);
+    host.g->run_holds(client.kind_id, ++host.step);
+    check(client.timer && client.effects.size() == client_count + 1 &&
+          client.effects.back().event == KILN_GATE_EFFECT_APPLY,
+          "test_owned_effect_world_end: stopping server leaves hosting client claims and scheduler intact");
+}
+
 void test_order_generations() {
     Fixture f;
     f.g->set_mod_order(ks(R"([{"mod":"c","gate":1},{"mod":"b","gate":1},{"mod":"a0","gate":0},{"mod":"z0","gate":0}])"));
@@ -2066,6 +2538,12 @@ void test_int3_menu_actions() {
 }  // namespace
 
 int main() {
+    test_set_only_admission();
+    test_owned_effect_equal_apply();
+    test_owned_effect_release_and_revert();
+    test_owned_effect_claims_and_reload();
+    test_owned_effect_completion_receipts();
+    test_owned_effect_world_end();
     test_review_int3a_kept_bound_rises();
     test_review_int3a_kept_pending_retry();
     test_int3_menu_actions();

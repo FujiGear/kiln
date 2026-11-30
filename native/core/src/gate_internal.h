@@ -163,8 +163,44 @@ typedef struct KilnGateBindWrite {
     const void* event_context;
 } KilnGateBindWrite;
 
+/* Private scalar admission and owned side-effect lifecycle (never public field flags). */
+#define KILN_GATE_FIELD_SET_ONLY      (1u << 28)
+#define KILN_GATE_FIELD_OWNED_EFFECTS (1u << 27)
+
+enum {
+    KILN_GATE_EFFECT_APPLY = 1,
+    KILN_GATE_EFFECT_END_HOLD = 2,
+    KILN_GATE_EFFECT_END_ONCE = 3,
+    KILN_GATE_EFFECT_KEY_GONE = 4,
+    KILN_GATE_EFFECT_WORLD_END = 5,
+    KILN_GATE_EFFECT_REPLACE_HOLD = 6
+};
+enum {
+    KILN_GATE_EFFECT_F_WRITE_SCALAR = 1u << 0,
+    KILN_GATE_EFFECT_F_NO_MEMORY = 1u << 1
+};
+typedef struct KilnGateEffectHold {
+    KilnHandle handle;
+    KilnOwner owner;
+    uint32_t generation;
+    uint32_t removal;
+    KilnContentValue lo, hi;
+    KilnStr mod, source;
+} KilnGateEffectHold;
+typedef struct KilnGateBindEffect {
+    uint32_t size, event, flags, hold_count;
+    uint64_t session;
+    KilnHandle claim;
+    KilnStr mod;
+    KilnContentValue expected;
+    const KilnGateEffectHold* holds;
+} KilnGateBindEffect;
+typedef KilnResult(KILN_CALL* KilnGateOwnedEffectFn)(
+    void* user, const KilnGateKey* key, const KilnGateBindWrite* write,
+    const KilnGateBindEffect* effect, KilnGateResult* out);
+
 typedef struct KilnGateKindDesc {
-    uint32_t size;          /* sizeof(KilnGateKindDesc) (152) */
+    uint32_t size;          /* sizeof(KilnGateKindDesc) (160) */
     uint32_t space;         /* KILN_GATE_SPACE_* */
     KilnStr registry;       /* "creatureState", "items", "frame", "raw", "<mod>:lootTables" */
     const KilnGateFieldDesc* fields; /* copied by register_kind */
@@ -202,6 +238,9 @@ typedef struct KilnGateKindDesc {
     /* Optional for server-owned fields with KILN_GATE_FIELD_READ_REPLICA. Runs on a joined client's world thread.
      * Validates the key against the same client entity it reads. Writes and server reads use the owning world. */
     KilnResult(KILN_CALL* read_replica)(void* user, const KilnGateKey* key, uint32_t field, KilnContentValue* out);
+    /* OWNED_EFFECTS fields only: called instead of write, even on scalar equality. Arguments are borrowed;
+     * queued work must copy them. NO_MEMORY only invalidates metadata, including pending work. */
+    KilnGateOwnedEffectFn owned_effect;
 } KilnGateKindDesc;
 
 typedef struct KilnGateOwnerInfo {
@@ -336,7 +375,7 @@ static_assert(sizeof(KilnGateBindWrite) == 176 && offsetof(KilnGateBindWrite, bi
                   offsetof(KilnGateBindWrite, step) == 128 && offsetof(KilnGateBindWrite, json) == 136 &&
                   offsetof(KilnGateBindWrite, source) == 152 && offsetof(KilnGateBindWrite, event_context) == 168,
               "KilnGateBindWrite v1 (Kiln-internal)");
-static_assert(sizeof(KilnGateKindDesc) == 152 && offsetof(KilnGateKindDesc, space) == 4 &&
+static_assert(sizeof(KilnGateKindDesc) == 160 && offsetof(KilnGateKindDesc, space) == 4 &&
                   offsetof(KilnGateKindDesc, registry) == 8 && offsetof(KilnGateKindDesc, fields) == 24 &&
                   offsetof(KilnGateKindDesc, field_count) == 32 && offsetof(KilnGateKindDesc, key_kind) == 36 &&
                   offsetof(KilnGateKindDesc, world_kind) == 40 && offsetof(KilnGateKindDesc, side) == 44 &&
@@ -346,7 +385,8 @@ static_assert(sizeof(KilnGateKindDesc) == 152 && offsetof(KilnGateKindDesc, spac
                   offsetof(KilnGateKindDesc, read) == 88 && offsetof(KilnGateKindDesc, read_json) == 96 &&
                   offsetof(KilnGateKindDesc, write) == 104 && offsetof(KilnGateKindDesc, action) == 112 &&
                   offsetof(KilnGateKindDesc, persist_key) == 120 && offsetof(KilnGateKindDesc, match_key) == 128 &&
-                  offsetof(KilnGateKindDesc, journal_json) == 136 && offsetof(KilnGateKindDesc, read_replica) == 144,
+                  offsetof(KilnGateKindDesc, journal_json) == 136 && offsetof(KilnGateKindDesc, read_replica) == 144 &&
+                  offsetof(KilnGateKindDesc, owned_effect) == 152,
               "KilnGateKindDesc v1 (Kiln-internal)");
 static_assert(sizeof(KilnGateOwnerInfo) == 312 && offsetof(KilnGateOwnerInfo, generation) == 4 &&
                   offsetof(KilnGateOwnerInfo, kind) == 8 && offsetof(KilnGateOwnerInfo, side) == 12 &&
