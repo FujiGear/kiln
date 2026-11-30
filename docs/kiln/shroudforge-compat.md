@@ -52,9 +52,9 @@ to carry a mod's changes (section 5.0, "A clean copy that carries an uninstalled
 The voxel-write patch (0.2.0-dev.31.18) pins fork branch `kiln-dev31-voxel-write` at `6cf01443` (on top of `a9dc2ad2`):
 `runtime.world.voxel.write` through the host's voxel writer (section 8, "Voxel writes through kiln.build").
 0.2.0-dev.32 pins fork branch `kiln-dev32` at `6e01cd74` (the pass's change journal, section 5.0). 0.2.0-dev.32.1 pins
-fork branch `kiln-dev32.1` (`f557f670` and `05fd5317`, on top of `6e01cd74`): a start that reuses the pass leaves the
-export files it wrote as a pass of that start would, and a guard test for a package's `config.txt` (section 5.0, "A
-reused pass leaves its exports as a pass of that start would").
+fork branch `kiln-dev32.1` (`f557f670`, `05fd5317` and the review's `6df0a6ec`, on top of `6e01cd74`): a start that
+reuses the pass leaves the export files it wrote as a pass of that start would, read-only ones too, and a guard test
+for a package's `config.txt` (section 5.0, "A reused pass leaves its exports as a pass of that start would").
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -443,7 +443,10 @@ copy Keep Gear Levels and One-Hit Breakable Objects are read from. Its `loot-syn
   files the start's time as its last-write time (`prepared_stamp::reuse`; the hosted pass runs in the game process,
   so that time is after the process's creation). What the pass only read or looked for, runtime mods' files and the
   rest of the export folder keep their time, and no content changes. A file over 16 MiB is known by its time too and
-  takes the new time in the record. A file that cannot take the time (read-only) runs the pass, as a changed one does.
+  takes the new time in the record. Only the time is set (fork `6df0a6ec`, `for_time`: `FILE_WRITE_ATTRIBUTES` alone
+  on Windows), so a read-only file, or one another program holds open, takes it too; opening it for writing made a
+  read-only export run the pass, which then failed to write it, and its package with it, on every start. A file that
+  still cannot take the time (its permissions deny it) runs the pass, as a changed one does.
   kiln.log: `[startup] Startup asset pass reused; the export files it wrote are marked as written in this start
   target=enshrouded files=<n> first=<names>`;
 - a record from before 0.2.0-dev.32.1 has no `exports.written`: when its pass used a path of the export folder (any
@@ -455,7 +458,8 @@ copy Keep Gear Levels and One-Hit Breakable Objects are read from. Its `loot-syn
   test). Dot-entries (a `.`-file or anything under a `.`-folder, such as Kiln's `.kiln-library.json`) and `*.log` files
   are not: a package that reads one of those at load is not prepared again when only that file changed.
 Kiln's interpreter (kiln mode) never reuses a start that exports (`gpl/kiln-eml/kiln-eml/src/sf_startup/cache.rs`), so
-it needs no such step. Tests (host): the fork's `prepared_stamp` (23: 6 new, 5 of them red before) and
+it needs no such step. Tests (host): the fork's `prepared_stamp` (23: 6 new, 5 of them red before; the review's
+read-only test replaced "a file that cannot take the time", red before `6df0a6ec`) and
 `kiln_exports_reuse_tests` (6: 1 new and 1 extended, both red before), `preparation_fingerprint` (2: 1 new guard). Not
 seen in a game client.
 
