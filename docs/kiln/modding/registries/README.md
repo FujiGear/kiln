@@ -48,6 +48,16 @@ is `balance.xpCurve.levelMax`, `balance.shroudTime.base` and `.perFlameLevel` ar
 registry.json name the field; an edit that names one field by both names is refused, as for a migration. The old names stay
 the fields' own. Each registry's page lists its other names (Other names).
 
+**Selecting entries.** An edit's `select` is an id, a glob over ids (`game:material_*`), or `{"id": ..., "where": {...},
+"has": [...], "hasNot": [...]}`. `where` compares the entry's own fields, read-only ones included: items by their slot, category
+or ammunition (`"where": {"equipSlot": "terrainMaterial"}`, `{"category": "ammunition"}`, `{"ammunition": "spell"}`), recipes by
+their station. `has` / `hasNot` name the registry's traits (each page's Traits) and, since 0.2.0-dev.32.1, in the registries whose
+entries are templates (`storage`, `creatures`, `impacts`, `spawns`), the components a template holds or lacks:
+`"has": ["component:inventoryCraftingStock"]`, the kind's name as the [template view](views.md#kinds-of-value-a-templates-components)
+lists it. So a pack selects what it needs without shipping lists of ids. A template's components are read for the kinds the
+start's data packs and batches submitted before the stage name; a stage callback's edit, a live change, a pack reload and the
+stage's `select` read (kiln.registry `select`) select by those kinds only: any other kind reads as held by no template.
+
 
 ## Every registry
 
@@ -669,7 +679,7 @@ Every field of every registry says when an edit of it takes effect, in the schem
 |---|---|---|
 | `now` | at the next use (the next craft, roll, hit, payment) | gear numbers, recipe inputs, loot stack sizes, drop chances |
 | `worldLoad` | when a world loads: in place before the world's save is read | `items.maxStack` (a lower value cuts stacks in that save) |
-| `restart` | after a game restart: the game reads it once at start | the balance table |
+| `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
 
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
 unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Twelve fields are in that state on the
@@ -895,7 +905,20 @@ At each start Kiln runs three stages, each across **all** mods (in the load orde
 ### Who else wrote a field
 
 Every field row in `kiln/state/registry.json` (and the launcher's **Conflicts** page) lists its writers, lowest first, each
-with a certainty:
+with a certainty (below). A mod reads the same for its own edits from C# with `Registries.Outcomes()` (since 0.2.0-dev.32.1):
+one `RegistryFieldOutcome` per field it wrote, with the mod whose value is in force (`Winner`, null when the game's or an older
+path's stands; `Won` when it is this mod), its own value (`Mine`), the value in force (`Applied`), the entry's name
+(`DisplayName`) and when the field applies; and one per edit the stage refused, with the reason (`Refused`). So a mod whose
+player set a value can say why another one is in force. Read it after `Registries.Ready`, not per frame (it reads
+registry.json's body); a field past the report's row cap is not listed.
+
+```csharp
+Registries.Ready += _ =>
+{
+    foreach (var o in Registries.Outcomes().Where(o => !o.Won))
+        Log.Info(o.Refused is { } why ? $"{o.DisplayName}: not applied ({why})" : $"{o.DisplayName}: {o.Winner ?? "the game"} sets {o.Applied}");
+};
+```
 
 | Writer | Certainty | Where Kiln learns it |
 |---|---|---|

@@ -758,6 +758,127 @@
       "read": "now",
       "backend": "none",
       "evidence": "docs/re/content.md section 3 and docs/re/items.md: the game finds an item's ItemInfo through ItemRegistryFind in the resident resource whenever it uses the item; read-only here (G11)"
+    },
+    "glider.acceleration": {
+      "paths": [
+        "equipment.gliderConfig.accelerationForward"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "glider.dragForward": {
+      "paths": [
+        "equipment.gliderConfig.airResistanceLongitudinal"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "glider.dragSideways": {
+      "paths": [
+        "equipment.gliderConfig.airResistanceLateral"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "glider.dragVertical": {
+      "paths": [
+        "equipment.gliderConfig.airResistanceVertical"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "glider.yawSpeed": {
+      "paths": [
+        "equipment.gliderConfig.yawAngleSpeed"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "glider.pitchSpeed": {
+      "paths": [
+        "equipment.gliderConfig.pitchAngleSpeed"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "glider.rollSpeed": {
+      "paths": [
+        "equipment.gliderConfig.rollAngleSpeed"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/rules.md sections 7 and 7.1 and docs/re/content.md section 14 (EMBER Q1a): the glide step (server 0x1d2320, its only caller locomotion_execution case 4; client 0x432a80) reads equipment.gliderConfig's accelerationForward +0x4c0 and the three air resistances +0x4c4/+0x4c8/+0x4cc, and actor_rotation (server 0x80720, client 0x26e620) its yaw/pitch/roll angle speeds +0x4d0/+0x4d4/+0x4d8 (0x815e0, 0x8189e, 0x818f1), from the flown glider's ItemInfo at every step; both programs run in the client's prediction too (no host-only bit); SF Unlimited Flight's write of the resident ItemInfo takes effect"
+    },
+    "altarSlot": {
+      "paths": [
+        "equipment.requiresAltarSlot"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 14 (EMBER Q1a): player_building_place_prop (server 0xc6280) tests equipment.requiresAltarSlot (+0x427) at each placement (0xc6641) and, when set, calls the altar count (0x93dea0, the seam of limits.maxAltars, docs/re/build.md); a cursor function copies it with the item's other placement flags (0x9aac4; its caller not traced)"
+    },
+    "placedMaterial": {
+      "paths": [
+        "equipment.voxelData.placeVoxelMaterialId"
+      ],
+      "conv": "ref",
+      "numRange": [
+        128,
+        255
+      ],
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/build.md section 2 and docs/re/building.md 1.1 (EMBER Q1a): equipment.voxelData.placeVoxelMaterialId (+0x454, one byte: 128..212 a building material, absolute; 1..116 a terrain material) is the cell the item places, read by PlaceBlueprint at each placement; the materials registries' ids are the building material's number (cell - 128) and the terrain material's (cell); read-only: a write would have to keep placeVoxelMaterial, the material's GUID from the world's table, in step"
+    },
+    "placedTerrain": {
+      "paths": [
+        "equipment.voxelData.placeVoxelMaterialId"
+      ],
+      "conv": "ref",
+      "numRange": [
+        0,
+        127
+      ],
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/build.md section 2 and docs/re/building.md 1.1 (EMBER Q1a): equipment.voxelData.placeVoxelMaterialId (+0x454, one byte: 128..212 a building material, absolute; 1..116 a terrain material) is the cell the item places, read by PlaceBlueprint at each placement; the materials registries' ids are the building material's number (cell - 128) and the terrain material's (cell); read-only: a write would have to keep placeVoxelMaterial, the material's GUID from the world's table, in step"
+    },
+    "ammunition": {
+      "paths": [
+        "ammunitionType"
+      ],
+      "conv": "enum",
+      "values": {
+        "none": "Invalid",
+        "arrow": "Arrow",
+        "spell": "Spell",
+        "fishingBait": "FishingBait"
+      },
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/content.md section 14 (EMBER #10): ItemInfo.ammunitionType (+0xcd, keen::AmmunitionType Invalid/Arrow/Spell/FishingBait) is the kind an ammunition item is and the kind a weapon or rod shoots (Weapon_T1_2H_Bow_02 Arrow, Weapon_T2_2H_Staff_01 Spell, Ammo_T1_Arrow_Flare_lvl10 Arrow, Material_T1_Fire_Fly_FishingBait FishingBait); read-only here"
     }
   }
 }

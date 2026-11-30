@@ -670,6 +670,57 @@ void data_only_start_reads_what_it_changes(const std::string& dir) {
     check(served.count(g(100)) && served.count(g(600)) && !live.partial_base, "a registry user's start reads the whole base at the stage");
 }
 
+// Review of jace-b1 (EMBER #10): a data-only start's component selectors ("component:<kind>") select over the traits its part read;
+// the first use composes the same edits over the whole base, which must hold the same component traits, or a hasNot takes every
+// template (a live field written where the start did not) and a has none.
+std::vector<stage::Env::DataFile> component_sections(const Schema& schema) {
+    return stage::read_sections("compmod", "1.0.0",
+                                {{"content/c.json", R"({"registry": {"alter": [
+                                    {"registry": "storage", "select": {"id": "*", "hasNot": ["component:lockable"]}, "field": "areaDeposit", "op": true},
+                                    {"registry": "storage", "select": {"id": "*", "has": ["component:lockable"]}, "field": "craftingStock", "op": false}]}})"}},
+                                schema);
+}
+void data_only_component_selectors_over_the_whole_base(const std::string& dir) {
+    TreeView view = world();
+    auto chest = [&](int n, const std::string& name, bool locked) {
+        json comps = json::array({{{"$type", "InventorySetup"}}, {{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}}});
+        if (locked) comps.push_back({{"$type", "Lockable"}});
+        view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", comps}});
+    };
+    chest(410, "Chest_Magic", false);
+    chest(411, "Chest_Locked", true);
+    Files files;
+    {  // the build's first start writes its id table
+        stage::Runner first(env_of(&view, &files, dir, &no_sections));
+        first.run({});
+        first.finish({});
+    }
+    stage::Env e = env_of(&view, &files, dir, &component_sections);
+    e.prepare_live = true;
+    stage::Runner r(std::move(e));
+    stage::LiveHandoff live;
+    r.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+    r.run({});
+    r.finish({});
+    auto picks = [](const Result& res, const std::string& field) {
+        std::set<std::string> ids;
+        for (const auto& [ref, f] : res.fields)
+            if (ref.registry == "storage" && ref.field == field) ids.insert(ref.id);
+        return ids;
+    };
+    check(live.partial_base && bool(live.prepare), "a data-only start: the whole base waits for a first use");
+    check(picks(*live.result, "areaDeposit") == std::set<std::string>{"game:chest_magic"} &&
+              picks(*live.result, "craftingStock") == std::set<std::string>{"game:chest_locked"},
+          "the start: hasNot lockable takes the magic chest, has lockable the locked one");
+    stage::LiveData data;
+    std::string why;
+    check(live.prepare(&data, &why), "a first use prepares the whole base: " + why);
+    check(picks(data.result, "areaDeposit") == std::set<std::string>{"game:chest_magic"},
+          "the first use over the whole base: hasNot lockable still takes the magic chest only (not the locked one)");
+    check(picks(data.result, "craftingStock") == std::set<std::string>{"game:chest_locked"},
+          "the first use over the whole base: has lockable still takes the locked chest");
+}
+
 }  // namespace
 namespace kc::registry::stage {
 std::string cache_family(const Env& env, const map::RegMap& rm, const model::Need& need);
@@ -3850,6 +3901,7 @@ int main(int argc, char** argv) {
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},
         {"generations_from_the_order", [&] { generations_from_the_order(dir); }},
         {"data_only_start_reads_what_it_changes", [&] { data_only_start_reads_what_it_changes(dir); }},
+        {"data_only_component_selectors_over_the_whole_base", [&] { data_only_component_selectors_over_the_whole_base(dir); }},
         {"partial_caches_are_bounded", [&] { partial_caches_are_bounded(dir); }},
         {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},

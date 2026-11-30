@@ -125,6 +125,15 @@ bool jwalk(const json& root, const std::string& path, bool tmpl, json* out, std:
     return true;
 }
 
+// A component kind's name compared the way the template view derives it (its type's last name in lower camel case over letters
+// and digits): letters and digits only, without case ("InventoryCraftingStock", "inventoryCraftingStock" -> "inventorycraftingstock").
+std::string kind_key(const std::string& name) {
+    std::string out;
+    for (const char ch : name)
+        if (std::isalnum(static_cast<unsigned char>(ch))) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    return out;
+}
+
 bool is_none_ref(const json& j) {
     if (!j.is_string()) return true;
     const std::string s = j.get<std::string>();
@@ -501,6 +510,17 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         for (const auto& x : a.is_array() ? a : json::array())
             if (kiln_enum(row, x)) on = true;  // the row maps exactly one game name
         return Value::boolean(on);
+    }
+    if (c == "ref" && row.num_range) {
+        // EMBER Q1a: the one path is a number (an item's placed material cell); one in [lo, hi] names the entry whose 32-bit id is
+        // the number minus lo (a 32-bit id of 0 included: building material 0 is cell 128), 0 and any other none. 0 is the
+        // game's empty cell (docs/re/building.md 1.1), every item that places nothing: none quietly, never "names no entry"
+        if (!at(0, &a)) return std::nullopt;
+        double n = 0;
+        if (!number_of(a, &n) || n == 0 || n < row.num_lo || n > row.num_hi) return Value{};
+        if (refs)
+            if (auto id = refs(f.ref, std::string(), static_cast<uint32_t>(n) - row.num_lo)) return Value::text(*id);
+        return Value{};
     }
     if (c == "ref") {
         if (!at(0, &a)) return std::nullopt;
@@ -965,7 +985,8 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
         R.entries[i].id = id;
         R.by_id.emplace(id, i);
         if (!R.entries[i].guid.empty()) R.by_guid.emplace(R.entries[i].guid, i);
-        if (R.entries[i].num) R.by_num.emplace(R.entries[i].num, i);
+        // an array's elements by their id member: 0 is an id there too (building material 0, EMBER Q1a's placedMaterial)
+        if (R.entries[i].num || (s.kind == map::EntryKind::Array && !s.id.empty())) R.by_num.emplace(R.entries[i].num, i);
     }
     return &R.entries;
 }
@@ -1084,7 +1105,7 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         const auto& T = d_->regs[reg];
         if (!guid.empty())
             if (const auto it = T.by_guid.find(guid); it != T.by_guid.end()) return T.entries[it->second].id;
-        if (num)
+        if (num || guid.empty())  // a number alone may be 0 (a numRange row's: building material 0)
             if (const auto it = T.by_num.find(num); it != T.by_num.end()) return T.entries[it->second].id;
         d_->note(reg + ": a reference names no entry (" + (guid.empty() ? std::to_string(num) : guid) + "): read as none");
         return std::nullopt;
@@ -1286,6 +1307,23 @@ void Model::fill(const Need& need, BaseModel* out) {
                 } else if (reg == "stations") {
                     if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
                 }
+                // EMBER #10: the template components a selector names ("component:<kind>"), by the kind's Kiln name: the
+                // component type's last name in lower camel case, as the template view names its kinds (compared without case
+                // and without the characters a Kiln name leaves out). Only a template entry has components; others get none.
+                if (const auto ck = need.components.find(reg); ck != need.components.end() && !ck->second.empty() &&
+                    (*es)[i].place.type == "keen::ecs::TemplateResource" && (*es)[i].place.element < 0) {
+                    json comps;
+                    std::string cw;
+                    if (src_.member((*es)[i].place, "components", &comps, &cw) && comps.is_array())
+                        for (const json& c : comps) {
+                            if (!c.is_object() || !c.contains("$type") || !c["$type"].is_string()) continue;
+                            std::string t = c["$type"].get<std::string>();
+                            if (const size_t ns = t.rfind("::"); ns != std::string::npos) t = t.substr(ns + 2);
+                            const std::string key = kind_key(t);
+                            for (const std::string& want : ck->second)
+                                if (kind_key(want) == key) e.traits.insert("component:" + want);
+                        }
+                }
                 // a template entry's traits by the components it holds (regmap entries.traits: storage's container, station)
                 if (const auto rit = d_->rm.registries.find(reg); rit != d_->rm.registries.end())
                     for (const auto& [trait, comps] : rit->second.entries.trait_components)
@@ -1373,6 +1411,11 @@ json Model::id_table_json() const {
 }
 
 // ---- what the stage needs ----
+std::string component_trait_kind(const std::string& trait) {
+    static const std::string prefix = "component:";
+    return trait.size() > prefix.size() && trait.compare(0, prefix.size(), prefix) == 0 ? trait.substr(prefix.size()) : std::string();
+}
+
 Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
     Need n;
     bool refs = false;
@@ -1394,6 +1437,9 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
                 if (e.select.where.is_object())
                     for (auto it = e.select.where.begin(); it != e.select.where.end(); ++it) f.insert(it.key());
                 if (!e.select.has.empty() || !e.select.has_not.empty()) n.traits.insert(e.registry);
+                for (const auto* names : {&e.select.has, &e.select.has_not})
+                    for (const std::string& t : *names)
+                        if (const std::string kind = component_trait_kind(t); !kind.empty()) n.components[e.registry].insert(kind);
             }
     }
     if (refs || n.all)
@@ -1410,6 +1456,7 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
     std::erase_if(n.fields, [](const auto& kv) { return declared::is_declared_name(kv.first); });
     std::erase_if(n.whole, [](const auto& kv) { return declared::is_declared_name(kv.first); });
     std::erase_if(n.raw, [](const auto& kv) { return declared::is_declared_name(kv.first); });
+    std::erase_if(n.components, [](const auto& kv) { return declared::is_declared_name(kv.first); });
     for (auto it = n.traits.begin(); it != n.traits.end();) it = declared::is_declared_name(*it) ? n.traits.erase(it) : std::next(it);
     for (auto& [reg, fields] : n.fields) {  // keep only the schema's fields (a where key may be a raw path or a typo: compose says so)
         const RegistrySpec* rs = schema.registry(reg);

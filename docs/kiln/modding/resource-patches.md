@@ -34,7 +34,7 @@ A start in which the game's resource service was already up before the boot gene
 - `resource`: the resource's GUID. `type`: its qualified type name. `part`: the part index, 0 when left out.
   [Typed fields](typed-fields.md), "Any resource", shows how to list a type's resources and their members.
 - `set`: member path to value.
-- A patch needs at least one change: `set`, or `clear`, `replace`, `append`, `addComponents`, `removeComponents`,
+- A patch needs at least one change: `set`, or `clear`, `remove`, `replace`, `append`, `addComponents`, `removeComponents`,
   `copyComponents` (below). A member the patch does not know (`"sett"`) is refused.
 - The file is read as every blocks file is: comments (`//`, `/* */`) and trailing commas are fine.
 
@@ -48,7 +48,8 @@ A start in which the game's resource service was already up before the boot gene
 | `list[*]` | every element of the list, however many this game build has |
 
 A path must end in a number, a bool or an enum. Strings, references to other resources and whole structs cannot be
-set. A list is emptied with `clear`, given new values with `replace` and made longer with `append`; a template's
+set. A list is emptied with `clear`, has elements taken out with `remove`, is given new values with `replace` and made longer
+with `append`; a template's
 components are changed with `addComponents`, `removeComponents` and `copyComponents` (below).
 
 ## Values
@@ -88,7 +89,7 @@ public override void OnBoot(BootContext boot)
 ## Templates and lists
 
 Besides `set`, a patch can change the shape of a resource. These are made first, in this order, and `set` then works
-on the result: `removeComponents`, `addComponents`, `copyComponents`, `clear`, `replace`, `append`, `set`. On one
+on the result: `removeComponents`, `addComponents`, `copyComponents`, `clear`, `remove`, `replace`, `append`, `set`. On one
 resource every patch's `removeComponents` come first, then every patch's `addComponents`, and so on, each group in load
 order. The order in which a patch writes its keys does not matter.
 
@@ -98,10 +99,11 @@ order. The order in which a patch writes its keys does not matter.
 | `addComponents` | a template | gives it components of these game types (`"PickupItemZone"`), zeroed; one it has already stays as it is. The list stays sorted by type name, as the game's lists are. |
 | `copyComponents` | a template | `{ "<component type>": "<template GUID>" }`: copies the whole component, with all its data (references, nested structs, lists, strings, variants), from that other template. Added when the template has none of that type, its own (the first of that type) replaced when it has. The source must have the component. `CurrentTransform` is refused, and on a template that is an actor so is what an actor needs to live. The source is read as the game has it, before any resource patch of this start: another patch on the source template does not carry over. The same patch's own `set`, `append`, `clear` and `replace` paths on the copied component then apply to the copy; from another mod only a plain value `set` does (anything that counts on what the component held is refused, see [Two mods on one resource](#two-mods-on-one-resource)). |
 | `clear` | lists of anything | `["<list path>", …]`: each list made empty, whatever its elements are (structs, references, numbers). |
+| `remove` | lists of anything | `{ "<list path>": { "where": { "<member>": <value>, … } } }`: takes out every element whose members have these values (a list of structs or of variants: `"impactValues.simple": { "where": { "configId": 1585164443 } }`; `"a.b"` names a member of a member, `"$type"` the type a variant holds). `{ "<list path>": { "values": [ … ] } }` on a list of numbers, bools or enum members: takes out every element equal to one of them. The elements left keep their order (and their own lists, strings and variants); an element of a variant list that holds another type, without the member, is no match. None matching changes nothing. A value is plain. Since 0.2.0-dev.32.1. |
 | `replace` | a list of numbers, bools or enum members | `{ "<list path>": { "values": [ … ] } }`: the list holds exactly these values afterwards, as many as given (fewer or more than before). At least one value; to empty a list use `clear`. A value is plain. |
 | `append` | a list of numbers, bools or enum members | adds `values` at its end. `"aboveLast": true` adds only a value greater than the list's last (the last added counts), so a sorted list stays sorted and values the game's list already reaches are left out. A value is plain: `{ "mul": 2 }` has no game's value to change and is refused. |
 
-A list path of `clear`, `replace` or `append` names one list: `[i]` on the way is fine, `[*]` is not.
+A list path of `clear`, `remove`, `replace` or `append` names one list: `[i]` on the way is fine, `[*]` is not.
 
 On a template, a `set` or `append` path starts with a component's type name, as template paths do elsewhere
 (`"PickupItemZone.lastAttempt.value"`, `"Gravity.isActive"`); that is how the fields of an added component are filled in.
@@ -218,6 +220,10 @@ comes later in the load order is refused before the game starts, and the report 
 - one mod clears or replaces a list and another appends to it, sets one or all of its elements (`list[2]`, `list[*]`),
   or names a path through it (`list[2].x`, a list inside its elements): the elements the other mod counts on are gone or
   others. Within one mod this is fine: its `clear` or `replace`, then its `append`, then its `set` are made in that order;
+- one mod removes elements of a list (`remove`) and another clears or replaces it, sets one or all of its elements, or
+  names a path through it: the elements after a removed one move up, so an index would name another element. Two mods'
+  `remove`s of one list, and one mod's `remove` beside another's `append`, are combined: every `remove` is made before any
+  `append`;
 - a path that names a component by its place (`"components[2]…"`) on a template whose components a patch changes.
 
 Paths are compared as the game reads them: case does not matter, `list[03]` is `list[3]`, and a trailing `.` is dropped.
@@ -228,11 +234,12 @@ Before the game starts (a mistake here keeps your mod's boot content out, or sto
 `"boot": "required"`):
 
 - the patch's shape: `resource` is a GUID, at least one change, no unknown member, the values of `append` and `replace`
-  plain and not empty, `copyComponents` naming another template by its GUID, at most 4,096 changes in one start (every
+  plain and not empty, a `remove` naming `where` or `values` (one of them, with plain values), `copyComponents` naming another template by its GUID, at most 4,096 changes in one start (every
   field set, list cleared, replaced or appended to, and component added, removed or copied counts one);
 - the type exists in this game build, and a path names real members and ends in a scalar (`set`), in a list of
   numbers, bools or enum members (`append`, `replace`, whose values must fit the list's elements) or in a list of
-  anything (`clear`);
+  anything (`clear`, `remove`; which elements a `remove` matches, and that its values fit their members, is checked against
+  the bytes when the patch is written: a member the elements do not have, or a value that does not fit, refuses the patch);
 - on a template: a component named in `addComponents`, `removeComponents`, `copyComponents` or at the start of a path is
   a component type of the game's (`keen::ecs::Component` itself, or a base type that is no component of its own, is
   refused), the rest of the path is checked against that component's members, and neither `removeComponents` nor

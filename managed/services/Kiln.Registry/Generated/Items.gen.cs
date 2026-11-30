@@ -121,6 +121,25 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an item without one.</summary>
     [RegistryField("items.visualTemplate", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryId? VisualTemplate => RegistryCells.OptionalId(_c, ItemFields.VisualTemplate, _i);
+
+    /// <summary>How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.</summary>
+    public ItemGlider Glider => new(_c, _i);
+
+    /// <summary>Whether placing the item takes one of the base's altar slots: true on the Flame Altars, so the game's altar limit counts them (limits.maxAltars, balance.altarsPerFlameLevel). Read at each placement: the next placement takes an edit; altars already placed stay.</summary>
+    [RegistryField("items.altarSlot", RegistryApplies.Now, JoinedClient = "now")]
+    public bool AltarSlot { get => RegistryCells.Bool(_c, ItemFields.AltarSlot, _i); set => RegistryCells.Set(_c, ItemFields.AltarSlot, _i, value); }
+
+    /// <summary>The building material a block item places (a wall, floor or roof block); absent for an item that places no building material.</summary>
+    [RegistryField("items.placedMaterial", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryId? PlacedMaterial => RegistryCells.OptionalId(_c, ItemFields.PlacedMaterial, _i);
+
+    /// <summary>The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material.</summary>
+    [RegistryField("items.placedTerrain", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryId? PlacedTerrain => RegistryCells.OptionalId(_c, ItemFields.PlacedTerrain, _i);
+
+    /// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
+    [RegistryField("items.ammunition", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryAmmunition Ammunition => (RegistryAmmunition)RegistryCells.Enum(_c, ItemFields.Ammunition, _i, RegistryAmmunitionNames.All);
 }
 
 /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
@@ -392,6 +411,43 @@ public sealed partial class ItemRestore
     public double ManaGain { get => RegistryCells.Double(_c, ItemFields.RestoreManaGain, _i); set => RegistryCells.Set(_c, ItemFields.RestoreManaGain, _i, value); }
 }
 
+/// <summary>How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemGlider
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemGlider(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The speed the glider adds along its nose at each 1/60 s of a glide, in metres per second (negative: a push backwards). Against the drag it sets the glide's speed: about 11 m/s for the first glider, 20 m/s for the last.</summary>
+    [RegistryField("items.glider.acceleration", RegistryApplies.Now, JoinedClient = "now")]
+    public double Acceleration { get => RegistryCells.Double(_c, ItemFields.GliderAcceleration, _i); set => RegistryCells.Set(_c, ItemFields.GliderAcceleration, _i, value); }
+
+    /// <summary>The drag along the glider's nose: each step takes the share speed x drag x time of that part of the speed away (0: none, so the speed grows while the glide lasts). Never negative: a negative drag would make the speed grow without end.</summary>
+    [RegistryField("items.glider.dragForward", RegistryApplies.Now, JoinedClient = "now")]
+    public double DragForward { get => RegistryCells.Double(_c, ItemFields.GliderDragForward, _i); set => RegistryCells.Set(_c, ItemFields.GliderDragForward, _i, value); }
+
+    /// <summary>The drag sideways (the same rule as dragForward), what keeps a glider from sliding sideways.</summary>
+    [RegistryField("items.glider.dragSideways", RegistryApplies.Now, JoinedClient = "now")]
+    public double DragSideways { get => RegistryCells.Double(_c, ItemFields.GliderDragSideways, _i); set => RegistryCells.Set(_c, ItemFields.GliderDragSideways, _i, value); }
+
+    /// <summary>The drag up and down (the same rule as dragForward), what slows the sink under gravity: a higher drag sinks more slowly.</summary>
+    [RegistryField("items.glider.dragVertical", RegistryApplies.Now, JoinedClient = "now")]
+    public double DragVertical { get => RegistryCells.Double(_c, ItemFields.GliderDragVertical, _i); set => RegistryCells.Set(_c, ItemFields.GliderDragVertical, _i, value); }
+
+    /// <summary>How fast the glider turns left and right at full input, in degrees per second.</summary>
+    [RegistryField("items.glider.yawSpeed", RegistryApplies.Now, JoinedClient = "now")]
+    public double YawSpeed { get => RegistryCells.Double(_c, ItemFields.GliderYawSpeed, _i); set => RegistryCells.Set(_c, ItemFields.GliderYawSpeed, _i, value); }
+
+    /// <summary>How fast the glider's nose moves up and down at full input, in degrees per second (the game keeps the nose 5 to 80 degrees down; 0: the nose never moves).</summary>
+    [RegistryField("items.glider.pitchSpeed", RegistryApplies.Now, JoinedClient = "now")]
+    public double PitchSpeed { get => RegistryCells.Double(_c, ItemFields.GliderPitchSpeed, _i); set => RegistryCells.Set(_c, ItemFields.GliderPitchSpeed, _i, value); }
+
+    /// <summary>How fast the glider banks into a turn, in degrees per second.</summary>
+    [RegistryField("items.glider.rollSpeed", RegistryApplies.Now, JoinedClient = "now")]
+    public double RollSpeed { get => RegistryCells.Double(_c, ItemFields.GliderRollSpeed, _i); set => RegistryCells.Set(_c, ItemFields.GliderRollSpeed, _i, value); }
+}
+
 /// <summary>The values of items.rarity and loot.fixedRarity.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryRarity
@@ -547,6 +603,25 @@ internal static class RegistryEquipSlotNames
     internal static readonly string[] All = { "none", "meleeWeapon", "tool", "buildTool", "midRangeWeapon", "rangeWeapon", "arrow", "spell", "fishingBait", "terrainMaterial", "wallMaterial", "roofMaterial", "overgrowthMaterial", "head", "chest", "hands", "legs", "feet", "shield", "bodyHead", "bodyHair", "bodyEyebrows", "bodyBeard", "bodyNeck", "bodyCollar", "bodyChest", "bodyWaist", "bodyCrotch", "bodyUpperArms", "bodyLowerArms", "bodyHands", "bodyUpperLegs", "bodyLowerLegs", "bodyFeet", "hookShot", "glider", "consumable", "ring", "backpack" };
 }
 
+/// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public enum RegistryAmmunition
+{
+    /// <summary>none</summary>
+    None = 0,
+    /// <summary>arrow</summary>
+    Arrow = 1,
+    /// <summary>spell</summary>
+    Spell = 2,
+    /// <summary>fishingBait</summary>
+    FishingBait = 3,
+}
+
+internal static class RegistryAmmunitionNames
+{
+    internal static readonly string[] All = { "none", "arrow", "spell", "fishingBait" };
+}
+
 internal static class ItemFields
 {
     internal const int MaxStack = 0x00010001;
@@ -614,4 +689,15 @@ internal static class ItemFields
     internal const int EquipSlot = 0x0001003e;
     internal const int PlacedTemplate = 0x0001003f;
     internal const int VisualTemplate = 0x00010040;
+    internal const int GliderAcceleration = 0x00010042;
+    internal const int GliderDragForward = 0x00010043;
+    internal const int GliderDragSideways = 0x00010044;
+    internal const int GliderDragVertical = 0x00010045;
+    internal const int GliderYawSpeed = 0x00010046;
+    internal const int GliderPitchSpeed = 0x00010047;
+    internal const int GliderRollSpeed = 0x00010048;
+    internal const int AltarSlot = 0x00010049;
+    internal const int PlacedMaterial = 0x0001004a;
+    internal const int PlacedTerrain = 0x0001004b;
+    internal const int Ammunition = 0x0001004c;
 }

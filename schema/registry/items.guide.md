@@ -115,5 +115,12 @@ and `mod` for assets of your own ([choosing clients](README.md#registry-only-pac
   `wearPerDebit`; a relative edit of a mod built for the Gate computes on such a rule's cost (taken when the edit applies: a rule
   set later is not seen until the next application), an older mod's on the game's 1. Not yet seen in a real game: a pickaxe's hits
   spending the edited wear.
+- `glider.*` (since 0.2.0-dev.32.1) is read at every step of a glide, on the server and in the player's own prediction: a joined
+  vanilla client keeps the game's values in its prediction, so its glide stutters toward the server's; Kiln clients get the edit.
+  The drags are never negative (a negative drag grows the speed at every step without end). `altarSlot` is read at each
+  placement: altars already placed keep counting as they did.
+- `placedMaterial` and `placedTerrain` (since 0.2.0-dev.32.1) are read-only: what a block or terrain item places is named by a
+  material number and the material's own reference, and Kiln does not yet write the reference in step with the number.
+- Not yet seen in a real game: a glide and a Flame Altar placement after an edit (both traced in the game's code only).
 - Not yet seen in a real game: a joined client's tooltips after a server edit, equipped copies after an item is removed,
   and an item added here on a vanilla client (it has no look for it).

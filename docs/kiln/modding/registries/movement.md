@@ -42,6 +42,10 @@ Groups of fields:
 | `slide.uphillAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | An uphill acceleration (the game's data: 4). |
 | `slide.maxUphillSpeed` | float m/s -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | A highest uphill speed (the game's data: 10). |
 
+## Components
+
+Each entry is a template, so a selector's `has` / `hasNot` also name the components its template holds or lacks, as `component:<kind>` with the kind's Kiln name from the `template` view ([views](views.md)): `"has": ["component:inventoryCraftingStock"]`. A kind no template holds selects nothing (since 0.2.0-dev.32.1).
+
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): no. A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.

@@ -468,6 +468,8 @@ def check_conv(db, q, conv, types, row, spec):
                     errs.append(f"{q}: {k} maps to {v}, which the bitmask's enum does not have")
         if row.get("backend") not in ("none", "live"):
             errs.append(f"{q}: a flag row is read only (backend none) or written live (one bit, the others as the game has them)")
+    elif conv == "ref" and "numRange" in row:
+        want(0, is_int, "an integer (numRange: the number names the entry)")
     elif conv == "ref" and len(row.get("paths", [])) == 1:
         want(0, lambda r: r["kind"] in (K_OBJECT_REF, K_GUID), "the reference (an object reference or a GUID)")
     elif conv == "ref":
@@ -806,6 +808,20 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                 if row.get("paths") or name != want_reg or spec_row.kind != want_kind or backend != "live":
                     errs.append(f"{q}: a {conv} row is Kiln's value of {want_reg} (no game member: no paths), a{'n' if want_kind == 'int' else ''} "
                                 f"{want_kind} field, backend live")
+            # EMBER Q1a (items.placedMaterial / placedTerrain): a ref row whose one path is a whole number, not a reference: a
+            # number in numRange [lo, hi] names the entry whose 32-bit id is the number minus lo, any other none; read-only (a
+            # write would have to keep the reference it goes with in step); regmap.cpp load_common checks the same
+            if "numRange" in row:
+                nr = row["numRange"]
+                if conv != "ref":
+                    errs.append(f"{q}: numRange is for a ref row (its one path a whole number)")
+                elif not (isinstance(nr, list) and len(nr) == 2 and all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 0xffffffff for x in nr)
+                          and nr[0] <= nr[1]):
+                    errs.append(f"{q}: numRange is [lo, hi], whole numbers from 0 with lo <= hi")
+                elif len(row.get("paths", [])) != 1:
+                    errs.append(f"{q}: a numRange ref row has one path, the number")
+                elif backend != "none":
+                    errs.append(f"{q}: a numRange ref row is read-only (backend none)")
             # dev.32: the native loader (regmap.cpp load_common) turns such a row off; fail it here first
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")

@@ -93,6 +93,12 @@ bool boot_copy_components(const TType*, const std::vector<CopySource>& copies, s
     }
     return true;
 }
+// EMBER #22: a list remove (its bytes: bootstruct_test.cpp)
+bool boot_remove(Root, const TType*, const std::string& path, const gjson&, const std::vector<gjson>&, std::vector<uint8_t>*, size_t* n, std::string* err) {
+    trace.push_back("remove " + path);
+    if (path == "bad") return *err = "\"remove\": bad is not a list", false;
+    return *n = 1, true;
+}
 bool boot_clear(Root, const TType*, const std::string& path, std::vector<uint8_t>* b, size_t* n, std::string* err) {
     trace.push_back("clear " + path);
     if (path == "bad") return *err = "\"clear\": bad is not a list", false;
