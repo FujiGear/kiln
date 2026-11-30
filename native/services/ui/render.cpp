@@ -17,6 +17,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // the same UTF-8 decoder as AddText, including malformed input's fallback glyph
 #include "render_math.h"
+#include "font_metrics.h"
 #include "text_style.h"
 #include "theme.h"
 #include "text_glyphs.h"
@@ -414,7 +415,8 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
     ImFont* font = ImGui::GetFont();
     textstyle::Input input{x, y, size_units, static_cast<float>(viewport.width), static_cast<float>(viewport.height),
                            ImGui::GetFontSize(), flags};
-    input.unit_pixels = unit_pixels;
+    // Kiln's styles are sized by the em, as the game and the design (font_metrics.h); ImGui sizes by the font's height
+    input.unit_pixels = unit_pixels > 0 ? unit_pixels * font_em(font) : 0;
     const auto plan = textstyle::build(id, style, input, {text, len}, [&](uint32_t, float pixels, const char* glyph, size_t bytes) {
         const float bake = text_bake_pixels(pixels);
         return font->CalcTextSizeA(bake, FLT_MAX, 0.0f, glyph, glyph + bytes).x * (pixels / bake);

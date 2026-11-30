@@ -164,6 +164,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # rule, key steps, the right stick, positions kept per id (list_scroll.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/list_scroll_test.cpp" -o "$out/list_scroll_test"
 "$out/list_scroll_test"
+# the offline render harness's check on its placeholders (no game data; render_harness/README.md): the theme service, the
+# scale from a game canvas, every art name and sound resolved, the four faces, sounds through a fake kiln.audio
+bash "$here/render_harness/run.sh" --check --no-game
 # which of the game's fonts gives the overlay a Chinese, Japanese or Korean language's glyphs (font_group.h), made-up data
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/font_group_test.cpp" -o "$out/font_group_test"
 "$out/font_group_test"

@@ -9,7 +9,9 @@
 //   ui-render-harness --out DIR [--game-data DIR] [--scene NAME] [--size WxH] [--player-scale S] [--text-scale T]
 //   ui-render-harness --paths          the configuration paths the scenes ask for (game_ui_data.py reads them)
 //   ui-render-harness --check          the scenes at 1920x1080, asserting what the pictures rely on (exit 1 otherwise)
+#include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -22,6 +24,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "fake_game.h"
+#include "font_metrics.h"
 #include "game_art.h"
 #include "placeholders.h"
 #include "png.h"
@@ -133,14 +136,20 @@ void install_api() {
 }
 
 // The art the scenes ask for by path besides Kiln's names (art_path): the pad glyphs the hint bar will use.
+// and the secondary stone's desaturated variant ("#grey").
 const std::vector<std::string> kExtraArt = {
     "inputAssets.gamepadButtons.xbox.faceBottom", "inputAssets.gamepadButtons.xbox.faceRight",
     "inputAssets.gamepadButtons.playstation.faceBottom", "inputAssets.gamepadButtons.playstation.faceRight",
+    "menu.button.standaloneSmall.background#grey",
 };
 
+// The configuration fields the scenes read (a variant reads its field), each once.
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
-    v.insert(v.end(), kExtraArt.begin(), kExtraArt.end());
+    for (const std::string& p : kExtraArt) {
+        const std::string field = p.substr(0, p.find('#'));
+        if (std::find(v.begin(), v.end(), field) == v.end()) v.push_back(field);
+    }
     return v;
 }
 std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
@@ -249,9 +258,14 @@ KilnUiArt art_path(const std::string& p) {
     return a;
 }
 // an art piece over a rectangle: its own nine-slice border with `edge` pixels per side (0: the source's at scale), tinted
+bool nine_art(const KilnUiArt& a, float x0, float y0, float x1, float y1, uint32_t tint = 0, float edge = 0, uint32_t flags = 0,
+              uint32_t layer = KILN_UI_LAYER_FOREGROUND, const float* edges = nullptr);
 bool nine(uint32_t id, float x0, float y0, float x1, float y1, uint32_t tint = 0, float edge = 0, uint32_t flags = 0,
           uint32_t layer = KILN_UI_LAYER_FOREGROUND, const float* edges = nullptr) {
-    const KilnUiArt a = art(id);
+    return nine_art(art(id), x0, y0, x1, y1, tint, edge, flags, layer, edges);
+}
+bool nine_art(const KilnUiArt& a, float x0, float y0, float x1, float y1, uint32_t tint, float edge, uint32_t flags, uint32_t layer,
+              const float* edges) {
     if (a.state != KILN_UI_ART_READY) return false;
     KilnUiNineSlice d{};
     d.size = sizeof d;
@@ -273,12 +287,13 @@ void rect(float x0, float y0, float x1, float y1, uint32_t rgba, float thick = 0
 // A panel as the design draws its detail pane: the body mask tinted PANEL, the ring pattern faint over it, the gold frame.
 void panel(float x0, float y0, float x1, float y1, const KilnUiTokens& t, bool frame_full = true) {
     const float s = S();
-    if (!nine(KILN_UI_ART_PANEL_SHAPE_FULL, x0, y0, x1, y1, t.colors[KILN_UI_TOKEN_PANEL], 30 * s))
+    // the body under the ornamented frame has a margin the frame covers; a plain panel takes the plain body
+    if (!nine(frame_full ? KILN_UI_ART_PANEL_SHAPE_FULL : KILN_UI_ART_PANEL_SHAPE, x0, y0, x1, y1, t.colors[KILN_UI_TOKEN_PANEL], 30 * s))
         rect(x0, y0, x1, y1, t.colors[KILN_UI_TOKEN_PANEL]);  // flat fallback
     nine(KILN_UI_ART_PANEL_PATTERN, x0 + 4 * s, y0 + 4 * s, x1 - 4 * s, std::min(y1, y0 + 300 * s), t.colors[KILN_UI_TOKEN_PATTERN], 0,
          KILN_UI_NINE_STRETCH);
     if (frame_full) nine(KILN_UI_ART_FRAME_FULL, x0 - 4 * s, y0 - 4 * s, x1 + 4 * s, y1 + 4 * s, 0, t.metrics[KILN_UI_METRIC_FRAME_EDGE] * s, KILN_UI_NINE_NO_CENTER);
-    else rect(x0, y0, x1, y1, t.colors[KILN_UI_TOKEN_EDGE], 1);
+    else nine(KILN_UI_ART_FRAME_MINIMAL, x0, y0 - 2 * s, x1, y1 + 2 * s, t.colors[KILN_UI_TOKEN_TRIM], 24 * s, KILN_UI_NINE_NO_CENTER);
 }
 
 // The game's buttons: primary (gold trim), secondary (plain stone), destructive; hover adds the back glow.
@@ -288,7 +303,9 @@ void button(float x, float y, float w, const char* label, int kind, bool hover, 
     const uint32_t base = kind == 2 ? KILN_UI_ART_BUTTON_DESTRUCTIVE : kind == 1 ? KILN_UI_ART_BUTTON_PLAIN : KILN_UI_ART_BUTTON;
     if (hover) nine(kind == 1 ? KILN_UI_ART_BUTTON_PLAIN_GLOW : KILN_UI_ART_BUTTON_GLOW, x - 8 * s, y - 8 * s, x + w + 8 * s, y + h + 8 * s,
                     (t.colors[KILN_UI_TOKEN_GOLD] & 0xffffff00u) | 0x73u, 0, 0, KILN_UI_LAYER_FOREGROUND, edges);
-    if (!nine(base, x - 6 * s, y - 5 * s, x + w + 6 * s, y + h + 5 * s, 0, 0, 0, KILN_UI_LAYER_FOREGROUND, edges))
+    // the secondary stone desaturated as the design has it (a "#grey" variant: a tint cannot take colour out)
+    const KilnUiArt stone = kind == 1 ? art_path("menu.button.standaloneSmall.background#grey") : art(base);
+    if (!nine_art(stone, x - 6 * s, y - 5 * s, x + w + 6 * s, y + h + 5 * s, 0, 0, 0, KILN_UI_LAYER_FOREGROUND, edges))
         rect(x, y, x + w, y + h, t.colors[kind == 2 ? KILN_UI_TOKEN_BAD : KILN_UI_TOKEN_SELECTED]);
     if (kind == 0) nine(KILN_UI_ART_BUTTON_ORNAMENT, x - 6 * s, y - 5 * s, x + w + 6 * s, y + h + 5 * s, t.colors[KILN_UI_TOKEN_TRIM], 0, 0,
                         KILN_UI_LAYER_FOREGROUND, edges);
@@ -418,7 +435,7 @@ void scene_type() {
             for (const char* k : {"Ctrl", "Esc", "Q", "E"}) {
                 const ImVec2 ts = text_size(r.id, k);
                 const float w = std::max(27 * s, ts.x + 12 * s), h = 25 * s;
-                if (!nine(KILN_UI_ART_ROUNDED_BOX, x, y, x + w, y + h, t.colors[KILN_UI_TOKEN_KEYCAP], 0, KILN_UI_NINE_STRETCH))
+                if (!nine(KILN_UI_ART_ROUNDED_BOX, x, y, x + w, y + h, t.colors[KILN_UI_TOKEN_KEYCAP], t.metrics[KILN_UI_METRIC_KEYCAP_RADIUS] * 2 * s))
                     rect(x, y, x + w, y + h, t.colors[KILN_UI_TOKEN_KEYCAP]);
                 rect(x, y + h - 2 * s, x + w, y + h, t.colors[KILN_UI_TOKEN_KEYCAP_SHADE]);
                 text(r.id, x + w * 0.5f, y + h * 0.5f, k, 0, KILN_RENDER_TEXT_CENTER_X | KILN_RENDER_TEXT_CENTER_Y);
@@ -504,7 +521,7 @@ void scene_panel() {
     nine(KILN_UI_ART_SLIDER_KNOB, sx + sw * fill - 12 * s, sy - 9 * s, sx + sw * fill + 12 * s, sy + 16 * s, 0, 0, KILN_UI_NINE_STRETCH);
     text(KILN_TEXT_STYLE_UI_CONTROL, sx + sw + 16 * s, by + 6 * s, "160 m");
     // a scroll rail and its thumb: the end caps kept at any length
-    const float rx = bx + 700 * s;
+    const float rx = bx + 880 * s;
     nine(KILN_UI_ART_SCROLL_TRACK, rx, by - 120 * s, rx + 25 * s, by + 260 * s, 0, 0, 0, KILN_UI_LAYER_FOREGROUND,
          std::array<float, 4>{12.5f * s, 15 * s, 12.5f * s, 15 * s}.data());
     nine(KILN_UI_ART_SCROLL_THUMB, rx, by - 100 * s, rx + 25 * s, by - 10 * s, 0, 0, 0, KILN_UI_LAYER_FOREGROUND,
@@ -529,8 +546,8 @@ void scene_masks() {
                            "diamond", "triangle", "soft glow", "glow box", "item slot", "row band", "gradient"};
     const int tints[] = {KILN_UI_TOKEN_INK, KILN_UI_TOKEN_PANEL, KILN_UI_TOKEN_GOLD, KILN_UI_TOKEN_TRIM, KILN_UI_TOKEN_EMBER,
                          KILN_UI_TOKEN_OK, KILN_UI_TOKEN_INFO, KILN_UI_TOKEN_WARN, KILN_UI_TOKEN_BAD, KILN_UI_TOKEN_FOCUS_FILL};
-    const float cell = 66 * s, x0 = (W - (220 * s + 10 * (cell + 18 * s))) * 0.5f, y0 = 60 * s;
-    rect(x0 - 30 * s, y0 - 30 * s, x0 + 220 * s + 10 * (cell + 18 * s) + 20 * s, y0 + 70 * s + 14 * (cell + 6 * s), t.colors[KILN_UI_TOKEN_BAR]);
+    const float cell = 56 * s, x0 = (W - (220 * s + 10 * (cell + 18 * s))) * 0.5f, y0 = 50 * s;
+    rect(x0 - 30 * s, y0 - 30 * s, x0 + 220 * s + 10 * (cell + 18 * s) + 20 * s, y0 + 90 * s + 14 * (cell + 6 * s), t.colors[KILN_UI_TOKEN_BAR]);
     text(KILN_TEXT_STYLE_UI_CAPTION, x0, y0, "The game's white masks tinted with Kiln's tokens (nine_slice, one piece or nine)");
     for (int c = 0; c < 10; ++c)
         text(KILN_TEXT_STYLE_UI_MARK, x0 + 220 * s + c * (cell + 18 * s) + cell * 0.5f, y0 + 36 * s, kui::theme::kColorNames[tints[c]], 0,
@@ -593,6 +610,14 @@ void set_size(int w, int h, float game_ui_scale) {
     sys.ppu = base / sgame;
 }
 
+// Ends the process without static destructors: kiln.ui's workers (game_art.cpp's reader, style.cpp's font reads) are
+// detached threads, as in the game, and may still be finishing an ask when the scenes are done.
+[[noreturn]] void finish(int rc) {
+    std::fflush(stdout);
+    std::fflush(stderr);
+    std::_Exit(rc);
+}
+
 int check() {
     // the pictures rely on: the theme's service answering, the scale from the game's canvas, every Kiln art name and
     // sound resolved, the italic faces in the atlas (with the game or the placeholders' serif), styled text measuring
@@ -603,7 +628,12 @@ int check() {
     };
     set_size(1920, 1080, 1);
     T()->preload();
+    for (const std::string& p : kExtraArt) art_path(p);  // the first ask starts the read
     render(&scene_masks);
+    for (int i = 0; i < 400 && art_path(kExtraArt.back()).state == KILN_UI_ART_LOADING; ++i) {
+        frame([] {});
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
     KilnUiScale sc{};
     sc.size = sizeof sc;
     req(T()->scale(&sc) == KILN_OK && sc.source == KILN_UI_SCALE_GAME && std::fabs(sc.scale - g_player_scale) < 1e-4f,
@@ -612,7 +642,7 @@ int check() {
     st.size = sizeof st;
     T()->status(&st);
     req(st.data_state == 2, "the UI configuration read");
-    req(st.art_ready == KILN_UI_ART_COUNT, "every KILN_UI_ART_* ready");
+    req(st.art_ready >= KILN_UI_ART_COUNT && st.art_missing == 0, "every KILN_UI_ART_* ready, none missing");
     req(st.sounds_found == KILN_UI_SOUND_COUNT, "every KILN_UI_SOUND_* found");
     req(G().fonts.empty() || st.game_fonts == 15, "regular, bold, italic and bold italic faces in the atlas");
     for (const std::string& p : kExtraArt) req(art_path(p).state == KILN_UI_ART_READY, ("art_path " + p).c_str());
@@ -649,6 +679,44 @@ int check() {
     p.text_scale = 1.0f;
     T()->set_player(&p);
     req(w1 > 20 && std::fabs(w2 / w1 - 1.4f) < 0.06f, "text scale 1.4 makes body text 1.4 times wider");
+    // sizes are ems, as the game and the design (font_metrics.h): at plate 13's own scale (2400x2520, the game's UI scale
+    // 1.25: 1 pixel per unit) the plate's strings measure, in pixels of advance: "Primary button" (body, 25 units) 167,
+    // "Destructive button" 208, the sheet title "DEFAULT COMPONENTS" (screen title, 45 units) 475 (the mock in Firefox,
+    // with the game's Harmonique Display). The placeholders' serif has other widths: there, the em rule itself is checked
+    set_size(2400, 2520, 1.25f);
+    float wp = 0, wd = 0, wt = 0, imgui_w = 0, em = 0;
+    frame([&] {
+        float h = 0;
+        T()->text_size(KILN_TEXT_STYLE_UI_BODY, KilnStr{"Primary button", 14}, 25, &wp, &h);
+        T()->text_size(KILN_TEXT_STYLE_UI_BODY, KilnStr{"Destructive button", 18}, 25, &wd, &h);
+        T()->text_size(KILN_TEXT_STYLE_UI_SCREEN_TITLE, KilnStr{"Default components", 18}, 45, &wt, &h);
+        ImFont* f = kui::style_font(KILN_UI_FONT_GAME);
+        if (f) {
+            em = kui::font_em(f);
+            imgui_w = f->CalcTextSizeA(25, FLT_MAX, 0, "Primary button").x;
+        }
+    });
+    char what[160];
+    std::snprintf(what, sizeof what, "UI scale 1 at plate 13's size (%.3f)", S());
+    req(std::fabs(S() - 1) < 1e-3f, what);
+    if (G().source == "game") {
+        // text_size is the advance (the ink plus the side bearings: 1-3 px here); ImGui draws without the font's kerning
+        // (GPOS), which the browser applies: tight capital pairs make the plate's title about 2 % narrower
+        auto near_px = [&](float got, float want, float tolerance, const char* s) {
+            char b[160];
+            std::snprintf(b, sizeof b, "%s: %.1f px, the plate %.0f (within %.0f %%)", s, got, want, tolerance * 100);
+            req(std::fabs(got / want - 1) <= tolerance, b);
+        };
+        near_px(wp, 167, 0.03f, "\"Primary button\" in body text at 25 units");
+        near_px(wd, 208, 0.03f, "\"Destructive button\"");
+        near_px(wt, 476, 0.045f, "\"DEFAULT COMPONENTS\" in the screen title at 45 units");
+        std::snprintf(what, sizeof what, "Harmonique Display is 1.2 ems tall (%.3f)", em);
+        req(std::fabs(em - 1.2f) < 0.01f, what);
+    } else {
+        std::snprintf(what, sizeof what, "body text is the font's em, not its height (%.1f = %.1f x %.3f)", wp, imgui_w, em);
+        req(em > 1 && std::fabs(wp / (imgui_w * em) - 1) < 0.02f, what);
+    }
+    set_size(1920, 1080, 1);
     fail += check_library();
     return fail;
 }
@@ -705,7 +773,7 @@ int main(int argc, char** argv) {
     if (do_check) {
         const int fail = check();
         std::printf("harness check (%s): %s\n", G().source.c_str(), fail ? "FAILED" : "passed");
-        return fail ? 1 : 0;
+        finish(fail ? 1 : 0);
     }
     if (out.empty()) {
         std::fprintf(stderr, "--out DIR is needed\n");
@@ -726,5 +794,5 @@ int main(int argc, char** argv) {
             }
             std::printf("%s\n", name);
         }
-    return 0;
+    finish(0);
 }

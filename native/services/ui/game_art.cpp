@@ -104,9 +104,12 @@ bool field(const std::string& path, size_t bytes, void* out) {
 }
 
 // Resolves one entry (worker, outside the lock). For art: the texture's pixels into a kiln.ui image.
-Entry resolve(const std::string& path, Kind kind) {
+Entry resolve(const std::string& asked, Kind kind) {
     Entry e;
     e.kind = kind;
+    std::string_view field_part;
+    const art::Variant variant = art::variant_of(asked, &field_part);
+    const std::string path(field_part);
     if (kind == kSound) {
         e.state = field(path, 16, e.guid) && !art::empty_guid(e.guid) ? KILN_UI_ART_READY : KILN_UI_ART_MISSING;
         return e;
@@ -148,6 +151,7 @@ Entry resolve(const std::string& path, Kind kind) {
         e.state = KILN_UI_ART_FAILED;
         return e;
     }
+    art::apply_variant(variant, rgba.data(), static_cast<size_t>(w) * h);
     e.image = image_load_rgba(g_owner, rgba.data(), w, h);
     e.w = w;
     e.h = h;
