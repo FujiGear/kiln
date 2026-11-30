@@ -220,10 +220,18 @@ internal static unsafe class UiConfirm
                     throw new InvalidOperationException($"Ui.Confirm: kiln.ui.confirm refused the question ({rc})");
             }
         }
+        bool retired;
         lock (Lock)
         {
-            if (!Pendings.ContainsKey(key)) return p.Tcs.Task;  // its end came already (a fault of the renderer)
             p.NativeId = id;
+            retired = !Pendings.ContainsKey(key);
+        }
+        if (retired)
+        {
+            // Unload can remove the pending while Request is still returning its id. Retire could not cancel id 0;
+            // now that the id exists, close the native question as well (an already delivered answer is NOT_FOUND).
+            t->Cancel(owner, id);
+            return p.Tcs.Task;
         }
         if (ct.CanBeCanceled) p.Registration = ct.Register(static state =>
         {

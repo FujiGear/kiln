@@ -18,6 +18,7 @@ internal static unsafe class FakeConfirm
     public static int RequestRc, CancelRc, Available;
     public static string Reason = "";
     public static ulong NextId;
+    public static Action? BeforeRequestReturns;
     public static readonly List<(ulong Owner, string Title, string Body, string Yes, string No, ulong Id, nint Done, nint User)> Requests = [];
     public static readonly List<(ulong Owner, ulong Id)> Cancels = [];
 
@@ -30,6 +31,7 @@ internal static unsafe class FakeConfirm
         (RequestRc, CancelRc, Available, Reason, NextId) = (0, 0, 1, "", 40);
         Requests.Clear();
         Cancels.Clear();
+        BeforeRequestReturns = null;
     }
 
     public static void Free()
@@ -58,6 +60,7 @@ internal static unsafe class FakeConfirm
         if (RequestRc != 0) return RequestRc;
         *id = ++NextId;
         Requests.Add((owner, title.ToString(), body.ToString(), yes.ToString(), no.ToString(), *id, (nint)done, (nint)user));
+        BeforeRequestReturns?.Invoke();
         return 0;
     }
 
@@ -242,6 +245,21 @@ public sealed class ConfirmTests : IDisposable
             Assert.Throws<InvalidOperationException>(() => { _ = As(leaving, () => Ui.Confirm("late", "b", "y", "n", Ct)); });
         }
         finally { leaving.Retire(); staying.Retire(); }
+    }
+
+    [Fact]
+    public void UnloadDuringRequestDoesNotOrphanTheNativeQuestion()
+    {
+        var mod = Mod("confirm-request-unload", 504);
+        try
+        {
+            FakeConfirm.BeforeRequestReturns = mod.Retire;
+            var task = As(mod, () => Ui.Confirm("t", "b", "y", "n", Ct));
+            Assert.True(task.IsCanceled);
+            Assert.Equal((504ul, Requests.Single().Id), FakeConfirm.Cancels.Single());
+            Assert.Equal(0, UiConfirm.Open);
+        }
+        finally { mod.Retire(); }
     }
 
     [Fact]
