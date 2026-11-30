@@ -199,7 +199,7 @@ struct LiveState {
             SlotBytes below{}, want{};
         };
         std::vector<Put> puts;
-        bool guard = false;      // an evaluation would switch the stack guard on (a lowered max stack): the turn lands the classic way
+        bool guard = false;      // an evaluation would switch a save guard on (a lowered maximum): the turn lands the classic way
         bool dependent = false;  // an evaluation reads other slots' values (a formula's inputs, a tooltip's value): the same
         bool drop_appends = false;  // G6b: a drop table's appended stacks are still to be made by kiln.content: the same
     };
@@ -599,7 +599,10 @@ bool save_check(const std::shared_ptr<Binding>& b, const Value& under, const Val
     if (!b->row) return true;  // a raw member (Advanced tier): composed with its field or refused at composition
     // review: a new entry's first values (its add's "fields", over the bytes of the entry it is like) are not an edit of
     // anything a save holds; a refusal here would refuse the whole entry. Its later edits are checked like any other.
-    if (b->ref.registry == "items" && (b->ref.field == "levels.min" || b->ref.field == "levels.max")) {
+    const bool level_bound = b->ref.registry == "items" && (b->ref.field == "levels.min" || b->ref.field == "levels.max");
+    // Preparation still has the old g.in->result. Check sibling bounds only after the turn's composition is installed.
+    if (level_bound && g.planning) g.planning->dependent = true;
+    if (level_bound && !g.planning) {
         const bool is_min = b->ref.field == "levels.min";
         const std::string sibling = is_min ? "levels.max" : "levels.min";
         const Field* other = reg(b->kind).schema.find(is_min ? "itemLevelRange.maxLevel" : "itemLevelRange.minLevel");
@@ -4900,7 +4903,7 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
     }
     // what only the classic way covers
     if (p->classic.empty() && p->result.removed != p->removed) p->classic = "the composition's removals changed";
-    if (p->classic.empty() && p->out.guard) p->classic = "a write needs the stack guard switched on first";
+    if (p->classic.empty() && p->out.guard) p->classic = "a write needs its save guard switched on first";
     if (p->classic.empty() && p->out.dependent) p->classic = "a field's evaluation reads other fields' values";
     if (p->classic.empty() && p->out.drop_appends) p->classic = "a drop table's appended stacks are made by kiln.content first";
     if (p->classic.empty())

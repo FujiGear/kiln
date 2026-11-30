@@ -2125,6 +2125,60 @@ void save_checks_at_world_load() {
     g_registry_stack_guard = &fake_guard, g_guard_ok = true;
 }
 
+// review-lg: a prepared turn checks a pair of bounds against its own composition, not the live composition it replaces.
+void prepared_level_bounds() {
+    struct Case { bool lower_min, guard; };
+    for (const auto c : {Case{true, true}, Case{true, false}, Case{false, true}}) {
+        world();
+        g_files.clear();
+        mem<uint32_t>(SWORD_AT + 0x10, 15);
+        g_stage_extra = [](RegistryLive& in) {
+            for (auto& entry : in.base.registries["items"])
+                if (entry.id == "game:sword_t2") {
+                    entry.fields["levels.min"] = registry::Value::integer(15);
+                    entry.fields["levels.max"] = registry::Value::integer(15);
+                }
+            in.decoded.insert({"items.levels.min", "items.levels.max"});
+        };
+        stage({});
+        registry_live_world_begin();
+        apply_registry_files({});
+        g_registry_level_guard = &fake_level_guard;
+        g_level_ok = c.guard, g_level_calls = 0, g_guard_calls = 0;
+        g_log_lines.clear();
+        registry::json edits = {{{"registry", "items"}, {"select", "game:sword_t2"}, {"field", "levels.max"}, {"op", 12}}};
+        if (c.lower_min) edits.push_back({{"registry", "items"}, {"select", "game:sword_t2"}, {"field", "levels.min"}, {"op", 12}});
+        const std::string ir = registry::json{{"ir", 1}, {"mod", "change"}, {"stage", "alter"}, {"edits", edits}}.dump();
+        uint64_t ticket = 0;
+        uint32_t stale = 0;
+        check(registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, ir}}, {}, registry_live_epoch(), &ticket, &stale) == KILN_OK,
+              "prepare a fixed-range lowering");
+        check(g_level_calls == 0 && at<uint32_t>(SWORD_AT + 0x10) == 15 && at<uint32_t>(SWORD_AT + 0x14) == 15,
+              "preparation neither patches the guard nor writes the level bounds");
+        std::vector<RegistryLiveReply> replies;
+        std::vector<uint64_t> handles;
+        check(registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && replies.size() == 1,
+              "land the prepared fixed-range lowering");
+        if (c.lower_min && c.guard) {
+            check(replies[0].outcome == RegistryLiveOutcome::Applied && replies[0].accepted == 2 && replies[0].refused == 0 &&
+                  at<uint32_t>(SWORD_AT + 0x10) == 12 && at<uint32_t>(SWORD_AT + 0x14) == 12 && g_level_calls > 0 && g_guard_calls == 0,
+                  "prepared fixed range 15..15 -> 12..12 applies both bounds with only the level guard: " + replies[0].reason);
+        } else if (c.lower_min) {
+            check(at<uint32_t>(SWORD_AT + 0x14) == 15 && g_level_calls > 0 && g_guard_calls == 0 &&
+                  replies[0].reason.find("level protection unavailable") != std::string::npos,
+                  "a prepared lowering without protection keeps the maximum and reports the level reason: " + replies[0].reason);
+        } else {
+            check(at<uint32_t>(SWORD_AT + 0x14) == 15 && g_level_calls == 0 &&
+                  replies[0].reason.find("the game makes no item with a level range whose minimum is above its maximum") != std::string::npos,
+                  "a prepared inverted range is still refused with the technical reason: " + replies[0].reason);
+        }
+        check(std::none_of(g_log_lines.begin(), g_log_lines.end(), [](const std::string& line) {
+                  return line.find("stack guard") != std::string::npos;
+              }), "a prepared level edit's diagnostic never names the stack guard");
+    }
+    g_level_ok = true;
+}
+
 // J3c 2: a replayed package's live saves check at the world's load refuses the package whole, never one field of it: its
 // stand-in (effect replay) is all or nothing in every world, as at the stage. A narrower level range (refuse) or a lowered max
 // stack without the stack guard on one of its fields leaves every field of it the game's (the other one too), says so once
@@ -3000,6 +3054,7 @@ int main() {
         {"live_transaction_foreign_revert", live_transaction_foreign_revert},
         {"live_transaction_points_and_revoke", live_transaction_points_and_revoke},
         {"save_checks_at_world_load", save_checks_at_world_load},
+        {"review-lg prepared_level_bounds", prepared_level_bounds},
         {"stand_in_saves_whole", stand_in_saves_whole},
         {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
         {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},
