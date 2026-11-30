@@ -10,6 +10,8 @@ import { checkTree, pointsUsed } from '../src/treecheck.js';
 import { t } from '../../i18n';
 import { t as tv } from '../src/i18n.js';
 import { usePendingEdits } from './pending.ts';
+import { itemName } from '../src/gamedata.js';
+import { levelResets } from './levels.js';
 import { createHistory, recordHistory, undoHistory, redoHistory, saveHistory, historyDirty, canUndoHistory, canRedoHistory, describeChange, endHistoryGroup, historyShortcut } from './history.js';
 
 // upstream's own messages for a save it cannot read are Portuguese keys; the launcher's tables word them
@@ -197,6 +199,15 @@ export function reopenIfClean() {
 }
 
 export const canSave = (s) => !!(s.dirty && !s.running && s.model && !readOnly(s.model) && !mutationsBlocked(s));
+
+/** What Save adds to "Saved" when the game will reset saved levels (kiln/levels.js): the items, their level and the
+ *  one the game keeps. null: every level is one the game keeps (or whose rule the editor does not know). */
+export function levelResetNote(model) {
+  const resets = levelResets(model);
+  if (!resets.length) return null;
+  const items = resets.map(({ entry, kept }) => t('editor.page.levelResetItem', { item: itemName(entry.itemId), level: entry.level, kept })).join(', ');
+  return t('editor.page.levelResets', { count: resets.length, items });
+}
 
 /** Writes the open model. Returns 'saved', or what stopped it: 'skills' (the tree checks), 'changed' (the game wrote the
  *  save since it was read), 'error'. */

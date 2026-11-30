@@ -3,7 +3,7 @@ import skills from '../data/skills.json';
 import extras from '../data/item-extras.json';
 import { campoDeNome, localeAtual, t } from './i18n.js';
 import { copiarEstatisticas } from './itemstats.js';
-import { MAX_ITEM_LEVEL, newItemLevels } from '../kiln/levels.js';
+import { levelRange, MAX_ITEM_LEVEL, newItemLevels } from '../kiln/levels.js';
 
 import { currentLocale } from '../../i18n';
 import { gameName } from '../kiln/game-names.js';
@@ -189,8 +189,9 @@ export function newEntry(itemId, slot, count, template, nivelPersonagem) {
   // O nível gravado no item é o que o jogo usa para escalar o efeito (as joias, por exemplo, têm
   // uiValues com isScaled e function WeaponPowerCreep). Itens que caem no jogo vêm no nível da
   // zona, então o padrão é o nível do personagem; sem ele, sobra o mínimo do item.
-  // Kiln: the catalog can predate the game's level ranges; only enforce what the save's byte holds.
-  const faixa = (n) => Math.min(Math.max(Math.floor(Number(n)) || 0, it.minLevel || 1), MAX_ITEM_LEVEL);
+  // Kiln: within the levels the game keeps for the item (kiln/levels.js: a crafted piece or an eternal spell has one,
+  // loot a range); a mod's item, whose range the editor does not know, only within the save's byte.
+  const faixa = (n) => Math.min(Math.max(Math.floor(Number(n)) || 0, it.minLevel || 1), Math.min(levelRange(itemId)?.max ?? MAX_ITEM_LEVEL, MAX_ITEM_LEVEL));
   const level = faixa(nivelPersonagem || it.minLevel || 1);
   const rarity = RARIDADE[it.rarity] || 1;
 

@@ -6445,6 +6445,10 @@
       "opening": "正在打开角色…",
       "saved": "已保存",
       "savedHint": "保存前的存档已放入「备份」。",
+      "levelResets": {
+        "other": "加载世界时，游戏会重置 {count} 件物品的等级：{items}。"
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "游戏运行中：关闭后才能保存",
       "error": "错误",
       "note": "注意",
@@ -6575,6 +6579,13 @@
       "levelSplit": {
         "other": "= 基础 {base} + {count} 次升级"
       },
+      "levelFixed": "由游戏固定：此物品只有一个等级（{min}），加上其升级。其他等级会在加载世界时被重置。",
+      "levelKept": "游戏保留的等级为 {lo} 到 {hi}：此物品的范围（{min} 到 {max}）加上其升级。其他等级会在加载世界时被重置。",
+      "levelReset": "等级 {level} 会在加载世界时重置为 {kept}。",
+      "levelUseKept": "设为 {n}",
+      "levelModItem": "来自模组的物品：编辑器无法得知游戏为其保留哪些等级。",
+      "levelFixedPlain": "由游戏固定：此物品只有一个等级（{min}）。其他等级会在加载世界时被重置。",
+      "levelKeptPlain": "游戏为此物品保留的等级为 {lo} 到 {hi}。其他等级会在加载世界时被重置。",
       "aboveItemMax": "超过此物品的上限（{max}）：除非模组放宽了范围，服务器加载时会将其限制在上限内",
       "upgradesHint": "稀有度决定物品可升级的次数：最高等级 = 基础等级 + 稀有度。",
       "invalidLevels": "物品等级和升级次数必须是 0 到 255 之间的整数。",

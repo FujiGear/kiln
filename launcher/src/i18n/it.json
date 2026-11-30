@@ -6102,6 +6102,11 @@
       "opening": "Apertura del personaggio…",
       "saved": "Salvato",
       "savedHint": "Il salvataggio precedente è in Backup.",
+      "levelResets": {
+        "one": "Al caricamento del mondo, il gioco reimposta il livello di {count} oggetto: {items}.",
+        "other": "Al caricamento del mondo, il gioco reimposta il livello di {count} oggetti: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Gioco in esecuzione: chiudilo per salvare",
       "error": "Errore",
       "note": "Attenzione",
@@ -6235,6 +6240,13 @@
         "one": "= base {base} + {count} potenziamento",
         "other": "= base {base} + {count} potenziamenti"
       },
+      "levelFixed": "Fissato dal gioco: questo oggetto ha un solo livello ({min}), più i suoi potenziamenti. Ogni altro livello viene reimpostato al caricamento del mondo.",
+      "levelKept": "Il gioco mantiene i livelli da {lo} a {hi}: l'intervallo di questo oggetto (da {min} a {max}) più i suoi potenziamenti. Ogni altro livello viene reimpostato al caricamento del mondo.",
+      "levelReset": "Il livello {level} torna a {kept} al caricamento del mondo.",
+      "levelUseKept": "Usa {n}",
+      "levelModItem": "Un oggetto di una mod: l'editor non può sapere quali livelli il gioco mantiene per esso.",
+      "levelFixedPlain": "Fissato dal gioco: questo oggetto ha un solo livello ({min}). Ogni altro livello viene reimpostato al caricamento del mondo.",
+      "levelKeptPlain": "Il gioco mantiene i livelli da {lo} a {hi} per questo oggetto. Ogni altro livello viene reimpostato al caricamento del mondo.",
       "aboveItemMax": "oltre il massimo di questo oggetto ({max}): il server lo riduce al caricamento, a meno che una mod non ne abbia allargato l'intervallo",
       "upgradesHint": "La rarità decide quanti potenziamenti prende l'oggetto: livello massimo = livello base + rarità.",
       "invalidLevels": "I livelli degli oggetti e i potenziamenti devono essere numeri interi da 0 a 255.",

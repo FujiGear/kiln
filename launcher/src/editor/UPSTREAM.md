@@ -22,7 +22,7 @@ Unchanged: `data/*`, `shared/*` except `character.mjs`, and every `src/` file no
 | `src/App.jsx` | `TABS` without `srv`; no Servidor/Jogadores render, no "Configurar servidor…" menu entry; the 2560×1440 stage fits the editor's own box (ResizeObserver) instead of the window |
 | `src/platform.js` | rewritten: `api` is always `tauri-api.js`; `ASSET_BASE` is the launcher's `kiln-asset` protocol (`kiln-asset://localhost/editor/`, Windows `http://kiln-asset.localhost/editor/`), `/assets-local/editor/` in the browser dev server; `registerFonts` runs once; new `assetsPresent()` |
 | `src/tauri-api.js` | its `invoke` names map to the launcher's `editor_*` commands through `launcher/src/api/commands.ts` (errors wrapped into `Error`); the Guardian server-copy code is removed; `browseSave` uses the launcher's dialog helper; gameart: a save the strict read rejects is read again accepting any item id (stacks of mods that are gone), with a read-only note (saving still refuses unknown ids); through `readCharacter` since 2026-11-20, which also opens read-only a save with a mod's own data (Belt Lantern) or an inventory whose place is a guess; `writeSave` no longer calls `backup_file` before `write_save`: the launcher's `write_save` copies the save to the editor's backups by itself, so each save made two identical backups |
-| `src/gamedata.js` | amounts: `newEntry` bounds a stacking item's amount by what the save holds (65535), not by the vanilla stack size (a mod may have raised it; `kiln/amounts.js`). gameart: `mergeModded(overlay, version)` merges the items of Kiln mods (the launcher's `modded/items.json`) into `items`/extras (copies of the base item's entry with their own name, rarity, stack, icon; icon overrides of vanilla items; undoable); `itemName` of an id with no entry: "Unknown item (0x…)"; `newEntry` gives a new item its own rarity from `items.json` (the one the catalog shows), not the `maxUpgrades` of the instance `item-extras.json` was read from (rolled loot: Ring of Frost, a Legendary item, was added as Rare) |
+| `src/gamedata.js` | amounts: `newEntry` bounds a stacking item's amount by what the save holds (65535), not by the vanilla stack size (a mod may have raised it; `kiln/amounts.js`). levels: a new item's level is the character's level within the item's range, the levels the game keeps (`kiln/levels.js`). gameart: `mergeModded(overlay, version)` merges the items of Kiln mods (the launcher's `modded/items.json`) into `items`/extras (copies of the base item's entry with their own name, rarity, stack, icon; icon overrides of vanilla items; undoable); `itemName` of an id with no entry: "Unknown item (0x…)"; `newEntry` gives a new item its own rarity from `items.json` (the one the catalog shows), not the `maxUpgrades` of the instance `item-extras.json` was read from (rolled loot: Ring of Frost, a Legendary item, was added as Rare) |
 | `src/itemstats.js` | gameart: `copiarEstatisticas(de, para)`: a mod item uses its base item's attribute lines |
 | `src/ui.js` | gameart: `itemIcon` uses an entry's own `icon` (mod items) when it has one |
 | `src/Catalog.jsx` | gameart: the item list is built when the catalog opens (mod items merge after the module loads) |
@@ -53,12 +53,17 @@ item), `parts.jsx` (the slot, with a neutral square for an item that has no icon
 its rules (equipment mask order, socket bytes, level includes upgrades, the tree checks before a write). Game art
 appears only as item and skill icons. Two rules differ: an amount may go above the item's stack size, up to the
 65535 the save holds, with a note (a mod may have raised stack sizes, which the editor cannot know; upstream stopped
-at the vanilla stack). Level edits use `kiln/levels.js` to keep the total level, including applied upgrades,
-within the save's byte (0..255). The vendored `data/items.json` can predate the game's current level ranges and
-cannot account for mods, so its `maxLevel` is not an edit limit, including for gems, catalog items and templates.
-The instance's own `maxUpgrades` bounds upgrade edits, as upstream's `src/ItemEditor.jsx` describes; no catalog
-rarity or fixed five-upgrade limit replaces that saved capacity. Upstream's README documents that the saved level
-already includes upgrades: a level-10 hat with 5 upgrades is level 15, not 10.
+at the vanilla stack). Level edits use `kiln/levels.js`, the game's own rule (docs/re/items.md "Levels the game
+keeps"; report KR-G6JR): every item the game makes from a save is re-levelled to upgrades + its type's level range,
+so a crafted piece or an eternal spell (one level) keeps exactly that level plus its upgrades and loot keeps levels in
+its range plus its upgrades. `data/items.json`'s `minLevel`/`maxLevel` are that range (equal to the game's own for all
+4,261 items of build 26430625). A one-level item shows its level with the rule instead of a field; other items take
+levels in the kept range; a saved level the game resets is shown as saved, with a warning and the kept level on offer
+("Use N"), and Save names those items instead of a silent "Saved". New catalog items get a kept level (the character's
+level within the range). A mod's item, an item without a level range and a socketed gem's level (not traced) keep the
+byte bound (0..255). The instance's own `maxUpgrades` bounds upgrade edits, as upstream's `src/ItemEditor.jsx`
+describes; no catalog rarity or fixed five-upgrade limit replaces that saved capacity. Upstream's README documents that
+the saved level already includes upgrades: a level-10 hat with 5 upgrades is level 15, not 10.
 These limits apply only to edits and newly created items (including templates), never when loading, displaying,
 moving or duplicating an existing entry. The write check rejects only non-byte item levels/upgrades, not values
 above catalog limits; existing saves remain byte-identical if those fields are not edited. The UI speaks the

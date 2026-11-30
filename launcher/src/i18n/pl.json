@@ -6384,6 +6384,13 @@
       "opening": "Otwieranie postaci…",
       "saved": "Zapisano",
       "savedHint": "Poprzedni zapis jest w kopiach zapasowych.",
+      "levelResets": {
+        "one": "Przy wczytaniu świata gra przywróci poziom {count} przedmiotu: {items}.",
+        "few": "Przy wczytaniu świata gra przywróci poziom {count} przedmiotów: {items}.",
+        "many": "Przy wczytaniu świata gra przywróci poziom {count} przedmiotów: {items}.",
+        "other": "Przy wczytaniu świata gra przywróci poziom {count} przedmiotu: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Gra działa: zamknij ją, aby zapisać",
       "error": "Błąd",
       "note": "Uwaga",
@@ -6523,6 +6530,13 @@
         "many": "= podstawa {base} + {count} ulepszeń",
         "other": "= podstawa {base} + {count} ulepszeń"
       },
+      "levelFixed": "Ustalony przez grę: ten przedmiot ma jeden poziom ({min}) plus swoje ulepszenia. Każdy inny poziom gra przywraca przy wczytaniu świata.",
+      "levelKept": "Gra zachowuje poziomy od {lo} do {hi}: zakres tego przedmiotu (od {min} do {max}) plus jego ulepszenia. Każdy inny poziom gra przywraca przy wczytaniu świata.",
+      "levelReset": "Poziom {level} zostanie przywrócony do {kept} przy wczytaniu świata.",
+      "levelUseKept": "Ustaw {n}",
+      "levelModItem": "Przedmiot z moda: edytor nie wie, jakie poziomy gra dla niego zachowuje.",
+      "levelFixedPlain": "Ustalony przez grę: ten przedmiot ma jeden poziom ({min}). Każdy inny poziom gra przywraca przy wczytaniu świata.",
+      "levelKeptPlain": "Gra zachowuje dla tego przedmiotu poziomy od {lo} do {hi}. Każdy inny poziom gra przywraca przy wczytaniu świata.",
       "aboveItemMax": "powyżej maksimum tego przedmiotu ({max}): serwer obetnie to przy wczytaniu, chyba że mod poszerzył jego zakres",
       "upgradesHint": "Rzadkość określa, ile ulepszeń przyjmuje przedmiot: maks. poziom = poziom bazowy + rzadkość.",
       "invalidLevels": "Poziomy przedmiotów i ulepszenia muszą być liczbami całkowitymi od 0 do 255.",

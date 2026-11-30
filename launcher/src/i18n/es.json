@@ -6102,6 +6102,11 @@
       "opening": "Abriendo personaje…",
       "saved": "Guardado",
       "savedHint": "La partida anterior está en Copias.",
+      "levelResets": {
+        "one": "Al cargar el mundo, el juego restablece el nivel de {count} objeto: {items}.",
+        "other": "Al cargar el mundo, el juego restablece el nivel de {count} objetos: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Juego en ejecución: ciérralo para guardar",
       "error": "Error",
       "note": "Atención",
@@ -6235,6 +6240,13 @@
         "one": "= base {base} + {count} mejora",
         "other": "= base {base} + {count} mejoras"
       },
+      "levelFixed": "Lo fija el juego: este objeto tiene un solo nivel ({min}), más sus mejoras. Cualquier otro nivel se restablece al cargar el mundo.",
+      "levelKept": "El juego conserva los niveles {lo} a {hi}: el rango de este objeto ({min} a {max}) más sus mejoras. Cualquier otro nivel se restablece al cargar el mundo.",
+      "levelReset": "El nivel {level} se restablece a {kept} al cargar el mundo.",
+      "levelUseKept": "Usar {n}",
+      "levelModItem": "Un objeto de un mod: el editor no puede saber qué niveles conserva el juego para él.",
+      "levelFixedPlain": "Lo fija el juego: este objeto tiene un solo nivel ({min}). Cualquier otro nivel se restablece al cargar el mundo.",
+      "levelKeptPlain": "El juego conserva los niveles {lo} a {hi} para este objeto. Cualquier otro nivel se restablece al cargar el mundo.",
       "aboveItemMax": "por encima del máximo de este objeto ({max}): el servidor lo limita al cargar, salvo que un mod haya ampliado su rango",
       "upgradesHint": "La rareza fija cuántas mejoras admite el objeto: nivel máximo = nivel base + rareza.",
       "invalidLevels": "Los niveles de objeto y las mejoras deben ser números enteros de 0 a 255.",
