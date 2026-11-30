@@ -17,10 +17,10 @@ public sealed partial class DifficultyPresetEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "difficultyPresets";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): default, Relaxed, Hard and Survival, respectively; the stable preset id made into words. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): default, Relaxed, Hard and Survival, respectively; the stable preset id made into words. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
 
-    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.2.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
 
     /// <summary>The preset identity: default, relaxed, hard or survival on this build; custom is a settings mode, not a fifth preset entry. Read-only; reordering the game data does not change which entry an edit names. Since 0.2.0-dev.32.2.</summary>

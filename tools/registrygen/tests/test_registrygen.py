@@ -117,6 +117,24 @@ class SchemaChecks(unittest.TestCase):
         blank["ids"]["names"] = "  "
         self.assertTrue(any("ids.names is a text" in e for e in self.errors_of(blank)))
 
+    def test_display_name_docs_do_not_predate_the_registry(self):
+        # DisplayName arrived in dev.32, but a later registry's members cannot have existed before that registry.
+        for introduced, expected in ((None, "0.2.0-dev.32"), ("0.2.0-dev.31", "0.2.0-dev.32"),
+                                     ("0.2.0-dev.32.2", "0.2.0-dev.32.2"), ("0.2.0-dev.33", "0.2.0-dev.33")):
+            with self.subTest(introduced=introduced):
+                s = copy.deepcopy(MINI)
+                if introduced:
+                    s["doc"] += f" Since {introduced}."
+                t = Tree(s)
+                try:
+                    rg.update_lock(t.root)
+                    model = rg.load(t.root)
+                    cs = rg.CsWriter(model, t.lock(), model.registries["things"]).render()
+                    self.assertIn(f"never null or empty (since {expected}):", cs)
+                    self.assertIn(f'Where <see cref="DisplayName"/> comes from. Since {expected}.</summary>', cs)
+                finally:
+                    t.close()
+
     def test_a_registry_of_one_entry_is_named_after_the_registry(self):
         s = copy.deepcopy(MINI)
         s["ids"] = {"game": "game:things", "mod": "(none: one entry)", "rule": "One entry, game:things."}
