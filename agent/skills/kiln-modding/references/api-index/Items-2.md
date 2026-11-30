@@ -100,7 +100,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
 - `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
 
-## ItemSelection `upcoming` — One slot of one inventory owner, as it was read, chosen to pay a cost: the slot must still hold exactly this when the cost runs (the same item, the same count, and...
+## ItemSelection `0.2.33` — One slot of one inventory owner, as it was read, chosen to pay a cost: the slot must still hold exactly this when the cost runs (the same item, the same count, and...
 - `ItemSelection(EntityRef InventoryOwner, SlotId Slot, ItemId ExpectedItem, int ExpectedCount, ItemInstanceRef Instance)`
 - `ExpectedCount { get; init; } -> int` — How many it holds (1 for gear).
 - `ExpectedItem { get; init; } -> ItemId` — The item the slot holds.
@@ -121,8 +121,8 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `GameError { get; init; } -> int` — The game's own error code when its transaction returned one (`ItemsStatus.Refused`); 0 otherwise.
 - `Item { get; init; } -> ItemId` — The item asked for.
 - `Message { get; init; } -> string` — Why it failed or fell short, in words; empty when there is nothing to add.
-- `Ok { get; } -> bool` `upcoming` — Everything requested was given / taken (`ItemsStatus.Done`), as every Kiln result's Ok says (`IKilnResult`); a...
-- `Reason { get; } -> string?` `upcoming` — Why it was not `ItemsResult.Ok`: the status and the message; null when Ok.
+- `Ok { get; } -> bool` `0.2.33` — Everything requested was given / taken (`ItemsStatus.Done`), as every Kiln result's Ok says (`IKilnResult`); a...
+- `Reason { get; } -> string?` `0.2.33` — Why it was not `ItemsResult.Ok`: the status and the message; null when Ok.
 - `Requested { get; init; } -> int` — How many were asked for.
 - `Status { get; init; } -> ItemsStatus` — How it ended.
 - `Steps { get; init; } -> int` — How many sim steps passed between the request and the transaction.
