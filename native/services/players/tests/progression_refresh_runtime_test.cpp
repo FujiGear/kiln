@@ -24,6 +24,8 @@ KilnApi api{};
 KilnWorldApi world_api{};
 uint32_t wrap_state = KILN_WRAP_PENDING, wrap_disabled = KILN_WRAP_OK;
 uint32_t cap_value = 60;
+bool fault_iteration = false;
+int marks = 0;
 int world_token = 0, reg_token = 0, bal_token = 0;
 struct LevelBlock {
     uint32_t hash = H_LEVEL;
@@ -56,6 +58,12 @@ void fake_recompute(void* block, void*) {
 }
 void reset_runtime() {
     logs.clear();
+    fault_iteration = false;
+    marks = 0;
+    for (auto* a : {&g_rstats.characters, &g_rstats.unreachable, &g_rstats.max_written, &g_rstats.need_written, &g_rstats.clamped,
+                    &g_rstats.wrap, &g_rstats.program})
+        a->store(0);
+    for (auto& a : g_rstats.problems) a.store(0);
     g_refresh.reset();
     g_wrap = 1;
     g_wrap_given_up = g_wrap_active_logged = g_parked_logged = false;
@@ -97,8 +105,21 @@ void reset_runtime() {
         out->disabled = wrap_disabled;
         return KILN_OK;
     };
-    world_api.mark_written = +[](KilnProgramCtx*, const uint64_t*) {};
+    world_api.mark_written = +[](KilnProgramCtx*, const uint64_t*) { ++marks; };
     world_api.game_program_unwrap = +[](KilnHandle) -> KilnResult { return KILN_OK; };
+    w_level = 0, w_exp = 1, w_reg = 0, w_bal = 1;
+    world_api.game_slice_iterate = +[](KilnGameSlice*, KilnSliceEntityFn each, void* user) -> KilnResult {
+        if (fault_iteration) throw 1;  // kiln.world catches this outside refresh_stage, just as its SEH guard does
+        each(iterator, 0, 1, user);
+        return KILN_OK;
+    };
+    world_api.game_slice_slot = +[](KilnGameSlice*, const uint64_t*, int32_t list, int32_t i, uint32_t* n, uint8_t* writable) -> void* {
+        *writable = list == KILN_GAME_LIST_WRITE;
+        *n = list == KILN_GAME_LIST_WRITE ? (i == w_level ? 16 : 20) : 0;
+        if (list == KILN_GAME_LIST_WRITE) return i == w_level ? static_cast<void*>(&level_block) : &exp_block;
+        return i == w_reg ? &reg_token : &bal_token;
+    };
+    world_api.game_slice_mark = +[](KilnGameSlice*, const uint64_t*, int32_t, int32_t) -> KilnResult { ++marks; return KILN_OK; };
     g_api = &api;
     W = &world_api;
     g_caps = nullptr;
@@ -126,9 +147,70 @@ void late_batch_logs_fallback() {
     live_balance_pre();
     CHECK(fallback_notes() == 2);  // a new world's first fallback says so again
 }
+void fault_after_an_earlier_slice_keeps_the_revision(uint32_t disabled) {
+    reset_runtime();
+    wrap_state = KILN_WRAP_ACTIVE;
+    live_balance_pre();
+    progression_balance_changed();
+    KilnGameSlice slice{};
+    slice.world_kind = KILN_WORLD_SERVER;
+    slice.count = 1;
+    refresh_stage(&slice, nullptr);  // the first slice completes, recording ran_wrap_
+    CHECK(level_block.maximum == 60 && g_refresh.wrap_pending() != 0);
+    level_block = LevelBlock{};  // a second slice's character still has the old maximum
+    fault_iteration = true;
+    try {
+        refresh_stage(&slice, nullptr);
+    } catch (...) {
+        wrap_disabled = disabled;  // kiln.world disables a faulting or over-budget stage outside the callback
+    }
+    live_balance_pre();
+    CHECK(g_refresh.program_pending() != 0 && g_refresh.wrap_pending() == 0);
+    prog_each(nullptr, iterator, 2, nullptr);
+    CHECK(level_block.maximum == 60);  // the failed slice's character must still get its refresh
+    CHECK(fallback_notes() == 1);
+}
+void production_wrap_and_program_do_not_both_refresh() {
+    reset_runtime();
+    wrap_state = KILN_WRAP_ACTIVE;
+    live_balance_pre();
+    progression_balance_changed();
+    KilnGameSlice slice{};
+    slice.world_kind = KILN_WORLD_SERVER;
+    slice.count = 1;
+    refresh_stage(&slice, nullptr);
+    CHECK(level_block.maximum == 60 && marks == 1);  // already corrected before the original update can run
+    CHECK(exp_block.earned == 2000 && exp_block.pending == 17 && exp_block.need == 100);
+    // Model only the original's increment/subtraction. The callback itself above is production, not the pure test's model.
+    level_block.level = std::min(level_block.level + 1, level_block.maximum);
+    exp_block.earned -= exp_block.need;
+    prog_each(nullptr, iterator, 1, nullptr);
+    CHECK(level_block.level == 51 && exp_block.earned == 1900 && marks == 1 && g_rstats.characters == 1);
+    live_balance_pre();
+    CHECK(g_refresh.wrap_pending() == 0 && fallback_notes() == 0);
+    world_api.game_slice_iterate = nullptr;  // an idle stage must not even try to enumerate
+    refresh_stage(nullptr, nullptr);
+    CHECK(marks == 1);
+}
+void refused_and_pending_stages_use_the_program() {
+    for (uint32_t state : {KILN_WRAP_PENDING, KILN_WRAP_REFUSED, KILN_WRAP_REMOVED}) {
+        reset_runtime();
+        wrap_state = state;
+        g_refresh.arm(true, true);  // a notification before this Pre saw the old readiness
+        live_balance_pre();
+        CHECK(g_refresh.wrap_pending() == 0 && g_refresh.program_pending() != 0);
+        CHECK(fallback_notes() == 1);
+        prog_each(nullptr, iterator, 1, nullptr);
+        CHECK(level_block.maximum == 60 && marks == 1);
+    }
+}
 }  // namespace
 int runtime_tests() {
     late_batch_logs_fallback();
+    fault_after_an_earlier_slice_keeps_the_revision(KILN_WRAP_FAULT);
+    fault_after_an_earlier_slice_keeps_the_revision(KILN_WRAP_BUDGET);
+    production_wrap_and_program_do_not_both_refresh();
+    refused_and_pending_stages_use_the_program();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

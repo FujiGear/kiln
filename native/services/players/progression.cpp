@@ -1379,6 +1379,9 @@ bool wrap_follow() {
         } else if (info.state == KILN_WRAP_PENDING) {
             g_wrap_reason = "the Before stage on player_level is not applied yet (kiln.world applies it in the world's next Pre)";
         } else {
+            // kiln.world catches a stage fault outside our callback. An earlier slice may have recorded success, while
+            // this slice (and every slice skipped after a fault or budget disable) still needs the revision's refresh.
+            if (info.disabled != KILN_WRAP_OK) g_refresh.failed(RefreshPath::Wrap);
             info.detail[sizeof info.detail - 1] = 0;
             if (info.state == KILN_WRAP_ACTIVE) W->game_program_unwrap(g_wrap);  // disabled after a fault or overruns
             g_wrap = 0;
