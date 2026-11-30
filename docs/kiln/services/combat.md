@@ -614,3 +614,7 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   lost; `Combat.Damage` with the Vukah as attacker Dropped, without an attacker Applied, the bot's own hit on the Vukah
   Applied; disposed, the Vukah took the bot as its target again and hurt it; a hold ended with the bot's leave
   (`shelter: player 16 left: 1 shelter hold(s) end`). Not seen with a real client (what it shows), nor in a hosted game.
+  The review's run of the same lab with the trap rule (21 PASS, 0 FAIL): all of the above again (the Vukah targeted the
+  bot within 9 steps), and while sheltered `Combat.Damage` with a spawned `Trap_Wall_Fireball` (HitAll) and a
+  `Prop_Castle_TargetDummy_TrainingDoll_01` (Environment) as the attacker Applied, with the Vukah set to HitOthers (it
+  keeps its DynamicAggro) Dropped. A real trap or fog barrel going off next to a sheltered player was not seen.
