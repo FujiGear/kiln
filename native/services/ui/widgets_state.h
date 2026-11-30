@@ -39,7 +39,7 @@ inline constexpr float kCompactControlH = 38;
 // tabs (.demo-tabs, .tab)
 inline constexpr float kTabsH = 46, kTabsPadX = 8, kTabGap = 20, kTabPadX = 4, kTabRule = 2;
 // badge (.badge)
-inline constexpr float kBadgePadX = 9, kBadgePadY = 4, kBadgeGap = 7, kBadgeText = 17, kBadgeGlyph = 11;
+inline constexpr float kBadgePadX = 9, kBadgePadY = 4, kBadgeGap = 7, kBadgeText = 17, kBadgeLine = 1.12f, kBadgeGlyph = 11;
 // key / value pair (.pair)
 inline constexpr float kPairH = 42, kPairGap = 18;
 // divider (.divider)
