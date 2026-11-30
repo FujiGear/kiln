@@ -1283,6 +1283,38 @@ void balance_scalar_list_bounds() {
         registry_live_revert(72, huge, &reply);
     }
 }
+// review-lbsync: composition can succeed over a different base from the resident scalar list. The int32 merge's
+// checked evaluation must reach these projected element rows too, with the failing writer named in the report.
+void balance_scalar_list_live_overflow_is_refused() {
+    for (const auto& [field, offset, wide] : {std::tuple{"xpPerLevel", BALANCE_AT + 0x1d8, true},
+                                            std::tuple{"altarsPerFlameLevel", ALTARS_AT, false}}) {
+        for (const auto& [mul, text] : std::vector<std::pair<const char*, const char*>>{
+                 {"1e18", "more than a whole-number field holds"}, {"1e308", "not a finite number"}}) {
+            balance_fresh();
+            g.in->base.registries["balance"][0].fields.at(field).list[0] = registry::Value::integer(0);
+            if (wide) mem<uint32_t>(offset, 10); else mem<uint8_t>(offset, 10);
+            const auto original = balance_bytes();
+            const auto op = std::string(R"({"mul":)") + mul + R"(,"add":1})";
+            RegistryLiveReply reply;
+            const auto h = begin_change(71, "old", "[{" + balance + R"("field":"levelCap","op":20},{)" + balance +
+                "\"field\":\"" + field + "[0]\",\"op\":" + op + "}]");
+            registry_live_commit(71, h, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find(text) != std::string::npos,
+                  std::string(field) + " live overflow refuses the manual transaction: " + reply.reason);
+            check(balance_bytes() == original, "an overflowing indexed edit rolls back the other valid field too");
+            registry_live_revert(71, h, &reply);
+            g_files = {{"old/content/balance.json", std::string(R"({"registry":{"alter":)") +
+                balance_edit(std::string(field) + "[0]", op) + "}}"}};
+            apply_registry_files(files_of({{"old", "old/content/balance.json"}}));
+            check(g.in->result.refused.empty(), "the indexed edit fits over the composition base");
+            const auto refused = std::find_if(g_last_report.refused.begin(), g_last_report.refused.end(), [&](const auto& r) {
+                return r.mod == "old" && r.id == "game:balance" && r.field == field && r.reason.find(text) != std::string::npos;
+            });
+            check(refused != g_last_report.refused.end(), std::string(field) + " live overflow is refused with its writer and reason: " + text);
+            check(balance_bytes() == original, "the refused indexed edit leaves every resident byte unchanged");
+        }
+    }
+}
 void balance_scalar_list_bad_index_and_length() {
     for (const char* field : {"xpPerLevel", "altarsPerFlameLevel"}) {
         balance_fresh();
@@ -1727,6 +1759,7 @@ int main() {
         {"balance_generation_bands_and_removal", balance_generation_bands_and_removal},
         {"balance_foreign_writer_is_kept_and_reported", balance_foreign_writer_is_kept_and_reported},
         {"balance_scalar_list_bounds", balance_scalar_list_bounds},
+        {"balance_scalar_list_live_overflow_is_refused", balance_scalar_list_live_overflow_is_refused},
         {"balance_scalar_list_bad_index_and_length", balance_scalar_list_bad_index_and_length},
         {"balance_scalar_list_index_past_the_resident_end", balance_scalar_list_index_past_the_resident_end},
         {"balance_manual_rollback_and_reload", balance_manual_rollback_and_reload},

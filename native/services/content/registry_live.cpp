@@ -1701,7 +1701,13 @@ void bind_section_scalar_list(const std::shared_ptr<Binding>& b, uint32_t sectio
         }
         const Field f = s.f;
         LayerEval ev = [b, f, element, projected = std::move(projected)](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
-            const Value v = registry::evaluate(projected, to_kiln(f, nullptr, element, below), element);
+            Value v;
+            const ChainRow* refused = nullptr;
+            if (!registry::evaluate(projected, to_kiln(f, nullptr, element, below), element, &v, why, &refused)) {
+                if (refused) refuse_rows(b->ref, refused->mod, refused->source, refused->stage, refused->n, *why);
+                else fail(b, *why);
+                return false;
+            }
             if (!in_range(element, v, why) || !to_game(f, nullptr, element, v, out, why, kiln_field_name(b->ref) + "[]")) return fail(b, *why);
             return true;
         };
