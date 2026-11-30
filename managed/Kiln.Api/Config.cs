@@ -105,19 +105,19 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Unit { get; init; }
 
+    // The option tags below are Kiln's own (its settings form, Kiln.Ui), not public API: three parallel lists are not the
+    // shape to keep for good. When code outside Kiln needs an option's colour or item, it gets one per-option type instead.
+
     /// <summary>The <see cref="SwatchAttribute"/> colours of the enum's options as "#RRGGBB" (upper case), in the order of
     /// <see cref="Options"/>: empty when no option has one, else one per option, null for an option without one (or with a
-    /// colour that is not valid). Kiln's settings form draws the entry as swatches only when none is null. Since
-    /// 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
-    public IReadOnlyList<string?> OptionColors { get; init; } = [];
+    /// colour that is not valid). Kiln's settings form draws the entry as swatches only when none is null.</summary>
+    internal IReadOnlyList<string?> OptionColors { get; init; } = [];
 
     /// <summary>The <see cref="ItemIconAttribute"/> items of the enum's options (a debug name or an id, trimmed, as the mod
     /// wrote it), in the order of <see cref="Options"/>: empty when no option has one, else one per option, null for an
     /// option without one. Whether Kiln knows the item is decided where it is drawn: Kiln's settings form draws the entry
-    /// as item slots only when none is null and every item is known. Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
-    public IReadOnlyList<string?> OptionItems { get; init; } = [];
+    /// as item slots only when none is null and every item is known.</summary>
+    internal IReadOnlyList<string?> OptionItems { get; init; } = [];
 
     /// <summary>True when the file's value differs from the running one, so the change waits for a reload or restart.
     /// Never true for a value that came from the server.</summary>
@@ -556,8 +556,9 @@ public abstract class ConfigFile
         {
             FromServer = IsFromServer(node.Path), Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
 #pragma warning disable KILNX033 // the display tags of mod API 0.2.35
-            Unit = node.Unit, OptionColors = node.OptionColors, OptionItems = node.OptionItems,
+            Unit = node.Unit,
 #pragma warning restore KILNX033
+            OptionColors = node.OptionColors, OptionItems = node.OptionItems,
         };
     }
 

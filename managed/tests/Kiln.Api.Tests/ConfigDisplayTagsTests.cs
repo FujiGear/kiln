@@ -5,6 +5,8 @@
 #pragma warning disable KILNX033 // the display tags under test
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Text;
 using Xunit;
 
 namespace Kiln.Api.Tests;
@@ -62,10 +64,17 @@ public sealed class ConfigDisplayTagsTests : KilnTest
         foreach (var m in new MemberInfo[]
                  {
                      typeof(SwatchAttribute), typeof(ItemIconAttribute), typeof(RangeAttribute).GetProperty(nameof(RangeAttribute.Unit))!,
-                     typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.Unit))!, typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.OptionColors))!,
-                     typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.OptionItems))!,
+                     typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.Unit))!,
                  })
             Assert.Equal("KILNX033", m.GetCustomAttribute<ExperimentalAttribute>()?.DiagnosticId);
+        // the option tags on an entry are Kiln's own (its settings form), not public API: no parallel lists kept for good
+        foreach (var name in new[] { nameof(ConfigEntry.OptionColors), nameof(ConfigEntry.OptionItems) })
+        {
+            Assert.Null(typeof(ConfigEntry).GetProperty(name));
+            Assert.NotNull(typeof(ConfigEntry).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic));
+        }
+        // and they leave a record's text as 0.2.34 wrote it
+        Assert.DoesNotContain("Option", entry.ToString(), StringComparison.Ordinal);
         Assert.Equal(AttributeTargets.Field, typeof(SwatchAttribute).GetCustomAttribute<AttributeUsageAttribute>()!.ValidOn);
         Assert.Equal(AttributeTargets.Field, typeof(ItemIconAttribute).GetCustomAttribute<AttributeUsageAttribute>()!.ValidOn);
     }
@@ -116,6 +125,46 @@ public sealed class ConfigDisplayTagsTests : KilnTest
         // the values still work: an enum is saved by name, a bad tag changes nothing about it
         Assert.True(cfg.TrySet("colour", "Heather", out var error), error);
         Assert.Equal(TagBadColour.Heather, cfg.Value.Colour);
+    }
+
+    [Fact]
+    public void An_option_tag_this_Kiln_cannot_read_leaves_the_option_untagged_never_thrown()
+    {
+        // a mod built against a later Kiln: its [Swatch] sets a property this Kiln's attribute does not have, so reading the
+        // option's attributes throws; Kiln before 0.2.35 never read them, so such an enum must still register
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("TagsOfALaterKiln"), AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("TagsOfALaterKiln");
+        var builder = module.DefineEnum("LaterColour", TypeAttributes.Public, typeof(int));
+        var swatch = typeof(SwatchAttribute).GetConstructor([typeof(string)])!;
+        builder.DefineLiteral("Gold", 0).SetCustomAttribute(swatch, Blob("#F5C558", "Label", "Gold leaf"));
+        builder.DefineLiteral("Frost", 1).SetCustomAttribute(new CustomAttributeBuilder(swatch, ["#93CDDB"]));
+        var type = builder.CreateType();
+        Assert.ThrowsAny<Exception>(() => type.GetField("Gold")!.GetCustomAttribute<SwatchAttribute>());
+
+        var warnings = new List<string>();
+        var (colors, items) = ConfigSchema.OptionTags(type, ["Gold", "Frost"], "colour", warnings);
+        Assert.Equal([null, "#93CDDB"], colors);  // Gold untagged: a list, not swatches
+        Assert.Empty(items);
+        var line = Assert.Single(warnings);
+        Assert.Contains("entry 'colour', option Gold: its tags could not be read", line, StringComparison.Ordinal);
+
+        // the custom attribute blob of SwatchAttribute(arg) { name = value }: prolog, the argument, one named property
+        static byte[] Blob(string arg, string name, string value)
+        {
+            var b = new List<byte> { 1, 0 };
+            Text(b, arg);
+            b.AddRange([1, 0, 0x54, 0x0E]);  // one named argument: a property of type string
+            Text(b, name);
+            Text(b, value);
+            return [.. b];
+        }
+
+        static void Text(List<byte> b, string s)
+        {
+            var bytes = Encoding.UTF8.GetBytes(s);
+            b.Add((byte)bytes.Length);
+            b.AddRange(bytes);
+        }
     }
 
     [Fact]

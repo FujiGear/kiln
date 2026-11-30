@@ -95,23 +95,31 @@ public sealed class AltarSettings
 - `[Swatch("#RRGGBB")]` on every option of an enum: the setting is a row of colour swatches, the chosen option's name
   written under the setting's name. `[ItemIcon("debug name or id")]` on every option: a row of the game's item slots
   with each item's icon (tinted by its rarity when Kiln knows it), each option named by its item in the player's
-  language. The item is a debug name as `Items.Lookup` takes it (`"Material_T1_Resin"`) or an id (`"0xf4f57bb1"`).
+  language. The item is its debug name in any case (`"Material_T1_Resin"`, or the `Kiln.GameIds` constant
+  `GameItems.Material_T1_Resin`) or its id (`"0xf4f57bb1"`); a display name ("Resin") is not an item here. An item a mod
+  adds is known by its debug name only where the world's item list is loaded (the host's world, a server), not in the
+  main menu or on a client that joined another's world: name such an item by its id (known wherever Kiln knows the
+  item's name).
 - Only a fully tagged enum gets the tiles: a mix, an untagged option, a colour that is not `#RRGGBB` or an item Kiln does
   not know keeps the drop-down, and a warning in the log names the mod, the entry and the option. Nothing is thrown into
   your load. The tiles take at most the drop-down's width and wrap to a second line; more than two lines of them (about
   18 swatches or 14 item slots at 1080p) is a drop-down again. Left / Right move between tiles, Enter or A picks one; one
-  pick is one Undo step; a server-locked setting shows its tiles disabled. Kiln's side panel lists the options with the
+  pick is one Undo step (picks of the same setting less than a second apart are one, as with the drop-down); a
+  server-locked setting shows its tiles disabled. Kiln's side panel lists the options with the
   same swatches or icons.
 - `Unit = "m"` on `[Range]` of an int or float entry: the slider, the value, the default, the range and the step show it
   after the number with a no-break space ("180 m"); `"%"` and `"°"` follow the number directly ("85%"). At most 12
   characters; a longer one is ignored with a warning.
-- Code that reads `ConfigEntry` sees them as `ConfigEntry.OptionColors` and `ConfigEntry.OptionItems` (one per option,
-  in the order of `Options`, null for an option without one; empty when no option has one) and `ConfigEntry.Unit`.
+- Code that reads `ConfigEntry` sees the unit as `ConfigEntry.Unit` (trimmed; null when there is none or it was not
+  valid). The option tags are not on `ConfigEntry`: a mod drawing its own settings reads its enum's attributes itself.
   The old config page (`Ui.AddConfigPage` screens) and the launcher's offline editor ignore them.
 - They are `[Experimental("KILNX033")]` with the rest of the in-game UI rebuild: opt in with
   `<NoWarn>$(NoWarn);KILNX033</NoWarn>` ([analyzers.md](modding/analyzers.md#kilnx033)). A mod built with them needs mod
-  API 0.2.35 (the SDK writes it into `kiln.mod.json`): an older Kiln refuses the mod at load instead of failing on the
-  attributes. Without the tags nothing changes for your mod.
+  API 0.2.35, which the SDK writes into `kiln.mod.json` as its `apiVersion` by default: an older Kiln then refuses the mod at
+  load ("needs Kiln API 0.2.35"). A mod that sets a lower `KilnApiVersion` to run on
+  older Kilns too must leave `Unit` out: an older Kiln cannot read a `[Range]` that sets it, so `Config.Register` throws
+  there and the mod fails to load. `[Swatch]` and `[ItemIcon]` are only ignored there (a drop-down). Without the tags
+  nothing changes for your mod.
 
 ## The file
 Commented JSONC, written from the schema: each entry has its comment and a meta line (`Default`, `Range`, options,

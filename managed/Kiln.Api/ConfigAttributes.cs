@@ -73,9 +73,9 @@ public sealed class RangeAttribute(double min, double max) : Attribute
 
 /// <summary>Kiln's settings form shows this option of an enum config entry as a colour swatch. When every option of the
 /// enum has one, the setting is a row of swatches (the chosen option's name under the setting's name) instead of a
-/// drop-down; <see cref="ConfigEntry.OptionColors"/> carries them. Display only: the file keeps the option's name. A colour
-/// that is not <c>#RRGGBB</c> is ignored (a warning in the mod's log names the entry and the option), and the setting stays a
-/// drop-down. Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
+/// drop-down. Display only: the file keeps the option's name. A colour that is not <c>#RRGGBB</c> is ignored (a warning in
+/// the mod's log names the entry and the option), and the setting stays a drop-down. Since 0.2.0-dev.32.2 (mod API
+/// 0.2.35).</summary>
 /// <example><code>
 /// public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather }
 /// </code></example>
@@ -90,16 +90,17 @@ public sealed class SwatchAttribute(string color) : Attribute
 
 /// <summary>Kiln's settings form shows this option of an enum config entry as a game item in an item slot (the game's
 /// icon, tinted by the item's rarity when Kiln knows it). When every option of the enum names an item Kiln knows, the
-/// setting is a row of item slots (the chosen option's name under the setting's name) instead of a drop-down;
-/// <see cref="ConfigEntry.OptionItems"/> carries them. Display only: the file keeps the option's name. The form names such
-/// an option by its item, in the player's language (an item without a known name: the option's name in words). An item
-/// Kiln does not know keeps the setting a drop-down (a warning in the log names the mod, the entry and the item). Since
-/// 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
+/// setting is a row of item slots (the chosen option's name under the setting's name) instead of a drop-down. Display only:
+/// the file keeps the option's name. The form names such an option by its item, in the player's language (an item without a
+/// known name: the option's name in words). An item Kiln does not know keeps the setting a drop-down (a warning in the log
+/// names the mod, the entry and the item). Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
 /// <example><code>
-/// public enum Offering { [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark, [ItemIcon("Material_T1_Resin")] Resin }
+/// public enum Offering { [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark, [ItemIcon(GameItems.Material_T1_Resin)] Resin }
 /// </code></example>
-/// <param name="item">The item: its debug name (<c>"Material_T1_Resin"</c>, as <c>Items.Lookup</c> takes it) or its id
-/// (<c>"0xf4f57bb1"</c>).</param>
+/// <param name="item">The item: its debug name in any case (<c>"Material_T1_Resin"</c>, or the <c>Kiln.GameIds</c> constant
+/// <c>GameItems.Material_T1_Resin</c>) or its id (<c>"0xf4f57bb1"</c>). A display name ("Resin") is not an item here. An item a
+/// mod adds is known by its debug name only where the world's item list is loaded; name it by its id (known wherever Kiln
+/// knows the item's name).</param>
 [AttributeUsage(AttributeTargets.Field)]
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class ItemIconAttribute(string item) : Attribute

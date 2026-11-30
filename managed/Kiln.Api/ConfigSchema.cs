@@ -253,8 +253,21 @@ internal static class ConfigSchema
         for (var i = 0; i < options.Length; i++)
         {
             var field = enumType.GetField(options[i], BindingFlags.Public | BindingFlags.Static);
-            var swatchTag = field?.GetCustomAttribute<SwatchAttribute>();
-            var iconTag = field?.GetCustomAttribute<ItemIconAttribute>();
+            SwatchAttribute? swatchTag;
+            ItemIconAttribute? iconTag;
+            try
+            {
+                swatchTag = field?.GetCustomAttribute<SwatchAttribute>();
+                iconTag = field?.GetCustomAttribute<ItemIconAttribute>();
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // Kiln before 0.2.35 never read an enum option's attributes: one this Kiln cannot read (a tag with a property
+                // of a later Kiln, an attribute whose assembly is not there) leaves the option untagged, never fails the load
+                warnings?.Add($"entry '{path}', option {options[i]}: its tags could not be read ({e.GetType().Name}: {Short(e.Message)}); " +
+                              "the setting shows a list");
+                continue;
+            }
             if (swatchTag is null) (noColor ??= []).Add(options[i]);
             if (iconTag is null) (noItem ??= []).Add(options[i]);
             if (swatchTag is { } swatch)
