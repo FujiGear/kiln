@@ -31,6 +31,7 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "widgets.h"
 #include "window_skin.h"
 #include "window_skin_mark.h"
 
@@ -272,6 +273,7 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     const bool visible = ImGui::Begin(nm.c_str(), nullptr, flags);
     ImGui::PopStyleColor(4);
     ImGui::PopStyleVar(vars);
+    widgets_window_begun();  // kiln.ui.widgets' mark, as kiln.ui's own window begin (ui.cpp t_window_begin)
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     g_open.push_back({win, s, o.flags, ch.bottom_extra, true});
 
@@ -344,6 +346,9 @@ void KILN_CALL c_end() {
     if (g_open_frame != ImGui::GetFrameCount() || g_open.empty()) return;  // no begin of this frame to end
     const Open o = g_open.back();
     g_open.pop_back();
+    // what the window's callback left open (a panel, a list, a child window: it threw) ends first, so this End() ends the
+    // window and the next one does not draw inside a child (kiln.ui.widgets, as ui.cpp's t_window_end)
+    widgets_window_ending();
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     if (win == o.win && !win->SkipItems && o.bottom_extra > 0) {
         // the design's bottom padding: WindowPadding holds the smaller top one (window_skin.h chrome)

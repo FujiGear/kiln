@@ -816,6 +816,7 @@ int check() {
         req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
     }
     widgets_check(req);  // kiln.ui.widgets (scene_components.h)
+    chrome_check(req);   // kiln.ui.chrome's windows against what a callback leaves open (scenes_chrome.inl)
     fail += check_library();
     return fail;
 }

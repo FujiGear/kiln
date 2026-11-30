@@ -204,3 +204,58 @@ void scene_mod_window() {
     e.delay_ms = -1;
     C()->toasts(&e, 1);
 }
+
+// kiln.ui.chrome's begin / end against what a window's callback leaves open, as kiln.ui's own window begin / end
+// (widgets_check): a callback that returns (it threw) with a panel, a list in it and its own child open leaves ImGui's
+// window, style and colour stacks as they were, and the next window draws in itself. ImGui gets only the "###" id (a
+// labelled name and its id alone are one window) and never the unsaved-document bullet a caller's flags carry.
+template <class Req>
+void chrome_check(Req&& req) {
+    const KilnUiWidgetsApi* w = W();
+    ImGuiIO& io = ImGui::GetIO();
+    const bool assert_before = io.ConfigErrorRecoveryEnableAssert, tip_before = io.ConfigErrorRecoveryEnableTooltip;
+    io.ConfigErrorRecoveryEnableAssert = io.ConfigErrorRecoveryEnableTooltip = false;  // the game's build: no asserts
+    KilnUiChromeWindow cw{};
+    cw.size = sizeof cw;
+    cw.flags = KILN_UI_CHROME_TITLE_ROW | KILN_UI_CHROME_CLOSE | KILN_UI_CHROME_NO_MOTION | KILN_UI_CHROME_SILENT;
+    cw.caption = ks("Unwind");
+    cw.window_flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_UnsavedDocument;
+    int stack_before = -1, stack_after = -2, vars_before = -1, vars_after = -2, colors_before = -1, colors_after = -2, lists_after = -1;
+    bool next_in_itself = false, one_window = false, no_bullet = false;
+    frame([&] {
+        ImGuiContext& g = *GImGui;
+        stack_before = g.CurrentWindowStack.Size, vars_before = g.StyleVarStack.Size, colors_before = g.ColorStack.Size;
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(600, 400));
+        C()->begin(ks("Unwind###chrome.unwind.a"), &cw);
+        no_bullet = !(ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_UnsavedDocument);
+        KilnUiListState ls{};
+        ls.size = sizeof ls;
+        if (w->panel_begin(ks("p"), KILN_UI_PANEL_PLAIN, 300, 200) && w->list_begin(ks("l"), 20, 30, &ls))
+            ImGui::BeginChild("own", ImVec2(50, 50));  // ... and the callback returns (it threw)
+        C()->end();
+        stack_after = g.CurrentWindowStack.Size, vars_after = g.StyleVarStack.Size, colors_after = g.ColorStack.Size;
+        lists_after = kui::lists_open();
+        ImGui::SetNextWindowPos(ImVec2(700, 0));
+        ImGui::SetNextWindowSize(ImVec2(600, 400));
+        C()->begin(ks("###chrome.unwind.b"), &cw);
+        w->button(ks("b"), ks("Next"), KILN_UI_BUTTON_SECONDARY, 0, 0, KilnStr{});
+        KilnUiWidgetState st{};
+        st.size = sizeof st;
+        ImGuiWindow* b = ImGui::GetCurrentWindow();
+        next_in_itself = w->state(&st) == KILN_OK && st.x0 >= b->Pos.x && st.y0 >= b->Pos.y && b->ParentWindow == nullptr;
+        C()->end();
+        C()->begin(ks("###chrome.unwind.a"), &cw);  // the same window by its id alone
+        one_window = ImGui::GetCurrentWindow() == ImGui::FindWindowByName("###chrome.unwind.a");
+        C()->end();
+        C()->end();  // an end without a begin ends nothing
+    });
+    char what[200];
+    std::snprintf(what, sizeof what, "chrome end: the panel, list and child a callback left open are ended (stack %d -> %d, vars %d -> %d, colours %d -> %d)",
+                  stack_before, stack_after, vars_before, vars_after, colors_before, colors_after);
+    req(stack_after == stack_before && vars_after == vars_before && colors_after == colors_before && lists_after == 0, what);
+    req(next_in_itself, "chrome end: the next window draws in itself");
+    req(one_window, "chrome begin: ImGui gets the \"###\" id only (\"Unwind###x\" and \"###x\" are one window)");
+    req(no_bullet, "chrome begin: no unsaved-document bullet in the title row");
+    io.ConfigErrorRecoveryEnableAssert = assert_before, io.ConfigErrorRecoveryEnableTooltip = tip_before;
+}
