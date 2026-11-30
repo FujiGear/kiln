@@ -1608,6 +1608,28 @@ bool list_leaf_edited(const ChainRow& r, size_t index, const std::string& leaf) 
     return r.list != registry::ListOp::None || r.op.set;
 }
 
+// Why one generation's rows of an event list cannot be written over its value below (`before`), or "": the ability keeps its
+// events (no length change), and an event's absent config (only some events carry one) is neither named by a leaf edit nor
+// given a value by a whole element or list. A whole element or list that leaves it out (or null) keeps the event without one,
+// as the model composes it (review-abil).
+std::string list_rows_refusal(const std::vector<ChainRow>& rows, const Value& before, const FieldSpec& spec, const std::string& registry,
+                              const std::string& field, const std::vector<std::vector<GdValueSlot>>& slots, const std::vector<std::string>& leaves) {
+    const Value after = registry::evaluate(rows, before, spec);
+    if (after.kind != Value::List || after.list.size() != before.list.size())
+        return std::string("an ") + entry_word(registry) + " keeps its " + field + " (only their values change)";
+    for (size_t i = 0; i < slots.size() && i < after.list.size(); ++i)
+        for (size_t k = 0; k < leaves.size() && k < slots[i].size(); ++k) {
+            if (!slots[i][k].absent) continue;
+            const bool named = std::any_of(rows.begin(), rows.end(), [&](const ChainRow& r) {
+                return r.element.on && !r.element.leaf.empty() && list_leaf_edited(r, i, leaves[k]);
+            });
+            const Value* given = after.list[i].leaf(leaves[k]);
+            if (named || (given && given->kind != Value::None))
+                return field + "[" + std::to_string(i) + "]." + leaves[k] + ": this event has no value of this field (only some events have one)";
+        }
+    return {};
+}
+
 // arsenals.attacks and abilities' event lists: structs whose leaves are the element rows ("attacks[].chance"); the list
 // keeps its elements (none is added or removed live), each leaf a slot of its own.
 void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, const rmap::RegistryMap& rm, const std::vector<const ChainRow*>& rows) {
@@ -1675,26 +1697,23 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
         }
         return Value::of_list(std::move(list));
     };
-    // An empty event list has no slot whose evaluator could refuse a resize, so check a write's length before binding too.
-    // A plain read binds a placeholder row, not a list edit; its decoder below reads the slots without evaluating that row.
+    // An empty event list has no slot whose evaluator could refuse a resize, so check a write's length before binding too, and
+    // refuse an event's absent config the rows write before putting any of the entry's slots (list_rows_refusal). Other absent
+    // configs do not block an edit. A plain read binds a placeholder row, not a list edit; its decoder below reads the slots
+    // without evaluating that row.
     if (variants && (!g.reading || g.initializing_entry)) {
-        const Value before = list_at(SIZE_MAX, SIZE_MAX, nullptr);
-        const Value after = registry::evaluate(b->rows, before, b->spec);
-        if (after.kind != Value::List || after.list.size() != before.list.size())
-            return (void)fail(b, std::string("an ") + entry_word(b->ref.registry) + " keeps its " + b->ref.field + " (only their values change)");
+        std::vector<std::string> names;
+        for (const Leaf& lf : leaves) names.push_back(lf.name);
+        if (const std::string refusal = list_rows_refusal(b->rows, list_at(SIZE_MAX, SIZE_MAX, nullptr), b->spec, b->ref.registry, b->ref.field, *slots, names);
+            !refusal.empty())
+            return (void)fail(b, refusal);
     }
-    // Refuse an absent targeted leaf before putting any of the entry's slots. Other absent leaves do not block an edit.
     if (variants)
         for (size_t i = 0; i < slots->size(); ++i)
             for (size_t k = 0; k < leaves.size(); ++k) {
                 const GdValueSlot& s = (*slots)[i][k];
                 const Leaf& lf = leaves[k];
-                const bool edited = std::any_of(b->rows.begin(), b->rows.end(), [&](const ChainRow& r) { return list_leaf_edited(r, i, lf.name); });
-                if (s.absent) {
-                    if (edited && (!g.reading || g.initializing_entry))
-                        return (void)fail(b, b->ref.field + "[" + std::to_string(i) + "]." + lf.name + ": this event has no value of this field (only some events have one)");
-                    continue;
-                }
+                if (s.absent) continue;  // an edit of it was refused above; it has no slot of its own
                 if ((!g.reading || g.initializing_entry) && !s.f.writable)
                     return refuse_mapping(b->ref, rows, "the game's value of this field is not writable on this game build", lf.path);
                 if (lf.row.conv == "flags" && (s.f.enum_kind != KILN_CONTENT_FLAGS || !s.f.en))

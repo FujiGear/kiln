@@ -15,7 +15,8 @@
 //   - reg-abilities 2a: individual release times, impulse durations and pushes: read/write/revert, relative add, another mod's
 //     live write of the same slot, and length changes refused;
 //   - reg-abilities 2b: per-event flags and configs (absent reads null, targeted absence and not_exact refuse), and individual
-//     list time edits taken out of the first timing moment (the first remaining event anchors it).
+//     list time edits taken out of the first timing moment (the first remaining event anchors it);
+//   - review-abil: a whole element or list that leaves an event's absent config out is written (one that sets it is refused).
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
@@ -905,6 +906,37 @@ void ability_event_absent_config_edit_refused() {
         check(at<int32_t>(COST_MANA) == 100 && at<int64_t>(BUFF_EVENT_DURATION) == 5'000'000'000ll, "the entry is not written in part");
     }
 }
+// review-abil: a whole element or a whole list names only the leaves it holds. An event's config it leaves out (as the model
+// composes it: the event keeps none) does not refuse it; one it gives a value is still refused for the entry.
+void ability_event_whole_element_leaves_absent_configs_out() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    auto h = begin_change(71, "a", "[{" + cast + R"("field":"costs[1]","op":{"set":{"time":0.8,"ignore":["fuel"]}}},{)" + cast +
+                                       R"("field":"buffs[1]","op":{"set":{"time":0.5}}}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(PAY1) == 800'000'000ll && at<uint8_t>(COST_MASK1) == 0x44 &&
+          at<int64_t>(BUFF_EVENT1) == 500'000'000ll, "whole elements without the events' absent configs are written: " + reply.reason);
+    check(read("abilities", "game:fire_cast", "costs[1].mana") == "null" && read("abilities", "game:fire_cast", "buffs[1].duration") == "null",
+          "the events still have no configs of their own");
+    check(at<int32_t>(COST_MANA) == 100 && at<int64_t>(BUFF_EVENT_DURATION) == 5'000'000'000ll, "the other events keep theirs");
+    registry_live_revert(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(PAY1) == 700'000'000ll && at<uint8_t>(COST_MASK1) == 0x42 &&
+          at<int64_t>(BUFF_EVENT1) == 600'000'000ll, "the whole elements revert");
+    gd_fresh();
+    h = begin_change(71, "a", "[{" + cast + R"("field":"buffs","list":{"replace":[{"time":0.45,"duration":6},{"time":0.65}]}}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(BUFF_EVENT0) == 450'000'000ll && at<int64_t>(BUFF_EVENT_DURATION) == 6'000'000'000ll &&
+          at<int64_t>(BUFF_EVENT1) == 650'000'000ll, "a whole list without an event's absent config is written: " + reply.reason);
+    registry_live_revert(71, h, &reply);
+    check(at<int64_t>(BUFF_EVENT0) == 400'000'000ll && at<int64_t>(BUFF_EVENT_DURATION) == 5'000'000'000ll && at<int64_t>(BUFF_EVENT1) == 600'000'000ll,
+          "the whole list reverts");
+    gd_fresh();
+    h = begin_change(71, "a", ability_edit("buffs[1]", R"({"set":{"time":0.5,"duration":3}})"));
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("buffs[1].duration") != std::string::npos &&
+          reply.reason.find("has no value of this field") != std::string::npos, "a whole element that gives an absent config a value is refused: " + reply.reason);
+    check(at<int64_t>(BUFF_EVENT1) == 600'000'000ll && at<int64_t>(BUFF_EVENT_DURATION) == 5'000'000'000ll, "nothing of it is written");
+}
 void ability_event_config_not_exact() {
     gd_fresh();
     const std::string path = "subSequences[0].events[keen::actor::ApplyBuffEvent#0].impactValues.0xbee6d4a9";
@@ -1000,6 +1032,7 @@ int main() {
         {"ability_event_flags_write_read_revert", ability_event_flags_write_read_revert},
         {"ability_event_configs_absent_and_present", ability_event_configs_absent_and_present},
         {"ability_event_absent_config_edit_refused", ability_event_absent_config_edit_refused},
+        {"ability_event_whole_element_leaves_absent_configs_out", ability_event_whole_element_leaves_absent_configs_out},
         {"ability_event_config_not_exact", ability_event_config_not_exact},
         {"ability_event_time_claim_excludes_only_that_event", ability_event_time_claim_excludes_only_that_event},
         {"ability_event_time_all_claimed_refuses_moment", ability_event_time_all_claimed_refuses_moment},
