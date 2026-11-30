@@ -14,7 +14,12 @@
  *  - placement: the build cursor's refusal flags (the function both cursor programs call): FLAG_BUILD_OUTSIDE_BASES
  *    clears "outside a building zone", FLAG_IGNORE_NO_BUILD_ZONES the two inhibitor-zone flags, FLAG_IGNORE_ENEMIES
  *    "enemies nearby", FLAG_IGNORE_SHROUD "inside the Shroud", FLAG_IGNORE_BASE_PERMISSIONS "no permission";
- *    build_cost 0 clears "missing materials". Server world and the client's cursor.
+ *    build_cost 0 clears "missing materials"; since 0.2.0-dev.32.2 FLAG_IGNORE_TOO_FAR "too far", FLAG_IGNORE_OCCUPIED
+ *    "not enough free space" (also right after the function's own collider query: HOOK_CURSOR_OCCUPIED),
+ *    FLAG_IGNORE_SURFACE_ANGLE "surface angle not suitable", FLAG_IGNORE_TERRAIN_MATERIAL "terrain material unsuited",
+ *    FLAG_IGNORE_WATER "cannot be placed in water". Server world and the client's cursor. The server world's cursor
+ *    program also takes bits 0, 8, 10 and 15 from what the player's game reports of its own cursor; those waived are
+ *    cleared there too (HOOK_CURSOR_REPORTED), so the server's answer follows the player's rules whatever the game sent.
  *  - costs: the materials list the building programs take (blueprints, props, undo) is scaled by build_cost; what
  *    dismantling and undo give back by build_refund. Server world only (the authority).
  *  - mining: the damage a player's terraforming deals to each material (terrain and building blocks) is scaled by
@@ -89,6 +94,12 @@ enum {
                                                    a ladder or a wall end the flight, and collision with it. Server world and
                                                    the client's prediction world (Kiln.Rules sends it only to a game that
                                                    confirmed the hook, and only where the server's rules.json allows it) */
+    /* since 0.2.0-dev.32.2: more build-cursor refusals waived (keen::ecs::CursorFlag; docs/re/rules.md 2.1) */
+    KILN_RULES_IGNORE_TOO_FAR = 0x8000u,          /* cursor: CursorTooFarAway (3) cleared */
+    KILN_RULES_IGNORE_OCCUPIED = 0x10000u,        /* cursor: AreaOccupied (8, "not enough free space") cleared */
+    KILN_RULES_IGNORE_SURFACE_ANGLE = 0x20000u,   /* cursor: InvalidSurfaceNormal (10, "surface angle not suitable") cleared */
+    KILN_RULES_IGNORE_TERRAIN_MATERIAL = 0x40000u, /* cursor: InvalidCursorVoxelMaterial (11, "terrain material unsuited") cleared */
+    KILN_RULES_IGNORE_WATER = 0x80000u,           /* cursor: CursorInsideWater (17, "cannot be placed in water") cleared */
 };
 
 typedef struct KilnRulesPlayer {
@@ -136,6 +147,10 @@ enum {
     KILN_RULES_HOOK_PAYMENT = 0x8000u,     /* the inventory payment (rules/InventoryPay) is hooked: free crafting, the storage
                                               upgrade and kiln.stations' craft sources answer through it. Set at the first
                                               world (never while Creative Mode runs) */
+    /* since 0.2.0-dev.32.2 */
+    KILN_RULES_HOOK_CURSOR_OCCUPIED = 0x10000u, /* the cursor flags' collider query (AreaOccupied right after it: IGNORE_OCCUPIED) */
+    KILN_RULES_HOOK_CURSOR_REPORTED = 0x20000u, /* the server world's cursor program, after it takes the bits the player's game
+                                                   reported (0, 8, 10, 15): IGNORE_OCCUPIED and IGNORE_SURFACE_ANGLE there */
 };
 
 /* map_reveal modes (client) */

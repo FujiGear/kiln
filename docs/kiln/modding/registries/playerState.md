@@ -4,7 +4,7 @@ Generated from schema/registry/playerState.json by tools/registrygen/registrygen
 
 One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.
 
-- Key: `character` (one value per character); side: server; version 0.1.0, experimental (KILNX032)
+- Key: `character` (one value per character); side: server; version 0.1.1, experimental (KILNX032)
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `CharacterState.<Field>`; refs: `playerState[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
@@ -22,6 +22,11 @@ One character's live values while it plays on this server: its progression (leve
 | `rules.ignoreEnemies` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Build with enemies nearby (IGNORE_ENEMIES). |
 | `rules.ignoreShroud` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Build inside the Shroud (IGNORE_SHROUD). |
 | `rules.ignoreBasePermissions` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Build in other players' bases (IGNORE_BASE_PERMISSIONS). |
+| `rules.ignoreTooFar` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Build farther away than the game's reach (IGNORE_TOO_FAR, the cursor's "too far"). |
+| `rules.ignoreOccupied` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Place where something already is (IGNORE_OCCUPIED, the cursor's "not enough free space"). |
+| `rules.ignoreSurfaceAngle` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Place on surfaces of any angle (IGNORE_SURFACE_ANGLE, the cursor's "surface angle not suitable"). |
+| `rules.ignoreTerrainMaterial` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Place on any terrain material (IGNORE_TERRAIN_MATERIAL, the cursor's "terrain material unsuited"). |
+| `rules.ignoreWater` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Build in water (IGNORE_WATER, the cursor's "cannot be placed in water"). |
 | `rules.shroudFreeze` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE). |
 | `rules.glideUnlimited` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Gliding costs no stamina (GLIDE_UNLIMITED). |
 | `rules.glideBoost` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Gliding like a plane (GLIDE_BOOST). |

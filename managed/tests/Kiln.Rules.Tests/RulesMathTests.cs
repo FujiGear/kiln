@@ -152,6 +152,58 @@ public class RulesMathTests
         Assert.True(RulesMath.Combine(P, [(null, r)], RulesLimits.Default with { AllowIgnoreBasePermissions = true }).IgnoreBasePermissions);
     }
 
+    // EMBER #12 (0.2.0-dev.32.2): the build cursor's "too far", "not enough free space", "surface angle not suitable",
+    // "terrain material unsuited" and "cannot be placed in water", as switches like IgnoreEnemiesNearby.
+    [Fact]
+    public void TheMorePlacementWaiversAreSwitchesWithTheirNativeFlags()
+    {
+        var r = new PlayerRules
+        {
+            IgnoreTooFarAway = true, IgnoreAreaOccupied = true, IgnoreSurfaceAngle = true, IgnoreTerrainMaterial = true, BuildInWater = true,
+        };
+        var e = Combine(r);
+        Assert.True(e.IgnoreTooFarAway && e.IgnoreAreaOccupied && e.IgnoreSurfaceAngle && e.IgnoreTerrainMaterial && e.BuildInWater);
+        Assert.False(e.IsDefault);
+        Assert.Equal(RulesNative.IgnoreTooFar | RulesNative.IgnoreOccupied | RulesNative.IgnoreSurfaceAngle |
+                     RulesNative.IgnoreTerrainMaterial | RulesNative.IgnoreWater, e.Native.Flags);
+        Assert.Equal((0x8000u, 0x10000u, 0x20000u, 0x40000u, 0x80000u),
+            (RulesNative.IgnoreTooFar, RulesNative.IgnoreOccupied, RulesNative.IgnoreSurfaceAngle, RulesNative.IgnoreTerrainMaterial,
+             RulesNative.IgnoreWater));  // kiln_rules.h
+        Assert.Equal((0x10000u, 0x20000u), (RulesNative.HookCursorOccupied, RulesNative.HookCursorReported));
+        Assert.Contains("build too far away", e.ToString());
+        Assert.Contains("build in occupied space", e.ToString());
+        Assert.Contains("any surface angle", e.ToString());
+        Assert.Contains("any terrain material", e.ToString());
+        Assert.Contains("build in water", e.ToString());
+        // a switch: an explicit false from another rule set denies it
+        var denied = Combine(r, new PlayerRules { IgnoreAreaOccupied = false, BuildInWater = false });
+        Assert.False(denied.IgnoreAreaOccupied);
+        Assert.False(denied.BuildInWater);
+        Assert.True(denied.IgnoreTooFarAway);
+        // the server's rules.json can deny each for everyone (default: allowed)
+        var held = RulesMath.Combine(P, [(null, r)], RulesLimits.Default with
+        {
+            AllowIgnoreTooFarAway = false, AllowIgnoreAreaOccupied = false, AllowIgnoreSurfaceAngle = false,
+            AllowIgnoreTerrainMaterial = false, AllowBuildInWater = false,
+        });
+        Assert.False(held.IgnoreTooFarAway || held.IgnoreAreaOccupied || held.IgnoreSurfaceAngle || held.IgnoreTerrainMaterial || held.BuildInWater);
+        Assert.Equal(["ignoreTooFarAway", "ignoreAreaOccupied", "ignoreSurfaceAngle", "ignoreTerrainMaterial", "buildInWater"], held.Denied);
+        Assert.Equal(0u, held.Native.Flags);
+        var config = new RulesPolicy();
+        Assert.True(config.AllowIgnoreTooFarAway && config.AllowIgnoreAreaOccupied && config.AllowIgnoreSurfaceAngle &&
+                    config.AllowIgnoreTerrainMaterial && config.AllowBuildInWater);
+        Assert.Equal(RulesLimits.Default, new RulesPolicy().Limits);
+        // JSON names and With
+        var json = r.ToJson();
+        foreach (var name in new[] { "ignoreTooFarAway", "ignoreAreaOccupied", "ignoreSurfaceAngle", "ignoreTerrainMaterial", "buildInWater" })
+            Assert.Contains($"\"{name}\": true", json);
+        Assert.Equal(r, PlayerRules.FromJson(json));
+        Assert.Equal(r, new PlayerRules().With(r));
+        Assert.True(new PlayerRules { BuildInWater = true }.With(new PlayerRules { BuildInWater = false }).BuildInWater == false);
+        // Kiln's creative preset is unchanged by them
+        Assert.Null(PlayerRules.Creative.IgnoreAreaOccupied);
+    }
+
     [Fact]
     public void CreativeIsWhatTheCommandPromises()
     {

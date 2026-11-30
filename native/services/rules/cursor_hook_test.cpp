@@ -102,11 +102,22 @@ BtResult bt_scan(const std::vector<uint8_t>& sig) {
 
 std::vector<std::string> logs;
 void KILN_CALL log(KilnOwner, int32_t, KilnStr text) { logs.emplace_back(text.ptr, text.len); }
-bool have_stored = true;
+bool have_stored = true, have_late = true;
+// EMBER #12 (0.2.0-dev.32.2): rules/CursorFlagsOccupied at entry + 0x252, rules/CursorReported in the (fake) server
+// cursor program, and the constants that site needs
+constexpr size_t kOccupiedAt = 0x252, kReported = 0xa00;
 KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
     const std::string n(name.ptr, name.len);
-    *out = n == "rules/CursorFlags" ? fn_at() : n == "rules/CursorFlagsStored" && have_stored ? fn_at() + kSiteAt : 0;
+    *out = n == "rules/CursorFlags" ? fn_at()
+         : n == "rules/CursorFlagsStored" && have_stored ? fn_at() + kSiteAt
+         : n == "rules/CursorFlagsOccupied" && have_late ? fn_at() + kOccupiedAt
+         : n == "rules/CursorReported" && have_late ? reinterpret_cast<uintptr_t>(image + kReported) : 0;
     return *out ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
+    const std::string n(name.ptr, name.len);
+    *out = n == "rules/cursor.cctx" ? 0x520 : n == "rules/cursor.primary" ? 0xc : n == "rules/cursor.secondary" ? 0x10 : -1;
+    return *out >= 0 ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 std::vector<uintptr_t> installed;
 void on_install(uintptr_t target) { installed.push_back(target); }
@@ -115,6 +126,7 @@ void on_install(uintptr_t target) { installed.push_back(target); }
 int main() {
     KilnApi api{};
     api.symbol = &symbol;
+    api.constant = &constant;
     api.log = &log;
     g_api = &api;
     kiln::test::on_install = &on_install;
@@ -189,6 +201,93 @@ int main() {
     const int seen = lookups;
     hk_stored(c);
     check(lookups == seen && faults() == 1, "no flags pointer: nothing read");
+
+    // EMBER #12 (0.2.0-dev.32.2): too far, not enough free space, surface angle, terrain material and water.
+    c.rbx = reinterpret_cast<uintptr_t>(&flags);
+    rule = kDefault;
+    rule.flags = KILN_RULES_IGNORE_TOO_FAR | KILN_RULES_IGNORE_TERRAIN_MATERIAL | KILN_RULES_IGNORE_WATER;
+    const uint32_t more = all | kTooFar | kSurfaceNormal | kVoxelMaterial | kInWater | (1u << 15);
+    flags = more;
+    hk_stored(c);
+    check(flags == (more & ~(kTooFar | kVoxelMaterial | kInWater)), "too far, terrain material and water clear bits 3, 11 and 17");
+    rule.flags = KILN_RULES_IGNORE_OCCUPIED | KILN_RULES_IGNORE_SURFACE_ANGLE;
+    flags = more;
+    hk_stored(c);
+    check(flags == (more & ~(kOccupied | kSurfaceNormal)), "not enough free space and surface angle clear bits 8 and 10");
+    check(kOccupied == 1u << 8 && kSurfaceNormal == 1u << 10 && kTooFar == 1u << 3 && kVoxelMaterial == 1u << 11 && kInWater == 1u << 17,
+          "the bits are keen::ecs::CursorFlag's (AreaOccupied 8, InvalidSurfaceNormal 10, CursorTooFarAway 3, "
+          "InvalidCursorVoxelMaterial 11, CursorInsideWater 17)");
+    rule.flags = 0;
+    flags = more;
+    hk_stored(c);
+    check(flags == more, "without those rules the five refusals stand");
+
+    // The later sites: their own features and hook bits, beside rules/CursorFlagsStored's.
+    installed.clear();
+    std::string off;
+    uint32_t late = install_late(&api, 1, true, true, off);
+    check(late == (KILN_RULES_HOOK_CURSOR_OCCUPIED | KILN_RULES_HOOK_CURSOR_REPORTED) && off.empty(),
+          "the occupied and the reported sites are hooked");
+    check(installed.size() == 2 && installed[0] == fn_at() + kOccupiedAt && installed[1] == reinterpret_cast<uintptr_t>(image + kReported),
+          "at rules/CursorFlagsOccupied (entry + 0x252) and rules/CursorReported");
+    check(fn_at() + kOccupiedAt > fn_at() + kBtMissingTo, "the occupied site is below Building Tools' signatures too");
+
+    // rules/CursorFlagsOccupied: the collider's bit 8 again, with the same registers as the +0xfa site.
+    rule.flags = KILN_RULES_IGNORE_OCCUPIED;
+    flags = more;
+    hk_occupied(c);
+    check(flags == (more & ~kOccupied), "the occupied site clears bit 8 the collider query set");
+    rule.flags = 0;
+    flags = more;
+    hk_occupied(c);
+    check(flags == more, "... and nothing without the rule");
+
+    // rules/CursorReported: rax the ServerCursor (flags at +0xc and +0x10), rbp + 0x520 the cursor context.
+    alignas(8) uint8_t cursor[0x70] = {};
+    alignas(8) uint8_t frame[0x600] = {};
+    std::memcpy(frame + 0x520, &program, sizeof program);  // the cursor context: its first qword is the ProgramContext
+    const uint32_t reported = 1u | kOccupied | kSurfaceNormal | (1u << 15) | kEnemies;
+    auto set_words = [&](uint32_t v) { std::memcpy(cursor + 0xc, &v, 4); std::memcpy(cursor + 0x10, &v, 4); };
+    auto word = [&](size_t at) { uint32_t v; std::memcpy(&v, cursor + at, 4); return v; };
+    safetyhook::Context r{};
+    r.rax = reinterpret_cast<uintptr_t>(cursor);
+    r.rbp = reinterpret_cast<uintptr_t>(frame);
+    rule.flags = KILN_RULES_IGNORE_OCCUPIED | KILN_RULES_IGNORE_SURFACE_ANGLE;
+    set_words(reported);
+    const uint64_t cleared_before = cleared();
+    hk_reported(r);
+    check(word(0xc) == (reported & ~(kOccupied | kSurfaceNormal)) && word(0x10) == word(0xc),
+          "the reported site clears the waived bits a player's game reported in both of ServerCursor's flag words");
+    check(cleared() == cleared_before + 1, "... counted once for the two words");
+    check(word(0xc) & 1u && word(0xc) & (1u << 15), "invalid transform and DisableCursor (never waived) stay");
+    entity = 9;
+    set_words(reported);
+    hk_reported(r);
+    check(word(0xc) == reported && word(0x10) == reported, "another player's server cursor keeps them");
+    entity = 7;
+    throws = true;
+    set_words(reported);
+    const uint64_t faults_before = faults();
+    hk_reported(r);
+    check(word(0xc) == reported && faults() == faults_before + 1, "a fault there counts, and the game's flags stand");
+    throws = false;
+    r.rax = 0;
+    const int seen2 = lookups;
+    hk_reported(r);
+    check(lookups == seen2, "no ServerCursor: nothing read");
+
+    // A build without the later sites: only those are off, said so; rules/CursorFlagsStored is unaffected.
+    installed.clear();
+    have_late = false;
+    off.clear();
+    late = install_late(&api, 1, true, true, off);
+    check(late == 0 && installed.empty() && off.find("rules.cursor_occupied") != std::string::npos &&
+          off.find("rules.cursor_reported") != std::string::npos, "no later sites on this build: off, naming both features");
+    have_late = true;
+    off.clear();
+    late = install_late(&api, 1, false, true, off);
+    check(late == KILN_RULES_HOOK_CURSOR_REPORTED && off.find("rules.cursor_occupied") != std::string::npos,
+          "a feature that did not resolve leaves only its own site off");
 
     // When the site is not there (another build) or kiln.hooks refuses it: off, and said so; never the entry instead.
     installed.clear();

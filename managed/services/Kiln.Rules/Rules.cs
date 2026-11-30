@@ -330,6 +330,30 @@ public sealed class RulesPolicy
     [Comment("Players may build in other players' bases without their permission (IgnoreBasePermissions). Off by default: other players' bases stay theirs.")]
     public bool AllowIgnoreBasePermissions { get; set; }
 
+    /// <summary>Players may build farther away than the game's reach (<see cref="PlayerRules.IgnoreTooFarAway"/>). Default true.
+    /// Since 0.2.0-dev.32.2.</summary>
+    [Comment("Players may build farther away than the game's reach (IgnoreTooFarAway).")]
+    public bool AllowIgnoreTooFarAway { get; set; } = true;
+
+    /// <summary>Players may place where something already is (<see cref="PlayerRules.IgnoreAreaOccupied"/>). Default true.
+    /// Since 0.2.0-dev.32.2.</summary>
+    [Comment("Players may place where something already is, into terrain, blocks and props (IgnoreAreaOccupied).")]
+    public bool AllowIgnoreAreaOccupied { get; set; } = true;
+
+    /// <summary>Players may place on surfaces of any angle (<see cref="PlayerRules.IgnoreSurfaceAngle"/>). Default true.
+    /// Since 0.2.0-dev.32.2.</summary>
+    [Comment("Players may place on surfaces of any angle (IgnoreSurfaceAngle).")]
+    public bool AllowIgnoreSurfaceAngle { get; set; } = true;
+
+    /// <summary>Players may place on any terrain material (<see cref="PlayerRules.IgnoreTerrainMaterial"/>). Default true.
+    /// Since 0.2.0-dev.32.2.</summary>
+    [Comment("Players may place on any terrain material (IgnoreTerrainMaterial).")]
+    public bool AllowIgnoreTerrainMaterial { get; set; } = true;
+
+    /// <summary>Players may build in water (<see cref="PlayerRules.BuildInWater"/>). Default true. Since 0.2.0-dev.32.2.</summary>
+    [Comment("Players may build in water (BuildInWater).")]
+    public bool AllowBuildInWater { get; set; } = true;
+
     /// <summary>Players may be made invulnerable (<see cref="PlayerRules.Invulnerable"/>). Default true.</summary>
     [Comment("Players may be made invulnerable (Invulnerable).")]
     public bool AllowInvulnerable { get; set; } = true;
@@ -415,5 +439,6 @@ public sealed class RulesPolicy
         AllowBuildInShroud, AllowIgnoreBasePermissions, AllowInvulnerable, MinBuildCost, MaxDigDamage, MaxStaminaFloor, MaxHealthFloor,
         MaxManaFloor, AllowWater, AllowFreezeShroudTimer, MaxShroudFloor, AllowUnlimitedGliding, AllowGlideBoost, MaxGlideSpeed,
         AllowNoFallDamage, AllowFreeCrafting, AllowKeepConsumables, AllowCharacterFlight, AllowGlideSteer, MaxGlideSteerAngle,
-        AllowNoClip, MinSkillCost);
+        AllowNoClip, MinSkillCost, AllowIgnoreTooFarAway, AllowIgnoreAreaOccupied, AllowIgnoreSurfaceAngle, AllowIgnoreTerrainMaterial,
+        AllowBuildInWater);
 }

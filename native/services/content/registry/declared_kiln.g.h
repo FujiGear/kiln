@@ -439,7 +439,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
@@ -496,6 +496,36 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "type": "bool",
       "ops": "set",
       "doc": "Building in another player's base.",
+      "joinedClient": "now"
+    },
+    "ignoreTooFarAway": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building farther away than the game's reach.",
+      "joinedClient": "now"
+    },
+    "ignoreAreaOccupied": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Placing where something already is.",
+      "joinedClient": "now"
+    },
+    "ignoreSurfaceAngle": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Placing on surfaces of any angle.",
+      "joinedClient": "now"
+    },
+    "ignoreTerrainMaterial": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Placing on any terrain material.",
+      "joinedClient": "now"
+    },
+    "buildInWater": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building in water.",
       "joinedClient": "now"
     },
     "keepBuildsOutsideBases": {

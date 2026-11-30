@@ -69,11 +69,19 @@ namespace kiln_rules_cursor {
 // The build cursor's refusal flags (keen::ecs::CursorFlag) each rule waives.
 constexpr uint32_t kOutsideZone = 1u << 1, kInFog = 1u << 2, kLenientInhibitor = 1u << 4, kStrictInhibitor = 1u << 5,
                    kEnemies = 1u << 9, kMissingMaterials = 1u << 12, kNoPermission = 1u << 14;
+// since 0.2.0-dev.32.2 (EMBER #12): CursorTooFarAway, AreaOccupied, InvalidSurfaceNormal, InvalidCursorVoxelMaterial,
+// CursorInsideWater
+constexpr uint32_t kTooFar = 1u << 3, kOccupied = 1u << 8, kSurfaceNormal = 1u << 10, kVoxelMaterial = 1u << 11,
+                   kInWater = 1u << 17;
 uint32_t waived(const KilnRulesPlayer& rules);  // the bits these rules clear
 // The cursor waivers' mid hook (cursor.cpp; feature rules.cursor) where the game stores the flags
 // (rules/CursorFlagsStored), never at the function's entry: other mods find that function by its first bytes. True when
 // it is in (installed at load, with the other building hooks).
 bool install(const KilnApi* api, KilnOwner owner);
+// The later sites (0.2.0-dev.32.2): right after the function's collider query (rules/CursorFlagsOccupied, feature
+// rules.cursor_occupied) and in the server world's cursor program after it takes the bits the player's game reported
+// (rules/CursorReported, feature rules.cursor_reported). The KILN_RULES_HOOK_CURSOR_* bits that are in; `off` says why not.
+uint32_t install_late(const KilnApi* api, KilnOwner owner, bool occupied, bool reported, std::string& off);
 uint64_t cleared();  // cursor checks a rule changed
 uint64_t faults();
 }  // namespace kiln_rules_cursor

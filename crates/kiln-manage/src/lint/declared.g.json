@@ -318,6 +318,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "buildInWater": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "buildOutsideBases": {
      "applies": "now",
      "joinedClient": "now",
@@ -373,6 +380,13 @@
      "readOnly": false,
      "type": "float"
     },
+    "ignoreAreaOccupied": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "ignoreBasePermissions": {
      "applies": "now",
      "joinedClient": "now",
@@ -388,6 +402,27 @@
      "type": "bool"
     },
     "ignoreNoBuildZones": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreSurfaceAngle": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreTerrainMaterial": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreTooFarAway": {
      "applies": "now",
      "joinedClient": "now",
      "ops": "set",
@@ -473,7 +508,7 @@
      "type": "bool"
     }
    },
-   "version": "0.1.0"
+   "version": "0.1.1"
   },
   "kiln:rarityRolls": {
    "backend": "binder",

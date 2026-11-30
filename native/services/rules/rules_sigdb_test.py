@@ -60,8 +60,8 @@ def guard_document(doc):
 
 def check_boundaries(side, image, doc, symbols):
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
-    names = ["rules/FlyGate", "rules/ZoneFlag", "rules/CursorFlagsStored", "rules/ShroudDrain", "rules/GlideGravity",
-             "rules/GlideStamina", "rules/LocoStateWrite", "rules/FlightGravity"]
+    names = ["rules/FlyGate", "rules/ZoneFlag", "rules/CursorFlagsStored", "rules/CursorFlagsOccupied", "rules/CursorReported",
+             "rules/ShroudDrain", "rules/GlideGravity", "rules/GlideStamina", "rules/LocoStateWrite", "rules/FlightGravity"]
     if side == "client":
         names += ["rules/client.HealthbarRay", "rules/client.CameraInput"]
     for name in names:
@@ -545,9 +545,35 @@ def check_cursor(side, image, doc, symbols):
     over = [text(i) for i in before if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and int(i.op_str, 16) > site]
     check(not over, f"{side} no branch before the site jumps over it: every path passes it")
     stores = [text(i) for i in after if i.op_str.startswith("dword ptr [rbx]") and i.mnemonic not in ("cmp", "test", "bt")]
-    check(stores == ["or dword ptr [rbx], 0x100"], f"{side} after the site the game only sets bit 8 (AreaOccupied), which no rule waives")
+    check(stores == ["or dword ptr [rbx], 0x100"], f"{side} after the site the game only sets bit 8 (AreaOccupied, the collider query)")
     check(not any(i.mnemonic == "ret" for i in before), f"{side} the function does not return before the site")
 
+    # EMBER #12 (0.2.0-dev.32.2): that bit 8 is waived right after its OR, at rules/CursorFlagsOccupied (entry + 0x252),
+    # where the OR and the path without it meet; rbx and rsi are still the flags and the cursor context there.
+    occ = symbols["rules/CursorFlagsOccupied"]["rva"]
+    check(occ == entry + 0x252, f"{side} the AreaOccupied waiver's site is rules/CursorFlags + 0x252 ({occ:#x})")
+    upto = [i for i in body if i.address < occ]
+    check(text(upto[-1]) == "or dword ptr [rbx], 0x100" and upto[-2].mnemonic == "je" and int(upto[-2].op_str, 16) == occ,
+          f"{side} the occupied site follows the collider's `or [rbx], 0x100`, and the je that skips the OR lands on it too")
+    moved = [i for i in body if occ <= i.address < occ + 7]
+    check([text(i) for i in moved] == ["xor r8d, r8d", "lea rcx, [rbp - 0x60]"],
+          f"{side} the occupied site's 7 moved bytes are xor r8d, r8d and lea rcx, [rbp - 0x60] (no rip-relative operand)")
+    targets = [int(i.op_str, 16) for i in body if i.mnemonic.startswith("j") and i.op_str.startswith("0x")]
+    check(not any(occ < t < occ + 7 for t in targets), f"{side} no branch lands inside the occupied site's moved bytes")
+    check(not [text(i) for i in upto if i.op_str.split(",")[0] in regs and i.mnemonic not in ("cmp", "test", "push", "bt")][2:],
+          f"{side} rbx and rsi are not written between the entry and the occupied site")
+    late = [text(i) for i in body if occ <= i.address <= ret.address and i.op_str.startswith("dword ptr [rbx]")]
+    check(not late, f"{side} after the occupied site the game writes no flag")
+    collider_or = upto[-1].address
+    skip = [i for i in upto if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and int(i.op_str, 16) > occ]
+    check(bool(skip) and all(site <= i.address < collider_or for i in skip),
+          f"{side} the paths that skip the occupied site leave after the +0xfa waiver and before the collider's OR")
+    patched, moved_n = kiln_patch(image, occ)
+    check(moved_n == 7, f"{side} Kiln's patch covers 7 bytes at the occupied site")
+    bt_sig, bt_missing = bytes(image.img[entry:entry + BT_ENTRY]), bytes(image.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]])
+    lo, hi = image.text_va, image.text_va + len(image.text)
+    check(patched.img.find(bt_sig, lo, hi) == entry and bytes(patched.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]]) == bt_missing,
+          f"{side} with the occupied hook in, Building Tools still finds CursorFlags and its MissingCall bytes")
     signature = bytes(image.img[entry:entry + BT_ENTRY])
     missing = bytes(image.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]])
     raw, lo, hi = image.img, image.text_va, image.text_va + len(image.text)
@@ -567,13 +593,48 @@ def check_cursor(side, image, doc, symbols):
     check(old.img.find(signature, lo, hi) == -1, f"{side} (an entry hook, as before 0.2.0-dev.31.13, hides that signature)")
 
 
+def check_cursor_reported(side, image, doc, symbols, constants):
+    # EMBER #12 (0.2.0-dev.32.2): the server world's cursor program ORs bits 0, 10 (InvalidSurfaceNormal), 15 and 8
+    # (AreaOccupied) of the player's game's ClientCursorInput into ServerCursor's flags after rules/CursorFlags; the
+    # reported-flags waiver is on the instruction after the last OR, rax the ServerCursor, rbp + cctx the cursor context.
+    entry, site = symbols["rules/CursorFlags"]["rva"], symbols["rules/CursorReported"]["rva"]
+    for name, value in {"rules/cursor.cctx": 0x520, "rules/cursor.primary": 0xC, "rules/cursor.secondary": 0x10}.items():
+        check(constants[name]["ok"] and constants[name]["value"] == value, f"{side} {name} = {value:#x}")
+    spec = doc["symbols"]["rules/CursorReported"]["find"][0]
+    at, _ = matches(image, symbols, spec)
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    code = list(decoder.disasm(image.img[at:site + 7], at))
+    text = lambda i: f"{i.mnemonic} {i.op_str}"
+    check(code[-1].address == site and code[-1].size == 7 and code[-1].op_str.startswith("rcx, qword ptr [rbp + "),
+          f"{side} the reported site is one 7-byte mov rcx, [rbp + ...] (moved whole by safetyhook)")
+    calls = [i for i in code if i.mnemonic == "call"]
+    check(int(calls[0].op_str, 16) == entry and text(code[0]) == f"lea rdx, [rbp + {constants['rules/cursor.cctx']['value']:#x}]",
+          f"{side} the pattern starts at the second rules/CursorFlags call, its cursor context rbp + cctx")
+    ors = [text(i) for i in code if i.mnemonic == "or"]
+    want = [f"or dword ptr [rax + {o:#x}], {b}" for o in (0xC, 0x10) for b in ("1", "0x400", "0x8000", "0x100")]
+    check(ors == want, f"{side} between that call and the site the game ORs the reported bits 0, 10, 15, 8 into both flags")
+    loads = [text(i) for i in code if i.op_str.startswith("rax,")]
+    check(len(loads) == 2 and all(l.startswith("mov rax, qword ptr [rbp + ") for l in loads) and loads[0] == loads[1],
+          f"{side} rax is the ServerCursor (one frame slot) at each OR group, and nothing else writes it")
+    jumps = [int(i.op_str, 16) for i in code if i.mnemonic.startswith("j") and i.op_str.startswith("0x")]
+    check(site in jumps and not any(site < t < site + 7 for t in jumps), f"{side} the last OR's jae lands on the site, none inside it")
+    after = list(decoder.disasm(image.img[site:site + 0x200], site))
+    end = next((k for k, i in enumerate(after) if i.mnemonic == "ret"), len(after))
+    later = [text(i) for i in after[:end] if i.mnemonic == "or" and i.op_str.startswith(("dword ptr [rax + 0xc]", "dword ptr [rax + 0x10]"))]
+    check(not later, f"{side} after the site the program sets no more refusal bits in ServerCursor's flags (only clears)")
+    _, moved = kiln_patch(image, site)
+    check(moved == 7, f"{side} Kiln's patch covers 7 bytes at the reported site")
+
+
+
 def run(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     check(not tree.problems, side + " definition tree has no duplicate entries")
     image = Image(path)
     symbols, constants, features = Resolver(image, tree.doc).run()
     rules = {name: ok for name, ok in features.items() if name.startswith("rules.")}
-    required = {"rules." + name for name in ("fly", "zone", "cursor", "shroud", "glide", "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip")}
+    required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
+                                             "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip")}
     if side == "client":
         required |= {"rules.healthbar_guard", "rules.camera_check"}
     check(required.issubset(rules), side + " defines every expected rules feature")
@@ -589,6 +650,7 @@ def run(side, path):
     check_noclip(side, image, tree.doc, symbols, constants)
     check_boundaries(side, image, tree.doc, symbols)
     check_cursor(side, image, tree.doc, symbols)
+    check_cursor_reported(side, image, tree.doc, symbols, constants)
     check_glide_stick(side, image, tree.doc, symbols, constants, features)
     check_glide_steer(side, image, tree.doc, symbols, constants, features)
     if side == "client":

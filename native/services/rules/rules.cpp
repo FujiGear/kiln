@@ -1453,6 +1453,12 @@ void install() {
     // cursor: a mid hook where the game stores the flags (cursor.cpp), never at the entry other mods find it by
     if (common && feat("rules.cursor") && kiln_rules_cursor::install(g_api, g_owner)) g_hooks |= KILN_RULES_HOOK_CURSOR;
     else note("placement (rules.cursor)");
+    {  // since 0.2.0-dev.32.2: AreaOccupied after the collider query, and the bits a player's game reports (server cursor)
+        std::string late_off;
+        g_hooks |= kiln_rules_cursor::install_late(g_api, g_owner, common && feat("rules.cursor_occupied"),
+                                                   common && feat("rules.cursor_reported"), late_off);
+        if (!late_off.empty()) note(late_off.c_str());
+    }
     // costs: server worlds only (a dedicated server, or a client hosting one)
     if (feat("rules.costs") && sym("rules/ApplyMaterials", &fn.apply) && cst("items/tx.operator", &L.tx_operator) &&
         cst("world/programs.table", &L.programs_table) && cst("world/programs.stride", &L.programs_stride) &&
@@ -1533,10 +1539,11 @@ void install() {
     }
     if (g_api->side() == KILN_SIDE_CLIENT) install_client_guards();
     auto on = [](uint32_t bit) { return (g_hooks & bit) ? "on" : "OFF"; };
-    LOGI("hooks: flight %s, building zone %s, placement %s, costs %s, mining %s, Shroud timer %s, gliding %s, glider steering %s "
-         "(creative hooks: at the first world)",
-         on(KILN_RULES_HOOK_FLY), on(KILN_RULES_HOOK_ZONE), on(KILN_RULES_HOOK_CURSOR), on(KILN_RULES_HOOK_COSTS),
-         on(KILN_RULES_HOOK_DIG), on(KILN_RULES_HOOK_SHROUD), on(KILN_RULES_HOOK_GLIDE), on(KILN_RULES_HOOK_GLIDE_STEER));
+    LOGI("hooks: flight %s, building zone %s, placement %s (collider %s, reported %s), costs %s, mining %s, Shroud timer %s, "
+         "gliding %s, glider steering %s (creative hooks: at the first world)",
+         on(KILN_RULES_HOOK_FLY), on(KILN_RULES_HOOK_ZONE), on(KILN_RULES_HOOK_CURSOR), on(KILN_RULES_HOOK_CURSOR_OCCUPIED),
+         on(KILN_RULES_HOOK_CURSOR_REPORTED), on(KILN_RULES_HOOK_COSTS), on(KILN_RULES_HOOK_DIG), on(KILN_RULES_HOOK_SHROUD),
+         on(KILN_RULES_HOOK_GLIDE), on(KILN_RULES_HOOK_GLIDE_STEER));
 }
 
 // The creative hooks and the inventory payment, once, at the first world (any kind): kiln-flame fills its mod list in its

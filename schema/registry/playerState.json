@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "playerState",
   "typeName": "CharacterState",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX032",
   "doc": "One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.",
@@ -157,6 +157,61 @@
           "cadence": "step",
           "save": "session",
           "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS).",
+          "joinedClient": "serverOnly"
+        },
+        "ignoreTooFar": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "save": "session",
+          "doc": "Build farther away than the game's reach (IGNORE_TOO_FAR, the cursor's \"too far\").",
+          "joinedClient": "serverOnly"
+        },
+        "ignoreOccupied": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "save": "session",
+          "doc": "Place where something already is (IGNORE_OCCUPIED, the cursor's \"not enough free space\").",
+          "joinedClient": "serverOnly"
+        },
+        "ignoreSurfaceAngle": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "save": "session",
+          "doc": "Place on surfaces of any angle (IGNORE_SURFACE_ANGLE, the cursor's \"surface angle not suitable\").",
+          "joinedClient": "serverOnly"
+        },
+        "ignoreTerrainMaterial": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "save": "session",
+          "doc": "Place on any terrain material (IGNORE_TERRAIN_MATERIAL, the cursor's \"terrain material unsuited\").",
+          "joinedClient": "serverOnly"
+        },
+        "ignoreWater": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "save": "session",
+          "doc": "Build in water (IGNORE_WATER, the cursor's \"cannot be placed in water\").",
           "joinedClient": "serverOnly"
         },
         "shroudFreeze": {

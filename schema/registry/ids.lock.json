@@ -5297,11 +5297,14 @@
     },
     "playerState": {
       "id": 28,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -5568,6 +5571,46 @@
           "readOnly": false,
           "min": 0,
           "max": 100000
+        },
+        "rules.ignoreTooFar": {
+          "id": 30,
+          "since": "0.1.1",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreOccupied": {
+          "id": 31,
+          "since": "0.1.1",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreSurfaceAngle": {
+          "id": 32,
+          "since": "0.1.1",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreTerrainMaterial": {
+          "id": 33,
+          "since": "0.1.1",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreWater": {
+          "id": 34,
+          "since": "0.1.1",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
         }
       },
       "retired": {},

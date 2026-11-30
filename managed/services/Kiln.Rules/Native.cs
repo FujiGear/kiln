@@ -14,11 +14,15 @@ internal static unsafe class RulesNative
         IgnoreShroud = 0x10, IgnoreBasePermissions = 0x20, ShroudFreeze = 0x40, GlideUnlimited = 0x80, GlideBoost = 0x100,
         FreeCrafting = 0x200, KeepConsumables = 0x400, CharacterFlight = 0x800, FlightBaseOnly = 0x1000, GlideSteer = 0x2000,
         NoClip = 0x4000;  // since 0.2.0-dev.27
+    // since 0.2.0-dev.32.2: more build-cursor refusals (EMBER #12)
+    public const uint IgnoreTooFar = 0x8000, IgnoreOccupied = 0x10000, IgnoreSurfaceAngle = 0x20000, IgnoreTerrainMaterial = 0x40000,
+        IgnoreWater = 0x80000;
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
         HookGlide = 0x40, HookMap = 0x80, HookCraft = 0x100, HookCraftUi = 0x200, HookConsume = 0x400, HookConsumeBuff = 0x800, HookFlight = 0x1000,
-        HookGlideSteer = 0x2000, HookNoClip = 0x4000;
+        HookGlideSteer = 0x2000, HookNoClip = 0x4000,
+        HookCursorOccupied = 0x10000, HookCursorReported = 0x20000;  // since 0.2.0-dev.32.2
 
     // map_reveal modes
     public const uint MapDefault = 0, MapRadius = 1, MapWhole = 2;

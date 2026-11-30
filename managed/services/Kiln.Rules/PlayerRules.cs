@@ -56,6 +56,23 @@ public sealed record PlayerRules
     /// <summary>Build in other players' bases without their permission. Off unless the server's rules.json allows it.</summary>
     public bool? IgnoreBasePermissions { get; init; }
 
+    /// <summary>Build farther away than the game's reach (the cursor's "too far"). Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreTooFarAway { get; init; }
+
+    /// <summary>Place where something already is: blocks and props go into terrain, other blocks and props (the cursor's "not
+    /// enough free space"). Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreAreaOccupied { get; init; }
+
+    /// <summary>Place on surfaces of any angle (the cursor's "surface angle not suitable"). The player's game reports this
+    /// one: a game without Kiln still shows it, and the server's answer follows the rule. Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreSurfaceAngle { get; init; }
+
+    /// <summary>Place on any terrain material (the cursor's "terrain material unsuited"). Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreTerrainMaterial { get; init; }
+
+    /// <summary>Build in water (the cursor's "cannot be placed in water"). Since 0.2.0-dev.32.2.</summary>
+    public bool? BuildInWater { get; init; }
+
     /// <summary>Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln
     /// adds those places to its kept regions (Kiln.Build). Default: on wherever <see cref="BuildOutsideBases"/> is.</summary>
     public bool? KeepBuildsOutsideBases { get; init; }
@@ -239,6 +256,9 @@ public sealed record PlayerRules
         BuildOutsideBases = other.BuildOutsideBases ?? BuildOutsideBases, IgnoreNoBuildZones = other.IgnoreNoBuildZones ?? IgnoreNoBuildZones,
         IgnoreEnemiesNearby = other.IgnoreEnemiesNearby ?? IgnoreEnemiesNearby, BuildInShroud = other.BuildInShroud ?? BuildInShroud,
         IgnoreBasePermissions = other.IgnoreBasePermissions ?? IgnoreBasePermissions,
+        IgnoreTooFarAway = other.IgnoreTooFarAway ?? IgnoreTooFarAway, IgnoreAreaOccupied = other.IgnoreAreaOccupied ?? IgnoreAreaOccupied,
+        IgnoreSurfaceAngle = other.IgnoreSurfaceAngle ?? IgnoreSurfaceAngle, IgnoreTerrainMaterial = other.IgnoreTerrainMaterial ?? IgnoreTerrainMaterial,
+        BuildInWater = other.BuildInWater ?? BuildInWater,
         KeepBuildsOutsideBases = other.KeepBuildsOutsideBases ?? KeepBuildsOutsideBases,
         BuildCost = other.BuildCost ?? BuildCost, BuildRefund = other.BuildRefund ?? BuildRefund,
         FreeCrafting = other.FreeCrafting ?? FreeCrafting, KeepConsumables = other.KeepConsumables ?? KeepConsumables, DigDamage = other.DigDamage ?? DigDamage,
@@ -414,6 +434,16 @@ public sealed record EffectiveRules
     public bool BuildInShroud { get; init; }
     /// <summary>The player may build in other players' bases without their permission (<see cref="PlayerRules.IgnoreBasePermissions"/>).</summary>
     public bool IgnoreBasePermissions { get; init; }
+    /// <summary>The player may build farther away than the game's reach (<see cref="PlayerRules.IgnoreTooFarAway"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreTooFarAway { get; init; }
+    /// <summary>The player may place where something already is (<see cref="PlayerRules.IgnoreAreaOccupied"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreAreaOccupied { get; init; }
+    /// <summary>The player may place on surfaces of any angle (<see cref="PlayerRules.IgnoreSurfaceAngle"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreSurfaceAngle { get; init; }
+    /// <summary>The player may place on any terrain material (<see cref="PlayerRules.IgnoreTerrainMaterial"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreTerrainMaterial { get; init; }
+    /// <summary>The player may build in water (<see cref="PlayerRules.BuildInWater"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool BuildInWater { get; init; }
     /// <summary>What the player builds outside bases is kept in the save (<see cref="PlayerRules.KeepBuildsOutsideBases"/>).</summary>
     public bool KeepBuildsOutsideBases { get; init; }
     /// <summary>The multiplier on what placing takes from the inventory (<see cref="PlayerRules.BuildCost"/>). 1 is the game's own cost.</summary>
@@ -476,7 +506,8 @@ public sealed record EffectiveRules
 
     /// <summary>True when nothing differs from the game's own rules.</summary>
     public bool IsDefault => !FlyAnywhere && !BuildOutsideBases && !IgnoreNoBuildZones && !IgnoreEnemiesNearby && !BuildInShroud &&
-                             !IgnoreBasePermissions && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
+                             !IgnoreBasePermissions && !IgnoreTooFarAway && !IgnoreAreaOccupied && !IgnoreSurfaceAngle &&
+                             !IgnoreTerrainMaterial && !BuildInWater && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null && Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1;
@@ -485,6 +516,9 @@ public sealed record EffectiveRules
         (FlyAnywhere ? RulesNative.FlyAnywhere : 0) | (BuildOutsideBases ? RulesNative.BuildOutsideBases : 0) |
         (IgnoreNoBuildZones ? RulesNative.IgnoreNoBuildZones : 0) | (IgnoreEnemiesNearby ? RulesNative.IgnoreEnemies : 0) |
         (BuildInShroud ? RulesNative.IgnoreShroud : 0) | (IgnoreBasePermissions ? RulesNative.IgnoreBasePermissions : 0) |
+        (IgnoreTooFarAway ? RulesNative.IgnoreTooFar : 0) | (IgnoreAreaOccupied ? RulesNative.IgnoreOccupied : 0) |
+        (IgnoreSurfaceAngle ? RulesNative.IgnoreSurfaceAngle : 0) | (IgnoreTerrainMaterial ? RulesNative.IgnoreTerrainMaterial : 0) |
+        (BuildInWater ? RulesNative.IgnoreWater : 0) |
         (FreezeShroudTimer ? RulesNative.ShroudFreeze : 0) | (UnlimitedGliding ? RulesNative.GlideUnlimited : 0) |
         (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
         (FreeCrafting ? RulesNative.FreeCrafting : 0) | (KeepConsumables ? RulesNative.KeepConsumables : 0) |
@@ -509,6 +543,11 @@ public sealed record EffectiveRules
         if (IgnoreEnemiesNearby) parts.Add("build near enemies");
         if (BuildInShroud) parts.Add("build in the Shroud");
         if (IgnoreBasePermissions) parts.Add("build in others' bases");
+        if (IgnoreTooFarAway) parts.Add("build too far away");
+        if (IgnoreAreaOccupied) parts.Add("build in occupied space");
+        if (IgnoreSurfaceAngle) parts.Add("any surface angle");
+        if (IgnoreTerrainMaterial) parts.Add("any terrain material");
+        if (BuildInWater) parts.Add("build in water");
         if (BuildCost != 1) parts.Add(BuildCost == 0 ? "free building" : $"building x{BuildCost:0.##}");
         if (BuildRefund != 1) parts.Add($"refunds x{BuildRefund:0.##}");
         if (FreeCrafting) parts.Add("free crafting");
@@ -585,6 +624,11 @@ internal static class RulesMath
             IgnoreEnemiesNearby = Switch(r => r.IgnoreEnemiesNearby),
             BuildInShroud = Switch(r => r.BuildInShroud),
             IgnoreBasePermissions = Switch(r => r.IgnoreBasePermissions),
+            IgnoreTooFarAway = Switch(r => r.IgnoreTooFarAway),
+            IgnoreAreaOccupied = Switch(r => r.IgnoreAreaOccupied),
+            IgnoreSurfaceAngle = Switch(r => r.IgnoreSurfaceAngle),
+            IgnoreTerrainMaterial = Switch(r => r.IgnoreTerrainMaterial),
+            BuildInWater = Switch(r => r.BuildInWater),
             KeepBuildsOutsideBases = Switch(r => r.KeepBuildsOutsideBases, fallback: outside),
             BuildCost = Product(r => r.BuildCost),
             BuildRefund = Product(r => r.BuildRefund),
@@ -681,7 +725,8 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     double MaxShroudFloor = 1, bool AllowUnlimitedGliding = true, bool AllowGlideBoost = true, double MaxGlideSpeed = 60,
     bool AllowNoFallDamage = true, bool AllowFreeCrafting = true, bool AllowKeepConsumables = true, bool AllowCharacterFlight = false,
     bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false,
-    double MinSkillCost = 0)
+    double MinSkillCost = 0, bool AllowIgnoreTooFarAway = true, bool AllowIgnoreAreaOccupied = true, bool AllowIgnoreSurfaceAngle = true,
+    bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true)
 {
     public static readonly RulesLimits Default = new();
 
@@ -706,6 +751,11 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             IgnoreEnemiesNearby = Cap(e.IgnoreEnemiesNearby, AllowIgnoreEnemiesNearby, "ignoreEnemiesNearby"),
             BuildInShroud = Cap(e.BuildInShroud, AllowBuildInShroud, "buildInShroud"),
             IgnoreBasePermissions = Cap(e.IgnoreBasePermissions, AllowIgnoreBasePermissions, "ignoreBasePermissions"),
+            IgnoreTooFarAway = Cap(e.IgnoreTooFarAway, AllowIgnoreTooFarAway, "ignoreTooFarAway"),
+            IgnoreAreaOccupied = Cap(e.IgnoreAreaOccupied, AllowIgnoreAreaOccupied, "ignoreAreaOccupied"),
+            IgnoreSurfaceAngle = Cap(e.IgnoreSurfaceAngle, AllowIgnoreSurfaceAngle, "ignoreSurfaceAngle"),
+            IgnoreTerrainMaterial = Cap(e.IgnoreTerrainMaterial, AllowIgnoreTerrainMaterial, "ignoreTerrainMaterial"),
+            BuildInWater = Cap(e.BuildInWater, AllowBuildInWater, "buildInWater"),
             Invulnerable = Cap(e.Invulnerable, AllowInvulnerable, "invulnerable"),
             NoFallDamage = Cap(e.NoFallDamage, AllowNoFallDamage, "noFallDamage"),
             FreeCrafting = Cap(e.FreeCrafting, AllowFreeCrafting, "freeCrafting"),
