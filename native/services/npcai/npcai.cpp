@@ -15,8 +15,14 @@
 // TARGETABLE). That is the civilian default from the first scan after he appears (once a second); kiln.combat drops every
 // hit on a civilian from his first step either way. The shield answers the pointer form of Hostile only (the enemies'
 // target gather and sensors); friendship and the faction table stay the game's.
+//
+// Sheltered players (dev.32 next patch, kiln.combat.shelter: Combat.Shelter): the same shield for a player kiln.combat
+// shelters, read from its list() in every Pre, so enemies' target gather and alarm events skip them; kiln.combat drops
+// their hits and clears what an enemy already had. Hostile is never true for two of the players' side in the game, so
+// the shield changes nothing between players, pets and allies.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <array>
 #include <cstdarg>
@@ -36,6 +42,7 @@
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handler's register view
 #include "services/kiln_caps.h"
+#include "services/kiln_combat_shelter.h"
 #include "services/kiln_npcai.h"
 #include "services/kiln_villager_guard.h"
 #include "services/kiln_world.h"
@@ -161,7 +168,7 @@ struct Snapshot {
     };
     std::vector<RowSlot> rows;    // power of two, empty key = free
     std::vector<PairSlot> pairs;  // power of two
-    std::vector<ShieldSlot> shields;  // power of two: villagers with a combat body no one fights now
+    std::vector<ShieldSlot> shields;  // power of two: villagers with a combat body no one fights now, sheltered players
     std::vector<uint8_t> row_data;
     uint32_t mapped = 0;
 };
@@ -496,6 +503,28 @@ void villager_shields() {
     }
 }
 
+// ------------------------------------------------------------------- sheltered players (tick) ----
+const KilnCombatShelterApi* g_shelter = nullptr;                     // kiln.combat.shelter (optional)
+std::unordered_map<KilnEntity, std::shared_ptr<Life>> g_sheltered;  // the players shielded now, with their lifetime
+
+void sheltered_players() {
+    static KilnEntity buf[1024];
+    const uint32_t n = g_shelter ? std::min<uint32_t>(g_shelter->list(buf, 1024), 1024) : 0;
+    if (!n) {
+        g_sheltered.clear();
+        return;
+    }
+    entity_support();  // the lifetime observer where it can go in: a player's slot dies with their entity
+    std::unordered_map<KilnEntity, std::shared_ptr<Life>> next;
+    for (uint32_t i = 0; i < n; ++i) {
+        const KilnEntity e = buf[i];
+        if (!g_world->exists(e)) continue;
+        auto it = g_sheltered.find(e);
+        next[e] = it != g_sheltered.end() && it->second->alive.load(std::memory_order_acquire) ? it->second : life_of(e);
+    }
+    g_sheltered.swap(next);
+}
+
 size_t pow2(size_t n) {
     size_t s = 16;
     while (s < n * 2) s <<= 1;
@@ -510,7 +539,8 @@ void publish() {
     Snapshot& s = *next;
     s.rows.assign(g_rows.empty() ? 0 : pow2(g_rows.size()), Snapshot::RowSlot{});
     s.pairs.assign(g_pairs.empty() ? 0 : pow2(g_pairs.size()), Snapshot::PairSlot{});
-    s.shields.assign(g_shielded.empty() ? 0 : pow2(g_shielded.size()), Snapshot::ShieldSlot{});
+    const size_t shields = g_shielded.size() + g_sheltered.size();
+    s.shields.assign(shields ? pow2(shields) : 0, Snapshot::ShieldSlot{});
     s.row_data.resize(g_rows.size() * 256);
     s.mapped = 0;
     std::unordered_map<KilnEntity, const uint8_t*> cache;
@@ -559,17 +589,23 @@ void publish() {
         }
         ++it;
     }
+    auto shield = [&](const uint8_t* key, const std::shared_ptr<Life>& life) {
+        const size_t mask = s.shields.size() - 1;
+        for (size_t i = ptr_hash(key) & mask;; i = (i + 1) & mask) {
+            if (s.shields[i].key == key) return;  // one slot per Faction component
+            if (!s.shields[i].key) {
+                s.shields[i] = {key, life};
+                return;
+            }
+        }
+    };
     for (KilnEntity e : g_shielded) {
         const uint8_t* key = fac(e);
         auto life = g_bodies.find(e);
-        if (!key || life == g_bodies.end()) continue;
-        const size_t mask = s.shields.size() - 1;
-        for (size_t i = ptr_hash(key) & mask;; i = (i + 1) & mask)
-            if (!s.shields[i].key) {
-                s.shields[i] = {key, life->second};
-                break;
-            }
+        if (key && life != g_bodies.end()) shield(key, life->second);
     }
+    for (const auto& [e, life] : g_sheltered)
+        if (const uint8_t* key = fac(e)) shield(key, life);
     g_rows_n.store(static_cast<uint32_t>(g_rows.size()));
     g_pairs_n.store(static_cast<uint32_t>(g_pairs.size()));
     g_live.store(std::move(next), std::memory_order_release);
@@ -582,8 +618,10 @@ void publish() {
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     if (g_dirty_table) rebuild_table();
     if (g_world && server_world_ok()) villager_shields();
+    if (g_world && server_world_ok()) sheltered_players();
     if (g_world && server_world_ok()) publish();
-    const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty() || !g_shielded.empty();
+    const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty() || !g_shielded.empty() ||
+                      !g_sheltered.empty();
     if (want && !g_answering.load(std::memory_order_relaxed)) {
         if (!install()) {
             // keep the settings; the game answers alone
@@ -758,6 +796,7 @@ void clear_entities() {
     g_pairs.clear();
     g_bodies.clear();
     g_shielded.clear();
+    g_sheltered.clear();
     g_lives.clear();
     g_rows_n.store(0);
     g_pairs_n.store(0);
@@ -792,6 +831,10 @@ void KILN_CALL on_ready(void*) {
                                    KilnStr{KILN_VILLAGER_GUARD_SERVICE, sizeof(KILN_VILLAGER_GUARD_SERVICE) - 1}, KILN_VILLAGER_GUARD_VERSION))
                              : nullptr;
     if (g_guard && g_guard->header.size < sizeof(KilnVillagerGuardApi)) g_guard = nullptr;
+    g_shelter = g_api->service ? static_cast<const KilnCombatShelterApi*>(g_api->service(
+                                     KilnStr{KILN_COMBAT_SHELTER_SERVICE, sizeof(KILN_COMBAT_SHELTER_SERVICE) - 1}, KILN_COMBAT_SHELTER_VERSION))
+                               : nullptr;
+    if (g_shelter && (g_shelter->header.size < sizeof(KilnCombatShelterApi) || !g_shelter->list)) g_shelter = nullptr;
     // the lifetime observer's link goes in with the first creature relation (entity_support)
     if (!(g_api->constant(KilnStr{"world.storage", 13}, &g_storage_offset) == KILN_OK && g_storage_offset > 0 &&
           g_api->symbol(KilnStr{"spawn/DestroyEntity", 19}, &g_destroy_at) == KILN_OK && g_destroy_at))
