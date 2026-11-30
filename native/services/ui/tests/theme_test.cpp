@@ -9,6 +9,10 @@
 #include <set>
 #include <string>
 
+#include <fstream>
+#include <vector>
+
+#include "../font_metrics.h"
 #include "../game_art.h"
 #include "../nine_slice.h"
 #include "../theme_tokens.h"
@@ -306,6 +310,16 @@ static void tables() {
     CHECK(art::valid_path("inputAssets.gamepadButtons.xbox.faceBottom"));
     CHECK(!art::valid_path("") && !art::valid_path(".menu") && !art::valid_path("menu.") && !art::valid_path("menu..x"));
     CHECK(!art::valid_path("menu/x") && !art::valid_path("menu x") && !art::valid_path(std::string(256, 'a')));
+    // variants: "#grey" desaturates a copy (the secondary stone); an unknown variant is refused
+    std::string_view field;
+    CHECK(art::valid_path("menu.button.standaloneSmall.background#grey") && !art::valid_path("menu.button#sepia"));
+    CHECK(art::variant_of("menu.button.x#grey", &field) == art::Variant::grey && field == "menu.button.x");
+    CHECK(art::variant_of("menu.button.x", &field) == art::Variant::none && field == "menu.button.x");
+    uint8_t px[8] = {200, 100, 50, 255, 10, 10, 10, 128};
+    art::apply_variant(art::Variant::grey, px, 2);
+    const float y = 0.2126f * 200 + 0.7152f * 100 + 0.0722f * 50;
+    CHECK(std::abs(px[0] - (y + 0.12f * (200 - y))) <= 1 && std::abs(px[2] - (y + 0.12f * (50 - y))) <= 1 && px[3] == 255);
+    CHECK(px[4] == 10 && px[5] == 10 && px[7] == 128);  // grey stays grey, alpha untouched
     // what a field holds
     uint8_t g[16] = {};
     CHECK(art::empty_guid(g));
@@ -336,7 +350,59 @@ static void sounds() {
     CHECK(z.play(KILN_UI_SOUND_HOVER, 5, 0) && z.play(KILN_UI_SOUND_HOVER, 6, 0));
 }
 
+// A minimal sfnt: a table directory with head (unitsPerEm) and hhea (ascender, descender).
+static std::vector<uint8_t> sfnt(uint32_t tag, int upm, int asc, int desc) {
+    std::vector<uint8_t> b(12 + 2 * 16 + 54 + 36, 0);
+    auto be32 = [&](size_t at, uint32_t v) { b[at] = v >> 24, b[at + 1] = v >> 16, b[at + 2] = v >> 8, b[at + 3] = v; };
+    auto be16 = [&](size_t at, int v) { b[at] = static_cast<uint8_t>(v >> 8), b[at + 1] = static_cast<uint8_t>(v); };
+    be32(0, tag);
+    be16(4, 2);
+    std::memcpy(&b[12], "head", 4), be32(12 + 8, 44), be32(12 + 12, 54);
+    std::memcpy(&b[28], "hhea", 4), be32(28 + 8, 98), be32(28 + 12, 36);
+    be16(44 + 18, upm);
+    be16(98 + 4, asc), be16(98 + 6, desc);
+    return b;
+}
+
+static void font_metrics() {
+    namespace fm = kui::fontmetrics;
+    // Harmonique Display's own numbers (docs/re/game-ui.md): 1000 units per em, ascender 980, descender -220 -> 1.2 ems
+    auto h = sfnt(0x4f54544fu, 1000, 980, -220);
+    CHECK(near(fm::em_height(h.data(), h.size()), 1.2f));
+    // Noto Serif: 1000, 1069, -293 -> 1.362; a TrueType tag; a collection's first font
+    auto n = sfnt(0x00010000u, 1000, 1069, -293);
+    CHECK(near(fm::em_height(n.data(), n.size()), 1.362f));
+    std::vector<uint8_t> ttc(16, 0);
+    std::memcpy(ttc.data(), "ttcf", 4);
+    ttc[15] = 16;  // the first font at 16
+    ttc.insert(ttc.end(), n.begin(), n.end());
+    // the table offsets are from the file's start: shift them by 16
+    for (int i = 0; i < 2; ++i) {
+        uint8_t* o = &ttc[16 + 12 + i * 16 + 8];
+        const uint32_t v = fm::be32(o) + 16;
+        o[0] = v >> 24, o[1] = v >> 16, o[2] = v >> 8, o[3] = v;
+    }
+    CHECK(near(fm::em_height(ttc.data(), ttc.size()), 1.362f));
+    // nonsense: not a font, a missing table, upm 0, cut short
+    CHECK(fm::em_height(nullptr, 0) == 0);
+    auto bad = sfnt(0x12345678u, 1000, 980, -220);
+    CHECK(fm::em_height(bad.data(), bad.size()) == 0);
+    auto zero = sfnt(0x00010000u, 0, 980, -220);
+    CHECK(fm::em_height(zero.data(), zero.size()) == 0);
+    CHECK(fm::em_height(h.data(), 40) == 0);
+    // a real font on this machine, when there is one (Noto Serif's tables say 1.362)
+    std::ifstream f("/usr/share/fonts/noto/NotoSerif-Regular.ttf", std::ios::binary);
+    if (f) {
+        std::vector<uint8_t> real((std::istreambuf_iterator<char>(f)), {});
+        const float em = fm::em_height(real.data(), real.size());
+        CHECK(em > 1.2f && em < 1.5f);
+    }
+    // the design's sizes are ems: 24 units of body text is an ImGui size of 28.8 with Harmonique
+    CHECK(near(24 * fm::em_height(h.data(), h.size()), 28.8f));
+}
+
 int main() {
+    font_metrics();
     tokens();
     easing();
     scale();
