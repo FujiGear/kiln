@@ -486,3 +486,74 @@ fn take_settings_brings_the_snapshot_of_a_file_that_was_already_the_same() {
     assert!(alpha.defaults, "the copy's .schema snapshot came along");
     assert_eq!(alpha.keys.iter().map(|k| k.key.as_str()).collect::<Vec<_>>(), ["range"], "smash is at its default: not offered");
 }
+
+#[cfg(unix)]
+#[test]
+fn take_settings_checks_settings_and_schema_directories_before_writing() {
+    let t = tmp("take-linked");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    let cfg = dirs.profile(&own).join("config");
+    let other = t.0.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::create_dir(&cfg).unwrap();
+    std::os::unix::fs::symlink(&other, cfg.join(".schema")).unwrap();
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::Refused);
+    assert!(!cfg.join("alpha.json").exists());
+    assert!(std::fs::read_dir(&other).unwrap().next().is_none());
+}
+
+#[test]
+fn capture_checks_the_profile_id_before_reading_settings() {
+    let t = tmp("capture-invalid-profile");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let mut st = studio_of(&dirs, &t.0);
+    st.source.profile = "../other".to_owned();
+    studio::write_source(&st.dir, &st.source).unwrap();
+    assert!(studio::capture_report(&dirs, &st.dir, None).is_err());
+}
+
+/// Isolate peak RSS from other tests. The old take held both 24 MiB files in memory at once.
+#[cfg(target_os = "linux")]
+#[test]
+fn take_settings_streams_large_private_files() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "KILN_STUDIO_STREAM_TEST_DATA";
+    const SIZE: u64 = 24 * 1024 * 1024;
+    if let Some(data) = std::env::var_os(CHILD) {
+        let dirs = DataDirs::at(data);
+        let source = PathBuf::from(std::env::var_os("KILN_STUDIO_STREAM_TEST_SOURCE").unwrap());
+        let copy = std::env::var("KILN_STUDIO_STREAM_TEST_COPY").unwrap();
+        let peak_kib = || {
+            std::fs::read_to_string("/proc/self/status").unwrap().lines()
+                .find_map(|s| s.strip_prefix("VmHWM:")).unwrap().split_whitespace().next().unwrap().parse::<u64>().unwrap()
+        };
+        let before = peak_kib();
+        let result = studio::take_settings(&dirs, &source, &copy).unwrap();
+        assert!(peak_kib() < before + 16 * 1024, "whole settings files stayed in memory");
+        let kept = result.kept.unwrap().join("large.ini").metadata().unwrap();
+        assert_eq!(kept.len(), SIZE);
+        assert_eq!(kept.permissions().mode() & 0o777, 0o600);
+        return;
+    }
+    let t = tmp("stream-settings");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    for (id, size) in [(&own, SIZE), (&copy, SIZE + 1)] {
+        let cfg = dirs.profile(id).join("config");
+        put(&cfg, "large.ini", b"");
+        let file = std::fs::File::options().write(true).open(cfg.join("large.ini")).unwrap();
+        file.set_permissions(std::fs::Permissions::from_mode(0o600)).unwrap();
+        file.set_len(size).unwrap();
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "take_settings_streams_large_private_files", "--nocapture"])
+        .env(CHILD, &dirs.root).env("KILN_STUDIO_STREAM_TEST_SOURCE", &st.dir).env("KILN_STUDIO_STREAM_TEST_COPY", copy)
+        .output().unwrap();
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
+    let taken = dirs.profile(&own).join("config/large.ini").metadata().unwrap();
+    assert_eq!(taken.len(), SIZE + 1);
+    assert_eq!(taken.permissions().mode() & 0o777, 0o600);
+}

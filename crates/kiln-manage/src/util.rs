@@ -301,21 +301,53 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 /// has (`.<name>.<16 hex>.kiln-tmp`) and is created exclusively, so no file of the player's (or a hard link to one) is
 /// ever truncated through it, and a link of that name is never followed. It is removed when the write fails.
 pub fn write_atomic_exclusive(path: &Path, data: &[u8]) -> Result<()> {
-    use std::io::Write;
+    write_atomic_reader_exclusive(path, data, None)
+}
+
+/// Streams a file through the same exclusively created temporary sibling as [`write_atomic_exclusive`].
+pub(crate) fn copy_atomic_exclusive(from: &Path, to: &Path) -> Result<()> {
+    let file = std::fs::File::open(from).map_err(io_at(from, "opening"))?;
+    let perms = file.metadata().map_err(io_at(from, "inspecting"))?.permissions();
+    write_atomic_reader_exclusive(to, file, Some(perms))
+}
+
+pub(crate) fn write_atomic_reader_exclusive(path: &Path, mut source: impl std::io::Read, perms: Option<std::fs::Permissions>) -> Result<()> {
     let dir = path.parent().ok_or_else(|| Error::invalid(format!("{}: no parent folder", path.display())))?;
     std::fs::create_dir_all(dir).map_err(io_at(dir, "creating"))?;
     let name = path.file_name().ok_or_else(|| Error::invalid(format!("{}: no file name", path.display())))?.to_string_lossy().into_owned();
     for _ in 0..16 {
         let hex: String = random_bytes::<8>()?.iter().map(|b| format!("{b:02x}")).collect();
         let tmp = dir.join(format!(".{name}.{hex}.kiln-tmp"));
-        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        if perms.is_some() {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(0o600);
+        }
+        let mut f = match open.open(&tmp) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(io_at(&tmp, "writing")(e)),
         };
-        let written = f.write_all(data).map_err(io_at(&tmp, "writing")).and_then(|_| f.sync_all().map_err(io_at(&tmp, "flushing")));
+        let written = (|| {
+            std::io::copy(&mut source, &mut f).map_err(io_at(&tmp, "writing"))?;
+            if let Some(perms) = perms { f.set_permissions(perms).map_err(io_at(&tmp, "setting permissions"))?; }
+            f.sync_all().map_err(io_at(&tmp, "flushing"))
+        })();
+        // Windows opens files with delete sharing. Hold the actual open handle through the rename so
+        // cleanup can clear a copied read-only bit on this file, even if its temporary path was swapped.
+        #[cfg(not(windows))]
         drop(f);
         return written.and_then(|_| rename_replace(&tmp, path)).inspect_err(|_| {
+            #[cfg(windows)]
+            if let Ok(m) = f.metadata() {
+                let mut permissions = m.permissions();
+                if permissions.readonly() {
+                    permissions.set_readonly(false);
+                    let _ = f.set_permissions(permissions);
+                }
+            }
             let _ = std::fs::remove_file(&tmp);
         });
     }
