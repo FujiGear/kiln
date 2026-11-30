@@ -387,3 +387,245 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiPadFamily.Xbox = 1 -> Kiln.UiPadFamily
 [KILNX033]static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?
 [KILNX033]Kiln.UiPadFamily.Current = 0 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiButtonKind
+[KILNX033]Kiln.UiButtonKind.Destructive = 2 -> Kiln.UiButtonKind
+[KILNX033]Kiln.UiButtonKind.DestructivePlain = 3 -> Kiln.UiButtonKind
+[KILNX033]Kiln.UiButtonKind.Primary = 0 -> Kiln.UiButtonKind
+[KILNX033]Kiln.UiButtonKind.Secondary = 1 -> Kiln.UiButtonKind
+[KILNX033]Kiln.UiCardContent
+[KILNX033]Kiln.UiCardContent.Caption.get -> string?
+[KILNX033]Kiln.UiCardContent.Caption.init -> void
+[KILNX033]Kiln.UiCardContent.Height.get -> float
+[KILNX033]Kiln.UiCardContent.Height.init -> void
+[KILNX033]Kiln.UiCardContent.Image.get -> Kiln.UiImage?
+[KILNX033]Kiln.UiCardContent.Image.init -> void
+[KILNX033]Kiln.UiCardContent.Subtitle.get -> string?
+[KILNX033]Kiln.UiCardContent.Subtitle.init -> void
+[KILNX033]Kiln.UiCardContent.Title.get -> string?
+[KILNX033]Kiln.UiCardContent.Title.init -> void
+[KILNX033]Kiln.UiCardContent.UiCardContent() -> void
+[KILNX033]Kiln.UiDraw.ActionButton(string! label, Kiln.UiButtonKind kind = Kiln.UiButtonKind.Primary, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.BeginGamePanel(string! id, Kiln.UiPanelStyle style, float width = 0, float height = 0) -> bool
+[KILNX033]Kiln.UiDraw.Card(string! id, in Kiln.UiCardContent card, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.CheckOption(string! label, ref bool value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.Dropdown(string! label, ref int index, System.Collections.Generic.IReadOnlyList<string!>! choices, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.EndGamePanel() -> void
+[KILNX033]Kiln.UiDraw.FocusRing(float x0, float y0, float x1, float y1) -> void
+[KILNX033]Kiln.UiDraw.HintBar(System.Collections.Generic.IReadOnlyList<Kiln.UiHint>! hints) -> int
+[KILNX033]Kiln.UiDraw.InfoLine(string! text, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiDraw.InfoTip(string! text, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiDraw.ItemSlotTile(string! id, Kiln.UiImage? icon, Kiln.Color? rarity = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.KeyHint(Kiln.UiHintAction action, string! label) -> bool
+[KILNX033]Kiln.UiDraw.LastWidget.get -> Kiln.UiWidgetState
+[KILNX033]Kiln.UiDraw.ListRow(string! id, in Kiln.UiRowContent row, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.Meter(string! id, float fraction, string? label = null, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiDraw.PlaceNextWidget(float x0, float y0, float x1, float y1) -> void
+[KILNX033]Kiln.UiDraw.SearchField(string! id, ref string! text, string! placeholder = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.SectionDivider(string! caption, string? trailing = null) -> void
+[KILNX033]Kiln.UiDraw.StateBadge(string! text, Kiln.UiTone tone, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiDraw.TabStrip(string! id, System.Collections.Generic.IReadOnlyList<string!>! labels, ref int selected, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.TextBox(string! label, ref string! text, string! placeholder = "", int maxBytes = 256, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.Toggle(string! label, ref bool value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiDraw.ValueRow(string! key, string! value, Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiDraw.ValueSlider(string! label, ref float value, float min, float max, float step = 0, string! format = "", Kiln.UiWidgetOptions options = default(Kiln.UiWidgetOptions)) -> bool
+[KILNX033]Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiGlyphFamily.Auto = 0 -> Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiGlyphFamily.PlayStation = 2 -> Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiGlyphFamily.Switch = 3 -> Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiGlyphFamily.Xbox = 1 -> Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiHint
+[KILNX033]Kiln.UiHint.Action.get -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHint.Action.init -> void
+[KILNX033]Kiln.UiHint.Deconstruct(out Kiln.UiHintAction Action, out string! Label, out string? Key, out bool Disabled) -> void
+[KILNX033]Kiln.UiHint.Disabled.get -> bool
+[KILNX033]Kiln.UiHint.Disabled.init -> void
+[KILNX033]Kiln.UiHint.Equals(Kiln.UiHint other) -> bool
+[KILNX033]Kiln.UiHint.Key.get -> string?
+[KILNX033]Kiln.UiHint.Key.init -> void
+[KILNX033]Kiln.UiHint.Label.get -> string!
+[KILNX033]Kiln.UiHint.Label.init -> void
+[KILNX033]Kiln.UiHint.UiHint() -> void
+[KILNX033]Kiln.UiHint.UiHint(Kiln.UiHintAction Action, string! Label, string? Key = null, bool Disabled = false) -> void
+[KILNX033]Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Alt = 2 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Back = 1 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Confirm = 0 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.LeftTrigger = 6 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Menu = 10 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Move = 8 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Next = 5 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Previous = 4 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.RightTrigger = 7 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Scroll = 9 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.Search = 3 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiHintAction.View = 11 -> Kiln.UiHintAction
+[KILNX033]Kiln.UiInputDevice
+[KILNX033]Kiln.UiInputDevice.Gamepad = 1 -> Kiln.UiInputDevice
+[KILNX033]Kiln.UiInputDevice.KeyboardMouse = 0 -> Kiln.UiInputDevice
+[KILNX033]Kiln.UiListRange
+[KILNX033]Kiln.UiListRange.Contains(int row) -> bool
+[KILNX033]Kiln.UiListRange.Count.get -> int
+[KILNX033]Kiln.UiListRange.Enumerator
+[KILNX033]Kiln.UiListRange.Enumerator.Current.get -> int
+[KILNX033]Kiln.UiListRange.Enumerator.Enumerator() -> void
+[KILNX033]Kiln.UiListRange.Enumerator.MoveNext() -> bool
+[KILNX033]Kiln.UiListRange.First.get -> int
+[KILNX033]Kiln.UiListRange.GetEnumerator() -> Kiln.UiListRange.Enumerator
+[KILNX033]Kiln.UiListRange.Last.get -> int
+[KILNX033]Kiln.UiListRange.UiListRange() -> void
+[KILNX033]Kiln.UiPanelStyle
+[KILNX033]Kiln.UiPanelStyle.Book = 2 -> Kiln.UiPanelStyle
+[KILNX033]Kiln.UiPanelStyle.Framed = 1 -> Kiln.UiPanelStyle
+[KILNX033]Kiln.UiPanelStyle.Plain = 0 -> Kiln.UiPanelStyle
+[KILNX033]Kiln.UiRowContent
+[KILNX033]Kiln.UiRowContent.Badge.get -> string?
+[KILNX033]Kiln.UiRowContent.Badge.init -> void
+[KILNX033]Kiln.UiRowContent.Chevron.get -> bool
+[KILNX033]Kiln.UiRowContent.Chevron.init -> void
+[KILNX033]Kiln.UiRowContent.Height.get -> float
+[KILNX033]Kiln.UiRowContent.Height.init -> void
+[KILNX033]Kiln.UiRowContent.Icon.get -> Kiln.UiImage?
+[KILNX033]Kiln.UiRowContent.Icon.init -> void
+[KILNX033]Kiln.UiRowContent.SmallIcon.get -> bool
+[KILNX033]Kiln.UiRowContent.SmallIcon.init -> void
+[KILNX033]Kiln.UiRowContent.Subtitle.get -> string?
+[KILNX033]Kiln.UiRowContent.Subtitle.init -> void
+[KILNX033]Kiln.UiRowContent.Title.get -> string?
+[KILNX033]Kiln.UiRowContent.Title.init -> void
+[KILNX033]Kiln.UiRowContent.Tone.get -> Kiln.UiTone
+[KILNX033]Kiln.UiRowContent.Tone.init -> void
+[KILNX033]Kiln.UiRowContent.Trailing.get -> string?
+[KILNX033]Kiln.UiRowContent.Trailing.init -> void
+[KILNX033]Kiln.UiRowContent.UiRowContent() -> void
+[KILNX033]Kiln.UiScrollList
+[KILNX033]Kiln.UiScrollList.AtBottom.get -> bool
+[KILNX033]Kiln.UiScrollList.AtTop.get -> bool
+[KILNX033]Kiln.UiScrollList.Begin(Kiln.UiDraw! ui, string! id, int count, float rowUnits) -> bool
+[KILNX033]Kiln.UiScrollList.Count.get -> int
+[KILNX033]Kiln.UiScrollList.End() -> void
+[KILNX033]Kiln.UiScrollList.Fits.get -> bool
+[KILNX033]Kiln.UiScrollList.Focused.get -> bool
+[KILNX033]Kiln.UiScrollList.FullyVisible.get -> Kiln.UiListRange
+[KILNX033]Kiln.UiScrollList.Reveal() -> void
+[KILNX033]Kiln.UiScrollList.RowHeight.get -> float
+[KILNX033]Kiln.UiScrollList.Scroll.get -> float
+[KILNX033]Kiln.UiScrollList.Scrolled.get -> bool
+[KILNX033]Kiln.UiScrollList.ScrollMax.get -> float
+[KILNX033]Kiln.UiScrollList.ScrollToTop() -> void
+[KILNX033]Kiln.UiScrollList.Selected.get -> int
+[KILNX033]Kiln.UiScrollList.Selected.set -> void
+[KILNX033]Kiln.UiScrollList.SelectionMoved.get -> bool
+[KILNX033]Kiln.UiScrollList.UiScrollList() -> void
+[KILNX033]Kiln.UiScrollList.Visible.get -> Kiln.UiListRange
+[KILNX033]Kiln.UiTone
+[KILNX033]Kiln.UiTone.Bad = 4 -> Kiln.UiTone
+[KILNX033]Kiln.UiTone.Info = 2 -> Kiln.UiTone
+[KILNX033]Kiln.UiTone.Neutral = 0 -> Kiln.UiTone
+[KILNX033]Kiln.UiTone.Ok = 1 -> Kiln.UiTone
+[KILNX033]Kiln.UiTone.Warn = 3 -> Kiln.UiTone
+[KILNX033]Kiln.UiWidgetInput
+[KILNX033]Kiln.UiWidgetInput.Deconstruct(out Kiln.UiInputDevice Device, out Kiln.UiGlyphFamily Glyphs, out Kiln.UiGlyphFamily GlyphSetting, out bool Live, out bool PadConnected, out bool PointerMoved, out bool TextActive, out float LeftTrigger, out float RightTrigger, out System.Numerics.Vector2 RightStick, out Kiln.PadButtons PadHeld, out ulong Frame, out ulong DeviceFrame) -> void
+[KILNX033]Kiln.UiWidgetInput.Device.get -> Kiln.UiInputDevice
+[KILNX033]Kiln.UiWidgetInput.Device.init -> void
+[KILNX033]Kiln.UiWidgetInput.DeviceFrame.get -> ulong
+[KILNX033]Kiln.UiWidgetInput.DeviceFrame.init -> void
+[KILNX033]Kiln.UiWidgetInput.Equals(Kiln.UiWidgetInput other) -> bool
+[KILNX033]Kiln.UiWidgetInput.Frame.get -> ulong
+[KILNX033]Kiln.UiWidgetInput.Frame.init -> void
+[KILNX033]Kiln.UiWidgetInput.Glyphs.get -> Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiWidgetInput.Glyphs.init -> void
+[KILNX033]Kiln.UiWidgetInput.GlyphSetting.get -> Kiln.UiGlyphFamily
+[KILNX033]Kiln.UiWidgetInput.GlyphSetting.init -> void
+[KILNX033]Kiln.UiWidgetInput.LeftTrigger.get -> float
+[KILNX033]Kiln.UiWidgetInput.LeftTrigger.init -> void
+[KILNX033]Kiln.UiWidgetInput.Live.get -> bool
+[KILNX033]Kiln.UiWidgetInput.Live.init -> void
+[KILNX033]Kiln.UiWidgetInput.PadConnected.get -> bool
+[KILNX033]Kiln.UiWidgetInput.PadConnected.init -> void
+[KILNX033]Kiln.UiWidgetInput.PadHeld.get -> Kiln.PadButtons
+[KILNX033]Kiln.UiWidgetInput.PadHeld.init -> void
+[KILNX033]Kiln.UiWidgetInput.PointerMoved.get -> bool
+[KILNX033]Kiln.UiWidgetInput.PointerMoved.init -> void
+[KILNX033]Kiln.UiWidgetInput.RightStick.get -> System.Numerics.Vector2
+[KILNX033]Kiln.UiWidgetInput.RightStick.init -> void
+[KILNX033]Kiln.UiWidgetInput.RightTrigger.get -> float
+[KILNX033]Kiln.UiWidgetInput.RightTrigger.init -> void
+[KILNX033]Kiln.UiWidgetInput.TextActive.get -> bool
+[KILNX033]Kiln.UiWidgetInput.TextActive.init -> void
+[KILNX033]Kiln.UiWidgetInput.UiWidgetInput() -> void
+[KILNX033]Kiln.UiWidgetInput.UiWidgetInput(Kiln.UiInputDevice Device, Kiln.UiGlyphFamily Glyphs, Kiln.UiGlyphFamily GlyphSetting, bool Live, bool PadConnected, bool PointerMoved, bool TextActive, float LeftTrigger, float RightTrigger, System.Numerics.Vector2 RightStick, Kiln.PadButtons PadHeld, ulong Frame, ulong DeviceFrame) -> void
+[KILNX033]Kiln.UiWidgetOptions
+[KILNX033]Kiln.UiWidgetOptions.Compact.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.Compact.init -> void
+[KILNX033]Kiln.UiWidgetOptions.DefaultFocus.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.DefaultFocus.init -> void
+[KILNX033]Kiln.UiWidgetOptions.Disabled.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.Disabled.init -> void
+[KILNX033]Kiln.UiWidgetOptions.Error.get -> string?
+[KILNX033]Kiln.UiWidgetOptions.Error.init -> void
+[KILNX033]Kiln.UiWidgetOptions.Invalid.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.Invalid.init -> void
+[KILNX033]Kiln.UiWidgetOptions.NoFindKeys.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.NoFindKeys.init -> void
+[KILNX033]Kiln.UiWidgetOptions.Selected.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.Selected.init -> void
+[KILNX033]Kiln.UiWidgetOptions.UiWidgetOptions() -> void
+[KILNX033]Kiln.UiWidgetOptions.Width.get -> float
+[KILNX033]Kiln.UiWidgetOptions.Width.init -> void
+[KILNX033]Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Active = 16 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Cancelled = 256 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Changed = 2 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Clicked = 1 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Focused = 8 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.GestureBegin = 32 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.GestureEnd = 64 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Hovered = 4 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.None = 0 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetResult.Submitted = 128 -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgets
+[KILNX033]Kiln.UiWidgetState
+[KILNX033]Kiln.UiWidgetState.Active.get -> bool
+[KILNX033]Kiln.UiWidgetState.Cancelled.get -> bool
+[KILNX033]Kiln.UiWidgetState.Changed.get -> bool
+[KILNX033]Kiln.UiWidgetState.Clicked.get -> bool
+[KILNX033]Kiln.UiWidgetState.Deconstruct(out Kiln.UiWidgetResult Result, out float MinX, out float MinY, out float MaxX, out float MaxY, out uint Id) -> void
+[KILNX033]Kiln.UiWidgetState.Equals(Kiln.UiWidgetState other) -> bool
+[KILNX033]Kiln.UiWidgetState.Focused.get -> bool
+[KILNX033]Kiln.UiWidgetState.GestureBegin.get -> bool
+[KILNX033]Kiln.UiWidgetState.GestureEnd.get -> bool
+[KILNX033]Kiln.UiWidgetState.Height.get -> float
+[KILNX033]Kiln.UiWidgetState.Hovered.get -> bool
+[KILNX033]Kiln.UiWidgetState.Id.get -> uint
+[KILNX033]Kiln.UiWidgetState.Id.init -> void
+[KILNX033]Kiln.UiWidgetState.MaxX.get -> float
+[KILNX033]Kiln.UiWidgetState.MaxX.init -> void
+[KILNX033]Kiln.UiWidgetState.MaxY.get -> float
+[KILNX033]Kiln.UiWidgetState.MaxY.init -> void
+[KILNX033]Kiln.UiWidgetState.MinX.get -> float
+[KILNX033]Kiln.UiWidgetState.MinX.init -> void
+[KILNX033]Kiln.UiWidgetState.MinY.get -> float
+[KILNX033]Kiln.UiWidgetState.MinY.init -> void
+[KILNX033]Kiln.UiWidgetState.Result.get -> Kiln.UiWidgetResult
+[KILNX033]Kiln.UiWidgetState.Result.init -> void
+[KILNX033]Kiln.UiWidgetState.Submitted.get -> bool
+[KILNX033]Kiln.UiWidgetState.UiWidgetState() -> void
+[KILNX033]Kiln.UiWidgetState.UiWidgetState(Kiln.UiWidgetResult Result, float MinX, float MinY, float MaxX, float MaxY, uint Id) -> void
+[KILNX033]Kiln.UiWidgetState.Width.get -> float
+[KILNX033]override Kiln.UiHint.GetHashCode() -> int
+[KILNX033]override Kiln.UiWidgetInput.GetHashCode() -> int
+[KILNX033]override Kiln.UiWidgetState.GetHashCode() -> int
+[KILNX033]static Kiln.UiHint.operator !=(Kiln.UiHint left, Kiln.UiHint right) -> bool
+[KILNX033]static Kiln.UiHint.operator ==(Kiln.UiHint left, Kiln.UiHint right) -> bool
+[KILNX033]static Kiln.UiWidgetInput.operator !=(Kiln.UiWidgetInput left, Kiln.UiWidgetInput right) -> bool
+[KILNX033]static Kiln.UiWidgetInput.operator ==(Kiln.UiWidgetInput left, Kiln.UiWidgetInput right) -> bool
+[KILNX033]static Kiln.UiWidgets.Available.get -> bool
+[KILNX033]static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput
+[KILNX033]static Kiln.UiWidgetState.operator !=(Kiln.UiWidgetState left, Kiln.UiWidgetState right) -> bool
+[KILNX033]static Kiln.UiWidgetState.operator ==(Kiln.UiWidgetState left, Kiln.UiWidgetState right) -> bool
+~[KILNX033]override Kiln.UiHint.Equals(object obj) -> bool
+~[KILNX033]override Kiln.UiHint.ToString() -> string
+~[KILNX033]override Kiln.UiWidgetInput.Equals(object obj) -> bool
+~[KILNX033]override Kiln.UiWidgetInput.ToString() -> string
+~[KILNX033]override Kiln.UiWidgetState.Equals(object obj) -> bool
+~[KILNX033]override Kiln.UiWidgetState.ToString() -> string
