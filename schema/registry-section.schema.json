@@ -3259,6 +3259,87 @@
         }
       }
     },
+    "difficultyPresets": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "playerHealthFactor",
+            "playerManaFactor",
+            "playerStaminaFactor",
+            "playerBodyHeatFactor",
+            "playerDivingTimeFactor",
+            "enableDurability",
+            "enableStarvingDebuff",
+            "foodBuffDurationFactor",
+            "fromHungerToStarving",
+            "shroudTimeFactor",
+            "tombstoneMode",
+            "enableGliderTurbulences",
+            "weatherFrequency",
+            "fishingDifficulty",
+            "miningDamageFactor",
+            "plantGrowthSpeedFactor",
+            "resourceDropStackAmountFactor",
+            "factoryProductionSpeedFactor",
+            "perkUpgradeRecyclingFactor",
+            "perkCostFactor",
+            "experienceCombatFactor",
+            "experienceMiningFactor",
+            "experienceExplorationQuestsFactor",
+            "randomSpawnerAmount",
+            "aggroPoolAmount",
+            "enemyDamageFactor",
+            "enemyHealthFactor",
+            "enemyStaminaFactor",
+            "enemyPerceptionRangeFactor",
+            "bossDamageFactor",
+            "bossHealthFactor",
+            "threatBonus",
+            "pacifyAllEnemies",
+            "tamingStartleRepercussion",
+            "dayTimeDuration",
+            "nightTimeDuration",
+            "curseModifier",
+            "flameLevelFogRemoval"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the difficultyPresets registry (docs/kiln/modding/registries/difficultyPresets.md).",
+          "properties": {
+            "registry": {
+              "const": "difficultyPresets"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/difficultyPresets/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -3377,6 +3458,9 @@
         },
         {
           "$ref": "#/$defs/movement/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/difficultyPresets/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

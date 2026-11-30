@@ -148,3 +148,125 @@
 [KILNX031]Kiln.Registry.RegistryFieldOutcome.Won.get -> bool
 [KILNX031]override Kiln.Registry.RegistryFieldOutcome.ToString() -> string!
 [KILNX031]static Kiln.Registry.Registries.Outcomes() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryFieldOutcome!>!
+[KILNX031]Kiln.Registry.DifficultyPresetAggroPoolAmount
+[KILNX031]Kiln.Registry.DifficultyPresetAggroPoolAmount.Extreme = 3 -> Kiln.Registry.DifficultyPresetAggroPoolAmount
+[KILNX031]Kiln.Registry.DifficultyPresetAggroPoolAmount.Few = 0 -> Kiln.Registry.DifficultyPresetAggroPoolAmount
+[KILNX031]Kiln.Registry.DifficultyPresetAggroPoolAmount.Many = 2 -> Kiln.Registry.DifficultyPresetAggroPoolAmount
+[KILNX031]Kiln.Registry.DifficultyPresetAggroPoolAmount.Normal = 1 -> Kiln.Registry.DifficultyPresetAggroPoolAmount
+[KILNX031]Kiln.Registry.DifficultyPresetCurseModifier
+[KILNX031]Kiln.Registry.DifficultyPresetCurseModifier.Easy = 0 -> Kiln.Registry.DifficultyPresetCurseModifier
+[KILNX031]Kiln.Registry.DifficultyPresetCurseModifier.Hard = 2 -> Kiln.Registry.DifficultyPresetCurseModifier
+[KILNX031]Kiln.Registry.DifficultyPresetCurseModifier.Normal = 1 -> Kiln.Registry.DifficultyPresetCurseModifier
+[KILNX031]Kiln.Registry.DifficultyPresetEntry
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.AggroPoolAmount.get -> Kiln.Registry.DifficultyPresetAggroPoolAmount
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.AggroPoolAmount.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.BossDamageFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.BossDamageFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.BossHealthFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.BossHealthFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.CurseModifier.get -> Kiln.Registry.DifficultyPresetCurseModifier
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.CurseModifier.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.DayTimeDuration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.DayTimeDuration.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnableDurability.get -> bool
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnableDurability.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnableGliderTurbulences.get -> bool
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnableGliderTurbulences.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnableStarvingDebuff.get -> bool
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnableStarvingDebuff.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyDamageFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyDamageFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyHealthFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyHealthFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyPerceptionRangeFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyPerceptionRangeFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyStaminaFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.EnemyStaminaFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ExperienceCombatFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ExperienceCombatFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ExperienceExplorationQuestsFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ExperienceExplorationQuestsFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ExperienceMiningFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ExperienceMiningFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FactoryProductionSpeedFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FactoryProductionSpeedFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FishingDifficulty.get -> Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FishingDifficulty.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FlameLevelFogRemoval.get -> int
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FlameLevelFogRemoval.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FoodBuffDurationFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FoodBuffDurationFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FromHungerToStarving.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.FromHungerToStarving.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.MiningDamageFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.MiningDamageFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.NightTimeDuration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.NightTimeDuration.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PacifyAllEnemies.get -> bool
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PacifyAllEnemies.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PerkCostFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PerkCostFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PerkUpgradeRecyclingFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PerkUpgradeRecyclingFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlantGrowthSpeedFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlantGrowthSpeedFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerBodyHeatFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerBodyHeatFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerDivingTimeFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerDivingTimeFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerHealthFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerHealthFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerManaFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerManaFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerStaminaFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PlayerStaminaFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.PresetId.get -> Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.RandomSpawnerAmount.get -> Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.RandomSpawnerAmount.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ResourceDropStackAmountFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ResourceDropStackAmountFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ShroudTimeFactor.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ShroudTimeFactor.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.TamingStartleRepercussion.get -> Kiln.Registry.DifficultyPresetTamingStartleRepercussion
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.TamingStartleRepercussion.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ThreatBonus.get -> double
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.ThreatBonus.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.TombstoneMode.get -> Kiln.Registry.DifficultyPresetTombstoneMode
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.TombstoneMode.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.WeatherFrequency.get -> Kiln.Registry.DifficultyPresetWeatherFrequency
+[KILNX031]Kiln.Registry.DifficultyPresetEntry.WeatherFrequency.set -> void
+[KILNX031]Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetFishingDifficulty.Easy = 1 -> Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetFishingDifficulty.Hard = 3 -> Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetFishingDifficulty.Normal = 2 -> Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetFishingDifficulty.VeryEasy = 0 -> Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetFishingDifficulty.VeryHard = 4 -> Kiln.Registry.DifficultyPresetFishingDifficulty
+[KILNX031]Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetIdentity.Custom = 4 -> Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetIdentity.Default = 0 -> Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetIdentity.Hard = 2 -> Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetIdentity.Relaxed = 1 -> Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetIdentity.Survival = 3 -> Kiln.Registry.DifficultyPresetIdentity
+[KILNX031]Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetRandomSpawnerAmount.Automatic = 4 -> Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetRandomSpawnerAmount.Extreme = 3 -> Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetRandomSpawnerAmount.Few = 0 -> Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetRandomSpawnerAmount.Many = 2 -> Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetRandomSpawnerAmount.Normal = 1 -> Kiln.Registry.DifficultyPresetRandomSpawnerAmount
+[KILNX031]Kiln.Registry.DifficultyPresetTamingStartleRepercussion
+[KILNX031]Kiln.Registry.DifficultyPresetTamingStartleRepercussion.KeepProgress = 0 -> Kiln.Registry.DifficultyPresetTamingStartleRepercussion
+[KILNX031]Kiln.Registry.DifficultyPresetTamingStartleRepercussion.LoseAllProgress = 2 -> Kiln.Registry.DifficultyPresetTamingStartleRepercussion
+[KILNX031]Kiln.Registry.DifficultyPresetTamingStartleRepercussion.LoseSomeProgress = 1 -> Kiln.Registry.DifficultyPresetTamingStartleRepercussion
+[KILNX031]Kiln.Registry.DifficultyPresetTombstoneMode
+[KILNX031]Kiln.Registry.DifficultyPresetTombstoneMode.AddBackpackMaterials = 0 -> Kiln.Registry.DifficultyPresetTombstoneMode
+[KILNX031]Kiln.Registry.DifficultyPresetTombstoneMode.Everything = 1 -> Kiln.Registry.DifficultyPresetTombstoneMode
+[KILNX031]Kiln.Registry.DifficultyPresetTombstoneMode.NoTombstone = 2 -> Kiln.Registry.DifficultyPresetTombstoneMode
+[KILNX031]Kiln.Registry.DifficultyPresetWeatherFrequency
+[KILNX031]Kiln.Registry.DifficultyPresetWeatherFrequency.Disabled = 0 -> Kiln.Registry.DifficultyPresetWeatherFrequency
+[KILNX031]Kiln.Registry.DifficultyPresetWeatherFrequency.Normal = 2 -> Kiln.Registry.DifficultyPresetWeatherFrequency
+[KILNX031]Kiln.Registry.DifficultyPresetWeatherFrequency.Often = 3 -> Kiln.Registry.DifficultyPresetWeatherFrequency
+[KILNX031]Kiln.Registry.DifficultyPresetWeatherFrequency.Rare = 1 -> Kiln.Registry.DifficultyPresetWeatherFrequency

@@ -6949,6 +6949,433 @@
         }
       },
       "retired": {}
+    },
+    "difficultyPresets": {
+      "id": 46,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "presetId": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "default",
+            "relaxed",
+            "hard",
+            "survival",
+            "custom"
+          ]
+        },
+        "playerHealthFactor": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerManaFactor": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerStaminaFactor": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerBodyHeatFactor": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "playerDivingTimeFactor": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enableDurability": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "enableStarvingDebuff": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "foodBuffDurationFactor": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "fromHungerToStarving": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "shroudTimeFactor": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "tombstoneMode": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "addBackpackMaterials",
+            "everything",
+            "noTombstone"
+          ]
+        },
+        "enableGliderTurbulences": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "weatherFrequency": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "disabled",
+            "rare",
+            "normal",
+            "often"
+          ]
+        },
+        "fishingDifficulty": {
+          "id": 15,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "veryEasy",
+            "easy",
+            "normal",
+            "hard",
+            "veryHard"
+          ]
+        },
+        "miningDamageFactor": {
+          "id": 16,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "plantGrowthSpeedFactor": {
+          "id": 17,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "resourceDropStackAmountFactor": {
+          "id": 18,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "factoryProductionSpeedFactor": {
+          "id": 19,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "perkUpgradeRecyclingFactor": {
+          "id": 20,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "perkCostFactor": {
+          "id": 21,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "experienceCombatFactor": {
+          "id": 22,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "experienceMiningFactor": {
+          "id": 23,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "experienceExplorationQuestsFactor": {
+          "id": 24,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "randomSpawnerAmount": {
+          "id": 25,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "few",
+            "normal",
+            "many",
+            "extreme",
+            "automatic"
+          ]
+        },
+        "aggroPoolAmount": {
+          "id": 26,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "few",
+            "normal",
+            "many",
+            "extreme"
+          ]
+        },
+        "enemyDamageFactor": {
+          "id": 27,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyHealthFactor": {
+          "id": 28,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyStaminaFactor": {
+          "id": 29,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "enemyPerceptionRangeFactor": {
+          "id": 30,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "bossDamageFactor": {
+          "id": 31,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "bossHealthFactor": {
+          "id": 32,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "threatBonus": {
+          "id": 33,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "pacifyAllEnemies": {
+          "id": 34,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "tamingStartleRepercussion": {
+          "id": 35,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "keepProgress",
+            "loseSomeProgress",
+            "loseAllProgress"
+          ]
+        },
+        "dayTimeDuration": {
+          "id": 36,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "nightTimeDuration": {
+          "id": 37,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -9223372036.854776,
+          "max": 9223372036.854776
+        },
+        "curseModifier": {
+          "id": 38,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "easy",
+            "normal",
+            "hard"
+          ]
+        },
+        "flameLevelFogRemoval": {
+          "id": 39,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}

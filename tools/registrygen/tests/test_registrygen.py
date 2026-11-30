@@ -1120,6 +1120,75 @@ class Repository(unittest.TestCase):
         readme = (REPO / "docs" / "kiln" / "modding" / "registries" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("`maxAlive: 0` stops", readme)
 
+    def test_difficulty_presets_registry(self):
+        """The four named presets, never array positions; 38 full-range settings and a read-only identity.
+        Boot/restart, server outcomes: a joining client needs no local preset copy. The menu is a separate resource."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        reg = m.registries["difficultyPresets"]
+        self.assertEqual((reg.type_name, reg.version, reg.doc["stability"], reg.doc["experimentalId"]),
+                         ("DifficultyPreset", "0.1.0", "experimental", "KILNX031"))
+        self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
+        self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
+        self.assertIn("Default, Relaxed, Hard and Survival", reg.doc["ids"]["names"])
+        self.assertIn("Since 0.2.0-dev.32.2", reg.doc["doc"])
+        floats = {"playerHealthFactor", "playerManaFactor", "playerStaminaFactor", "playerBodyHeatFactor", "playerDivingTimeFactor",
+                  "foodBuffDurationFactor", "shroudTimeFactor", "miningDamageFactor", "plantGrowthSpeedFactor",
+                  "resourceDropStackAmountFactor", "factoryProductionSpeedFactor", "perkUpgradeRecyclingFactor", "perkCostFactor",
+                  "experienceCombatFactor", "experienceMiningFactor", "experienceExplorationQuestsFactor", "enemyDamageFactor",
+                  "enemyHealthFactor", "enemyStaminaFactor", "enemyPerceptionRangeFactor", "bossDamageFactor", "bossHealthFactor", "threatBonus"}
+        bools = {"enableDurability", "enableStarvingDebuff", "enableGliderTurbulences", "pacifyAllEnemies"}
+        times = {"fromHungerToStarving", "dayTimeDuration", "nightTimeDuration"}
+        enums = {"presetId": ["default", "relaxed", "hard", "survival", "custom"],
+                 "tombstoneMode": ["addBackpackMaterials", "everything", "noTombstone"],
+                 "weatherFrequency": ["disabled", "rare", "normal", "often"],
+                 "fishingDifficulty": ["veryEasy", "easy", "normal", "hard", "veryHard"],
+                 "randomSpawnerAmount": ["few", "normal", "many", "extreme", "automatic"],
+                 "aggroPoolAmount": ["few", "normal", "many", "extreme"],
+                 "tamingStartleRepercussion": ["keepProgress", "loseSomeProgress", "loseAllProgress"],
+                 "curseModifier": ["easy", "normal", "hard"]}
+        rows = {r.path: r for r in reg.rows}
+        self.assertEqual(set(rows), floats | bools | times | set(enums) | {"flameLevelFogRemoval"})
+        self.assertEqual(len(rows), 39)  # 38 settings plus the preset's read-only identity
+        mapping = json.loads((REPO / "regmap/common/difficultyPresets.json").read_text(encoding="utf-8"))
+        source = mapping["entries"]
+        self.assertEqual(source, {"kind": "array", "resourceType": "keen::GameSettingsPresetsResource", "array": "presets", "name": "presetId"})
+        self.assertEqual(set(mapping["rows"]), set(rows))
+        for name, row in rows.items():
+            with self.subTest(field=name):
+                self.assertEqual((row.applies, row.spec["joinedClient"], row.read_only), ("restart", "serverOnly", name == "presetId"))
+                rm = mapping["rows"][name]
+                self.assertEqual((rm["paths"], rm["read"], rm["backend"], rm.get("clientNeeds", False)),
+                                 (["presetId" if name == "presetId" else "settings." + name], "restart", "none" if name == "presetId" else "boot", False))
+                if name in floats:
+                    self.assertEqual((row.kind, row.ops, row.spec["min"], row.spec["max"]),
+                                     ("float", "number", -3.4028234663852886e+38, 3.4028234663852886e+38))
+                elif name in times:
+                    self.assertEqual((row.kind, row.ops, row.spec["unit"], row.spec["min"], row.spec["max"]),
+                                     ("time", "number", "s", -(2 ** 63) / 1e9, (2 ** 63 - 1) / 1e9))
+                elif name in bools:
+                    self.assertEqual((row.kind, row.ops), ("bool", "set"))
+                elif name in enums:
+                    self.assertEqual((row.kind, row.spec["values"]), ("enum", enums[name]))
+                    self.assertEqual(rm["values"], {v: v[0].upper() + v[1:] for v in enums[name]})
+                else:
+                    self.assertEqual((row.kind, row.ops, row.spec["min"], row.spec["max"]), ("int", "number", 0, 255))
+        self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyPresets"]["id"], 46)
+        # model_bytes -> gd::node_json -> leaf_json decodes the reflected enum as a string; Model::entries uses it as name.
+        # Pin the id-rule half on the native array's real order and a permutation, never supplying an array-index name.
+        import regmap_ids
+        names = ["Relaxed", "Hard", "Default", "Survival"]
+        for ordered in (names, list(reversed(names)), names[1:] + names[:1]):
+            ids, notes = regmap_ids.derive("difficultyPresets", source, {}, [{"name": n} for n in ordered])
+            self.assertEqual(ids, ["game:" + n.lower() for n in ordered])
+            self.assertEqual(notes, [])
+        cs = rg.CsWriter(m, rg.read_lock(REPO), reg).render()
+        self.assertIn("public DifficultyPresetIdentity PresetId =>", cs)
+        self.assertIn("Since 0.2.0-dev.32.2", cs)
+        section = rg.render(m, rg.read_lock(REPO))["schema/registry-section.schema.json"]
+        fields = json.loads(section)["$defs"]["difficultyPresets"]["$defs"]["field"]["enum"]
+        self.assertEqual(set(fields), set(rows) - {"presetId"})
+
     def test_movement_registry(self):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step
