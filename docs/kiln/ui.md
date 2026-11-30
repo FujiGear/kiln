@@ -1597,10 +1597,13 @@ How the game side works, and what still has to be checked on a real client: [doc
 While the stand-alone Kiln menu, a Kiln screen with `DimBackground` (the default) or a Kiln window with `Interactive` (the default) is
 open, the world behind is blurred and dimmed like behind the game's own tabbed menus: kiln.screen's backdrop, drawn under Kiln's overlay
 ([services/screen.md](services/screen.md#the-backdrop-since-020-dev322)). The page inside the game's main menu, HUD lines, toasts and
-windows that take no input leave the world as it is. The player's setting `blurBehindMenus` (Kiln's config
-`kiln/config/backdrop-client.json`, Mods page > **Kiln settings**): `On` (blurred and dimmed), `DimOnly` (dimmed, sharp), `Off` (Kiln's
-plain dark layer, as before). Where kiln.screen cannot draw it (switched off, failed, too slow even dimmed on this GPU, an older Kiln),
-the menu and the screens draw their plain dark layer instead (`UiBackdrop.FlatDim`).
+windows that take no input leave the world as it is. Windows and screens of a mod made for a mod API older than 0.2.35 (its
+`kilnBuild.api`, else the lowest version its `apiVersion` admits) never ask for it: they show the world as they always did (a screen
+that dims keeps its plain dark layer). A window can opt out; Kiln's own windows over a game screen (the map's right-click menu, item
+details) and its developer tools do. The player's setting `blurBehindMenus` (Kiln's config `kiln/config/backdrop-client.json`, Mods page >
+**Kiln settings**): `On` (blurred and dimmed), `DimOnly` (Kiln's plain dark layer as before, no GPU pass: the world stays sharp), `Off`
+(nothing behind Kiln's screens and windows; the stand-alone menu keeps its plain layer, which its text needs). Where kiln.screen cannot
+draw it (switched off, failed, too slow on this GPU, an older Kiln), `On` falls back to the plain dark layer (`UiBackdrop.FlatDim`).
 
 ## C (native plugins)
 Key callbacks: `subscribe_key` gets keyboard keys only, as it always did, so a plugin built against an older `kiln_ui.h`

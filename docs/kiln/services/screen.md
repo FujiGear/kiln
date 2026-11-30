@@ -80,31 +80,42 @@ The world behind Kiln's menu and windows, calmed like behind the game's own tabb
 while Kiln's menu is open over the game (the pause menu's **Mods**, the menu key in a world), a Kiln screen that dims its background
 (`UiScreenOptions.DimBackground`, on by default) or a Kiln window that takes input (`UiWindowOptions.Interactive`, on by default) is open.
 The Kiln page inside the game's main menu has none (the game draws its own background there), nor do HUD lines, toasts and windows that
-take no input. Kiln.Ui: `UiBackdrop.cs`; [ui.md](../ui.md#the-world-behind-since-020-dev322).
+take no input. Windows and screens of a mod made for an older mod API than 0.2.35 never ask (a published mod cannot opt out, so they
+show the world as they always did); a window can opt out, and Kiln's own windows over a game screen (the map's menu, item details) and
+its developer tools do. Kiln.Ui: `UiBackdrop.cs`; [ui.md](../ui.md#the-world-behind-since-020-dev322).
 
 - **Blurred** (the player's setting `On`, the default): the game's frosted glass, from its own data (`RenderSystemResource.frostedGlass`):
   highlights soft-clipped from 0.6 with a 0.4 shoulder (on the largest channel, so a colour keeps its hue: the sky or a fire behind the
   menu does not bloom), three halvings to an eighth of the size, a Gaussian of sigma 1.2 texels there, then less colour (saturation 0.72),
   the game's grey tint `#c0c0c0` and its menu darkener `#909090` at 112/255 multiplying (together about 0.36 in linear light), and darker
-  edges (`#10141e`, 0.53 at the corners); back up to full size through two bilinear steps. All in linear light.
-- **Dimmed only** (`DimOnly`): the same look without the blur: the world stays sharp.
-- **Off**: no backdrop; Kiln's menu and screens darken the world with their own plain layer, as before 0.2.0-dev.32.2.
+  edges (`#10141e`, 0.53 at the corners); back up to full size through two bilinear steps. The halvings, the Gaussian and the look run in
+  linear light; the two steps up read the eighth already encoded (a filtered read of a picture that smooth differs from one in linear
+  light by less than a step of the format).
+- **Dimmed only** (`DimOnly`): no kiln.screen pass at all: Kiln's menu and screens darken the world with their own plain layer, as before
+  0.2.0-dev.32.2; the world stays sharp. kiln.screen's own dim (`KILN_SCREEN_BACKDROP_DIM`, for native plugins) is the frame's copy and a
+  full-size step, as costly as the blur on a weak GPU (the table below), so the setting meant to save the GPU does not use it.
+- **Off**: nothing behind Kiln's windows and screens, the world as it is. The stand-alone Kiln menu keeps its plain dark layer: its page
+  has no panel behind its text.
 - It fades in over 0.22 s from the first frame it can be drawn and out over 0.15 s (the approved design's open and close); a change of the
   setting shows at the next frame, also with the menu open.
 - It is drawn after the screen effects (they are calmed with the picture, the game's HUD and menus too) and under Kiln's overlay.
-- Every swapchain format kiln.screen reads: 8-bit sRGB (UNORM or SRGB), 10-bit HDR10 (PQ, white at 203 cd/m²) and scRGB. The blur and
-  the look run in linear light and are encoded back, so HDR is right: a 10000 cd/m² highlight behind a menu stays under SDR white.
+- Every swapchain format kiln.screen reads: 8-bit sRGB (UNORM or SRGB), 10-bit HDR10 (PQ, white at 203 cd/m²) and scRGB (read with the
+  same white: its 1.0 is 80 cd/m², so 203 cd/m² is 2.54). The blur and the look run in linear light and are encoded back, so HDR is right
+  and both HDR swapchains look the same: a 10000 cd/m² highlight behind a menu stays under SDR white.
 
 **The setting** `blurBehindMenus` (`On`, `DimOnly`, `Off`): Kiln's config `kiln/config/backdrop-client.json`, on the Mods page under
 **Kiln settings**.
 
 **Where it steps down by itself**
 - The blur's images cannot be made: dimmed only (`screen: the blur cannot run (<why>): the backdrop is dimmed only`).
+- A swapchain format the GPU cannot blend into (no mandatory support for `A2R10G10B10`): the blur shows without its fade.
 - Low end: kiln.screen times its own frames with a backdrop (GPU timestamps; frames with screen effects are not timed). When the fastest
-  of 31 blurred frames took longer than **3 ms**, it is dimmed only; when the fastest of 31 dimmed frames did too, it steps aside and
-  Kiln's menus dim the world themselves (`screen: the blur takes 4.11 ms a frame on this GPU at 3840x2160 (budget 3.0 ms): dimmed only`).
-  The fastest frame, not the usual one: a GPU that idles at low clocks while the menu is open is not taken for a slow one. A new
-  swapchain (another size) is measured again.
+  of 31 frames took longer than **3 ms**, it steps aside on that swapchain and Kiln's menus dim the world themselves with their plain
+  layer, no GPU pass (`screen: the backdrop takes 4.11 ms a frame on this GPU at 3840x2160 blurred (budget 3.0 ms): Kiln's menus dim the
+  game themselves`). Not to kiln.screen's dim first: it costs as much where it matters. The fastest frame, not the usual one: frames slowed
+  by the game's own work running beside them do not count; a GPU held at low clocks for all 31 frames can still be taken for a slow one.
+  It never steps back up on that swapchain (no flapping); the next swapchain (another size, a new window) is measured again, also when
+  the slow one went while the backdrop was released.
 - kiln.screen is off (`kiln/config/screen.json`, `KILN_UI_DISABLE=1`), failed, or cannot read the swapchain, or the backdrop could not
   be built (`screen: the backdrop is off, Kiln's menus dim the game themselves: <why>`; the effects go on): Kiln's plain dim.
 - With frame generation (OptiScaler, Streamline) Kiln's overlay does not draw, so there is neither menu nor backdrop (as before).
@@ -118,10 +129,10 @@ GPU time per frame (`tests/test_gpu.py --bench`: frames back to back, the pass's
 | GPU | | 1920x1080 | 2560x1440 | 3840x2160 |
 |---|---|---|---|---|
 | NVIDIA RTX 3080 Ti | blurred | 0.08 ms | 0.13 ms | 0.27 ms |
-| | dimmed | 0.05 ms | 0.09 ms | 0.18 ms |
+| | dimmed (`KILN_SCREEN_BACKDROP_DIM`) | 0.05 ms | 0.09 ms | 0.18 ms |
 | | one screen effect, for scale | 0.07 ms | 0.10 ms | 0.22 ms |
 | AMD Raphael iGPU (RADV, 2 CUs) | blurred | 1.2 ms | 2.1 ms | 4.7 ms |
-| | dimmed | 1.2 ms | 2.1 ms | 4.7 ms |
+| | dimmed (`KILN_SCREEN_BACKDROP_DIM`) | 1.2 ms | 2.1 ms | 4.7 ms |
 | | one screen effect | 1.7 ms | 3.1 ms | 7.0 ms |
 
 The CPU, in the present: in the runner under the validation layer about 0.4 ms a frame blurred (eight steps recorded) and 0.25 ms
@@ -169,9 +180,9 @@ python3 native/services/screen/tests/test_gpu.py --device RADV --validate
 synchronization validation: every effect and combination against a reference written in Python on five swapchain formats, the fades reaching the pixels, a
 real swapchain on `VK_EXT_headless_surface` where the driver offers one (with a resize), failures made by a wrapped `vkGetDeviceProcAddr` (each turns it off
 and every later frame is the game's, byte for byte), and the cost. The backdrop: blurred and dimmed against the Python reference of every step on the five
-formats (also at an odd size), an HDR highlight, the strength and the fades blended in the swapchain's own values, an effect under it, the build waiting
-and the frames after it the game's byte for byte, its levels freed and built again, the low-end rule (a tiny budget: blurred, dimmed, stepped aside, a new
-swapchain measured again), no memory for the blur (dimmed only), a backdrop that cannot be built (off, the effects go on). `--bench` times effect, blur and
+formats (also at an odd size), an HDR highlight on HDR10 and scRGB, the strength and the fades blended in the swapchain's own values, an effect under it, the build waiting
+and the frames after it the game's byte for byte, its levels freed and built again, the low-end rule (a tiny budget: blurred, stepped aside, a new
+swapchain measured again, also after an idle release), no memory for the blur (dimmed only), a format that cannot blend (no fade), a backdrop that cannot be built (off, the effects go on). `--bench` times effect, blur and
 dim back to back. `mods/tests/screen-test` on a dedicated server checks the blocks and the relay; with
 `fixtures/screen_client.py` connected, `/screentest relay` checks every byte the relay sends.
 
@@ -191,7 +202,8 @@ The backdrop, in a world (no test mod needed):
 | Do | You should see | `kiln.log` |
 |---|---|---|
 | Open Kiln's menu (pause menu **Mods**, or the menu key) | The world and the HUD behind it blur and darken over a fifth of a second, a little darker at the edges; Kiln's menu sharp on top. Closing it, the world comes back sharp | the first time `screen: backdrop built for WxH ...` and `screen: first backdrop drawn (blurred and dimmed, ...)` |
-| Kiln settings, `blurBehindMenus` `DimOnly` | At once the world behind is sharp again, still darkened | `screen: first backdrop drawn (dimmed, ...)` |
-| `blurBehindMenus` `Off` | Kiln's plain dark layer, as before | |
+| Kiln settings, `blurBehindMenus` `DimOnly` | At once the world behind is sharp again, darkened by Kiln's plain layer (no vignette) | |
+| `blurBehindMenus` `Off` | Kiln's menu keeps its plain dark layer; behind a Kiln screen or window the world is as it is | |
 | HDR on (format 64) | As in SDR: no glowing sky or fire behind the menu, the same darkness | |
-| A mod window that takes input (a Ledger) | The world blurs behind it while it is open | |
+| A window that takes input of a mod made for mod API 0.2.35 or later | The world blurs behind it while it is open | |
+| A window of a mod made before (a Ledger built for 0.2.34), the map's right-click menu | The world (the map) stays as it is behind it | |
