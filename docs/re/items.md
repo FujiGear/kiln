@@ -1128,4 +1128,14 @@ by the slot transfer, after its own op 7. No op 4 of a layout leaves a cell that
 pass records nothing. The executor still compares the terminal state (a slot pointing at the wrong cell is
 `Indeterminate` / InvariantFailure), so a game update that changed this pass is caught, never silently kept.
 
+**Slots and cells a layout leaves out (review).** EquipItem asks `EquipLocationKind` first (`0x1b4fbd`): for kind 4 (the
+EquipmentSlotTypes 1-12 and 36, section 22: the ranged weapon's RangeWeapon 5, arrows 6, spells 7, bait 8) with
+`EquipInPlaceOwned(cell)` true (`0x1b4fdb`: a cell of the player's own inventories) it only queues SelectEquipment with that
+cell (`0x1b5011`) and moves nothing; otherwise (`0x1b501b`) it moves the stack into the cell the slot's selection names, or
+the first free cell of a link of category 4 (Generic, `0x1b5059` with `bl` = the kind). Neither is a fill into the slot's
+own cell, so the ranged weapon slot (12) is left out of layouts with 14-16. And a cell a selection names (an item selected
+where it lies, also an empty one a spent stack left) is never a layout cell: an item moved there would be what that slot
+holds after the commit (the terminal check failed on it: `Indeterminate`). Read from the lane's listing of `0x1b4e70`
+(out/next-enhok/scratch/equip_1b4e70.asm of the dev.32 wave); not run.
+
 **Not shown:** a run in the game (no lab); the second commit loop (`0x1afd1c..`) was not read in full; the client's view.
