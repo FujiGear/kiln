@@ -155,16 +155,16 @@ void tone_glyph(ImDrawList* d, uint32_t tone, const Box& b, ImU32 col, float s) 
     const ImVec2 c((b.x0 + b.x1) * 0.5f, (b.y0 + b.y1) * 0.5f);
     const float r = b.w() * 0.5f, th = 2.2f * s;
     switch (tone) {
-        case KILN_UI_TONE_OK:
+        case KILN_UI_CHROME_TONE_OK:
             d->AddPolyline(std::array<ImVec2, 3>{ImVec2(c.x - r * 0.75f, c.y), ImVec2(c.x - r * 0.2f, c.y + r * 0.55f),
                                                  ImVec2(c.x + r * 0.8f, c.y - r * 0.6f)}.data(), 3, col, 0, th);
             break;
-        case KILN_UI_TONE_WARN:
+        case KILN_UI_CHROME_TONE_WARN:
             d->AddTriangleFilled(ImVec2(c.x, b.y0 + r * 0.1f), ImVec2(b.x1, b.y1 - r * 0.1f), ImVec2(b.x0, b.y1 - r * 0.1f), col);
             d->AddRectFilled(ImVec2(c.x - th * 0.5f, c.y - r * 0.3f), ImVec2(c.x + th * 0.5f, c.y + r * 0.3f), IM_COL32(40, 45, 61, 255));
             d->AddRectFilled(ImVec2(c.x - th * 0.5f, c.y + r * 0.45f), ImVec2(c.x + th * 0.5f, c.y + r * 0.45f + th), IM_COL32(40, 45, 61, 255));
             break;
-        case KILN_UI_TONE_BAD: cross(d, c, r * 0.62f, col, th * 1.3f); break;  // the game's "missing" cross, as its art
+        case KILN_UI_CHROME_TONE_BAD: cross(d, c, r * 0.62f, col, th * 1.3f); break;  // the game's "missing" cross, as its art
         default:
             d->AddCircleFilled(c, r * 0.95f, col);
             d->AddRectFilled(ImVec2(c.x - th * 0.5f, c.y - r * 0.15f), ImVec2(c.x + th * 0.5f, c.y + r * 0.55f), IM_COL32(40, 45, 61, 255));

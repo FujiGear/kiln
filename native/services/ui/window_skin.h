@@ -49,7 +49,7 @@ inline constexpr float kStackLimitY = 300;      // the stack grows up to here (u
 }  // namespace units
 
 // The game's own icons of the four notice tones (FbUiBundle.icons.genericIcons: white masks the tone's colour tints),
-// KILN_UI_TONE_* order; Kiln draws its own glyph where one is not there.
+// KILN_UI_CHROME_TONE_* order; Kiln draws its own glyph where one is not there.
 // Error is the game's cross ("missing"), the pair of Success's check mark (its "unfulfilled" is the empty box of an unmet
 // requirement, not an error).
 inline constexpr const char* kToneArt[4] = {"icons.genericIcons.infoCircle", "icons.genericIcons.checkmark",

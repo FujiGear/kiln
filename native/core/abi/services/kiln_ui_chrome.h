@@ -59,10 +59,10 @@ typedef struct KilnUiChromeWindow {
 
 /* Notice tones (KilnUiChromeToast.tone): Kiln.ToastKind's values */
 enum {
-    KILN_UI_TONE_INFO = 0,
-    KILN_UI_TONE_OK = 1,
-    KILN_UI_TONE_WARN = 2,
-    KILN_UI_TONE_BAD = 3,
+    KILN_UI_CHROME_TONE_INFO = 0,
+    KILN_UI_CHROME_TONE_OK = 1,
+    KILN_UI_CHROME_TONE_WARN = 2,
+    KILN_UI_CHROME_TONE_BAD = 3,
 };
 
 /* Where a notice shows (KilnUiChromeToast.place) */
@@ -85,7 +85,7 @@ enum {
 
 typedef struct KilnUiChromeToast {
     uint32_t size;          /* sizeof(KilnUiChromeToast) */
-    uint32_t tone;          /* KILN_UI_TONE_* */
+    uint32_t tone;          /* KILN_UI_CHROME_TONE_* */
     uint32_t place;         /* KILN_UI_PLACE_* */
     uint32_t state;         /* out: KILN_UI_TOAST_* */
     uint64_t id;            /* larger for a later notice: the order of the stacks, the entrance sound once */

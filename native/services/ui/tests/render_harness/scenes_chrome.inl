@@ -90,15 +90,15 @@ void scene_notices() {
         uint32_t tone;
         const char *cap, *title, *body;
     } msgs[] = {
-        {KILN_UI_TONE_INFO, "Information", "Server settings received", "Embervale has synced its world rules."},
-        {KILN_UI_TONE_OK, "Success", "Altar pinned", "Cinderwatch is marked on your compass."},
-        {KILN_UI_TONE_WARN, "Warning", "Restart needed", "The new tracking radius applies next launch."},
-        {KILN_UI_TONE_BAD, "Error", "Workshop Orders could not load", "Install Workshop Library in the launcher."},
+        {KILN_UI_CHROME_TONE_INFO, "Information", "Server settings received", "Embervale has synced its world rules."},
+        {KILN_UI_CHROME_TONE_OK, "Success", "Altar pinned", "Cinderwatch is marked on your compass."},
+        {KILN_UI_CHROME_TONE_WARN, "Warning", "Restart needed", "The new tracking radius applies next launch."},
+        {KILN_UI_CHROME_TONE_BAD, "Error", "Workshop Orders could not load", "Install Workshop Library in the launcher."},
     };
     std::vector<KilnUiChromeToast> list;
     KilnUiChromeToast n{};
     n.size = sizeof n;
-    n.tone = KILN_UI_TONE_INFO;
+    n.tone = KILN_UI_CHROME_TONE_INFO;
     n.place = KILN_UI_PLACE_TOP_CENTER;
     n.id = 1;
     n.caption = ks("Server notice");
@@ -194,7 +194,7 @@ void scene_mod_window() {
     C()->hud(KILN_UI_ANCHOR_MIDDLE_RIGHT, &line, 1);
     KilnUiChromeToast e{};
     e.size = sizeof e;
-    e.tone = KILN_UI_TONE_WARN;
+    e.tone = KILN_UI_CHROME_TONE_WARN;
     e.place = KILN_UI_PLACE_STACK;
     e.id = 1;
     e.caption = ks("Warning");

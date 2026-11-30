@@ -340,10 +340,10 @@ static void wrap() {
 
 // The tone icons are the game's: Error is its cross ("missing"), not the empty box of an unmet requirement
 static void tone_art() {
-    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_INFO]) == "icons.genericIcons.infoCircle");
-    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_OK]) == "icons.genericIcons.checkmark");
-    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_WARN]) == "icons.genericIcons.warningTriangle");
-    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_BAD]) == "icons.genericIcons.missing");
+    CHECK(std::string(skin::kToneArt[KILN_UI_CHROME_TONE_INFO]) == "icons.genericIcons.infoCircle");
+    CHECK(std::string(skin::kToneArt[KILN_UI_CHROME_TONE_OK]) == "icons.genericIcons.checkmark");
+    CHECK(std::string(skin::kToneArt[KILN_UI_CHROME_TONE_WARN]) == "icons.genericIcons.warningTriangle");
+    CHECK(std::string(skin::kToneArt[KILN_UI_CHROME_TONE_BAD]) == "icons.genericIcons.missing");
 }
 
 int main() {
