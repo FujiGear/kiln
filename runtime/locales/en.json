@@ -75,6 +75,41 @@
       "gamepad": "Gamepad: LB / RB sections, A choose, B back"
     }
   },
+  "shell": {
+    "brand": "Kiln",
+    "footer": "Kiln mod framework",
+    "sections": {
+      "mods": "Mods",
+      "settings": "Settings",
+      "keys": "Keys",
+      "server": "Server",
+      "conflicts": "Conflicts",
+      "tools": "Tools"
+    },
+    "rail": {
+      "game_menu": "Game menu",
+      "developer": "Developer",
+      "profile": "Active profile"
+    },
+    "hints": {
+      "sections": "Sections",
+      "move": "Move",
+      "choose": "Choose",
+      "back": "Back",
+      "search": "Search",
+      "scroll": "Scroll"
+    },
+    "meta": {
+      "connected": "Connected",
+      "vanilla": "Server without Kiln",
+      "refused": "Refused",
+      "joining": "Joining",
+      "hosting": "Hosting"
+    },
+    "legacy": {
+      "conflicts": "When two mods change the same game record, the Gate's choice and both mods will be listed here."
+    }
+  },
   "mods": {
     "engines": {
       "all": "All mods",

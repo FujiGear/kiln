@@ -157,6 +157,20 @@ internal static unsafe class GamePageHost
         }
     }
 
+    /// <summary>The Kiln shell (KilnShell.cs) draws the game page this frame: tells kiln.ui a host is here (its watchdog).
+    /// <paramref name="first"/>: the first frame of this showing. False while the game's error popup is on top (the player
+    /// uses it; the shell draws nothing).</summary>
+    public static bool ShellFrame(in MenuPageView page, out bool first)
+    {
+        first = false;
+        var t = UiNative.T4;
+        if (t == null) return false;
+        t->MenuPageDrawn();
+        first = !_wasShown;
+        _wasShown = true;
+        return !page.ErrorPopup;
+    }
+
     /// <summary>The page is not drawn this frame (hidden, opening, or the game left it): the next show starts afresh.</summary>
     public static void NotShown() => _wasShown = false;
 

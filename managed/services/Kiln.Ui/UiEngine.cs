@@ -330,6 +330,7 @@ internal static unsafe class UiEngine
         lock (Toasts) demand += (uint)Toasts.Count;
         demand += (uint)FrameHandlers.Count;
         demand += SfiSafetyNotice.Demand;
+        demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
@@ -377,7 +378,9 @@ internal static unsafe class UiEngine
         var menuCompleted = false;
         try
         {
-            switch (MenuHosts.Choose(f.MenuOpen != 0, page))
+            // the redesign's full-screen shell for every way in (KilnShell.cs); the hosts below on an older kiln.ui
+            if (KilnShell.Usable(ui)) KilnShell.Frame(ui, MenuHosts.Choose(f.MenuOpen != 0, page), page);
+            else switch (MenuHosts.Choose(f.MenuOpen != 0, page))
             {
                 case MenuHost.GamePage:
                     GamePageHost.Draw(ui, page);
@@ -794,6 +797,7 @@ internal static unsafe class UiEngine
         }
         // A text field blocks presses, but a hold that started before it still needs its release.
         if (k.TextInput != 0 && down) return false;
+        if (KilnShell.Key(k.Vk, mods, down, k.Repeat != 0, pad)) return true;  // the Kiln shell: Q / E, Escape as Back, letters
         // Escape closes the top Kiln screen (the game does not see it: Kiln has the keyboard while a screen is open)
         if (k.Vk == 0x1B && down && k.Repeat == 0 && !Ui.MenuOpen)
         {
