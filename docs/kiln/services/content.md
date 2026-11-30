@@ -1308,8 +1308,19 @@ changes, missing balance support creates no mismatch flag.
 
 With `matchServer` enabled, client-local balance leaves absent from the server's snapshot are reset to the game's original
 values under the server-sync owner. Each new snapshot first removes the previous owner layer; leaving removes it too and
-restores the client's own layers. Value-only changes with an unchanged generation/count are found by the existing periodic
-export (up to about 10 seconds), plus transport time and retries. This is eventual delivery, not a same-step activation barrier.
+restores the client's own layers.
+
+**When a balance change reaches joined clients (since 0.2.0-dev.32.2).** Every effective change of a balance leaf (any row, a
+restoration, an owner's removal and sync included; identical values and failed writes are not changes) moves a revision in
+kiln-content, and the server's content sync reads it once per step. When it moved, the server exports and sends at that step
+instead of waiting for its periodic export, so a capable joined client receives and applies the change **within about a step**,
+plus transport time and retries. Several changes inside one step make one export. At most one such prompt export goes per second:
+under rapid changes (a mod changing balance every step) the later changes of that second ride the next one, so a client is at most
+about **1 second** behind. Every other kind of change keeps its timing: a value-only change of items, recipes or other gamedata
+sections, with an unchanged generation/count, still goes at the periodic export (up to about 10 seconds). Peers without
+`contentBalance: 1` still get nothing of balance, and the wire format is unchanged. Without this build's kiln-content.dll (an
+older one does not publish the revision) balance falls back to the periodic export. This is prompt delivery, not a same-step
+activation barrier.
 
 This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
 until the separate activation work. Effective cap/per-level-point changes (including restoration and sync) refresh Kiln's own
@@ -1365,9 +1376,11 @@ values do no work.
   with the current table when they load (the flag is not saved). Once any durability row changed in the current world session,
   kiln.items also looks at the loaded items every 64 steps and refreshes, once per change, an item it has not refreshed yet.
 - **Joined clients** get the server's values through the game's own network copy of an item's durability, which holds at most
-  **65,535**: a larger maximum or current durability shows as 65,535 there. A joined client's own prediction may use the old
-  coefficients for a moment, until content sync delivers the balance (eventual, up to about 10 seconds, see above); keeping the
-  two in step is separate work.
+  **65,535**: a larger maximum or current durability shows as 65,535 there. Content sync sends the changed balance to capable
+  clients within about a step (at most about 1 second under rapid changes, see "When a balance change reaches joined clients"
+  above). The server's durability refresh may still reach a client a moment before its balance copy does: for that moment the
+  client's own prediction uses the old coefficients, and the server's values correct it. This brief mismatch is not verified in
+  a real game.
 - **Not covered.** Without kiln.items' gear writes (feature `items.gear`, kiln.world, the program) the refresh waits and kiln.log
   says so once per world. A joined client never runs it.
 - **Not yet seen in a real game**: the flag and the game's recomputation are proven from the game's binaries and Kiln's own gear

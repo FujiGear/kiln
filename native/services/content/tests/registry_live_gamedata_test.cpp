@@ -986,6 +986,66 @@ void balance_items_notification_durability_rows() {
     check(items_notifications == n, "and nothing is called");
 }
 
+// live-balance 4d: the balance revision content sync reads each step (kiln.internal.registry v5 balance_revision) moves once per
+// store batch that changed any balance leaf, restoration, owner removal and sync included, whatever row it is (not only the rows
+// kiln.progression or kiln.items read); identical values, failed writes, empty flushes and other sections never move it.
+void balance_revision_moves_once_per_effective_balance_batch() {
+    balance_fresh();
+    KilnApi api{}; api.service = &balance_and_items_service;
+    const auto* previous = g_api;
+    struct Restore { const KilnApi* previous; ~Restore() { g_api = previous; } } restore{previous};
+    g_api = &api;
+    RegistryLiveReply reply;
+    uint64_t r = store_balance_revision();
+    for (const auto& leaf : balance_scalars) {
+        // a value inside every row's bounds (socket chances: 0..1)
+        const auto h = begin_change(91, "old", balance_edit(leaf.field, leaf.floating ? "0.5" : "7"));
+        registry_live_commit(91, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && store_balance_revision() == ++r,
+              std::string(leaf.field) + " moves the balance revision once: " + reply.reason);
+        registry_live_revert(91, h, &reply);
+        check(store_balance_revision() == ++r, std::string(leaf.field) + "'s restoration moves it once");
+    }
+    const auto same = begin_change(92, "old", balance_edit("rarityDurability.rare", "1"));  // the value it has
+    registry_live_commit(92, same, &reply);
+    registry_live_revert(92, same, &reply);
+    check(store_balance_revision() == r, "an identical value does not move it");
+    const auto batch = begin_change(93, "old", "[{" + balance + R"("field":"socketChance.epic","op":3},{)" + balance +
+                                                   R"("field":"fogResistance.base","op":4},{)" + balance + R"("field":"levelCap","op":61}])");
+    registry_live_commit(93, batch, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && store_balance_revision() == ++r, "a three-row batch moves it once: " + reply.reason);
+    registry_live_revert(93, batch, &reply);
+    check(store_balance_revision() == ++r, "its restoration once");
+    // the sync owner's writes and removal take the same store flush
+    auto& B = g_gd_sections[KILN_GD_BALANCE];
+    for (const char* path : {"durabilityStart", "rarityDurabilityMod.epic"}) {
+        const auto& slot = B.slots.at({BALANCE_ID, path});
+        const float value = 4.5f;
+        store_put(99, 1000, slot.kind, slot.id, slot.field, -1, slot.addr, 4, reinterpret_cast<const uint8_t*>(&value), "server sync");
+    }
+    store_flush(nullptr);
+    check(store_balance_revision() == ++r, "one two-leaf sync flush moves it once");
+    store_flush(nullptr);
+    check(store_balance_revision() == r, "an empty flush does not");
+    store_drop_owner(99); store_flush(nullptr);
+    check(store_balance_revision() == ++r, "the sync owner's removal moves it once");
+    const auto& s = B.slots.at({BALANCE_ID, "durabilityGrowth"});
+    const float value = 9.5f;
+    g_fail_addrs.insert(s.addr);
+    store_put(99, 1001, s.kind, s.id, s.field, -1, s.addr, 4, reinterpret_cast<const uint8_t*>(&value), "server sync");
+    store_flush(nullptr);
+    check(store_balance_revision() == r, "a failed write does not move it");
+    g_fail_addrs.clear(); store_drop_owner(99); store_flush(nullptr);
+    // another gamedata section's change never does
+    gd_fresh();
+    r = store_balance_revision();
+    const auto other = begin_change(94, "a", "[{" + buff + R"("field":"duration","op":{"mul":2}}])");
+    registry_live_commit(94, other, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && store_balance_revision() == r, "a buff change does not move it: " + reply.reason);
+    registry_live_revert(94, other, &reply);
+    check(store_balance_revision() == r, "nor its restoration");
+}
+
 void balance_all_scalar_rows_read_write_revert() {
     for (const auto& leaf : balance_scalars) {
         balance_fresh();
@@ -1216,6 +1276,7 @@ int main() {
         {"balance_progression_notification", balance_progression_notification},
         {"balance_progression_notification_xp_rows", balance_progression_notification_xp_rows},
         {"balance_items_notification_durability_rows", balance_items_notification_durability_rows},
+        {"balance_revision_moves_once_per_effective_balance_batch", balance_revision_moves_once_per_effective_balance_batch},
         {"balance_all_scalar_rows_read_write_revert", balance_all_scalar_rows_read_write_revert},
         {"balance_scalar_set_add_mul", balance_scalar_set_add_mul},
         {"balance_scalar_storage_bounds", balance_scalar_storage_bounds},

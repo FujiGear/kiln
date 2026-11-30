@@ -32,6 +32,46 @@ public sealed unsafe class GateReloadTests : ModsFixture
         return (nint)t;
     }
 
+    private static int _orders;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetOrder(KilnStr order)
+    {
+        ++_orders;
+        return 0;
+    }
+
+    // live-balance 4d: kiln-content.dll publishes v5 (96 bytes, balance_revision at 88 for Kiln.Content's content sync); Kiln.Host
+    // hands the load order to it as to v4 (88 bytes), and the Gate's reload call still takes either.
+    [Theory]
+    [InlineData(4u, 88u)]
+    [InlineData(5u, 96u)]
+    public void The_load_order_goes_to_kiln_internal_registry_v4_and_v5(uint version, uint size)
+    {
+        InstallHello();
+        var host = new FakeHost();
+        var t = (byte*)NativeMemory.AllocZeroed(size);
+        try
+        {
+            *(uint*)t = size;
+            *(uint*)(t + 4) = version;
+            *(delegate* unmanaged[Cdecl]<KilnStr, int>*)(t + 8) = &SetOrder;
+            *(delegate* unmanaged[Cdecl]<KilnStr, uint, int>*)(t + 80) = &GateReload;
+            host.Services["kiln.internal.registry"] = (nint)t;
+            using var mods = NewManager(host);
+            mods.LoadAll();
+            _orders = 0;
+            var lines = new List<string>();
+            RegistryHost.Run((name, min) => host.Services.GetValueOrDefault(name), mods, null, (_, line) => lines.Add(line));
+            Assert.Equal(1, _orders);
+            Assert.DoesNotContain(lines, l => l.Contains("folders' order", StringComparison.Ordinal));
+        }
+        finally
+        {
+            NativeMemory.Free(t);
+        }
+    }
+
     public override void Dispose()
     {
         _host = null;
