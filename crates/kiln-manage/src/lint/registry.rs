@@ -60,6 +60,8 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/spawns.json"),
             // 0.2.0-dev.32.1: the player templates' movement values
             include_str!("../../../../schema/registry/movement.json"),
+            // 0.2.0-dev.32.2: the host's named world-setting presets (joining clients need no local copy)
+            include_str!("../../../../schema/registry/difficultyPresets.json"),
         ] {
             let doc: serde_json::Value = serde_json::from_str(text).expect("shipped registry schema");
             let registry = doc["registry"].as_str().expect("registry name");
