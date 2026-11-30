@@ -274,6 +274,115 @@ public sealed class LibraryTests
         Assert.Equal(0, lib.SelectedIndex);
     }
 
+    /// <summary>An open on the filters the page already shows (ShroudForge's F9 again, a mod's toggle_modloader() naming the
+    /// mod whose notice came, a "mod:" target on the default filters) still selects its mod: nothing else changed, so the
+    /// list had no other reason to rebuild.</summary>
+    [Fact]
+    public void AnOpenOnTheFiltersAlreadyShownStillSelectsItsMod()
+    {
+        var lib = new ModsLibrary();
+        var facts = new FakeFacts();
+        var clock = Fixture.Mod("shroudforge", "clock", "Shroud Clock");
+        var snap = Fixture.Snap(Altars, Satchel, clock);
+        lib.Want("shroudforge", null);
+        lib.Update(snap, facts);
+        Assert.Equal("satchel", lib.Selected!.Mod.Id);
+        lib.TakeTop();
+        lib.Want("shroudforge", "clock");  // the same filters, the same list
+        lib.Update(snap, facts);
+        Assert.Equal("clock", lib.Selected!.Mod.Id);
+        Assert.True(lib.TakeReveal());
+        lib.ClearFilters();
+        lib.Update(snap, facts);
+        Assert.Equal("flame-altars", lib.Selected!.Mod.Id);
+        lib.Want(null, "clock");  // "mod:clock" on the default filters
+        lib.Update(snap, facts);
+        Assert.Equal("clock", lib.Selected!.Mod.Id);
+        // a mod the list does not have: the selection stays where the player left it
+        lib.Want(null, "nothing");
+        lib.Update(snap, facts);
+        Assert.Equal("clock", lib.Selected!.Mod.Id);
+    }
+
+    /// <summary>A mod Kiln does not load itself but its own loader runs is not shown as Off: an XHL-Core plugin while
+    /// XHL-Core started (the catalog says so with no help to act on: ModCatalogTests.Xhl_companions_say_xhl_core_started_when_it_did),
+    /// a ShroudForge mod while ShroudForge's own loader runs them ("external": SfiCatalog). A mod that is not loaded for
+    /// another reason says "Not loaded" (the catalog's word), listed with the Off ones; "Off" is a switched-off mod.</summary>
+    [Fact]
+    public void ModsTheirOwnLoaderRunsAreNotShownOff()
+    {
+        var core = Fixture.Mod("xhl", "chest", "Remote Chest", ModRunState.NotLoaded,
+            reason: "Placed in the game's mods folder for XHL-Core. XHL-Core started with the game, and it loads this plugin itself, not Kiln.") with { Word = "placed" };
+        Assert.Equal(ModPackageState.On, ModsRules.StateOf(core, false));
+        Assert.Equal(ModPackageState.On, ModsRules.StateOf(core with { Word = "found", Source = "folder" }, false));
+        var noCore = core with { Help = "Requires XHL-Core: only that separately installed host loads it." };
+        Assert.Equal(ModPackageState.NotLoaded, ModsRules.StateOf(noCore, false));
+        Assert.Equal(ModPackageState.Error, ModsRules.StateOf(core with { Missing = true }, false));
+        Assert.Equal(ModPackageState.Off, ModsRules.StateOf(core with { State = ModRunState.Disabled }, false));
+        var external = Fixture.Mod("shroudforge", "satchel", "Satchel", ModRunState.NotLoaded) with { Word = "external" };
+        Assert.Equal(ModPackageState.On, ModsRules.StateOf(external, false));
+        var otherSide = Fixture.Mod("shroudforge", "s", "S", ModRunState.NotLoaded) with { Word = "other side" };
+        Assert.Equal(ModPackageState.NotLoaded, ModsRules.StateOf(otherSide, false));
+        Assert.Equal(("Not loaded", UiTone.Neutral), ModsRules.Badge(ModPackageState.NotLoaded, null));
+        Assert.True(ModsRules.InTab(ModPackageState.NotLoaded, ModsStateTab.Off));
+        Assert.False(ModsRules.InTab(ModPackageState.NotLoaded, ModsStateTab.On));
+
+        var lib = new ModsLibrary();
+        lib.SetFilters("", ModsEngine.All, ModsStateTab.On);
+        lib.Update(Fixture.Snap(core, noCore with { Id = "lone" }, external, otherSide), new FakeFacts());
+        Assert.Equal(["chest", "satchel"], Ids(lib));
+        Assert.All(lib.Rows, r => Assert.Equal("On", r.Badge));
+    }
+
+    /// <summary>Names and versions come from mods' own manifests: shown as one plain line (no line breaks, control or
+    /// direction characters), bounded, never empty; "%" and "##" are only text.</summary>
+    [Fact]
+    public void ManifestNamesAndVersionsAreShownAsPlainBoundedLines()
+    {
+        var evil = Fixture.Mod("kiln", "evil", "Evil\r\nName\u0007\twith‮ tabs " + new string('w', 2000), version: "1.0\n" + new string('9', 500));
+        var name = ModsRules.DisplayName(evil);
+        Assert.StartsWith("Evil Name with tabs ww", name);
+        Assert.True(name.Length <= ModsRules.MaxName + 1, name.Length.ToString());
+        Assert.DoesNotContain(name, c => char.IsControl(c) || c == '‮');
+        var version = ModsRules.VersionText(evil);
+        Assert.StartsWith("1.0 999", version);
+        Assert.True(version.Length <= ModsRules.MaxVersion + 1, version.Length.ToString());
+        Assert.Equal("100% ##fun %s", ModsRules.DisplayName(Fixture.Mod("kiln", "x", "100% ##fun %s")));
+        // a mod's menu entry naming Kiln's main action: never ImGui's id syntax, one line
+        Assert.Equal("Open # # # #x", ModsRules.ButtonWords("Open ####x"));
+        Assert.Equal("Open # #x ledger", ModsRules.ButtonWords("Open ##x\nledger"));
+        Assert.DoesNotContain("##", ModsRules.ButtonWords("a###b##c#####"));
+        Assert.Equal("?", ModsRules.DisplayName(Fixture.Mod("kiln", "", "\u0007 \n")));
+        Assert.Equal("Fallback", ModsRules.DisplayName(Fixture.Mod("kiln", "fallback", "\n\u0001")));  // nothing left: the id in words
+        var lib = new ModsLibrary();
+        lib.Update(Fixture.Snap(evil), new FakeFacts());
+        Assert.Equal(version, lib.Rows[0].Version);
+        Assert.Equal(name, lib.Rows[0].Title);
+    }
+
+    /// <summary>Back on the Mods page, before the shell's own steps: a search box that has the focus and a term clears the
+    /// term (the box only holds the shell's keys while it is typed in); the detail pane goes back to the list; else the
+    /// shell's (the directory's route, the rail, close).</summary>
+    [Fact]
+    public void BackClearsAFocusedSearchThenLeavesTheDetail()
+    {
+        Assert.Equal(ModsBack.ClearSearch, ModsRules.BackStep(searchFocused: true, search: "altar", detailFocused: false, inContent: true, selected: true));
+        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: true, search: "", detailFocused: false, inContent: true, selected: true));
+        Assert.Equal(ModsBack.ToList, ModsRules.BackStep(searchFocused: false, search: "altar", detailFocused: true, inContent: true, selected: true));
+        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: false, search: "", detailFocused: true, inContent: false, selected: true));
+        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: false, search: "", detailFocused: true, inContent: true, selected: false));
+        Assert.Equal(ModsBack.Shell, ModsRules.BackStep(searchFocused: false, search: "altar", detailFocused: false, inContent: true, selected: true));
+    }
+
+    [Fact]
+    public void TheKilnModsNamesAreASet()
+    {
+        var (lib, _, _) = Make();
+        Assert.Contains("Flame Altars", lib.KilnNames);
+        Assert.Contains("Workshop Orders", lib.KilnNames);
+        Assert.DoesNotContain("Lantern Keeper", lib.KilnNames);
+    }
+
     [Fact]
     public void ThePlayersChoiceEndsAnOpensWish()
     {
@@ -500,6 +609,47 @@ public sealed class AboutTests
         var longText = new string('x', 5000);
         Assert.Equal(ModAboutCache.MaxDescription, Parse($"{{\"description\": \"{longText}\"}}").Description.Length);
         Assert.Equal(ModAboutCache.MaxAuthors, Parse($"{{\"author\": \"{longText}\"}}").Authors.Length);
+        // direction overrides and invisible format characters out (they would turn or hide the rest of the line)
+        Assert.Equal("AB C", Parse("{\"author\": \"A\\u202EB\\u200B \\u2066C\"}").Authors);
+    }
+
+    /// <summary>A manifest read that throws on the worker (a reader Kiln did not expect to fail) leaves the mod with
+    /// nothing to show, once: the page goes on, and the mod is not read again every refresh.</summary>
+    [Fact]
+    public void AReadThatThrowsOnTheWorkerLeavesNothingToShow()
+    {
+        var reads = 0;
+        var cache = new ModAboutCache((_, _) =>
+        {
+            Interlocked.Increment(ref reads);
+            throw new InvalidOperationException("boom");
+        });
+        var m = Fixture.Mod("kiln", "a", "A", folder: Path.GetTempPath());
+        cache.Want([m]);
+        cache.WaitForReads();
+        Assert.Same(ModAbout.None, cache.Get(m));
+        cache.Want([m]);
+        cache.WaitForReads();
+        Assert.Equal(1, reads);
+    }
+
+    /// <summary>A manifest larger than the bound is not read (a corrupt or huge file never stalls the worker).</summary>
+    [Fact]
+    public void AHugeManifestIsNotRead()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kiln-modabout-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var big = "{\"author\": \"Big\", \"description\": \"" + new string('x', ModAboutCache.MaxBytes) + "\"}";
+            File.WriteAllText(Path.Combine(dir, "kiln.mod.json"), big);
+            Assert.Same(ModAbout.None, ModAboutCache.Read("kiln", dir));
+            File.WriteAllText(Path.Combine(dir, "kiln.mod.json"), "{\"author\": \"Small\"}");
+            Assert.Equal("Small", ModAboutCache.Read("kiln", dir).Authors);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
     }
 
     [Fact]

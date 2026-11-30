@@ -26,7 +26,7 @@ internal sealed partial class PageMods
     private const float ArtH = 239, BodyTop = 26, BodyX = 37, ActionsTop = 18, ActionsX = 32, ActionsBottom = 24, Orbit = 255,
         ArtLabelX = 31, ArtLabelBottom = 16, ActionGap = 12;
 
-    private bool _focusPrimary;
+    private bool _focusPrimary, _focusSettings;
     private string? _rawKey;  // the mod whose ids and paths show (the installation action)
     private ModDetail? _detail;
     private (string? Key, long Snap, long Facts, int Text, bool Raw, bool? Switch, int Entries, bool Settings) _detailOf;
@@ -77,10 +77,10 @@ internal sealed partial class PageMods
         var m = row.Mod;
         // ShroudForge's switch as its own block shows it (the last read and an edit waiting to be written; never a file read)
         var on = m.Engine == "shroudforge" && m.Folder is { } folder ? ShroudForgeUi.SwitchOn(folder) : null;
-        var entries = EntriesOf(m);
+        var (entries, entriesHash) = EntriesOf(m);
         var settings = SettingsOf(row) is not null;
         var raw = _rawKey == row.Key;
-        var of = (row.Key, snap.Version, _facts.Stamp, KilnText.Generation, raw, on, entries.Count == 0 ? 0 : HashOf(entries), settings);
+        var of = (row.Key, snap.Version, _facts.Stamp, KilnText.Generation, raw, on, entriesHash, settings);
         if (_detail is not null && of == _detailOf) return _detail;
         _detailOf = of;
         return _detail = ModDetail.For(row, About.Get(m), new ModDetailFacts(snap.Side, snap, entries, settings, on, raw));
@@ -93,14 +93,20 @@ internal sealed partial class PageMods
         return h.ToHashCode();
     }
 
-    // The mod's own entries in the menu the player can open here (a Kiln mod's: Ui.Menus names their owner by its name).
-    private IReadOnlyList<GameMenuRow> EntriesOf(CatalogMod m)
+    // The mod's own entries in the menu the player can open here (a Kiln mod's: Ui.Menus names their owner by its name),
+    // looked up again only when the menu's list or the mod changed (with their hash for the detail's cache key).
+    private (IReadOnlyList<GameMenuRow> Rows, string Name, IReadOnlyList<GameMenuRow> Mine, int Hash) _entriesOf = ([], "", [], 0);
+
+    private (IReadOnlyList<GameMenuRow> Mine, int Hash) EntriesOf(CatalogMod m)
     {
-        if (m.Engine != "kiln" || _menuRows.Count == 0) return [];
+        if (m.Engine != "kiln" || _menuRows.Count == 0) return ([], 0);
+        if (ReferenceEquals(_entriesOf.Rows, _menuRows) && _entriesOf.Name == m.Name) return (_entriesOf.Mine, _entriesOf.Hash);
         List<GameMenuRow>? mine = null;
         foreach (var e in _menuRows)
             if (e.Mod is { } owner && string.Equals(owner, m.Name, StringComparison.Ordinal)) (mine ??= []).Add(e);
-        return mine is null ? [] : mine;
+        IReadOnlyList<GameMenuRow> list = mine is null ? [] : mine;
+        _entriesOf = (_menuRows, m.Name, list, list.Count == 0 ? 0 : HashOf(list));
+        return (list, _entriesOf.Hash);
     }
 
     // ---- the art header ----
@@ -116,7 +122,7 @@ internal sealed partial class PageMods
         {
             ArtGround(ui, x0, y0, w, h);
             var pattern = UiGameLook.Art(UiArt.PanelPattern);
-            if (pattern.State == UiArtState.Ready)
+            if (pattern is { State: UiArtState.Ready })  // (null without kiln.ui.theme's art)
             {
                 var side = U(660);
                 var pcy = y0 + h * 0.57f;
@@ -131,7 +137,7 @@ internal sealed partial class PageMods
             var ro = rr + U(11);
             ui.DrawRect(UiLayer.Window, ox - ro, oy - ro, ox + ro, oy + ro, gold.WithAlpha(28), ro, hair);
             var line = UiGameLook.Art(UiArt.GradientRight);
-            if (line.State == UiArtState.Ready)
+            if (line is { State: UiArtState.Ready })
             {
                 ui.NineSlice(line, ox - rr - U(55), oy, ox - rr, oy + hair, gold.WithAlpha(94), UiLayer.Window, Stretched);
                 ui.NineSlice(line, ox + rr, oy, ox + rr + U(55), oy + hair, gold.WithAlpha(94), UiLayer.Window,
@@ -399,7 +405,13 @@ internal sealed partial class PageMods
         IReadOnlyList<ModStatus> status;
         try { status = StatusLines.Snapshot(TimeSpan.FromMilliseconds(500)); }
         catch (Exception) { status = []; }
-        var mine = status.FirstOrDefault(x => x.ModId == m.Id);
+        ModStatus? mine = null;
+        foreach (var x in status)  // (a loop: no closure a frame)
+            if (x.ModId == m.Id)
+            {
+                mine = x;
+                break;
+            }
         if (mine is not { Lines.Count: > 0 }) return;
         Gap(ui, 16);
         ui.SectionDivider(KilnText.T("modspage.detail.status"));
@@ -447,23 +459,42 @@ internal sealed partial class PageMods
         var bh = U(_t.Metric(UiMetric.ButtonHeight));
         var y = r.Bottom - U(ActionsBottom) - bh;
         Place(ui, r.X + U(ActionsX), y);
+        var settings = d.Settings ? KilnText.T("modspage.detail.settings") : "";
+        // the square-ended stone fits its label (.action padding), not the widget's 170-unit least width
+        var sw = d.Settings ? Measure(ui, settings, GameTextStyle.UiButton).W / _s + 44 : 0;
         if (_focusPrimary)
         {
             ui.FocusKeyboardHere();
             _focusPrimary = false;
         }
-        if (ui.ActionButton(d.PrimaryLabel + "##kiln.mods.primary", UiButtonKind.Primary)) Primary(ctx, row, d);
+        // a mod's own entry names the main action: its words on one line that leaves room for Settings in the pane, and
+        // never ImGui's id syntax (the id is the page's own)
+        var room = r.Width - U(2 * ActionsX) - (d.Settings ? U(sw + ActionGap) : 0) - U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
+        if (ui.ActionButton(PrimaryText(ui, d.PrimaryLabel, room) + "##kiln.mods.primary", UiButtonKind.Primary)) Primary(ctx, row, d);
         if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
         if (d.Settings)
         {
             ui.SameLine(0, U(ActionGap));
-            var settings = KilnText.T("modspage.detail.settings");
-            // the square-ended stone fits its label (.action padding), not the widget's 170-unit least width
-            var sw = Measure(ui, settings, GameTextStyle.UiButton).W / _s + 44;
+            if (_focusSettings)
+            {
+                ui.FocusKeyboardHere();
+                _focusSettings = false;
+            }
             if (ui.ActionButton(settings + "##kiln.mods.settings", UiButtonKind.Secondary, new UiWidgetOptions { Width = sw }))
                 OpenSettings(ctx, row.Mod.Id);
-            if (ui.LastWidget.Focused) Reported(ctx, FocusSettings, true);
+            if (ui.LastWidget.Focused) Reported(ctx, FocusSettings, true);  // back from Settings: focus here again
         }
+        else _focusSettings = false;
+    }
+
+    private (string Label, string Words) _primaryWords = ("", "");
+
+    // The main action's words as a button label: one plain line in which "##" never starts the label's id part (made again
+    // when the words change), cut with "..." to `room` pixels (one measure a frame when it fits).
+    private string PrimaryText(UiDraw ui, string label, float room)
+    {
+        if (label != _primaryWords.Label) _primaryWords = (label, ModsRules.ButtonWords(label));
+        return Fit(ui, _primaryWords.Words, GameTextStyle.UiButton, 0, Math.Max(U(40), room));
     }
 
     private void Primary(ShellPageContext ctx, ModsRow row, ModDetail d)

@@ -45,13 +45,28 @@ internal enum ModsStateTab
     NeedsRestart = 4,
 }
 
-/// <summary>A package's state in the player's words (DESIGN.md: On, Off, Error, Needs restart).</summary>
+/// <summary>A package's state in the player's words (DESIGN.md: On, Off, Error, Needs restart; and Not loaded, the
+/// catalog's own word for a mod that is not switched off yet does not run this start: another side, a host that did not
+/// start, an engine that stepped aside).</summary>
 internal enum ModPackageState
 {
     On = 0,
     Off = 1,
     Error = 2,
     NeedsRestart = 3,
+    /// <summary>Not switched off, not running this start, nothing wrong (listed under the Off tab: it does not run).</summary>
+    NotLoaded = 4,
+}
+
+/// <summary>What Back does on the Mods page before the shell's own steps.</summary>
+internal enum ModsBack
+{
+    /// <summary>The page has nothing to unwind: the shell pops the route, moves to the rail, closes.</summary>
+    Shell = 0,
+    /// <summary>The search box has the focus and a term: the term goes.</summary>
+    ClearSearch = 1,
+    /// <summary>From the detail pane back to the list.</summary>
+    ToList = 2,
 }
 
 /// <summary>What a mod's manifest says about it beyond the catalog: its authors (one line) and its description.</summary>
@@ -76,9 +91,10 @@ internal interface IModsFacts
     SfiWarning? DoNotSave(CatalogMod m);
 }
 
-/// <summary>One row of the library: its mod and what the row shows.</summary>
+/// <summary>One row of the library: its mod and what the row shows (<paramref name="Version"/>: the manifest's version as
+/// one plain bounded line).</summary>
 internal sealed record ModsRow(CatalogMod Mod, string Key, ModPackageState State, string Title, string Subtitle, string Badge,
-    UiTone Tone, SfiWarning? DoNotSave);
+    UiTone Tone, SfiWarning? DoNotSave, string Version);
 
 /// <summary>The Mods page's rules as plain functions.</summary>
 internal static class ModsRules
@@ -93,20 +109,42 @@ internal static class ModsRules
         _ => ModsEngine.Other,
     };
 
-    /// <summary>A package's state: failed or missing is Error; switched off or not loaded this start is Off; loaded or waiting
-    /// for its turn is On, or Needs restart when a saved launch-time setting waits for the next start.</summary>
+    /// <summary>A package's state: failed or missing is Error; switched off is Off; not loaded this start is Not loaded, unless
+    /// its own loader runs it (<see cref="OwnLoaderRuns"/>: On); loaded or waiting for its turn is On, or Needs restart when a
+    /// saved launch-time setting waits for the next start.</summary>
     public static ModPackageState StateOf(CatalogMod m, bool needsRestart)
     {
         if (m.Missing || m.State == ModRunState.Failed) return ModPackageState.Error;
-        if (m.State is ModRunState.Disabled or ModRunState.NotLoaded) return ModPackageState.Off;
+        if (m.State == ModRunState.Disabled) return ModPackageState.Off;
+        if (m.State == ModRunState.NotLoaded && !OwnLoaderRuns(m)) return ModPackageState.NotLoaded;
         return needsRestart ? ModPackageState.NeedsRestart : ModPackageState.On;
+    }
+
+    /// <summary>A mod the catalog lists as not loaded because Kiln does not load it, while the loader it belongs to runs it
+    /// this start: an XHL-Core plugin while XHL-Core started (ModCatalog.Xhl: "placed" / "found" with no help to act on,
+    /// the "Requires XHL-Core" help otherwise), a ShroudForge mod while ShroudForge's own loader runs them (SfiCatalog's
+    /// "external"). Kiln cannot confirm such a mod started; its detail says who runs it and where to look.</summary>
+    public static bool OwnLoaderRuns(CatalogMod m) => m.State == ModRunState.NotLoaded && !m.Missing && m.Engine switch
+    {
+        "xhl" => m.Word is "placed" or "found" && m.Help is null,
+        "shroudforge" => m.Word == "external",
+        _ => false,
+    };
+
+    /// <summary>What Back does on the page (pure: tests): a focused search box with a term clears it first, then the
+    /// detail pane goes back to the list, then the shell.</summary>
+    public static ModsBack BackStep(bool searchFocused, string search, bool detailFocused, bool inContent, bool selected)
+    {
+        if (searchFocused && search.Length > 0) return ModsBack.ClearSearch;
+        if (detailFocused && inContent && selected) return ModsBack.ToList;
+        return ModsBack.Shell;
     }
 
     /// <summary>Whether a state is listed under a tab.</summary>
     public static bool InTab(ModPackageState s, ModsStateTab tab) => tab switch
     {
         ModsStateTab.On => s == ModPackageState.On,
-        ModsStateTab.Off => s == ModPackageState.Off,
+        ModsStateTab.Off => s is ModPackageState.Off or ModPackageState.NotLoaded,
         ModsStateTab.Error => s == ModPackageState.Error,
         ModsStateTab.NeedsRestart => s == ModPackageState.NeedsRestart,
         _ => true,
@@ -128,12 +166,35 @@ internal static class ModsRules
         return about is { Authors.Length: > 0 } a ? baseText + " " + a.Authors.ToLowerInvariant() : baseText;
     }
 
-    /// <summary>The name a player reads: the mod's own name; one that is only its id or a file name ("flame-altars",
-    /// "CarryOn.dll") in words ("Flame Altars", "CarryOn"). Never empty.</summary>
+    /// <summary>The most of a name and of a version shown (characters; a longer one ends with "…").</summary>
+    internal const int MaxName = 96, MaxVersion = 32;
+
+    /// <summary>Text from a mod's manifest (a name, a version) as one plain line: control and direction characters out, line
+    /// breaks and runs of white space as one space, at most <paramref name="max"/> characters (then "…").</summary>
+    internal static string Line(string text, int max)
+    {
+        var line = ModAboutCache.Clean(text, false, max + 1);
+        return line.Length <= max ? line : string.Concat(line.AsSpan(0, char.IsHighSurrogate(line[max - 1]) ? max - 1 : max).TrimEnd(), "…");
+    }
+
+    /// <summary>Words a mod gave (its menu entry's) as a button label of Kiln's: one plain bounded line in which "##" never
+    /// starts ImGui's id part (the page appends its own id).</summary>
+    internal static string ButtonWords(string words)
+    {
+        var text = Line(words, MaxName);
+        while (text.Contains("##", StringComparison.Ordinal)) text = text.Replace("##", "# #", StringComparison.Ordinal);
+        return text;
+    }
+
+    /// <summary>The version a player reads (the manifest's, as one plain bounded line; "" when it has none).</summary>
+    public static string VersionText(CatalogMod m) => m.Version.Length == 0 ? "" : Line(m.Version, MaxVersion);
+
+    /// <summary>The name a player reads: the mod's own name (one plain bounded line); one that is only its id or a file name
+    /// ("flame-altars", "CarryOn.dll") in words ("Flame Altars", "CarryOn"). Never empty.</summary>
     public static string DisplayName(CatalogMod m)
     {
-        var name = m.Name.Trim();
-        if (name.Length == 0) name = m.Id.Trim();
+        var name = Line(m.Name, MaxName);
+        if (name.Length == 0) name = Line(m.Id, MaxName);
         var file = name.Length > 4 && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
         if (file) name = name[..^4];
         // a real name (words, or anything but the id) stays as the mod wrote it
@@ -181,6 +242,7 @@ internal static class ModsRules
             ModPackageState.On => (KilnText.T("modspage.state.on"), UiTone.Ok),
             ModPackageState.Error => (KilnText.T("modspage.state.error"), UiTone.Bad),
             ModPackageState.NeedsRestart => (KilnText.T("modspage.state.restart"), UiTone.Warn),
+            ModPackageState.NotLoaded => (KilnText.T("modspage.state.not_loaded"), UiTone.Neutral),
             _ => (KilnText.T("modspage.state.off"), UiTone.Neutral),
         };
     }
@@ -228,7 +290,7 @@ internal sealed class ModsLibrary
     private List<ModsRow> _rows = [];
     private long _snapVersion = long.MinValue, _factsStamp = long.MinValue;
     private int _generation = int.MinValue;
-    private bool _filtersChanged = true;
+    private bool _filtersChanged = true, _wantChanged;
     private (string? Engine, string Mod)? _pending;
 
     /// <summary>The search term.</summary>
@@ -244,8 +306,9 @@ internal sealed class ModsLibrary
     /// <summary>Every installed mod (the counter "46 mods": the catalog, not the filters).</summary>
     public int Total { get; private set; }
 
-    /// <summary>The names of every Kiln mod in the catalog (whose menu entries their details offer).</summary>
-    public IReadOnlyList<string> AllKiln { get; private set; } = [];
+    /// <summary>The names of every Kiln mod in the catalog (whose menu entries their details offer; Ui.Menus names an entry's
+    /// owner by its name).</summary>
+    public IReadOnlySet<string> KilnNames { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>The selected mod's key (<see cref="ModManagerLogic.KeyOf"/>), or null with no rows.</summary>
     public string? SelectedKey { get; private set; }
@@ -301,6 +364,7 @@ internal sealed class ModsLibrary
         var group = engine is null ? ModsEngine.All : ModsRules.GroupOf(engine);
         SetFilters("", group, ModsStateTab.All);
         _pending = mod is null ? null : (engine, mod);
+        _wantChanged = mod is not null;  // the same filters: the list still looks for the mod at its next update
     }
 
     /// <summary>The row the player chose (a click, the arrows, free scrolling: UiScrollList.Selected).</summary>
@@ -321,14 +385,18 @@ internal sealed class ModsLibrary
     {
         var generation = KilnText.Generation;
         var stamp = facts.Stamp;
-        if (!_filtersChanged && snap.Version == _snapVersion && stamp == _factsStamp && generation == _generation) return false;
+        if (!_filtersChanged && !_wantChanged && snap.Version == _snapVersion && stamp == _factsStamp && generation == _generation)
+            return false;
         var filtersChanged = _filtersChanged;
-        _filtersChanged = false;
+        _filtersChanged = _wantChanged = false;
         _snapVersion = snap.Version;
         _factsStamp = stamp;
         _generation = generation;
         Total = snap.Mods.Count;
-        AllKiln = snap.Mods.Where(m => m.Engine == "kiln").Select(m => m.Name).ToArray();
+        var kiln = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in snap.Mods)
+            if (m.Engine == "kiln") kiln.Add(m.Name);
+        KilnNames = kiln;
 
         var rows = new List<ModsRow>();
         foreach (var m in snap.Mods)
@@ -340,7 +408,8 @@ internal sealed class ModsLibrary
             if (!ModsRules.Matches(m, about, Search)) continue;
             var dns = facts.DoNotSave(m);
             var (badge, tone) = ModsRules.Badge(state, dns);
-            rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), ModsRules.Subtitle(m, about), badge, tone, dns));
+            rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), ModsRules.Subtitle(m, about), badge, tone, dns,
+                ModsRules.VersionText(m)));
         }
         _rows = rows;
 
@@ -444,9 +513,10 @@ internal sealed record ModDetail
     {
         var m = row.Mod;
         var author = about?.Authors ?? "";
-        var byline = author.Length > 0 && m.Version.Length > 0 ? KilnText.T("modspage.detail.by_version", ("author", author), ("version", m.Version))
+        var version = row.Version;
+        var byline = author.Length > 0 && version.Length > 0 ? KilnText.T("modspage.detail.by_version", ("author", author), ("version", version))
             : author.Length > 0 ? KilnText.T("modspage.detail.by", ("author", author))
-            : m.Version.Length > 0 ? KilnText.T("modspage.detail.version", ("version", m.Version)) : "";
+            : version.Length > 0 ? KilnText.T("modspage.detail.version", ("version", version)) : "";
         var description = about is { Description.Length: > 0 } a ? a.Description : ModCatalog.EngineAbout(m.Engine);
 
         // the problem first: what went wrong and what to do about it
@@ -593,12 +663,19 @@ internal sealed class ModAboutCache
             {
                 ModAbout about;
                 try { about = _read(key.Item1, key.Item2); }
-                catch (Exception) { about = ModAbout.None; }
+                catch (Exception e)
+                {
+                    about = ModAbout.None;  // nothing to show for it this session; the page goes on
+                    if (Interlocked.Exchange(ref _failSaid, 1) == 0)
+                        UiEngine.Log(LogLevel.Warn, $"Mods page: a mod's authors and description could not be read ({e.GetType().Name}: {e.Message}; said once)");
+                }
                 _known[key] = about;
             }
             Interlocked.Increment(ref _stamp);
         });
     }
+
+    private int _failSaid;
 
     /// <summary>Waits for a running read (tests, the preview).</summary>
     internal void WaitForReads() => _running?.Wait();
@@ -609,9 +686,15 @@ internal sealed class ModAboutCache
         var file = engine == "kiln" ? "kiln.mod.json" : "mod.json";
         try
         {
-            var info = new FileInfo(Path.Combine(folder, file));
-            if (!info.Exists || info.Length > MaxBytes) return ModAbout.None;
-            return Parse(File.ReadAllBytes(info.FullName));
+            var path = Path.Combine(folder, file);
+            if (!File.Exists(path)) return ModAbout.None;
+            // shared with a launcher writing it; never more than MaxBytes read, however large the file is or grows meanwhile
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length > MaxBytes) return ModAbout.None;
+            var buffer = new byte[(int)fs.Length + 1];  // one more: a file that grew since is being written (nothing shown)
+            int read = 0, n;
+            while (read < buffer.Length && (n = fs.Read(buffer, read, buffer.Length - read)) > 0) read += n;
+            return read == buffer.Length ? ModAbout.None : Parse(buffer.AsSpan(0, read));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -651,7 +734,8 @@ internal sealed class ModAboutCache
         }
     }
 
-    // Control characters out, runs of white space as one space (line breaks kept for a description), at most `max` chars.
+    // Control and format characters out (a direction override would turn the rest of the line, a zero-width one hide
+    // text), runs of white space as one space (line breaks kept for a description), at most `max` chars.
     internal static string Clean(string s, bool keepLines, int max)
     {
         var sb = new StringBuilder(Math.Min(s.Length, max + 1));
@@ -670,7 +754,7 @@ internal sealed class ModAboutCache
                 space = sb.Length > 0 && sb[^1] != '\n';
                 continue;
             }
-            if (char.IsControl(c)) continue;
+            if (char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) continue;
             if (space) sb.Append(' ');
             space = false;
             sb.Append(c);

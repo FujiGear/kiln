@@ -41,12 +41,14 @@ internal sealed partial class PageMods : IKilnPage
     // the focus keys the shell remembers per section (IKilnPage: Focused / WantsFocus)
     // (the search is remembered as the list: focusing it again would start typing)
     internal const string FocusList = "mods.list", FocusEngine = "mods.engine", FocusTabs = "mods.state", FocusPrimary = "mods.primary",
-        FocusSettings = "mods.settings";
+        FocusSettings = "mods.settings", FocusEntries = "mods.entries";
 
-    // the layout in UI units (style.css: .split, .panelhead, .searchline, .tabs, .modlist .scroller, .listfoot)
+    // the layout in UI units (style.css: .split, .panelhead, .searchline, .tabs, .listwindow, .listfoot). The list's frame is
+    // .listwindow's box (10 under the tabs, 24 / 21 in from the sides, down to the foot's rule): the scroll list adds
+    // #modrows' own padding (2 / 5) and the rail column inside it (B2's kListPadX / kListPadY, kRailGap)
     internal const float Gutter = 22, ListShare = 1.18f / 2.18f;
     private const float HeadPadX = 33, HeadPadTop = 31, LineX = 30, SearchTop = 108, ControlH = 47, SelectGap = 12,
-        TabsX = 31, TabsTop = 168, TabsH = 47, ListTop = 228, ListLeft = 29, ListRight = 24, FootH = 60, ListBottomGap = 6,
+        TabsX = 31, TabsTop = 168, TabsH = 47, ListTop = 225, ListLeft = 24, ListRight = 21, FootH = 60,
         SelectMinW = 152, CounterSize = 19, FootSize = 17;
 
     private readonly ModsLibrary _lib = new();
@@ -59,8 +61,8 @@ internal sealed partial class PageMods : IKilnPage
     private float _s = 1;
 
     // focus and keys this frame
-    private bool _focusRow, _focusEngine, _focusTabs;
-    private bool _searchFocused, _detailFocused;
+    private bool _focusRow, _focusEngine, _focusTabs, _focusEntries;
+    private bool _searchFocused, _searchTyping, _detailFocused;
 
     /// <summary>The library's model (tests, the preview).</summary>
     internal ModsLibrary Library => _lib;
@@ -142,6 +144,9 @@ internal sealed partial class PageMods : IKilnPage
         _searchFocused = false;
         DrawLibrary(ui, ctx, list, snap);
         DrawDetail(ui, ctx, detail, snap);
+        // a ShroudForge setting's text field or shortcut capture in the detail has the keyboard: Esc / B, Q / E, LB / RB and
+        // X wait (today's page asks the same: ModManagerPage.Typing)
+        if (ShroudForgeUi.FieldActive(ui.FrameNumber)) ctx.HoldKeys();
         Shortcuts(ui, ctx);
     }
 
@@ -149,14 +154,21 @@ internal sealed partial class PageMods : IKilnPage
     {
         if (!UiWidgets.Available) return Legacy.Back(ctx);
         if (ctx.Route == EntriesRoute) return false;  // the shell pops the directory: the mod's detail again
-        if (_detailFocused && ctx.NavVisible && ctx.Nav.Zone == ShellZone.Content && _lib.Selected is not null)
+        switch (ModsRules.BackStep(_searchFocused, _lib.Search, _detailFocused, ctx.NavVisible && ctx.Nav.Zone == ShellZone.Content,
+                    _lib.Selected is not null))
         {
-            // from the detail pane back to the list
-            _detailFocused = false;
-            _focusRow = true;
-            return true;
+            case ModsBack.ClearSearch:
+                // the search box has the focus (not typed in: that is the box's own Esc) and a term: the term goes
+                _lib.SetFilters("", _lib.Engine, _lib.Tab);
+                return true;
+            case ModsBack.ToList:
+                // from the detail pane back to the list
+                _detailFocused = false;
+                _focusRow = true;
+                return true;
+            default:
+                return false;
         }
-        return false;
     }
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
@@ -197,8 +209,12 @@ internal sealed partial class PageMods : IKilnPage
         if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
         if (ctx.WantsFocus(FocusEngine)) _focusEngine = true;
         if (ctx.WantsFocus(FocusTabs)) _focusTabs = true;
-        if (ctx.WantsFocus(FocusPrimary) || ctx.WantsFocus(FocusSettings)) _focusPrimary = true;
-        if (_focusRow && _lib.Rows.Count == 0) _focusRow = false;  // no row to focus: ImGui's own default
+        if (ctx.WantsFocus(FocusPrimary)) _focusPrimary = true;
+        if (ctx.WantsFocus(FocusSettings)) _focusSettings = true;
+        if (ctx.WantsFocus(FocusEntries)) _focusEntries = true;
+        // no row to focus: ImGui's own default; while the first list is still being read (ShroudForge's F9 at the first
+        // open) the row is focused once it is there
+        if (_focusRow && _lib.Rows.Count == 0 && !(_lib.Total == 0 && ModCatalog.Loading)) _focusRow = false;
     }
 
     private void Reported(ShellPageContext ctx, string key, bool detail)
@@ -211,8 +227,9 @@ internal sealed partial class PageMods : IKilnPage
     // X clears it there)
     private void Shortcuts(UiDraw ui, ShellPageContext ctx)
     {
-        // nothing while the shell's confirmation is up (it has the input; Letter already says no then)
-        if (ctx.ModalUp || _searchFocused || ctx.Route == EntriesRoute || SettingsOf(_lib.Selected) is not { } owner) return;
+        // nothing while the shell's confirmation is up (it has the input; Letter already says no then), nor while the page
+        // holds the keys (the engine selector's list is open, a field is typed in)
+        if (ctx.ModalUp || ctx.HoldsKeys || _searchFocused || ctx.Route == EntriesRoute || SettingsOf(_lib.Selected) is not { } owner) return;
         if (ctx.Letter('S') || ui.KeyPressed(UiKey.GamepadX)) OpenSettings(ctx, owner);
     }
 
@@ -262,7 +279,7 @@ internal sealed partial class PageMods : IKilnPage
             Head(ui, r);
             Filters(ui, ctx, r, snap);
             var list = new PageRect(r.X + U(ListLeft), r.Y + U(ListTop), r.Width - U(ListLeft + ListRight),
-                Math.Max(0, r.Height - U(ListTop + FootH + ListBottomGap)));
+                Math.Max(0, r.Height - U(ListTop + FootH)));
             ListRect = list;
             Place(ui, list.X, list.Y);
             if (ui.BeginChild("##kiln.mods.rows", list.Width, list.Height, UiChildFlags.NavFlattened,
@@ -289,7 +306,7 @@ internal sealed partial class PageMods : IKilnPage
         // .panelhead's 31-unit padding puts them in the mock; the count shares its baseline
         var ty = r.Y + U(HeadPadTop - 7);
         Text(ui, r.X + U(HeadPadX), ty, title, GameTextStyle.UiScreenTitle);
-        var count = KilnText.Plural("modspage.count", _lib.Total);
+        var count = CountText();
         var (cw, ch) = Measure(ui, count, GameTextStyle.UiSecondary, CounterSize);
         Text(ui, r.Right - U(HeadPadX) - cw, ty + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize, UiToken.CaptionGold);
     }
@@ -324,8 +341,11 @@ internal sealed partial class PageMods : IKilnPage
         {
             _searchFocused = true;
             Reported(ctx, FocusList, false);
-            if (st.Active || search.Length > 0) ctx.HoldKeys();  // typing, or Esc clears the term: the shell's keys wait
+            // typing (Esc clears the term, then leaves: the box's own): the shell's keys wait. Only focused, with a term,
+            // Back clears it (Back) and LB / RB, Q / E stay the shell's.
+            if (st.Active) ctx.HoldKeys();
         }
+        _searchTyping = st.Active;
 
         var engine = (int)_lib.Engine;
         ui.PlaceNextWidget(x1 - selectW, y, x1, y + U(ControlH));
@@ -367,6 +387,7 @@ internal sealed partial class PageMods : IKilnPage
         {
             if ((uint)i >= (uint)rows.Count) break;
             var row = rows[i];
+            if (_focusRow && _searchTyping) _focusRow = false;  // never taken from the search box being typed in
             if (_focusRow && i == _lib.SelectedIndex)
             {
                 ui.FocusKeyboardHere();
@@ -374,7 +395,7 @@ internal sealed partial class PageMods : IKilnPage
             }
             var content = new UiRowContent
             {
-                Title = row.Title, Subtitle = row.Subtitle, Trailing = row.Mod.Version, Badge = row.Badge, Tone = row.Tone,
+                Title = row.Title, Subtitle = row.Subtitle, Trailing = row.Version, Badge = row.Badge, Tone = row.Tone,
                 Icon = IconOf(row.Mod),  // the rows in view only: a texture is made the first time a row shows
             };
             if (ui.ListRow(row.Key, content, new UiWidgetOptions { Selected = i == _list.Selected }))
@@ -413,9 +434,11 @@ internal sealed partial class PageMods : IKilnPage
             hint = KilnText.T("modspage.empty.no_match_hint");
             clear = _lib.Filtered;
         }
-        var x = r.X + U(34);
-        var w = r.Width - U(68);
-        var y = r.Y + U(34);
+        // .empty's 34 inside #modrows' padding (2 / 5); on the right 34 and the rail's column clear (as before the list's
+        // frame became .listwindow's box: the same place on screen)
+        var x = r.X + U(5 + 34);
+        var w = r.Width - U(76);
+        var y = r.Y + U(2 + 34);
         y += Paragraph(ui, x, y, w, title, GameTextStyle.UiSubsection, 0, UiToken.Ink);
         if (hint.Length > 0) y += U(12) + Paragraph(ui, x, y + U(12), w, hint, GameTextStyle.UiBody, 21, UiToken.Sub);
         if (!clear) return;
@@ -435,8 +458,7 @@ internal sealed partial class PageMods : IKilnPage
         var y = r.Bottom - U(FootH);
         float x0 = r.X + U(LineX), x1 = r.Right - U(LineX);
         ui.DrawRect(UiLayer.Window, x0, y, x1, y + MathF.Max(1, U(_t.Metric(UiMetric.Hairline))), _t[UiToken.Rule]);
-        var range = _lib.Rows.Count == 0 ? ModsRules.RangeText(-1, -1, 0)
-            : ModsRules.RangeText(_list.Visible.First, _list.Visible.Last, _lib.Rows.Count);
+        var range = Range();
         var (_, rh) = Measure(ui, range, GameTextStyle.UiSecondary, FootSize);
         var mid = y + U(27);  // .listfoot: 17 units over the text, 18 under
         Text(ui, x0, mid - rh / 2, range, GameTextStyle.UiSecondary, FootSize, UiToken.Muted);
@@ -447,10 +469,15 @@ internal sealed partial class PageMods : IKilnPage
             var bw = Measure(ui, label, GameTextStyle.UiButton).W + U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
             var bh = U(_t.Metric(UiMetric.ButtonHeight) * 0.8f);
             ui.PlaceNextWidget(x1 - bw, mid - bh / 2, x1, mid + bh / 2);
+            if (_focusEntries)
+            {
+                ui.FocusKeyboardHere();
+                _focusEntries = false;
+            }
             if (ui.ActionButton(label + "##kiln.mods.entries", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }) &&
                 ctx.Route != EntriesRoute)
                 ctx.Push(EntriesRoute);
-            if (ui.LastWidget.Focused) Reported(ctx, FocusList, false);
+            if (ui.LastWidget.Focused) Reported(ctx, FocusEntries, false);  // Back from the directory comes back here
             return;
         }
         if (_lib.Rows.Count > 0 && !_list.Fits && !_list.AtTop)
@@ -472,15 +499,31 @@ internal sealed partial class PageMods : IKilnPage
     private bool DirectoryWanted()
     {
         if (_menuRows.Count == 0) return false;
+        var kiln = _lib.KilnNames;
         foreach (var e in _menuRows)
-        {
-            if (!e.Drawn || e.Mod is null) return true;
-            var owned = false;
-            foreach (var r in _lib.AllKiln)
-                if (string.Equals(r, e.Mod, StringComparison.Ordinal)) { owned = true; break; }
-            if (!owned) return true;
-        }
+            if (!e.Drawn || e.Mod is null || !kiln.Contains(e.Mod)) return true;
         return false;
+    }
+
+    // The range counter and the installed count, made again only when what they say changed (not a string a frame).
+    private (int First, int Last, int Count, int Text) _rangeOf = (int.MinValue, 0, 0, 0);
+    private (int Total, int Text) _countOf = (int.MinValue, 0);
+    private string _range = "", _count = "";
+
+    private string Range()
+    {
+        int first = -1, last = -1, n = _lib.Rows.Count;
+        if (n > 0) (first, last) = (_list.Visible.First, _list.Visible.Last);
+        var of = (first, last, n, KilnText.Generation);
+        if (of != _rangeOf) (_rangeOf, _range) = (of, ModsRules.RangeText(first, last, n));
+        return _range;
+    }
+
+    private string CountText()
+    {
+        var of = (_lib.Total, KilnText.Generation);
+        if (of != _countOf) (_countOf, _count) = (of, KilnText.Plural("modspage.count", _lib.Total));
+        return _count;
     }
 
     // ---- text ----
@@ -522,6 +565,10 @@ internal sealed partial class PageMods : IKilnPage
 
     private readonly Dictionary<(string Text, GameTextStyle Style, float Size, int Width, int Whole), string[]> _wraps = [];
 
+    // what one frame may wrap with room to spare (a mod's status lines and requirements are a paragraph each), so a long
+    // detail does not empty the cache every frame
+    internal const int WrapsKept = 256;
+
     // `text` broken into lines no wider than `width` pixels (its own line breaks kept; a word wider than the line is cut),
     // made once per text, style, width and the text's whole measured width (another font, size or text scale: made again;
     // the game's faces arrive a few frames after the first one).
@@ -529,7 +576,7 @@ internal sealed partial class PageMods : IKilnPage
     {
         var key = (text, style, size, (int)width, (int)MathF.Round(Measure(ui, text, style, size).W * 4));
         if (_wraps.TryGetValue(key, out var hit)) return hit;
-        if (_wraps.Count > 96) _wraps.Clear();
+        if (_wraps.Count >= WrapsKept) _wraps.Clear();  // bounded: a font, size or scale change leaves the old ones here
         var lines = new List<string>();
         foreach (var para in text.Split('\n'))
         {

@@ -191,6 +191,7 @@
       "off": "Off",
       "error": "Error",
       "restart": "Needs restart",
+      "not_loaded": "Not loaded",
       "do_not_save": "Do not save",
       "off_this_start": "Off this start"
     },
