@@ -149,8 +149,10 @@ public enum UiHintAction
 
 /// <summary>One entry of a hint bar (<see cref="UiDraw.HintBar"/>): "A Select", "B Back".</summary>
 /// <param name="Action">The action whose key cap or controller glyph is drawn.</param>
-/// <param name="Label">The words after it.</param>
-/// <param name="Key">The keyboard legend ("S", "Ctrl+F"); null or empty: the action's default key.</param>
+/// <param name="Label">The words after it; null or empty: this hint belongs to the next one in the bar ([Q][E] Sections).</param>
+/// <param name="Key">The keyboard legend: "+" separates key caps ("Ctrl+F" draws [Ctrl][F]), and an arrow (U+2190 to U+2193)
+/// is drawn as an arrow cap. Null or empty: the action's default key (<see cref="UiHintAction.Move"/> and
+/// <see cref="UiHintAction.Scroll"/>: the up and down arrows).</param>
 /// <param name="Disabled">Shown dimmed: the action is not available now.</param>
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiHint(UiHintAction Action, string Label, string? Key = null, bool Disabled = false);

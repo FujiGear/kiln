@@ -261,6 +261,40 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void NextWidth(float w) => Widths.Add(w);
 
+    // quiet slots (no log): what a frame costs the wrappers themselves
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietButton(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error) => _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietToggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error) => _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietSlider(NativeStr id, NativeStr label, float* v, float min, float max, float step, NativeStr format, uint flags,
+        NativeStr error) => _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietDropdown(NativeStr id, NativeStr label, int* index, NativeStr* choices, uint count, uint flags, NativeStr error) =>
+        _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietText(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) =>
+        _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietSearch(NativeStr id, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) => _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietTabs(NativeStr id, NativeStr* labels, uint count, int* selected, uint flags, NativeStr error) => _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint QuietRow(NativeStr id, WidgetsNative.Row* row, uint flags) => _answer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int QuietHints(WidgetsNative.Hint* hints, uint count) => -1;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void QuietWidth(float w) { }
+
     private readonly IKilnBackend _previous;
     private readonly WidgetsNative.Table* _table;
     private readonly UiDraw _ui = new();
@@ -577,7 +611,13 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _answer = WidgetsNative.Hovered;
         Assert.False(_ui.Toggle("##music", ref on));
         Assert.True(on);
-        Assert.Equal("toggle ##music||1|0|", Last);  // only an id: no label (kiln.ui shows On / Off)
+        // only an id: the state's word in the player's language (kiln.ui's own fallback is English)
+        Assert.Equal($"toggle ##music|{KilnText.T("widgets.on")}|1|0|", Last);
+        Assert.Equal("On", KilnText.T("widgets.on"));
+        var off = false;
+        _ui.Toggle("", ref off);
+        Assert.Equal($"toggle |{KilnText.T("widgets.off")}|0|0|", Last);
+        Assert.Equal("Off", KilnText.T("widgets.off"));
         _setBool = false;
         _answer = WidgetsNative.Changed;
         Assert.True(_ui.CheckOption("Show ids", ref on, new() { Error = "No" }));
@@ -599,6 +639,64 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.False(_ui.ValueSlider("Range", ref v, 1, 100));
         Assert.Equal(0.75f, v);
         Assert.Equal("slider Range|Range|0.75|1|100|0||0|", Last);
+    }
+
+    [Theory]
+    [InlineData("%.0f m")]
+    [InlineData("%.1f%%")]
+    [InlineData("%% %-+ #08.2f")]
+    [InlineData("%g")]
+    [InlineData("%.0f м")]
+    [InlineData("x %e x")]
+    [InlineData("%A")]
+    public void ValueSlider_passes_a_format_with_one_float_conversion(string format)
+    {
+        var v = 1f;
+        _ui.ValueSlider("S", ref v, 0, 2, 0, format);
+        Assert.Equal($"slider S|S|1|0|2|0|{format}|0|", Last);
+    }
+
+    // kiln.ui's snprintf must never see anything but one float conversion: no %s, %d, %n, %p, '*', a second conversion,
+    // a spec cut by a NUL ("%5\0": the C runtime would get "%5"), or a width / precision long enough to stall a frame
+    [Theory]
+    [InlineData("%s")]
+    [InlineData("%d")]
+    [InlineData("%n")]
+    [InlineData("%p %f")]
+    [InlineData("%*f")]
+    [InlineData("%.*f")]
+    [InlineData("%f %f")]
+    [InlineData("100%")]
+    [InlineData("%")]
+    [InlineData("%%")]
+    [InlineData("no conversion")]
+    [InlineData("%5\0")]
+    [InlineData("%\0f")]
+    [InlineData("%.2f\0%s")]
+    [InlineData("%999999999f")]
+    [InlineData("%.100f")]
+    [InlineData("%lf")]
+    [InlineData("%Lf")]
+    public void ValueSlider_drops_any_other_format_for_the_steps_digits(string format)
+    {
+        var v = 1f;
+        _ui.ValueSlider("S", ref v, 0, 2, 0, format);
+        Assert.Equal("slider S|S|1|0|2|0||0|", Last);
+    }
+
+    [Fact]
+    public void ValueSlider_drops_a_format_kiln_ui_could_not_hold()
+    {
+        var v = 1f;
+        var words = "%.0f " + new string('m', 58);  // 63 bytes: kiln.ui's limit is under 64
+        _ui.ValueSlider("S", ref v, 0, 2, 0, words);
+        Assert.Contains($"|{words}|", Last, StringComparison.Ordinal);
+        _ui.ValueSlider("S", ref v, 0, 2, 0, words + "m");
+        Assert.Equal("slider S|S|1|0|2|0||0|", Last);
+        _ui.ValueSlider("S", ref v, 0, 2, 0, "%.0f " + new string('ж', 29));  // 5 + 58 bytes
+        Assert.DoesNotContain("|0||0|", Last, StringComparison.Ordinal);
+        _ui.ValueSlider("S", ref v, 0, 2, 0, "%.0f " + new string('ж', 30));  // 65 bytes
+        Assert.Equal("slider S|S|1|0|2|0||0|", Last);
     }
 
     [Fact]
@@ -702,9 +800,9 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.Equal("hints 0:0:Select:,2:1:Settings:S", Last);
         _hintIndex = 7;  // not one of them
         Assert.Equal(-1, _ui.HintBar([new(UiHintAction.Confirm, "Select")]));
-        var n = Calls.Count;
+        _hintIndex = 0;
         Assert.Equal(-1, _ui.HintBar([]));
-        Assert.Equal(n, Calls.Count);  // nothing to draw
+        Assert.Equal("hints ", Last);  // still kiln.ui's call: it takes a PlaceNextWidget meant for the bar
     }
 
     [Fact]
@@ -781,10 +879,54 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _ui.SearchField("##f", ref term, "", new() { Width = -5 });
         var w = Assert.Single(Widths);
         Assert.True(w < 0 && w > -1e-30f, "negative: the whole width available");
+        Assert.True(float.IsNormal(w), "-FLT_MIN, not a subnormal a flush-to-zero thread reads as 0 (the widget's own width)");
         Widths.Clear();
         _ui.ActionButton("B", options: new() { Width = 250 });
         Assert.Empty(Widths);  // a button takes width_units itself
         Assert.Equal("button B|B|0|250|0|", Last);
+    }
+
+    [Fact]
+    public void The_wrappers_allocate_nothing_per_frame()
+    {
+        _table->Button = &QuietButton;
+        _table->Toggle = &QuietToggle;
+        _table->Check = &QuietToggle;
+        _table->Slider = &QuietSlider;
+        _table->Dropdown = &QuietDropdown;
+        _table->TextField = &QuietText;
+        _table->Search = &QuietSearch;
+        _table->Tabs = &QuietTabs;
+        _table->ListRow = &QuietRow;
+        _table->HintBar = &QuietHints;
+        FakeUiTable.Table->Base.SetNextItemWidth = &QuietWidth;
+        string[] choices = ["Auto", "Xbox", "PlayStation"];
+        UiHint[] hints = [new(UiHintAction.Confirm, "Select"), new(UiHintAction.Back, "Back", "Esc")];
+        var row = new UiRowContent { Title = "Busy Hands", Subtitle = "frostdev · Kiln", Trailing = "0.2.9", Badge = "On", Tone = UiTone.Ok };
+        var name = "Ember";
+        var term = "forge";
+        var on = true;
+        var f = 0.5f;
+        var i = 0;
+        var tab = 1;
+        void Frame()
+        {
+            _ui.ActionButton("Remove##mod42", UiButtonKind.Destructive, new() { Width = -1 });
+            _ui.Toggle("##sound", ref on);
+            _ui.Toggle("Music##m", ref on, new() { Width = 200 });
+            _ui.CheckOption("Show ids##dev", ref on);
+            _ui.ValueSlider("Volume##ui", ref f, 0, 1, 0.05f, "%.0f %%");
+            _ui.Dropdown("Glyphs##g", ref i, choices);
+            _ui.TextBox("Name##world", ref name, "Type a name", 64);
+            _ui.SearchField("##find", ref term, "Search mods");
+            _ui.TabStrip("state##t", choices, ref tab);
+            _ui.ListRow("m3", row, new() { Selected = true });
+            _ui.HintBar(hints);
+        }
+        for (var n = 0; n < 50; n++) Frame();  // buffers sized, code compiled
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var n = 0; n < 200; n++) Frame();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [Fact]
