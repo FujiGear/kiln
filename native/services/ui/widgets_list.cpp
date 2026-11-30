@@ -58,7 +58,8 @@ constexpr float kChevron = 8;                     // the chevron's size
 constexpr float kSubtitleGap = 3;                 // .rowname small margin-top
 constexpr float kFocusBar = 4;                    // a focused row's gold bar (.modrow:focus inset 4px)
 constexpr float kFocusOutlineOut = 1;             // ... its outline 1 unit out (outline-offset: 1px)
-constexpr float kBandAlpha = 0.216f;              // the selected band's gold (#a8987355 at opacity .65)
+constexpr float kBandAlpha = 0.216f;              // the selected band's gold at its left end (#a8987355 at opacity .65)
+constexpr float kBandMix = 0.33f;                 // ... SELECTED_BAR toward RULE: #a89873
 constexpr float kRuleMix = 0.35f;                 // the row line: RULE toward LIST_BOTTOM (#4a4d5c)
 // plate 13's list row (.spec-row): a boxed row with a text-high icon
 constexpr float kSmallRowW = 215, kSmallPadX = 13, kSmallPadY = 9, kSmallIcon = 22, kSmallGap = 12, kSmallText = 21;
@@ -256,6 +257,30 @@ void draw_fades(const ListCtx& c, const w::Env& e) {
     }
 }
 
+// The selected row's band (.modrow.selected:before): a gold fading from the left to nothing at the right, seen through
+// the game's band mask (the main menu's entry highlight). The gradient is the quad's vertex colours over the mask.
+void selected_band(ImDrawList* d, const w::Env& e, float x0, float y0, float x1, float y1, float alpha) {
+    const uint32_t gold = ws::mix(tok(e, KILN_UI_TOKEN_SELECTED_BAR), tok(e, KILN_UI_TOKEN_RULE), geo::kBandMix);
+    const ImU32 left = im(gold, alpha * geo::kBandAlpha), right = im(gold, 0);
+    KilnUiArt art{};
+    art.size = sizeof art;
+    ImTextureRef tex;
+    const char* path = art::kArtPaths[KILN_UI_ART_ROW_BAND];
+    if (art_lookup(path, std::strlen(path), &art) == KILN_OK && art.state == KILN_UI_ART_READY && image_texture(art.image, &tex)) {
+        d->PushTexture(tex);
+        d->PrimReserve(6, 4);
+        const ImDrawIdx i0 = static_cast<ImDrawIdx>(d->_VtxCurrentIdx);
+        for (int k : {0, 1, 2, 0, 2, 3}) d->PrimWriteIdx(static_cast<ImDrawIdx>(i0 + k));
+        d->PrimWriteVtx(ImVec2(x0, y0), ImVec2(0, 0), left);
+        d->PrimWriteVtx(ImVec2(x1, y0), ImVec2(1, 0), right);
+        d->PrimWriteVtx(ImVec2(x1, y1), ImVec2(1, 1), right);
+        d->PrimWriteVtx(ImVec2(x0, y1), ImVec2(0, 1), left);
+        d->PopTexture();
+    } else {
+        d->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x1, y1), left, right, right, left);
+    }
+}
+
 // ---- the library row's drawing ----
 struct RowText {
     const char* title;
@@ -276,9 +301,7 @@ void draw_library_row(ImDrawList* d, const w::Env& e, const w::Item& it, const K
         w::rect(d, x0, y0, x0 + w::px(e, geo::kFocusBar), y1, tok(e, KILN_UI_TOKEN_GOLD), a);
     } else if (it.selected) {
         w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_SELECTED), a);
-        const uint32_t band = ws::alpha_times(tok(e, KILN_UI_TOKEN_SELECTED_BAR), geo::kBandAlpha);
-        if (!w::art(d, e, KILN_UI_ART_ROW_BAND, x0, y0, x1, y1, band, a, nullptr, nullptr, KILN_UI_NINE_STRETCH))
-            d->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x1, y1), im(band, a), im(band, 0), im(band, 0), im(band, a));
+        selected_band(d, e, x0, y0, x1, y1, a);
         w::rect(d, x0, y0, x0 + w::px(e, e.t.metrics[KILN_UI_METRIC_SELECTED_BAR]), y1, tok(e, KILN_UI_TOKEN_SELECTED_BAR), a);
     } else if (boxed) {
         w::rect(d, x0, y0, x1, y1, ws::mix(tok(e, KILN_UI_TOKEN_HOVER), tok(e, KILN_UI_TOKEN_HOVER_CONTROL), it.hover), a);
