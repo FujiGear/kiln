@@ -31,6 +31,8 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "list_scroll.h"
+#include "widgets.h"
 
 // ---- kiln.ui's globals the pieces under test use (ui.cpp, vk.cpp, game.cpp in the game) ----
 namespace kui {
@@ -545,11 +547,14 @@ void scene_masks() {
     }
 }
 
+#include "scene_library.h"  // plates 01, 12, 15: kiln.ui.widgets' lists (lane B2)
+
 struct Scene {
     const char* name;
     void (*draw)();
 };
-const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks}};
+const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
+                        {"library", &scene_library}, {"library-scrolled", &scene_library_scrolled}, {"library-pad", &scene_library_pad}};
 
 void setup_imgui() {
     IMGUI_CHECKVERSION();
@@ -644,6 +649,7 @@ int check() {
     p.text_scale = 1.0f;
     T()->set_player(&p);
     req(w1 > 20 && std::fabs(w2 / w1 - 1.4f) < 0.06f, "text scale 1.4 makes body text 1.4 times wider");
+    fail += check_library();
     return fail;
 }
 

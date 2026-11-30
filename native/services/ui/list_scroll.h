@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace kui::lists {
@@ -33,10 +34,15 @@ struct Geometry {
     uint32_t count = 0;  // rows
     float row = 0;       // one row's height (> 0)
     float view = 0;      // the viewport's height
+    float pad = 0;       // space above the first row and below the last (the mock's 2 units: a focus outline fits)
 };
 
-inline bool sane(const Geometry& g) { return std::isfinite(g.row) && g.row > 0 && std::isfinite(g.view) && g.view >= 0; }
-inline float content(const Geometry& g) { return sane(g) ? g.row * static_cast<float>(g.count) : 0.0f; }
+inline bool sane(const Geometry& g) {
+    return std::isfinite(g.row) && g.row > 0 && std::isfinite(g.view) && g.view >= 0 && std::isfinite(g.pad) && g.pad >= 0;
+}
+inline float content(const Geometry& g) { return sane(g) ? g.row * static_cast<float>(g.count) + 2 * g.pad : 0.0f; }
+// Row i's top in the content.
+inline float row_top(const Geometry& g, int32_t i) { return g.pad + g.row * static_cast<float>(i); }
 inline float scroll_max(const Geometry& g) { return sane(g) ? std::max(0.0f, content(g) - g.view) : 0.0f; }
 inline float clamp_scroll(const Geometry& g, float s) { return std::isfinite(s) ? std::clamp(s, 0.0f, scroll_max(g)) : 0.0f; }
 // Every row fits: no rail, no fades.
@@ -52,7 +58,7 @@ inline Range visible(const Geometry& g, float scroll) {
     Range r;
     if (!sane(g) || g.count == 0 || g.view <= kEps) return r;
     const int32_t n = static_cast<int32_t>(std::min<uint32_t>(g.count, 0x7fffffffu));
-    const double top = clamp_scroll(g, scroll), bottom = top + g.view, row = g.row;
+    const double top = static_cast<double>(clamp_scroll(g, scroll)) - g.pad, bottom = top + g.view, row = g.row;
     // row i spans [i * row, (i + 1) * row): it intersects [top, bottom) when i * row < bottom and (i + 1) * row > top
     int64_t first = static_cast<int64_t>(std::floor((top + kEps) / row));
     int64_t last = static_cast<int64_t>(std::ceil((bottom - kEps) / row)) - 1;
@@ -148,13 +154,14 @@ inline int32_t clamp_selected(int32_t selected, uint32_t count) {
     return std::min<int64_t>(selected, static_cast<int64_t>(count) - 1);
 }
 
-// The scroll that shows row `i` fully with the least movement (a row taller than the viewport: its top at the top).
+// The scroll that shows row `i` fully with the least movement (a row taller than the viewport: its top at the top). The
+// first row goes to the very top and the last to the very bottom (the padding too: no fade left at a reached end).
 inline float reveal(const Geometry& g, float scroll, int32_t i) {
     float s = clamp_scroll(g, scroll);
     if (!sane(g) || i < 0 || static_cast<uint32_t>(i) >= g.count) return s;
-    const float top = g.row * static_cast<float>(i), bottom = top + g.row;
-    if (g.row > g.view || top < s) s = top;
-    else if (bottom > s + g.view) s = bottom - g.view;
+    const float top = row_top(g, i), bottom = top + g.row;
+    if (g.row > g.view || top < s) s = i == 0 ? 0.0f : top;
+    else if (bottom > s + g.view) s = static_cast<uint32_t>(i) + 1 == g.count ? scroll_max(g) : bottom - g.view;
     return clamp_scroll(g, s);
 }
 
@@ -199,6 +206,7 @@ struct Position {
     int32_t focus_row = -1;      // the row that had keyboard / pad focus at the last frame, -1 none
     uint32_t focus_id = 0;       // its ImGui id
     uint32_t count = 0;          // the row count at the last frame
+    float grab = 0;              // a thumb drag: where the pointer holds the thumb (grab_offset)
     uint64_t frame = 0;          // the frame it was last used
     bool fresh = true;           // never drawn yet
 };
@@ -239,17 +247,68 @@ private:
 // A meter's fill: the fraction made safe (not finite: empty), 0..1.
 inline float meter_fill(float fraction) { return std::isfinite(fraction) ? std::clamp(fraction, 0.0f, 1.0f) : 0.0f; }
 
-// hint_bar's layout: hint i starts at x[i]; the hints are `gap` apart. In a placed rectangle (right_align) the row ends at
-// `x1` (the shell's footer puts its hints at the right); at the cursor it starts at `x0`. Answers the row's width.
-inline float hint_positions(const float* widths, size_t n, float gap, float x0, float x1, bool right_align, float* x) {
+// hint_bar's layout: hint i starts at x[i]. Hints are `gap` apart (the design's 26 units), except that a hint with no
+// words (joined[i]) belongs to the hint after it: `joined_gap` (3 units) between them, so (Previous, "") + (Next,
+// "Sections") reads as one hint, [LB][RB] Sections / [Q][E] Sections (plates 01 and 12). In a placed rectangle
+// (right_align) the row ends at `x1`, as the game's own hint bar; at the cursor it starts at `x0`. joined may be null.
+// Answers the row's width.
+inline float hint_positions(const float* widths, const bool* joined, size_t n, float gap, float joined_gap, float x0, float x1,
+                            bool right_align, float* x) {
+    auto after = [&](size_t i) { return joined && joined[i] ? joined_gap : gap; };
     float total = 0;
-    for (size_t i = 0; i < n; ++i) total += std::max(0.0f, widths[i]) + (i ? gap : 0.0f);
+    for (size_t i = 0; i < n; ++i) total += std::max(0.0f, widths[i]) + (i ? after(i - 1) : 0.0f);
     float at = right_align ? x1 - total : x0;
     for (size_t i = 0; i < n; ++i) {
         x[i] = at;
-        at += std::max(0.0f, widths[i]) + gap;
+        at += std::max(0.0f, widths[i]) + after(i);
     }
     return total;
+}
+
+// ---- the hint bar's key caps ----
+
+// An arrow key's legend: the game's font has no arrow glyphs, so a cap whose legend is one arrow draws the game's
+// triangle mask turned that way instead of the text.
+enum class Arrow { none, up, down, left, right };
+inline Arrow arrow_of(std::string_view part) {
+    if (part == "\xE2\x86\x91") return Arrow::up;     // U+2191
+    if (part == "\xE2\x86\x93") return Arrow::down;   // U+2193
+    if (part == "\xE2\x86\x90") return Arrow::left;   // U+2190
+    if (part == "\xE2\x86\x92") return Arrow::right;  // U+2192
+    return Arrow::none;
+}
+
+// A keyboard legend split into its caps at "+": "Ctrl+F" is [Ctrl][F], "↑+↓" is [↑][↓]. A "+" with nothing before it
+// in its part, or at the very end, is the key itself ("+", "Ctrl++" is [Ctrl][+]); spaces around a part are dropped and
+// empty parts skipped. Answers the number of caps (at most `cap`).
+inline size_t split_legend(std::string_view legend, std::string_view* parts, size_t cap) {
+    size_t n = 0, start = 0;
+    auto push = [&](size_t a, size_t b) {
+        while (a < b && legend[a] == ' ') ++a;
+        while (b > a && legend[b - 1] == ' ') --b;
+        if (b > a && n < cap) parts[n++] = legend.substr(a, b - a);
+    };
+    for (size_t i = 0; i < legend.size(); ++i) {
+        if (legend[i] != '+') continue;
+        bool before = false;
+        for (size_t k = start; k < i; ++k) before = before || legend[k] != ' ';
+        if (!before || i + 1 >= legend.size()) continue;  // a "+" that is the key
+        push(start, i);
+        start = i + 1;
+    }
+    push(start, legend.size());
+    return n;
+}
+
+// The texture corners (u, v pairs for the quad's top-left, top-right, bottom-right, bottom-left) that turn a mask
+// drawn pointing up (the game's primitives.triangle) to point `a`.
+inline void arrow_uvs(Arrow a, float uv[8]) {
+    static constexpr float kUp[8] = {0, 0, 1, 0, 1, 1, 0, 1};
+    static constexpr float kDown[8] = {1, 1, 0, 1, 0, 0, 1, 0};
+    static constexpr float kRight[8] = {0, 1, 0, 0, 1, 0, 1, 1};
+    static constexpr float kLeft[8] = {1, 0, 1, 1, 0, 1, 0, 0};
+    const float* s = a == Arrow::down ? kDown : a == Arrow::right ? kRight : a == Arrow::left ? kLeft : kUp;
+    for (int i = 0; i < 8; ++i) uv[i] = s[i];
 }
 
 }  // namespace kui::lists

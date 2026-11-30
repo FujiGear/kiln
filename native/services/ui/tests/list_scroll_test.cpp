@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 #include "../list_scroll.h"
 
@@ -194,6 +195,34 @@ static void selection() {
     }
 }
 
+// The list widget pads its content by 2 units above the first row and below the last (the mock's #modrows padding), so
+// a focused row's outline fits at the ends.
+static void padded() {
+    const L::Geometry g{46, 82, 513, 2};
+    CHECK(near(L::content(g), 46 * 82 + 4) && near(L::scroll_max(g), 46 * 82 + 4 - 513));
+    CHECK(near(L::row_top(g, 0), 2) && near(L::row_top(g, 14), 2 + 14 * 82));
+    L::Range r = L::visible(g, 0);
+    CHECK(r.first == 0 && r.last == 6 && r.first_full == 0 && r.last_full == 5);
+    // a row just below the top padding is fully visible; scrolled by the padding, row 0 sits at the top
+    r = L::visible(g, 2);
+    CHECK(r.first == 0 && r.first_full == 0);
+    r = L::visible(g, 3);
+    CHECK(r.first == 0 && r.first_full == 1);
+    // the end: the last row and the padding under it
+    r = L::visible(g, L::scroll_max(g));
+    CHECK(r.last == 45 && r.last_full == 45);
+    CHECK(!L::cuts(g, L::scroll_max(g)).bottom && L::cuts(g, L::scroll_max(g)).top);
+    // revealing the first row goes to the very top, the last to the very bottom (no fade left at a reached end)
+    CHECK(L::reveal(g, 500, 0) == 0 && near(L::reveal(g, 0, 45), L::scroll_max(g)));
+    CHECK(!L::cuts(g, L::reveal(g, 500, 0)).top);
+    // the middle: a row revealed upward has its top at the viewport's top
+    CHECK(near(L::reveal(g, 2000, 14), L::row_top(g, 14)));
+    CHECK(near(L::reveal(g, 0, 10), L::row_top(g, 10) + 82 - 513));
+    CHECK(L::visible(g, L::reveal(g, 0, 10)).last_full == 10);
+    // nonsense padding is no geometry
+    CHECK(L::content({46, 82, 513, -1}) == 0 && L::content({46, 82, 513, NAN}) == 0);
+}
+
 static void stick() {
     // full tilt up: toward the first row at 14 rows a second; a small tilt is slower than linear; the dead centre none
     CHECK(near(L::stick_scroll(1, 1.0f / 60, 82), -14 * 82 / 60.0f, 0.01f));
@@ -232,14 +261,54 @@ static void others() {
     // hint bar: 26 apart, from the cursor or ending at the rectangle's right edge (the shell's footer)
     const float w[3] = {100, 60, 80};
     float x[3];
-    float total = L::hint_positions(w, 3, 26, 10, 1000, false, x);
+    float total = L::hint_positions(w, nullptr, 3, 26, 3, 10, 1000, false, x);
     CHECK(near(total, 292) && x[0] == 10 && x[1] == 136 && x[2] == 222);
-    total = L::hint_positions(w, 3, 26, 10, 1000, true, x);
+    total = L::hint_positions(w, nullptr, 3, 26, 3, 10, 1000, true, x);
     CHECK(near(x[2] + w[2], 1000) && near(x[0], 708));
     const float neg[2] = {-5, 40};
-    L::hint_positions(neg, 2, 26, 0, 100, false, x);
+    L::hint_positions(neg, nullptr, 2, 26, 3, 0, 100, false, x);
     CHECK(x[0] == 0 && x[1] == 26);
-    CHECK(L::hint_positions(w, 0, 26, 0, 100, true, x) == 0);
+    CHECK(L::hint_positions(w, nullptr, 0, 26, 3, 0, 100, true, x) == 0);
+    // grouped: a hint without words joins the next, 3 apart ([Q][E] Sections), the rest 26 apart, right-aligned
+    const bool joined[3] = {true, false, false};
+    total = L::hint_positions(w, joined, 3, 26, 3, 0, 1000, true, x);
+    CHECK(near(total, 100 + 3 + 60 + 26 + 80) && near(x[1] - (x[0] + w[0]), 3) && near(x[2] - (x[1] + w[1]), 26));
+    CHECK(near(x[2] + w[2], 1000));
+    const bool last_joined[3] = {false, false, true};  // nothing after it: the row's width has no gap at the end
+    CHECK(near(L::hint_positions(w, last_joined, 3, 26, 3, 0, 1000, false, x), 292));
+}
+
+static void legends() {
+    std::string_view p[8];
+    // "+" splits a legend into caps
+    size_t n = L::split_legend("Ctrl+F", p, 8);
+    CHECK(n == 2 && p[0] == "Ctrl" && p[1] == "F");
+    n = L::split_legend("\xE2\x86\x91+\xE2\x86\x93", p, 8);
+    CHECK(n == 2 && L::arrow_of(p[0]) == L::Arrow::up && L::arrow_of(p[1]) == L::Arrow::down);
+    n = L::split_legend("Ctrl+Shift+Tab", p, 8);
+    CHECK(n == 3 && p[2] == "Tab");
+    // the "+" key itself, alone or after a modifier; spaces around parts dropped
+    n = L::split_legend("+", p, 8);
+    CHECK(n == 1 && p[0] == "+");
+    n = L::split_legend("Ctrl++", p, 8);
+    CHECK(n == 2 && p[0] == "Ctrl" && p[1] == "+");
+    n = L::split_legend(" Ctrl + F ", p, 8);
+    CHECK(n == 2 && p[0] == "Ctrl" && p[1] == "F");
+    CHECK(L::split_legend("", p, 8) == 0 && L::split_legend("Esc", p, 8) == 1 && p[0] == "Esc");
+    CHECK(L::split_legend("A+B+C", p, 2) == 2);  // at most `cap`
+    // arrows: the four, nothing else (the game's font has none of them: the caps draw a turned triangle)
+    CHECK(L::arrow_of("\xE2\x86\x90") == L::Arrow::left && L::arrow_of("\xE2\x86\x92") == L::Arrow::right);
+    CHECK(L::arrow_of("Up") == L::Arrow::none && L::arrow_of("\xE2\x86\x91\xE2\x86\x93") == L::Arrow::none);
+    // the triangle's corners: pointing up as drawn; turned, its apex (texture top, v = 0) is at the arrow's side
+    float uv[8];
+    L::arrow_uvs(L::Arrow::up, uv);
+    CHECK(uv[1] == 0 && uv[3] == 0 && uv[5] == 1 && uv[7] == 1);  // top-left and top-right corners at the apex edge
+    L::arrow_uvs(L::Arrow::down, uv);
+    CHECK(uv[5] == 0 && uv[7] == 0 && uv[1] == 1 && uv[3] == 1);  // bottom corners at the apex edge
+    L::arrow_uvs(L::Arrow::right, uv);
+    CHECK(uv[3] == 0 && uv[5] == 0 && uv[1] == 1 && uv[7] == 1);  // right corners at the apex edge
+    L::arrow_uvs(L::Arrow::left, uv);
+    CHECK(uv[1] == 0 && uv[7] == 0 && uv[3] == 1 && uv[5] == 1);  // left corners at the apex edge
 }
 
 int main() {
@@ -248,9 +317,11 @@ int main() {
     rail();
     fades();
     selection();
+    padded();
     stick();
     positions();
     others();
+    legends();
     std::printf("list_scroll_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
