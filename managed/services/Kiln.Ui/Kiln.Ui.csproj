@@ -6,7 +6,7 @@
     <RootNamespace>Kiln</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;KILNX033</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
@@ -31,6 +31,8 @@
     <!-- the vendor upscaler files the Graphics page looks for in kiln/vendor/ (names, sizes, versions): the launcher's
          manifest itself, so there is one list (UiUpscaler.cs VendorFiles) -->
     <EmbeddedResource Include="../../../launcher/src/data/vendor-components.json" LogicalName="Kiln.vendor-components.json" Link="vendor-components.json" />
+    <!-- the default mod emblems (ModIcons): Kiln's own art, the files the launcher shows, so there is one copy -->
+    <EmbeddedResource Include="../../../launcher/src/assets/mod-icons/default-*.png" LogicalName="Kiln.mod-icons.%(Filename)%(Extension)" Link="mod-icons/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />

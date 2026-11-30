@@ -27,6 +27,14 @@
     "author": { "type": "string", "description": "Shorthand for a single author." },
     "license": { "type": "string", "description": "SPDX expression, e.g. MIT." },
     "url": { "type": "string" },
+    "icon": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\\.[pP][nN][gG]$",
+      "x-kiln-severity": "warning",
+      "description": "The mod's icon (since 0.2.0-dev.32.2): a PNG in the mod folder, written relative to it with / between folders (icon.png, icons/mod.png; no .., no name starting with a dot). 256 x 256 px, sRGB, straight alpha, the silhouette centred inside the middle 214 x 214 px. Kiln's menus and the launcher show it next to the mod; without one, or when the file is missing or unreadable, they show a mod-icon.png at the mod folder's root, else the default emblem of the mod's engine (docs/kiln/modding/mod-icons.md). Never a reason to refuse a mod: a path Kiln can't read is ignored with a warning. Docs: docs/kiln/modding/manifest.md, \"icon\"."
+    },
     "apiVersion": {
       "type": "string",
       "description": "Kiln mod API the mod needs. A bare version (\"0.2\") means that version or any later one with the same major (the API is additive within a major, 0.x included); anything else is a range checked against Kiln.Mods.ApiVersion."

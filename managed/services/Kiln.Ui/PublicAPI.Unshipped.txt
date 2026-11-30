@@ -1,4 +1,21 @@
 #nullable enable
+[KILNX033]const Kiln.ModIcons.MaxBytes = 2097152 -> int
+[KILNX033]const Kiln.ModIcons.MaxEdge = 1024 -> int
+[KILNX033]const Kiln.ModIcons.SafeSize = 214 -> int
+[KILNX033]const Kiln.ModIcons.Size = 256 -> int
+[KILNX033]Kiln.ModIcon
+[KILNX033]Kiln.ModIcon.Emblem.get -> string!
+[KILNX033]Kiln.ModIcon.IsDefault.get -> bool
+[KILNX033]Kiln.ModIcon.Path.get -> string?
+[KILNX033]Kiln.ModIcon.Png.get -> System.ReadOnlyMemory<byte>
+[KILNX033]Kiln.ModIcons
+[KILNX033]override Kiln.ModIcon.ToString() -> string!
+[KILNX033]static Kiln.ModIcons.Default(string! engine) -> Kiln.ModIcon!
+[KILNX033]static Kiln.ModIcons.EmblemOf(string! engine) -> string!
+[KILNX033]static Kiln.ModIcons.Emblems.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX033]static Kiln.ModIcons.For(string! engine, string? folder) -> Kiln.ModIcon!
+[KILNX033]static Kiln.ModIcons.Of(string! modId) -> Kiln.ModIcon!
+[KILNX033]const Kiln.ModIcons.Convention = "mod-icon.png" -> string!
 Kiln.GameTextStyle
 Kiln.GameTextStyle.BossName = 5 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.Hint = 8 -> Kiln.GameTextStyle

@@ -1,0 +1,535 @@
+{
+  "about": "Which icon a mod shows (crates/kiln-manage/src/mod_icons.rs and managed/services/Kiln.Ui/ModIcons.cs run every case; spec: docs/kiln/modding/mod-icons.md). files: the mod folder; a value 'png WxH' is a PNG header of that size (RGBA, sRGB), 'png WxH pad N' the same padded to N bytes, 'text ...' the text after 'text '. expect: the emblem family, the icon path the manifest names (relative, null for none) and the file shown (relative; null: the emblem shows).",
+  "cases": [
+    {
+      "name": "a Kiln mod's own icon",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "a Kiln mod's icon in a folder",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icons/mod.png\"}",
+        "icons/mod.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icons/mod.png",
+        "shown": "icons/mod.png"
+      }
+    },
+    {
+      "name": "a Kiln mod without an icon",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\"}"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a missing icon file",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": null
+      }
+    },
+    {
+      "name": "an icon that is not a PNG",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "text GIF89a, not a PNG at all, long enough to be read"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": null
+      }
+    },
+    {
+      "name": "an icon over 1024 px a side",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 2048x2048"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": null
+      }
+    },
+    {
+      "name": "an icon of 1024 px is read",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 1024x512"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "an icon file over 2 MiB",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256 pad 2097153"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": null
+      }
+    },
+    {
+      "name": "an icon of exactly 2 MiB is read",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256 pad 2097152"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "an icon path that is a folder",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png/x": "text x"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": null
+      }
+    },
+    {
+      "name": "an icon path out of the mod folder",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"../icon.png\"}"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a Kiln icon must end in .png",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon\"}",
+        "icon": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a refused manifest still shows its icon",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"Bad Id\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "a manifest that is not JSON",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{ not json",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a kiln.mod.json that starts with a byte order mark",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "﻿{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icons/mod.png\"}",
+        "icons/mod.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icons/mod.png",
+        "shown": "icons/mod.png"
+      }
+    },
+    {
+      "name": "a ShroudForge mod.json that starts with a byte order mark",
+      "engine": "shroudforge",
+      "files": {
+        "mod.json": "﻿{\"id\": \"example\", \"name\": \"Example\", \"version\": \"1.0.0\", \"icon\": \"assets/icon.png\"}",
+        "assets/icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "shroudforge",
+        "declared": "assets/icon.png",
+        "shown": "assets/icon.png"
+      }
+    },
+    {
+      "name": "a ShroudForge package's icon under assets/ without an extension",
+      "engine": "shroudforge",
+      "files": {
+        "mod.json": "{\"id\": \"example\", \"name\": \"Example\", \"version\": \"1.0.0\", \"icon\": \"assets/x/icon\"}",
+        "assets/x/icon": "png 256x256"
+      },
+      "expect": {
+        "emblem": "shroudforge",
+        "declared": "assets/x/icon",
+        "shown": "assets/x/icon"
+      }
+    },
+    {
+      "name": "a ShroudForge icon path with ..",
+      "engine": "shroudforge",
+      "files": {
+        "mod.json": "{\"id\": \"example\", \"name\": \"Example\", \"version\": \"1.0.0\", \"icon\": \"assets/../x.png\"}",
+        "x.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "shroudforge",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a ShroudForge package without an icon",
+      "engine": "shroudforge",
+      "files": {
+        "mod.json": "{\"id\": \"example\", \"name\": \"Example\", \"version\": \"1.0.0\", \"icon\": null}"
+      },
+      "expect": {
+        "emblem": "shroudforge",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "an EML mod's icon",
+      "engine": "eml",
+      "files": {
+        "mod.json": "{\"id\": \"example\", \"name\": \"Example\", \"version\": \"1.0.0\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256",
+        "src/mod.lua": "text return {}"
+      },
+      "expect": {
+        "emblem": "eml",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "an XHL mod's icon",
+      "engine": "xhl",
+      "files": {
+        "mod.json": "{\"id\": \"x\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 128x128"
+      },
+      "expect": {
+        "emblem": "xhl",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "an EMF mod's icon, if its mod.json names one",
+      "engine": "emf",
+      "files": {
+        "mod.json": "{\"id\": \"x\", \"dll\": \"x.dll\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "a Shroudtopia mod's icon, if its mod.json names one",
+      "engine": "shroudtopia",
+      "files": {
+        "mod.json": "{\"name\": \"x\", \"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": "icon.png",
+        "shown": "icon.png"
+      }
+    },
+    {
+      "name": "SET has no icon of its own",
+      "engine": "set",
+      "files": {
+        "init.lua": "text return {}",
+        "mod.json": "{\"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a native mod shows the Kiln emblem",
+      "engine": "native",
+      "files": {
+        "native.json": "{\"id\": \"n\", \"version\": \"1.0.0\", \"dlls\": [\"n.dll\"]}"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a Kiln plugin shows the Kiln emblem",
+      "engine": "plugin",
+      "files": {},
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "an unknown engine shows the compass rose",
+      "engine": "someday",
+      "files": {
+        "mod.json": "{\"icon\": \"icon.png\"}",
+        "icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a Kiln mod's mod-icon.png, no manifest key",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\"}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "the manifest's icon wins over mod-icon.png",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icons/a.png\"}",
+        "icons/a.png": "png 256x256",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icons/a.png",
+        "shown": "icons/a.png"
+      }
+    },
+    {
+      "name": "an unreadable manifest icon falls back to mod-icon.png",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\", \"icon\": \"icons/a.png\"}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": "icons/a.png",
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "a mod-icon.png that is not a PNG shows the emblem",
+      "engine": "eml",
+      "files": {
+        "mod.json": "{\"id\": \"e\", \"name\": \"E\", \"version\": \"1.0.0\"}",
+        "src/mod.lua": "text return {}",
+        "mod-icon.png": "text not a png, just some text that is long enough"
+      },
+      "expect": {
+        "emblem": "eml",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a mod-icon.png in a subfolder is not the icon",
+      "engine": "kiln",
+      "files": {
+        "kiln.mod.json": "{\"id\": \"m\", \"version\": \"1.0.0\", \"apiVersion\": \"0.2\"}",
+        "icons/mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": null
+      }
+    },
+    {
+      "name": "a ShroudForge package's mod-icon.png",
+      "engine": "shroudforge",
+      "files": {
+        "mod.json": "{\"id\": \"example\", \"name\": \"Example\", \"version\": \"1.0.0\"}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "shroudforge",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "a ShroudLink mod folder's mod-icon.png",
+      "engine": "shroudlink",
+      "files": {
+        "assistants.dll": "text MZ",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "a native DLL mod's mod-icon.png",
+      "engine": "native",
+      "files": {
+        "native.json": "{\"format\": 1, \"id\": \"n\", \"version\": \"1.0.0\", \"dlls\": [\"n.dll\"]}",
+        "n.dll": "text MZ",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "kiln",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "a Greeneye mod's mod-icon.png",
+      "engine": "greeneye",
+      "files": {
+        "map.dll": "text MZ",
+        "mod.json": "{\"id\": \"worstmap\", \"dll\": \"map.dll\"}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "a Shroudtopia mod's mod-icon.png",
+      "engine": "shroudtopia",
+      "files": {
+        "minimap.dll": "text MZ",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "an EMF mod's mod-icon.png",
+      "engine": "emf",
+      "files": {
+        "mod.json": "{\"id\": \"x\", \"dll\": \"x.dll\"}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "an XHL mod's mod-icon.png",
+      "engine": "xhl",
+      "files": {
+        "mod.json": "{\"id\": \"x\"}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "xhl",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "a SET mod's mod-icon.png",
+      "engine": "set",
+      "files": {
+        "init.lua": "text return {}",
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    },
+    {
+      "name": "an engine Kiln does not know yet, with mod-icon.png",
+      "engine": "someday",
+      "files": {
+        "mod-icon.png": "png 256x256"
+      },
+      "expect": {
+        "emblem": "other",
+        "declared": null,
+        "shown": "mod-icon.png"
+      }
+    }
+  ]
+}

@@ -18,6 +18,36 @@ pub async fn library_list(kind: Option<ModKind>) -> Result<Vec<LibraryEntry>, Er
     blocking(move || library::list(&dirs()?, kind)).await
 }
 
+/// A Library entry's own icon as a `data:image/png;base64,` URL, or null (the list shows the engine's default emblem).
+#[tauri::command]
+pub async fn library_icon(entry: LibraryRef) -> Result<Option<String>, Error> {
+    blocking(move || Ok(library::icon_of(&dirs()?, &entry)?.map(|png| format!("data:image/png;base64,{}", base64(&png))))).await
+}
+
+/// Standard base64 with padding (RFC 4648), for a data URL.
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            out.push(if i <= c.len() { ABC[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod icon_tests {
+    #[test]
+    fn base64_is_rfc_4648() {
+        for (raw, enc) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
+            assert_eq!(super::base64(raw.as_bytes()), enc);
+        }
+        assert_eq!(super::base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
+}
+
 #[tauri::command]
 pub async fn library_detect(path: String) -> Result<Detected, Error> {
     blocking(move || {

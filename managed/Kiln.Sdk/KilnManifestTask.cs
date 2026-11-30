@@ -38,6 +38,12 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
     public string Description { get; set; } = "";
     public string License { get; set; } = "";
     public string Url { get; set; } = "";
+    /// <summary><c>$(KilnIcon)</c>: <c>"icon"</c>, the mod's icon as a path in the mod folder (<c>icons/mod.png</c>). Empty: no
+    /// <c>"icon"</c> (a <c>mod-icon.png</c> in the mod folder is the icon without it).</summary>
+    public string Icon { get; set; } = "";
+    /// <summary>The project's folder: the manifest's <c>"icon"</c> is looked for there (a missing file or one that is not a PNG
+    /// is KILN003: the mod would show the default emblem). Empty: not checked.</summary>
+    public string ProjectDirectory { get; set; } = "";
     [Required] public string EntryAssembly { get; set; } = "";
     public string EntryType { get; set; } = "";
     /// <summary><c>true</c> or <c>required</c>: <c>"boot"</c> (the mod has boot content, Mod.OnBoot); empty or <c>false</c>: none.
@@ -131,6 +137,9 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         if (own && manifest.Id != Id)
             Log.LogWarning(null, "KILN003", null, Source, 0, 0, 0, 0, $"kiln.mod.json has id '{manifest.Id}'; KilnModId is '{Id}' (the file wins)");
         foreach (var w in manifest.Warnings) Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0, w);
+        if (manifest.Icon is { } icon && ProjectDirectory.Length > 0 && IconProblem(Path.Combine(ProjectDirectory, icon)) is { } why)
+            Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
+                $"kiln.mod.json: icon '{icon}' {why}: the mod shows the default Kiln emblem (docs/kiln/modding/manifest.md, \"icon\")");
         if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('-')[0].Split('.').Length != 3)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"version '{manifest.Version}' is not a full semantic version (MAJOR.MINOR.PATCH); Kiln reads it as {v}");
@@ -141,6 +150,22 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         if (!File.Exists(Output) || File.ReadAllText(Output) != json) File.WriteAllText(Output, json);
         Log.LogMessage(MessageImportance.Low, $"kiln.mod.json: {manifest.Id} {manifest.Version} ({(own ? "validated" : "generated")})");
         return true;
+    }
+
+    // What keeps the icon file from showing: missing, or not a PNG (the size and the rest are kiln lint's KL506).
+    private static string? IconProblem(string file)
+    {
+        if (!File.Exists(file)) return $"is not in the project ({file})";
+        try
+        {
+            using var f = File.OpenRead(file);
+            Span<byte> head = stackalloc byte[8];
+            return f.Read(head) == 8 && head.SequenceEqual((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? null : "is not a PNG file";
+        }
+        catch (IOException e)
+        {
+            return $"cannot be read ({e.Message})";
+        }
     }
 
     // Kiln.Api's [assembly: AssemblyMetadata("Kiln.Build", ...)] and ("Kiln.BuildCreated", ...) (managed/Directory.Build.targets).
@@ -306,6 +331,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             }
             if (License.Length > 0) w.WriteString("license", License);
             if (Url.Length > 0) w.WriteString("url", Url);
+            if (Icon.Trim().Length > 0) w.WriteString("icon", Icon.Trim().Replace('\\', '/'));
             w.WriteString("apiVersion", ApiVersion);
             w.WriteString("side", Side.Length > 0 ? Side : "server");
             var clients = Clients.Trim().Length > 0 ? Clients.Trim() : ClientsNeeded() ?? ClientsFallback.Trim();
