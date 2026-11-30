@@ -262,7 +262,13 @@ internal static unsafe class PlateScenes
                 return (nint)T()->Slider(Id("sl", c), PlatesWidgets.S(""), &v, 40, 240, 10, PlatesWidgets.S("%.0f m"), F(c), E(c, "Out of range"));
             }),
             new("dropdown-closed", "Dropdown · closed", 196, 34, nameof(PlatesWidgets.Table.Dropdown), c => Dropdown("ddc", c)),
-            new("dropdown-open", "Dropdown · open", 196, 34, nameof(PlatesWidgets.Table.Dropdown), c => Dropdown("ddo", c)),
+            // the open drop-down in each state as plate 13 draws it: its list in place under the box (kiln.ui.widgets'
+            // specimen, which is also how a pressed, disabled or failing drop-down shows open: input cannot open those)
+            new("dropdown-open", "Dropdown · open", 196, 34, nameof(PlatesWidgets.Table.Dropdown), c =>
+            {
+                if (Plates.Specimen != null) Plates.Specimen(c is >= 1 and <= 3 ? c : 0, 1);
+                return Dropdown("ddo", c);
+            }),
             new("text-field", "Text field", 198, 34, nameof(PlatesWidgets.Table.TextField), c => Text("tf", c, c == 5 ? "" : "Cinderwatch", false, "Name required")),
             new("search", "Search", 198, 34, nameof(PlatesWidgets.Table.Search), c => Text("se", c, c == 5 ? "No matches" : "Altar", true, "Try another name")),
             new("tabs", "Tabs", 130, 34, nameof(PlatesWidgets.Table.Tabs), c =>
@@ -293,13 +299,9 @@ internal static unsafe class PlateScenes
             }),
             new("tooltip", "Tooltip", 194, 40, nameof(PlatesWidgets.Table.InfoTip),
                 c => (nint)T()->InfoTip(PlatesWidgets.S(c == 5 ? "Invalid radius" : "Track this offering"), PlatesWidgets.Inline | F(c), E(c, "Check the limits"))),
-            new("scrollbar", "Scrollbar", 26, 80, nameof(PlatesWidgets.Table.ListBegin), c =>
-            {
-                var st = new PlatesWidgets.ListState { Size = (uint)sizeof(PlatesWidgets.ListState), Selected = -1 };
-                if (T()->ListBegin(Id("sc", c), 12, 20, &st) == 0) return 0;
-                T()->ListEnd(&st);
-                return 1;
-            }),
+            // the scroll list's rail and thumb as a component (components.css .scroll-demo, 28 x 73): drawn by the sheet
+            // (ScrollbarSpecimen), not by list_begin, which needs room for rows beside its rail and takes no state flags
+            new("scrollbar", "Scrollbar", 28, 73, nameof(PlatesWidgets.Table.ListBegin), _ => 0),
             new("badge", "Badge", 90, 26, nameof(PlatesWidgets.Table.Badge),
                 c => (nint)T()->Badge(PlatesWidgets.S(c == 5 ? "Failed" : "Ready"), c == 5 ? PlatesWidgets.ToneBad : PlatesWidgets.ToneOk, F(c) | (c == 5 ? PlatesWidgets.Error : 0))),
             new("progress", "Progress", 172, 24, nameof(PlatesWidgets.Table.Meter),
@@ -361,6 +363,11 @@ internal static unsafe class PlateScenes
                 for (var c = 0; c < 6; c++)
                 {
                     var (x0, y0, x1, y1) = Box(row, rect, c);
+                    if (row.Region == "scrollbar")
+                    {
+                        ScrollbarSpecimen(ui, t, x0, y0, x1, y1, c);
+                        continue;
+                    }
                     if (state.Focus == (i, c))
                     {
                         ui.FocusKeyboardHere();  // once: the request is taken at the next frame's start
@@ -387,6 +394,8 @@ internal static unsafe class PlateScenes
         {
             if (!have[i]) continue;
             var rect = region[rows[i].Region].Rect;
+            // drawn by column in the sheet's own frame: the scrollbar specimen, and the open drop-down's specimens
+            if (rows[i].Region == "scrollbar" || (rows[i].Region == "dropdown-open" && Plates.Specimen != null)) continue;
             var open = rows[i].Region == "dropdown-open";
             foreach (var c in open ? new[] { 0, 1, 2, 3, 5 } : [1, 2, 3])
             {
@@ -414,7 +423,7 @@ internal static unsafe class PlateScenes
                 if (open) { Plates.Key(ImGuiKeyEscape, 1); r.Frame(); Plates.Key(ImGuiKeyEscape, 0); }
                 r.Frame();
             }
-            if (open) r.Notes.Add("dropdown-open: the disabled cell is drawn closed (a disabled drop-down does not open)");
+            if (open) r.Notes.Add("dropdown-open: no specimens in this shim; opened by clicks (the pressed and disabled cells draw closed)");
         }
         UiGameLook.SetPlayer(1, false, false);
         r.Pixels = (byte*)Marshal.UnsafeAddrOfPinnedArrayElement(sheet, 0);
@@ -431,10 +440,49 @@ internal static unsafe class PlateScenes
     }
 
     /// <summary>The widget's box in a cell: centred, a little higher in the error column (its message goes under it).</summary>
+    /// <summary>
+    /// Plate 13's scrollbar: the scroll list's rail and gold thumb as a component of their own (components.css
+    /// .scroll-demo: 28 x 73, the thumb from 10 % to 54 %, 1 unit in), in the six states of the sheet. The list widget
+    /// draws this rail beside its rows (plates 01 and 15 score it); it has no call for the rail alone, and list_begin takes
+    /// no flags or error, so the states a scrollbar shows for its owner (disabled, an error) are drawn here as the widgets
+    /// draw theirs: the toolkit's focus ring (focus_ring), the pressed line, the grey disabled art at 0.48, the red edge
+    /// 2 units out with its message.
+    /// </summary>
+    private static void ScrollbarSpecimen(UiDraw ui, PlatesWidgets.Table* t, float x0, float y0, float x1, float y1, int col)
+    {
+        var tokens = UiGameLook.Tokens;
+        var track = UiGameLook.Art(UiArt.ScrollTrack);
+        // disabled: the thumb's grey variant (a tint cannot take its colour out), as the secondary stone's
+        var thumb = col == 4 ? UiGameLook.ArtAt("menu.scrollbar.slider#grey") : UiGameLook.Art(UiArt.ScrollThumb);
+        var stretch = new UiNineSliceOptions { Stretch = true };
+        var alpha = col == 4 ? 0.48f : 1f;
+        Color Tint(float shade) => Color.FromRgba(((uint)(shade * 255) << 24) | ((uint)(shade * 255) << 16) | ((uint)(shade * 255) << 8) | (uint)(alpha * 255));
+        var h = y1 - y0;
+        if (track is null || !ui.NineSlice(track, x0, y0, x1, y1, Tint(1), UiLayer.Window, stretch))
+            ui.DrawRect(UiLayer.Window, x0 + 4, y0, x1 - 4, y1, tokens[UiToken.Rail]);
+        if (thumb is null || !ui.NineSlice(thumb, x0 + 1, y0 + h * 0.1f, x1 - 1, y0 + h * 0.54f, Tint(col == 2 ? 0.85f : 1), UiLayer.Window, stretch))
+            ui.DrawRect(UiLayer.Window, x0 + 6, y0 + h * 0.1f, x1 - 6, y0 + h * 0.54f, tokens[UiToken.ScrollThumb]);
+        var s = UiGameLook.Scale.Scale;
+        if (col == 2)  // pressed: the toolkit's line along the bottom
+            ui.DrawRect(UiLayer.Window, x0, y1 - 2 * s, x1, y1, tokens[UiToken.SelectedBar].WithAlpha((byte)(tokens[UiToken.SelectedBar].A * 0.67f)));
+        if (col == 3 && t->FocusRing != null) t->FocusRing(x0, y0, x1, y1);
+        if (col == 5)
+        {
+            var o = 2 * s;
+            var bad = tokens[UiToken.Bad];
+            ui.DrawRect(UiLayer.Window, x0 - o, y0 - o, x1 + o, y1 + o, bad, 0, tokens.Metric(UiMetric.Hairline) * s);
+            const string msg = "! List unavailable";
+            var (mw, _) = ui.MeasureStyledText(msg, GameTextStyle.UiSecondary, 16);
+            ui.DrawText(UiLayer.Window, (x0 + x1 - mw) / 2, y1 + o + 5 * s, msg, bad, 16 * s * 1.2f);
+        }
+    }
+
     private static (float X0, float Y0, float X1, float Y1) Box(Cell row, float[] rect, int col)
     {
         float cx = (ColX[col] + ColX[col + 1]) / 2, cy = (rect[1] + rect[3]) / 2 - (col == 5 ? 10 : 0);
-        if (row.Region == "dropdown-open") cy = rect[1] + 30;
+        // the open drop-down: its list's bottom where the plate's is (rect + 138; in error + 126): the box and its two
+        // choices then sit on the plate's rows (the mock's box is taller than the widget's control height)
+        if (row.Region == "dropdown-open") cy = rect[1] + (col == 5 ? 45 : 57);
         return (cx - row.Width / 2, cy - row.Height / 2, cx + row.Width / 2, cy + row.Height / 2);
     }
 

@@ -37,6 +37,10 @@ namespace kui {
 // lane B1's kiln.ui.widgets table (native/services/ui/widgets*.cpp); weak, so the preview links before it exists: null
 // then, and every widget scene says "not implemented"
 const KilnUiWidgetsApi* widgets_table() __attribute__((weak));
+// widgets.h's plate-13 specimens (widgets_core.cpp): the next widget drawn as if hovered, pressed or focused, and a
+// drop-down with its list in place (also disabled or in error, which input cannot open)
+enum class Specimen : int;
+void widgets_specimen(Specimen s, bool open) __attribute__((weak));
 }  // namespace kui
 #endif
 #if __has_include("input_device.h")
@@ -121,16 +125,13 @@ constexpr int64_t kFrameArg = 0x10;  // GameUiFrame gets the UI system + 0x10 (d
 uint64_t g_ui_frame = 0;
 bool g_preloaded = false;
 
-// The pad glyphs the hint bar draws, asked by path besides Kiln's art names (as the harness asks them).
-const char* const kExtraArt[] = {
-    "inputAssets.gamepadButtons.xbox.faceBottom", "inputAssets.gamepadButtons.xbox.faceRight",
-    "inputAssets.gamepadButtons.xbox.faceLeft", "inputAssets.gamepadButtons.xbox.faceTop",
-    "inputAssets.gamepadButtons.playstation.faceBottom", "inputAssets.gamepadButtons.playstation.faceRight",
-};
-
+// The configuration fields the theme reads: Kiln's art names, and every controller glyph of every family (pad_glyph; the
+// hint bars draw them), as the harness asks them. Without the glyphs here, a no-game run's placeholder configuration
+// lacked the shoulders, the d-pad and the sticks, and the hint bar drew its art-missing circles for them.
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
-    v.insert(v.end(), std::begin(kExtraArt), std::end(kExtraArt));
+    for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
+        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.emplace_back(kui::art::pad_path(f, b));
     return v;
 }
 std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
@@ -208,6 +209,19 @@ __attribute__((visibility("default"))) int kiln_preview_input(uint32_t device, u
 // this name (dev32/ui-c2's PlatesMods.cs, through TryGetExport).
 __attribute__((visibility("default"))) void kiln_preview_pad(int on) { g_input_device = on ? 1 : 0; }
 
+// The next kiln.ui.widgets widget drawn as a plate-13 specimen (widgets.h widgets_specimen): state 0 none, 1 hover,
+// 2 pressed, 3 focused; open: a drop-down with its list in place. 0: set; 1: no widget set or not a state.
+__attribute__((visibility("default"))) int kiln_preview_widgets_specimen(int state, int open) {
+#ifdef PREVIEW_HAS_WIDGETS_HEADER
+    if (!kui::widgets_specimen || state < 0 || state > 3) return 1;
+    kui::widgets_specimen(static_cast<kui::Specimen>(state), open != 0);
+    return 0;
+#else
+    (void)state, (void)open;
+    return 1;
+#endif
+}
+
 // The same by a C string, for the managed side (Kiln.Ui.Preview's backend answers Services.Get with it).
 __attribute__((visibility("default"))) const void* kiln_preview_service(const char* name) {
     return name ? kiln_preview_theme_service(KilnStr{name, std::strlen(name)}) : nullptr;
@@ -222,10 +236,10 @@ __attribute__((visibility("default"))) void kiln_preview_theme_frame() {
         g_preloaded = true;
         preview_pad_family();
         kui::theme_table()->preload();
-        for (const char* p : kExtraArt) {  // the first ask starts the read
+        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) {  // the hint bars' glyphs: the first ask starts the read
             KilnUiArt a{};
             a.size = sizeof a;
-            kui::theme_table()->art_path(KilnStr{p, std::strlen(p)}, &a);
+            kui::theme_table()->pad_glyph(KILN_UI_PAD_CURRENT, b, &a);
         }
     }
     const ImVec2 s = ImGui::GetIO().DisplaySize;
@@ -248,7 +262,13 @@ __attribute__((visibility("default"))) int kiln_preview_theme_ready() {
     st.size = sizeof st;
     kui::theme_table()->status(&st);
     const bool fonts = (st.game_fonts & 1) || G().fonts.empty();
-    const bool art = st.data_state == 3 || st.art_ready + st.art_missing >= KILN_UI_ART_COUNT;
+    bool art = st.data_state == 3 || st.art_ready + st.art_missing >= KILN_UI_ART_COUNT;
+    // ... and the current family's pad glyphs (the counts above are met by Kiln's names before they are in)
+    for (uint32_t b = 0; art && st.data_state != 3 && b < KILN_UI_PAD_BUTTON_COUNT; ++b) {
+        KilnUiArt a{};
+        a.size = sizeof a;
+        art = kui::theme_table()->pad_glyph(KILN_UI_PAD_CURRENT, b, &a) != KILN_OK || a.state != KILN_UI_ART_LOADING;
+    }
     return fonts && art ? 1 : 0;
 }
 
