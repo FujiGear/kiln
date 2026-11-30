@@ -1004,9 +1004,12 @@ public static unsafe class ContentSync
         {
             if ((m.StateId == _pending?.StateId || m.StateId == _refusedSizeState) && (_incoming is null || _incoming.StateId != m.StateId))
             {
-                // Repeat a previous answer when the server retries a complete or size-refused state.
+                // Repeat a previous answer when the server retries a complete or size-refused state. A server before
+                // 0.2.0-dev.32.1 (no kiln.content.resend) never retries one and does not stop at an answer: the parts after
+                // the first of a state refused at its first part are the rest of that one send, not a retry.
                 var now = Clock();
-                if (_lastAnswer is { } last && last.StateId == m.StateId && now - _answeredAgainAt >= AskEvery)
+                var retry = m.StateId != _refusedSizeState || ServerTakesResends;
+                if (retry && _lastAnswer is { } last && last.StateId == m.StateId && now - _answeredAgainAt >= AskEvery)
                 {
                     _answeredAgainAt = now;
                     again = last;

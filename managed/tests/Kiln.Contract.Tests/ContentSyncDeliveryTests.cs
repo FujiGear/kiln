@@ -455,6 +455,72 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     }
 
     [Fact]
+    public void The_rest_of_an_older_servers_send_of_a_refused_document_is_not_answered_again()
+    {
+        // A server before 0.2.0-dev.32.1 sends every part once and does not stop at an answer.
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(ResendProperty, static () => "0");
+        HostAccess.Current = Mod;
+        Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) > 0;
+            ServerTick(25);
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            var id = Assert.Single(Acks(), a => a.Result == 3).StateId;
+            List<byte[]> rest;
+            lock (_loop.Sent) rest = _loop.Sent.Where(s => s.To == Peer && PartIndex(s.Frame) > 0).Select(s => s.Frame).ToList();
+            Assert.NotEmpty(rest);
+            foreach (var frame in rest)
+            {
+                Later(3);
+                NetEngine.OnFrame(NetNative.PeerServer, frame);
+            }
+            _loop.Pump();
+            Assert.Single(Acks(), a => a.StateId == id);
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
+    public void A_refusal_lost_on_its_way_is_given_again_when_the_server_sends_the_document_again()
+    {
+        var peer = Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            var acks = 0;
+            _loop.Lose = (to, frame) => to == NetNative.PeerServer && IsContent(frame, 1, out _) && acks++ == 0;  // the first ack
+            ServerTick(25);
+            var id = ContentSync.Serving!.Value.StateId;
+            settings.MaxContentKiB = 16;  // this game's limit; the server's export was made under the default
+            _loop.Pump();
+            settings.MaxContentKiB = previous;
+            Assert.Single(Acks(), a => a.StateId == id && a.Result == 3);
+
+            Later(11);
+            ServerTick(50);  // no answer came: the whole document again
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            settings.MaxContentKiB = previous;
+            Assert.Equal(2, Acks().Count(a => a.StateId == id && a.Result == 3));
+            Assert.Null(ContentSync.AckedStateOf(peer));
+            var parts = PartsSent();
+            Later(120);
+            ServerTick(75);
+            _loop.Pump();
+            Assert.Equal(parts, PartsSent());  // answered: not sent again
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
     public void A_late_refusal_for_an_older_state_does_not_revoke_the_current_ack()
     {
         var peer = Join();
