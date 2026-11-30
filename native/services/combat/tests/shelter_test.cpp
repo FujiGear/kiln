@@ -177,12 +177,13 @@ static void threads() {
     Holds h;
     std::atomic<bool> stop{false};
     std::atomic<uint64_t> seen{0};
+    std::atomic<bool> too_many{false};  // its own flag: seen grows with every pass of the worker (it only keeps the reads)
     std::thread worker([&] {
         while (!stop.load()) {
             for (uint32_t e = 1; e <= 16; ++e) seen.fetch_add(h.bits().test(e) ? 1 : 0, std::memory_order_relaxed);
             uint32_t out[16];
             const uint32_t n = h.bits().list(out, 16);
-            if (n > 16) seen.fetch_add(1000000);  // never more than 16 are ever sheltered here
+            if (n > 16) too_many.store(true);  // never more than 16 are ever sheltered here
         }
     });
     std::vector<uint64_t> ids;
@@ -197,7 +198,7 @@ static void threads() {
     }
     stop = true;
     worker.join();
-    CHECK(seen.load() < 1000000);
+    CHECK(!too_many.load());
     h.clear();
     CHECK(h.bits().count() == 0 && h.holds() == 0);
 }
