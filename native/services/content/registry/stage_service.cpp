@@ -726,7 +726,7 @@ bool report_name(const std::string& registry, const std::string& id, std::string
         if (g_names.owner == n.owner && g_names.fn == n.fn && g_names.user == n.user) g_names = {};
     };
     if (!owner_alive_now(n.owner)) return drop(), false;
-    char buf[KILN_REGISTRY_NAME_MAX + 1];
+    char buf[KILN_REGISTRY_NAME_MAX + 1]{};
     size_t len = 0;
     uint32_t src = UINT32_MAX;
     KilnResult rc = KILN_ERR_UNAVAILABLE;
@@ -737,7 +737,7 @@ bool report_name(const std::string& registry, const std::string& id, std::string
         return false;
     }
     const char* word = registry::name_source_word(src);
-    if (rc != KILN_OK || len == 0 || len > KILN_REGISTRY_NAME_MAX || !word) return false;
+    if (rc != KILN_OK || !word || !registry::complete_name(buf, sizeof buf, len)) return false;
     name->assign(buf, len);
     *source = word;
     return true;

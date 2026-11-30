@@ -531,6 +531,15 @@ int main(int argc, char** argv) {
         CHECK(fit_report_names(full_file, 1) == full_file, "an already oversized report keeps all rows for file readers");
     }
 
+    {
+        const char partial[] = {'A', '\0', '\0', '\0'};
+        const char unterminated[] = {'A', 'B', 'C', 'D'};
+        const char valid[] = "Café";
+        CHECK(!complete_name(partial, sizeof partial, 3) && !complete_name(unterminated, sizeof unterminated, 3),
+              "the callback's claimed name is fully written and NUL terminated");
+        CHECK(complete_name(valid, sizeof valid, sizeof valid - 1), "a complete UTF-8 name is accepted");
+    }
+
     // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000
     // held instance keys over 2,000 fields, 1,024 removals and 500 raw rows, converted, keyed and spliced (the report writer's
     // thread every 5 s at most while they change; the tick only reads a clock) ----

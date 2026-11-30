@@ -110,6 +110,7 @@ constexpr size_t kLauncherReportBytes = 8 * 1024 * 1024;
 std::string fit_report_names(std::string text, size_t limit = kLauncherReportBytes);
 // The report's word for a KILN_REGISTRY_NAME_* (kiln_registry.h): "derived", "game", "catalog", "mod"; nullptr for any other.
 const char* name_source_word(uint32_t source);
+bool complete_name(const char* buf, size_t capacity, size_t length);
 
 // ---- the Gate's members of registry.json (DESIGN 7.1, lane G14) ----
 // The stage's document above is what kiln.registry's report_json gives (its readers: RegistryReads, reload replies). The file
