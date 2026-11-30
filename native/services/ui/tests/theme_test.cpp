@@ -308,9 +308,9 @@ static void tables() {
     CHECK(std::string(art::kSoundPaths[KILN_UI_SOUND_HOVER]) == "sounds.menu.mouseHover");
     // the pad glyphs: every button of every family is a path, distinct per family and button
     std::set<std::string> pads;
-    for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
+    for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
         for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) {
-            const std::string p = art::pad_path(f, b);
+            const std::string p(art::pad_path(f, b));
             CHECK(art::valid_path(p));
             pads.insert(p);
         }
@@ -318,7 +318,12 @@ static void tables() {
     CHECK(art::pad_path(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_SHOULDER_LEFT) == "inputAssets.gamepadButtons.playstation.shoulderLeftUpper");
     CHECK(art::pad_path(KILN_UI_PAD_SWITCH, KILN_UI_PAD_TRIGGER_RIGHT) == "inputAssets.gamepadButtons.nintendoSwitch.shoulderRightLower");
     CHECK(art::pad_path(KILN_UI_PAD_XBOX, KILN_UI_PAD_RIGHT_STICK_VERTICAL) == "inputAssets.gamepadButtons.xbox.rightStickDirectionalVertical");
-    CHECK(art::pad_path(KILN_UI_PAD_FAMILY_COUNT, 0).empty() && art::pad_path(0, KILN_UI_PAD_BUTTON_COUNT).empty());
+    CHECK(art::pad_path(KILN_UI_PAD_FAMILY_COUNT + 1, 0).empty() && art::pad_path(KILN_UI_PAD_XBOX, KILN_UI_PAD_BUTTON_COUNT).empty());
+    CHECK(art::pad_path(KILN_UI_PAD_CURRENT, 0).empty());  // CURRENT is resolved by pad_glyph, not a path
+    // the same family numbers as kiln.ui.widgets' glyph setting (KILN_UI_PAD_GLYPHS_XBOX 1, PLAYSTATION 2, SWITCH 3)
+    CHECK(KILN_UI_PAD_XBOX == 1 && KILN_UI_PAD_PLAYSTATION == 2 && KILN_UI_PAD_SWITCH == 3 && KILN_UI_PAD_CURRENT == 0);
+    // the same string each time: the paths are made once
+    CHECK(art::pad_path(KILN_UI_PAD_XBOX, 0).data() == art::pad_path(KILN_UI_PAD_XBOX, 0).data());
     // paths a caller may give
     CHECK(art::valid_path("inputAssets.gamepadButtons.xbox.faceBottom"));
     CHECK(!art::valid_path("") && !art::valid_path(".menu") && !art::valid_path("menu.") && !art::valid_path("menu..x"));

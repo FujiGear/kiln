@@ -44,8 +44,13 @@ struct Entry {
     uint8_t guid[16] = {};
 };
 
+// Paths looked up without making a string (a widget asks every frame)
+struct PathHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
+};
 std::mutex g_mu;
-std::unordered_map<std::string, Entry> g_entries;
+std::unordered_map<std::string, Entry, PathHash, std::equal_to<>> g_entries;
 std::deque<std::string> g_queue;
 bool g_worker = false;          // a worker runs (under g_mu)
 int g_data = 0;                 // 0 not asked, 1 reading, 2 read, 3 not available (under g_mu)
@@ -195,7 +200,8 @@ void work() {
                 return;
             }
             path = g_queue.front();
-            kind = g_entries[path].kind;
+            auto it = g_entries.find(path);
+            kind = it != g_entries.end() ? it->second.kind : kArt;
         }
         if (g_bundle.empty()) {
             std::string why;
@@ -237,13 +243,14 @@ void work() {
     }
 }
 
-// Asks for a path (under g_mu): queues it and makes sure a worker runs.
-Entry& ask_locked(const std::string& path, Kind kind) {
-    auto [it, fresh] = g_entries.try_emplace(path);
-    if (fresh) {
+// Asks for a path (under g_mu): queues it and makes sure a worker runs. A path asked before costs no allocation.
+Entry& ask_locked(std::string_view path, Kind kind) {
+    auto it = g_entries.find(path);
+    if (it == g_entries.end()) {
+        it = g_entries.emplace(std::string(path), Entry{}).first;
         it->second.kind = kind;
         if (g_data == 3) it->second.state = KILN_UI_ART_MISSING;
-        else g_queue.push_back(path);
+        else g_queue.emplace_back(path);
     }
     if (!g_worker && !g_queue.empty() && g_data != 3 && now_ms() >= g_retry_at && g_api) {
         g_worker = true;
@@ -256,7 +263,7 @@ Entry& ask_locked(const std::string& path, Kind kind) {
 
 KilnResult art_lookup(const char* path, size_t len, KilnUiArt* out) {
     if (!out || out->size < sizeof(KilnUiArt) || !path) return KILN_ERR_INVALID_ARGUMENT;
-    const std::string p(path, len);
+    const std::string_view p(path, len);
     if (!art::valid_path(p)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof(KilnUiArt));
