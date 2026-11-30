@@ -67,19 +67,19 @@ inline constexpr Registry kRegistries[] = {
     {8, "perks", "0.1.1", true, true, "", true, 218, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", ""},
     {9, "skills", "0.1.2", true, true, "", false, 243, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
     {10, "stations", "0.1.0", true, true, "", false, 251, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
-    {11, "abilities", "0.1.1", true, true, "", false, 253, 9, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
-    {12, "buffs", "0.1.2", true, true, "", false, 262, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id."},
-    {13, "difficulty", "0.1.1", true, false, "", true, 269, 54, 4096u, "", ""},
-    {14, "world", "0.1.0", true, false, "", true, 323, 14, 4096u, "", ""},
-    {15, "limits", "0.1.0", true, false, "", false, 337, 2, 4096u, "", ""},
-    {16, "lootRules", "0.1.0", true, false, "", true, 339, 5, 4096u, "", ""},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 344, 16, 16384u, "", ""},
-    {18, "impacts", "0.1.1", true, true, "", true, 360, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
-    {19, "storage", "0.1.0", true, false, "", false, 365, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
-    {20, "materials", "0.1.0", true, false, "", false, 368, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {21, "terrainMaterials", "0.1.0", true, false, "", false, 373, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {22, "spawns", "0.1.0", true, false, "", true, 378, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
-    {45, "movement", "0.1.0", true, false, "", true, 388, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
+    {11, "abilities", "0.1.2", true, true, "", false, 253, 42, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
+    {12, "buffs", "0.1.2", true, true, "", false, 295, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id."},
+    {13, "difficulty", "0.1.1", true, false, "", true, 302, 54, 4096u, "", ""},
+    {14, "world", "0.1.0", true, false, "", true, 356, 14, 4096u, "", ""},
+    {15, "limits", "0.1.0", true, false, "", false, 370, 2, 4096u, "", ""},
+    {16, "lootRules", "0.1.0", true, false, "", true, 372, 5, 4096u, "", ""},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 377, 16, 16384u, "", ""},
+    {18, "impacts", "0.1.1", true, true, "", true, 393, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
+    {19, "storage", "0.1.0", true, false, "", false, 398, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "0.1.0", true, false, "", false, 401, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "0.1.0", true, false, "", false, 406, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "0.1.0", true, false, "", true, 411, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {45, "movement", "0.1.0", true, false, "", true, 421, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
 };
 
 inline constexpr Field kFields[] = {
@@ -345,6 +345,39 @@ inline constexpr Field kFields[] = {
     {0x000b0007u, "abilities", "timing.shake", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000b0008u, "abilities", "timing.noise", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000b0009u, "abilities", "length", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b000au, "abilities", "releases", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b000bu, "abilities", "releases[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "releases", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b000cu, "abilities", "hits", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b000du, "abilities", "hits[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "hits", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b000eu, "abilities", "hits[].duration", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "hits", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b000fu, "abilities", "costs", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0010u, "abilities", "costs[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "costs", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0011u, "abilities", "costs[].ignore", Kind::Flags, Kind::Flags, false, false, 0.0, 0.0, 0u, "stamina|mana|fuel|fuelCharges|specialAbility", "", "costs", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0012u, "abilities", "costs[].stamina", Kind::Int, Kind::Int, true, true, -2147483648.0, 2147483647.0, 0u, "", "", "costs", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0013u, "abilities", "costs[].mana", Kind::Int, Kind::Int, true, true, -2147483648.0, 2147483647.0, 0u, "", "", "costs", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0014u, "abilities", "costs[].fuel", Kind::Int, Kind::Int, true, true, -2147483648.0, 2147483647.0, 0u, "", "", "costs", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0015u, "abilities", "costs[].fuelCharges", Kind::Int, Kind::Int, true, true, -2147483648.0, 2147483647.0, 0u, "", "", "costs", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0016u, "abilities", "costs[].specialAbility", Kind::Int, Kind::Int, true, true, -2147483648.0, 2147483647.0, 0u, "", "", "costs", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0017u, "abilities", "buffs", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0018u, "abilities", "buffs[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "buffs", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0019u, "abilities", "buffs[].duration", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "buffs", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b001au, "abilities", "sounds", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b001bu, "abilities", "sounds[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "sounds", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b001cu, "abilities", "effects", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b001du, "abilities", "effects[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "effects", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b001eu, "abilities", "shakes", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b001fu, "abilities", "shakes[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "shakes", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0020u, "abilities", "noises", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0021u, "abilities", "noises[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "noises", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0022u, "abilities", "impulses", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 4096u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0023u, "abilities", "impulses[].time", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0024u, "abilities", "impulses[].duration", Kind::Time, Kind::Time, true, true, 0.0, 9223372036.0, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0025u, "abilities", "impulses[].upright.x", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0026u, "abilities", "impulses[].upright.y", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0027u, "abilities", "impulses[].upright.z", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0028u, "abilities", "impulses[].oriented.x", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0029u, "abilities", "impulses[].oriented.y", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b002au, "abilities", "impulses[].oriented.z", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "impulses", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000c0001u, "buffs", "duration", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000c0002u, "buffs", "stacking", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "keep|refresh|replace|replaceAtEnd", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000c0003u, "buffs", "kind", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "food|buff|debuff|rested|terrain", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
@@ -783,6 +816,39 @@ inline constexpr uint32_t abilities_timing_effect = 0x000b0006u;
 inline constexpr uint32_t abilities_timing_shake = 0x000b0007u;
 inline constexpr uint32_t abilities_timing_noise = 0x000b0008u;
 inline constexpr uint32_t abilities_length = 0x000b0009u;
+inline constexpr uint32_t abilities_releases = 0x000b000au;
+inline constexpr uint32_t abilities_releases_time = 0x000b000bu;
+inline constexpr uint32_t abilities_hits = 0x000b000cu;
+inline constexpr uint32_t abilities_hits_time = 0x000b000du;
+inline constexpr uint32_t abilities_hits_duration = 0x000b000eu;
+inline constexpr uint32_t abilities_costs = 0x000b000fu;
+inline constexpr uint32_t abilities_costs_time = 0x000b0010u;
+inline constexpr uint32_t abilities_costs_ignore = 0x000b0011u;
+inline constexpr uint32_t abilities_costs_stamina = 0x000b0012u;
+inline constexpr uint32_t abilities_costs_mana = 0x000b0013u;
+inline constexpr uint32_t abilities_costs_fuel = 0x000b0014u;
+inline constexpr uint32_t abilities_costs_fuelCharges = 0x000b0015u;
+inline constexpr uint32_t abilities_costs_specialAbility = 0x000b0016u;
+inline constexpr uint32_t abilities_buffs = 0x000b0017u;
+inline constexpr uint32_t abilities_buffs_time = 0x000b0018u;
+inline constexpr uint32_t abilities_buffs_duration = 0x000b0019u;
+inline constexpr uint32_t abilities_sounds = 0x000b001au;
+inline constexpr uint32_t abilities_sounds_time = 0x000b001bu;
+inline constexpr uint32_t abilities_effects = 0x000b001cu;
+inline constexpr uint32_t abilities_effects_time = 0x000b001du;
+inline constexpr uint32_t abilities_shakes = 0x000b001eu;
+inline constexpr uint32_t abilities_shakes_time = 0x000b001fu;
+inline constexpr uint32_t abilities_noises = 0x000b0020u;
+inline constexpr uint32_t abilities_noises_time = 0x000b0021u;
+inline constexpr uint32_t abilities_impulses = 0x000b0022u;
+inline constexpr uint32_t abilities_impulses_time = 0x000b0023u;
+inline constexpr uint32_t abilities_impulses_duration = 0x000b0024u;
+inline constexpr uint32_t abilities_impulses_upright_x = 0x000b0025u;
+inline constexpr uint32_t abilities_impulses_upright_y = 0x000b0026u;
+inline constexpr uint32_t abilities_impulses_upright_z = 0x000b0027u;
+inline constexpr uint32_t abilities_impulses_oriented_x = 0x000b0028u;
+inline constexpr uint32_t abilities_impulses_oriented_y = 0x000b0029u;
+inline constexpr uint32_t abilities_impulses_oriented_z = 0x000b002au;
 inline constexpr uint32_t buffs_duration = 0x000c0001u;
 inline constexpr uint32_t buffs_stacking = 0x000c0002u;
 inline constexpr uint32_t buffs_kind = 0x000c0003u;

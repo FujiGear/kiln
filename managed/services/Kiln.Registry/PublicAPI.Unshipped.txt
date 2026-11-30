@@ -148,3 +148,89 @@
 [KILNX031]Kiln.Registry.RegistryFieldOutcome.Won.get -> bool
 [KILNX031]override Kiln.Registry.RegistryFieldOutcome.ToString() -> string!
 [KILNX031]static Kiln.Registry.Registries.Outcomes() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryFieldOutcome!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Buffs.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityBuff!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Costs.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityCost!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Effects.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityEffect!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Hits.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityHit!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Impulses.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityImpulse!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Noises.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityNoise!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Releases.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityRelease!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Shakes.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityShake!>!
+[KILNX031]Kiln.Registry.AbilityEntry.Sounds.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilitySound!>!
+[KILNX031]Kiln.Registry.RegistryAbilityBuff
+[KILNX031]Kiln.Registry.RegistryAbilityBuff.Duration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityBuff.Duration.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityBuff.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityBuff.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityBuff.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost
+[KILNX031]Kiln.Registry.RegistryAbilityCost.FuelCharges.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityCost.FuelCharges.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Fuel.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Fuel.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Ignore.get -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Ignore.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds.Fuel = 4 -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds.FuelCharges = 8 -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds.Mana = 2 -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds.None = 0 -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds.SpecialAbility = 16 -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCostKinds.Stamina = 1 -> Kiln.Registry.RegistryAbilityCostKinds
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Mana.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Mana.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost.SpecialAbility.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityCost.SpecialAbility.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Stamina.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Stamina.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityCost.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityEffect
+[KILNX031]Kiln.Registry.RegistryAbilityEffect.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityEffect.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityEffect.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityHit
+[KILNX031]Kiln.Registry.RegistryAbilityHit.Duration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityHit.Duration.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityHit.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityHit.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityHit.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Duration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Duration.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Oriented.get -> Kiln.Registry.RegistryAbilityPushOriented!
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityImpulse.Upright.get -> Kiln.Registry.RegistryAbilityPushUpright!
+[KILNX031]Kiln.Registry.RegistryAbilityNoise
+[KILNX031]Kiln.Registry.RegistryAbilityNoise.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityNoise.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityNoise.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented.X.get -> double
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented.X.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented.Y.get -> double
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented.Y.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented.Z.get -> double
+[KILNX031]Kiln.Registry.RegistryAbilityPushOriented.Z.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright.X.get -> double
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright.X.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright.Y.get -> double
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright.Y.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright.Z.get -> double
+[KILNX031]Kiln.Registry.RegistryAbilityPushUpright.Z.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityRelease
+[KILNX031]Kiln.Registry.RegistryAbilityRelease.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityRelease.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityRelease.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilityShake
+[KILNX031]Kiln.Registry.RegistryAbilityShake.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilityShake.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilityShake.Time.set -> void
+[KILNX031]Kiln.Registry.RegistryAbilitySound
+[KILNX031]Kiln.Registry.RegistryAbilitySound.Index.get -> int
+[KILNX031]Kiln.Registry.RegistryAbilitySound.Time.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.RegistryAbilitySound.Time.set -> void

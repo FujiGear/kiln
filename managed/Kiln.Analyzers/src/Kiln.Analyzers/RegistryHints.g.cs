@@ -9,7 +9,7 @@ internal static class RegistryHints
 {
     /// <summary>Every registry of the schema: name and schema version.</summary>
     internal static readonly (string Name, string Version)[] Registries = {
-        ("abilities", "0.1.1"),
+        ("abilities", "0.1.2"),
         ("arsenals", "0.1.0"),
         ("balance", "0.1.4"),
         ("buffs", "0.1.2"),

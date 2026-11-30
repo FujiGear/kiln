@@ -2214,6 +2214,10 @@ def render_hints(model, root):
             if field not in fields or "[]" in field or not isinstance(row, dict) or row.get("state") == "unmapped":
                 continue
             ps = [p for p in row.get("paths") or [] if isinstance(p, str)]
+            # dev.32.2: a list of every event of a kind ("events[<Type>#*]") is no path a mod writes (it names one event, "#1"), and
+            # its element fields are not hinted (as no list's are): no hint for it
+            if any("#*]" in p for p in ps):
+                continue
             if entries.get("kind") == "hooks":
                 for fn in re.findall(r"\bsigdb [a-z][a-z0-9_.-]*/([A-Za-z_][A-Za-z0-9_]*)", str(row.get("evidence", ""))):
                     hooks.append((fn.lower(), f"{name}.{field}"))

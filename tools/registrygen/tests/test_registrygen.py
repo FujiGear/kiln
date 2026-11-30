@@ -875,12 +875,13 @@ class Repository(unittest.TestCase):
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
         # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added);
         # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive); EMBER Q1a: items 0.1.8 (glider,
-        # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added); EMBER #10: items 0.1.9 (ammunition)
+        # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added); EMBER #10: items 0.1.9 (ammunition);
+        # dev.32.2 (reg-abilities): abilities 0.1.2 (each event of a kind as a list: releases ... impulses, added fields)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
                          {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.9", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
-                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
+                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.2", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_r3c_storage_and_skill_values(self):
@@ -945,19 +946,67 @@ class Repository(unittest.TestCase):
         """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields (buffs 0.1.2 since R2d's raw
         map), no raw paths, no entry add or remove, every field now."""
         m = rg.load(REPO)
-        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.1")):
+        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.2")):
             r = m.registries[name]
             # buffs 0.1.2 and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's
             # length, magnitude and tick interval, R2d's raw map
             self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), (version, "experimental", "KILNX031", "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (True, False))  # G6: kiln.gamedata clones
             self.assertTrue(all(f.applies == "now" for f in r.rows))
-        self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
-                         ["length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake", "timing.sound"])
+        self.assertLessEqual({"length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake",
+                              "timing.sound"}, {f.path for f in m.registries["abilities"].rows})
         self.assertEqual({f.path: f.read_only for f in m.registries["buffs"].rows},
                          {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False, "configs": False})
         configs = {f.path: f for f in m.registries["buffs"].rows}["configs"]
         self.assertEqual((configs.kind, configs.spec["keys"], configs.spec["tier"], configs.ops), ("map", "configId", "raw", "number"))
+
+    def test_dev32_2_ability_events(self):
+        """dev.32.2 (reg-abilities, Jace's report Appendix A Abilities): abilities 0.1.2, each event of a kind as a list in the game's
+        order (index k = the k-th event of that kind), the timing fields unchanged; what each kind's consumer reads (docs/re/abilities.md
+        section 14): every time, a hit's and an impulse's duration, an impulse's two pushes, a cost event's ignore mask and own costs,
+        a buff event's own buff time. Every leaf now, joined clients now (the content sync), ranges the storage's own."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        r = m.registries["abilities"]
+        rows = {f.path: f for f in r.rows}
+        lists = ("releases", "hits", "costs", "buffs", "sounds", "effects", "shakes", "noises", "impulses")
+        leaves = {"releases": ["time"], "hits": ["duration", "time"], "sounds": ["time"], "effects": ["time"], "shakes": ["time"], "noises": ["time"],
+                  "costs": ["fuel", "fuelCharges", "ignore", "mana", "specialAbility", "stamina", "time"], "buffs": ["duration", "time"],
+                  "impulses": ["duration", "oriented.x", "oriented.y", "oriented.z", "time", "upright.x", "upright.y", "upright.z"]}
+        self.assertEqual(sorted(p for p in rows if not p.startswith("timing.") and p != "length"),
+                         sorted(list(lists) + [f"{k}[].{x}" for k, xs in leaves.items() for x in xs]))
+        for k in lists:
+            self.assertEqual((rows[k].kind, rows[k].ops, rows[k].applies, rows[k].spec["joinedClient"]), ("list", "list", "now", "now"), k)
+            self.assertIn("game's order", rows[k].spec["doc"], k)
+        tmax = 9223372036
+        for p, f in rows.items():
+            if "[]." not in p:
+                continue
+            self.assertEqual((f.applies, f.spec["joinedClient"], f.read_only), ("now", "now", False), p)
+            if p.endswith(".time") or p.endswith(".duration"):
+                self.assertEqual((f.kind, f.spec["min"], f.spec["max"], f.spec["unit"]), ("time", 0, tmax, "s"), p)
+        flt = 3.4028234663852886e+38
+        for v in ("upright", "oriented"):
+            for a in "xyz":
+                self.assertEqual((rows[f"impulses[].{v}.{a}"].kind, rows[f"impulses[].{v}.{a}"].spec["min"], rows[f"impulses[].{v}.{a}"].spec["max"]),
+                                 ("float", -flt, flt))
+        self.assertEqual((rows["costs[].ignore"].kind, rows["costs[].ignore"].spec["values"]),
+                         ("flags", ["stamina", "mana", "fuel", "fuelCharges", "specialAbility"]))
+        for k in ("stamina", "mana", "fuel", "fuelCharges", "specialAbility"):
+            self.assertEqual((rows[f"costs[].{k}"].kind, rows[f"costs[].{k}"].spec["min"], rows[f"costs[].{k}"].spec["max"]), ("int", -2147483648, 2147483647))
+        regmap = json.loads((REPO / "regmap" / "common" / "abilities.json").read_text(encoding="utf-8"))["rows"]
+        types = {"releases": "keen::actor::SpawnEntityEvent", "hits": "keen::actor::SpawnImpact", "costs": "keen::actor::PayUsageCost",
+                 "buffs": "keen::actor::ApplyBuffEvent", "sounds": "keen::SfxNotifierEvent", "effects": "keen::VfxNotifierEvent",
+                 "shakes": "keen::actor::CameraShakeEvent", "noises": "keen::actor::TriggerNoiseEvent", "impulses": "keen::actor::ImpulseEvent"}
+        for k, ty in types.items():
+            self.assertEqual((regmap[k]["paths"], regmap[k]["conv"], regmap[k]["backend"], regmap[k]["read"]),
+                             ([f"subSequences[0].events[{ty}#*]"], "list", "live", "now"), k)
+        self.assertEqual({k: regmap[f"costs[].{k}"]["config"] for k in ("stamina", "mana", "fuel", "fuelCharges", "specialAbility")},
+                         {"stamina": "0x727d7f78", "mana": "0xaf236ece", "fuel": "0xc8492400", "fuelCharges": "0xe99aaff8", "specialAbility": "0x2de5f1f5"})
+        self.assertEqual((regmap["buffs[].duration"]["conv"], regmap["buffs[].duration"]["config"]), ("impactConfig", "0xbee6d4a9"))
+        self.assertTrue(all(row.get("clientNeeds") for p, row in regmap.items()))
+        # KILN124's table names paths a mod writes: a list of every event of a kind is none (a mod names one event, "#1")
+        self.assertNotIn("#*", (REPO / rg.HINTS).read_text(encoding="utf-8"))
 
     def test_dev32_impacts_and_launch(self):
         """dev.32 round 2: impacts (projectiles and areas, over templates), experimental 0.1.0, its kind read-only and its trait;
