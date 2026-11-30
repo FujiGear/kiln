@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EntityPicker } from "../src/admin/pick/EntityPicker";
-import { entryKey, entryOptions, parseEntryKey, type EntryHit } from "../src/admin/pick/EntryPicker";
+import { entryKey, entryOptions, gameDataHit, parseEntryKey, type EntryHit } from "../src/admin/pick/EntryPicker";
 
 // content_search of 0.2.0-dev.31.35 says what an entry is to a player (display, item, icon, rarity, category); the
 // first row is such a hit, the others an older Kiln.Admin's (and kinds nobody has a display name for)
@@ -47,6 +47,16 @@ test("a row per entry leads with the name players see; the debug name and id are
 test("a creature template is called what the creature catalog calls it", () => {
   const [o] = entryOptions([{ kind: "templates", id: "0x00001000", name: "Enemy_Wildlife_Wolf_T2", display: "Wolf" }], label);
   expect(o).toMatchObject({ name: "Wolf", guess: false, sub: "Enemy_Wildlife_Wolf_T2 · 0x00001000" });
+});
+
+test("game data rows keep the server's name through selection and fall back for older servers or derived names", () => {
+  const row = { section: "buffs", id: "0x7", name: "Mod_Buff_7", displayName: "Inner Flame" };
+  const [named] = entryOptions([gameDataHit(row)], label);
+  expect(named).toMatchObject({ id: "buffs/Mod_Buff_7", name: "Inner Flame", guess: false });
+  expect(entryOptions([named.data!], label)[0].name).toBe("Inner Flame");
+  for (const hit of [gameDataHit({ ...row, displayNameDerived: true }), gameDataHit({ ...row, displayName: undefined })]) {
+    expect(entryOptions([hit], label)[0]).toMatchObject({ name: "Mod Buff 7", guess: true });
+  }
 });
 
 test("an entry is stored with its kind: the same name in two registries is two entries", () => {

@@ -39,6 +39,18 @@ export interface EntryHit {
   gear?: boolean;
 }
 
+/** A gamedata_search row. Older servers omit the display name. */
+export interface GameDataRow extends Omit<EntryHit, "kind"> {
+  section: string;
+  displayName?: string;
+  displayNameDerived?: boolean;
+}
+
+export function gameDataHit(row: GameDataRow, templateName?: string): EntryHit {
+  const display = templateName || row.display || (row.displayNameDerived ? undefined : row.displayName);
+  return { ...row, kind: row.section, display };
+}
+
 export interface EntryRef {
   kind: string;
   name: string;
@@ -160,20 +172,19 @@ export function GameDataEntryPicker(p: Props) {
   const S = GAMEDATA_SECTIONS;
   const on = (k: string) => has && (!p.only || p.only === k);
   const limit = p.only ? 60 : 8;
-  type Row = { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean };
-  const r0 = useAdminQuery<Row[]>("gamedata_search", { section: S[0], q, limit }, { enabled: on(S[0]), staleTime: 30_000 });
-  const r1 = useAdminQuery<Row[]>("gamedata_search", { section: S[1], q, limit }, { enabled: on(S[1]), staleTime: 30_000 });
-  const r2 = useAdminQuery<Row[]>("gamedata_search", { section: S[2], q, limit }, { enabled: on(S[2]), staleTime: 30_000 });
-  const r3 = useAdminQuery<Row[]>("gamedata_search", { section: S[3], q, limit }, { enabled: on(S[3]), staleTime: 30_000 });
-  const r4 = useAdminQuery<Row[]>("gamedata_search", { section: S[4], q, limit }, { enabled: on(S[4]), staleTime: 30_000 });
-  const r5 = useAdminQuery<Row[]>("gamedata_search", { section: S[5], q, limit }, { enabled: on(S[5]), staleTime: 30_000 });
-  const r6 = useAdminQuery<Row[]>("gamedata_search", { section: S[6], q, limit }, { enabled: on(S[6]), staleTime: 30_000 });
+  const r0 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[0], q, limit }, { enabled: on(S[0]), staleTime: 30_000 });
+  const r1 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[1], q, limit }, { enabled: on(S[1]), staleTime: 30_000 });
+  const r2 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[2], q, limit }, { enabled: on(S[2]), staleTime: 30_000 });
+  const r3 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[3], q, limit }, { enabled: on(S[3]), staleTime: 30_000 });
+  const r4 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[4], q, limit }, { enabled: on(S[4]), staleTime: 30_000 });
+  const r5 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[5], q, limit }, { enabled: on(S[5]), staleTime: 30_000 });
+  const r6 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[6], q, limit }, { enabled: on(S[6]), staleTime: 30_000 });
   const all = [r0, r1, r2, r3, r4, r5, r6];
   // a template is a creature's: the creature catalog knows what players call it
   const creatures = useCreatureRows();
   const shown = useMemo(() => new Map(creatures.rows.filter((c) => c.display).map((c) => [c.name.toLowerCase(), c.display!])), [creatures.rows]);
   const hits = useMemo(
-    () => all.flatMap((r, i) => (on(S[i]) ? (r.data ?? []).map((h) => ({ kind: S[i] as string, id: h.id, name: h.name, guid: h.guid, modified: h.modified, clone: h.clone, display: S[i] === "templates" ? shown.get(h.name.toLowerCase()) : undefined })) : [])),
+    () => all.flatMap((r, i) => (on(S[i]) ? (r.data ?? []).map((h) => gameDataHit(h, h.section === "templates" ? shown.get(h.name.toLowerCase()) : undefined)) : [])),
     [r0.data, r1.data, r2.data, r3.data, r4.data, r5.data, r6.data, p.only, has, shown], // eslint-disable-line react-hooks/exhaustive-deps
   );
   return <View {...p} kinds={GAMEDATA_SECTIONS} hits={hits} has={has} minChars={0} onText={setText} loading={q !== text.trim() || all.some((r) => r.isFetching)} />;

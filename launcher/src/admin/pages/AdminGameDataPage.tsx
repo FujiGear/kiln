@@ -11,12 +11,11 @@ import { NeedsOp, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
 import { useCreatureRows } from "../pick/CreaturePicker";
-import { EntryIcon, GAMEDATA_SECTIONS, GameDataEntryPicker } from "../pick/EntryPicker";
+import { EntryIcon, GAMEDATA_SECTIONS, GameDataEntryPicker, gameDataHit, type GameDataRow as Hit } from "../pick/EntryPicker";
 import { Name, entryLabel, useGameNames } from "../pick/names";
 import { LiveInput, entryLeaves, gameDataSpec, sameValue, showValue } from "../pick/fields";
 import { Badge, Button, Card, EmptyState, JsonView, NameId, Page, PageHeader, Table, TextInput, confirm, toast, toastError, toastOk } from "../ui";
 
-interface Hit { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean }
 interface Field { path: string; type: string; value: unknown; writable: boolean; original: unknown }
 // template_fields returns null for original until the game records a layer on this field.
 const templateFieldChanged = (f: Field) => f.original != null && !sameValue(f.value, f.original);
@@ -24,15 +23,13 @@ interface Status { ready: boolean; sections?: Record<string, { count: number; ch
 
 const SECTIONS: readonly string[] = GAMEDATA_SECTIONS;
 
-/** What players call a game data entry: a creature template by the creature catalog's name, an item by the game's;
- *  anything else a marked guess from its debug name (pick/names.tsx). */
-function useEntryLabel() {
-  const game = useGameNames();
+/** A template can also have a name in the creature catalog. */
+function useEntryHit() {
   const creatures = useCreatureRows();
   return useMemo(() => {
     const shown = new Map(creatures.rows.filter((c) => c.display).map((c) => [c.name.toLowerCase(), c.display!]));
-    return (h: { section: string; name: string; id?: string }) => entryLabel({ kind: h.section, id: h.id, name: h.name, display: h.section === "templates" ? shown.get(h.name.toLowerCase()) : undefined }, { game });
-  }, [game, creatures.rows]);
+    return (h: Hit) => gameDataHit(h, h.section === "templates" ? shown.get(h.name.toLowerCase()) : undefined);
+  }, [creatures.rows]);
 }
 
 /** A value text as pack JSON: JSON when it parses (numbers, true, {"mul": 1.5}, ["Move"]), else a plain string. */
@@ -53,7 +50,9 @@ function GameDataPage() {
   const browse = useAdminQuery<Hit[]>("gamedata_search", { section: only, q: "", limit: 200 }, { enabled: !!only, staleTime: 30_000 });
   const sec = status.data?.sections;
   const label = useCallback((s: string) => s, []);
-  const shown = useEntryLabel();
+  const asHit = useEntryHit();
+  const game = useGameNames();
+  const shown = (h: Hit) => entryLabel(asHit(h), { game });
   return (
     <Page>
       <PageHeader title={t("admin.gameData.title")} sub={sec ? SECTIONS.filter((s) => sec[s]).map((s) => (sec[s].changed ? t("admin.gameData.sectionChanged", { section: s, count: sec[s].count, changed: sec[s].changed }) : t("admin.gameData.section", { section: s, count: sec[s].count }))).join(" · ") : t("admin.gameData.sub")} />
@@ -65,8 +64,8 @@ function GameDataPage() {
               <Choice aria-label={t("admin.gameData.sectionLabel")} value={only} onChange={setOnly} segmentedMax={8}
                 options={[{ value: "", label: t("admin.pick.entry.all") }, ...SECTIONS.map((s) => ({ value: s, label: s }))]} />
               <GameDataEntryPicker aria-label={t("admin.gameData.search")} only={only || null} label={label} placeholder={t("admin.gameData.pickPlaceholder")}
-                value={entry ? { kind: entry.section, name: entry.name } : null}
-                onChange={(ref, hit) => setEntry(ref ? { section: ref.kind, name: ref.name, id: hit?.id ?? "", guid: hit?.guid ?? null, modified: !!hit?.modified, clone: !!hit?.clone } : null)} />
+                value={entry ? { kind: entry.section, name: entry.name, hit: asHit(entry) } : null}
+                onChange={(ref, hit) => setEntry(ref ? { id: "", ...hit, section: ref.kind, name: ref.name } : null)} />
               {browse.error ? <div className="k-error-text">{browse.error.message}</div> : null}
               {only ? (
                 <Table aria-label={t("admin.gameData.entries")} rows={browse.data ?? []} rowKey={(h) => h.id} maxHeight={420} selectedKey={entry?.section === only ? entry.id : null} onRowClick={setEntry}
@@ -88,7 +87,8 @@ function GameDataPage() {
 
 function EntryCard({ hit }: { hit: Hit }) {
   const t = useT();
-  const shown = useEntryLabel();
+  const asHit = useEntryHit();
+  const game = useGameNames();
   const isTemplate = hit.section === "templates";
   const hasFields = useHasOp("template_fields");
   const typed = isTemplate && hasFields;
@@ -143,7 +143,7 @@ function EntryCard({ hit }: { hit: Hit }) {
       <span className="ka-entry-head">
         <EntryIcon hit={{ kind: hit.section, name: hit.name }} size={48} />
         <span className="ka-entry-titles">
-          <span className="ka-entry-name"><Name label={shown(hit)} /></span>
+          <span className="ka-entry-name"><Name label={entryLabel(asHit(hit), { game })} /></span>
           <span className="ka-entry-sub"><span className="k-badge k-tone-ember">{hit.section}</span><span className="k-mono">{hit.name}</span>{hit.id ? <span className="k-mono">{hit.id}</span> : null}{hit.guid ? <span className="k-mono">{hit.guid}</span> : null}</span>
         </span>
       </span>}
