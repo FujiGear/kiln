@@ -1394,6 +1394,8 @@ void log_refresh_done(uint64_t rev) {
     const uint32_t n = take(g_rstats.characters), unreachable = take(g_rstats.unreachable), max = take(g_rstats.max_written),
                    need = take(g_rstats.need_written), clamped = take(g_rstats.clamped), wrap = take(g_rstats.wrap),
                    program = take(g_rstats.program);
+    // A batch can land after our Pre and run in the program this step, before Pre ever sees a pending fallback.
+    if (program && g_refresh.take_fallback_note()) PW("%s", fallback_line(g_wrap_reason).c_str());
     PI("live balance refresh %llu: %u character(s) (%u Level maximum(s) and %u XP requirement(s) written, %u lowered to the "
        "cap by the game's clamp) %s",
        static_cast<unsigned long long>(rev), n, max, need, clamped,

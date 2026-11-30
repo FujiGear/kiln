@@ -15,3 +15,9 @@ g++ "${flags[@]}" "$here/progression_caches_test.cpp" -o "$out/progression_cache
 "$out/progression_caches_test"
 g++ "${flags[@]}" "$here/progression_refresh_test.cpp" -o "$out/progression_refresh_test"
 "$out/progression_refresh_test"
+# Compile the production glue with host fakes; this models fault control flow, not Windows SEH.
+g++ "${flags[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers \
+    '-D__except(x)=catch(...)' -I"$here/../../content/tests/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/progression_refresh_runtime_test.cpp" -Wl,--gc-sections -ffunction-sections -fdata-sections \
+    -o "$out/progression_refresh_runtime_test"
+"$out/progression_refresh_runtime_test"
