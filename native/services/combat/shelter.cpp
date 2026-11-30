@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat.shelter, dev.32 next patch: hits dropped in combat.cpp's applyHitToEntity hook and an enemy's buffs answered in applyBuff's Before attachment are behaviour hooks D7; the aggro scan clears an enemy's DynamicAggro slots and SelectedTargets entry as the game resets them, Kiln's own behaviour for Combat.Shelter's holds, not game data a mod writes, and not noted to the Gate yet)
 // kiln.combat.shelter (dev.32 next patch): a player who is no one's target. Contract: native/core/abi/services/
 // kiln_combat_shelter.h; the rules: shelter_core.h (host-tested); evidence: docs/re/npc-internals.md 3.7. Published by
 // kiln-combat.dll beside kiln.combat.villagers, whose civilian path this extends to players:
