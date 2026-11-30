@@ -439,6 +439,7 @@ void personal_docs_join(const std::string& dir) {
         int shared_points = 3;      // mod a: skillPointsPerLevel x shared_points
         double shared_y = 45;       // mod a: buildzoneSizesPerAltarLevel[0].y
         double wall_z = 70;         // generation 0 walls/zones (shared): buildzoneSizesPerAltarLevel[1].z
+        bool old_packs = false;    // two legacy pack/code multipliers each use the same below-packs value, not each other's result
         Files* files = nullptr;     // a data folder kept across starts (the plan cache); null: a fresh one
         bool* hit = nullptr;        // this start took its composition from a kept plan
     };
@@ -480,7 +481,19 @@ void personal_docs_join(const std::string& dir) {
         stage::Runner r(std::move(e));
         r.set_order(R"([{"mod":"walls","version":"1"},{"mod":"a","version":"1","registry":true},{"mod":"looks","version":"1","gate":1}])");
         const auto docs = docs_of(o);
-        const auto boot = r.run([docs](model::Model& m) { return boothook::old_writes(docs, m); }, {}, {}, boothook::docs_key(docs, {}));
+        const auto boot = r.run([docs, o](model::Model& m) {
+            auto rows = boothook::old_writes(docs, m);
+            if (o.old_packs)
+                for (int mul : {2, 3}) {
+                    OldWrite w;
+                    w.kind = mul == 2 ? WriterKind::OldPack : WriterKind::Code;
+                    w.mod = "walls", w.who = "walls/pack" + std::to_string(mul);
+                    w.field = {"balance", "game:balance", "levelCap"};
+                    w.op.mul = mul;
+                    rows.push_back(std::move(w));
+                }
+            return rows;
+        }, {}, {}, boothook::docs_key(docs, {}));
         std::vector<stage::BootOutcome> outcomes;
         for (const auto& resource : boot)
             for (const auto& f : resource.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
@@ -504,6 +517,10 @@ void personal_docs_join(const std::string& dir) {
     // a scalar and a list; a personal old document before a shared one on the same list)
     check(client["bootSync"] == server["bootSync"], "personal documents change no join output: " + client["bootSync"].dump() + " vs " + server["bootSync"].dump());
     check(client["fields"] != server["fields"], "they apply here: the local report has their values");
+    const json packs_server = run(with([](Opt& o) { o.side = "server"; o.docs = false; o.old_packs = true; }));
+    const json packs_client = run(with([](Opt& o) { o.old_packs = true; }));
+    check(packs_client["bootSync"] == packs_server["bootSync"],
+          "personal projection preserves legacy pack/code base semantics: " + packs_client["bootSync"].dump() + " vs " + packs_server["bootSync"].dump());
     // add, change, remove: the local values follow, the join does not
     const json changed = run(with([](Opt& o) { o.old_cap = 56; o.gate_points = 2; o.gate_x = 3; o.old_z = 4; }));
     check(changed["fields"] != client["fields"], "a changed personal document changes the local values");

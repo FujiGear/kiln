@@ -2964,6 +2964,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             if (std::any_of(fo.chain.begin(), fo.chain.end(), personal_row)) {
                 const FieldSpec& spec = *d.schema.registry(ref.registry)->field(ref.field);  // joins() found it
                 Value v = fo.base, game = fo.base;  // game: compose.cpp game_value, the base and the rows below every edit
+                std::optional<Value> below_packs;  // compose.cpp: every old pack/code op uses the value before the first pack
                 bool below = true;
                 for (size_t i = 0; i < fo.chain.size(); ++i) {
                     const ChainRow& c = fo.chain[i];
@@ -2971,7 +2972,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                         below = below && (c.kind == WriterKind::ArchiveWriter || c.kind == WriterKind::OldPatch || (c.kind == WriterKind::Registry && c.stand_in));
                         ChainRow r = c;
                         if (r.op.base_game) r.game_base = game;
-                        v = evaluate({r}, v, spec);
+                        Value from = v;
+                        if (r.kind == WriterKind::OldPack || r.kind == WriterKind::Code) {
+                            if (!below_packs) below_packs = v;
+                            from = *below_packs;
+                        }
+                        v = evaluate({r}, from, spec);
                         if (below) game = v;
                     }
                     after[i] = v;
