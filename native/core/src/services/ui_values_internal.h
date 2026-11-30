@@ -439,6 +439,25 @@ struct HudLineDraw {
     float small_size = 0;
     uint8_t margins[16] = {};
 };
+// NativeTextLine opens a child on its text object and closes it before returning. Only unwind that child
+// for a fault after its begin returned and before its end began. Never retry a partially executed pop.
+// The measured constructor interval and frame flags are pinned by test_xp_line.py for this client.
+inline void end_faulted_hud_row(const HudLineDraw& d, uint8_t* row, uint8_t* obj, const uintptr_t* stack, size_t depth,
+                                bool (*end)(uintptr_t, void*)) {
+    if (obj[0x14] && !obj[0x16]) {
+        for (size_t i = 0; i < depth; ++i) {
+            const uintptr_t offset = stack[i] - d.line_fn;
+            // A caller return address at +0x29 means the child constructor is still running.
+            if (offset >= (i == 0 ? 0x29u : 0x2au) && offset <= 0x17au) {
+                if (end(d.end_fn, obj)) end(d.end_fn, row);
+                return;
+            }
+        }
+        // An unconfirmed or partially popped inner frame makes an outer pop unsafe.
+        return;
+    }
+    end(d.end_fn, row);
+}
 // A provider registered with KUI_LINES_IN_GAME_TOOLTIP: installs the native sites once when ui.tooltip.lines is
 // available (false = the lines stay in the details window).
 bool tooltip_lines_request();

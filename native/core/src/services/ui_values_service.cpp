@@ -320,7 +320,7 @@ bool draw_hud_line(const HudLineDraw* d) {
         return true;
     } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
         crash::report(cap, "kiln.ui.hudline line in the +XP column", reinterpret_cast<const void*>(d->line_fn));
-        if (open) end_hud_frame(d->end_fn, frame);
+        if (open) end_faulted_hud_row(*d, frame, obj, cap.stack, cap.frames, &end_hud_frame);
         return false;
     }
 }

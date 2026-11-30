@@ -324,6 +324,30 @@ void run() {
     frame();
     CHECK(rows == std::vector<std::string>{"new world"}, "hudline: the new world's HUD accepts fresh notices");
 
+    // The SEH guard has already captured the native stack for this row. A constructor fault during
+    // text setup owns a nested child; after construction only the outer row still needs an end.
+    {
+        HudLineDraw d{};
+        d.line_fn = kLine;
+        uint8_t row_frame[0x28]{}, text_frame[0x28]{};
+        static std::vector<void*> ended;
+        auto end = [](uintptr_t, void* frame) { ended.push_back(frame); return true; };
+        uintptr_t stack[]{0xcafe, kLine + 0x17a};  // fault in the constructor's style helper
+        text_frame[0x14] = 1;
+        ended.clear();
+        end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
+        CHECK(ended == (std::vector<void*>{text_frame, row_frame}), "hudline: a fault in text setup ends the inner frame first");
+        ended.clear();
+        stack[1] = kLine + 0x1a1;  // fault in the constructor's own pop
+        end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
+        CHECK(ended.empty(), "hudline: recovery never retries the text constructor's own pop");
+        ended.clear();
+        text_frame[0x16] = 1;
+        stack[1] = kLine + 0x17a;
+        end_faulted_hud_row(d, row_frame, text_frame, stack, 2, end);
+        CHECK(ended == std::vector<void*>{row_frame}, "hudline: an already closed text frame is left alone");
+    }
+
     // ---- faults and refusals ----
     setup();
     state_now(KILN_UI_HUDLINE_LINES);

@@ -199,6 +199,15 @@ class XpLineSignatures(unittest.TestCase):
         # the child frame fills a 0x28-byte frame object (+0x22 its last byte), UiFrameEnd reads it back
         self.assertEqual(bytes.fromhex("c6 43 22 00"), self.at(CHILD_FRAME + 0x4E, 4))
 
+    def test_nested_text_frame_during_construction(self):
+        # A fault in text setup can leave this inner child open. The Win64 fault handler
+        # uses this constructor interval and the game's flags to unwind it before the row.
+        self.assertEqual(CHILD_FRAME, self.target(NATIVE_TEXT_LINE + 0x24))
+        self.assertEqual(bytes.fromhex("c6 43 14 01"), self.at(CHILD_FRAME + 0x36, 4))  # owns layout stack entry
+        self.assertEqual(0xD604E0, self.target(NATIVE_TEXT_LINE + 0x175))  # style and text setup
+        self.assertEqual(bytes.fromhex("41 80 7e 16 00"), self.at(NATIVE_TEXT_LINE + 0x17A, 5))  # begin cleanup
+        self.assertEqual(bytes.fromhex("41 c6 46 16 01"), self.at(NATIVE_TEXT_LINE + 0x1A1, 5))  # closed
+
     def test_the_centre_ring_and_the_door_message(self):
         # a full ring logs and drops the message
         logged = self.lea_target(0xD92C16)
