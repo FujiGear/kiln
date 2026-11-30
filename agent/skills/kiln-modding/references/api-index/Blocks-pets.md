@@ -1,6 +1,6 @@
 # Blocks (Kiln.Blocks): pets
 
-## PetBlock `0.2.31` — A pet: a creature an owner keeps, summons, orders and revives.
+## PetBlock `upcoming` — A pet: a creature an owner keeps, summons, orders and revives.
 - `Creature { get; init; } -> PartRef<CreatureBlock>` — The creature its body is: a `CreatureBlock` (inline, a handle, or a block's name) or a game creature by its...
 - `Downed { get; init; } -> PetDownedPolicy` — What it becomes when it goes down.
 - `Hud { get; init; } -> PetHudPolicy` — What the owner's HUD shows of it.
@@ -12,7 +12,7 @@
 - `Targets { get; init; } -> PetTargetPolicy` — Who it may harm and who may harm it.
 - `Was { get; init; } -> string?` — The name before a rename: the id comes from the oldest name, so records keep their pets.
 
-## ReviveBlock `0.2.31` — How a downed pet is revived: the owner channels next to its recovery anchor.
+## ReviveBlock `upcoming` — How a downed pet is revived: the owner channels next to its recovery anchor.
 - `Allowed { get; init; } -> bool` — False: Kiln's revive is off for this pet (the mod releases it, or revives it its own way).
 - `CancelOnMovement { get; init; } -> bool` — The owner moving more than `ReviveBlock.MaxOwnerDisplacement` cancels it.
 - `CancelOnObservedOwnerDamage { get; init; } -> bool` — The owner being hurt during the channel cancels it.
@@ -22,12 +22,12 @@
 - `MaxOwnerDisplacement { get; init; } -> double` — Metres, 0.1..2.
 - `RangeMeters { get; init; } -> double` — Metres between owner and anchor while channelling, 1..8.
 
-## ReviveCostBlock `0.2.31` — What a revive costs: so many of a plain stack item.
+## ReviveCostBlock `upcoming` — What a revive costs: so many of a plain stack item.
 - `ReviveCostBlock(ItemRef Item, int Count = 1)`
 - `Count { get; init; } -> int` — How many items: 1..999.
 - `Item { get; init; } -> ItemRef` — A plain stack item of the game or of a mod (not gear): an `ItemRef`, or its name as a string (`"Material_T1_Twigs"`).
 
-## TamingBlock `0.2.31` — A taming: which creatures it tames, its steps in order (the last one tames), the timeouts, the refund policy, and the pet a tame makes.
+## TamingBlock `upcoming` — A taming: which creatures it tames, its steps in order (the last one tames), the timeouts, the refund policy, and the pet a tame makes.
 - `Creatures { get; init; } -> IReadOnlyList<PartRef<CreatureBlock>>` — The creatures it tames, each named as a `PetBlock.Creature` is (one reference type): a game creature by its...
 - `HoldRefunds { get; init; } -> TimeSpan` — With refundOnFail or escrow: how long Kiln holds a refund for an owner who left, and gives it when the same...
 - `InactivityTimeout { get; init; } -> TimeSpan` — How long in simulation without an applied step before the attempt expires, 1..300 s (default 30; JSON...
@@ -41,7 +41,7 @@
 - `SummonPet { get; init; } -> bool` — With a pet: the new pet is summoned at once (default true).
 - `Was { get; init; } -> string?` — The name before a rename: the id comes from the oldest name, so a running server keeps naming it the same.
 
-## TamingStepBlock `0.2.31` — One step of a `TamingBlock`: `feed` (`TamingStepBlock.Item`, `TamingStepBlock.Count`), `weaken` (`TamingStepBlock.MaxHealthFraction`), `tool` (`TamingStepBlock.Item`...
+## TamingStepBlock `upcoming` — One step of a `TamingBlock`: `feed` (`TamingStepBlock.Item`, `TamingStepBlock.Count`), `weaken` (`TamingStepBlock.MaxHealthFraction`), `tool` (`TamingStepBlock.Item`...
 - `AllowBreak { get; init; } -> bool?` — tool: the use may break the tool (default false).
 - `Count { get; init; } -> int?` — feed: how many, 1..999 (default 1).
 - `static Feed(ItemRef item, int count = 1) -> TamingStepBlock` — A feed step.
