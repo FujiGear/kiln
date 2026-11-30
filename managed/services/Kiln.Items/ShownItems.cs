@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The item the game shows for an item (since 0.2.0-dev.32, Flamebound Ledger, reported by Oryx593): Items.ShownAs,
-// ItemInfo.ShownAs, InventorySlot.ShownItem, and the display-name chain (ItemNames) that names every item by it. A building
+// ItemInfo.ShownAs, InventorySlot.ShownItem, and the names of what sits in a slot or a hand (ItemNames.OfShown and
+// KnownAsShown: InventorySlot.DisplayName, PlayerItem.DisplayName); an item's own names (ItemInfo.DisplayName,
+// Items.DisplayName, the registries' entries) stay the item's, so shapes stay apart in catalogs and search. A building
 // tool's slot stores the shape or brush last picked with it (docs/re/building.md "The pick"): the Construction Hammer's slot
 // holds e.g. Blueprint_Terrain_05m, the Decay Tool's Building_Decay_Shape_Big. The game's item view helper (client 26430625
 // 0xd3e130, docs/re/building.md "In an inventory") names and draws such an item as its tool, by the item's ItemFlag bits:

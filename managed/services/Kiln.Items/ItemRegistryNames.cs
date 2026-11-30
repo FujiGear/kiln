@@ -3,8 +3,7 @@
 // displayname-reg; docs/kiln/modding/display-names.md): a Kiln id is the item's debug name in lower case (game:item_<id>
 // without one, game:<name>~<first 8 hex digits of the GUID> for a later item of a name already held), a station's the id of
 // the item that builds it (game:station_<id> without one), and the name is ItemNames' chain (the game's text, Kiln's
-// shipped name, the mod's name, one made from the debug name) of the item the game shows (since lane items-shownas: a building
-// tool's shape is named as its tool, as ItemInfo.DisplayName and InventorySlot.DisplayName name it). Kiln.Items' start registers them (ItemsStartup); Kiln.Api asks
+// shipped name, the mod's name, one made from the debug name). Kiln.Items' start registers them (ItemsStartup); Kiln.Api asks
 // Register() itself when a name is read before that start. Any thread; never waits: the index is made once per item list.
 namespace Kiln;
 
@@ -23,7 +22,7 @@ internal static class ItemRegistryNames
     internal static Func<IReadOnlyList<ItemInfo>>? ListOverride;
 
     private static readonly object Gate = new();
-    private static (IReadOnlyList<ItemInfo> List, Dictionary<string, uint> Ids, Dictionary<uint, ItemInfo> ById)? _world;
+    private static (IReadOnlyList<ItemInfo> List, Dictionary<string, uint> Ids)? _world;
     private static Dictionary<string, uint>? _shipped;
 
     /// <summary>An item's (or its loot entry's) name by its Kiln id, or null when no item has the id.</summary>
@@ -39,16 +38,7 @@ internal static class ItemRegistryNames
         {
             // the shipped catalog's debug name below
         }
-        info ??= WorldInfo(item);
-        // the item the game shows (a building tool's shape: its tool), by the flags of the list's entry when it has one
-        return info is { } i ? ItemNames.Of(item, i.Flags, i.CatalogName, i.Name) : ItemNames.Of(item, null, ShippedDebug(item));
-    }
-
-    // the world's list's entry of an item (the list IdOf indexed)
-    private static ItemInfo? WorldInfo(uint item)
-    {
-        lock (Gate)
-            return _world is { } w && w.ById.TryGetValue(item, out var info) ? info : null;
+        return ItemNames.Of(item, info?.CatalogName, info?.Name ?? ShippedDebug(item));
     }
 
     /// <summary>A station's name: the name of the item that builds it, else (game:station_&lt;id&gt;) the game's text of its
@@ -81,7 +71,7 @@ internal static class ItemRegistryNames
         Dictionary<string, uint> world;
         lock (Gate)
         {
-            if (_world is not { } w || !ReferenceEquals(w.List, list)) _world = w = (list, Index(list), ById(list));
+            if (_world is not { } w || !ReferenceEquals(w.List, list)) _world = w = (list, Index(list));
             world = w.Ids;
         }
         if (world.TryGetValue(id, out var item)) return item;
@@ -95,13 +85,6 @@ internal static class ItemRegistryNames
         foreach (var (id, debug) in ItemCatalog.ShippedDebugNames())
             if (id == item) return debug;
         return null;
-    }
-
-    private static Dictionary<uint, ItemInfo> ById(IReadOnlyList<ItemInfo> list)
-    {
-        var d = new Dictionary<uint, ItemInfo>(list.Count);
-        foreach (var i in list) d.TryAdd(i.Id.Value, i);
-        return d;
     }
 
     /// <summary>The items registry's ids of a list (pure; host-tested): the debug name in lower case, item_&lt;id&gt;

@@ -134,8 +134,9 @@ public static unsafe partial class Items
     /// that in the background: <c>await Content.LoadTextsAsync(language)</c> first to have it at once), and on a dedicated
     /// server, whose data has no texts (there <c>Content.TextIn(Items.TextTags(item)?.Description ?? 0, "en-us")</c> answers
     /// from a Kiln catalog's English when the server has one). For the markup (<c>&lt;b&gt;</c>, ...) use
-    /// <see cref="TextTags"/> with <c>Content.TextIn</c>. Since 0.2.0-dev.31.13, mod API 0.2.22. Since 0.2.0-dev.32 it
-    /// describes the item the game shows (<see cref="ShownAs"/>), as the game's tooltip does.
+    /// <see cref="TextTags"/> with <c>Content.TextIn</c>. Since 0.2.0-dev.31.13, mod API 0.2.22. It describes the item
+    /// itself; the tooltip of a building tool's slot, which holds the shape or brush last picked with it, describes the tool:
+    /// <c>Items.DescriptionIn(Items.ShownAs(item), language)</c> (since 0.2.0-dev.32).
     /// </summary>
     /// <remarks>Any thread, also a draw callback: it never waits for a read.</remarks>
     [AnyThread]
@@ -144,7 +145,6 @@ public static unsafe partial class Items
         if (item.Value == 0) return null;
         try
         {
-            item = ShownAs(item);  // since 0.2.0-dev.32: the item the game shows (its tooltip has the tool's description)
             var lang = GameItemTexts.Language(language);
             if (GameItemTexts.Of(item) is { } tags) return GameItemTexts.Plain(tags.Description, lang);
             if (GameNames.ItemGuid(item) is null) return DefinedNames.DescriptionOf(item.Value, lang);
@@ -162,9 +162,9 @@ public static unsafe partial class Items
     /// own table of that language, a new item's from its definition. Unlike <see cref="DisplayName(ItemId)"/> it does not
     /// answer English for another language: null until that language's table is read (the first call starts that in the
     /// background) and on a dedicated server, except for English (<c>"en-us"</c>, <c>"en-gb"</c>), where the English name
-    /// Kiln ships answers meanwhile and on a server. Since 0.2.0-dev.31.13, mod API 0.2.22. Since 0.2.0-dev.32 it names
-    /// the item the game shows (<see cref="ShownAs"/>); the item's own name is <c>Content.TextIn(Items.TextTags(item)?.Name ?? 0,
-    /// language)</c>.
+    /// Kiln ships answers meanwhile and on a server. Since 0.2.0-dev.31.13, mod API 0.2.22. It names the item itself, as
+    /// <see cref="DisplayName(ItemId)"/> does; what a slot shows is <c>Items.DisplayNameIn(Items.ShownAs(item), language)</c>
+    /// (since 0.2.0-dev.32: a building tool's slot holds the shape or brush last picked with it and shows the tool).
     /// </summary>
     /// <remarks>Any thread, also a draw callback: it never waits for a read.</remarks>
     [AnyThread]
@@ -174,7 +174,6 @@ public static unsafe partial class Items
         var lang = "en-us";
         try
         {
-            item = ShownAs(item);  // since 0.2.0-dev.32: the item the game shows, as DisplayName names it
             lang = GameItemTexts.Language(language);
             if (GameItemTexts.Of(item) is { } tags && GameItemTexts.Plain(tags.Name, lang) is { } name) return name;
             if (GameNames.ItemGuid(item) is null && DefinedNames.Of(item.Value, lang) is { Length: > 0 } defined) return defined;
