@@ -156,6 +156,28 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiMotion.PressTravel = 11 -> Kiln.UiMotion
 [KILNX033]Kiln.UiMotion.SectionMs = 2 -> Kiln.UiMotion
 [KILNX033]Kiln.UiMotion.SectionTravel = 10 -> Kiln.UiMotion
+[KILNX033]Kiln.UiKey.GamepadB = 22 -> Kiln.UiKey
+[KILNX033]Kiln.UiKey.GamepadLT = 20 -> Kiln.UiKey
+[KILNX033]Kiln.UiKey.GamepadRT = 21 -> Kiln.UiKey
+[KILNX033]Kiln.UiLetterBoard
+[KILNX033]Kiln.UiLetterBoard.Backspace() -> bool
+[KILNX033]Kiln.UiLetterBoard.Capitals.get -> bool
+[KILNX033]Kiln.UiLetterBoard.Capitals.set -> void
+[KILNX033]Kiln.UiLetterBoard.Clear() -> bool
+[KILNX033]Kiln.UiLetterBoard.Draw(Kiln.UiDraw! ui, string! submitLabel) -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoard.MaxBytes.get -> int
+[KILNX033]Kiln.UiLetterBoard.Open(string! text = "") -> void
+[KILNX033]Kiln.UiLetterBoard.Press(char key) -> bool
+[KILNX033]Kiln.UiLetterBoard.Text.get -> string!
+[KILNX033]Kiln.UiLetterBoard.Text.set -> void
+[KILNX033]Kiln.UiLetterBoard.UiLetterBoard(int maxBytes = 100) -> void
+[KILNX033]Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.Cancelled = 3 -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.Changed = 1 -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.None = 0 -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.Submitted = 2 -> Kiln.UiLetterBoardResult
+[KILNX033]const Kiln.UiLetterBoard.Columns = 8 -> int
+[KILNX033]static Kiln.UiLetterBoard.Letters.get -> string!
 [KILNX033]Kiln.UiNineSliceOptions
 [KILNX033]Kiln.UiNineSliceOptions.Border.get -> (float Left, float Top, float Right, float Bottom)
 [KILNX033]Kiln.UiNineSliceOptions.Border.init -> void

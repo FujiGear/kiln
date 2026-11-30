@@ -131,6 +131,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/text_kee
 # the pad Kiln's screens follow: every poll per user, a stick back at centre included, dead zones (pad_slots.h, kiln#123)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/pad_slots_test.cpp" -o "$out/pad_slots_test"
 "$out/pad_slots_test"
+# the device used last, the controller glyph family, the left stick as the D-pad, the right stick as scroll keys and
+# kiln.ui.widgets' input snapshot (input_device.h, 0.2.0-dev.32.2); who takes Back while the Kiln menu shows (back_key.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/input_device_test.cpp" \
+    -o "$out/input_device_test"
+"$out/input_device_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/back_key_test.cpp" -o "$out/back_key_test"
+"$out/back_key_test"
 # Repeat-window configuration on the render thread alongside key events on the window thread.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/key_hold_thread_test.cpp" -o "$out/key_hold_thread_test"
 "$out/key_hold_thread_test"
