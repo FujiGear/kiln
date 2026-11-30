@@ -20,6 +20,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 : "${KILN_OUT:=$repo/.out}"
+export LP_NUM_THREADS=${LP_NUM_THREADS:-4}  # a software renderer's threads (Mesa's llvmpipe), 4 unless set: a shared PC
 out=$KILN_OUT/preview
 mkdir -p "$out" "$KILN_OUT/ui-preview"
 if command -v flock >/dev/null; then  # the objects, the app and the plates' outputs are shared by runs on this KILN_OUT
@@ -152,10 +153,11 @@ if [[ $gamefont == 1 && ( -z $userfont || $lid != 0 ) ]]; then
 fi
 
 gamefont=$pgame
-# a failed build stops here: the previous build's app (and Kiln.Ui) must never draw this tree's plates (9>&-: the build
-# servers dotnet leaves running must not hold the run lock)
+# a failed build stops here: the previous build's app (and Kiln.Ui) must never draw this tree's plates. No shared build
+# servers (they run outside the caller's slot and priority, and would hold the run lock: 9>&-), at most 4 nodes.
 blog=$KILN_OUT/ui-preview/dotnet-build.log
-if ! dotnet build "$here/Kiln.Ui.Preview/Kiln.Ui.Preview.csproj" --artifacts-path "$KILN_OUT/dotnet" -v q -nologo >"$blog" 2>&1 9>&-; then
+if ! dotnet build "$here/Kiln.Ui.Preview/Kiln.Ui.Preview.csproj" --artifacts-path "$KILN_OUT/dotnet" -v q -nologo \
+    -m:4 -p:UseSharedCompilation=false --disable-build-servers >"$blog" 2>&1 9>&-; then
   grep -E "error" "$blog" | sort -u >&2 || cat "$blog" >&2
   echo "preview: the preview app did not build (log: $blog)" >&2
   exit 1

@@ -77,6 +77,8 @@ tools/ui-preview/gate.sh --report-only                        # exit 0 even when
 tools/ui-preview/gate.sh --require C2                         # a C2 region the scene leaves not implemented fails too
 tools/ui-preview/gate.sh --branch dev32/ui-b1                 # another branch, untouched: a temporary worktree of it
 tools/ui-preview/gate.sh --branch dev32/ui-b1 --branch dev32/ui-b2   # ... or a merge of several (and the gate)
+tools/ui-preview/gate.sh --plate 12 --glyphs playstation      # the input the widgets see (default: plates.json's per plate)
+tools/ui-preview/preview.sh --build-only                      # does the shim link on this tree? (a missing symbol by name)
 tools/ui-preview/selftest.sh                                  # the gate's own self-test (seconds; no build, no game)
 ```
 (`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
@@ -89,23 +91,38 @@ another size, or a picture an earlier run left: every status.json carries its ru
 region is not implemented, or the shim or the preview app did not build (the previous build is never used); exit 2 when
 plates.json is not valid (plate ids and files must be plain names: they name the work folder the run deletes and
 rewrites), 3 when `--branch` meets a merge conflict. A pass says how many regions it judged; a run in which every region
-is not implemented reads **NOTHING GATED**, never "pass". One run at a time per `KILN_OUT` (a second waits).
+is not implemented reads **NOTHING GATED**, never "pass". One run at a time per `KILN_OUT` (a second waits). The
+app builds with `-m:4 -p:UseSharedCompilation=false --disable-build-servers` (no shared compiler servers outside the
+caller's slot) and `LP_NUM_THREADS` defaults to 4.
 `--branch` merges into a temporary detached worktree of the first branch (its own `mktemp` folder, removed on every exit,
 Ctrl-C included): the other branches, then your worktree's HEAD (which carries the gate, and with it your branch) unless
 the first branch already has it; no branch, index or other worktree is touched, no hook runs. Needs g++, zlib, binutils'
 nm, the .NET SDK, python3 with numpy and Pillow.
 
 How it works:
-- `theme_shim.cpp` links kiln.ui's own `theme.cpp`, `game_art.cpp`, `ui_scale.cpp`, `render.cpp` and every
-  `widgets*.cpp` the tree has into the shim and serves `kiln.ui.theme` and `kiln.ui.widgets` from them (shim.cpp asks it
-  first). Their game comes from the offline render harness (`native/services/ui/tests/render_harness`, used as is):
-  `fake_game.h` serves kiln.types, kiln.assets (with `texture_rgba`) and kiln.audio from what the harness's
-  `game_ui_data.py` read from the local game into `$KILN_OUT/ui-preview/game/` (never the tree), or from its
-  `placeholders.h` (grey art, the system's serif faces) when the game is not installed: the gate runs without it. The game
-  UI system's canvas for the window size is fed before every frame (the one UI scale). Behind the plates the shim paints
-  a dark, soft stand-in for the dimmed game. `kui::widgets_table()` is asked for weakly (a tree without the widget set
-  still links): status.json and the report then say `widgets: false` / **kiln.ui.widgets: NOT LINKED** and its regions
-  are not implemented; a tree that has `widgets*.cpp` but no definition of it stops the build instead.
+- `theme_shim.cpp` and the kiln.ui sources: preview.sh picks them by rule, no list to keep up to date. Drawn and linked
+  whole: `style.cpp`, `theme.cpp`, `game_art.cpp`, `ui_scale.cpp`, `render.cpp` and every `widgets*.cpp` the tree has
+  (one that does not build stops the preview). Every other `native/services/ui/*.cpp` that builds without the game goes
+  into an archive the linker takes a file from only when the drawn code calls into it; the ones that do not build here
+  (Win32, Vulkan, hooks: `input.cpp`, `ui.cpp`, `vk.cpp`, ...) are left out, and shim.cpp / theme_shim.cpp stand in for
+  what the drawn code needs from them: the `KilnUiApi` table (shim.cpp), the widgets' input snapshot
+  (`kui::input_widgets_input` / `input_set_glyphs`, built with D1's `input_device.h` as input.cpp builds it: the device
+  and glyph family the plate asks for, nothing held, live) and the theme's pad family (`kui::theme_set_pad_family`, when
+  the tree has it). The link uses `-Wl,--no-undefined`: a symbol nothing defines stops the build with its name and the
+  sources left out (their errors in `$KILN_OUT/ui-preview/extra-<name>.log`); the fix is a stand-in in theme_shim.cpp,
+  never a scene that draws less. `preview.sh --build-only` checks just that. theme_shim.cpp serves `kiln.ui.theme` and
+  `kiln.ui.widgets` from the linked code (shim.cpp asks it first). Their game comes from the offline render harness
+  (`native/services/ui/tests/render_harness`, used as is): `fake_game.h` serves kiln.types, kiln.assets (with
+  `texture_rgba`) and kiln.audio from what the harness's `game_ui_data.py` read from the local game into
+  `$KILN_OUT/ui-preview/game/` (never the tree), or from its `placeholders.h` (grey art, the system's serif faces) when
+  the game is not installed: the gate runs without it. The game UI system's canvas for the window size is fed before
+  every frame (the one UI scale). Behind the plates the shim paints a dark, soft stand-in for the dimmed game.
+  `kui::widgets_table()` is asked for weakly (a tree without the widget set still links): status.json and the report
+  then say `widgets: false` / **kiln.ui.widgets: NOT LINKED** and its regions are not implemented; a tree that has
+  `widgets*.cpp` but no definition of it stops the build instead.
+- Input: keyboard and mouse unless the plate's `input` in plates.json says `xbox`, `playstation` or `switch` (a pad with
+  those glyphs; plate 12 is `xbox`); `--glyphs keyboard|xbox|playstation|switch` sets it for every plate (and for the
+  non-plate scenes). status.json records it. The pointer and keys a scene drives are its own (`Plates.Mouse`, `Plates.Key`).
 - `plates.json`: per plate its file, size, scene, pixels per unit (`ui_scale`, plate 13 is drawn at 1 px per unit) and
   the regions scored (`rect` in the plate's pixels, `owner` = the lane that draws it), with the limits.
 - `Kiln.Ui.Preview/Plates*.cs`: the runner (`--plates`), the design's 46-mod review profile as the files the real
@@ -115,6 +132,12 @@ How it works:
   plate 13 asks the widgets table for each row's member (hover, pressed and focused cells are each drawn in their own
   frames with the pointer or focus on them, reduced motion on); plate 18 looks for the modicons lane's `ModIcons`; the
   shell plates draw today's Kiln menu as their baseline until C1's shell and the C pages exist.
+- A lane's scenes live in its own file, `Kiln.Ui.Preview/Plates<Page>.cs` (e.g. `PlatesSettings.cs`, `PlatesMods.cs`),
+  so no two lanes edit the same one: a `[ModuleInitializer]` there calls `PlateScenes.Use("settings", "C3", r => ...)`
+  for each scene it draws, replacing the baseline. Two lanes giving the same scene, or a scene name no plate of
+  plates.json has (a typo would leave the plate on its baseline), stop the run with the reason; each status.json and the
+  report say who drew the plate (`drawn_by`: the lane, the baseline, or a file that set `PlateScenes.All[...]` directly,
+  which still works but is not checked for clashes).
 - `compare.py`: per region a colour score (mean CIE76 delta E after a 2 px blur: the plate shifted 3 px scores 2, 15 %
   darker 4, another page of the design 10, today's menu 10-16; limit 6), a structure score (how far the edges differ
   after a 3 px blur, 0..1: a 3 px shift 0.25-0.4, today's menu 0.8-0.95; limit 0.55) and a coverage score (the share of
@@ -128,8 +151,8 @@ How it works:
   covered, half-empty, text-less, scaled, moved-down and wrong-size renders fail; the bookkeeping failures above) and
   gate.sh `--branch` in a throwaway repository (exit codes, cleanup on every exit, two runs at once, spaces in paths).
 
-For a lane: when your widget or page lands, replace the baseline in your plate's scene in `PlatesScenes.cs` with your
-code and drop its `NotImplemented` calls, and run the gate with `--require <your lane>` (plates.json's `owner`) so a
+For a lane: when your widget or page lands, give your plates' scenes from your own `Plates<Page>.cs` (above), or for a
+widget row replace the baseline in `PlatesScenes.cs` and drop its `NotImplemented` calls, and run the gate with `--require <your lane>` (plates.json's `owner`) so a
 region you forgot to switch on fails instead of reading "not implemented"; add regions or tighten limits in
 `plates.json` if a plate needs it (a looser per-region limit needs a reason in the lane's report). Limits: the backdrop
 is a stand-in (regions are Kiln's surfaces only); CPU rasterised (close to the GPU, not equal); the placeholders' grey

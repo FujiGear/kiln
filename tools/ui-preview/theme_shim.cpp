@@ -11,7 +11,8 @@
 // shim.cpp asks kiln_preview_theme_service() first in its k_service, calls kiln_preview_theme_frame() before each frame
 // and kiln_preview_theme_backdrop() before it rasterises; everything else is here. Exports (C): kiln_preview_theme_data,
 // kiln_preview_theme_service, kiln_preview_service, kiln_preview_theme_frame, kiln_preview_theme_backdrop,
-// kiln_preview_theme_ready, kiln_preview_theme_status, kiln_preview_theme_paths.
+// kiln_preview_theme_ready, kiln_preview_theme_status, kiln_preview_theme_paths, kiln_preview_input, kiln_preview_pad.
+// Also the preview's own input.cpp functions the widget set calls (kui::input_widgets_input, kui::input_set_glyphs).
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -71,9 +72,19 @@ KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); 
 // The device and pad glyph family the plate asks for (kiln_preview_input: plates.json "input", or --glyphs), nothing held,
 // sticks and triggers at rest, LIVE from the first frame (in game: once the input layer latched a frame), TEXT_ACTIVE
 // while an ImGui text field has the keyboard. The snapshot is built by input_device.h's fill(), as input.cpp builds it.
+namespace kui {
+// theme.h (dev32/ui-foundation 6d5db510): the family KILN_UI_PAD_CURRENT draws. Weak: a tree without it still links.
+void theme_set_pad_family(uint32_t family) __attribute__((weak));
+}  // namespace kui
 namespace {
 uint32_t g_input_device = 0;   // KILN_UI_DEVICE_KEYBOARD (1: _GAMEPAD)
 uint32_t g_glyph_setting = 0;  // the glyph setting: 0 Auto, 1 Xbox, 2 PlayStation, 3 Switch (the header's names changed)
+
+// The pad art the theme draws for KILN_UI_PAD_CURRENT follows the family the hints draw: the setting, Auto = Xbox (no
+// game here to detect the controller style).
+void preview_pad_family() {
+    if (kui::theme_set_pad_family) kui::theme_set_pad_family(g_glyph_setting >= 1 && g_glyph_setting <= 3 ? g_glyph_setting : 1);
+}
 }  // namespace
 #ifdef PREVIEW_HAS_INPUT_DEVICE
 namespace kui {
@@ -83,7 +94,7 @@ KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
     f.device = g_input_device;
     f.glyph_setting = g_glyph_setting;
     f.detected = 0;  // Auto: no game to ask for its controller style, so the setting, else Xbox
-    f.flags = KILN_UI_INPUT_LIVE | (g_input_device == 1 ? KILN_UI_INPUT_PAD_CONNECTED : 0u);
+    f.flags = KILN_UI_INPUT_LIVE | (g_input_device == 1 ? uint32_t{KILN_UI_INPUT_PAD_CONNECTED} : 0u);
     if (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) f.flags |= KILN_UI_INPUT_TEXT_ACTIVE;
     f.frame = ImGui::GetCurrentContext() ? static_cast<uint64_t>(ImGui::GetFrameCount()) : 0;
     f.device_frame = f.frame ? 1 : 0;
@@ -93,6 +104,7 @@ KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
 KilnResult input_set_glyphs(uint32_t family) {
     if (!device::valid_setting(family)) return KILN_ERR_INVALID_ARGUMENT;
     g_glyph_setting = family;
+    preview_pad_family();
     return KILN_OK;
 }
 }  // namespace kui
@@ -188,8 +200,13 @@ __attribute__((visibility("default"))) int kiln_preview_input(uint32_t device, u
     if (device > 1 || glyph_setting > 3) return 1;
     g_input_device = device;
     g_glyph_setting = glyph_setting;
+    preview_pad_family();
     return 0;
 }
+
+// The same as kiln_preview_input(on ? gamepad : keyboard, the glyph setting as it is): lane C2's scene asks for a pad by
+// this name (dev32/ui-c2's PlatesMods.cs, through TryGetExport).
+__attribute__((visibility("default"))) void kiln_preview_pad(int on) { g_input_device = on ? 1 : 0; }
 
 // The same by a C string, for the managed side (Kiln.Ui.Preview's backend answers Services.Get with it).
 __attribute__((visibility("default"))) const void* kiln_preview_service(const char* name) {
@@ -203,6 +220,7 @@ __attribute__((visibility("default"))) void kiln_preview_theme_frame() {
     if (kui::g_api && !kui::g_api->constant) const_cast<KilnApi*>(kui::g_api)->constant = &k_constant;  // the shim's KilnApi
     if (!g_preloaded) {
         g_preloaded = true;
+        preview_pad_family();
         kui::theme_table()->preload();
         for (const char* p : kExtraArt) {  // the first ask starts the read
             KilnUiArt a{};
