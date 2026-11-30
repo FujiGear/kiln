@@ -16,7 +16,9 @@ is Fireball I's quick cast). Times are seconds from the ability's start. The exi
 | `timing.noise` | it first makes a noise creatures can hear, which draws enemies (abilities 0.1.1) |
 
 `length` (abilities 0.1.1) is how long the ability plays, in seconds: the next playback takes a change (one already playing keeps
-its end), and a moment after the new end never comes. The existing `timing.*` and `length` ranges remain 0..600 seconds.
+its end), and a moment after the new end never comes. Since abilities 0.1.3 (0.2.0-dev.32.2) `timing.*` and `length` take any
+duration the game's time type holds, 0 to 9223372036 seconds, as the event lists' times do (they were 0..600 seconds); a negative
+time is refused.
 
 - `"field": "timing.release", "op": 0.45`, or `{"mul": 0.8}`. Each field is the **first** such moment: every event of the same kind
   at that moment moves with it, except events with their own list time edit (below). Every other event stays: later moments of

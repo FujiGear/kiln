@@ -152,6 +152,31 @@ public sealed class RegistryEntryTests
         Assert.Equal(RegistryContextError.Closed, Assert.Throws<RegistryContextException>(() => retained!.Y).Code);
     }
 
+    // abil-range (abilities 0.1.3, owner: no arbitrary caps): timing.<kind> and length take any duration the game's keen::Time holds,
+    // 0 to 9223372036 s as the event lists' times (was 600), and the stage records a long one as its seconds
+    [Fact]
+    public void AbilityTimingAndLengthTakeAnyGameDuration()
+    {
+        var scalars = RegistrySchema.Fields.Where(f => f.Field == "abilities.length" || f.Field.StartsWith("abilities.timing.", StringComparison.Ordinal)).ToList();
+        Assert.Equal(9, scalars.Count);
+        Assert.All(scalars, f => Assert.True(f.Type == RegistryFieldType.Time && f.Min == 0.0 && f.Max == 9223372036.0, $"{f.Field}: {f.Min}..{f.Max}"));
+        Assert.Equal("0.1.3", RegistrySchema.Versions["abilities"]);
+        var context = Frame(RegistryPhase.Alter);
+        using var scope = context.Enter();
+        DataRegistry.For(context).Alter(stage =>
+        {
+            var cast = stage.Abilities["game:test_ability"];
+            cast.Length = TimeSpan.FromSeconds(86400);
+            cast.Timing.Release = TimeSpan.FromSeconds(9223372036);
+            Assert.Equal(TimeSpan.FromSeconds(86400), cast.Length);
+            Assert.Equal(TimeSpan.FromSeconds(9223372036), cast.Timing.Release);
+        });
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(new[] { ("length", 86400.0), ("timing.release", 9223372036.0) },
+            edits.Select(e => (e!["field"]!.GetValue<string>(), e["op"]!.GetValue<double>())));
+        context.Close();
+    }
+
     // dev.32: the buffs and abilities registries through the stage: typed entries, a time as seconds, an enum as its Kiln name,
     // read-only fields without a setter.
     [Fact]
