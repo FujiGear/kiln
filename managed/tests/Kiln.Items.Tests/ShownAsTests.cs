@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // dev.32 items-shownas (Flamebound Ledger, Oryx593): a building tool's slot stores the shape or brush last picked with it,
 // and the game's item view (client 26430625 0xd3e130) names and draws it as the tool, by the item's flags. Items.ShownAs,
-// ItemInfo.ShownAs and InventorySlot.ShownItem give that item, and the display-name chain names it everywhere: ItemInfo,
-// InventorySlot, Items.DisplayName, the registries' entries and Kiln.Api's DisplayNames.Item agree. Ids, names and flags are
-// the game's (items.tsv; the flags read from the client's data).
+// ItemInfo.ShownAs and InventorySlot.ShownItem give that item. The names split (work-cm): what sits in a slot or a hand is
+// named as shown (InventorySlot.DisplayName; PlayerItem.DisplayName through Kiln.Api's DisplayNames.ItemAsShown), while an
+// item's identity keeps its own name (ItemInfo.DisplayName, Items.DisplayName, DisplayNameIn, Description, the registries'
+// entries), so dozens of shapes are never all "Construction Hammer" in catalogs, search and the Conflicts rows. Ids, names and
+// flags are the game's (items.tsv; the flags read from the client's data).
 using Xunit;
 
 namespace Kiln;
@@ -21,12 +23,14 @@ public sealed class ShownAsTests : IDisposable
     private static readonly ItemId Sparkworks = new(0x8501d2a1);       // Tool_Building_Screwdriver, flags 0x40
     private static readonly ItemId Summoner = new(0x46783e00);         // NpcSummoner_Intro, flags 0x100
     private static readonly ItemId Logs = new(722268629);              // Material_T1_Wood_Logs
+    private static readonly ItemId Spawner = new(0x7c82dca6);          // Prop_Logic_Spawner, flags 0x80040
+    private static readonly ItemId LadyLeclair = new(0x834e9968);      // NPC_Assistant_Crafter_Alchemy_01_PauletteElovere, flags 0x100
 
     private static readonly Dictionary<uint, uint> GameFlags = new()
     {
         [Hammer.Value] = 0x8, [HammerImproved.Value] = 0x8, [TerrainBlock.Value] = 0x8, [DecayTool.Value] = 0xa0,
         [DecayBig.Value] = 0xa0, [Overgrowth.Value] = 0x90, [OvergrowthSmall.Value] = 0x90, [Sparkworks.Value] = 0x40,
-        [Summoner.Value] = 0x100, [Logs.Value] = 0,
+        [Summoner.Value] = 0x100, [Logs.Value] = 0, [Spawner.Value] = 0x80040, [LadyLeclair.Value] = 0x100,
     };
 
     public ShownAsTests()
@@ -90,7 +94,7 @@ public sealed class ShownAsTests : IDisposable
     }
 
     [Fact]
-    public void A_tool_s_slot_is_named_as_its_tool_everywhere()
+    public void A_tool_s_slot_and_hand_are_named_as_its_tool()
     {
         KnowGameFlags();
         Assert.Equal(Hammer, Items.ShownAs(TerrainBlock));
@@ -105,42 +109,65 @@ public sealed class ShownAsTests : IDisposable
         Assert.Equal(DisplayNameSource.Catalog, hammerSlot.DisplayNameSource);
         Assert.Equal("Decay Tool", Slot(DecayBig).DisplayName);
         Assert.Equal("Overgrowth Tool", Slot(OvergrowthSmall).DisplayName);
+        Assert.Equal("Construction Hammer", Slot(HammerImproved).DisplayName);        // the improved one too, as the game shows it
         Assert.Equal("Wood Logs", Slot(Logs).DisplayName);
         Assert.Equal(ItemId.None, (hammerSlot with { Item = ItemId.None, Count = 0 }).ShownItem);
+        Assert.Equal("Empty", (hammerSlot with { Item = ItemId.None, Count = 0 }).DisplayName);
 
-        Assert.Equal("Construction Hammer", Items.DisplayName(TerrainBlock));
-        Assert.Equal("Construction Hammer", Items.DisplayNameIn(TerrainBlock, "en-us"));
-        Assert.Equal("Decay Tool", Items.DisplayName(DecayBig));
-        Assert.Equal("Construction Hammer", Items.DisplayName(HammerImproved));
-        // Kiln.Api's DisplayNames.Item (PlayerItem.DisplayName in Kiln.Players) through the same chain
-        Assert.Equal(("Construction Hammer", DisplayNameSource.Catalog), DisplayNames.Item(TerrainBlock.Value, "Blueprint_Terrain_05m"));
+        // Kiln.Api's DisplayNames.ItemAsShown: PlayerItem.DisplayName in Kiln.Players (the held, worn or used item)
+        Assert.Equal(("Construction Hammer", DisplayNameSource.Catalog), DisplayNames.ItemAsShown(TerrainBlock.Value, "Blueprint_Terrain_05m"));
+        Assert.Equal(("Decay Tool", DisplayNameSource.Catalog), DisplayNames.ItemAsShown(DecayBig.Value, "Building_Decay_Shape_Big"));
+        Assert.Equal(("Wood Logs", DisplayNameSource.Catalog), DisplayNames.ItemAsShown(Logs.Value, "Material_T1_Wood_Logs"));
+        Assert.Equal(("Item 00001234", DisplayNameSource.Derived), DisplayNames.ItemAsShown(0x1234, null));
+        // a mod's own list of what a slot holds: the shown item's name by its id
+        Assert.Equal("Construction Hammer", Items.DisplayName(Items.ShownAs(TerrainBlock)));
+    }
+
+    [Fact]
+    public void An_item_s_own_names_stay_its_own()
+    {
+        // the flags are known, so a swap would happen if these named the item shown: they name the item itself
+        KnowGameFlags();
+        Assert.Equal("Single Terrain Block 0,5m", Items.DisplayName(TerrainBlock));
+        Assert.Equal("Single Terrain Block 0,5m", Items.DisplayNameIn(TerrainBlock, "en-us"));
+        Assert.Equal("Big Shape", Items.DisplayName(DecayBig));
+        Assert.Equal("Small Shape", Items.DisplayName(OvergrowthSmall));
+        Assert.Equal("Improved Construction Hammer", Items.DisplayName(HammerImproved));
+        Assert.Equal("Lady Leclair", Items.DisplayName(LadyLeclair));                       // a villager is not "Summoning Staff"
+        // Kiln.Api's DisplayNames.Item (placed props, voxel materials' labels): the item itself
+        Assert.Equal(("Single Terrain Block 0,5m", DisplayNameSource.Catalog), DisplayNames.Item(TerrainBlock.Value, "Blueprint_Terrain_05m"));
+        Assert.Equal(("Spawner", DisplayNameSource.Catalog), DisplayNames.Item(Spawner.Value, "Prop_Logic_Spawner"));  // a placed logic prop
         Assert.Equal(("Wood Logs", DisplayNameSource.Catalog), DisplayNames.Item(Logs.Value, "Material_T1_Wood_Logs"));
     }
 
     [Fact]
-    public void An_item_definition_is_shown_by_its_own_flags()
+    public void An_item_definition_names_itself_and_knows_the_item_shown()
     {
         // no override: ItemInfo has its flags itself
         var block = Info(TerrainBlock, "Blueprint_Terrain_05m", "Single Terrain Block 0,5m", 0x8);
         Assert.Equal(Hammer, block.ShownAs);
-        Assert.Equal("Construction Hammer", block.DisplayName);
+        Assert.Equal("Single Terrain Block 0,5m", block.DisplayName);
         Assert.Equal(DisplayNameSource.Catalog, block.DisplayNameSource);
-        Assert.Equal("Construction Hammer", block.Label);
-        Assert.Equal("Single Terrain Block 0,5m", block.CatalogName);                  // lookups by name keep the item's own
+        Assert.Equal("Single Terrain Block 0,5m", block.Label);
+        Assert.Equal("Single Terrain Block 0,5m", block.CatalogName);
+        Assert.Equal("Construction Hammer", Items.DisplayName(block.ShownAs));           // the shown item's name, when a caller wants it
         var decay = Info(DecayBig, "Building_Decay_Shape_Big", "Big Shape", 0xa0);
         Assert.Equal(DecayTool, decay.ShownAs);
-        Assert.Equal("Decay Tool", decay.DisplayName);
+        Assert.Equal("Big Shape", decay.DisplayName);
         var logs = Info(Logs, "Material_T1_Wood_Logs", "Wood Logs", 0);
         Assert.Equal(Logs, logs.ShownAs);
         Assert.Equal("Wood Logs", logs.DisplayName);
-        // a mod's clone of a shape (no name of its own anywhere) is shown as the hammer too, as the game shows it
+        // a mod's clone of a shape (no name of its own anywhere) is shown as the hammer, and named from its own debug name
         var clone = Info(new ItemId(0xdeadbeef), "Kiln_MyMod_Shape", null, 0x8);
-        Assert.Equal("Construction Hammer", clone.DisplayName);
+        Assert.Equal(Hammer, clone.ShownAs);
+        Assert.Equal(DisplayNames.FromDebugName("Kiln_MyMod_Shape"), clone.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, clone.DisplayNameSource);
     }
 
     [Fact]
-    public void A_registry_entry_of_a_shape_has_the_tool_s_name()
+    public void A_registry_entry_of_a_shape_keeps_the_shape_s_name()
     {
+        KnowGameFlags();
         ItemRegistryNames.ListOverride = () =>
         [
             Info(TerrainBlock, "Blueprint_Terrain_05m", "Single Terrain Block 0,5m", 0x8),
@@ -148,12 +175,34 @@ public sealed class ShownAsTests : IDisposable
             Info(Logs, "Material_T1_Wood_Logs", "Wood Logs", 0),
         ];
         ItemRegistryNames.Register();
-        Assert.Equal(("Construction Hammer", DisplayNameSource.Catalog), DisplayNames.Entry("items", "game:blueprint_terrain_05m"));
-        Assert.Equal(("Decay Tool", DisplayNameSource.Catalog), DisplayNames.Entry("itemInfo", "game:building_decay_shape_big"));
+        // the admin Content page, the Conflicts rows and mods' catalogs tell the shapes apart
+        Assert.Equal(("Single Terrain Block 0,5m", DisplayNameSource.Catalog), DisplayNames.Entry("items", "game:blueprint_terrain_05m"));
+        Assert.Equal(("Big Shape", DisplayNameSource.Catalog), DisplayNames.Entry("itemInfo", "game:building_decay_shape_big"));
+        Assert.Equal(("Big Shape", DisplayNameSource.Catalog), DisplayNames.Entry("loot", "game:building_decay_shape_big"));
         Assert.Equal(("Wood Logs", DisplayNameSource.Catalog), DisplayNames.Entry("items", "game:material_t1_wood_logs"));
-        // the same answer as the definition's and a slot's
+        // the same answer as the definition's
         Assert.Equal(DisplayNames.Entry("items", "game:blueprint_terrain_05m").Name,
             Info(TerrainBlock, "Blueprint_Terrain_05m", "Single Terrain Block 0,5m", 0x8).DisplayName);
+    }
+
+    [Fact]
+    public async Task A_shape_s_game_texts_are_its_own_and_its_slot_has_the_tool_s()
+    {
+        var texts = new ScriptedTexts();
+        texts.Tables["en-us"] = new() { [1] = "Single Terrain Block", [2] = "A block of terrain.", [3] = "Construction Hammer", [4] = "Builds and shapes." };
+        GameTextStore.UseSource(texts);
+        GameNames.UseForTests(GameNameLayout.Measured, new() { [TerrainBlock.Value] = Guid.NewGuid(), [Hammer.Value] = Guid.NewGuid() }, new(), new(),
+            "en-us", texts: null, itemTags: new() { [TerrainBlock.Value] = 1, [Hammer.Value] = 3 });
+        GameItemTexts.Override = i => i == TerrainBlock ? new ItemTextTags(1, 0, 2, 0) : i == Hammer ? new ItemTextTags(3, 0, 4, 0) : null;
+        KnowGameFlags();
+        await Content.LoadTextsAsync("en-us");
+        Assert.Equal("Single Terrain Block", Items.DisplayName(TerrainBlock));
+        Assert.Equal("Single Terrain Block", Items.DisplayNameIn(TerrainBlock, "en-us"));
+        Assert.Equal("A block of terrain.", Items.Description(TerrainBlock));
+        Assert.Equal("Single Terrain Block", Info(TerrainBlock, "Blueprint_Terrain_05m", "Single Terrain Block 0,5m", 0x8).DisplayName);
+        Assert.Equal(DisplayNameSource.Game, Slot(TerrainBlock).DisplayNameSource);
+        Assert.Equal("Construction Hammer", Slot(TerrainBlock).DisplayName);              // the game's own text of the tool
+        Assert.Equal("Builds and shapes.", Items.Description(Slot(TerrainBlock).ShownItem));
     }
 
     [Fact]
