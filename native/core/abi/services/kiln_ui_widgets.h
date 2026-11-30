@@ -105,12 +105,12 @@ enum {
     KILN_UI_DEVICE_GAMEPAD = 1,
 };
 
-/* glyph families (KilnUiWidgetsInput.glyphs / glyph_setting, set_glyphs) */
+/* controller glyph families (KilnUiWidgetsInput.glyphs / glyph_setting, set_glyphs; kiln_ui.h's KILN_UI_GLYPHS_* are font glyphs) */
 enum {
-    KILN_UI_GLYPHS_AUTO = 0,            /* the setting only: detect (the game's own choice, Steam Input), else Xbox */
-    KILN_UI_GLYPHS_XBOX = 1,
-    KILN_UI_GLYPHS_PLAYSTATION = 2,
-    KILN_UI_GLYPHS_SWITCH = 3,
+    KILN_UI_PAD_GLYPHS_AUTO = 0,            /* the setting only: detect (the game's own choice, Steam Input), else Xbox */
+    KILN_UI_PAD_GLYPHS_XBOX = 1,
+    KILN_UI_PAD_GLYPHS_PLAYSTATION = 2,
+    KILN_UI_PAD_GLYPHS_SWITCH = 3,
 };
 
 /* KilnUiWidgetsInput.flags */
@@ -135,8 +135,8 @@ enum {
 typedef struct KilnUiWidgetsInput {
     uint32_t size;          /* sizeof(KilnUiWidgetsInput) */
     uint32_t device;        /* KILN_UI_DEVICE_*: the device the player used last */
-    uint32_t glyphs;        /* KILN_UI_GLYPHS_XBOX / _PLAYSTATION / _SWITCH: the pad family hints draw (never AUTO) */
-    uint32_t glyph_setting; /* the player's choice (set_glyphs), KILN_UI_GLYPHS_*; AUTO by default */
+    uint32_t glyphs;        /* KILN_UI_PAD_GLYPHS_XBOX / _PLAYSTATION / _SWITCH: the pad family hints draw (never AUTO) */
+    uint32_t glyph_setting; /* the player's choice (set_glyphs), KILN_UI_PAD_GLYPHS_*; AUTO by default */
     uint32_t flags;         /* KILN_UI_INPUT_* */
     float left_trigger;     /* 0..1 */
     float right_trigger;    /* 0..1 */
@@ -244,7 +244,7 @@ typedef struct KilnUiWidgetsApi {
     KilnResult(KILN_CALL* state)(KilnUiWidgetState* out);
     /* input: this frame's input facts (KilnUiWidgetsInput; set out->size first). Any thread. */
     KilnResult(KILN_CALL* input)(KilnUiWidgetsInput* out);
-    /* set_glyphs: the player's controller glyph setting (KILN_UI_GLYPHS_*). Kiln.Ui's call (Settings -> Kiln); refused
+    /* set_glyphs: the player's controller glyph setting (KILN_UI_PAD_GLYPHS_*). Kiln.Ui's call (Settings -> Kiln); refused
      *   for native plugins (UNAVAILABLE). Any thread. */
     KilnResult(KILN_CALL* set_glyphs)(uint32_t family);
 
