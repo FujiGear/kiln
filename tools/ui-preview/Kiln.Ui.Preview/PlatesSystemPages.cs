@@ -80,13 +80,30 @@ internal static unsafe class PlatesSystemPages
         {
             if (_picked is null) return false;
             // as Kiln.Blocks' ServerUiView draws a window's rows in the shell's dialog (its game look): the notice, a field
-            // under its label, the server's button
+            // under its label; the window's two button rows (Cancel, Save greeting) go to the foot
             ui.TextWrapped("Choose the greeting shown when players join Embervale.");
             ui.Spacing();
             ui.Text("Welcome message");
             ui.TextBox("###kiln.sui.r.greeting", ref _greeting, "", 80, new UiWidgetOptions { Width = -1 });
-            ui.Spacing();
-            ui.ActionButton("Save greeting###kiln.sui.r.save", UiButtonKind.Primary);
+            return true;
+        };
+        // the fixture's window has two button rows, as plate 14: Cancel (first: the safe choice, focused) and Save greeting
+        // (last: the main action); laid out as ServerUiView.DrawPickedFoot does
+        ServerSection.DrawPickedFoot = (ui, right, cy, appearing) =>
+        {
+            if (_picked is null) return false;
+            var s = UiGameLook.Scale.Scale;
+            (string Label, string Shown, UiButtonKind Kind)[] b =
+                [("Cancel###kiln.sui.r.cancel", "Cancel", UiButtonKind.Secondary), ("Save greeting###kiln.sui.r.save", "Save greeting", UiButtonKind.Primary)];
+            var widths = b.Select(x => Math.Max(170 * s, ui.MeasureStyledText(x.Shown, GameTextStyle.UiButton, 21).Width + 38 * s)).ToArray();
+            var x = right - widths.Sum() - 12 * s * (b.Length - 1);
+            for (var i = 0; i < b.Length; i++)
+            {
+                ui.PlaceNextWidget(x, cy - 24.5f * s, x + widths[i], cy + 24.5f * s);
+                ui.ActionButton(b[i].Label, b[i].Kind, new UiWidgetOptions { DefaultFocus = i == 0 });
+                if (i == 0 && appearing) ui.FocusKeyboardHere(-1);
+                x += widths[i] + 12 * s;
+            }
             return true;
         };
     }

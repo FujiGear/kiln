@@ -29,6 +29,8 @@ internal sealed class PageServer : IKilnPage
     private bool _menus;              // the dialog shows the shroudlink server's own menus, not a server window
     private float _dialogRows, _titleH; // the open window's rows' and title's heights last frame (the dialog's size)
     private const float TopUnits = 30 + 42;  // the dialog's kicker line over its title (plate 14)
+    private const float FootUnits = 24 + 49;  // its foot: the rule and the server's buttons
+    private bool _hasFoot;                     // the open window's page had buttons last frame
     private ulong _lastFrame;
 
     public ShellSection Section => ShellSection.Server;
@@ -267,7 +269,7 @@ internal sealed class PageServer : IKilnPage
         if (!d.Icon("menu.menuTiles.bases.texture", x0 + (pw - ph) / 2, y, ph, Color.White))
         {
             var icon = d.U(84);
-            d.Icon(v.Kind == ServerKind.Hosting ? "icons.genericIcons.privateGame" : "icons.genericIcons.dedicatedServer",
+            d.IconOr(v.Kind == ServerKind.Hosting ? "icons.genericIcons.privateGame" : "icons.genericIcons.dedicatedServer",
                 x0 + (pw - icon) / 2, y + (ph - icon) / 2, icon, d.C(UiToken.Trim, 0.9f));
         }
         var tx = x0 + pw + d.U(13);
@@ -310,7 +312,7 @@ internal sealed class PageServer : IKilnPage
     {
         var h = d.U(72);
         var cy = y + h / 2;
-        d.Icon("icons.genericIcons.protectionShield", x0, cy - d.U(12.5f), d.U(25), d.C(UiToken.Trim, 0.85f));
+        d.IconOr("icons.genericIcons.protectionShield", x0, cy - d.U(12.5f), d.U(25), d.C(UiToken.Trim, 0.85f));
         var (lw, lh) = d.Measure(p.Latency, GameTextStyle.UiControl, 20);
         d.Text(x1, cy - lh / 2, p.Latency, GameTextStyle.UiControl, 20, UiToken.Sub, TextAlign.Right);
         var nx = x0 + d.U(40);
@@ -487,6 +489,8 @@ internal sealed class PageServer : IKilnPage
     private void OpenDialog(UiDraw ui, string key)
     {
         _menus = false;
+        _hasFoot = false;
+        _dialogRows = 0;
         ServerSection.Pick?.Invoke(ui, key);
         _dialog = true;
         _dialogAppearing = true;
@@ -540,7 +544,8 @@ internal sealed class PageServer : IKilnPage
         d.Rect(0, 0, w, h, d.C(UiToken.Scrim, 0.6f));
         // plate 14: 627 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units
         var rows = _dialogRows > 0 ? _dialogRows : d.U(160);
-        float pw = Math.Min(w - d.U(80), d.U(640)), ph = Math.Clamp(d.U(TopUnits + 46) + _titleH + rows, d.U(240), h - d.U(160));
+        var foot = _hasFoot ? d.U(FootUnits) : 0;
+        float pw = Math.Min(w - d.U(80), d.U(640)), ph = Math.Clamp(d.U(TopUnits + 30) + _titleH + rows + foot, d.U(240), h - d.U(160));
         float x0 = (w - pw) / 2, y0 = (h - ph) / 2, x1 = x0 + pw, y1 = y0 + ph;
         ui.PlaceNextWidget(x0, y0, x1, y1);
         if (!ui.BeginGamePanel("##kiln.server.dialog", UiPanelStyle.Framed)) return true;
@@ -570,7 +575,7 @@ internal sealed class PageServer : IKilnPage
             y += titleH;
             // Kiln.Blocks' rows (the notice, fields, the server's buttons, links) in the game's look; the X, Esc and B close
             d.At(ix0, y);
-            var open = ui.BeginChild("##kiln.server.dialog.rows", ix1 - ix0, Math.Max(d.U(60), y1 - d.U(46) - y), UiChildFlags.NavFlattened,
+            var open = ui.BeginChild("##kiln.server.dialog.rows", ix1 - ix0, Math.Max(d.U(60), y1 - d.U(30) - foot - y), UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground);
             try
             {
@@ -594,6 +599,14 @@ internal sealed class PageServer : IKilnPage
             {
                 ui.EndChild();
             }
+            // the foot (plate 14): a rule and the server's own buttons, right-aligned, the main one in gold
+            if (!_menus && keep && ServerSection.DrawPickedFoot is { } drawFoot)
+            {
+                var fy = y1 - d.U(30) - foot;
+                if (_hasFoot) d.Rule(ix0, ix1, fy + d.U(8), UiToken.Rule, 0.8f);
+                _hasFoot = drawFoot(ui, ix1, y1 - d.U(30) - d.U(49) / 2, appearing);
+            }
+            else _hasFoot = false;
         }
         finally
         {

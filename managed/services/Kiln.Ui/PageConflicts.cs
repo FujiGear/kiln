@@ -224,7 +224,7 @@ internal sealed class PageConflicts : IKilnPage
         float ix = x0 + d.U(19), iy = y + (h - d.U(60)) / 2;
         d.Rect(ix, iy, ix + d.U(58), iy + d.U(60), d.C(UiToken.Field));
         d.Rect(ix, iy, ix + d.U(58), iy + d.U(60), d.C(UiToken.FieldEdge), d.U(1));
-        d.Icon(r.Live ? "icons.genericIcons.settings" : "icons.genericIcons.protectionShield", ix + d.U(13), iy + d.U(14), d.U(32),
+        d.IconOr(r.Live ? "icons.genericIcons.settings" : "icons.genericIcons.protectionShield", ix + d.U(13), iy + d.U(14), d.U(32),
             d.C(focusFill ? UiToken.FocusInk : UiToken.Trim, 0.9f));
         var tx = ix + d.U(58) + d.U(18);
         var room = x1 - d.U(48) - tx;

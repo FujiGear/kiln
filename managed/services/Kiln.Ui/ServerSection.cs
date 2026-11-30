@@ -46,4 +46,10 @@ internal static class ServerSection
     /// Call it every frame the window shows: a frame without it closes the window, as a frame without the old section
     /// did. False: no window is open any more (closed, or the switches turned it off).</summary>
     internal static Func<UiDraw, bool>? DrawPicked;
+
+    /// <summary>Draws the open window's buttons in the dialog's foot (Kiln.Blocks: the server's button rows of this frame's
+    /// page, right-aligned from x = arg 2 on the line centred at y = arg 3, screen pixels; the last one the main action),
+    /// after <see cref="DrawPicked"/>; arg 4: the dialog appeared this frame (the first button takes the focus). False: the
+    /// page has no buttons.</summary>
+    internal static Func<UiDraw, float, float, bool, bool>? DrawPickedFoot;
 }

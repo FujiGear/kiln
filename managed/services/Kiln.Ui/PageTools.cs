@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Kiln shell's Tools page under Developer (lane C4, plate 06): Log (kiln.log's newest lines with their level, by
+// The Kiln shell's Tools page under Developer (lane C4, plate 06): Log (kiln.log's last lines in order, following new ones, by
 // level), Hooks (Kiln's overlay hooks, and the game functions hooked by owner from kiln/state/hooks.json), Status (the
 // overlay surface and frame, Kiln's windows, the game screen, the network's counters, admission and the replication
 // inspector that moved here from the old Network tab, and the developer windows to open); the inspector shows the session's
@@ -21,7 +21,7 @@ internal sealed class PageTools : IKilnPage
     private readonly UiScrollList _log = new();
     private readonly KilnLogTail _tail = new();
     private volatile HooksSummary? _hooks;
-    private int _tab, _level, _busy;
+    private int _tab, _level, _busy, _logShown;
     private long _logAt = long.MinValue, _hooksAt = long.MinValue;
     private bool _raw;
 
@@ -198,11 +198,18 @@ internal sealed class PageTools : IKilnPage
             _log.ScrollToTop();
         }
         y = Math.Max(bottom, y + d.U(58)) + d.U(6);
-        // newest first; the level filter keeps that level and the ones above it
+        // in the order written (plate 06); the level filter keeps that level and the ones above it
         var all = _tail.Rows;
         var rows = new List<LogRow>(all.Length);
-        for (var i = all.Length - 1; i >= 0; i--)
-            if (_level == 0 || (int)all[i].Level >= _level - 1) rows.Add(all[i]);
+        foreach (var r0 in all)
+            if (_level == 0 || (int)r0.Level >= _level - 1) rows.Add(r0);
+        // new lines while the list shows its end (and does not fit): it follows them, the newest selected
+        if (rows.Count > _logShown && _logShown > 0 && !_log.Fits && (_log.AtBottom || _log.Selected == _logShown - 1))
+        {
+            _log.Selected = rows.Count - 1;
+            _log.Reveal();
+        }
+        _logShown = rows.Count;
         d.At(x0, y);
         if (rows.Count == 0)
         {

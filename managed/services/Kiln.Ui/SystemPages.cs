@@ -162,6 +162,17 @@ internal sealed class SystemDraw
         return art is { State: UiArtState.Ready } && Ui.NineSlice(art, x, y, x + size, y + size, tint, UiLayer.Window, Stretched);
     }
 
+    /// <summary><see cref="Icon"/>, or Kiln's own emblem in its place (a diamond in a diamond, tinted) when this game build
+    /// has no such art or it is not read yet: never a blank.</summary>
+    public void IconOr(string path, float x, float y, float size, Color tint)
+    {
+        if (Icon(path, x, y, size, tint)) return;
+        float cx = x + size / 2, cy = y + size / 2;
+        Diamond(cx, cy, size * 0.62f, tint);
+        Diamond(cx, cy, size * 0.62f - U(4), C(UiToken.Panel));
+        Diamond(cx, cy, size * 0.26f, tint);
+    }
+
     /// <summary>The design's small diamond (the game's art, or a square).</summary>
     public void Diamond(float cx, float cy, float size, Color fill)
     {
@@ -262,7 +273,7 @@ internal sealed class SystemDraw
     {
         float x0 = info.X + U(35), x1 = info.Right - U(35), y = info.Y + U(30);
         var motif = U(102);
-        Icon(icon, x0 + U(2), y - U(4) + (motif - U(61)) / 2, U(61), C(UiToken.Trim));
+        IconOr(icon, x0 + U(2), y - U(4) + (motif - U(61)) / 2, U(61), C(UiToken.Trim));
         Rule(x0, x1, y - U(4) + motif, UiToken.Divider, 0.8f);
         y += motif + U(18);
         Text(x0, y, caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);

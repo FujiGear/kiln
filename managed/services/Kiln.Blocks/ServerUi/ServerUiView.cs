@@ -50,6 +50,7 @@ internal static class ServerUiView
         };
         ServerSection.Pick = Pick;
         ServerSection.DrawPicked = DrawPicked;
+        ServerSection.DrawPickedFoot = DrawPickedFoot;
     }
 
     // What blocks a window now (the old section's empty states), or null.
@@ -101,13 +102,77 @@ internal static class ServerUiView
             return true;
         }
         _look = UiWidgets.Available;
+        Foot.Clear();
+        _footShown = shown;
         try
         {
             Page(ui, client, shown, title: false);
+            // a button of the foot waits for its Confirm: its question under the rows, its answers in the foot
+            if (_look && _confirming is { } c && Foot.FirstOrDefault(b => b.Id == c) is { } asked) ui.TextWrapped(asked.Confirm ?? "");
         }
         finally
         {
             _look = false;
+        }
+        return true;
+    }
+
+    private static readonly List<ServerUiWire.Row> Foot = [];
+
+    // a label's words without its ImGui id ("Save###kiln.sui.r.save" -> "Save")
+    private static string Shown(string label)
+    {
+        var i = label.IndexOf("##", StringComparison.Ordinal);
+        return i < 0 ? label : label[..i];
+    }
+    private static ServerUiClient.Shown? _footShown;
+
+    // The shell's dialog foot (ServerSection.DrawPickedFoot): the server's buttons of this frame's page, right-aligned from
+    // `right` on the line centred at `cy` (screen pixels), in their order with the last one the main action (gold; red when
+    // it is dangerous) and the first one focused when the dialog appears (the safe choice comes first in a window's rows);
+    // a button waiting for its Confirm shows No and Yes instead. False: the page has no buttons.
+    private static bool DrawPickedFoot(UiDraw ui, float right, float cy, bool appearing)
+    {
+        if (Foot.Count == 0 || _footShown is not { } shown) return false;
+        var client = ServerUiClient.Shared;
+        var s = UiGameLook.Scale.Scale;
+        var asked = _confirming is { } c ? Foot.FirstOrDefault(b => b.Id == c) : null;
+        var buttons = new List<(string Label, UiButtonKind Kind, Action Act)>();
+        if (asked is not null)
+        {
+            buttons.Add((KilnText.T("server_windows.confirm_no") + "###kiln.sui.r." + asked.Id + ".no", UiButtonKind.Secondary, () => _confirming = null));
+            buttons.Add((KilnText.T("server_windows.confirm_yes") + "###kiln.sui.r." + asked.Id + ".yes",
+                asked.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary, () =>
+                {
+                    _confirming = null;
+                    Send(client, shown, asked);
+                }));
+        }
+        else
+            for (var i = 0; i < Foot.Count; i++)
+            {
+                var r = Foot[i];
+                var main = i == Foot.Count - 1;
+                var kind = r.Danger == true ? main ? UiButtonKind.Destructive : UiButtonKind.DestructivePlain
+                                            : main ? UiButtonKind.Primary : UiButtonKind.Secondary;
+                buttons.Add(((r.Label ?? r.Id) + "###kiln.sui.r." + r.Id, kind, () =>
+                {
+                    if (shown.Waiting) return;
+                    if (r.Confirm is { Length: > 0 }) _confirming = r.Id;
+                    else Send(client, shown, r);
+                }));
+            }
+        // kiln.ui.widgets' buttons: the label and 19 units each side, at least 170 units; 12 units apart
+        var widths = buttons.Select(b => Math.Max(170 * s, ui.MeasureStyledText(Shown(b.Label), GameTextStyle.UiButton, 21).Width + 38 * s)).ToArray();
+        var x = right - widths.Sum() - 12 * s * (buttons.Count - 1);
+        var h = 49 * s;
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            var (label, kind, act) = buttons[i];
+            ui.PlaceNextWidget(x, cy - h / 2, x + widths[i], cy + h / 2);
+            if (ui.ActionButton(label, kind, new UiWidgetOptions { Disabled = shown.Waiting && asked is null, DefaultFocus = i == 0 })) act();
+            if (i == 0 && appearing) ui.FocusKeyboardHere(-1);
+            x += widths[i] + 12 * s;
         }
         return true;
     }
@@ -254,7 +319,8 @@ internal static class ServerUiView
                 else ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
                 break;
             case "button":
-                Button(ui, client, shown, r, id);
+                if (_look) Foot.Add(r);  // the shell's dialog: the server's buttons go in its foot (DrawPickedFoot)
+                else Button(ui, client, shown, r, id);
                 break;
             case "link":
                 Link(ui, shown, r, id);
