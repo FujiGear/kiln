@@ -608,6 +608,46 @@ void set_size(int w, int h, float game_ui_scale) {
     sys.ppu = base / sgame;
 }
 
+// Fields only the check reads, added to the configuration of either source before anything reads it (no worker runs yet):
+//  - kilnCheck.otherBorder: TAB_GLOW's picture (menu.tabHighlight) as a nine-slice texture with another border, as the game
+//    has it (menu.tabHighlight and testParameters.testNineSliceTexture share one texture, borders 0.25 all round and 0.25
+//    left only);
+//  - kilnCheck.wrongType: a field whose `image` is a 4-byte number, not a texture reference (what a game update that
+//    changed the type looks like), over bytes that hold a real texture's GUID.
+constexpr float kOtherBorder[4] = {0.1f, 0, 0, 0};
+void add_check_fields() {
+    Game& g = G();
+    // a dotted path's offset below the bundle (the game's layout lists base classes' fields flattened; the placeholders
+    // give their leaves absolute offsets below structs at 0)
+    uint64_t tab = 0;
+    const FType* t = g.type("keen::FbUiBundle");
+    std::string rest = std::string(kui::art::kArtPaths[KILN_UI_ART_TAB_GLOW]) + ".image";
+    for (bool found = true; t && found && !rest.empty();) {
+        const size_t dot = rest.find('.');
+        const std::string seg = rest.substr(0, dot);
+        found = false;
+        for (const FField& f : t->fields)
+            if (f.name == seg) {
+                tab += f.offset;
+                t = f.type;
+                found = true;
+                break;
+            }
+        rest = dot == std::string::npos ? "" : rest.substr(dot + 1);
+        if (!found) t = nullptr;
+    }
+    if (!t || tab + 16 > g.bundle.size()) return;  // the check then fails on these fields: said there
+    const uint64_t at = (g.bundle.size() + 15) & ~uint64_t(15);
+    g.bundle.resize(at + 64, 0);
+    std::memcpy(g.bundle.data() + at, g.bundle.data() + tab, 16);
+    std::memcpy(g.bundle.data() + at + 16, kOtherBorder, sizeof kOtherBorder);
+    put_path("kilnCheck.otherBorder", g.type("keen::UiNineSliceTexture"), at);
+    std::memcpy(g.bundle.data() + at + 32, g.bundle.data() + tab, 16);
+    FType* u32 = g.type("keen::uint32");
+    if (!u32->size) u32->size = 4, u32->kind = KILN_TYPE_U32;
+    put_path("kilnCheck.wrongType.image", u32, at + 32);
+}
+
 // Ends the process without static destructors: kiln.ui's workers (game_art.cpp's reader, style.cpp's font reads) are
 // detached threads, as in the game, and may still be finishing an ask when the scenes are done.
 [[noreturn]] void finish(int rc) {
@@ -625,10 +665,20 @@ int check() {
         fail += ok ? 0 : 1;
     };
     set_size(1920, 1080, 1);
+    // a mod asking for a sound's field as art before Kiln asks for its sounds: the sound must still be found
+    art_path(kui::art::kSoundPaths[KILN_UI_SOUND_HOVER]);
     T()->preload();
+    const std::vector<std::string> later = {"kilnCheck.otherBorder", "kilnCheck.wrongType"};
     for (const std::string& p : kExtraArt) art_path(p);  // the first ask starts the read
+    for (const std::string& p : later) art_path(p);
     render(&scene_masks);
-    for (int i = 0; i < 400 && art_path(kExtraArt.back()).state == KILN_UI_ART_LOADING; ++i) {
+    auto loading = [&] {
+        bool any = false;
+        for (const std::string& p : kExtraArt) any = any || art_path(p).state == KILN_UI_ART_LOADING;
+        for (const std::string& p : later) any = any || art_path(p).state == KILN_UI_ART_LOADING;
+        return any;
+    };
+    for (int i = 0; i < 400 && loading(); ++i) {
         frame([] {});
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
@@ -640,7 +690,12 @@ int check() {
     st.size = sizeof st;
     T()->status(&st);
     req(st.data_state == 2, "the UI configuration read");
-    req(st.art_ready >= KILN_UI_ART_COUNT && st.art_missing == 0, "every KILN_UI_ART_* ready, none missing");
+    {
+        int ready = 0;
+        for (uint32_t id = 0; id < KILN_UI_ART_COUNT; ++id) ready += art(id).state == KILN_UI_ART_READY;
+        // the missing ones are the check's own: the sound field asked as art, kilnCheck.wrongType
+        req(ready == KILN_UI_ART_COUNT && st.art_ready >= KILN_UI_ART_COUNT && st.art_missing <= 2, "every KILN_UI_ART_* ready");
+    }
     req(st.sounds_found == KILN_UI_SOUND_COUNT, "every KILN_UI_SOUND_* found");
     req(G().fonts.empty() || st.game_fonts == 15, "regular, bold, italic and bold italic faces in the atlas");
     for (const std::string& p : kExtraArt) req(art_path(p).state == KILN_UI_ART_READY, ("art_path " + p).c_str());
@@ -687,6 +742,35 @@ int check() {
     }
     const KilnUiArt framed = art(KILN_UI_ART_FRAME_FULL);
     req(framed.border[0] > 0.2f && framed.border[0] < 0.3f, "the frame's nine-slice border from the configuration");
+    {
+        // one picture, two borders: each field draws with its own (nine_slice takes an image's border by its handle)
+        const KilnUiArt glow = art(KILN_UI_ART_TAB_GLOW), other = art_path("kilnCheck.otherBorder");
+        float gb[4] = {}, ob[4] = {};
+        const bool gk = kui::art_border(glow.image, gb), ok = kui::art_border(other.image, ob);
+        req(glow.state == KILN_UI_ART_READY && other.state == KILN_UI_ART_READY && glow.image != other.image,
+            "a picture two fields share with different borders is one image per border");
+        // the game's is 0.25 all round; the placeholders' is a plain gradient (no border: nine_slice stretches it)
+        const bool glow_sliced = glow.border[0] > 0 || glow.border[1] > 0 || glow.border[2] > 0 || glow.border[3] > 0;
+        req(gk == glow_sliced && (!gk || std::memcmp(gb, glow.border, sizeof gb) == 0) && (G().source != "game" || glow.border[1] > 0),
+            "the tab glow draws with its own border");
+        req(ok && std::memcmp(ob, kOtherBorder, sizeof ob) == 0 && std::memcmp(other.border, kOtherBorder, sizeof ob) == 0,
+            "the other field draws with its border");
+        // a field whose `image` is not a texture reference (its type changed in a game update) is missing, not a guess
+        req(art_path("kilnCheck.wrongType").state == KILN_UI_ART_MISSING, "a field of another type is missing, not read as a GUID");
+    }
+    {
+        // ImGui truncates scaled sizes: at 1280x720 and on the Steam Deck (1280x800) the UI scale is 0.667, where a 1-unit
+        // hairline would truncate to 0 and every border, separator and the text cursor vanish
+        ImGuiStyle st;
+        kui::theme_make_style(kui::theme::defaults(), 1280.0f / 1920.0f, 1.2f, st);
+        req(st.WindowBorderSize >= 1 && st.FrameBorderSize >= 1 && st.PopupBorderSize >= 1 && st.ChildBorderSize >= 1 &&
+                st.SeparatorSize >= 1 && st.SeparatorTextBorderSize >= 1 && st.TabBarBorderSize >= 1 && st.InputTextCursorSize >= 1 &&
+                st.TabBarOverlineSize >= 1,
+            "hairlines stay one pixel at UI scale 0.667 (720p, the Steam Deck)");
+        req(st.TabBorderSize == 0 && st.ImageBorderSize == 0, "sizes the tokens make 0 stay 0");
+        kui::theme_make_style(kui::theme::defaults(), 2.0f, 1.2f, st);
+        req(st.WindowBorderSize == 2 && st.TabBarOverlineSize == 4, "and scale at 4K");
+    }
     // sounds through kiln.audio: each once, hover held back by its cooldown
     G().plays.clear();
     for (uint32_t i = 0; i < KILN_UI_SOUND_COUNT; ++i) T()->sound(i);
@@ -822,6 +906,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (game_data.empty() || !load_game(game_data)) load_placeholders(art_paths(), sound_paths());
+    if (do_check) add_check_fields();
     std::fprintf(stderr, "harness: game data from %s (%zu textures)\n", G().source.c_str(), G().textures.size());
     install_api();
     setup_imgui();
