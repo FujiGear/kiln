@@ -13,9 +13,11 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.Attributes.Add(Kiln.EntityId,Kiln.AbilityResource,System.Int32)", // Abilities.Attributes.Add(EntityId, AbilityResource, int): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Get(Kiln.EntityId,Kiln.AbilityResource)", // Abilities.Attributes.Get(EntityId, AbilityResource): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Get(Kiln.EntityId,System.String,System.UInt32)", // Abilities.Attributes.Get(EntityId, string, uint): Game.AssertTickThread
+        "M:Kiln.Abilities.Attributes.GetFloat(Kiln.EntityId,System.String,System.UInt32)", // Abilities.Attributes.GetFloat(EntityId, string, uint): via Abilities.Attributes.Get(EntityId, string, uint)
         "M:Kiln.Abilities.Attributes.Max(Kiln.EntityId,Kiln.AbilityResource)", // Abilities.Attributes.Max(EntityId, AbilityResource): Game.AssertTickThread
         "M:Kiln.Abilities.BuffsOf(Kiln.EntityId)", // Abilities.BuffsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Cast(Kiln.EntityId,System.String,Kiln.CastOrigin)", // Abilities.Cast(EntityId, string, CastOrigin): via AbilityRegistry.CastNow(EntityId, string, CastOrigin)
+        "M:Kiln.Abilities.Crit(Kiln.EntityId)", // Abilities.Crit(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.GrantBuff(EntityId, uint, TimeSpan, EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.GrantsOf(Kiln.EntityId)", // Abilities.GrantsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Instance(System.UInt32)", // Abilities.Instance(uint): Game.AssertTickThread
