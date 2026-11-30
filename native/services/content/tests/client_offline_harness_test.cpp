@@ -275,7 +275,15 @@ json ui_types() {
                         T("keen::FbUiDifficultyOptionValue", 18, 12, nullptr, json::array({F("isAvailable", "keen::bool", 0), F("steps", "keen::BlobArray<keen::float>", 4)})),
                         T("keen::FbUiDifficultyOptionValues", 18, 0x168, nullptr, values),
                         T("keen::FbUiDifficultySettings", 18, 0x168, nullptr, json::array({F("settingValues", "keen::FbUiDifficultyOptionValues", 0)})),
-                        T("keen::FbUiBundle", 18, 0x3a0, nullptr, json::array({F("difficultySettings", "keen::FbUiDifficultySettings", 0x230)}))});
+                        T("keen::FbUiMapIsolineConfig", 18, 8, nullptr, json::array({F("thickness", "keen::float32", 0), F("alpha", "keen::float32", 4)})),
+                        [] { json t = T("keen::StaticArray<keen::FbUiMapIsolineConfig,3>", 19, 24, "keen::FbUiMapIsolineConfig"); t["count"] = 3; return t; }(),
+                        T("keen::FbUiMapZoomConfig", 18, 28, nullptr, json::array({F("zoomScale", "keen::float32", 0),
+                                                                                   F("isolineConfigs", "keen::StaticArray<keen::FbUiMapIsolineConfig,3>", 4)})),
+                        T("keen::BlobArray<keen::FbUiMapZoomConfig>", 24, 8, "keen::FbUiMapZoomConfig"),
+                        T("keen::FbUiAdventureMap", 18, 0x1b0, nullptr, json::array({F("zoomConfigs", "keen::BlobArray<keen::FbUiMapZoomConfig>", 0x1a8)})),
+                        T("keen::FbUiMenu", 18, 0x1b0, nullptr, json::array({F("map", "keen::FbUiAdventureMap", 0)})),
+                        T("keen::FbUiBundle", 18, 0x3a0, nullptr, json::array({F("menu", "keen::FbUiMenu", 0x80),
+                                                                               F("difficultySettings", "keen::FbUiDifficultySettings", 0x230)}))});
 }
 // a request over one registry's shipped mapping and one copied resource of the client
 json look_request(const fs::path& dir, const std::string& registry, const json& types, const char* guid, const std::string& type, const std::string& bytes) {
@@ -347,6 +355,15 @@ void proves_fog_offline(const fs::path& dir) {
     check(by.at("fog.deadly.density")["allowed"] == json::array({json::array({0x58, 4})}), "deadly is the array's element 2: " + by.at("fog.deadly.density").dump());
     check(by.at("fog.barrier.dangerous")["allowed"] == json::array({json::array({0xe0, 4})}), "a barrier's extinction: " + by.at("fog.barrier.dangerous").dump());
 }
+
+void proves_map_zoom_offline(const fs::path& dir) {
+    const std::vector<uint8_t> b = kc::rbtest::ui_bundle_bytes();
+    const json req = look_request(dir, "mapZoom", ui_types(), "46e14df6-fb8f-4f66-9463-e23b9e19e48e", "keen::FbUiBundle", std::string(b.begin(), b.end()));
+    const auto by = proves_shipped(dir, "mapZoom", req, 2, {});
+    const json& s = by.at("mapZoom.levels[].scale");
+    check(s["read"] == 16.0 && s["element"] == 0 && s["allowed"].size() == 1 && s["allowed"][0][1] == 4,
+          "a level's scale: element 0's four bytes, its isolines outside them: " + s.dump());
+}
 }  // namespace
 
 int main() {
@@ -359,7 +376,8 @@ int main() {
                                                                         proves_a_client_local_live_row_through_its_lifted_conversion},
                                                                        {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof},
                                                                        {"proves_difficulty_ui_offline", proves_difficulty_ui_offline},
-                                                                       {"proves_fog_offline", proves_fog_offline}};
+                                                                       {"proves_fog_offline", proves_fog_offline},
+                                                                       {"proves_map_zoom_offline", proves_map_zoom_offline}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

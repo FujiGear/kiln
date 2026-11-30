@@ -242,3 +242,14 @@
 [KILNX031]Kiln.Registry.FogHeight.Extinction.get -> double
 [KILNX031]Kiln.Registry.FogHeight.Extinction.set -> void
 [KILNX031]Kiln.Registry.RegistryStage.Fog.get -> Kiln.Registry.FogEntry!
+[KILNX031]Kiln.Registry.MapZoomEntry
+[KILNX031]Kiln.Registry.MapZoomEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.MapZoomEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.MapZoomEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.MapZoomEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.MapZoomEntry.Levels.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.MapZoomLevel!>!
+[KILNX031]Kiln.Registry.MapZoomLevel
+[KILNX031]Kiln.Registry.MapZoomLevel.Index.get -> int
+[KILNX031]Kiln.Registry.MapZoomLevel.Scale.get -> double
+[KILNX031]Kiln.Registry.MapZoomLevel.Scale.set -> void
+[KILNX031]Kiln.Registry.RegistryStage.MapZoom.get -> Kiln.Registry.MapZoomEntry!

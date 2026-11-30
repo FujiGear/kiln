@@ -88,6 +88,39 @@ class Copies(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIsNone(m)
 
+    # 0.2.0-dev.32.2 (client-looks): registries of one resource each that share it (the UI bundle: difficultyUi, mapZoom, intro) get
+    # one copy of it, never one per registry (the harness would read the same resource twice and name its entry twice)
+    def test_registries_that_share_a_resource_get_one_copy_of_it(self):
+        t = Tree(schema=dict(LOCAL, fields={"three": LOCAL["fields"]["three"]}), entries={"kind": "single", "resourceType": "keen::Thing", "resourceGuid": G1})
+        self.addCleanup(t.close)
+        other = dict(LOCAL, registry="others", fields={"three": LOCAL["fields"]["three"]})
+        (t.root / "schema" / "registry" / "others.json").write_text(json.dumps(other))
+        import registrygen
+        registrygen.update_lock(t.root)
+        (t.root / "regmap" / "common" / "others.json").write_text(json.dumps({"regmap": 1, "registry": "others", "entries": {
+            "kind": "single", "resourceType": "keen::Thing", "resourceGuid": G1}, "rows": {"three": {"paths": ["three"], "conv": "list",
+                                                                                                    "read": "restart", "backend": "boot"}}}))
+        out = self.work / "shared"
+        rc = cbr.main(["--root", str(t.root), "--archive", str(self.game), "--refl", str(self.refl), "--out", str(out)])
+        m = json.loads((out / "resources.json").read_text())
+        self.assertEqual(rc, 0, m)
+        self.assertEqual(m["rows"], ["others.three", "things.three"])
+        self.assertEqual([(r["guid"], r["type"]) for r in m["resources"]], [(G1, "keen::Thing")])
+
+
+class Tree_(unittest.TestCase):
+    """The shipped tree: the client-looks registries' client-local rows are the offline proof's (their resources copied from the
+    client's archive), every mapped row of the five."""
+
+    def test_the_client_looks_rows_are_the_offline_proofs(self):
+        rows = cbr.client_offline_rows(HERE.parents[2])
+        for name, kind in (("difficultyUi", "single"), ("fog", "single"), ("mapZoom", "single"), ("intro", "single"), ("mapMarkerLooks", "array")):
+            if name not in json.loads((HERE.parents[2] / "schema" / "registry" / "ids.lock.json").read_text())["registries"]:
+                continue
+            m = json.loads((HERE.parents[2] / "regmap" / "common" / f"{name}.json").read_text())
+            self.assertEqual((rows[name][0]["kind"], rows[name][0]["side"]), (kind, "client"), name)
+            self.assertEqual(sorted(rows[name][1]), sorted(m["rows"]), name)
+
 
 if __name__ == "__main__":
     unittest.main()

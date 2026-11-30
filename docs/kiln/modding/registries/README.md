@@ -88,6 +88,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
 | `difficultyUi` | the world settings menu's slider steps on each player's own game (since 0.2.0-dev.32.2): the ordered numbers each difficulty slider offers (restart; client-authored, never sent or compared at the join) | lists | [difficultyUi.md](difficultyUi.md) |
 | `fog` | how the world's volumetric fog looks on each player's own game (since 0.2.0-dev.32.2): the five fog materials' density and extinction, the weather's and the Shroud barriers' extinctions (restart; client-authored) | fields | [fog.md](fog.md) |
+| `mapZoom` | the map's zoom levels on each player's own game (since 0.2.0-dev.32.2): each level's scale, written in place (restart; client-authored) | list of levels | [mapZoom.md](mapZoom.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
@@ -99,7 +100,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 the server's, a player's game builds its own from its own mods (textures, icons and models are a game client's), and no Gate view
 sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalars are the server world's.
 
-`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1; `difficultyUi` and `fog` since 0.2.0-dev.32.2. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
+`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1; `difficultyUi`, `fog` and `mapZoom` since 0.2.0-dev.32.2. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
 
@@ -793,7 +794,7 @@ refunds): what the client sees is the outcome, a hit that hurt less, a creature 
 | `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
 | Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row), `movement.stepHeight.*`, `fallDamage.*`, `discoveryRange` | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
 | Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`), `movement.slope.*` | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
-| Client-only fields (`localOnly`: `recipes.unlock`; since 0.2.0-dev.32.2 `difficultyUi`, `fog`) | `mod`, with `side: "both"`; a pack of only a player's own looks (`difficultyUi`, `fog`) is `side: "client"` | The client's own mod supplies them; a dedicated server refuses client-only edits of `recipes.unlock` and skips a look registry's (informational). |
+| Client-only fields (`localOnly`: `recipes.unlock`; since 0.2.0-dev.32.2 `difficultyUi`, `fog`, `mapZoom`) | `mod`, with `side: "both"`; a pack of only a player's own looks (`difficultyUi`, `fog`, `mapZoom`) is `side: "client"` | The client's own mod supplies them; a dedicated server refuses client-only edits of `recipes.unlock` and skips a look registry's (informational). |
 | Item/recipe entry add/remove | At least `kiln`; `mod` for custom assets or other client-local content | Definitions and visibility are not just scalar server rules. Existing content/look-alike rules still apply. Loot removal alone remains server-only (`none`). |
 | Unproven/unknown or raw fields | Inspect the field/refusal first | No automatic safety claim; lint does not guess. |
 

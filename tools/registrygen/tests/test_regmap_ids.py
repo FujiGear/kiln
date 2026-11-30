@@ -254,6 +254,10 @@ class Entries(unittest.TestCase):
         keys = {"keen::VolumetricFog3Resource": [self.Key(fog)], "keen::FbUiBundle": [self.Key("46e14df6-fb8f-4f66-9463-e23b9e19e48e")]}
         self.assertEqual(self.client_rows("fog", keys), [{"guid": fog, "name": "", "id": 0}])
 
+    def test_map_zoom_entries_come_from_the_client_alone(self):
+        ui = "46e14df6-fb8f-4f66-9463-e23b9e19e48e"
+        self.assertEqual(self.client_rows("mapZoom", {"keen::FbUiBundle": [self.Key(ui)]}), [{"guid": ui, "name": "", "id": 0}])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

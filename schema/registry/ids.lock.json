@@ -7558,6 +7558,42 @@
         }
       },
       "retired": {}
+    },
+    "mapZoom": {
+      "id": 49,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "levels": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "restart",
+          "ops": "list",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "element": "struct"
+        },
+        "levels[].scale": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}

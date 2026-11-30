@@ -74,7 +74,7 @@ def main(argv=None):
     archive, backup = rc.game_archive(game)
     try:
         out.mkdir(parents=True, exist_ok=True)
-        resources, problems = [], []
+        resources, problems, copied = [], [], set()
         for name, (e, fields) in rows.items():
             rtype = e.get("resourceType", "")
             if rtype not in hashes:
@@ -87,6 +87,10 @@ def main(argv=None):
             if not keys:
                 problems.append(f"{name}: the archive has no {rtype}" + (f" {e.get('resourceGuid')}" if e.get("kind") == "single" else ""))
             for k in keys:
+                # one copy of a resource several registries are in (the UI bundle: difficultyUi, mapZoom, intro)
+                if (k.guid, k[1], k[2]) in copied:
+                    continue
+                copied.add((k.guid, k[1], k[2]))
                 data = archive.read(k)
                 f = out / f"{k.guid}.{k[1]:08x}.{k[2]}.bin"
                 f.write_bytes(data)

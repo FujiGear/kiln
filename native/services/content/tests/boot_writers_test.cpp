@@ -361,6 +361,54 @@ void fog_writes() {
               "fog." + field + ": only its own four bytes at its member (" + (out.empty() ? std::string() : out[0].why) + ")");
     }
 }
+
+// mapZoom: a level's scale is written in its element in place (only its four bytes: the level's isolines, the other levels and the
+// list's header keep theirs); a list of another length is refused (the levels' other settings are the game's)
+void map_zoom_writes() {
+    kc::rbtest::ui_bundle_types();
+    const map::RegistryMap reg = shipped("mapZoom");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("mapZoom");
+    const std::vector<uint8_t> base = kc::rbtest::ui_bundle_bytes();
+    const char* type = "keen::FbUiBundle";
+    nlohmann::json levels;
+    std::string why;
+    check(model::bytes_member(base.data(), base.size(), type, "menu.map.zoomConfigs", &levels, &why) && levels.size() == 5, "five levels: " + why);
+    auto list_of = [&](const std::vector<double>& scales) {
+        std::vector<Value> out;
+        for (double x : scales) {
+            Value el;
+            el.kind = Value::Struct, el.keys = {"scale"}, el.list = {Value::number(x)};
+            out.push_back(el);
+        }
+        return Value::of_list(std::move(out));
+    };
+    auto write = [&](const Value& v, std::vector<uint8_t>* copy) {
+        stage::BootResource rb;
+        rb.type = type, rb.side = "client";
+        rb.fields.push_back({FieldRef{"mapZoom", "game:map_zoom", "levels"}, &reg, &reg.rows.at("levels"), rs.fields.at("levels"), {set_row(v)}});
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, type, copy, rb, &out, &notes);
+        return out;
+    };
+    int32_t rel = 0;
+    std::memcpy(&rel, base.data() + 0x80 + 0x1a8, 4);
+    const size_t el2 = 0x80 + 0x1a8 + static_cast<size_t>(rel) + 2 * 28;
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write(list_of({16, 8, 3.5, 2, 0.7f}), &copy);
+        const auto [first, last, n] = changed(base, copy);
+        check(out.size() == 1 && out[0].ok && copy.size() == base.size() && n > 0 && first >= el2 && last < el2 + 4 && f32_at(copy, el2) == 3.5f,
+              "mapZoom.levels[2].scale: only its own four bytes (" + (out.empty() ? std::string() : out[0].why) + ")");
+    }
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write(list_of({16, 8, 4, 2, 0.7f, 0.3}), &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why.find("cannot change") != std::string::npos && copy == base,
+              "mapZoom.levels: a sixth level is refused, nothing written: " + (out.empty() ? std::string() : out[0].why));
+    }
+}
 }  // namespace
 
 int main() {
@@ -369,6 +417,7 @@ int main() {
         single_unchanged();
         difficulty_ui_lists();
         fog_writes();
+        map_zoom_writes();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

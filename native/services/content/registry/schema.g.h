@@ -82,6 +82,7 @@ inline constexpr Registry kRegistries[] = {
     {45, "movement", "0.1.0", true, false, "", true, 388, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
     {47, "difficultyUi", "0.1.0", true, false, "", true, 402, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."},
     {48, "fog", "0.1.0", true, false, "", true, 431, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
+    {49, "mapZoom", "0.1.0", true, false, "", true, 448, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
 };
 
 inline constexpr Field kFields[] = {
@@ -533,6 +534,8 @@ inline constexpr Field kFields[] = {
     {0x0030000fu, "fog", "barrier.deadly", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300010u, "fog", "height.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00300011u, "fog", "height.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00310001u, "mapZoom", "levels", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00310002u, "mapZoom", "levels[].scale", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "levels", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -1017,6 +1020,8 @@ inline constexpr uint32_t fog_barrier_dangerous = 0x0030000eu;
 inline constexpr uint32_t fog_barrier_deadly = 0x0030000fu;
 inline constexpr uint32_t fog_height_density = 0x00300010u;
 inline constexpr uint32_t fog_height_extinction = 0x00300011u;
+inline constexpr uint32_t mapZoom_levels = 0x00310001u;
+inline constexpr uint32_t mapZoom_levels_scale = 0x00310002u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

@@ -441,8 +441,10 @@ void client_only_list_join(const std::string& dir) {
 // skip (nothing of the client's resource is planned there); the client plans both. The join's registry part (bootSync: values, field
 // digests, contribution and order hashes) is the same on both sides and does not change with the client-owned value, which stays in
 // the client's local plan.
+// `field` is the edit's field, `planned` the field the boot plan writes (a list leaf's edit writes its list)
 void client_look_stage(const std::string& dir, const std::string& registry, const std::string& id, const std::string& field, const json& one,
-                       const json& two, const std::string& type, const std::function<void(TreeView&)>& add) {
+                       const json& two, const std::string& type, const std::function<void(TreeView&)>& add, std::string planned = "") {
+    if (planned.empty()) planned = field;
     auto run = [&](Files& files, const std::string& side, const json& value) {
         TreeView view = world();
         add(view);
@@ -451,8 +453,8 @@ void client_look_stage(const std::string& dir, const std::string& registry, cons
         e.side = side;
         e.schema = generated_schema();
         const RegistrySpec* rspec = e.schema->registry(registry);
-        check(rspec && rspec->field(field), registry + "." + field + ": in the generated schema");
-        const FieldSpec spec = *rspec->field(field);
+        check(rspec && rspec->field(planned), registry + "." + planned + ": in the generated schema");
+        const FieldSpec spec = *rspec->field(planned);
         auto load = e.regmap;
         e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
             const bool ok = load(rm, errors);
@@ -475,8 +477,9 @@ void client_look_stage(const std::string& dir, const std::string& registry, cons
                 if (f.field.registry == registry) {
                     ++mine;
                     std::string err;
-                    check(r.type == type && f.field.id == id && f.field.field == field, registry + ": planned on its own resource: " + r.type);
-                    check(value_of(value, spec, false, &written, &err), registry + ": the edit's value: " + err);
+                    check(r.type == type && f.field.id == id && f.field.field == planned, registry + ": planned on its own resource: " + r.type + " " + f.field.field);
+                    written = Value();
+                    if (planned == field) check(value_of(value, spec, false, &written, &err), registry + ": the edit's value: " + err);
                 } else {
                     ++shared;
                 }
@@ -491,7 +494,7 @@ void client_look_stage(const std::string& dir, const std::string& registry, cons
     const json server = run(server_files, "server", one), client = run(client_files, "client", one), changed = run(changed_files, "client", two);
     check(server["counts"]["refused"] == 0 && server["counts"].value("skipped", 0) == 1 && server.contains("skipped") &&
               server["skipped"].size() == 1 && server["skipped"][0].value("registry", "") == registry &&
-              server["skipped"][0].value("field", "") == field &&
+              server["skipped"][0].value("field", "").rfind(planned, 0) == 0 &&
               server["skipped"][0].value("reason", "") == "client-only field: it applies on each player's own game",
           registry + ": the server reports an informational skip, not an error: " + server.dump().substr(0, 600));
     check(client["counts"]["refused"] == 0 && client["counts"].value("skipped", 0) == 0 && !client.contains("skipped"),
@@ -499,7 +502,7 @@ void client_look_stage(const std::string& dir, const std::string& registry, cons
     check(server.contains("bootSync") && client.contains("bootSync") && changed.contains("bootSync") && server["bootSync"].is_object() &&
               server["bootSync"] == client["bootSync"], registry + ": the join's registry part is the same on both sides");
     check(client["bootSync"] == changed["bootSync"], registry + ": the client-owned value changes no join value, field digest or contribution/order hash");
-    check(client["bootSync"].contains("fields") && !client["bootSync"]["fields"].contains(registry + "." + field) &&
+    check(client["bootSync"].contains("fields") && !client["bootSync"]["fields"].contains(registry + "." + planned) &&
               client["bootSync"]["fields"].contains("balance.levelCap"),
           registry + ": only the shared field has a join hash: " + client["bootSync"]["fields"].dump());
     check(client.contains("plan") && changed.contains("plan") && client["plan"]["hash"] != changed["plan"]["hash"],
@@ -525,6 +528,15 @@ void fog_stage(const std::string& dir) {
                {"heightFogMaterial", {{"extinction", 0.15}, {"densityScale", 0.0012}}}, {"dangerousBarrierFogMaterial", {{"extinction", 0.35}}},
                {"deadlyBarrierFogMaterial", {{"extinction", 0.5}}}});
     });
+}
+
+void map_zoom_stage(const std::string& dir) {
+    client_look_stage(dir, "mapZoom", "game:map_zoom", "levels[2].scale", 3.5, 3.0, "keen::FbUiBundle", [](TreeView& v) {
+        json levels = json::array();
+        for (double scale : {16.0, 8.0, 4.0, 2.0, 0.7})
+            levels.push_back({{"zoomScale", scale}, {"isolineConfigs", json::array({{{"thickness", 1.0}, {"alpha", 0.5}}})}});
+        v.add("keen::FbUiBundle", "46e14df6-fb8f-4f66-9463-e23b9e19e48e", {{"menu", {{"map", {{"zoomConfigs", levels}}}}}});
+    }, "levels");
 }
 
 void client_only_report_is_additive() {
@@ -4146,7 +4158,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"map_zoom_stage", [&] { map_zoom_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

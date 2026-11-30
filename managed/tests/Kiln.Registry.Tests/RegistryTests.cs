@@ -257,6 +257,22 @@ public class RegistryTests
     }
 
     [Fact]
+    public void MapZoomRegistryIsTyped()
+    {
+        // 49: the map's zoom levels on each player's own game (a list of levels, each its scale; written in place)
+        Assert.Equal(typeof(MapZoomEntry), typeof(RegistryStage).GetProperty("MapZoom")!.PropertyType);
+        ClientLook("mapZoom", 2);
+        Assert.Equal(typeof(RegistryEntryList<MapZoomLevel>), typeof(MapZoomEntry).GetProperty("Levels")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(MapZoomLevel).GetProperty("Scale")!.PropertyType);
+        var cells = new FakeCells();
+        cells.Counts[MapZoomFields.Levels] = 5;
+        var zoom = new MapZoomEntry(RegistryId.Game("map_zoom"), cells);
+        Assert.Equal(("mapZoom", "Map Zoom", DisplayNameSource.Derived), (zoom.Registry, zoom.DisplayName, zoom.DisplayNameSource));
+        zoom.Levels[2].Scale = 3.5;
+        Assert.Equal([$"set {MapZoomFields.LevelsScale:x8}[2] = 3.5"], cells.Edits);
+    }
+
+    [Fact]
     public void MovementRegistryIsTyped()
     {
         // 0.2.0-dev.32.1: the player templates' movement values (Jace's report, Appendix A "Player"): the step heights, the fall

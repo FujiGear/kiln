@@ -395,13 +395,16 @@ std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint3
 // of root (its first 0x230 bytes are kept for the bundle's other members); FbUiDifficultySettings {settingValues
 // keen::FbUiDifficultyOptionValues +0}, the options 12 bytes apart in the game's order, each {isAvailable bool +0, steps
 // BlobArray<keen::float> +4} (keen::float a typedef of float32, as in the game). The steps of every option lie behind the root,
-// option by option.
+// option by option. The map menu (0.2.0-dev.32.2 mapZoom): keen::FbUiMenu at bundle +0x80, its map keen::FbUiAdventureMap at +0, its
+// zoomConfigs (BlobArray<keen::FbUiMapZoomConfig>, 28-byte elements {zoomScale float32 +0, three isoline configs {thickness, alpha}
+// +4}) at map +0x1a8 (the game's own offset there), the shipped 16, 8, 4, 2, 0.7 behind the steps, each level's isolines 1.0 + level.
 const char* const kUiOptions[29] = {"enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency",
                                     "bossHealth", "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina",
                                     "playerMana", "playerDivingTime", "shroudTime", "durability", "dayTime", "nightTime", "foodDuration",
                                     "productionTime", "plantGrowTime", "weaponUpgradeCost", "perkUpgradeRecyclingFactor",
                                     "worldRefreshTime", "miningDamage", "dropAmount", "starvingTime", "bodyHeat", "flameLevelFogRemoval"};
-constexpr size_t kUiDifficulty = 0x230, kUiRoot = 0x3a0;
+constexpr size_t kUiDifficulty = 0x230, kUiRoot = 0x3a0, kUiMenu = 0x80, kUiZoom = kUiMenu + 0x1a8;
+const float kUiZoomScales[5] = {16, 8, 4, 2, 0.7f};
 // option i's steps: enemyDamage the shipped .25 .. 2.5, the day length the shipped minutes, the others i + 1, i + 2, i + 3
 std::vector<float> ui_steps(size_t i) {
     if (i == 0) return {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f};
@@ -410,7 +413,7 @@ std::vector<float> ui_steps(size_t i) {
 }
 void ui_bundle_types() {
     using namespace kc::gd;
-    static TType b, f32, flt, steps, value, values, settings, bundle;
+    static TType b, f32, flt, steps, value, values, settings, bundle, iso, isos, zoom, zooms, map, menu;
     static bool made = false;
     auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
     if (!made) {
@@ -426,8 +429,18 @@ void ui_bundle_types() {
         values.fields.push_back({"tombstoneMode", rec(b), 348});
         settings.name = "keen::FbUiDifficultySettings", settings.brief = "FbUiDifficultySettings", settings.kind = K_STRUCT, settings.size = 0x168;
         settings.fields = {{"settingValues", rec(values), 0}};
+        iso.name = "keen::FbUiMapIsolineConfig", iso.brief = "FbUiMapIsolineConfig", iso.kind = K_STRUCT, iso.size = 8;
+        iso.fields = {{"thickness", rec(f32), 0}, {"alpha", rec(f32), 4}};
+        isos.name = isos.brief = "keen::StaticArray<keen::FbUiMapIsolineConfig,3>", isos.kind = K_ARRAY, isos.size = 24, isos.count = 3, isos.inner_rec = rec(iso);
+        zoom.name = "keen::FbUiMapZoomConfig", zoom.brief = "FbUiMapZoomConfig", zoom.kind = K_STRUCT, zoom.size = 28;
+        zoom.fields = {{"zoomScale", rec(f32), 0}, {"isolineConfigs", rec(isos), 4}};
+        zooms.name = zooms.brief = "keen::BlobArray<keen::FbUiMapZoomConfig>", zooms.kind = K_BLOBARRAY, zooms.size = 8, zooms.inner_rec = rec(zoom);
+        map.name = "keen::FbUiAdventureMap", map.brief = "FbUiAdventureMap", map.kind = K_STRUCT, map.size = 0x1b0;
+        map.fields = {{"zoomConfigs", rec(zooms), 0x1a8}};
+        menu.name = "keen::FbUiMenu", menu.brief = "FbUiMenu", menu.kind = K_STRUCT, menu.size = 0x1b0;
+        menu.fields = {{"map", rec(map), 0}};
         bundle.name = "keen::FbUiBundle", bundle.brief = "FbUiBundle", bundle.kind = K_STRUCT, bundle.size = kUiRoot;
-        bundle.fields = {{"difficultySettings", rec(settings), static_cast<uint32_t>(kUiDifficulty)}};
+        bundle.fields = {{"menu", rec(menu), static_cast<uint32_t>(kUiMenu)}, {"difficultySettings", rec(settings), static_cast<uint32_t>(kUiDifficulty)}};
     }
     named()[bundle.name] = &bundle;
 }
@@ -444,6 +457,20 @@ std::vector<uint8_t> ui_bundle_bytes() {
         const uint32_t n = static_cast<uint32_t>(s.size());
         std::memcpy(b.data() + header, &rel, 4), std::memcpy(b.data() + header + 4, &n, 4);
     }
+    // the map's zoom levels, 4-aligned behind the steps
+    b.resize((b.size() + 3) & ~size_t(3));
+    const size_t zat = b.size();
+    b.resize(zat + 5 * 28);
+    for (size_t i = 0; i < 5; ++i) {
+        std::memcpy(b.data() + zat + 28 * i, &kUiZoomScales[i], 4);
+        for (size_t k = 0; k < 6; ++k) {
+            const float iso = 1.0f + float(i) + 0.125f * float(k);
+            std::memcpy(b.data() + zat + 28 * i + 4 + 4 * k, &iso, 4);
+        }
+    }
+    const int32_t zrel = static_cast<int32_t>(zat - kUiZoom);
+    const uint32_t zn = 5;
+    std::memcpy(b.data() + kUiZoom, &zrel, 4), std::memcpy(b.data() + kUiZoom + 4, &zn, 4);
     return b;
 }
 // ---- the client's fog resource (keen::VolumetricFog3Resource, rlooks section 1) in the game's own layout (280 bytes): five fog

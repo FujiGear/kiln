@@ -1235,6 +1235,21 @@ class Repository(unittest.TestCase):
         self.assertIn("replaces", mapping["rows"]["height.density"]["reason"])
         self.assertNotIn("height", [p.split(".")[0] for p in rows if rows[p].spec.get("readOnly")])
 
+    def test_map_zoom_registry(self):
+        """49: the map's zoom levels (rlooks sections 1 and 4): one client-only entry over the UI bundle, a list of levels with their
+        scale over the game's zoom configs, written in place (no resize: each level's isoline settings are the game's)."""
+        reg, rows, mapping = self.client_look(
+            "mapZoom", "MapZoom", 49,
+            {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             "unnamed": "map_zoom", "side": "client"})
+        self.assertEqual(list(rows), ["levels", "levels[].scale"])
+        self.assertEqual((rows["levels"].kind, rows["levels"].ops, rows["levels"].spec["of"]["typeName"]), ("list", "list", "MapZoomLevel"))
+        self.assertEqual((rows["levels[].scale"].kind, rows["levels[].scale"].spec["min"]), ("float", -3.4028234663852886e+38))
+        self.assertEqual((mapping["rows"]["levels"]["paths"], mapping["rows"]["levels"]["conv"], "resize" in mapping["rows"]["levels"]),
+                         (["menu.map.zoomConfigs"], "list", False))
+        self.assertEqual((mapping["rows"]["levels[].scale"]["paths"], mapping["rows"]["levels[].scale"]["conv"]), (["zoomScale"], "float"))
+        self.assertTrue(rg.singleton(reg))
+
     def test_movement_registry(self):
         """0.2.0-dev.32.1 (owner 11-30 1:47 am, the first of four new registries; Jace's report, Appendix A "Player"): the player
         templates' movement values. The three templates with a player's locomotion are its entries (key templates). The step

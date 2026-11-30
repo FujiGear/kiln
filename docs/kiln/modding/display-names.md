@@ -181,7 +181,7 @@ name made from the id: its part after the colon, without a clash suffix (`my-mod
 | creatures, impacts, storage, spawns, movement (since 0.2.0-dev.32.1), arsenals, drops, the `template` view | Kiln.Spawn | the template's name (`TemplateInfo.DisplayName`: Kiln's catalog, else derived from the template's debug name); an arsenal or drop table: the template it is named after |
 | recipes, perks, buffs, materials, terrainMaterials, the `perk` view | Kiln.Content | a recipe's first result's name, else its text; a perk's or buff's game text, else a clone's mod name; a material's `VoxelMaterial.DisplayName`. kiln.content's recipe and perk lists are the game thread's: read there once when a name is first asked for, so the very first read of a recipe or perk off the game's thread is made from its id |
 | skills | Kiln.Api | the game's text of the node's name, else "Skill 4475e8dd" |
-| balance, world, difficulty, limits, lootRules; since 0.2.0-dev.32.2 fog | Kiln.Registry | the registry's name as words ("Loot Rules"): one entry, no game thing |
+| balance, world, difficulty, limits, lootRules; since 0.2.0-dev.32.2 fog, mapZoom | Kiln.Registry | the registry's name as words ("Loot Rules", "Map Zoom"): one entry, no game thing |
 | difficultyUi (since 0.2.0-dev.32.2) | Kiln.Registry | "Difficulty Sliders": one entry, the world settings menu's sliders (its name as words would read "Difficulty Ui") |
 | abilities, randomLoot, a declared registry, another advanced view | - | derived from the id (the game has no names for players for them) |
 

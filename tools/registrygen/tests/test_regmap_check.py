@@ -1252,6 +1252,20 @@ class ClientLooksFog(ClientLooks):
         self.assertTrue(any("fog.trees" in e for e in bad.errors), bad.errors)
 
 
+UI_MAP = [T("keen::FbUiMapIsolineConfig", 18, 8, fields=[("thickness", "keen::float32", 0), ("alpha", "keen::float32", 4)]),
+          T("keen::StaticArray<keen::FbUiMapIsolineConfig,3>", 19, 24, inner="keen::FbUiMapIsolineConfig", count=3),
+          T("keen::FbUiMapZoomConfig", 18, 28, fields=[("zoomScale", "keen::float32", 0), ("isolineConfigs", "keen::StaticArray<keen::FbUiMapIsolineConfig,3>", 4)]),
+          T("keen::BlobArray<keen::FbUiMapZoomConfig>", 24, 8, inner="keen::FbUiMapZoomConfig"),
+          T("keen::FbUiAdventureMap", 18, 656, fields=[("zoomConfigs", "keen::BlobArray<keen::FbUiMapZoomConfig>", 424)]),
+          T("keen::FbUiMenu", 18, 5928, fields=[("map", "keen::FbUiAdventureMap", 944)])]
+
+
+class ClientLooksMapZoom(ClientLooks):
+    def test_map_zoom_rows_are_the_clients(self):
+        bundle = T("keen::FbUiBundle", 18, 81976, fields=[("menu", "keen::FbUiMenu", 59920), ("difficultySettings", "keen::FbUiDifficultySettings", 78880)])
+        self.client_only("mapZoom", UI_BASE + UI_DIFFICULTY + UI_MAP + [bundle], ("keen::FbUiMapZoomConfig", "zoomScale"))
+
+
 class Repository(unittest.TestCase):
     def test_committed_records_are_bound_to_the_trees_common(self):
         self.assertEqual(rc.record_problems(REPO), [])
