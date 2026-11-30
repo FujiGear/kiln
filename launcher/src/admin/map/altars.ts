@@ -56,7 +56,7 @@ export interface AltarShape {
   base?: { key: string; index: number; of: number };
 }
 
-/** One Flame Altar of a base in bases_list: its entity and id, and since 0.2.0-dev.32's next patch altars_list's pos,
+/** One Flame Altar of a base in bases_list: its entity and id, and since 0.2.0-dev.32.1 altars_list's pos,
  *  level and name for it (where Kiln.Admin can read them). */
 export interface BaseAltar {
   /** null while the altar is not in the world */
@@ -167,7 +167,7 @@ export interface BaseAltarLine {
 
 /** A base's altars as lines: bases_list's altars joined to altars_list by entity (name, level, position, abandoned).
  *  Where altars_list is not there (a role that may not read it, a Kiln older than ALTARS_KILN) a line has what
- *  bases_list itself says of the altar (pos, level and name since 0.2.0-dev.32's next patch), else its name only. */
+ *  bases_list itself says of the altar (pos, level and name since 0.2.0-dev.32.1), else its name only. */
 export function baseAltarLines(base: { altars: readonly BaseAltar[] }, altars: AltarsResult | null | undefined): BaseAltarLine[] {
   const of = base.altars.length;
   return base.altars.map((b, i) => {

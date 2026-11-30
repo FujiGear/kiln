@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Combat.Shelter (dev.32 next patch): a player who is no one's target. The native side is kiln.combat.shelter
+// Combat.Shelter (0.2.0-dev.32.1): a player who is no one's target. The native side is kiln.combat.shelter
 // (native/core/abi/services/kiln_combat_shelter.h, native/services/combat/shelter.cpp): the villager guard's civilian path
 // (no hit lands on him, he is no one's target) extended to players. Asked for Kilnwarden's calm zones (Kiln.Admin).
 using System.Runtime.InteropServices;

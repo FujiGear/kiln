@@ -1,7 +1,7 @@
 // The browser mock's bases and PvP mode (Kiln.Admin Ops.Bases.cs, Ops.Pvp.cs; Kilnwarden only, as ./stats.ts says of
 // its ops: the mock serves them to every host on purpose). A little of each, for the map, the Zones page's presets and
 // the Bases page's altars: the fixture's altars_list as two bases, each altar line with the pos, level and name
-// bases_list carries since 0.2.0-dev.32's next patch (matched by entity; none where altars_list is not served), and a
+// bases_list carries since 0.2.0-dev.32.1 (matched by entity; none where altars_list is not served), and a
 // PvP mode that starts off. The Teams and Bases pages' other ops are a test fixture's (tests/fixtures/protectMock.ts).
 import type { MockWorld } from "./world";
 import { OpError } from "./world";

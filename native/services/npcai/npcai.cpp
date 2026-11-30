@@ -16,7 +16,7 @@
 // hit on a civilian from his first step either way. The shield answers the pointer form of Hostile only (the enemies'
 // target gather and sensors); friendship and the faction table stay the game's.
 //
-// Sheltered players (dev.32 next patch, kiln.combat.shelter: Combat.Shelter): the same shield for a player kiln.combat
+// Sheltered players (0.2.0-dev.32.1, kiln.combat.shelter: Combat.Shelter): the same shield for a player kiln.combat
 // shelters, read from its list() in every Pre, so enemies' target gather and alarm events skip them; kiln.combat drops
 // their hits and clears what an enemy already had. Hostile is never true for two of the players' side in the game, so
 // the shield changes nothing between players, pets and allies.

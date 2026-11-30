@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Combat.Shelter / Combat.IsSheltered (kiln.combat.shelter, dev.32 next patch) on a fake native table: holds counted per
+// Combat.Shelter / Combat.IsSheltered (kiln.combat.shelter, 0.2.0-dev.32.1) on a fake native table: holds counted per
 // call and per mod, a handle that ends once, a mod's unload, the argument and side checks, the capability when the
 // service or its hit hook is off.
 using System.Runtime.CompilerServices;

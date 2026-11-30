@@ -51,7 +51,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here
 "$out/guard-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test.cpp" -o "$out/guard-test-tsan"
 "$out/guard-test-tsan"
-# the shelter (kiln.combat.shelter, dev.32 next patch): the villager guard's civilian path for players: holds, hits on a
+# the shelter (kiln.combat.shelter, 0.2.0-dev.32.1): the villager guard's civilian path for players: holds, hits on a
 # sheltered player, the aggro scan's plan, the row text; ASan/UBSan, then TSan
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/shelter_test.cpp" -o "$out/shelter-test"
 "$out/shelter-test"

@@ -71,7 +71,7 @@ internal static class DefinedNames
     private static int _guidsTried;
 
     /// <summary>A new item's GUID, the GUID of its ItemInfo resource (Kiln.Content's <c>ContentNames.GuidOf</c>, since
-    /// 0.2.0-dev.32: ShownItems reads its flags on a client), or null. Never waits.</summary>
+    /// 0.2.0-dev.32.1: ShownItems reads its flags on a client), or null. Never waits.</summary>
     public static Guid? GuidOf(uint id)
     {
         if (GuidOverride is { } o) return o(id);

@@ -1103,7 +1103,7 @@ if (img != null && ui.ImageButton("pick", img, 40 * ui.Scale, 40 * ui.Scale)) Pi
   `Texts` for the language, else `DisplayName`). The first call reads the game's texts in the background (a fraction of a
   second): until then, and on a dedicated server (whose data has no texts), it answers the English name Kiln ships. Stations
   and recipes: `Stations.WorkshopName`, `Stations.RecipeName` ([services/stations.md](services/stations.md)).
-- **As the game shows it** (since 0.2.0-dev.32): a building tool's slot holds the shape or brush last picked with it (the
+- **As the game shows it** (since 0.2.0-dev.32.1): a building tool's slot holds the shape or brush last picked with it (the
   Construction Hammer's slot holds e.g. "Single Terrain Block"), and the game draws and names the tool there. `ItemIcon`
   draws the item it is given; for an item as a slot holds it use `ui.ItemIconAsShown(item)`, `ui.ItemIconTrimmedAsShown(item,
   size)` or `Ui.ItemImageAsShown(item)` (any image draw), which draw `Items.ShownAs(item)`. `InventorySlot.DisplayName`

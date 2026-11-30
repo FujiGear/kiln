@@ -219,7 +219,7 @@ export interface GameplayStatus {
   zones?: number;
   denied?: number;
   canceled?: number;
-  /** the zone effects this Kiln.Admin has ("heal", "calm"; 0.2.0-dev.32's next patch): a client shows a zone's heal and
+  /** the zone effects this Kiln.Admin has ("heal", "calm"; 0.2.0-dev.32.1): a client shows a zone's heal and
    *  calm switches only when listed. Absent on an older Kiln.Admin */
   zoneEffects?: string[];
   /** calm zones work here now (Combat.Shelter behind the combat.shelter capability) */

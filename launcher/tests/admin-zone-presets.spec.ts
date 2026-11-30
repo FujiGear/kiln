@@ -1,4 +1,4 @@
-// Kilnwarden's zone presets (0.2.0-dev.32's next patch, AlphaNovaLight), in a plain page as Kilnwarden hosts the admin
+// Kilnwarden's zone presets (0.2.0-dev.32.1, AlphaNovaLight), in a plain page as Kilnwarden hosts the admin
 // pages (src/admin/harness with host.kind "kilnwarden" and the protect features switched on, the fake KAP/1 server of
 // fixtures/kapServer.ts over the mock Kiln.Admin, which keeps the contract's heal, calm, zoneEffects and calmActive):
 // the map's "New zone here…" with the two tiles and "Advanced…", what each sends, the PvP-mode note, a zone's kind in

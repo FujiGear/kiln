@@ -1,4 +1,4 @@
-// Kilnwarden's zone presets (src/admin/zones.ts; 0.2.0-dev.32's next patch, AlphaNovaLight): a PvP zone and a safe zone
+// Kilnwarden's zone presets (src/admin/zones.ts; 0.2.0-dev.32.1, AlphaNovaLight): a PvP zone and a safe zone
 // change nothing else (no denies, no owners), a safe zone may heal and calm where the server lists those effects
 // (gameplay_status.zoneEffects), and a zone says what it is in a few words. The Kiln Launcher's form sends none of it.
 import { expect, test } from "bun:test";

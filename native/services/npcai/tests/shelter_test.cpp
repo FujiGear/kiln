@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.npcai's shield of sheltered players (dev.32 next patch, kiln.combat.shelter): a player kiln.combat shelters is no
+// kiln.npcai's shield of sheltered players (0.2.0-dev.32.1, kiln.combat.shelter): a player kiln.combat shelters is no
 // enemy's hostile target from the next Pre, and the game's again once unsheltered; between the players' side nothing
 // changes; the hooks come and go with the shelter; a player's slot dies with their entity; the world stop forgets them.
 // Real service, fake game leaves and a fake kiln.combat.shelter table.

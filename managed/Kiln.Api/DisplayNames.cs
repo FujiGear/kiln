@@ -352,7 +352,7 @@ public static class DisplayNames
         return (Derived(debugName, id == 0 ? null : $"item_{id:x8}"), DisplayNameSource.Derived);
     }
 
-    /// <summary>The name players see for an item in a slot or a hand (since 0.2.0-dev.32): as <see cref="Item"/>, of the item
+    /// <summary>The name players see for an item in a slot or a hand (since 0.2.0-dev.32.1): as <see cref="Item"/>, of the item
     /// the game shows for it (Kiln.Items' <c>Items.ShownAs</c>: a building tool's slot holds the shape or brush last picked
     /// with it and is named as the tool), as <c>InventorySlot.DisplayName</c> gives it. Kiln.Players' <c>PlayerItem</c> (a held,
     /// worn or used item) uses this.</summary>

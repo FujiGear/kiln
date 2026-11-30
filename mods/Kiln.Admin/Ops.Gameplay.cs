@@ -36,7 +36,7 @@ internal static partial class Ops
         public double[]? Min { get; init; }
         public double[]? Max { get; init; }
         /// <summary>Heals players inside by this percent of their maximum health every 2 s (1-25), or null (since
-        /// 0.2.0-dev.32's next patch, Ops.ZoneEffects.cs; an older Kiln.Admin skips the field).</summary>
+        /// 0.2.0-dev.32.1, Ops.ZoneEffects.cs; an older Kiln.Admin skips the field).</summary>
         public double? Heal { get; init; }
         /// <summary>Enemies leave players inside alone (Combat.Shelter; Ops.ZoneEffects.cs).</summary>
         public bool Calm { get; init; }
@@ -86,8 +86,8 @@ internal static partial class Ops
         // On a zone that is there already, EVERY key the request leaves out keeps what the zone had (null clears): the
         // Kiln Launcher's Zones page and the map's radius edit send only the older fields, and a Kilnwarden preset's
         // switch may send only that switch; none of them may change the rest of the zone (turn a safe zone into a plain
-        // one, a base's zone into a sphere, or drop its deny list, owners or admins switch). Before 0.2.0-dev.32's next
-        // patch deny went back to the five defaults, owners to none and allowAdmins to true, and x, y, z and radius had
+        // one, a base's zone into a sphere, or drop its deny list, owners or admins switch). Before 0.2.0-dev.32.1
+        // deny went back to the five defaults, owners to none and allowAdmins to true, and x, y, z and radius had
         // to be sent again.
         var had = AdminZones.TryGetValue(name, out var existing) ? existing.Saved : null;
         bool Kept(string key) => had is not null && !req.ContainsKey(key);

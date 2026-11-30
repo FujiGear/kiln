@@ -38,7 +38,7 @@ meanwhile (a fraction of a second). Keep a name per frame, not per call, when yo
 
 ## The item the game shows
 
-Since 0.2.0-dev.32 Kiln knows the item the game shows in a slot. A building tool's slot holds the shape or brush last picked
+Since 0.2.0-dev.32.1 Kiln knows the item the game shows in a slot. A building tool's slot holds the shape or brush last picked
 with it (the Construction Hammer's slot holds e.g. "Single Terrain Block 0,5m"), and the game names and draws that slot as
 the tool (client 26430625's item view, `docs/re/building.md` "In an inventory"). By the item's flags, the first that matches:
 
@@ -133,7 +133,7 @@ other `DisplayName`:
 | Type | Sources, in order |
 |---|---|
 | `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
-| `InventorySlot`, `PlayerItem` | as `ItemInfo.DisplayName`, of the item the game shows in the slot or hand (since 0.2.0-dev.32: [The item the game shows](#the-item-the-game-shows)); "Empty" for an empty slot, "Nothing" for no item: never empty |
+| `InventorySlot`, `PlayerItem` | as `ItemInfo.DisplayName`, of the item the game shows in the slot or hand (since 0.2.0-dev.32.1: [The item the game shows](#the-item-the-game-shows)); "Empty" for an empty slot, "Nothing" for no item: never empty |
 | `StationStack` | as `ItemInfo.DisplayName` ("Nothing" for no item: never empty) |
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
 | `CreatureInfo`, `EntityInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |

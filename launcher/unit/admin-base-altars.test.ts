@@ -1,4 +1,4 @@
-// Each Flame Altar of a base (src/admin/map/altars.ts; 0.2.0-dev.32's next patch, AlphaNovaLight): the Bases page's
+// Each Flame Altar of a base (src/admin/map/altars.ts; 0.2.0-dev.32.1, AlphaNovaLight): the Bases page's
 // altar lines (bases_list joined to altars_list by entity), the map pins that name their base, the Live tab's altars by
 // base and a base's box to show.
 import { expect, test } from "bun:test";
@@ -36,7 +36,7 @@ test("without altars_list the lines are names only, or what bases_list itself sa
     expect(lines.map((l) => l.name)).toEqual(["Flame Altar 1/2", "Flame Altar 2/2"]);
     expect(lines.every((l) => l.pos === null && l.level === null && !l.abandoned)).toBe(true);
   }
-  // 0.2.0-dev.32's next patch: bases_list's altar lines carry pos, level and name themselves
+  // 0.2.0-dev.32.1: bases_list's altar lines carry pos, level and name themselves
   const k4 = { altars: [{ entity: 5101, id: HALL, pos: { x: 1, y: 2, z: 3 }, level: 4, name: " Keep " }, { entity: null, id: "gone", level: null }] };
   const [a, b] = baseAltarLines(k4, null);
   expect(a).toMatchObject({ name: "Keep", named: true, level: 4, pos: { x: 1, y: 2, z: 3 } });

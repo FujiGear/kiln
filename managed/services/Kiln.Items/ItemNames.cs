@@ -6,7 +6,7 @@
 // language; English from a Kiln catalog on a server) -> the English name Kiln ships -> the name a mod's definition gives a
 // new item -> a name made from the debug name.
 //
-// Two names since 0.2.0-dev.32 (lane items-shownas, review by work-cm): the chain names the item itself (ItemInfo.DisplayName,
+// Two names since 0.2.0-dev.32.1 (lane items-shownas, review by work-cm): the chain names the item itself (ItemInfo.DisplayName,
 // Items.DisplayName, the registries' entries, DisplayNames.Item), so every shape and blueprint keeps a name of its own in
 // catalogs, search and the Conflicts rows; what sits in a slot or a hand is named as the game shows it there (OfShown:
 // InventorySlot.DisplayName; KnownAsShown: Kiln.Api's DisplayNames.ItemAsShown, PlayerItem.DisplayName), the name of
@@ -61,13 +61,13 @@ internal static class ItemNames
     internal static (string Name, DisplayNameSource Source) Of(uint id, string? catalog, string? debugName, string? language = null) =>
         Known(id, catalog, language) ?? (DisplayNames.Derived(debugName, id == 0 ? null : $"item_{id:x8}"), DisplayNameSource.Derived);
 
-    /// <summary>The name of what a slot or a hand holding <paramref name="item"/> shows (since 0.2.0-dev.32): the full chain
+    /// <summary>The name of what a slot or a hand holding <paramref name="item"/> shows (since 0.2.0-dev.32.1): the full chain
     /// of <see cref="ShownItems.Of"/>'s item. Never null or empty. InventorySlot.DisplayName.</summary>
     internal static (string Name, DisplayNameSource Source) OfShown(ItemId item, string? language = null) =>
         Of(new ItemId(ShownItems.Of(item.Value)), language);
 
     /// <summary>As <see cref="Known(uint, string?)"/> for what a slot or a hand holding <paramref name="id"/> shows (since
-    /// 0.2.0-dev.32): an item shown as another is named in full by that one (a building tool: always named). Kiln.Api's
+    /// 0.2.0-dev.32.1): an item shown as another is named in full by that one (a building tool: always named). Kiln.Api's
     /// <c>DisplayNames.ItemAsShown</c> calls this by reflection (PlayerItem.DisplayName). Any thread; never waits.</summary>
     internal static (string Name, DisplayNameSource Source)? KnownAsShown(uint id, string? language)
     {

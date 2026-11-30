@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The item the game shows for an item (since 0.2.0-dev.32, Flamebound Ledger, reported by Oryx593): Items.ShownAs,
+// The item the game shows for an item (since 0.2.0-dev.32.1, Flamebound Ledger, reported by Oryx593): Items.ShownAs,
 // ItemInfo.ShownAs, InventorySlot.ShownItem, and the names of what sits in a slot or a hand (ItemNames.OfShown and
 // KnownAsShown: InventorySlot.DisplayName, PlayerItem.DisplayName); an item's own names (ItemInfo.DisplayName,
 // Items.DisplayName, the registries' entries) stay the item's, so shapes stay apart in catalogs and search. A building

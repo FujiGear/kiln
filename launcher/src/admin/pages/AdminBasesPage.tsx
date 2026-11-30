@@ -1,8 +1,8 @@
 // /admin/bases (KILNWARDEN ONLY: owner 2026-11-29; never listed by the Kiln Launcher, see api/protect-admin.ts):
 // every base with its Flame Altars, owner (a team or players), founder and protection; locked single objects (chests,
 // doors, any prop) and chest labels. Kiln.Admin's bases_*, objects_* and chest_label ops. A base is protected only when
-// an admin turns it on here (owner 2026-11-29). A base's row opens to each of its Flame Altars (0.2.0-dev.32's next
-// patch, AlphaNovaLight): name, level, position, abandoned and "Show on the map", from altars_list joined by entity
+// an admin turns it on here (owner 2026-11-29). A base's row opens to each of its Flame Altars (0.2.0-dev.32.1,
+// AlphaNovaLight): name, level, position, abandoned and "Show on the map", from altars_list joined by entity
 // (map/altars.ts baseAltarLines).
 import { ChevronRight, Flame, MapPin } from "lucide-react";
 import { useState } from "react";

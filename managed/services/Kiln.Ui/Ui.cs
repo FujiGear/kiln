@@ -368,7 +368,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>
-    /// Draws the icon the game shows for <paramref name="item"/> (since 0.2.0-dev.32): <see cref="ItemIcon(ItemId, float)"/>
+    /// Draws the icon the game shows for <paramref name="item"/> (since 0.2.0-dev.32.1): <see cref="ItemIcon(ItemId, float)"/>
     /// of <see cref="Items.ShownAs"/>. For an item as a slot holds it: a building tool's slot holds the shape or brush last
     /// picked with it, and the game draws the tool there (the Construction Hammer, not "Single Terrain Block").
     /// </summary>
@@ -377,7 +377,7 @@ public sealed unsafe partial class UiDraw
 
     /// <summary>
     /// <see cref="ItemIconTrimmed(ItemId, float)"/> of the item the game shows for <paramref name="item"/>
-    /// (<see cref="Items.ShownAs"/>; since 0.2.0-dev.32), as <see cref="ItemIconAsShown"/>.
+    /// (<see cref="Items.ShownAs"/>; since 0.2.0-dev.32.1), as <see cref="ItemIconAsShown"/>.
     /// </summary>
     public void ItemIconTrimmedAsShown(ItemId item, float size) => ItemIconTrimmed(Items.ShownAs(item), size);
 
@@ -1000,7 +1000,7 @@ public static unsafe partial class Ui
 
     /// <summary>
     /// <see cref="ItemImage"/> of the item the game shows for <paramref name="item"/> (<see cref="Items.ShownAs"/>; since
-    /// 0.2.0-dev.32): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
+    /// 0.2.0-dev.32.1): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
     /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image).
     /// </summary>
     [AnyThread]

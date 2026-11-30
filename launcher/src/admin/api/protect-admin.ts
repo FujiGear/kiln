@@ -144,7 +144,7 @@ export interface Base {
   present: boolean;
   /** the altar id its record is kept by (bases_set's altar) */
   key: string;
-  /** its Flame Altars; since 0.2.0-dev.32's next patch each also has altars_list's pos, level (null: not known) and
+  /** its Flame Altars; since 0.2.0-dev.32.1 each also has altars_list's pos, level (null: not known) and
    *  name (when a player named it), where Kiln.Admin reads them (kiln.build) */
   altars: { entity: number | null; id: string; pos?: AdminPos | null; level?: number | null; name?: string | null }[];
   min?: AdminPos;
@@ -199,7 +199,7 @@ export type ObjectProtectArgs = ({ entity: number } | { template: string; x: num
 };
 
 /** zones_add's fields since 0.2.0-dev.31.33 (on top of name, x, y, z, radius, deny, owners, allowAdmins), and the zone
- *  effects of 0.2.0-dev.32's next patch (heal, calm). On a zone that is there already, a key the request leaves out keeps
+ *  effects of 0.2.0-dev.32.1 (heal, calm). On a zone that is there already, a key the request leaves out keeps
  *  what the zone had; null clears it. */
 export interface ZoneExtra {
   kinds?: Kind[] | null;

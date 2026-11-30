@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Read-only exact-build check of Kiln.Items' ShownItems table (Items.ShownAs, since 0.2.0-dev.32; docs/re/building.md
+"""Read-only exact-build check of Kiln.Items' ShownItems table (Items.ShownAs, since 0.2.0-dev.32.1; docs/re/building.md
 "In an inventory"; docs/kiln/modding/display-names.md "The item the game shows"). The client's item view helper 0xd3e130
 reads ItemInfo +0x5d8 (ItemFlag) and picks the item it names and draws by the first of five flag tests; ShownItems.cs has
 the same five (flag, item) pairs in the same order. Kiln hooks nothing here: the table is managed data, so this test is

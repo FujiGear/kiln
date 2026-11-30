@@ -1,4 +1,4 @@
-// Each Flame Altar of a base (0.2.0-dev.32's next patch, AlphaNovaLight), in a plain page as Kilnwarden hosts the admin
+// Each Flame Altar of a base (0.2.0-dev.32.1, AlphaNovaLight), in a plain page as Kilnwarden hosts the admin
 // pages (src/admin/harness with host.kind "kilnwarden", the fake KAP/1 server of fixtures/kapServer.ts over the mock
 // Kiln.Admin: the fixture's three altars as two bases): the Bases page's rows open to their altars (name or
 // "Flame Altar 2/2", level, position, abandoned, "Show on the map", which opens the map and flashes the pin); without

@@ -158,7 +158,7 @@ public sealed record ItemInfo(
     public DisplayNameSource DisplayNameSource => ItemNames.Of(Id.Value, _catalogName, Name).Source;
 
     /// <summary>
-    /// The item the game shows for this one in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32): <see cref="Id"/>
+    /// The item the game shows for this one in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32.1): <see cref="Id"/>
     /// itself, except for the items the game shows as a building tool, by their <see cref="Flags"/> as the game's item view
     /// reads them: a blueprint (a building or terrain shape, IsBlueprint) as the Construction Hammer, an Overgrowth brush as
     /// the Overgrowth Tool, a Decay shape as the Decay Tool, a Sparkworks item as the Sparkworks Tool, a villager (IsNpc) as
@@ -345,7 +345,7 @@ public sealed record InventorySlot(
     /// <summary>True when the slot holds no item or a count of 0.</summary>
     public bool IsEmpty => Item.IsNone || Count == 0;
 
-    /// <summary>The item the game shows in this slot (since 0.2.0-dev.32): <see cref="Item"/>, except in a building tool's
+    /// <summary>The item the game shows in this slot (since 0.2.0-dev.32.1): <see cref="Item"/>, except in a building tool's
     /// slot, which holds the shape or brush last picked with it and shows the tool (<see cref="Items.ShownAs"/>);
     /// <see cref="ItemId.None"/> for a slot without an item. <see cref="DisplayName"/> names it; draw its icon with
     /// <c>ui.ItemIconAsShown(slot.Item)</c>. Give, take and move <see cref="Item"/>.</summary>
@@ -353,7 +353,7 @@ public sealed record InventorySlot(
     public ItemId ShownItem => Item.IsNone ? ItemId.None : Items.ShownAs(Item);
 
     /// <summary>The name players see in the slot: the <see cref="ItemInfo.DisplayName"/> chain's name of
-    /// <see cref="ShownItem"/> (since 0.2.0-dev.32: a building tool's slot is named as the tool, "Construction Hammer", as
+    /// <see cref="ShownItem"/> (since 0.2.0-dev.32.1: a building tool's slot is named as the tool, "Construction Hammer", as
     /// the game names it, though <see cref="Item"/> is the shape last picked with it); "Empty" for a slot without an item.
     /// Never null or empty. Since 0.2.0-dev.31.35. The name of <see cref="Item"/> itself is
     /// <see cref="Items.DisplayName(ItemId)"/>.</summary>

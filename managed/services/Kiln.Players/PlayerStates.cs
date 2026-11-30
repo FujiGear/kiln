@@ -46,7 +46,7 @@ public readonly struct PlayerItem : IEquatable<PlayerItem>
     public string Name => Info?.Name ?? "";
     /// <summary>The name players see for the item in their hand or slot, as Kiln.Items' <c>InventorySlot.DisplayName</c> gives
     /// it (the game's text, Kiln's shipped name, the mod's name), else one made from <see cref="Name"/> or the id ("Item
-    /// 2b0cf1d5"); "Nothing" for no item. Never null or empty. Since 0.2.0-dev.31.35. Since 0.2.0-dev.32 it names the item the
+    /// 2b0cf1d5"); "Nothing" for no item. Never null or empty. Since 0.2.0-dev.31.35. Since 0.2.0-dev.32.1 it names the item the
     /// game shows there (Kiln.Items' <c>Items.ShownAs</c>): a building tool's slot holds the shape or brush last picked with it
     /// and is named as the tool ("Construction Hammer", not "Single Terrain Block"). The item's own name is Kiln.Items'
     /// <c>Items.DisplayName(new ItemId(item.Id))</c>.</summary>

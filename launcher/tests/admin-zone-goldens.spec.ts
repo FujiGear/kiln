@@ -1,4 +1,4 @@
-// Golden screenshots of Kilnwarden's zone presets and of a base's Flame Altars (0.2.0-dev.32's next patch,
+// Golden screenshots of Kilnwarden's zone presets and of a base's Flame Altars (0.2.0-dev.32.1,
 // AlphaNovaLight; owner: "modern, sleek, animated, clean", visual pickers, display names), each at 1440 px and at a
 // 390 px phone: the Zones page's "Add a zone" with the safe tile picked and the zones' badges, the map's zone form with
 // the PvP tile picked and its PvP-mode note, the Bases page's rows opened to their altars, and the Live tab's altars

@@ -177,7 +177,7 @@ export interface RaidsList {
   raids: Raid[];
   active: RaidRun[];
   recent: RaidRun[];
-  /** raids_set only (0.2.0-dev.32's next patch): the raid was kept, with this to say (its zone is a calm zone) */
+  /** raids_set only (0.2.0-dev.32.1): the raid was kept, with this to say (its zone is a calm zone) */
   warning?: string;
 }
 

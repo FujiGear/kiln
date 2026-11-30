@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.combat.shelter v1 (Kiln 0.2.0-dev.32 next patch): a player who is no one's target. Published by kiln-combat.dll.
+ * kiln.combat.shelter v1 (Kiln 0.2.0-dev.32.1): a player who is no one's target. Published by kiln-combat.dll.
  * Managed face: Kiln.Combat's Combat.Shelter / Combat.IsSheltered. Usage: docs/kiln/services/combat.md ("Shelter");
  * evidence: docs/re/npc-internals.md 3.7 (enemy_combat_targets' aggro slots), docs/re/villager-combat.md (the civilian path
  * this extends to players), docs/re/abilities.md 13 (applyBuff and who applies a buff).

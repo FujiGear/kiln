@@ -1,4 +1,4 @@
-// The browser mock's zones and bases keep Kiln.Admin's contract of 0.2.0-dev.32's next patch (src/admin/mock/world.ts,
+// The browser mock's zones and bases keep Kiln.Admin's contract of 0.2.0-dev.32.1 (src/admin/mock/world.ts,
 // mock/protect.ts; docs/kiln/launcher/admin-protocol.md): zones_add's heal and calm, every key kept when left out on a
 // zone that is there, gameplay_status.zoneEffects with calmActive and calmReason, and bases_list's altar lines with pos,
 // level and name. The pages are built and tested against this mock before a Kiln.Admin with the fields is there.

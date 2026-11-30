@@ -287,7 +287,7 @@ internal static class GameNames
         Data(wait) is { } d && d.Items.TryGetValue(id.Value, out var g) ? g : null;
 
     /// <summary>The GUID of an item's ItemInfo resource: a game item's (<see cref="ItemGuid"/>), else a new item's of
-    /// kiln.content listed when the data was read (since 0.2.0-dev.32: ShownItems reads its flags). Never waits.</summary>
+    /// kiln.content listed when the data was read (since 0.2.0-dev.32.1: ShownItems reads its flags). Never waits.</summary>
     public static Guid? AnyItemGuid(ItemId id) =>
         Data() is { } d && (d.Items.TryGetValue(id.Value, out var g) || d.NewItems.TryGetValue(id.Value, out g)) ? g : null;
 

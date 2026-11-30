@@ -541,7 +541,7 @@ PlayerHostility.SetHostile(1, 2);     // symmetric; SetHostile(1, 1) is friendly
 
 ## Shelter
 
-Since the dev.32 next patch (mod API additive, no bump): `Combat.Shelter(EntityId player)` makes a player no one's target
+Since 0.2.0-dev.32.1 (mod API additive, no bump): `Combat.Shelter(EntityId player)` makes a player no one's target
 until the returned handle is disposed, and `Combat.IsSheltered(entity)` says whether one is (any mod, any thread). It is
 the villager guard's civilian path (a civilian villager is never hit and is no one's target) for player entities. Asked
 for Kilnwarden's calm safe zones (Kiln.Admin switches it for the players inside); Kiln provides the mechanism, where it

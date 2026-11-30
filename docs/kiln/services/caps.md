@@ -719,7 +719,7 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | `items.costs.exact` | managed (since 0.2.0-dev.32) | Kiln.Items, from kiln.item_costs' status every 25 steps: off without the table, without gear writes (`items.gear`, the program `kiln_items_gear`) or the game's inventory transaction, and after kiln_items_gear was switched off | lab | `ItemCosts.Take` and stack refunds: exact costs from a selected slot with receipts ([item-costs.md](item-costs.md)) |
 | `items.costs.wear` | managed (since 0.2.0-dev.32) | Kiln.Items, as `items.costs.exact`, and off where the durability debit's facts (`items.tool_wear_debit`: WearDelta, enableDurability, an approved build) are not known | lab | `ItemCosts.Wear` and gear restores through the game's own durability debit ([item-costs.md](item-costs.md)) |
 
-## Rows added in the dev.32 next patch (the shelter)
+## Rows added in 0.2.0-dev.32.1 (the shelter)
 
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|

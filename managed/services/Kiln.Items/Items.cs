@@ -124,7 +124,7 @@ public static unsafe partial class Items
     /// <remarks>Any thread, also a draw callback: it never waits for a read. Keep the answer per frame, not per call site,
     /// if you draw many names. It names the item itself (a shape is "Single Terrain Block 0,5m"); for what a player sees in a
     /// slot, where the game shows a building tool's shape or brush as the tool, use <see cref="InventorySlot.DisplayName"/>
-    /// or <c>Items.DisplayName(Items.ShownAs(item))</c> (since 0.2.0-dev.32).</remarks>
+    /// or <c>Items.DisplayName(Items.ShownAs(item))</c> (since 0.2.0-dev.32.1).</remarks>
     [AnyThread]
     public static string? DisplayName(ItemId item)
     {
@@ -143,7 +143,7 @@ public static unsafe partial class Items
     }
 
     /// <summary>
-    /// The item the game shows for <paramref name="item"/> in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32):
+    /// The item the game shows for <paramref name="item"/> in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32.1):
     /// the item itself, except for the items the game shows as a building tool. A building tool's slot holds the shape or
     /// brush last picked with it (the Construction Hammer's slot holds e.g. "Single Terrain Block"), and the game names and
     /// draws that slot as the tool, by the item's flags (<see cref="ItemInfo.ShownAs"/>): a blueprint as the Construction

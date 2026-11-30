@@ -64,7 +64,7 @@ export class MockWorld {
   log: string[] = [];
   /** the data topics this server offers besides state and log (installStats: "tally") */
   topics: string[] = [];
-  /** the zone effects this Kiln.Admin has (gameplay_status.zoneEffects, 0.2.0-dev.32's next patch); null: an older
+  /** the zone effects this Kiln.Admin has (gameplay_status.zoneEffects, 0.2.0-dev.32.1); null: an older
    *  Kiln.Admin, which lists none and keeps no heal or calm */
   zoneEffects: string[] | null = ["heal", "calm"];
   /** why calm zones do nothing here (no combat.shelter); null: they work */

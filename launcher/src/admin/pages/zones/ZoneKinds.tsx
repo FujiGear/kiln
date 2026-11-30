@@ -1,4 +1,4 @@
-// The zone presets (KILNWARDEN ONLY; 0.2.0-dev.32's next patch, AlphaNovaLight): two big tiles, "PvP zone" (players may
+// The zone presets (KILNWARDEN ONLY; 0.2.0-dev.32.1, AlphaNovaLight): two big tiles, "PvP zone" (players may
 // fight each other here, nothing else changes) and "Safe zone" (no PvP; heals the players inside and keeps enemies off
 // them, each by a switch on the tile, where the server lists the effect in gameplay_status.zoneEffects), and the way to
 // the full form: a third tile ("Custom", the Zones page) or a small link under them ("Advanced…", the map's form).
@@ -27,7 +27,7 @@ export interface ZoneEffects {
   calmOff: string | null;
 }
 
-/** What gameplay_status says of the zone effects (none on a Kiln.Admin older than 0.2.0-dev.32's next patch). */
+/** What gameplay_status says of the zone effects (none on a Kiln.Admin older than 0.2.0-dev.32.1). */
 export function zoneEffectsOf(g: GameplayStatus | null | undefined): ZoneEffects {
   const list = (g?.zoneEffects ?? []).filter((e) => e === "heal" || e === "calm");
   const calm = list.includes("calm");

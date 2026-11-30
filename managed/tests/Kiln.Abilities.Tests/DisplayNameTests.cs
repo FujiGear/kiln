@@ -107,7 +107,7 @@ public sealed class DisplayNameTests : IDisposable
     [Fact]
     public void A_player_item_is_named_as_the_game_shows_it_in_a_hand_or_slot()
     {
-        // since 0.2.0-dev.32 (Oryx593): the Construction Hammer's slot holds the shape last picked with it, and the game
+        // since 0.2.0-dev.32.1 (Oryx593): the Construction Hammer's slot holds the shape last picked with it, and the game
         // names it as the hammer; a player's held, worn or used item is named that way, the item itself keeps its own name
         const uint terrainBlock = 3261257614;                                 // Blueprint_Terrain_05m
         DisplayNames.ItemOverride = (id, _) => id == terrainBlock ? ("Single Terrain Block 0,5m", DisplayNameSource.Catalog) : null;

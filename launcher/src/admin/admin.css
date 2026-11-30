@@ -336,7 +336,7 @@ input.ka-name-guess { cursor: text; }
 .ka-line-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 
 /* ---------------------------------------------------------------- Kilnwarden: the kinds of zone and a base's Flame Altars
-   (0.2.0-dev.32's next patch). Nothing here is drawn in the Kiln Launcher: its pages never mount these. */
+   (0.2.0-dev.32.1). Nothing here is drawn in the Kiln Launcher: its pages never mount these. */
 
 /* The kinds of zone (pages/zones/ZoneKinds.tsx): a tile per kind in the kind's colour (--zk: a PvP zone's ember, a safe
    zone's green, the full form's ash). A tile lifts under the pointer; picked, its edge and icon light, a tick pops in
