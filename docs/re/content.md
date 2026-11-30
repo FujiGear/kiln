@@ -769,6 +769,9 @@ function. Both exes resolve every row (`regmap_check.py --exe`, server and clien
   (`(d + 0x25) * 16`), or `{1, 1.0, 1.0, 1.0}` without a table, at each call. `balance.fishing.<difficulty>.*`: read now.
   The game's own: very easy 1.5 / 1.5 / 1.5 with no harder fight; easy 6 rounds fewer and 1.25; normal 1 / 1 / 1.25; hard
   0.9 / 1 / 1; very hard 0.9 / 0.8 / 0.8.
+- **Ammunition** (`ItemInfo.ammunitionType` `+0xcd`, `keen::AmmunitionType` Invalid 0, Arrow 1, Spell 2, FishingBait 3) **[data]**:
+  the kind an ammunition item is and the kind a weapon or rod shoots (`Weapon_T1_2H_Bow_02` Arrow, `Weapon_T2_2H_Staff_01` Spell,
+  `Ammo_T1_Arrow_Flare_lvl10` Arrow, `Material_T1_Fire_Fly_FishingBait` FishingBait). `items.ammunition`: read-only (EMBER #10).
 
 ## Boot consumer ordering (dev.28; server 26430253 / client 26430625)
 

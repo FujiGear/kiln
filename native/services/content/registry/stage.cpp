@@ -164,7 +164,11 @@ bool base_in(const json& j, BaseModel* b) {
 }
 
 json need_json(const model::Need& n) {
-    return {{"all", n.all}, {"fields", n.fields}, {"whole", n.whole}, {"raw", n.raw}, {"traits", n.traits}, {"registries", n.registries}};
+    json j = {{"all", n.all}, {"fields", n.fields}, {"whole", n.whole}, {"raw", n.raw}, {"traits", n.traits}, {"registries", n.registries}};
+    // EMBER #10: the template components selectors name (their traits are in the base only for these); absent when none, so
+    // the cache key of a start without them stays what it was
+    if (!n.components.empty()) j["components"] = n.components;
+    return j;
 }
 
 std::string key_text(const KilnAssetKey& k) {
@@ -287,7 +291,8 @@ std::string regmap_digest(const map::RegMap& rm) {
 
 // Stable full models share a family across mod sets; raw requests are never serialized into this cache.
 std::string cache_family(const Env& env, const map::RegMap& rm, const model::Need& need) {
-    const json request = need.all && need.raw.empty() ? json{{"all", true}} : need_json(need);
+    // a base read whole (every field and trait) holds the component traits of the selectors it was read for only (EMBER #10)
+    const json request = need.all && need.raw.empty() && need.components.empty() ? json{{"all", true}} : need_json(need);
     return sha_hex(std::string(model::kDecoderVersion) + "\nentry-metadata-1\n" + env.kiln_version + "\n" + env.side + "\n" + env.exe_sha256 + "\n" +
         (rm.has_build ? (rm.build.verified ? "verified" : "unverified") : "none") + "\n" + regmap_digest(rm) + "\n" + request.dump());
 }

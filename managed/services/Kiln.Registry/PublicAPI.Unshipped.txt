@@ -68,6 +68,7 @@
 [KILNX031]Kiln.Registry.BalanceFishingVeryHard.RodStrength.set -> void
 [KILNX031]Kiln.Registry.ItemEntry.AltarSlot.get -> bool
 [KILNX031]Kiln.Registry.ItemEntry.AltarSlot.set -> void
+[KILNX031]Kiln.Registry.ItemEntry.Ammunition.get -> Kiln.Registry.RegistryAmmunition
 [KILNX031]Kiln.Registry.ItemEntry.Glider.get -> Kiln.Registry.ItemGlider!
 [KILNX031]Kiln.Registry.ItemEntry.PlacedMaterial.get -> Kiln.Registry.RegistryId?
 [KILNX031]Kiln.Registry.ItemEntry.PlacedTerrain.get -> Kiln.Registry.RegistryId?
@@ -86,3 +87,8 @@
 [KILNX031]Kiln.Registry.ItemGlider.RollSpeed.set -> void
 [KILNX031]Kiln.Registry.ItemGlider.YawSpeed.get -> double
 [KILNX031]Kiln.Registry.ItemGlider.YawSpeed.set -> void
+[KILNX031]Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.Arrow = 1 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.FishingBait = 3 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.None = 0 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.Spell = 2 -> Kiln.Registry.RegistryAmmunition

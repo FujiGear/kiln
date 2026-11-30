@@ -92,8 +92,13 @@ struct Need {
     std::map<std::string, std::set<std::string>> whole;        // registry -> entries whose every field is needed ("like")
     std::map<std::string, std::set<std::string>> raw;          // registry -> raw member keys (the Advanced tier)
     std::set<std::string> traits;                              // registries whose traits a selector names
+    // EMBER #10: registry -> the template components a selector's has / hasNot names ("component:<kind>", the kind's Kiln name as
+    // the template view names it): a template entry gets the trait "component:<kind>" for each of them it holds
+    std::map<std::string, std::set<std::string>> components;
     std::set<std::string> registries;                          // registries named at all
 };
+// A selector's trait that names a template component ("component:inventoryCraftingStock"): the kind's name, else "".
+std::string component_trait_kind(const std::string& trait);
 // What these batches name: their fields (and an element's list), where keys, like entries, raw keys, traits; and, when an
 // entry is removed or added (a reference to it can go bad), every reference field of the schema (compose's reference check).
 Need needs_of(const Schema& schema, const std::vector<ModInput>& mods);

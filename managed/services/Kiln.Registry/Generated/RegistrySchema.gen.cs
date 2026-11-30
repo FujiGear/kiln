@@ -85,6 +85,7 @@ public static partial class RegistrySchema
         new(0x00010049, "items.altarSlot", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.8") { JoinedClient = "now" },
         new(0x0001004a, "items.placedMaterial", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "materials", null, null, true, true, 0, null, 0, "0.1.8") { JoinedClient = "serverOnly" },
         new(0x0001004b, "items.placedTerrain", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "terrainMaterials", null, null, true, true, 0, null, 0, "0.1.8") { JoinedClient = "serverOnly" },
+        new(0x0001004c, "items.ammunition", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "none", "arrow", "spell", "fishingBait" }, null, null, null, true, false, 0, null, 0, "0.1.9") { JoinedClient = "serverOnly" },
         new(0x00020001, "recipes.inputs", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Now, RegistryOps.List, null, null, 32, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020002, "recipes.inputs[].item", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "items", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020003, "recipes.inputs[].category", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "inputCategories", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
@@ -404,7 +405,7 @@ public static partial class RegistrySchema
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
-        ["items"] = "0.1.8",
+        ["items"] = "0.1.9",
         ["recipes"] = "0.1.0",
         ["loot"] = "0.1.0",
         ["drops"] = "0.1.0",

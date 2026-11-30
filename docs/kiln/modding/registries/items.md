@@ -4,7 +4,7 @@
 
 Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.
 
-Schema version 0.1.8, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.9, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -108,6 +108,7 @@ Groups of fields:
 | `altarSlot` | bool | now | set | 0.1.8 | mapped | now | Whether placing the item takes one of the base's altar slots: true on the Flame Altars, so the game's altar limit counts them (limits.maxAltars, balance.altarsPerFlameLevel). Read at each placement: the next placement takes an edit; altars already placed stay. |
 | `placedMaterial` | ref materials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The building material a block item places (a wall, floor or roof block); absent for an item that places no building material. |
 | `placedTerrain` | ref terrainMaterials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material. |
+| `ammunition` | enum (none, arrow, spell, fishingBait) | now | read-only | 0.1.9 | mapped | serverOnly | The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}. |
 
 ## Traits
 

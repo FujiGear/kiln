@@ -48,6 +48,16 @@ is `balance.xpCurve.levelMax`, `balance.shroudTime.base` and `.perFlameLevel` ar
 registry.json name the field; an edit that names one field by both names is refused, as for a migration. The old names stay
 the fields' own. Each registry's page lists its other names (Other names).
 
+**Selecting entries.** An edit's `select` is an id, a glob over ids (`game:material_*`), or `{"id": ..., "where": {...},
+"has": [...], "hasNot": [...]}`. `where` compares the entry's own fields, read-only ones included: items by their slot, category
+or ammunition (`"where": {"equipSlot": "terrainMaterial"}`, `{"category": "ammunition"}`, `{"ammunition": "spell"}`), recipes by
+their station. `has` / `hasNot` name the registry's traits (each page's Traits) and, since 0.2.0-dev.32.1, in the registries whose
+entries are templates (`storage`, `creatures`, `impacts`, `spawns`), the components a template holds or lacks:
+`"has": ["component:inventoryCraftingStock"]`, the kind's name as the [template view](views.md#kinds-of-value-a-templates-components)
+lists it. So a pack selects what it needs without shipping lists of ids. A component selector works wherever an edit's
+`select` takes traits (a data pack, a native mod's batch); the stage's `select` read (kiln.registry `select`) answers it only
+for the components that start's edits name.
+
 
 ## Every registry
 

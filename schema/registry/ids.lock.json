@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.8",
+      "version": "0.1.9",
       "since": "0.1.0",
       "history": [
         {
@@ -33,6 +33,9 @@
         },
         {
           "version": "0.1.8"
+        },
+        {
+          "version": "0.1.9"
         }
       ],
       "fields": {
@@ -832,6 +835,20 @@
           "ops": "none",
           "readOnly": true,
           "optional": true
+        },
+        "ammunition": {
+          "id": 76,
+          "since": "0.1.9",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "none",
+            "arrow",
+            "spell",
+            "fishingBait"
+          ]
         }
       },
       "retired": {}

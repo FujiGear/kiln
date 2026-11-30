@@ -37,6 +37,10 @@ Groups of fields:
 | `respawn` | bool | now | set | 0.1.0 | mapped | serverOnly | The spawner spawns again after its creatures are gone. |
 | `despawnRange` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | How far, in metres, players must be before the spawner's creatures may be despawned. |
 
+## Components
+
+Each entry is a template, so a selector's `has` / `hasNot` also name the components its template holds or lacks, as `component:<kind>` with the kind's Kiln name from the `template` view ([views](views.md)): `"has": ["component:inventoryCraftingStock"]`. A kind no template holds selects nothing (since 0.2.0-dev.32.1).
+
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): no. A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.

@@ -875,11 +875,11 @@ class Repository(unittest.TestCase):
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
         # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added);
         # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive); EMBER Q1a: items 0.1.8 (glider,
-        # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added)
+        # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added); EMBER #10: items 0.1.9 (ammunition)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.8", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                         {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.9", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -990,7 +990,7 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.8")
+        self.assertEqual(m.registries["items"].version, "0.1.9")
 
     def test_round3_g11_registries_and_fields(self):
         """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and
@@ -1042,7 +1042,7 @@ class Repository(unittest.TestCase):
         items fields apply now; the balance ones go through the boot back-end (restart) with their read time traced."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
-        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.8", "0.1.4"))
+        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.9", "0.1.4"))  # items 0.1.9: EMBER #10
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         glider = ("acceleration", "dragForward", "dragSideways", "dragVertical", "yawSpeed", "pitchSpeed", "rollSpeed")
         for k in glider:
@@ -1069,6 +1069,24 @@ class Repository(unittest.TestCase):
         self.assertEqual((items["placedMaterial"]["numRange"], items["placedTerrain"]["numRange"]), ([128, 255], [0, 127]))
         self.assertEqual((balance["gemSalvage"]["read"], balance["gemSalvage"]["backend"]), ("now", "boot"))
         self.assertEqual(balance["fishing.hard.rodStrength"]["paths"], ["fishingDifficultySettings.settingsPerDifficulty[3].rodStrengthFactor"])
+
+    def test_ember_10_ammunition_and_component_selectors(self):
+        """EMBER #10 (dev.32 jace-b1): items.ammunition, read-only, the kind of ammunition an item is or shoots (items 0.1.9); a
+        selector's has / hasNot name a template's components ("component:<kind>") in the registries whose entries are templates,
+        and the data section's schema and the registries' pages say so."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        self.assertEqual(m.registries["items"].version, "0.1.9")
+        ammo = {f.path: f for f in m.registries["items"].rows}["ammunition"]
+        self.assertEqual((ammo.kind, ammo.read_only, ammo.applies, ammo.spec["values"], ammo.spec["typeName"]),
+                         ("enum", True, "now", ["none", "arrow", "spell", "fishingBait"], "RegistryAmmunition"))
+        row = json.loads((REPO / "regmap" / "common" / "items.json").read_text(encoding="utf-8"))["rows"]["ammunition"]
+        self.assertEqual((row["paths"], row["backend"], row["values"]["none"]), (["ammunitionType"], "none", "Invalid"))
+        section = json.loads((REPO / "schema" / "registry-section.schema.json").read_text(encoding="utf-8"))
+        self.assertIn("component:<kind>", json.dumps(section))
+        for reg in ("storage", "creatures", "impacts", "spawns"):
+            page = (REPO / "docs" / "kiln" / "modding" / "registries" / f"{reg}.md").read_text(encoding="utf-8")
+            self.assertIn("component:", page, reg)
 
     def test_review_g11_spawns_max_alive_zero_is_no_limit(self):
         """Review of G11: a spawner's maxEntitiesAlive 0 is the game's "no limit" (random_spawner skips its alive cap when the

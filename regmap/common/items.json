@@ -864,6 +864,21 @@
       "read": "now",
       "backend": "none",
       "evidence": "docs/re/build.md section 2 and docs/re/building.md 1.1 (EMBER Q1a): equipment.voxelData.placeVoxelMaterialId (+0x454, one byte: 128..212 a building material, absolute; 1..116 a terrain material) is the cell the item places, read by PlaceBlueprint at each placement; the materials registries' ids are the building material's number (cell - 128) and the terrain material's (cell); read-only: a write would have to keep placeVoxelMaterial, the material's GUID from the world's table, in step"
+    },
+    "ammunition": {
+      "paths": [
+        "ammunitionType"
+      ],
+      "conv": "enum",
+      "values": {
+        "none": "Invalid",
+        "arrow": "Arrow",
+        "spell": "Spell",
+        "fishingBait": "FishingBait"
+      },
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/content.md section 14 (EMBER #10): ItemInfo.ammunitionType (+0xcd, keen::AmmunitionType Invalid/Arrow/Spell/FishingBait) is the kind an ammunition item is and the kind a weapon or rod shoots (Weapon_T1_2H_Bow_02 Arrow, Weapon_T2_2H_Staff_01 Spell, Ammo_T1_Arrow_Flare_lvl10 Arrow, Material_T1_Fire_Fly_FishingBait FishingBait); read-only here"
     }
   }
 }

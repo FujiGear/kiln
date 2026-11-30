@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "items",
   "typeName": "Item",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.",
@@ -786,6 +786,20 @@
       "optional": true,
       "applies": "now",
       "doc": "The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material.",
+      "joinedClient": "serverOnly"
+    },
+    "ammunition": {
+      "type": "enum",
+      "values": [
+        "none",
+        "arrow",
+        "spell",
+        "fishingBait"
+      ],
+      "readOnly": true,
+      "applies": "now",
+      "typeName": "RegistryAmmunition",
+      "doc": "The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {\"ammunition\": \"spell\"}.",
       "joinedClient": "serverOnly"
     }
   },

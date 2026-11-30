@@ -992,6 +992,76 @@ void ember_item_fields(const std::string& dir) {
               f.val("balance", "game:balance", "fishing.easy.fewerRounds") == Value::integer(6),
           "balance: gem salvage and the fishing fight per difficulty: " + f.val("balance", "game:balance", "fishing.hard.rodStrength").text_of());
 }
+
+// EMBER #10 (dev.32 jace-b1): select entries the way a pack needs to without shipping id lists: items by their ammunition
+// (read-only, the game's ammunitionType: what an arrow, a spell or a bait is, and what a bow, a staff or a rod shoots), and
+// template entries (storage, creatures, impacts, spawns) by the components their template holds or lacks, named by the
+// component's Kiln kind name as the template view names it: "has": ["component:inventoryCraftingStock"].
+void ember_selectors(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::ItemInfo", g(820), {{"itemId", 7820}, {"objectId", g(820)}, {"maxStackSize", 1}, {"debugName", "Weapon_Staff_T1"}, {"ammunitionType", "Spell"},
+                                          {"category", "Weapons"}});
+    f.view.add("keen::ItemInfo", g(821), {{"itemId", 7821}, {"objectId", g(821)}, {"maxStackSize", 99}, {"debugName", "Ammo_Arrow_T1"}, {"ammunitionType", "Arrow"},
+                                          {"category", "Ammunition"}});
+    f.view.add("keen::ItemInfo", g(822), {{"itemId", 7822}, {"objectId", g(822)}, {"maxStackSize", 20}, {"debugName", "Material_Stone"}, {"ammunitionType", "Invalid"},
+                                          {"category", "Materials"}});
+    check(f.val("items", "game:weapon_staff_t1", "ammunition") == Value::text("spell") && f.val("items", "game:ammo_arrow_t1", "ammunition") == Value::text("arrow") &&
+              f.val("items", "game:material_stone", "ammunition") == Value::text("none"),
+          "ammunition: the game's kind as a Kiln name (none: no ammunition): " + f.val("items", "game:weapon_staff_t1", "ammunition").text_of());
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(830, "Prop_Chest_Magic", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}}, {{"$type", "InventorySetup"}}}));
+    tmpl(831, "Prop_Chest_Plain", json::array({{{"$type", "InventorySetup"}}}));
+    tmpl(832, "Prop_Chest_Locked", json::array({{{"$type", "InventorySetup"}}, {{"$type", "Lockable"}}}));
+    std::vector<ModInput> mods(1);
+    mods[0].id = "testmod";
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    const json doc = {{"ir", 1}, {"mod", "testmod"}, {"stage", "alter"}, {"source", "content/a.json"},
+                      {"edits", json::array({
+                          {{"registry", "storage"}, {"select", {{"id", "game:prop_chest_*"}, {"has", json::array({"component:inventoryCraftingStock"})}}},
+                           {"field", "areaDeposit"}, {"op", true}},
+                          {{"registry", "storage"}, {"select", {{"id", "game:prop_chest_*"}, {"has", json::array({"container"})},
+                                                                {"hasNot", json::array({"component:inventoryCraftingStock", "component:lockable"})}}},
+                           {"field", "craftingStock"}, {"op", true}},
+                          {{"registry", "items"}, {"select", {{"id", "*"}, {"where", {{"ammunition", "spell"}}}}}, {"field", "maxStack"}, {"op", 5}}})}};
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "the batch parses: " + err);
+    mods[0].batches.push_back(b);
+    const model::Need need = model::needs_of(f.schema, mods);
+    check(need.traits.count("storage") && need.components.count("storage") &&
+              need.components.at("storage") == std::set<std::string>{"inventoryCraftingStock", "lockable"} && need.fields.at("items").count("ammunition"),
+          "needs: the storage traits with the two component kinds the selectors name, and the ammunition the where reads");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const Result r = compose(f.schema, base, {}, mods);
+    auto has = [&](const std::string& reg, const std::string& id, const std::string& field) { return r.fields.count(FieldRef{reg, id, field}) > 0; };
+    check(has("storage", "game:prop_chest_magic", "areaDeposit") && !has("storage", "game:prop_chest_plain", "areaDeposit") &&
+              !has("storage", "game:prop_chest_locked", "areaDeposit"),
+          "has component: only the template holding it");
+    check(has("storage", "game:prop_chest_plain", "craftingStock") && !has("storage", "game:prop_chest_magic", "craftingStock") &&
+              !has("storage", "game:prop_chest_locked", "craftingStock"),
+          "hasNot component: the plain chest, neither the crafting stock nor the locked one");
+    const auto staff = r.fields.find(FieldRef{"items", "game:weapon_staff_t1", "maxStack"});
+    check(staff != r.fields.end() && staff->second.result == Value::integer(5) && !has("items", "game:ammo_arrow_t1", "maxStack") &&
+              !has("items", "game:material_stone", "maxStack"),
+          "where ammunition: the staff (it shoots spells) only");
+    // the components named in another case still match (a kind name is the type's last name, lower camel case)
+    Batch b2;
+    const json doc2 = {{"ir", 1}, {"mod", "testmod"}, {"stage", "alter"}, {"source", "content/b.json"},
+                       {"edits", json::array({{{"registry", "items"}, {"select", {{"id", "*"}, {"has", json::array({"component:inventorySetup"})}}},
+                                               {"field", "maxStack"}, {"op", 7}}})}};
+    check(parse_batch(doc2, f.schema, &b2, &refused, &err) && refused.empty(), "the second batch parses: " + err);
+    std::vector<ModInput> mods2(1);
+    mods2[0].id = "testmod";
+    mods2[0].batches.push_back(b2);
+    const model::Need need2 = model::needs_of(f.schema, mods2);
+    BaseModel base2;
+    f.m->fill(need2, &base2);
+    const Result r2 = compose(f.schema, base2, {}, mods2);
+    check(!r2.fields.count(FieldRef{"items", "game:weapon_staff_t1", "maxStack"}), "items are no templates: a component selector selects none of them");
+}
 }  // namespace
 
 // 31.18's kiln.log held 34,207 "items.manaCost/staminaCost is not read on this build (... of game:<item> ...)" lines at every
@@ -1145,7 +1215,7 @@ int main(int argc, char** argv) {
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},
         {"item_configs_and_impact_shapes", item_configs_and_impact_shapes},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
-        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links}, {"ember_item_fields", ember_item_fields},
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links}, {"ember_item_fields", ember_item_fields}, {"ember_selectors", ember_selectors},
         {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
     for (const auto& [name, fn] : groups) {
         try {

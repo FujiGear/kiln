@@ -27,7 +27,7 @@
   },
   "$defs": {
     "select": {
-      "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits.",
+      "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits, and in the registries whose entries are templates the template's components as component:<kind> (the kind's name in the template view, component:inventoryCraftingStock).",
       "anyOf": [
         {
           "type": "string",

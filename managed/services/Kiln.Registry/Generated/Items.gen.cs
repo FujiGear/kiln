@@ -136,6 +136,10 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material.</summary>
     [RegistryField("items.placedTerrain", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryId? PlacedTerrain => RegistryCells.OptionalId(_c, ItemFields.PlacedTerrain, _i);
+
+    /// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
+    [RegistryField("items.ammunition", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public RegistryAmmunition Ammunition => (RegistryAmmunition)RegistryCells.Enum(_c, ItemFields.Ammunition, _i, RegistryAmmunitionNames.All);
 }
 
 /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
@@ -599,6 +603,25 @@ internal static class RegistryEquipSlotNames
     internal static readonly string[] All = { "none", "meleeWeapon", "tool", "buildTool", "midRangeWeapon", "rangeWeapon", "arrow", "spell", "fishingBait", "terrainMaterial", "wallMaterial", "roofMaterial", "overgrowthMaterial", "head", "chest", "hands", "legs", "feet", "shield", "bodyHead", "bodyHair", "bodyEyebrows", "bodyBeard", "bodyNeck", "bodyCollar", "bodyChest", "bodyWaist", "bodyCrotch", "bodyUpperArms", "bodyLowerArms", "bodyHands", "bodyUpperLegs", "bodyLowerLegs", "bodyFeet", "hookShot", "glider", "consumable", "ring", "backpack" };
 }
 
+/// <summary>The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public enum RegistryAmmunition
+{
+    /// <summary>none</summary>
+    None = 0,
+    /// <summary>arrow</summary>
+    Arrow = 1,
+    /// <summary>spell</summary>
+    Spell = 2,
+    /// <summary>fishingBait</summary>
+    FishingBait = 3,
+}
+
+internal static class RegistryAmmunitionNames
+{
+    internal static readonly string[] All = { "none", "arrow", "spell", "fishingBait" };
+}
+
 internal static class ItemFields
 {
     internal const int MaxStack = 0x00010001;
@@ -676,4 +699,5 @@ internal static class ItemFields
     internal const int AltarSlot = 0x00010049;
     internal const int PlacedMaterial = 0x0001004a;
     internal const int PlacedTerrain = 0x0001004b;
+    internal const int Ammunition = 0x0001004c;
 }

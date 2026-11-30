@@ -35,6 +35,10 @@ Selectors ask for these with `has` / `hasNot`.
 | `projectile` | a projectile: it flies (kind projectile) |
 | `area` | an area: an explosion, a zone or a hit volume (kind area) |
 
+## Components
+
+Each entry is a template, so a selector's `has` / `hasNot` also name the components its template holds or lacks, as `component:<kind>` with the kind's Kiln name from the `template` view ([views](views.md)): `"has": ["component:inventoryCraftingStock"]`. A kind no template holds selects nothing (since 0.2.0-dev.32.1).
+
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.
