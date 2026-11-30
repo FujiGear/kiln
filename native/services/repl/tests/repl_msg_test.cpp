@@ -238,6 +238,21 @@ void counts() {
 }
 
 // ---- the receive dispatch site ----
+// kiln.hooks' hook on a dispatch site: a 5-byte jump stays, a 14-byte one (no memory near the game) is refused, it would
+// cover the channel-0 case right after the site's jmp rcx (client 0x874f7e + 13 = 0x874f8b)
+void rx_jump() {
+    const uint8_t near_jump[6] = {0xE9, 0x10, 0x20, 0x30, 0x40, 0x8B};
+    const uint8_t far_jump[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    const uint8_t untouched[6] = {0x41, 0x8B, 0x8C, 0x86, 0x10, 0x20};    // mov ecx, [r14 + rax*4 + table]: nothing written
+    const uint8_t other_ff[6] = {0xFF, 0x25, 0x10, 0, 0, 0};              // jmp [rip + 0x10]: not kiln.hooks' long jump
+    CHECK(rx_jump_bytes(near_jump) == 5 && rx_jump_bytes(far_jump) == 14 && rx_jump_bytes(untouched) == 0 && rx_jump_bytes(other_ff) == 0);
+    CHECK(rx_jump_ok(near_jump));
+    CHECK(!rx_jump_ok(far_jump));
+    CHECK(!rx_jump_ok(untouched) && !rx_jump_ok(other_ff));
+    CHECK(kRxJumpRoom == 12 && !rx_jump_ok(far_jump, 13) && rx_jump_ok(far_jump, 14));   // the 13-byte machine sites too
+    CHECK(rx_jump_ok(near_jump, 5) && !rx_jump_ok(near_jump, 4));
+}
+
 void rx_site() {
     alignas(16) uint8_t frame[0x100] = {};
     uint8_t msg[16] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -291,6 +306,69 @@ using TestAllocFn = TestAlloc* (*)(TestAlloc*, uintptr_t, uintptr_t, const void*
 using TestCommitFn = void (*)(uintptr_t, uint64_t*);
 TestAlloc* alloc_original(TestAlloc* out, uintptr_t, uintptr_t, const void*) { return out; }
 void commit_original(uintptr_t, uint64_t*) {}
+
+// The same refusal in messages.cpp, over a fake kiln.hooks: the server machine site lands as a 14-byte jump, so it comes
+// out again, the server side's receive is off and a new receive hook is refused; a 5-byte jump stays.
+bool read_near(uintptr_t, void* out, size_t n) {
+    static const uint8_t head[6] = {0xE9, 1, 2, 3, 4, 0x8B};
+    std::memcpy(out, head, n < sizeof head ? n : sizeof head);
+    return true;
+}
+bool read_far_at_machine(uintptr_t site, void* out, size_t n) {
+    static const uint8_t head[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    if (site != 0x100) return read_near(site, out, n);
+    std::memcpy(out, head, n < sizeof head ? n : sizeof head);
+    return true;
+}
+
+void rx_jump_refusal() {
+    static int installs = 0, revokes = 0;
+    static KilnHandle revoked[8]{};
+    static KilnHooksApi hooks{};
+    hooks.header = {sizeof hooks, KILN_HOOKS_VERSION};
+    hooks.mid2 = [](KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn, void*, KilnHandle* out) -> KilnResult {
+        ++installs;
+        *out = target;
+        return KILN_OK;
+    };
+    hooks.revoke = [](KilnHandle h) -> KilnResult {
+        revoked[revokes++ & 7] = h;
+        return KILN_OK;
+    };
+    static KilnApi api{};
+    api.size = sizeof api;
+    api.on_tick_thread = [] { return true; };
+    api.service = [](KilnStr, uint32_t) -> const void* { return &hooks; };
+    api.feature = [](KilnStr) { return true; };
+    api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        const std::string_view n(name.ptr, name.len);
+        *out = n == "repl/ServerMachineDispatch" ? 0x100 : n == "repl/ServerPlayerDispatch" ? 0x200 : 1;
+        return KILN_OK;
+    };
+    api.constant = [](KilnStr, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    const auto pass = [](const KilnReplMessage*, void*) -> int32_t { return KILN_REPL_PASS; };
+    repl::g_api = &api;
+    repl::t_read_site = &read_far_at_machine;
+    repl::messages_start();
+    CHECK(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE);
+    KilnHandle h = 0, h2 = 0;
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h) == KILN_OK);
+    CHECK(installs == 1 && revokes == 1 && revoked[0] == 0x100);   // in, refused, out; the player site never tried
+    CHECK(!(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE));
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h2) == KILN_ERR_UNAVAILABLE);
+    CHECK(repl::messages_remove(h) == KILN_OK);
+    repl::messages_pre();
+    CHECK(installs == 1 && revokes == 1);                           // nothing left to take out
+
+    repl::t_read_site = &read_near;                                  // memory near the game: both sites stay
+    repl::messages_start();
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h) == KILN_OK);
+    CHECK(installs == 3 && revokes == 1);
+    CHECK(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE);
+    CHECK(repl::messages_remove(h) == KILN_OK);
+    repl::messages_pre();
+    CHECK(installs == 3 && revokes == 3);
+}
 
 void player_socket_peer() {
     static TestAllocFn alloc = nullptr;
@@ -710,7 +788,9 @@ int main() {
     schemas();
     counts();
     rx_site();
+    rx_jump();
     chain();
+    rx_jump_refusal();
     player_socket_peer();
     std::printf("repl-msg-test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

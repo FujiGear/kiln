@@ -46,6 +46,8 @@ extern Functions F;
 // send step (gs); read anywhere.
 extern std::atomic<uintptr_t> g_world;
 extern std::atomic<uintptr_t> g_gs;
+// Host tests: how messages.cpp reads a dispatch site's first bytes after kiln.hooks hooked it (null: the game's memory).
+extern bool (*t_read_site)(uintptr_t site, void* out, size_t n);
 
 // One component of the registry of the world kiln.repl last read (built in its first Pre).
 struct ComponentFacts {

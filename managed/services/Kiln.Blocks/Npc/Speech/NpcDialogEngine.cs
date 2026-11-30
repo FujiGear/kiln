@@ -71,6 +71,11 @@ internal static partial class NpcSpeechEngine
     internal const int OpenedPerSecond = 10, OpenedBurst = 20, PicksPerSecond = 4, PickBurst = 8;
     private static readonly Dictionary<(ulong Player, bool Pick), Budget> Budgets = new();
     private static int _floodWarned;
+    // Host: the peers whose snapshots went again once they had a player (peer id -> that player), and the tick count
+    // the sweep runs on. A 31.33-31.35 or dev.32 beta client drops what arrives at Ready while it is still loading.
+    private static readonly Dictionary<uint, uint> Resent = new();
+    private static ulong _ticks;
+    internal const int ResendEvery = 25;
 
     private sealed class Budget(int perSecond, int burst, long now)
     {
@@ -341,8 +346,50 @@ internal static partial class NpcSpeechEngine
             Waiting.RemoveAll(x => due.Contains(x) || now > x.Until);
         }
         foreach (var d in due) ByWork.Enqueue((d.Npc, d.Kind, d.To));
+        if (++_ticks % ResendEvery == 0) ResendSweep();
         while (ByWork.TryDequeue(out var w)) Decide(w.Npc, w.Kind, w.To);
         while (PickWork.TryDequeue(out var p)) RunPick(p.Npc, p.Id, p.Player);
+    }
+
+    /// <summary>Host: both snapshots once more to each ready Kiln client once it has a player (the Ready ones can land
+    /// in a client's loading screen and be lost there), once per peer and player like ActionSpeedRelay.Due. Both start
+    /// with a Reset, so a client that kept the first applies the same state again.</summary>
+    internal static void ResendSweep()
+    {
+        if (!IsHost) return;
+        IReadOnlyList<SpeechPeer> peers = DialogPeers();
+        List<uint> due;
+        lock (Gate)
+        {
+            if (peers.Count == 0 && Resent.Count == 0) return;
+            due = ResendDue(peers.Select(p => (p.Id, (uint)PlayerOf(p).Value)), Resent);
+        }
+        foreach (var id in due)
+            if (peers.FirstOrDefault(p => p.Id == id) is { } peer) Resend(peer);
+    }
+
+    /// <summary>The peers due a resend: those with a player not served with that player yet (the same peer id with
+    /// another player is a new join); peers that are gone are forgotten.</summary>
+    internal static List<uint> ResendDue(IEnumerable<(uint Peer, uint Player)> peers, Dictionary<uint, uint> served)
+    {
+        var due = new List<uint>();
+        var present = new HashSet<uint>();
+        foreach (var (peer, player) in peers)
+        {
+            present.Add(peer);
+            if (player == 0 || (served.TryGetValue(peer, out var was) && was == player)) continue;
+            served[peer] = player;
+            due.Add(peer);
+        }
+        foreach (var gone in served.Keys.Where(k => !present.Contains(k)).ToList()) served.Remove(gone);
+        return due;
+    }
+
+    private static void Resend(SpeechPeer peer)
+    {
+        if (SendToHook is { } hook) SnapshotCore(m => hook(peer, m));
+        else if (peer.Net is NetPeer np) Snapshot(np);
+        if (peer.Dialog) DialogSnapshot(peer);
     }
 
     /// <summary>This game showed a host-picked line: decide the next one here, or tell the host.</summary>
@@ -729,6 +776,8 @@ internal static partial class NpcSpeechEngine
             SentTopics.Clear();
             Waiting.Clear();
             Budgets.Clear();
+            Resent.Clear();
+            _ticks = 0;
         }
         while (ByWork.TryDequeue(out _)) { }
         while (PickWork.TryDequeue(out _)) { }

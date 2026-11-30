@@ -27,6 +27,7 @@
 #include "services/kiln_hooks.h"
 
 namespace repl {
+bool (*t_read_site)(uintptr_t, void*, size_t) = nullptr;
 namespace {
 
 constexpr uint32_t kMaxHooks = 64;
@@ -245,6 +246,30 @@ void KILN_CALL mid_rx(KilnRegisters* r, void* user) {
     else if (cr.action == KILN_REPL_REWRITE) msg::rx_set_size(r, *site, cr.length);
 }
 
+// The first bytes at a dispatch site after kiln.hooks wrote its jump (game code: read inside a guard).
+bool site_jump_ok(uintptr_t site) {
+    uint8_t head[6] = {};
+    if (t_read_site) return t_read_site(site, head, sizeof head) && msg::rx_jump_ok(head);
+    __try {
+        std::memcpy(head, reinterpret_cast<const void*>(site), sizeof head);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return msg::rx_jump_ok(head);
+}
+
+// Both sites of site i's side out, and that side's receive off for the process.
+void refuse_side(int i) {
+    const int first = i < 2 ? 0 : 2;
+    for (int k = first; k < first + 2; ++k)
+        if (g_mid_in[k]) {
+            g_hooks_api->revoke(g_mid[k]);
+            g_mid_in[k] = false;
+            g_mid[k] = 0;
+        }
+    (i < 2 ? g_recv_server : g_recv_client) = false;
+}
+
 void apply_hooks() {
     // receive: the sites of a side are in while a receive hook of that side exists
     const bool want_server = any_hook(KILN_REPL_RECEIVE, msg::kSideServer), want_client = any_hook(KILN_REPL_RECEIVE, msg::kSideClient);
@@ -258,6 +283,15 @@ void apply_hooks() {
             order.priority = -100;  // after other observers of the same site
             order.label = KilnStr{labels[i], std::strlen(labels[i])};
             g_mid_in[i] = g_hooks_api->mid2(g_owner, g_site_at[i], &order, &mid_rx, &g_sites[i], &g_mid[i]) == KILN_OK;
+            if (g_mid_in[i] && !site_jump_ok(g_site_at[i])) {
+                // a 14-byte jump (no memory near the game) covers the channel-0 case after the site's jmp rcx: that
+                // side's receive hooks go out and stay out
+                refuse_side(i);
+                logf(KILN_LOG_WARN, "repl: %s hook refused: kiln.hooks wrote a 14-byte jump over the dispatch (no memory near "
+                                    "the game), which covers the next branch target; %s message receive hooks are off",
+                     labels[i], i < 2 ? "server" : "client");
+                continue;  // the side's other site: no longer wanted
+            }
             logf(g_mid_in[i] ? KILN_LOG_INFO : KILN_LOG_WARN, "repl: %s hook %s", labels[i], g_mid_in[i] ? "installed" : "refused by kiln.hooks");
         } else if (!want && g_mid_in[i]) {
             g_hooks_api->revoke(g_mid[i]);
