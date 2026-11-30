@@ -639,6 +639,11 @@ public sealed class VillagerFightTests
         f.Pump();
         Assert.Equal(VillagerCombatMode.Civilian, f.Get(Hannah)!.Mode);
         Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+        var refused = g.Last<VillagerCombatChangedEvent>();
+        Assert.Equal((VillagerCombatMode.Civilian, VillagerCombatMode.Civilian, VillagerCombatChange.Refused),
+            (refused.From, refused.To, refused.Reason));
+        Assert.IsType<VillagerFightOrder.Watch>(refused.Order);
+        Assert.Contains("features: unavailable", refused.RefusalReason);
     }
 
     [Fact]

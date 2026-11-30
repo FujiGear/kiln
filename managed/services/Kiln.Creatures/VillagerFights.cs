@@ -606,11 +606,7 @@ internal sealed class VillagerFights
                 {
                     if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
                     if (Engage(f, out var why)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
-                    else
-                    {
-                        _game.Warn($"villager {e}: the alarm: {why}; he stays a civilian and keeps watching");
-                        Civilian(f);
-                    }
+                    else Refused(f, VillagerCombatMode.Civilian, why);
                     return;
                 }
                 if (near) f.CalmSinceMs = -1;
