@@ -353,6 +353,65 @@ public sealed class WorldViewsTests : IDisposable
         Assert.Null(views.Template(partOnly));
     }
 
+    // kiln.registry.view's entry ceiling (65,536 a batch, every entry a batch names) in a small world: a batch that names more
+    // entries than the ceiling is refused, as the view refuses it
+    private sealed class Ceiling(RegistryReadsFake inner, int ceiling) : RegistryReads.IBackend
+    {
+        public int Refused;
+        public readonly List<int> Pages = [];   // the entries of each batch answered
+        public bool Status(out uint phase, out ulong generation, out uint edits) => inner.Status(out phase, out generation, out edits);
+        public int Report(out string json) => inner.Report(out json);
+        public bool ReportNumber(out ulong report) => inner.ReportNumber(out report);
+        public int Read(string view, string id, string field, out string text) => inner.Read(view, id, field, out text);
+        public int Select(string view, string selector, out string text) => inner.Select(view, selector, out text);
+        public int ReadMany(string view, string request, out string text)
+        {
+            var rc = inner.ReadMany(view, request, out text);
+            if (rc != RegistryReads.Ok || JsonNode.Parse(text)?["entries"] is not JsonArray entries) return rc;
+            if (entries.Count > ceiling)
+            {
+                Refused++;
+                text = $"{view}: a batch reads at most {ceiling} entries a call (this one names {entries.Count})";
+                return RegistryReads.InvalidArgument;
+            }
+            Pages.Add(entries.Count);
+            return rc;
+        }
+    }
+
+    [Fact]
+    public void A_template_map_over_the_batch_ceiling_names_each_part_0_template_by_guid_in_pages_in_asset_order()
+    {
+        // Codex R3-06: the GUID map's one batch of the template view's every entry is refused over the view's entry ceiling (every
+        // part counted), however few of them are part 0 templates, and the map threw: the world index had no templates. Refused,
+        // the map names each part 0 GUID of kiln.assets by guid: in pages under the ceiling, in kiln.assets' order.
+        var multi = new T("Enemy_Parts", Guid.NewGuid(), BarSeed: 5);
+        var spawner = new T("Spawnpoint_Parts", Guid.NewGuid(), Spawns: multi.Guid);
+        var plain = new[] { new T("Props_A", Guid.NewGuid()), new T("Props_B", Guid.NewGuid()), new T("Props_C", Guid.NewGuid()) };
+        var all = new[] { plain[0], multi, plain[1], spawner, plain[2] };   // kiln.assets' order
+        foreach (var t in all) _ids[t.Guid] = t.Id;
+        foreach (var t in all) AddTemplate(t);
+        var partOnly = Guid.NewGuid();
+        var v = ViewWorldData.TemplateView;
+        _bytes.Data[(multi.Guid, GameLayout.TemplateType, 1)] = WorldProgressTests.Template("Enemy_Parts");
+        _bytes.Data[(partOnly, GameLayout.TemplateType, 1)] = WorldProgressTests.Template("Parts_Only");
+        _views.Named(v, $"guid:{multi.Guid}", multi.Id, multi.Id + ".p1").Named(v, $"guid:{partOnly}", "game:parts_only.p1")
+              .Entries(v, [multi.Id + ".p1", .. all.Select(t => t.Id), "game:parts_only.p1"])
+              .Value(v, multi.Id + ".p1", "name", "Enemy_Parts").Value(v, "game:parts_only.p1", "name", "Parts_Only");
+        var gate = new Ceiling(_views, 4);   // 7 entries: every entry in one call is refused; 5 part 0 templates, 2 a page, are not
+        RegistryReads.Override = gate;
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes, mapPage: 2);
+
+        Assert.Equal(raw.Templates(), views.Templates());   // the five with a part 0, in kiln.assets' order
+        Assert.Equal(all.Select(t => t.Guid), views.Templates());
+        Assert.Equal(1, gate.Refused);
+        Assert.Equal([2, 2, 1], gate.Pages);   // three guid: pages, each under the ceiling
+        foreach (var t in all) Assert.Equal(Text(raw.Template(t.Guid)), Text(views.Template(t.Guid)));
+        Assert.Equal([multi.Guid], views.Template(spawner.Guid)!.Spawns);   // the reference by part 0's id
+        Assert.Null(views.Template(partOnly));
+    }
+
     [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
