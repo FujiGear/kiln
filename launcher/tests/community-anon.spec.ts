@@ -54,7 +54,9 @@ test("the exact anonymous-off answer is clear, offered once, and remembered", as
   await expect(page.getByTestId("kc-send-state").getByRole("button", { name: "Join the Kiln Discord" })).toBeVisible();
   await expect(page.getByTestId("kc-send-anon")).toHaveCount(0);
   await expect(page.getByTestId("kc-send-signin")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  // Working dialogs with footer actions omit the header Close button; Escape keeps the draft.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await check(page);
   await expect(page.getByTestId("kc-send-state")).toContainText("Reports without Discord aren't available yet");
   await expect(page.getByTestId("kc-send-anon")).toHaveCount(0);

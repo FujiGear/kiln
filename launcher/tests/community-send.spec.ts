@@ -143,7 +143,8 @@ test.describe("desktop", () => {
     await page.getByTestId("kc-send-now").click();
     const state = page.getByTestId("kc-send-state");
     await expect(state).toContainText("You're not in the Kiln Discord yet");
-    await state.getByRole("button", { name: "Join the Kiln Discord" }).click();
+    // The anonymous-send info banner also offers Join; exercise the membership warning's action.
+    await state.getByRole("status").filter({ hasText: "You're not in the Kiln Discord yet" }).getByRole("button", { name: "Join the Kiln Discord" }).click();
     await expect.poll(() => opened(page)).toContain("https://discord.gg/7pjr8SMTfU");
     await state.getByRole("button", { name: "I've joined" }).click();
     await expect(page.locator(".k-toast").filter({ hasText: "You're still not in the Kiln Discord." })).toBeVisible();

@@ -305,7 +305,8 @@ export function communityMockHandlers({ emit, gameRunning }: CommunityMockDeps):
     community_check_member: () => {
       if (!account) return null;
       relay("me");
-      if (has("notmember") && !joined) return account;
+      // A leave() after startup must stay non-member until join(), regardless of the initial URL flags.
+      if (!account.member && !joined) return account;
       account = { ...account, member: true };
       changed();
       return account;
