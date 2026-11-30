@@ -1283,8 +1283,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                         };
                     };
                     // a remove (EMBER #22) reshapes a list for clears, replaces and sets of its elements, not for appends or
-                    // other removes: those compose (every document's removes are made before any append)
+                    // other removes of the same list: those compose (every document's removes are made before any append).
+                    // Through a list another mod removes from, an [i] names a moved element (review of jace-b1): refused.
                     const auto reshaping = remove || append ? other({RKind::Clear, RKind::Replace}) : other({RKind::Clear, RKind::Replace, RKind::Remove});
+                    const auto moving = other({RKind::Clear, RKind::Replace, RKind::Remove});
                     const RClaim* best = nullptr;
                     bool at_same = false;
                     auto take = [&](const RClaim* c, bool same) {
@@ -1293,7 +1295,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                     take(index.same_place(res_key, P, [&](const RClaim& c) {
                         return reshaping(c) && (append || remove || what_of(c) != w || (c.value != dump && nlohmann::json::parse(c.value) != spec["values"]));
                     }), true);
-                    take(index.list_through(res_key, P, reshaping), false);
+                    take(index.list_through(res_key, P, moving), false);
                     if (!append) take(index.below_list(res_key, P, reshaping), false);
                     if (best && at_same)
                         return refused(path, "Conflict: mod " + best->mod + " " + verb_of(what_of(*best)) + " this list of " + res_key + " (\"" + best->path +
@@ -1309,11 +1311,11 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                             return refused(path, "Conflict: mod " + s->mod + " sets every element of this list of " + res_key + " (\"" + s->path +
                                                      "\"), which would change what is appended here too; the later mod is refused");
                     } else {
-                        // a remove: another mod's append composes with it (every remove is made before any append)
-                        const std::vector<RKind> against = remove ? std::vector<RKind>{RKind::Set} : std::vector<RKind>{RKind::Append, RKind::Set};
-                        for (const RKind k : against) {
+                        for (const RKind k : {RKind::Append, RKind::Set}) {
                             best = nullptr;
-                            take(index.same_place(res_key, P, other({k})), true);
+                            // a remove: another mod's append to the same list composes with it (every remove is made before any
+                            // append); one to a list inside an element of it is made after it, on a moved element (review of jace-b1)
+                            if (!remove || k != RKind::Append) take(index.same_place(res_key, P, other({k})), true);
                             take(index.below_list(res_key, P, other({k})), false);
                             if (best)
                                 return refused(path, "Conflict: mod " + best->mod + (k == RKind::Append ? " appends to \"" : " sets \"") + best->path + "\" of " +

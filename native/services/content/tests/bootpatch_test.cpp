@@ -353,6 +353,20 @@ void list_remove() {
           "a remove from a list another mod sets an element of is refused");
     check(accepted(docs_of({{"a", "k1", plain({{"remove", {{"list", {{"values", {1}}}}}}, {"append", {{"list", {{"values", {1}}}}}}, {"set", {{"list[0]", 4}}}})}})),
           "one mod's own remove, append and set of one list are fine (made in that order)");
+    // review of jace-b1: a remove moves the elements after the ones it takes out, so another mod's [i] through that list names
+    // another element once it is made: a remove, an append, or (made after every remove) an earlier mod's append through it
+    // conflicts, the later mod refused. Removes and appends of the same list still compose (above).
+    check(refused(both(plain({{"remove", {{"outer", {{"where", {{"id", 1}}}}}}}}), plain({{"remove", {{"outer[2].inner", {{"values", {1}}}}}}})), "b",
+                  "goes through"),
+          "a remove from a list inside an element of a list another mod removes from is refused (its elements move)");
+    check(refused(both(plain({{"remove", {{"outer", {{"where", {{"id", 1}}}}}}}}), plain({{"append", {{"outer[2].inner", {{"values", {1}}}}}}})), "b",
+                  "goes through"),
+          "an append to a list inside an element of a list another mod removes from is refused (its elements move)");
+    check(refused(both(plain({{"append", {{"outer[2].inner", {{"values", {1}}}}}}}), plain({{"remove", {{"outer", {{"where", {{"id", 1}}}}}}}})), "b",
+                  "appends to \"outer[2].inner\""),
+          "a remove from a list another mod appends inside an element of is refused (the append is made after it, on a moved element)");
+    check(accepted(both(plain({{"remove", {{"outer[2].inner", {{"values", {1}}}}}}}), plain({{"remove", {{"outer", {{"where", {{"id", 1}}}}}}}}))),
+          "an earlier mod's remove inside an element, then another mod's remove of elements: made in that order, they compose");
     check(accepted(both(plain({{"remove", {{"list", {{"values", {1}}}}}}}), plain({{"set", {{"value", 1}}}}))), "a set elsewhere is fine");
 }
 
