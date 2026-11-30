@@ -16,10 +16,10 @@ internal static unsafe class PlatesSettings
     [ModuleInitializer]
     internal static void Register()
     {
-        PlateScenes.All["settings"] = r => Scene(r, null, null);
-        PlateScenes.All["focused-setting"] = r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius");
-        PlateScenes.All["settings-4k"] = r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius");
-        PlateScenes.All["mod-actions"] = r => Scene(r, "lantern-keeper", "lantern-keeper/waylights.lanternLight");
+        PlateScenes.Use("settings", "C3", r => Scene(r, null, null));
+        PlateScenes.Use("focused-setting", "C3", r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius"));
+        PlateScenes.Use("settings-4k", "C3", r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius"));
+        PlateScenes.Use("mod-actions", "C3", r => Scene(r, "lantern-keeper", "lantern-keeper/waylights.lanternLight"));
     }
 
     // ---- the mock's settings (settings.js), as the mods would declare them ----
