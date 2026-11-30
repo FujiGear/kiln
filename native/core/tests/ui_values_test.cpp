@@ -3,7 +3,8 @@
 // order, queued add/remove, retired owners, faults), the text store (budgets, rate, UTF-8, dedupe, lifetime) and the
 // value chain; the detail and slot bars against fake descriptors; the player-UI update (HUD pairs, the held item, the
 // pre-provider stage) against fake play data and a scripted update; kiln.ui.confirm's questions in the game's confirmation
-// dialog (ui_native_confirm_test.inc). The service's environment (owners, kiln.caps,
+// dialog (ui_native_confirm_test.inc); kiln.ui.entityscreens' game screens about an entity
+// (ui_native_entity_screens_test.inc). The service's environment (owners, kiln.caps,
 // kiln.client, kiln.hooks, game memory) is the fake below; "game memory" is this process's memory. Run by
 // test-ui-values.sh (ASan/UBSan, host compiler, no Wine).
 #include <cmath>
@@ -36,6 +37,7 @@
 #include "../src/services/ui_native_chest.cpp"
 #include "../src/services/ui_native_hudline.cpp"
 #include "../src/services/ui_native_confirm.cpp"
+#include "../src/services/ui_native_entity_screens.cpp"
 
 using namespace kiln::uivalues;
 
@@ -3009,6 +3011,7 @@ void write_layout_validation() {
 #include "ui_native_chest_test.inc"
 #include "ui_native_hudline_test.inc"
 #include "ui_native_confirm_test.inc"
+#include "ui_native_entity_screens_test.inc"
 #include "ui_slot_subscription_compat_test.inc"
 #include "ui_values_gate_test.inc"
 }  // namespace
@@ -3069,6 +3072,7 @@ int main() {
     native_chest_tests();
     native_hudline_tests();
     native_confirm_tests();
+    native_entity_screens_tests();
     slot_subscription_compat_tests();
     gate_noted_tests();
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

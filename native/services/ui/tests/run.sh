@@ -237,3 +237,10 @@ if [[ -n ${KILN_CLIENT_EXE:-} ]]; then
     : "${KILN_SERVER_EXE:?character preview qualification also needs a read-only server executable copy}"
     python3 -I "$here/character_preview_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
 fi
+# The game's screens about an entity (ui.entity_screens): static PE copies only, read, never launched.
+echo "== ui_entity_screens_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+    PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/ui_entity_screens_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+else
+    echo "SKIP entity screen signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi

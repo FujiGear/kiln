@@ -1,0 +1,244 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "EMBER #14d, dev.32.2: the game's screens about an entity for the local player (an NPC's crafting screen, HudScreen 27, and a crafting station's, 25), static analysis of client 26430625 (out/research/r14cd part d). kiln.ui.entityscreens (native/core/src/services/ui_native_entity_screens.cpp) hooks ui/EntityScreenMerge (mid), calls ui/EntityScreenSetter and reads/writes the play data at ui/entity_screens.target, .workshop, .hud and .entity; every other name is a guard of what the game does around them (the accepted-interaction and event paths, the workshop read from the target's ClientCraftingInteraction, the target maintenance, the HUD dispatcher's two crafting cases). Python qualification: native/services/ui/tests/ui_entity_screens_sigdb_test.py. RVAs in comments are measured evidence, never fallback addresses. Its own feature and independent anchors: a failed, missing or ambiguous guard disables only ui.entity_screens. Measured-build qualification below is mandatory in addition to signatures. Chests (22), factories (28) and altars are not here: their server paths are untraced.",
+  "symbols": {
+    "ui/EntityScreenUpdate": {
+      "comment": "Client 26430625 RVA 0x2b8430 (pdata 0x2b8430..0x2bee4c with chained chunks; scope size 0x6a1c): the game's player-UI update void(iterator), once per iterated entity (the outer loop reloads rsi = that entity's play data from the iterator's component at rbp+0x220). Independent anchor of ui.entity_screens (ui.values' PlayerUiUpdate names the same entry; neither depends on the other). Not a fallback RVA.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 38 2A FD FF B8 C8 D6 02 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 C8 03 00 00 48 8D 55 70 48 8B F9 E8 ?? ?? ?? ?? 41 B8 C8 03 00 00 48 8D 55 70 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 60 69 00 00"
+        }
+      ]
+    },
+    "ui/EntityScreenAccepted": {
+      "comment": "Update +0x4b2 (0x2b88e2): an accepted interaction whose player is the iterated entity (IterEntity) stores its host as play.target and clears play.workshop with r9d = 0 (+0x49e). Kiln's ask does the same two writes (workshop first). Guard and capture site of target and workshop.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "48 8D 95 D0 05 00 00 49 8B CC E8 {ui/EntityScreenIterEntity:rel32} 45 33 C9 8B 08 48 8B 45 80 39 08 75 14 48 8B 44 24 70 8B 00 89 86 {ui/entity_screens.target:d32} 44 89 8E {ui/entity_screens.workshop:d32}",
+          "offset": 35
+        }
+      ]
+    },
+    "ui/EntityScreenEvent": {
+      "comment": "Update +0x5bf (0x2b89ef): OpenHudScreenEvent {playerEntityId +8, interactionHostId +12, screen +16} for the iterated player: play.target = the host, then the HUD screen setter (play, screen byte). No workshop clear on this path. The call (to the setter's 0x1221d00) is pinned, not captured: the setter resolves only by its own body, so a changed setter refuses.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "48 8D 95 70 05 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 45 80 39 08 75 1C 48 8B 44 24 70 48 8B CE 48 8B 55 90 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 03 93 F6 00",
+          "offset": 39
+        }
+      ]
+    },
+    "ui/EntityScreenMerge": {
+      "comment": "Update +0x5f2 (0x2b8a22): the merge after the screen-event loop (its loop exit at +0x5ea and the empty-stream je at +0x512 both land here), before the entity store (+0x75a) and the target's workshop read (+0x14d7). rsi = the play data (no write to rsi since +0x158). kiln.ui.entityscreens' mid hook (reads rsi, changes no register): two position-independent 7-byte instructions; a 5-byte jump covers the first, a 14-byte jump both; no branch lands inside. Installed on the post-frame UI tick (the update runs on the main thread in the client world's step).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 E8 D5 02 00 48 8B 95 A0 01 00 00 48 8D 8E 60 1E 00 00 E8 5B A5 F6 00",
+          "offset": 16
+        }
+      ]
+    },
+    "ui/EntityScreenEntity": {
+      "comment": "Update +0x75a (0x2b8b8a): play.entity = IterEntity(iterator) (rdi = the iterator at rbp+0x2d5e0): every update writes its own entity there, after the merge point, so at the merge it holds the last update's (0 before the first). Kiln asks only a play data whose play.entity is kiln.client's local player.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "48 8B CF E8 {ui/EntityScreenIterEntity:rel32} 0F 57 C0 0F 57 C9 0F 57 D2 8B 08 89 4E {ui/entity_screens.entity:d8}",
+          "offset": 19
+        }
+      ]
+    },
+    "ui/EntityScreenHydrate": {
+      "comment": "Update +0x14d7 (0x2b9907): with play.target set (+0x1339 skips this when 0), the target's component through the iterator's slot rbp+0x2a0 (Component lookup 0x9bf540: null entity or no component -> null); when present, play.workshop = component+0xc, the reflection catalog's ClientCraftingInteraction.workshopId (size 16; craftingPropsInRange +0, nextRecipeComfortRequirement +8, workshopId +12). Absent: play.workshop is left as it was, which is why Kiln clears it before binding a new target. Screen-independent: the same read serves 25 and 27.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "4C 8B 85 A0 02 00 00 E8 {ui/EntityScreenComponent:rel32} 48 8B 08 48 89 8D E8 D5 02 00 48 85 C9 0F 84 04 01 00 00 8B 41 {ui/entity_screens.workshop_id:d8} 89 86 {ui/entity_screens.workshop:d32}",
+          "offset": 31
+        }
+      ]
+    },
+    "ui/EntityScreenKeep": {
+      "comment": "Update +0x2651 (0x2baa81): target maintenance after the read: play.target = 0 on HudScreen 1 (InGame), 0x30 and the screens ClosesTarget (0x1221c10) maps to true (29, 31, 32, 33, 36, 37; not 25 or 27); else when Exists (0x9a9360: a storage-map lookup, no position or distance) says the entity is gone. No distance test.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "0F B6 8E {ui/entity_screens.hud:d32} 80 F9 01 0F 84 46 02 00 00 80 F9 30 0F 84 3D 02 00 00 E8 {ui/EntityScreenClosesTarget:rel32} 84 C0 0F 85 30 02 00 00 83 BE {ui/entity_screens.target:d32} 00 48 8B 9D E0 D5 02 00 0F 84 29 02 00 00 8B 96 {ui/entity_screens.target:d32} 48 8B CB E8 {ui/EntityScreenExists:rel32} 84 C0 75 0B 89 BE {ui/entity_screens.target:d32}"
+        }
+      ]
+    },
+    "ui/EntityScreenSetter": {
+      "comment": "Client RVA 0x1221d00, size 0xa5: the HUD screen setter void(play, HudScreenType), a leaf (no call, no stack frame) that writes only play.hud (+0x1cd8) and the return screen (+0x1cd9) (and reads +0x2d90): screen == current returns; screen >= 2 makes it current (remembering 29/33/34/48/49 as the return screen); 0/1 restore the return screen. Called by kiln.ui.entityscreens under a structured-exception guard. The whole body is the pattern (the Event site's call is pinned to it, ui_entity_screens_sigdb_test.py checks the target).",
+      "find": [
+        {
+          "pattern": "44 0F B6 91 {ui/entity_screens.hud:d32} 4C 8B C1 44 0F B6 CA 45 3A CA 0F 84 8C 00 00 00 41 80 F9 02 72 61 41 8B D2 83 EA 1D 74 14 83 EA 04 74 0F 83 EA 01 74 2D 83 EA 0E 74 05 83 FA 01 75 3D 48 8D 91 90 2D 00 00 41 8B C9 83 E9 1D 74 2E 83 E9 04 74 29 83 E9 01 74 18 83 E9 0E 74 1F 83 F9 01 EB 11 48 8D 91 90 2D 00 00 83 3A 00 75 0E EB D6 83 3A 00 74 07 45 88 90 D9 1C 00 00 45 88 88 {ui/entity_screens.hud:d32} C3 0F B6 81 D9 1C 00 00 84 C0 74 09 41 3A C2 74 04 3C 01 75 04 41 0F B6 C1 88 81 {ui/entity_screens.hud:d32} C6 81 D9 1C 00 00 00 C3"
+        }
+      ]
+    },
+    "ui/EntityScreenDispatch": {
+      "comment": "Client RVA 0xbe87d0 (scope size 0x18e4, up to its jump tables): the HUD screen dispatcher (type, mode), called by PlayStateUi each UI frame with the HUD screen. Independent anchor; no hook.",
+      "find": [
+        {
+          "pattern": "89 54 24 10 88 4C 24 08 55 53 56 57 41 54 41 56 41 57 48 8D AC 24 F0 EE FF FF B8 10 12 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 8B FA 44 0F B6 F1 4C 8B B8 D0 00 00 00 49 8B 37"
+        }
+      ]
+    },
+    "ui/EntityScreenSwitch": {
+      "comment": "Dispatcher +0xcab (0xbe947b): switch on HUD screen - 2 (cases 0..0x2c; byte map 0xbea0d8, targets 0xbea0b4): 25 -> StationCase (+0xd9f), 27 -> NpcCase (+0xcd4), 28 FactoryCrafting -> default. The static test decodes the tables.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "8D 43 FE 83 F8 2C 0F 87 34 02 00 00 48 8D 15 72 6B 41 FF 48 98 0F B6 84 02 D8 A0 BE 00 8B 8C 82 B4 A0 BE 00 48 03 CA FF E1"
+        }
+      ]
+    },
+    "ui/EntityScreenNpcCase": {
+      "comment": "Dispatcher +0xcd4 (0xbe94a4), HudScreen 27 NpcCrafting: play = UiApp->ui.data->state->play; play.target == 0 or play.workshop == 0 -> Close; else (sub-mode 0) CraftingMenu({1, workshop}) at NpcCraft.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "4C 8B 05 {ui/EntityScreenUiApp:rel32} 48 8B C7 49 8B 90 D0 00 00 00 48 8B 0A 48 85 C9 74 04 48 8B 41 38 39 B8 {ui/entity_screens.target:d32} 0F 84 89 00 00 00 44 8B 88 {ui/entity_screens.workshop:d32} 45 85 C9 74 7D"
+        }
+      ]
+    },
+    "ui/EntityScreenNpcCraft": {
+      "comment": "Dispatcher +0xd61 (0xbe9531): NpcCrafting's CraftingMenu call, packed {byte 0 = 1 (a station's menu), high dword = play.workshop}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "C6 85 68 11 00 00 01 44 89 8D 6C 11 00 00 8B 15 ?? ?? ?? ?? 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32} E9 65 01 00 00"
+        }
+      ]
+    },
+    "ui/EntityScreenClose": {
+      "comment": "Dispatcher +0xd86 (0xbe9556): the crafting cases' refusal: toggleHudScreen(UiApp, 1) (a queued UI command back to the InGame HUD). What Kiln reports as NOT_OPENED (no workshop, entity gone).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "B2 01 49 8B C8 E8 {ui/EntityScreenToggle:rel32} E9 56 01 00 00"
+        }
+      ]
+    },
+    "ui/EntityScreenStationCase": {
+      "comment": "Dispatcher +0xd9f (0xbe956f), HudScreen 25 StationBasedCrafting: the same play load and the same two tests as NpcCase (play.target == 0 or play.workshop == 0 -> Close), then (sub-mode 0) the same CraftingMenu({1, workshop}) at StationCraft. Same data needs as 27: why STATION_CRAFTING is in v1.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "4C 8B 05 {ui/EntityScreenUiApp:rel32} 48 8B C7 4D 8B 88 D0 00 00 00 49 8B 09 48 85 C9 74 04 48 8B 41 38 39 B8 {ui/entity_screens.target:d32} 74 C2 8B 90 {ui/entity_screens.workshop:d32} 85 D2 74 B8"
+        }
+      ]
+    },
+    "ui/EntityScreenStationCraft": {
+      "comment": "Dispatcher +0xe12 (0xbe95e2): StationBasedCrafting's CraftingMenu call, packed {1, play.workshop}.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "89 95 6C 11 00 00 8B 15 ?? ?? ?? ?? C6 85 68 11 00 00 01 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/entity_screens.target": {
+      "min_votes": 7,
+      "comment": "play.target (0x2c50): the entity the screen is about. Captures: Accepted, Event, Keep (3), NpcCase, StationCase."
+    },
+    "ui/entity_screens.workshop": {
+      "min_votes": 4,
+      "comment": "play.workshop (0x2e48; ui.json's play.interaction): the keen::WorkshopId the crafting cases draw. Captures: Accepted, Hydrate, NpcCase, StationCase."
+    },
+    "ui/entity_screens.hud": {
+      "min_votes": 4,
+      "comment": "play.hud (0x1cd8): the HudScreenType byte. Captures: Keep, Setter (3)."
+    },
+    "ui/entity_screens.entity": {
+      "min_votes": 1,
+      "comment": "play.entity (0x18): the update's own entity. Capture: Entity."
+    },
+    "ui/entity_screens.workshop_id": {
+      "min_votes": 1,
+      "comment": "ClientCraftingInteraction.workshopId (0xc, reflection catalog). Capture: Hydrate."
+    }
+  },
+  "features": {
+    "ui.entity_screens": {
+      "symbols": [
+        "ui/EntityScreenUpdate",
+        "ui/EntityScreenAccepted",
+        "ui/EntityScreenEvent",
+        "ui/EntityScreenMerge",
+        "ui/EntityScreenEntity",
+        "ui/EntityScreenHydrate",
+        "ui/EntityScreenKeep",
+        "ui/EntityScreenSetter",
+        "ui/EntityScreenDispatch",
+        "ui/EntityScreenSwitch",
+        "ui/EntityScreenNpcCase",
+        "ui/EntityScreenNpcCraft",
+        "ui/EntityScreenClose",
+        "ui/EntityScreenStationCase",
+        "ui/EntityScreenStationCraft",
+        "ui/EntityScreenIterEntity",
+        "ui/EntityScreenComponent",
+        "ui/EntityScreenClosesTarget",
+        "ui/EntityScreenExists",
+        "ui/EntityScreenUiApp",
+        "ui/EntityScreenCraftingMenu",
+        "ui/EntityScreenToggle"
+      ],
+      "constants": [
+        "ui/entity_screens.target",
+        "ui/entity_screens.workshop",
+        "ui/entity_screens.hud",
+        "ui/entity_screens.entity",
+        "ui/entity_screens.workshop_id"
+      ],
+      "qualification": {
+        "side": "client",
+        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+        "steam_build": 26430625,
+        "level": "static",
+        "runtime_requirement": "kiln.ui.entityscreens (ui_native_entity_screens.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.entity_screens anchors and the measured field values, even under permissive pattern policy (same rule as ui.confirm); ui_entity_screens_sigdb_test.py checks the two agree. No runtime behaviour (near or far entities, streaming, server acceptance of crafts) is claimed by static analysis."
+      }
+    }
+  }
+}

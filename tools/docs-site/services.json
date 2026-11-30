@@ -1710,6 +1710,10 @@
           "members": 1
         },
         {
+          "name": "ui.entity_screens",
+          "members": 1
+        },
+        {
           "name": "ui.gemforge.inspect",
           "members": 2
         },

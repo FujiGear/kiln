@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: MIT
+// Ui.OpenEntityScreen (0.2.0-dev.32.2, EMBER #14d): one of the game's own screens about an entity, opened for the local
+// player, over kiln-core's kiln.ui.entityscreens v1 (native/core/abi/services/kiln_ui_entity_screens.h,
+// ui_native_entity_screens.cpp). kiln-core asks the game in the local player's next player-UI update and looks at what
+// the game shows after a UI frame; it calls back once per request on the game's main thread after a UI frame. This file
+// turns that into a Task<EntityScreenOpenResult> completed from there: through Client.Post in a world (before the client
+// world's next step), through Kiln.Ui's UI dispatcher (after the next UI frame) out of one. Same completion and ownership
+// rules as Ui.Confirm after its review (d1a246f5): an arrived native result wins over the token, unload during the native
+// request still closes it, a task stays owned until its completion actually runs.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Kiln;
+
+/// <summary>A game screen about an entity that <see cref="Ui.OpenEntityScreen"/> opens for the local player: the screen
+/// the game opens itself when the player talks to that NPC or uses that station. Since 0.2.0-dev.32.2.</summary>
+public enum EntityScreenKind
+{
+    /// <summary>An NPC's crafting screen: what a survivor crafts at his workshop, as after talking to him and picking
+    /// crafting.</summary>
+    NpcCrafting = 1,
+
+    /// <summary>A crafting station's crafting screen (a workbench, a forge, ...), as when the player uses it.</summary>
+    StationCrafting = 2,
+}
+
+/// <summary>Why the game did not show the screen (<see cref="EntityScreenOpenResult.Refusal"/>). Since 0.2.0-dev.32.2.</summary>
+public enum EntityScreenRefusal
+{
+    /// <summary>Not refused: the game shows the screen.</summary>
+    None = 0,
+
+    /// <summary>No local player in a game world when it was asked (the main menu, loading).</summary>
+    NotInWorld = 1,
+
+    /// <summary>The game's world changed (ended, or another began) before the screen showed.</summary>
+    WorldChanged = 2,
+
+    /// <summary>The game showed no HUD the whole wait (loading, or its UI hidden).</summary>
+    HudHidden = 3,
+
+    /// <summary>The local player's HUD did not update during the wait (the game loading or not running its world).</summary>
+    NoUpdate = 4,
+
+    /// <summary>The entity is not in this client's world: gone, never there, or beyond what this client has of the world.</summary>
+    TargetGone = 5,
+
+    /// <summary>The entity has no crafting workshop the game can show: it is not a crafting NPC or station.</summary>
+    NoWorkshop = 6,
+
+    /// <summary>Another screen or entity took the HUD before the screen showed (the player closed it, or another
+    /// interaction).</summary>
+    Replaced = 7,
+
+    /// <summary>The game was asked, but no later HUD update came during the wait to see the screen.</summary>
+    NotSeen = 8,
+
+    /// <summary>16 requests are open already (every mod together): try again when one ended.</summary>
+    Busy = 9,
+}
+
+/// <summary>What <see cref="Ui.OpenEntityScreen"/> did. <see cref="Opened"/> (and <see cref="Ok"/>) when the game shows the
+/// screen about the entity; otherwise <see cref="Refusal"/> and <see cref="Reason"/> say why and nothing is shown. Opening
+/// grants nothing: every craft from the screen is the server's decision, as for a screen the player opened himself.
+/// Since 0.2.0-dev.32.2.</summary>
+/// <param name="Target">The entity it was about.</param>
+/// <param name="Screen">The screen asked for.</param>
+/// <param name="Refusal">Why the game did not show it; <see cref="EntityScreenRefusal.None"/> when it did.</param>
+/// <param name="Message">kiln-core's words for the refusal; empty when it opened.</param>
+public sealed record EntityScreenOpenResult(EntityId Target, EntityScreenKind Screen, EntityScreenRefusal Refusal, string Message)
+    : IKilnResult
+{
+    /// <summary>True when the game shows the screen about <see cref="Target"/>.</summary>
+    public bool Opened => Refusal == EntityScreenRefusal.None;
+
+    /// <summary>True when the game shows the screen (the same as <see cref="Opened"/>).</summary>
+    public bool Ok => Opened;
+
+    /// <summary>Why it did not open, in words; null when <see cref="Ok"/>.</summary>
+    public string? Reason => Ok ? null : Message.Length > 0 ? Message : Refusal.ToString();
+
+    /// <summary>The outcome in one line, for a log.</summary>
+    public override string ToString() =>
+        Opened ? $"{Screen} of {Target}: opened" : $"{Screen} of {Target}: not opened ({Refusal}): {Reason}";
+}
+
+public static partial class Ui
+{
+    /// <summary>The capability of <see cref="OpenEntityScreen"/>: the game's screens about an entity. Since
+    /// 0.2.0-dev.32.2.</summary>
+    public const string EntityScreensCapability = "ui.entity_screens";
+
+    /// <summary>True when <see cref="OpenEntityScreen"/> can ask the game for <paramref name="screen"/> now (capability
+    /// <c>ui.entity_screens</c>): a game client on the build Kiln measured this on, every signature resolved, kiln.ui's
+    /// game-UI integration on, Kiln's hook installed or scheduled for the next post-frame UI tick (the first read only
+    /// schedules it; it never patches on the caller's thread), and no fault since. False for a value that is not an
+    /// <see cref="EntityScreenKind"/>. <see cref="EntityScreenUnavailableReason"/> says why not. Any thread.
+    /// Since 0.2.0-dev.32.2.</summary>
+    /// <param name="screen">The screen.</param>
+    /// <returns>Whether <see cref="OpenEntityScreen"/> asks the game for it.</returns>
+    [AnyThread]
+    public static bool CanOpenEntityScreen(EntityScreenKind screen) => UiEntityScreens.Can(screen, out _);
+
+    /// <summary>Why <see cref="CanOpenEntityScreen"/> is false for <paramref name="screen"/>, in plain words; empty when
+    /// it is true. Any thread. Since 0.2.0-dev.32.2.</summary>
+    /// <param name="screen">The screen.</param>
+    /// <returns>The reason, or an empty string.</returns>
+    [AnyThread]
+    public static string EntityScreenUnavailableReason(EntityScreenKind screen) =>
+        UiEntityScreens.Can(screen, out var why) ? "" : why;
+
+    /// <summary>Opens one of the game's own screens about an entity for the local player: <paramref name="screen"/>
+    /// about <paramref name="target"/>, the screen the game opens itself when the player talks to that NPC or uses that
+    /// station, drawn by the game with its look and input. Completes with <see cref="EntityScreenOpenResult.Opened"/>
+    /// when the game shows it; otherwise the result's <see cref="EntityScreenOpenResult.Refusal"/> says why (the entity
+    /// is not in this client's world, it has no crafting workshop, another screen took over, the wait ran out, ...).
+    /// <para><paramref name="target"/> is an entity of this client's world (on a host the same id as the server
+    /// world's). It must exist there now: Kiln adds no distance limit (the game's own open path has none), but a far
+    /// entity the client does not have is <see cref="EntityScreenRefusal.TargetGone"/>. The game does not check that an
+    /// NPC's screen is about an NPC: pick the kind that fits the entity. Opening grants nothing: every craft from the
+    /// screen is the server's decision, as for a screen the player opened himself. The screen stays the game's: the
+    /// player's back, another screen or the entity leaving the client's world closes it as usual.</para>
+    /// <para>One request at a time for the whole client, first come first asked, at most 16 open (every mod together:
+    /// one more is <see cref="EntityScreenRefusal.Busy"/>). Kiln asks in the local player's next HUD update and looks
+    /// after a UI frame; each step may take 30 UI frames. Canceling <paramref name="cancellationToken"/> cancels the
+    /// task (<see cref="TaskCanceledException"/>) and the request; a result that arrived first wins; a request the game
+    /// was asked already is not taken back. Unloading the mod cancels its requests. A server mod cannot draw a client's
+    /// UI: it sends the intended player's client a message, and that client calls this.</para>
+    /// <para>Completion: on the game's main thread, never inside the game's update or drawing: in a world through
+    /// <c>Client.Post</c> (before the client world's next step), else after the next UI frame. Continuations run
+    /// asynchronously: an <c>await</c> resumes on the caller's synchronization context; without one, or with
+    /// <c>ConfigureAwait(false)</c>, on a thread-pool thread (no tick thread: hop with <c>Client.Post</c> before
+    /// touching the game).</para>
+    /// <para>Since 0.2.0-dev.32.2.</para></summary>
+    /// <param name="target">The entity: a crafting NPC or a crafting station of this client's world.</param>
+    /// <param name="screen">The screen to open about it.</param>
+    /// <param name="cancellationToken">Cancels the task and the request.</param>
+    /// <returns>What the game showed.</returns>
+    /// <exception cref="ArgumentException"><paramref name="target"/> is <see cref="EntityId.None"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="screen"/> is not an <see cref="EntityScreenKind"/>.</exception>
+    /// <exception cref="KilnUnavailableException">Not available here (<see cref="EntityScreenUnavailableReason"/>: a
+    /// dedicated server, another game build, a refused hook). The task faults with it too when the feature went off
+    /// before the result (a refused hook install, a fault of the game's code: then off for the session).</exception>
+    /// <exception cref="InvalidOperationException">The mod is unloading.</exception>
+    [ClientOnly, AnyThread, RequiresCapability(EntityScreensCapability)]
+    public static Task<EntityScreenOpenResult> OpenEntityScreen(EntityId target, EntityScreenKind screen,
+        CancellationToken cancellationToken = default) =>
+        UiEntityScreens.Start(target, screen, cancellationToken);
+}
+
+internal static unsafe class UiEntityScreens
+{
+    internal const string Service = "kiln.ui.entityscreens";
+    internal const uint Version = 1;
+    internal const int ReasonBytes = 192, OpenMax = 16;
+    internal const uint Opened = 1, NotOpened = 2, Cancelled = 3, Unavailable = 4, Failed = 5;
+    internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, ErrUnavailable = 3, BufferTooSmall = 5, Revoked = 6;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeStatus
+    {
+        public uint Size, Available, Screens, Pending;
+        public fixed byte Reason[ReasonBytes];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Result
+    {
+        public uint Size, Status;
+        public ulong Id;
+        public uint Target, Screen, Why, Reserved;
+        public fixed byte Reason[ReasonBytes];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<NativeStatus*, int> GetStatus;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> Request;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> Cancel;
+    }
+
+    private static Lazy<nint> _address = new(Find);
+    private static nint Find()
+    {
+        try { return (nint)Services.Get<Table>(Service, Version); }
+        catch (Exception e) when (e is InvalidOperationException or TypeLoadException or DllNotFoundException) { return 0; }
+    }
+
+    internal static Table* T
+    {
+        get
+        {
+            var t = (Table*)Volatile.Read(ref _address).Value;
+            return t != null && t->Header.Version >= Version && t->Header.Size >= sizeof(Table) && t->GetStatus != null &&
+                t->Request != null && t->Cancel != null ? t : null;
+        }
+    }
+
+    internal const string NoService =
+        "kiln.ui.entityscreens is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2";
+
+    /// <summary>The native status (schedules the hook on the next post-frame UI tick): <paramref name="screen"/> can be
+    /// asked for, else why not.</summary>
+    internal static bool Can(EntityScreenKind screen, out string why)
+    {
+        if (!Enum.IsDefined(screen)) { why = $"{(int)screen} is not an EntityScreenKind"; return false; }
+        var t = T;
+        if (t == null) { why = NoService; return false; }
+        NativeStatus s = default;
+        s.Size = (uint)sizeof(NativeStatus);
+        if (t->GetStatus(&s) != Ok) { why = "kiln.ui.entityscreens did not answer its status"; return false; }
+        if (s.Available == 0)
+        {
+            why = Text(s.Reason);
+            if (why.Length == 0) why = "kiln.ui.entityscreens is not available";
+            return false;
+        }
+        if ((s.Screens & (1u << (int)screen)) == 0) { why = $"this kiln-core does not open {screen}"; return false; }
+        why = "";
+        return true;
+    }
+
+    private static string Text(byte* p)
+    {
+        var n = 0;
+        while (n < ReasonBytes && p[n] != 0) n++;
+        return Encoding.UTF8.GetString(p, n);
+    }
+
+    // ---- requests ----
+
+    private sealed class Pending(ModContext? mod, ulong owner, EntityId target, EntityScreenKind screen)
+    {
+        public readonly ModContext? Mod = mod;
+        public readonly ulong Owner = owner;
+        public readonly EntityId Target = target;
+        public readonly EntityScreenKind Screen = screen;
+        public readonly TaskCompletionSource<EntityScreenOpenResult> Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ulong NativeId;
+        public bool Answered;  // native result claimed: token cancellation loses; unload still owns it until completion
+        public CancellationTokenRegistration Registration;
+    }
+
+    private static readonly object Lock = new();
+    private static readonly Dictionary<long, Pending> Pendings = new();
+    private static long _next;
+
+    /// <summary>Requests this process has open (tests).</summary>
+    internal static int Open { get { lock (Lock) return Pendings.Count; } }
+
+    /// <summary>Where a native result completes its task (seams for tests): in a world, before the client world's next
+    /// step (Client.Post); else after the next UI frame (Kiln.Ui's UI dispatcher).</summary>
+    internal static Func<bool> InWorld = static () => Client.InGame;
+    internal static Action<Action> PostToClient = static work => Client.Post(work);
+    internal static Action<Action> PostToUi = static work => UiKeyDispatch.Post(work, release: true);
+
+    internal static Task<EntityScreenOpenResult> Start(EntityId target, EntityScreenKind screen, CancellationToken ct)
+    {
+        if (target.IsNone) throw new ArgumentException("target is EntityId.None: name an entity of this client's world", nameof(target));
+        if (!Enum.IsDefined(screen)) throw new ArgumentOutOfRangeException(nameof(screen), screen, "not an EntityScreenKind");
+        if (ct.IsCancellationRequested) return Task.FromCanceled<EntityScreenOpenResult>(ct);
+        var mod = UiModCalls.Caller;
+        UiModCalls.RequireAlive(mod);
+        var t = T;
+        if (t == null) throw new KilnUnavailableException(Ui.EntityScreensCapability, NoService);
+        UiModCalls.Watch(mod);  // unload cancels its requests (UiEngine.Retire -> RemoveOwnedBy)
+        var owner = UiValueBridge.OwnerOf(mod);
+        var key = Interlocked.Increment(ref _next);
+        var p = new Pending(mod, owner, target, screen);
+        lock (Lock)
+        {
+            UiModCalls.RequireAlive(mod);
+            Pendings[key] = p;  // before the native call: its done() may come at the next UI frame
+        }
+        ulong id = 0;
+        int rc;
+        try
+        {
+            rc = t->Request(owner, target.Value, (uint)screen, &OnDone, (void*)key, &id);
+        }
+        catch
+        {
+            lock (Lock) Pendings.Remove(key);
+            throw;
+        }
+        if (rc != Ok || id == 0)
+        {
+            lock (Lock) Pendings.Remove(key);
+            switch (rc)
+            {
+                case BufferTooSmall:  // Kiln's own bound, not an error of the mod: a result, as the game's refusals
+                    return Task.FromResult(new EntityScreenOpenResult(target, screen, EntityScreenRefusal.Busy,
+                        $"{OpenMax} entity-screen requests are open already (every mod together): try again when one ended"));
+                case ErrUnavailable:
+                    Can(screen, out var why);
+                    throw new KilnUnavailableException(Ui.EntityScreensCapability,
+                        why.Length > 0 ? why : "kiln.ui.entityscreens is not available");
+                case InvalidArgument:
+                    throw new ArgumentException($"kiln.ui.entityscreens refused the request ({target}, {screen})");
+                case Revoked:
+                    throw new InvalidOperationException("the mod is unloading");
+                default:
+                    throw new InvalidOperationException($"Ui.OpenEntityScreen: kiln.ui.entityscreens refused the request ({rc})");
+            }
+        }
+        bool retired;
+        lock (Lock)
+        {
+            p.NativeId = id;
+            retired = !Pendings.ContainsKey(key);
+        }
+        if (retired)
+        {
+            // Unload removed the pending while Request was still returning its id (Retire could not cancel id 0): now
+            // that the id exists, cancel the native request too (an ended one answers NOT_FOUND).
+            t->Cancel(owner, id);
+            return p.Tcs.Task;
+        }
+        if (ct.CanBeCanceled)
+        {
+            var registration = ct.Register(static state =>
+            {
+                var (k, token) = ((long, CancellationToken))state!;
+                Cancel(k, token);
+            }, (key, ct));
+            bool finished;
+            lock (Lock)
+            {
+                finished = !Pendings.ContainsKey(key) || p.Answered;
+                if (!finished) p.Registration = registration;
+            }
+            // done(), cancellation or unload may have won before Register returned: do not leave the registration on
+            // the caller's token once the pending stopped watching it.
+            if (finished) registration.Dispose();
+        }
+        if (mod is { Alive: false }) RemoveOwnedBy(mod);  // unload raced the request: never an orphan
+        return p.Tcs.Task;
+    }
+
+    /// <summary>The token was canceled: the request is cancelled and the task canceled now, unless its result arrived.</summary>
+    private static void Cancel(long key, CancellationToken ct)
+    {
+        Pending? p;
+        lock (Lock)
+        {
+            if (!Pendings.TryGetValue(key, out p) || p.Answered) return;  // the result came first
+        }
+        var t = T;
+        // NOT_FOUND also means kiln-core decided already and done() is queued for its post-frame tick: that result wins.
+        if (t != null && p.NativeId != 0 && t->Cancel(p.Owner, p.NativeId) == NotFound) return;
+        lock (Lock)
+        {
+            if (p.Answered || !Pendings.Remove(key)) return;  // done() won while the native cancel ran
+        }
+        p.Tcs.TrySetCanceled(ct);
+    }
+
+    /// <summary>Unload: the mod's requests are cancelled and their tasks canceled.</summary>
+    internal static void RemoveOwnedBy(ModContext mod)
+    {
+        List<Pending> gone = [];
+        lock (Lock)
+        {
+            foreach (var (k, p) in Pendings.ToArray())
+                if (ReferenceEquals(p.Mod, mod)) { Pendings.Remove(k); gone.Add(p); }
+        }
+        var t = T;
+        foreach (var p in gone)
+        {
+            if (t != null && p.NativeId != 0) t->Cancel(p.Owner, p.NativeId);
+            p.Registration.Dispose();
+            p.Tcs.TrySetCanceled();
+        }
+    }
+
+    internal static EntityScreenRefusal RefusalOf(uint why) => why switch
+    {
+        >= 1 and <= 8 => (EntityScreenRefusal)why,
+        _ => EntityScreenRefusal.NotSeen,  // a reason a newer kiln-core added: not seen open
+    };
+
+    /// <summary>kiln-core's end of a request: on the game's main thread after a UI frame, once.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDone(Result* r, void* user)
+    {
+        try
+        {
+            if (r == null || r->Size < sizeof(Result)) return;
+            var key = (long)user;
+            Pending? p;
+            lock (Lock)
+            {
+                if (!Pendings.TryGetValue(key, out p) || p.Answered) return;  // canceled, unloaded or ended first
+                p.Answered = true;  // token cancellation loses now, but unload still owns the task until completion
+            }
+            var (status, why, text) = (r->Status, r->Why, Text(r->Reason));
+            p.Registration.Dispose();
+            Complete(key, p, status, why, text);
+        }
+        catch (Exception e)
+        {
+            UiEngine.Log(LogLevel.Error, $"Ui.OpenEntityScreen: a result could not be delivered: {e}");
+        }
+    }
+
+    private static void Complete(long key, Pending p, uint status, uint why, string text)
+    {
+        Action work = () =>
+        {
+            lock (Lock)
+            {
+                if (!Pendings.Remove(key)) return;  // unloaded, or the other dispatcher completed first
+                if (p.Mod is { Alive: false } || status == Cancelled) p.Tcs.TrySetCanceled();
+                else if (status == Opened) p.Tcs.TrySetResult(new EntityScreenOpenResult(p.Target, p.Screen, EntityScreenRefusal.None, ""));
+                else if (status == NotOpened) p.Tcs.TrySetResult(new EntityScreenOpenResult(p.Target, p.Screen, RefusalOf(why), text));
+                else p.Tcs.TrySetException(new KilnUnavailableException(Ui.EntityScreensCapability, text.Length > 0 ? text
+                    : status == Failed ? "the game's screens about an entity faulted" : "kiln.ui.entityscreens went unavailable"));
+            }
+        };
+        if (InWorld())
+        {
+            PostToClient(work);
+            // a world that ends before its next step keeps Client.Post's work waiting for the next world: out of the
+            // world, a UI frame completes it instead (the first completion wins)
+            PostToUi(() => WhenOutOfWorld(p, work));
+        }
+        else PostToUi(work);
+    }
+
+    private static void WhenOutOfWorld(Pending p, Action work)
+    {
+        if (p.Tcs.Task.IsCompleted) return;
+        if (!InWorld()) work();
+        else PostToUi(() => WhenOutOfWorld(p, work));
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Lock) Pendings.Clear();
+        Volatile.Write(ref _address, new Lazy<nint>(Find));
+        InWorld = static () => Client.InGame;
+        PostToClient = static work => Client.Post(work);
+        PostToUi = static work => UiKeyDispatch.Post(work, release: true);
+    }
+}

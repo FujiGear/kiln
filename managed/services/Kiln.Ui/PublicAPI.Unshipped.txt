@@ -1,4 +1,34 @@
 #nullable enable
+Kiln.EntityScreenKind
+Kiln.EntityScreenKind.NpcCrafting = 1 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.StationCrafting = 2 -> Kiln.EntityScreenKind
+Kiln.EntityScreenOpenResult
+Kiln.EntityScreenOpenResult.<Clone>$() -> Kiln.EntityScreenOpenResult!
+Kiln.EntityScreenOpenResult.Deconstruct(out Kiln.EntityId Target, out Kiln.EntityScreenKind Screen, out Kiln.EntityScreenRefusal Refusal, out string! Message) -> void
+Kiln.EntityScreenOpenResult.EntityScreenOpenResult(Kiln.EntityId Target, Kiln.EntityScreenKind Screen, Kiln.EntityScreenRefusal Refusal, string! Message) -> void
+Kiln.EntityScreenOpenResult.Equals(Kiln.EntityScreenOpenResult? other) -> bool
+Kiln.EntityScreenOpenResult.Message.get -> string!
+Kiln.EntityScreenOpenResult.Message.init -> void
+Kiln.EntityScreenOpenResult.Ok.get -> bool
+Kiln.EntityScreenOpenResult.Opened.get -> bool
+Kiln.EntityScreenOpenResult.Reason.get -> string?
+Kiln.EntityScreenOpenResult.Refusal.get -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenOpenResult.Refusal.init -> void
+Kiln.EntityScreenOpenResult.Screen.get -> Kiln.EntityScreenKind
+Kiln.EntityScreenOpenResult.Screen.init -> void
+Kiln.EntityScreenOpenResult.Target.get -> Kiln.EntityId
+Kiln.EntityScreenOpenResult.Target.init -> void
+Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.Busy = 9 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.HudHidden = 3 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoUpdate = 4 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoWorkshop = 6 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.None = 0 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotInWorld = 1 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotSeen = 8 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.Replaced = 7 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.TargetGone = 5 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.WorldChanged = 2 -> Kiln.EntityScreenRefusal
 Kiln.GameScreen.CoversWorld.get -> bool
 Kiln.GameTextStyle
 Kiln.GameTextStyle.BossName = 5 -> Kiln.GameTextStyle
@@ -35,7 +65,16 @@ Kiln.UiCharacterPreviewState.Waiting = 0 -> Kiln.UiCharacterPreviewState
 Kiln.UiDraw.Image(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void
 const Kiln.Ui.CharacterPreviewCapability = "ui.character_preview" -> string!
 const Kiln.Ui.ConfirmCapability = "ui.confirm" -> string!
+const Kiln.Ui.EntityScreensCapability = "ui.entity_screens" -> string!
+override Kiln.EntityScreenOpenResult.Equals(object? obj) -> bool
+override Kiln.EntityScreenOpenResult.GetHashCode() -> int
+override Kiln.EntityScreenOpenResult.ToString() -> string!
+static Kiln.EntityScreenOpenResult.operator !=(Kiln.EntityScreenOpenResult? left, Kiln.EntityScreenOpenResult? right) -> bool
+static Kiln.EntityScreenOpenResult.operator ==(Kiln.EntityScreenOpenResult? left, Kiln.EntityScreenOpenResult? right) -> bool
 static Kiln.Ui.CanConfirm.get -> bool
+static Kiln.Ui.CanOpenEntityScreen(Kiln.EntityScreenKind screen) -> bool
 static Kiln.Ui.Confirm(string! title, string! body, string! yes, string! no, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 static Kiln.Ui.ConfirmUnavailableReason.get -> string!
 static Kiln.Ui.CreateCharacterPreview(int width, int height) -> Kiln.UiCharacterPreview!
+static Kiln.Ui.EntityScreenUnavailableReason(Kiln.EntityScreenKind screen) -> string!
+static Kiln.Ui.OpenEntityScreen(Kiln.EntityId target, Kiln.EntityScreenKind screen, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Kiln.EntityScreenOpenResult!>!

@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: MIT
+ * kiln.ui.entityscreens v1, client only, since 0.2.0-dev.32.2 (EMBER #14d). Opens one of the game's own screens about
+ * an entity for the local player, the screen the game opens itself when the player talks to that NPC or uses that
+ * station: an NPC's crafting screen (KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) or a crafting station's
+ * (KILN_UI_ENTITY_SCREEN_STATION_CRAFTING). The game draws it, with its look and input. No game pointer, function,
+ * address or game value reaches the caller.
+ *
+ * The entity: an id of this client's world (on a host the same as the server world's), present there now, with a
+ * crafting workshop (the game reads it from the entity itself). Kiln adds no distance limit: the game's own open path
+ * has none, so an entity the client has, near or far, opens like one the player stands at. Opening a screen grants
+ * nothing: every craft from it is the server's decision, as for a screen the player opened himself.
+ *
+ * One request at a time for the whole client (the HUD shows one screen), first come first asked, at most
+ * KILN_UI_ENTITY_SCREENS_WAITING open at once (every mod together). Kiln asks the game in the local player's next
+ * player-UI update (the entity becomes the screen's target, the previous crafting workshop is cleared, the screen is
+ * selected; the game then reads the entity's workshop itself) and looks in the first such update after a UI frame:
+ * OPENED when the game shows that screen about that entity with its workshop; NOT_OPENED with why
+ * (KILN_UI_ENTITY_SCREEN_WHY_*) otherwise, also when either step does not come within KILN_UI_ENTITY_SCREENS_FRAMES UI
+ * frames. The screen stays the game's: the player's back, another screen or the entity leaving the client's world
+ * closes it as usual.
+ *
+ * Availability (sigdb feature and capability row ui.entity_screens): the game client build Kiln measured this on
+ * (client 26430625), every ui.entity_screens signature resolved, kiln.ui's UI tick, and the one hook kiln-core puts in
+ * at the first status() or request() (a point inside the game's player-UI update). Anything else: status() says
+ * available 0 and why, request() answers UNAVAILABLE. A fault of the game's code that Kiln calls or writes turns it off
+ * for the session: every open request finishes FAILED. done() is called once per request, on the game's main thread
+ * after a UI frame (never inside the game's update or drawing). When the owner is revoked its requests go without a
+ * call. Any thread.
+ */
+#ifndef KILN_UI_ENTITY_SCREENS_H
+#define KILN_UI_ENTITY_SCREENS_H
+#include "../kiln_api.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define KILN_UI_ENTITY_SCREENS_SERVICE "kiln.ui.entityscreens"
+#define KILN_UI_ENTITY_SCREENS_VERSION 1u
+
+#define KILN_UI_ENTITY_SCREENS_WAITING 16u  /* requests open at once (asked or waiting), process-wide */
+#define KILN_UI_ENTITY_SCREENS_FRAMES 30u   /* UI frames each step may take (to be asked, to be seen) */
+#define KILN_UI_ENTITY_SCREENS_REASON 192u  /* bytes of a reason, with its NUL */
+
+/* request()'s screen; KilnUiEntityScreenStatus.screens has bit (1u << kind) for each kind available */
+#define KILN_UI_ENTITY_SCREEN_NPC_CRAFTING 1u      /* an NPC's crafting screen (a survivor's workshop) */
+#define KILN_UI_ENTITY_SCREEN_STATION_CRAFTING 2u  /* a crafting station's crafting screen */
+
+/* KilnUiEntityScreenResult.status */
+#define KILN_UI_ENTITY_SCREEN_OPENED 1u       /* the game shows the screen about the entity */
+#define KILN_UI_ENTITY_SCREEN_NOT_OPENED 2u   /* the game did not show it: why says why */
+#define KILN_UI_ENTITY_SCREEN_CANCELLED 3u    /* cancel() */
+#define KILN_UI_ENTITY_SCREEN_UNAVAILABLE 4u  /* the feature went unavailable before an answer */
+#define KILN_UI_ENTITY_SCREEN_FAILED 5u       /* a fault of the game's code: off for the session */
+
+/* KilnUiEntityScreenResult.why, for NOT_OPENED (0 otherwise) */
+#define KILN_UI_ENTITY_SCREEN_WHY_NONE 0u
+#define KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_WORLD 1u   /* no local player in a client world when it was requested */
+#define KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED 2u  /* the client world ended (or another began) before it showed */
+#define KILN_UI_ENTITY_SCREEN_WHY_HUD_HIDDEN 3u     /* the game showed no HUD the whole wait (loading, UI hidden) */
+#define KILN_UI_ENTITY_SCREEN_WHY_NO_UPDATE 4u      /* the local player's player-UI update did not come in the wait */
+#define KILN_UI_ENTITY_SCREEN_WHY_TARGET_GONE 5u    /* the entity is not in this client's world (gone, never there) */
+#define KILN_UI_ENTITY_SCREEN_WHY_NO_WORKSHOP 6u    /* the entity has no crafting workshop the game can show */
+#define KILN_UI_ENTITY_SCREEN_WHY_REPLACED 7u       /* another screen or entity took the HUD before it showed */
+#define KILN_UI_ENTITY_SCREEN_WHY_NOT_SEEN 8u       /* asked, but no later update came in the wait to see it */
+
+typedef struct KilnUiEntityScreenStatus {
+    uint32_t size;       /* sizeof(KilnUiEntityScreenStatus): set by the caller */
+    uint32_t available;  /* 1: request() asks the game; 0: reason says why not */
+    uint32_t screens;    /* bit (1u << kind) for each KILN_UI_ENTITY_SCREEN_* kind request() takes; 0 when unavailable */
+    uint32_t pending;    /* requests not finished (the one asked and those waiting) */
+    char reason[KILN_UI_ENTITY_SCREENS_REASON]; /* why available is 0; "" otherwise. UTF-8, NUL-terminated */
+} KilnUiEntityScreenStatus;
+
+typedef struct KilnUiEntityScreenResult {
+    uint32_t size;      /* sizeof(KilnUiEntityScreenResult) */
+    uint32_t status;    /* KILN_UI_ENTITY_SCREEN_OPENED .. FAILED */
+    uint64_t id;        /* the request's id (request's *id) */
+    KilnEntity target;  /* the entity it was about */
+    uint32_t screen;    /* the KILN_UI_ENTITY_SCREEN_* kind */
+    uint32_t why;       /* KILN_UI_ENTITY_SCREEN_WHY_* for NOT_OPENED; 0 otherwise */
+    uint32_t reserved;  /* 0 */
+    char reason[KILN_UI_ENTITY_SCREENS_REASON]; /* NOT_OPENED, CANCELLED, UNAVAILABLE, FAILED: why; "" for OPENED */
+} KilnUiEntityScreenResult;
+
+/* The end of a request: once, on the game's main thread after a UI frame. `result` is borrowed for the call. */
+typedef void(KILN_CALL* KilnUiEntityScreenDoneFn)(const KilnUiEntityScreenResult* result, void* user);
+
+typedef struct KilnUiEntityScreensApi {
+    KilnServiceHeader header; /* { sizeof(KilnUiEntityScreensApi), KILN_UI_ENTITY_SCREENS_VERSION } */
+    /* Puts the hook in once when it is not in yet (a hook briefly stops the game's other threads) and fills *out
+     * (out->size set first). INVALID_ARGUMENT: out NULL or too small. */
+    KilnResult(KILN_CALL* status)(KilnUiEntityScreenStatus* out);
+    /* Asks the game to show `screen` about `target` to the local player. OK: *id is its id (never 0) and done(user) is
+     * called once with its end. UNAVAILABLE: not available here (status() says why), or a kind this build does not
+     * open (status().screens). BUFFER_TOO_SMALL: KILN_UI_ENTITY_SCREENS_WAITING requests are open already.
+     * INVALID_ARGUMENT: owner 0, target 0, screen 0, done or id NULL. REVOKED: a retired owner. Every answer but OK
+     * leaves *id 0 (when id is not NULL) and never calls done. */
+    KilnResult(KILN_CALL* request)(KilnOwner owner, KilnEntity target, uint32_t screen, KilnUiEntityScreenDoneFn done,
+                                   void* user, uint64_t* id);
+    /* OK: the owner's request `id` had not ended; done() gets CANCELLED after the next UI frame. A request the game
+     * was asked already is not taken back: the screen stays as the game has it. NOT_FOUND: no such request of this
+     * owner, or it has ended (its done() is coming or came). INVALID_ARGUMENT: owner or id 0. */
+    KilnResult(KILN_CALL* cancel)(KilnOwner owner, uint64_t id);
+} KilnUiEntityScreensApi;
+#ifdef __cplusplus
+}
+static_assert(sizeof(KilnUiEntityScreenStatus) == 208);
+static_assert(offsetof(KilnUiEntityScreenStatus, screens) == 8);
+static_assert(offsetof(KilnUiEntityScreenStatus, pending) == 12);
+static_assert(offsetof(KilnUiEntityScreenStatus, reason) == 16);
+static_assert(sizeof(KilnUiEntityScreenResult) == 224);
+static_assert(offsetof(KilnUiEntityScreenResult, id) == 8);
+static_assert(offsetof(KilnUiEntityScreenResult, target) == 16);
+static_assert(offsetof(KilnUiEntityScreenResult, screen) == 20);
+static_assert(offsetof(KilnUiEntityScreenResult, why) == 24);
+static_assert(offsetof(KilnUiEntityScreenResult, reason) == 32);
+static_assert(sizeof(KilnUiEntityScreensApi) == 32);
+static_assert(offsetof(KilnUiEntityScreensApi, status) == 8);
+static_assert(offsetof(KilnUiEntityScreensApi, request) == 16);
+static_assert(offsetof(KilnUiEntityScreensApi, cancel) == 24);
+#endif
+#endif

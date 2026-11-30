@@ -107,6 +107,7 @@ internal static class ServiceNames
         "kiln.ui.blocks",
         "kiln.ui.chest",
         "kiln.ui.confirm",
+        "kiln.ui.entityscreens",
         "kiln.ui.hudline",
         "kiln.ui.input",
         "kiln.ui.inventory",
