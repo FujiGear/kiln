@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Read-only exact-build checks for kiln.combat.shelter's buffs (sigdb feature combat.shelter.buffs;
-sigdb/symbols/server.d/combat-shelter.json; docs/re/abilities.md section 12). These tests never execute a game binary.
+sigdb/symbols/server.d/combat-shelter.json; docs/re/abilities.md section 13). These tests never execute a game binary.
 
 What they pin, on client 26430625 and server 26430253:
 - applyBuff (0x91f30b26, argc 5) as the server world's setup registers it, at the reviewed address, with the body the
@@ -41,7 +41,7 @@ SHA = {"client": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c
        "server": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"}   # server 26430253
 ENV = {"client": "KILN_SHELTER_CLIENT_EXE", "server": "KILN_SHELTER_SERVER_EXE"}
 FEATURE = "combat.shelter.buffs"
-# (client rva, server rva), from the static reading in docs/re/abilities.md section 12
+# (client rva, server rva), from the static reading in docs/re/abilities.md section 13
 SITES = {
     "combat/shelter.ApplyBuff": (0x3DB990, 0x17CB50),
     "combat/shelter.IterSelf": (0x9BF9E0, 0x65B870),

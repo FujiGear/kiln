@@ -564,6 +564,21 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   trap's), the player's own hits on creatures, and damage that is no hit (falls, drowning, the Shroud). Cost while any
   player is sheltered: a bit test per hit, and for a hit on a sheltered player one Faction read of its attacker (and one
   DynamicAggro lookup for a trap's faction); nothing at all otherwise.
+- **Buffs.** No buff or debuff of a creature that is not on the players' side reaches a sheltered player: an enemy's poison,
+  burning, acid, frost, tar or Shroud, whoever its attack was aimed at, and the ticks of a lingering acid, fire or fog pool it
+  left. Every buff an impact program gives goes through the game's `applyBuff` native (its other callers are the game's own:
+  food and potions an actor uses on itself, hunger, a buff's follow-up, ground, wetness, cold), so kiln.combat attaches a
+  Before handler to it (kiln.abilities' `native_attach`; no hook of its own) while anyone is sheltered, and let go about 30 s
+  after the last hold ends. For a call whose target is a sheltered player it reads the applying impact (the source the game
+  passes on: the iterator's entity), its ImpactHierarchy root (an enemy's attack, its projectile, its explosion and its pool all
+  have the enemy as root), and decides by the hit rule above on the root, else the impact itself (the impact's own Faction
+  when the root's does not read: an enemy gone while its pool lingers); a dropped call is answered as the game answers a buff
+  it does not apply (error 0, value 0: every vanilla call ignores it). Unchanged: the player's own buffs (food, potions,
+  spells), other players', pets', allies' and villagers', a trap's or hazard's (a fire trap's burn, a fog barrel's Shroud: no
+  creature behind them), and environmental ones (a campfire, a jump pad, the ground, water, cold, hunger). Cost, only while
+  anyone is sheltered: Kiln's thunk on each applyBuff call and a bit test; for a sheltered target the game's IterSelf, one
+  ImpactHierarchy read and one or two Faction reads (and a DynamicAggro lookup for a trap's faction). Evidence:
+  docs/re/abilities.md 13.
 - **Aggro.** Enemies don't pick a sheltered player as a target, and let go of one they have: kiln.npcai answers "not
   hostile" for the player in the game's `Hostile(Faction*, Faction*)` leaf (the shield it keeps for civilian villagers),
   so the enemies' target gather by sight and their alarm events skip the player; and about every 5th Pre (0.2 s)
@@ -584,29 +599,37 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   `combat.shelter` when the table or the hit hook is not there. Server world only (a dedicated server or the host of a
   local game).
 - **Capability** `combat.shelter` (kiln-combat.dll at its load): on with the hit hook (`combat.hits`). Its text says
-  whether the aggro part runs: `hits: true; aggro: true`, or `hits: true; aggro: false (why)` when kiln.npcai's faction
-  hooks or the reflected DynamicAggro / SelectedTargets layout are not there (then hits still drop, but enemies may keep
-  chasing and swinging). kiln.log: `shelter: aggro on: ...` or `shelter: aggro off, hits only: ...`, `shelter: layout:
-  DynamicAggro 0xb20 ...`, the first dropped hit, cleared slot and released target, and the holds a leave or a world stop
-  ended.
+  whether the aggro and buffs parts run: `hits: true; aggro: true; buffs: true`, `aggro: false (why)` when kiln.npcai's
+  faction hooks or the reflected DynamicAggro / SelectedTargets layout are not there (then hits still drop, but enemies may
+  keep chasing and swinging), `buffs: false (why)` when sigdb's `combat.shelter.buffs` does not resolve, its captured layout
+  differs, kiln.abilities has no native attachments, the reflected `ImpactHierarchy.rootImpactId` is missing, or kiln.abilities
+  refused the attachment (then enemies' debuffs still land). kiln.log: `shelter: aggro on: ...` or `shelter: aggro off, hits
+  only: ...`, `shelter: layout: DynamicAggro 0xb20 ...`, `shelter: buffs: ready (...)` or `shelter: buffs off: ...`,
+  `shelter: buffs: attached to applyBuff ...` (kiln.abilities logs each attachment too), the first dropped hit, buff, cleared
+  slot and released target, and the holds a leave or a world stop ended.
 - **Limits.** An `EntityHurtEvent` handler may still see an enemy's hit on a sheltered player: the hit is held for the
   handlers first and dropped when it applies (as for a civilian villager). Fall, drowning and Shroud damage are not
-  covered; god mode (`SetInvulnerable`) is the tool for those. Nor are the status effects an enemy's attack puts on its
-  targets (poison, fire, acid, frost: 62 enemy impact templates carry a buff config): the attack's impact program applies
-  them with `applyBuff` beside `applyDamage`, before and apart from the hit Kiln drops, so an area attack or a lingering
-  zone aimed at someone else can still poison or burn a sheltered player, and a debuff's own damage over time lands
-  unless its hit names the enemy as its source (not checked). With aggro on, enemies don't attack the sheltered player
-  themselves. What a dropped hit does not do: the hit's HitEvent is sent inside applyHitToEntity (the `+0x14C` test at
-  server `0x1916d4`, the sends at `0x191736` and `0x19181f`), so a hit dropped before it brings no stagger, push-back
-  or hit reaction.
+  covered; god mode (`SetInvulnerable`) is the tool for those. Of an enemy's status effects, two things are left. A debuff
+  already running when the hold starts stays on the player until it runs out: its damage ticks are hits of the enemy and
+  drop, its follow-ups are the enemy's buffs and drop too, but a slow or another effect of its own keeps working until then
+  (a mod that wants it gone at once removes it with `Abilities.RemoveBuff`). And what an enemy's impact does to a player's
+  attributes without a hit or a buff is not covered: the fog zones' drain of the Shroud timer (`FogResistance`, whole
+  seconds; 19 enemy templates: the Fogger Jelly's fog streams, the fog grenades and spit zones, the Vorgoth's organs; 1 s
+  every 0.48 s through `setAttribute`), the bat's and the Fogger Heavy's mana drain and the fog dragon's Germinate stamina
+  drain (`changeAttributeValue`). A mod's own `Abilities.Natives.Wrap` of applyBuff (the older job-thread wrap) runs before
+  every attachment: when it lets the game's native run, the buff is applied. What a dropped hit does not do: the hit's
+  HitEvent is sent inside applyHitToEntity (the `+0x14C` test at server `0x1916d4`, the sends at `0x191736` and
+  `0x19181f`), so a hit dropped before it brings no stagger, push-back or hit reaction.
 - **C table** `kiln.combat.shelter` v1 (`native/core/abi/services/kiln_combat_shelter.h`): `hold(owner, player, &id)`
   (tick), `release(id)`, `release_owner(owner)`, `sheltered(entity)`, `list(out, capacity)`, `status`
-  (`hits`, `aggro`, `players`, `holds`, the counters `dropped_hits`, `cleared_slots`, `dropped_targets`, `kept_targets`,
-  `ended`, and `detail`). kiln.npcai reads `list` in its Pre.
-- **Tests.** Host: `native/services/combat/tests/run.sh` (`shelter_test.cpp`: holds, the hit rule, the aggro plan, the row
-  text; ASan/UBSan and TSan) and `native/services/npcai/tests/run.sh` (`shelter_test.cpp`: the shield of sheltered
-  players). Managed: `managed/tests/Kiln.Contract.Tests/ShelterTests.cs` (fake table). Lab: `mods/tests/shelter-test`
-  (`/sht run` and `/sht hold`, typed by a lab bot).
+  (`hits`, `aggro`, `players`, `holds`, `buffs`, the counters `dropped_hits`, `cleared_slots`, `dropped_targets`,
+  `kept_targets`, `ended`, `dropped_buffs`, and `detail`: why aggro or buffs is off). kiln.npcai reads `list` in its Pre.
+- **Tests.** Host: `native/services/combat/tests/run.sh` (`shelter_test.cpp`: holds, the hit rule, the buff rule over a fake
+  program instance and world, the aggro plan, the row text; ASan/UBSan and TSan) and `native/services/npcai/tests/run.sh`
+  (`shelter_test.cpp`: the shield of sheltered players). sigport: `tools/sigport/tests/test_combat_shelter.py` (applyBuff, its
+  argument reads, IterSelf and the answer on both exes, applyBuffCore's seven callers). Managed:
+  `managed/tests/Kiln.Contract.Tests/ShelterTests.cs` (fake table, the status layout). Lab: `mods/tests/shelter-test`
+  (`/sht run`, `/sht buffs` and `/sht hold`, typed by a lab bot).
 - **Lab results** (a dedicated lab server, server 26430253, one lab bot, a Vukah spawned 1.5 m from it; 18 PASS, 0 FAIL):
   unsheltered, the Vukah targeted the bot within 15 steps and its swing took 48 of 100 health; sheltered, the first swing
   after the hold was dropped (`shelter: a hit of 6793 (faction 3) on sheltered player 16 did not land`), the next scan
@@ -618,3 +641,17 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   bot within 9 steps), and while sheltered `Combat.Damage` with a spawned `Trap_Wall_Fireball` (HitAll) and a
   `Prop_Castle_TargetDummy_TrainingDoll_01` (Environment) as the attacker Applied, with the Vukah set to HitOthers (it
   keeps its DynamicAggro) Dropped. A real trap or fog barrel going off next to a sheltered player was not seen.
+  The buffs lab (`/sht buffs`, the same server, one lab bot; 18 PASS, 0 FAIL, run r5 of
+  /mnt/Dongus/kiln-wave/dev31/out/dev32-shelter-buffs/lab): a poison spider (`Enemy_Wildbeast_SpiderAnt_Poison_Ranger`
+  3 m away, held on the bot with `PreferTarget`) poisoned the bot with its own spit within 10 s, and its spit
+  (`Projectile_Enemy_Wildbeast_SpiderAnt_Acid`) had the spider as its ImpactHierarchy root; unsheltered, the game's applyBuff
+  from an impact rooted at the spider, the Scavenger Bully's melee poison explosion and the Scavenger mage's acid pool, both
+  run with the spider as root, poisoned the bot (applyBuff answered 1). Sheltered: each of them answered 0 and gave nothing
+  (`shelter: a buff of 6800 (faction 6; applied by 6824, ...) on sheltered player 16 was not applied`; the explosion's hit
+  dropped too, the pool's 18 ticks in 3 s all 0), and in 20 s with the spider holding the bot as its target no poison came
+  (the aggro part kept it from attacking); a wall trap as the root, the bot's own applyBuff and a pool with no root and a
+  hazard's faction still applied. Unsheltered again, the spider's spit poisoned the bot again. A poison from just before the
+  hold: unsheltered its ticks took 4 x 6 health in 5 s, attacker the spider and source the buff entity; sheltered right after
+  it landed, no tick landed, and the debuff ran out. kiln.abilities logged the attachment at the hold (`attachment 1: native
+  0x91f30b26, Before, ...`) and again at the later one after the 30 s let-go. Not seen: a real enemy's area attack aimed at
+  someone else, a real lingering pool an enemy left, and a hosted game.

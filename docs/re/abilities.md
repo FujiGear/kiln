@@ -959,3 +959,74 @@ own paths (`docs/kiln/services/gamedata.md` "Paths"), which the raw map does not
 (the time its program waits on) is one place in the record: the registry composes an edit of either as that named field's edit. Which key
 that is comes from the game's own records; a data pack that sets the buff's `impact` or adds a config can move it in a world, which the
 live binder checks (adding-a-registry.md P114).
+
+## 13. Who applies a buff: applyBuff, its source, and the shelter (dev32/shelter-buffs; server f0d824be, build 26430253; client 5d9ef2f1, build 26430625) **[dis] [data]**
+Evidence for `Combat.Shelter`'s buffs (docs/kiln/services/combat.md "Shelter", `kiln_combat_shelter.h`; sigdb
+`server.d/combat-shelter.json`, feature `combat.shelter.buffs`; `tools/sigport/tests/test_combat_shelter.py`). Static, capstone
+over read-only copies of both exes; game data decoded offline with tools/kfc and tools/impact from the lab base install (and the
+client install's English text for buff names). Scratch: `/mnt/Dongus/kiln-wave/dev31/out/dev32-shelter-buffs/re/`.
+
+**applyBuff [dis].** Registered by the server world's setup as hash `0x91f30b26` (FNV-1a of `ApplyBuff`), argc 5 (S `0x2371db`,
+C `0x49f10b`); the function is S `0x17cb50`, C `0x3db990`, instruction for instruction the same (natives.json's client `0x3db8b0`
+is an older client's). `Result* fn(Result* out, Slice<u32>* args, NativeCtx* ctx)`:
+- `args = [rdx]`, the layout `[ctx]`, the data `[ctx+0x10]`. `args[0]` the BuffTypeReference, `args[1]` the target
+  (`ecs.EntityId`), `args[2]` a DamageSetup, `args[3]` an item, `args[4]` the lifetime; a connected argument is the variable at
+  data + `layout[low 16 bits].offset` (`+0x0e` of the 24-byte ImpactVariable). Buff or target not connected: error `0x18`
+  (`0x17cf49`). Target 0 or a zero buff reference: error 0, value 0, nothing applied.
+- FNV-1a of the reference (`0x40720`), GetBuffType (`0x933700`); an unknown buff logs and answers value 0.
+- `applyBuffCore(out, target, source, BuffType*, context)` (S `0x15e130`, C `0x3b3540`) at `0x17cf19` with `edx` = the target
+  and `r8d = *IterSelf([[ctx+0x30]])` (`0x65b870`, the core's `world/CurrentEntityId`): the **source is the iterator's entity**,
+  the impact entity whose program called applyBuff. The answer: error 0, value 1 when applyBuffCore's result byte is 0 (applied),
+  value 0 otherwise (`0x17cf1e..0x17cf3a`). Every one of the 286 vanilla calls (162 programs) pops it.
+- **What the buff entity inherits.** applyBuffCore reads the source's ImpactHierarchy through the iterator's accessor (`[iterator
+  +0x168]`, the one `combat/pvp.acc_hierarchy` names; read at `0x15e696`) and gives the new buff entity that hierarchy with the
+  iterator's entity as parent (`0x15e750..0x15e778`); a source with no ImpactHierarchy (an actor applying to itself) becomes the
+  root (`0x15e6a7`). So the buff of an enemy's attack has the enemy as its root, as the attack's impact, projectile, explosion and
+  the pool it leaves do (spawnEntity under the impact hierarchy).
+
+**applyBuffCore's other callers [dis].** Seven functions call it directly, the same on both exes (the test pins them by their
+program descriptors): applyBuff, and six the game runs on its own, none of them an enemy's attack: `actor_apply_buff`
+(S `0x75bc0`; an actor's sequence `ApplyBuffEvent` on itself: food, drinks, potions, bandages), `thirst_and_hunger` (S `0x5ddd0`),
+`update_buffcontainer` (S `0x5e400`, through S `0x5d740`, its only callers: a buff's `onTimeout.followUp` when it ends),
+`movement_collider` (S `0xfe790`; ground-material buffs), `actor_wet_soaked_apply` (S `0x219b90`) and `daytime_temp`
+(S `0x21aca0`). **Every buff an impact program gives goes through applyBuff**, so answering applyBuff covers an enemy's
+attacks, area attacks aimed at someone else and lingering pools alike.
+
+**The game data [data].** Of 12,269 templates, 422 run one of the 162 programs that call applyBuff; 172 of them have Enemy or
+Boss in their name, and 72 of those give a buff (a BuffImpactConfig of the template bound to the call's config id, or the
+program's own initial value): 21 buff types in the Debuff slot (Poisoned, Burning, Ablaze, Shroud Fire, Shroud Burn, In Deadly
+Shroud, Frost Slow and unnamed ones such as the Scavenger mage's acid `0x3ce1aaf6`), 3 TerrainDebuff (Snapjaw Bile, Frost Slow:
+the crocodile's mud and tar mortars, ice bolts), and 4 in the Buff slot (an enemy's own: the Vukah shaman totem, the scavenger
+support's encourage, a soaked marker on itself; and the Vorgoth's Shroud bombardment `0x7b138a15`). The lingering pools are
+impacts of their own: `Zone_Enemy_Scavenger_MageHeavy_Acid` (program `47746ed5`) waits 0.48 s, keeps its collision stream's
+enemies (`filterFriends`, inverted) and calls `applyBuff(DebuffType, otherRootEntity, DamageSetup)` twice per entity: the pool's
+damage is the debuff's. Traps and hazards give theirs the same way (`Prop_Fire_Burn_Debuff_*`, `Zone_Prop_Fog_Barrel*` HitAll,
+the jump pads' zones), with no creature behind them.
+
+**What else an enemy's impact does to a player without a hit or a buff [data].** Three programs change a player's attribute
+directly: `ed303974` and `be53b7e9` (19 enemy templates: the Fogger Jelly's fog streams and zones, the fog grenades and spit zones
+of the infested boar, cyclops, critter queen, fog monstrosity, spitter plant and rangers, the Vorgoth's organs) take 1 from the
+`FogResistance` attribute (`50749714-…`, the Shroud timer in whole seconds: docs/re/rules.md) of each player inside every 0.48 s (`fetchAttribute`, `add` -1, `setAttribute`) beside
+their `applyBuff`; `77bea00e` (the bat's shock scream, the Fogger Heavy's three shock waves) changes mana with
+`changeAttributeValue`; `a561432e` (the fog dragon's five Germinate projectiles) changes stamina the same way. The shelter drops
+none of these (not a hit, not a buff).
+
+**A buff already running [data] [rt].** The Poisoned debuff's own program (`0f6f5e4a`, Debuff `0xc1c49a48`, 6 s, Replace) ticks
+with `applyDamage(_, GetDefaultTarget, GetDefaultTarget, …)` and gives its follow-up Hemotoxication with `applyBuff`, both from the
+buff entity, whose root is the enemy (above). The lab (dev32/shelter-buffs r3 to r5): the ticks of a poison the enemy's blast put on are
+hits whose attacker is the enemy and whose source is the buff entity (4 ticks of 6 in 5 s unsheltered), so the shelter's hit rule
+drops them (0 ticks, health unchanged, when the hold starts right after the poison landed); the debuff itself stays on the player
+until it runs out (6 s).
+
+**The shelter's attachment.** kiln.combat attaches a Before handler to `0x91f30b26` through kiln.abilities' `native_attach`
+(every program and site, priority 1000) while anyone is sheltered: kiln.abilities' thunk takes the place of the game's function
+pointer in the server world's native registry, so the game's code is not patched (no detour, no 14-byte jump, no register or flag
+state to keep; a fault in Kiln's part runs the game's native). For a call whose target (`args[1]`, read as the native reads it) is
+a sheltered player, it reads the source with the game's IterSelf on the call's own iterator, the source's ImpactHierarchy root
+(the reflected `rootImpactId`, +4), and the Faction (and for a trap's faction the DynamicAggro) of the root, else the source (the
+source's own Faction when the root's does not read: an enemy gone while its pool lingers), and answers error 0, value 0 when the
+hit rule would drop a hit of that creature. The sigdb fragment pins the registration, the argument reads, the IterSelf call and
+the answer, and the five constants kiln.combat checks at its load (`target_arg` 4, `var_offset` 0x0e, `ctx_data` 0x10, `ctx_iter`
+0x30, `applied` 1). Lab (docs/kiln/services/combat.md "Shelter", lab results): a real spider spit's ImpactHierarchy root is the
+spider, so the shelter judges its poison by the spider; the spit itself was not seen on a sheltered player (with the aggro part
+on, the spider did not attack the bot while it was sheltered).

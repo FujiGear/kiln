@@ -2,7 +2,7 @@
  * kiln.combat.shelter v1 (Kiln 0.2.0-dev.32 next patch): a player who is no one's target. Published by kiln-combat.dll.
  * Managed face: Kiln.Combat's Combat.Shelter / Combat.IsSheltered. Usage: docs/kiln/services/combat.md ("Shelter");
  * evidence: docs/re/npc-internals.md 3.7 (enemy_combat_targets' aggro slots), docs/re/villager-combat.md (the civilian path
- * this extends to players), docs/re/abilities.md 12 (applyBuff and who applies a buff).
+ * this extends to players), docs/re/abilities.md 13 (applyBuff and who applies a buff).
  *
  * While a player (entity 1..1023) has at least one hold:
  *  - hits: no hit of a creature that is not on the players' side lands on them (kiln.combat's applyHitToEntity hook, the
@@ -24,10 +24,11 @@
  *    burn, a jump pad: no creature behind them; ground, water, cold, hunger and rest: the game applies those itself,
  *    not through applyBuff). A kiln.abilities Before attachment on applyBuff (sigdb feature combat.shelter.buffs; no
  *    hook of its own), attached while anyone is sheltered; cost per applyBuff call then: a bit test, and for a sheltered
- *    target the source, its root and one or two Faction reads. Not covered: an enemy's buff already running when the
- *    hold starts (its damage ticks are hits of the enemy, dropped above; its other effects run out), and what an
- *    enemy's impact does to a player's attributes directly (the fog zones' Shroud-time drain, a shock wave's mana drain,
- *    a dragon spore's stamina drain: setAttribute / changeAttributeValue, no buff). Evidence: docs/re/abilities.md 12;
+ *    target the source, its root and one or two Faction reads. Not covered: an enemy's debuff already running when the
+ *    hold starts stays until it runs out (its damage ticks are hits of the enemy and drop, its follow-up buffs drop, its
+ *    own other effects keep working), and what an enemy's impact does to a player's attributes directly (the fog zones'
+ *    drain of the Shroud timer, a shock wave's mana, a dragon spore's stamina: setAttribute / changeAttributeValue, no
+ *    buff). Evidence: docs/re/abilities.md 13;
  *  - aggro (status.aggro): kiln.npcai answers "not hostile" for the player in the game's Hostile(Faction*, Faction*)
  *    leaf, so enemies' target gather and alarm events skip them (the villager shield), and about every 5th Pre
  *    kiln.combat clears every aggro slot of an enemy (a creature with DynamicAggro, not on the players' side) that

@@ -27,8 +27,10 @@ public static unsafe partial class Combat
     /// them none. Applied as before: the player's own buffs (food, potions, spells), those of other players, pets, allies
     /// and villagers, a trap's or hazard's (a fire trap's burn, a fog barrel's Shroud), and environmental ones (a campfire,
     /// a jump pad, the ground, water, cold, hunger). Not covered: an enemy's debuff already running when the hold starts
-    /// (its damage ticks are the enemy's hits, so they drop; its other effects run out), and an enemy's area that changes
-    /// an attribute directly instead of with a buff (a fog zone's Shroud time, a shock wave's mana).</para>
+    /// stays until it runs out (its damage ticks are the enemy's hits, so they drop; a slow of its own keeps working; remove
+    /// it with <c>Abilities.RemoveBuff</c> if your mod wants it gone), and an enemy's
+    /// area that changes an attribute directly instead of with a buff (a fog zone's drain of the Shroud timer, a shock
+    /// wave's mana).</para>
     /// <para>Kiln provides the mechanism; where it applies (a safe zone, a cutscene, an AFK rule) is the mod's choice.</para>
     /// <para>Capability <c>combat.shelter</c>: on when the hits part works here. Its text says whether the aggro part does
     /// too (<c>aggro: true</c>; <c>aggro: false (why)</c> when kiln.npcai's faction hooks or the reflected aggro layout are
