@@ -13,7 +13,9 @@
 //   - dev.32 round 2: buffs.magnitude (the buff's one whole or fractional config, as perks.value), buffs.tick.interval (the time
 //     config by the buff's Impact program, regmap "programs"), abilities.length (the first part's length);
 //   - reg-abilities 2a: individual release times, impulse durations and pushes: read/write/revert, relative add, another mod's
-//     live write of the same slot, and length changes refused. Flags, impact configs and timing/list overlaps are not bound here.
+//     live write of the same slot, and length changes refused;
+//   - reg-abilities 2b: per-event flags and configs (absent reads null, targeted absence and not_exact refuse), and individual
+//     list time edits taken out of the first timing moment (the first remaining event anchors it).
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
@@ -35,6 +37,9 @@ constexpr size_t BURN_SHOCK_WAIT = BURN_AT + 0xc0;
 const uint8_t SHOCK_PROGRAM[16] = {0x11, 0xdc, 0x15, 0x06, 0x84, 0x3b, 0x40, 0x34, 0x8d, 0x54, 0x6a, 0x17, 0xdf, 0xc9, 0x68, 0x2a};
 constexpr size_t CAST_LENGTH = CAST_AT + 0x100;
 constexpr size_t IMPULSE0 = CAST_AT + 0x200, IMPULSE1 = CAST_AT + 0x240;
+// reg-abilities 2b: a second payment, their masks, one own mana cost, and two buff events (only the first has an own duration).
+constexpr size_t PAY1 = CAST_AT + 0x300, COST_MASK0 = CAST_AT + 0x310, COST_MASK1 = CAST_AT + 0x311, COST_MANA = CAST_AT + 0x318;
+constexpr size_t BUFF_EVENT0 = CAST_AT + 0x340, BUFF_EVENT1 = CAST_AT + 0x360, BUFF_EVENT_DURATION = CAST_AT + 0x380;
 // 51a10f44-8a11-46e4-90a1-ff5abd0b8b9b as registry_live_test.cpp's guid_text prints it (the bytes in memory order; kiln.content's
 // game.cpp prints the game's keen::Guid layout, u32 u16 u16 little-endian, which tools/kfc's decode and regmap/common use)
 const uint8_t BURN_PROGRAM[16] = {0x51, 0xa1, 0x0f, 0x44, 0x8a, 0x11, 0x46, 0xe4, 0x90, 0xa1, 0xff, 0x5a, 0xbd, 0x0b, 0x8b, 0x9b};
@@ -89,6 +94,8 @@ void gd_world() {
         mem<int64_t>(at, 300'000'000ll), mem<int64_t>(at + 8, i ? 400'000'000ll : 200'000'000ll);
         for (size_t k = 0; k < 6; ++k) mem<float>(at + 16 + k * 4, static_cast<float>(k + 1 + i * 3));
     }
+    mem<int64_t>(PAY1, 700'000'000ll), mem<uint8_t>(COST_MASK0, 0x85), mem<uint8_t>(COST_MASK1, 0x42), mem<int32_t>(COST_MANA, 100);
+    mem<int64_t>(BUFF_EVENT0, 400'000'000ll), mem<int64_t>(BUFF_EVENT1, 600'000'000ll), mem<int64_t>(BUFF_EVENT_DURATION, 5'000'000'000ll);
     mem<int32_t>(BURN_EXTRA, 7), mem<uint8_t>(BURN_PUSH, 1), mem<int64_t>(BURN_SHOCK_WAIT, 200'000'000ll);
 }
 
@@ -163,6 +170,29 @@ void gd_sections() {
                 ++k;
             }
     }
+    const std::string costs = "subSequences[0].events[keen::actor::PayUsageCost";
+    S.lists[{CAST, costs + "#*]"}] = 2;
+    Field mask;
+    mask.bytes = 1, mask.vt = KILN_CV_INT, mask.writable = true, mask.enum_kind = KILN_CONTENT_FLAGS;
+    mask.en = std::make_shared<EnumInfo>();
+    mask.en->values = {{"Stamina", 0}, {"Mana", 1}, {"FuelAmount", 2}, {"FuelCharges", 3}, {"SpecialAbility", 4}};
+    for (size_t i = 0; i < 2; ++i) {
+        const std::string prefix = costs + "#" + std::to_string(i) + "].";
+        S.slots[{CAST, prefix + "time"}] = slot(A(i ? PAY1 : PAY0), time_field(), GD_SEQUENCES, CAST, 50 + i * 2);
+        S.slots[{CAST, prefix + "ignoreCostMask"}] = slot(A(i ? COST_MASK1 : COST_MASK0), mask, GD_SEQUENCES, CAST, 51 + i * 2);
+        for (const char* id : {"0x727d7f78", "0xaf236ece", "0xc8492400", "0xe99aaff8", "0x2de5f1f5"})
+            if (i == 0 && std::string(id) == "0xaf236ece") S.slots[{CAST, prefix + "impactValues." + id}] = slot(A(COST_MANA), dmg, GD_SEQUENCES, CAST, 54);
+            else S.absent.insert({CAST, prefix + "impactValues." + id});
+    }
+    const std::string buffs = "subSequences[0].events[keen::actor::ApplyBuffEvent";
+    S.lists[{CAST, buffs + "#*]"}] = 2;
+    for (size_t i = 0; i < 2; ++i) {
+        const std::string prefix = buffs + "#" + std::to_string(i) + "].";
+        S.slots[{CAST, prefix + "time"}] = slot(A(i ? BUFF_EVENT1 : BUFF_EVENT0), time_field(), GD_SEQUENCES, CAST, 55 + i);
+        if (i == 0) S.slots[{CAST, prefix + "impactValues.0xbee6d4a9"}] = slot(A(BUFF_EVENT_DURATION), time_field(), GD_SEQUENCES, CAST, 57);
+        else S.absent.insert({CAST, prefix + "impactValues.0xbee6d4a9"});
+    }
+    S.events[{CAST, "keen::actor::ApplyBuffEvent"}] = {slot(A(BUFF_EVENT0), time_field(), GD_SEQUENCES, CAST, 55)};
 }
 
 void install_hooks(RegistryLive& in) {
@@ -171,7 +201,7 @@ void install_hooks(RegistryLive& in) {
     in.nums["buffs|game:buff_cdbe9c80"] = BUFF, in.nums["buffs|game:buff_748645cd"] = BURN;
     for (const char* f : {"buffs.duration", "buffs.stacking", "buffs.kind", "abilities.timing.release", "abilities.timing.cost", "abilities.timing.hit",
                           "abilities.timing.sound", "abilities.timing.effect", "abilities.timing.shake", "abilities.timing.noise",
-                          "buffs.magnitude", "buffs.tick.interval", "abilities.length", "abilities.releases", "abilities.impulses", "buffs.configs"})
+                          "buffs.magnitude", "buffs.tick.interval", "abilities.length", "abilities.releases", "abilities.impulses", "abilities.costs", "abilities.buffs", "abilities.timing.buff", "buffs.configs"})
         in.decoded.insert(f);
 }
 
@@ -228,6 +258,19 @@ registry::BaseModel gd_base() {
         impulses.push_back(std::move(el));
     }
     cast.fields["impulses"] = Value::of_list(std::move(impulses));
+    auto object = [](const std::map<std::string, Value>& fields) {
+        Value el; el.kind = Value::Struct;
+        for (const auto& [key, value] : fields) el.keys.push_back(key), el.list.push_back(value);
+        return el;
+    };
+    cast.fields["costs"] = Value::of_list({
+        object({{"fuel", {}}, {"fuelCharges", {}}, {"ignore", Value::of_list({Value::text("stamina"), Value::text("fuel")})},
+                {"mana", Value::integer(100)}, {"specialAbility", {}}, {"stamina", {}}, {"time", Value::number(0.65)}}),
+        object({{"fuel", {}}, {"fuelCharges", {}}, {"ignore", Value::of_list({Value::text("mana")})},
+                {"mana", {}}, {"specialAbility", {}}, {"stamina", {}}, {"time", Value::number(0.7)}})});
+    cast.fields["buffs"] = Value::of_list({object({{"duration", Value::number(5)}, {"time", Value::number(0.4)}}),
+                                          object({{"duration", {}}, {"time", Value::number(0.6)}})});
+    cast.fields["timing.buff"] = Value::number(0.4);
     b.registries["abilities"].push_back(cast);
     turn.id = "game:turn";
     turn.fields["timing.release"] = registry::Value::number(0.2);
@@ -819,6 +862,121 @@ void ability_list_length_changes_refused() {
     }
 }
 
+// reg-abilities 2b: flags use the element row's names (fuel is FuelAmount, not Fuel); unknown bits stay as the game has them.
+void ability_event_flags_write_read_revert() {
+    for (size_t i = 0; i < 2; ++i) {
+        gd_fresh();
+        const std::string field = "costs[" + std::to_string(i) + "].ignore";
+        const std::string original = i ? R"(["mana"])" : R"(["stamina","fuel"])";
+        check(read("abilities", "game:fire_cast", field) == original, "flags read the element row's Kiln names: " + read("abilities", "game:fire_cast", field));
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "a", ability_edit(field.c_str(), R"(["fuel","specialAbility"])"));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && at<uint8_t>(i ? COST_MASK1 : COST_MASK0) == (i ? 0x54 : 0x94), "flags write the named bits and preserve unknown ones: " + reply.reason);
+        check(read("abilities", "game:fire_cast", field) == R"(["fuel","specialAbility"])", "flags read back");
+        check(at<int32_t>(COST_MANA) == 100, "untouched own cost stays, absent costs do not prevent a mask edit");
+        registry_live_revert(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<uint8_t>(i ? COST_MASK1 : COST_MASK0) == (i ? 0x42 : 0x85), "mask reverts");
+        check(read("abilities", "game:fire_cast", field) == original, "reverted mask reads back");
+    }
+}
+void ability_event_configs_absent_and_present() {
+    gd_fresh();
+    check(read("abilities", "game:fire_cast", "costs[1].mana") == "null", "an absent per-event cost reads null: " + read("abilities", "game:fire_cast", "costs[1].mana"));
+    check(read("abilities", "game:fire_cast", "buffs[1].duration") == "null", "an absent buff time reads null");
+    check(read("abilities", "game:fire_cast", "costs[0].mana") == "100", "another element's own cost reads normally");
+    RegistryLiveReply reply;
+    const auto h = begin_change(71, "a", "[{" + cast + R"("field":"costs[0].mana","op":{"add":-25}},{)" + cast + R"("field":"buffs[0].duration","op":8}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int32_t>(COST_MANA) == 75 && at<int64_t>(BUFF_EVENT_DURATION) == 8'000'000'000ll, "own costs and buff times write without touching absent leaves: " + reply.reason);
+    check(read("abilities", "game:fire_cast", "costs[0].mana") == "75" && std::abs(num(read("abilities", "game:fire_cast", "buffs[0].duration")) - 8) < 1e-8, "configs read back");
+    registry_live_revert(71, h, &reply);
+    check(at<int32_t>(COST_MANA) == 100 && at<int64_t>(BUFF_EVENT_DURATION) == 5'000'000'000ll, "configs revert");
+}
+void ability_event_absent_config_edit_refused() {
+    for (const char* field : {"costs[1].mana", "costs[*].mana", "buffs[1].duration"}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "a", ability_edit(field, "3"));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("has no value of this field") != std::string::npos,
+              std::string(field) + " refuses this entry because an addressed event has no value: " + reply.reason);
+        check(reply.reason.find("impactValues") == std::string::npos && reply.reason.find("0xaf236ece") == std::string::npos, "absence is explained in Kiln words");
+        check(at<int32_t>(COST_MANA) == 100 && at<int64_t>(BUFF_EVENT_DURATION) == 5'000'000'000ll, "the entry is not written in part");
+    }
+}
+void ability_event_config_not_exact() {
+    gd_fresh();
+    const std::string path = "subSequences[0].events[keen::actor::ApplyBuffEvent#0].impactValues.0xbee6d4a9";
+    auto& f = g_gd_sections[KILN_GD_SEQUENCES].slots[{CAST, path}].f;
+    f.bytes = 4, f.vt = KILN_CV_INT, f.is_signed = true;
+    mem<int32_t>(BUFF_EVENT_DURATION, 5);
+    RegistryLiveReply reply;
+    const auto h = begin_change(71, "a", ability_edit("buffs[0].duration", "0.5"));
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("not_exact:") != std::string::npos && reply.reason.find("buffs[0].duration") != std::string::npos,
+          "a whole-number config refuses a fraction by the indexed Kiln name: " + reply.reason);
+    check(at<int32_t>(BUFF_EVENT_DURATION) == 5, "not_exact leaves the whole value alone");
+}
+void ability_event_time_claim_excludes_only_that_event() {
+    for (size_t index : {0u, 1u, 2u}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const std::string field = "releases[" + std::to_string(index) + "].time";
+        const auto h = begin_change(71, "a", "[{" + cast + R"("field":"timing.release","op":{"add":-0.15}},{)" + cast + "\"field\":\"" + field + R"(","op":{"add":0.1}}])");
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied, "a moment and one claimed event are accepted: " + reply.reason);
+        check(at<int64_t>(SPAWN0) == (index == 0 ? 750'000'000ll : 500'000'000ll) && at<int64_t>(SPAWN1) == (index == 1 ? 750'000'000ll : 500'000'000ll) &&
+              at<int64_t>(SPAWN2) == (index == 2 ? 1'000'000'000ll : 900'000'000ll), "only the claimed event is taken out of the first moment; relative list ops use the value below the registry");
+        check(std::abs(num(read("abilities", "game:fire_cast", "timing.release")) - 0.5) < 1e-8, "the moment reads its first remaining slot");
+        registry_live_revert(71, h, &reply);
+        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll && at<int64_t>(SPAWN2) == 900'000'000ll, "both names revert");
+    }
+    gd_fresh();
+    RegistryLiveReply reply;
+    const auto h = begin_change(71, "a", "[{" + cast + R"("field":"timing.release","op":0.5},{)" + cast + R"("field":"releases[0]","op":{"set":{"time":0.8}}}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(SPAWN0) == 800'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll, "a whole-element edit claims its time too: " + reply.reason);
+    registry_live_revert(71, h, &reply);
+}
+void ability_event_time_all_claimed_refuses_moment() {
+    for (const std::string& list_edit : {R"("field":"releases[*].time","op":0.4)",
+                                        R"("field":"releases","list":{"replace":[{"time":0.4},{"time":0.5},{"time":0.6}]})"}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "a", "[{" + cast + R"("field":"timing.release","op":0.3},{)" + cast + list_edit + "}]");
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("timing.release") != std::string::npos && reply.reason.find("own list time edit") != std::string::npos,
+              "a moment with every original slot claimed is refused with a reason: " + reply.reason);
+        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll && at<int64_t>(SPAWN2) == 900'000'000ll, "a refused Manual transaction writes neither name");
+    }
+}
+void ability_event_time_claims_follow_live_changes() {
+    for (bool moment_first : {false, true}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        uint64_t moment = 0, event = 0;
+        for (bool is_moment : {moment_first, !moment_first}) {
+            const auto h = begin_change(is_moment ? 71 : 72, is_moment ? "a" : "b", ability_edit(is_moment ? "timing.release" : "releases[0].time", is_moment ? "0.5" : "0.8"));
+            registry_live_commit(is_moment ? 71 : 72, h, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Applied, "each live change is accepted: " + reply.reason);
+            (is_moment ? moment : event) = h;
+        }
+        check(at<int64_t>(SPAWN0) == 800'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll, "the rule does not depend on the mods' order");
+        registry_live_revert(72, event, &reply);
+        check(at<int64_t>(SPAWN0) == 500'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll, "an event rejoins the moment when its own edit is removed");
+        registry_live_revert(71, moment, &reply);
+        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll, "the remaining mod reverts");
+    }
+    gd_fresh();
+    RegistryLiveReply reply;
+    const auto h = begin_change(71, "a", "[{" + cast + R"("field":"timing.cost","op":0.5},{)" + cast + R"("field":"costs[0].ignore","op":["fuel"]}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(PAY0) == 500'000'000ll && at<uint8_t>(COST_MASK0) == 0x84,
+          "a non-time leaf does not claim the moment and untouched list leaves pass through: " + reply.reason);
+    registry_live_revert(71, h, &reply);
+}
+
 // (R2b's "without the hooks": on the one writer kiln.gamedata is always linked; what it can lack is this world's entries)
 void without_gamedata_entries_refused() {
     g_hooks = false;
@@ -839,6 +997,13 @@ int main() {
     if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errs)) return 2;
     int failed = 0;
     const std::pair<const char*, void (*)()> tests[] = {
+        {"ability_event_flags_write_read_revert", ability_event_flags_write_read_revert},
+        {"ability_event_configs_absent_and_present", ability_event_configs_absent_and_present},
+        {"ability_event_absent_config_edit_refused", ability_event_absent_config_edit_refused},
+        {"ability_event_config_not_exact", ability_event_config_not_exact},
+        {"ability_event_time_claim_excludes_only_that_event", ability_event_time_claim_excludes_only_that_event},
+        {"ability_event_time_all_claimed_refuses_moment", ability_event_time_all_claimed_refuses_moment},
+        {"ability_event_time_claims_follow_live_changes", ability_event_time_claims_follow_live_changes},
         {"ability_list_leaf_write_read_revert", ability_list_leaf_write_read_revert},
         {"ability_list_leaf_relative_add", ability_list_leaf_relative_add},
         {"ability_list_leaf_foreign_live_write", ability_list_leaf_foreign_live_write},
