@@ -8,6 +8,7 @@
 // 2026-11-28 18:06:22 UTC and the two starts of 2026-11-29 reused it; kiln.log said only "Early startup asset pass
 // completed in 487 ms", which does not tell a reused pass from one that ran.
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -70,9 +71,16 @@ int main() {
     }
     {
         // no state file (no startup asset mod ever) and a state file without "assets": no pass, none to reuse
-        check(classify("", kStart).kind == Kind::None, "no file: none");
+        check(classify(std::nullopt, kStart).kind == Kind::None, "no file: none");
         check(classify(R"({"schemaVersion":1})", kStart).kind == Kind::None, "no assets: none");
         check(std::string(word(Kind::None)) == "none", "none: word");
+    }
+    {
+        // a state file that is there but empty, or could not be read (a sharing violation): not "no pass", unknown
+        const auto p = classify(std::string_view(""), kStart);
+        check(p.kind == Kind::Unknown, "empty or unreadable file: unknown", word(p.kind));
+        check(line(p, 10).find("no startup asset mod is on") == std::string::npos, "empty file: line does not say none",
+              line(p, 10));
     }
     {
         // anything else cannot be told: unknown, and the line says so instead of guessing

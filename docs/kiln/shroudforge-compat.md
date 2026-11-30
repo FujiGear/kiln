@@ -516,8 +516,9 @@ at the end of a pass) against the second it called `shroudforge_prepare_startup`
 - `ShroudForge's startup asset pass did not run in this start (487 ms): no startup mod, none of their files
   (config.txt and other settings files included) and no game file changed since its pass of 2026-11-28 18:06 UTC, so
   this start uses the game data of that pass. Files the startup mods exported in their pass are from that start too`;
-- `ShroudForge ran no startup asset pass` (no `assets` record: no startup asset mod and no earlier pass), or that the
-  record `cannot tell` (`preparing`, no time).
+- `ShroudForge ran no startup asset pass` (no state file, or no `assets` record in it: no startup asset mod and no
+  earlier pass), or that the record `cannot tell` (`preparing`, no time, or a state file that is there but empty or
+  could not be read: never taken for "no pass").
 
 `kiln/state/shroudforge.json` gets `startupPass` (`ran`, `reused`, `none`, `unknown`) and `startupPassAt` (the pass's
 end, unix seconds, or null). What the reuse compares is the fork's `already_applied` (the preparation fingerprint:

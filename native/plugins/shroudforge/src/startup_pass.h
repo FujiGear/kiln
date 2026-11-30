@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -51,12 +52,13 @@ inline const char* word(Kind kind) {
     return "unknown";
 }
 
-// `state_json`: the text of ShroudForge's state.json after shroudforge_prepare_startup returned ("" when there is none);
-// `started`: the unix second just before this start called it.
-inline Pass classify(std::string_view state_json, int64_t started) {
+// `state_json`: the text of ShroudForge's state.json after shroudforge_prepare_startup returned (std::nullopt: there is
+// no such file; "": it is empty or could not be read, which says nothing: Unknown, never None); `started`: the unix
+// second just before this start called it.
+inline Pass classify(std::optional<std::string_view> state_json, int64_t started) {
     Pass pass;
-    if (state_json.empty()) return pass.kind = Kind::None, pass;
-    const auto doc = nlohmann::json::parse(state_json.begin(), state_json.end(), nullptr, false);
+    if (!state_json) return pass.kind = Kind::None, pass;
+    const auto doc = nlohmann::json::parse(state_json->begin(), state_json->end(), nullptr, false);
     if (doc.is_discarded() || !doc.is_object()) return pass;
     const auto assets = doc.find("assets");
     if (assets == doc.end()) return pass.kind = Kind::None, pass;

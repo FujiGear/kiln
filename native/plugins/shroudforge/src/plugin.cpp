@@ -247,6 +247,15 @@ std::string read_text(const std::filesystem::path& p) {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
+// A file's text, std::nullopt only when it is not there ("" when it is there but could not be read: startup_pass.h
+// must not take an unreadable record for no record).
+std::optional<std::string> read_text_if_there(const std::filesystem::path& p) {
+    std::error_code ec;
+    const bool there = std::filesystem::exists(p, ec);
+    if (!ec && !there) return std::nullopt;
+    return read_text(p);
+}
+
 // A bundled DLL alone must not take EML-only installations away from kiln-eml's private/profile roots.
 bool legacy_wanted(std::string* reason) {
     std::error_code ec;
@@ -1094,8 +1103,8 @@ void KILN_CALL on_ready(void*) {
     // this start reuses the game data of an earlier start's pass, and since when; "startupPass" (ran, reused, none,
     // unknown) and "startupPassAt" (the pass's end, unix seconds) say it to the launcher and the support report.
     {
-        const auto pass = startup_pass::classify(
-            read_text(sf_directory(g_game, "state", "shroudforge") / L"state.json"), started);
+        const auto state = read_text_if_there(sf_directory(g_game, "state", "shroudforge") / L"state.json");
+        const auto pass = startup_pass::classify(state ? std::optional<std::string_view>(*state) : std::nullopt, started);
         logf(KILN_LOG_INFO, "%s", startup_pass::line(pass, prep_ms).c_str());
         set_status("startupPass", startup_pass::word(pass.kind));
         set_status("startupPassAt", pass.completed_at > 0 ? nlohmann::json(pass.completed_at) : nlohmann::json());
