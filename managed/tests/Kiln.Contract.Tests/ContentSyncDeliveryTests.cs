@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: MIT
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+/// <summary>EMBER #2 (JaceTheGrayOne, 2026-11-30): a joining client logged "content state 81ff0037: 2/7 part(s) in 60 s; dropped"
+/// and played on the game's values. The server had marked the state sent when kiln.net took its parts (ContentSync.cs:432 in
+/// 0.2.0-dev.31.33), kiln.net dropped the frames the game refused for 2 s (counted only), and nothing asked for them again. A
+/// state is delivered when the client answers it: the server sends it again when no answer comes, the client asks for the parts
+/// it lacks, and a client that answered and is sent the state again answers again.
+/// <para>One process plays both roles over a loopback, as ContentJoinTests do; the loop can lose frames the way kiln.net's retry
+/// queue or the game's own receive loop did: the sender's kiln.net took them, the other side never gets them.</para></summary>
+public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
+{
+    private const uint Peer = 0x81;
+    private const string ResendProperty = "kiln.content.resend";
+
+    private readonly Gate _gate = new();
+    private readonly Loop _loop = new();
+    private readonly bool _modsLoaded = Lifecycle.ModsLoaded;
+    private DateTime _now = DateTime.UtcNow;
+    private static string? _registryExport;
+    private static ulong _registryGeneration;
+    private static int _applies;
+
+    private sealed class Gate : NetAdmission.IGate
+    {
+        public uint Mode = uint.MaxValue;
+        public int Set(uint mode)
+        {
+            Mode = mode;
+            return NetNative.Ok;
+        }
+        public int Release(uint peer) => NetNative.Ok;
+        public NetNative.GateInfo Read() => new() { Caps = NetNative.GateCanHold | NetAdmission.GateCanHoldAll, Mode = Mode };
+        public int Kick(uint peer, uint reason) => NetNative.Ok;
+    }
+
+    /// <summary>The loopback. <see cref="Lose"/>: a frame it returns true for is taken (Send answers Ok, as kiln.net does for a
+    /// frame it queues) and never delivered.</summary>
+    private sealed class Loop : INetTransport
+    {
+        public readonly ConcurrentQueue<(uint From, byte[] Frame)> Inbox = new();
+        public readonly List<(uint To, byte[] Frame)> Sent = new();
+        public Func<uint, byte[], bool>? Lose;
+
+        public int Send(uint peer, byte[] frame)
+        {
+            lock (Sent) Sent.Add((peer, frame));
+            if (Lose?.Invoke(peer, frame) == true) return NetNative.Ok;
+            if (peer == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));           // client role -> server role
+            else if (peer == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));      // server role -> client role
+            return NetNative.Ok;
+        }
+
+        public NetNative.Status Status() => new() { Roles = NetNative.RoleServer | NetNative.RoleClient, MaxFrame = 1200 };
+        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo { Peer = peer, Flags = peer == Peer ? NetNative.PeerProved : 0 };
+        public int Kick(uint peer, uint reason) => NetNative.Ok;
+
+        public void Pump()
+        {
+            for (var i = 0; i < 64 && !Inbox.IsEmpty; i++)
+                while (Inbox.TryDequeue(out var f))
+                    NetEngine.OnFrame(f.From, f.Frame);
+        }
+    }
+
+    // ---- kiln.content: loaded, its registries ready ----
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeStatus(ContentNative.Status* s)
+    {
+        s->Ready = 1;
+        s->Generation = _registryGeneration;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeExport(uint kinds, byte* buf, nuint cap, nuint* len)
+    {
+        if (_registryExport is null) { *len = 0; return 3; }
+        var bytes = Encoding.UTF8.GetBytes(_registryExport);
+        *len = (nuint)bytes.Length;
+        if (cap <= *len) return ContentNative.BufferTooSmall;
+        bytes.CopyTo(new Span<byte>(buf, (int)cap)); buf[bytes.Length] = 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeFind(uint kind, NativeStr key, ContentNative.Entry* entry) => ContentNative.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeApply(ulong owner, NativeStr document, NativeStr source, byte* report, nuint cap, nuint* len)
+    {
+        _applies++;
+        var bytes = Encoding.UTF8.GetBytes("{\"applied\":2,\"errors\":[]}");
+        *len = (nuint)bytes.Length;
+        bytes.CopyTo(new Span<byte>(report, (int)cap)); report[bytes.Length] = 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeRevert(ulong owner) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeUndefine(ulong owner) => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeLabel(ulong owner, NativeStr label) => 0;
+
+    public ContentSyncDeliveryTests()
+    {
+        _registryExport = null; _registryGeneration = 1; _applies = 0;
+        NetNative.TestTransport = _loop;
+        NetEngine.TestServerRole = true;
+        NetAdmission.TestGate = _gate;
+        Lifecycle.ModsLoaded = true;
+
+        var content = Alloc<ContentNative.Table>();
+        content->Header = new ServiceHeader { Size = (uint)sizeof(ContentNative.Table), Version = 4 };
+        content->GetStatus = &FakeStatus;
+        content->ExportChanges = &FakeExport;
+        content->ApplyJson = &FakeApply;
+        content->Find = &FakeFind;
+        content->RevertOwner = &FakeRevert;
+        content->UndefineOwner = &FakeUndefine;
+        content->LabelOwner = &FakeLabel;
+        Swap(typeof(Content), "_table", Box(content));
+
+        ContentSync.Start();  // once per process: the kiln:content channel and its handlers
+        NetAdmission.ResetForTests();
+        Swap(typeof(ContentSync), "_owner", 77UL);
+        Swap(typeof(ContentSync), "_appliedState", 0u);
+        Swap(typeof(ContentSync), "_contentAdmission", null);
+        // the delivery's and the reassembly's timers read this test's clock (absent before EMBER #2: nothing to set then)
+        typeof(ContentSync).GetField("Clock", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, (Func<DateTime>)(() => _now));
+    }
+
+    public override void Dispose()
+    {
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        NetEngine.OnPeer(Peer, false);
+        typeof(ContentSync).GetMethod("ResetServer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, ["delivery test ended"]);
+        typeof(ContentSync).GetField("Clock", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, (Func<DateTime>)(static () => DateTime.UtcNow));
+        _registryExport = null;
+        NetAdmission.ResetForTests();
+        NetAdmission.TestGate = null;
+        NetEngine.UseConfigForTests(new NetworkConfig());
+        NetNative.TestTransport = null;
+        NetEngine.TestServerRole = null;
+        Lifecycle.ModsLoaded = _modsLoaded;
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(ResendProperty, static () => "1");
+        base.Dispose();
+    }
+
+    private static NetChannel ContentChannel => Network.Channels.Single(c => c.Name == ContentSync.ChannelName);
+
+    /// <summary>A Kiln client joins (HELLO from the game's UI frame, WELCOME back). Returns the server's record of it.</summary>
+    private NetPeer Join()
+    {
+        NetEngine.OnPeer(Peer, true);
+        var p = NetEngine.ServerPeers().Single(x => x.Id == Peer);
+        NetEngine.RefreshInfo(p);
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            NetEngine.ClientUiFrame();
+            _loop.Pump();
+        }
+        Assert.Equal(NetPeerState.Ready, p.State);
+        Assert.Equal(NetPeerState.Ready, NetEngine.ServerLink!.State);
+        return p;
+    }
+
+    private static void ServerTick(ulong step) =>
+        typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [step]);
+
+    private static void ClientTick() =>
+        typeof(ContentSync).GetMethod("ClientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+
+    /// <summary>The server's content: <paramref name="items"/> items whose names do not compress, so the state takes several
+    /// parts of the loop's 1200-byte frames.</summary>
+    private static string State(int items, int seed = 7)
+    {
+        var rng = new Random(seed);
+        var doc = new JsonObject { ["format"] = 1, ["@fields"] = items };
+        var section = new JsonObject();
+        for (var i = 0; i < items; i++)
+        {
+            var name = new StringBuilder();
+            for (var c = 0; c < 24; c++) name.Append("0123456789abcdef"[rng.Next(16)]);
+            section[$"0x{0x1000 + i:x8}"] = new JsonObject { ["@name"] = name.ToString(), ["maxStackSize"] = rng.Next(1, 9999) };
+        }
+        doc["items"] = section;
+        return doc.ToJsonString();
+    }
+
+    /// <summary>A kiln:content frame of message <paramref name="message"/> (0 part, 1 ack, 2 resend request): its body reader.</summary>
+    private static bool IsContent(byte[] frame, ushort message, out NetReader body)
+    {
+        body = default;
+        if (!Wire.TryHeader(frame, out var t) || t != Wire.Type.Data) return false;
+        var r = new NetReader(frame.AsSpan(Wire.HeaderSize));
+        if (r.UInt16() != ContentChannel.ServerId || r.UInt16() != message) return false;
+        body = r;
+        return true;
+    }
+
+    private static int PartIndex(byte[] frame)
+    {
+        if (!IsContent(frame, 0, out var r)) return -1;
+        return ContentSync.PartMsg.Decode(ref r).Part;
+    }
+
+    /// <summary>Part frames the server sent the client so far (sends again included).</summary>
+    private int PartsSent()
+    {
+        lock (_loop.Sent) return _loop.Sent.Count(s => s.To == Peer && PartIndex(s.Frame) >= 0);
+    }
+
+    private List<ContentSync.AckMsg> Acks()
+    {
+        var list = new List<ContentSync.AckMsg>();
+        lock (_loop.Sent)
+            foreach (var (to, frame) in _loop.Sent)
+                if (to == NetNative.PeerServer && IsContent(frame, 1, out var r)) list.Add(ContentSync.AckMsg.Decode(ref r));
+        return list;
+    }
+
+    private int ResendRequests()
+    {
+        lock (_loop.Sent) return _loop.Sent.Count(s => s.To == NetNative.PeerServer && IsContent(s.Frame, 2, out _));
+    }
+
+    private void Later(double seconds) => _now = _now.AddSeconds(seconds);
+
+    /// <summary>A server tick, the frames, a client tick, the frames.</summary>
+    private void Round(ulong step)
+    {
+        ServerTick(step);
+        _loop.Pump();
+        ClientTick();
+        _loop.Pump();
+    }
+
+    private static int Parts(string json) =>
+        (ContentSync.Compress(Encoding.UTF8.GetBytes(json)).Length + 1135) / 1136;  // PartSize(): the loop's 1200-byte frame minus 64
+
+    private bool Lines(string text)
+    {
+        lock (Backend.Lines) return Backend.Lines.Any(l => l.Contains(text, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_state_kiln_net_took_but_that_never_arrived_goes_again_when_no_answer_comes()
+    {
+        var peer = Join();
+        _registryExport = State(200);
+        Assert.True(Parts(_registryExport) >= 3);
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) >= 0;  // every part: the game refused them for 2 s, dropped
+        Round(25);
+        Assert.NotEqual(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Empty(Acks());
+
+        _loop.Lose = null;
+        Later(11);
+        Round(50);
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        var id = ContentSync.Status.StateId;
+        Assert.Contains(Acks(), a => a.StateId == id && a.Result == 0);
+        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.True(Lines("sending it again"));
+
+        // answered: never again
+        var parts = PartsSent();
+        Later(120);
+        Round(75);
+        Later(120);
+        Round(100);
+        Assert.Equal(parts, PartsSent());
+    }
+
+    [Fact]
+    public void A_part_lost_in_the_middle_is_asked_for_at_once_and_sent_again()
+    {
+        Join();
+        _registryExport = State(200);
+        var lost = 0;
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) == 1 && lost++ == 0;  // part 2, once
+        Round(25);   // the client asks for part 2 when part 3 comes
+        Round(26);   // the server sends what was asked for at its next tick
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Equal(1, ResendRequests());
+        Assert.Contains(Acks(), a => a.StateId == ContentSync.Status.StateId && a.Result == 0);
+        Assert.Equal(Parts(_registryExport) + 1, PartsSent());  // only the lost part went twice
+    }
+
+    [Fact]
+    public void A_part_lost_while_a_big_state_still_goes_is_asked_for_and_sent_after_the_rest()
+    {
+        Join();
+        _registryExport = State(3000);
+        Assert.True(Parts(_registryExport) > 48);  // more than one server tick's parts
+        var lost = 0;
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) == 1 && lost++ == 0;
+        Round(25);   // the first 48 parts; the client asks for part 2 while the rest still waits
+        Assert.Equal(1, ResendRequests());
+        for (ulong step = 26; step < 40 && ContentSync.Status.State != ContentSyncState.Applied; step++) Round(step);
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Equal(1, ResendRequests());
+        Assert.Equal(Parts(_registryExport) + 1, PartsSent());
+    }
+
+    [Fact]
+    public void A_state_whose_last_parts_never_came_asks_for_them_when_nothing_more_arrives()
+    {
+        Join();
+        _registryExport = State(200);
+        var n = Parts(_registryExport);
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) == n - 1 && _loop.Sent.Count(s => PartIndex(s.Frame) == n - 1) == 1;
+        Round(25);
+        Assert.NotEqual(ContentSyncState.Applied, ContentSync.Status.State);
+        Later(4);  // no gap below the highest part that came: the client asks once nothing came for 3 s
+        Round(26);
+        Round(27);
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        Assert.Equal(1, ResendRequests());
+    }
+
+    [Fact]
+    public void An_answer_lost_on_its_way_is_given_again_when_the_server_sends_the_state_again()
+    {
+        var peer = Join();
+        _registryExport = State(200);
+        var acks = 0;
+        _loop.Lose = (to, frame) => to == NetNative.PeerServer && IsContent(frame, 1, out _) && acks++ == 0;  // the first ack
+        Round(25);
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        var id = ContentSync.Status.StateId;
+        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+
+        Later(11);
+        Round(50);
+        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(2, Acks().Count(a => a.StateId == id && a.Result == 0));  // applied once, answered twice
+        var parts = PartsSent();
+        Later(120);
+        Round(75);
+        Assert.Equal(parts, PartsSent());
+    }
+
+    [Fact]
+    public void A_state_sent_again_to_a_game_that_has_it_is_not_applied_again()
+    {
+        Join();
+        _registryExport = State(200);
+        var acks = 0;
+        _loop.Lose = (to, frame) => to == NetNative.PeerServer && IsContent(frame, 1, out _) && acks++ == 0;
+        Round(25);
+        var applies = _applies;
+        Later(11);
+        Round(50);
+        Assert.Equal(applies, _applies);
+    }
+
+    [Fact]
+    public void A_new_connection_under_a_peer_id_that_answered_gets_the_state_at_once()
+    {
+        Join();
+        _registryExport = State(40);
+        Round(25);
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        var parts = PartsSent();
+
+        // the player leaves and joins again before the next server tick; the game gives the new connection the same id
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        NetEngine.OnPeer(Peer, false);
+        Join();
+        Round(26);
+        Assert.True(PartsSent() > parts, "the new connection got no content state");
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+    }
+
+    [Fact]
+    public void A_client_that_never_answers_gets_the_state_a_bounded_number_of_times()
+    {
+        Join();
+        _registryExport = State(40);
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) >= 0;
+        var n = Parts(_registryExport);
+        for (ulong step = 25; step < 25 * 20; step += 25)
+        {
+            Round(step);
+            Later(11);
+        }
+        Assert.Equal(4 * n, PartsSent());  // ContentSync.MaxSends
+        Assert.True(Lines("did not answer it after"));
+    }
+
+    [Fact]
+    public void A_game_asks_only_a_server_that_takes_requests()
+    {
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(ResendProperty, static () => "0");  // as a server before 0.2.0-dev.32: no such property
+        HostAccess.Current = Mod;
+        Join();
+        _registryExport = State(200);
+        var lost = 0;
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) == 1 && lost++ == 0;
+        Round(25);
+        Later(4);
+        Round(26);
+        Assert.Equal(0, ResendRequests());
+        Later(11);  // that server's own timer sends it again (its game never answered)
+        Round(50);
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+    }
+
+    [Fact]
+    public void A_half_received_state_is_dropped_after_a_minute_without_a_new_part_and_the_log_names_what_was_missing()
+    {
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(ResendProperty, static () => "0");
+        HostAccess.Current = Mod;
+        Join();
+        _registryExport = State(200);
+        _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) is 1 or 2;
+        Round(25);
+        Later(61);
+        ClientTick();
+        Assert.True(Lines("missing 2-3"), string.Join("\n", Backend.Lines.TakeLast(5)));
+    }
+}

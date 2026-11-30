@@ -756,8 +756,32 @@ void hk_server_take(safetyhook::Context& ctx) {
 // ---------------------------------------------------------------------------------------------------------------
 // Server role: send
 
+// Frames kiln.net dropped, for kiln.log (outbound.h DropLog): every drop is in a line, at most one line a second per peer. They
+// were counted only before (Network.Status.SendFailures), so a mod's lost message left no trace (EMBER #2).
+knet::DropLog g_drop_log{1000};
+
+// The lines due now (any thread, without g_mu).
+void log_drops() {
+    const auto lines = g_drop_log.due(now_ms());
+    if (lines.empty()) return;
+    std::vector<std::string> names;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        for (const auto& l : lines) {
+            const auto it = g_peers.find(l.peer);
+            names.emplace_back(l.peer == KILN_NET_PEER_SERVER ? "server" : it != g_peers.end() ? it->second.rec.name : "?");
+        }
+    }
+    for (size_t i = 0; i < lines.size(); ++i)
+        logf(KILN_LOG_WARN, "net: %zu Kiln frame(s) to %s0x%x ('%s') dropped: the game took none of them in %llu ms, the connection had no "
+             "socket any more, or the frame was too big for it (%llu dropped for this peer so far); a mod message among them does not arrive",
+             lines[i].frames, lines[i].peer == KILN_NET_PEER_SERVER ? "the server " : "peer ", lines[i].peer, names[i].c_str(),
+             static_cast<unsigned long long>(kRetryMs), static_cast<unsigned long long>(lines[i].total));
+}
+
 // A frame the game refused or that waited too long: counted for its peer.
 void note_refused(KilnPeer peer) {
+    g_drop_log.add(peer);
     C.send_failures.fetch_add(1, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lk(g_mu);
     auto it = g_peers.find(peer);
@@ -811,7 +835,10 @@ KilnResult send_game(KilnPeer to, const uint8_t* data, uint32_t len, bool queue_
 
 // Frames the game refused for now, in order, on the server thread (outbound.h: bounded, dropped once the gate closes).
 void flush_retry(uintptr_t gs) {
-    if (!gs || g_out.pending() == 0) return;
+    if (!gs || g_out.pending() == 0) {
+        log_drops();  // what an earlier flush dropped within a second of its last line
+        return;
+    }
     const auto send = [gs](uint32_t peer, const uint8_t* data, size_t len) {
         uintptr_t session = 0;
         const uintptr_t socket = knet::server_socket(gs, peer, &session);
@@ -822,6 +849,7 @@ void flush_retry(uintptr_t gs) {
         return knet::Outbound::Sent::Ok;
     };
     g_out.flush(now_ms(), send, [](uint32_t peer) { note_refused(peer); });
+    log_drops();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -915,6 +943,9 @@ void refresh_game_peers(std::vector<Event>& events) {
         if (it->second.transport == KILN_NET_TRANSPORT_GAME && !live.count(it->first)) {
             events.push_back({it->first, KILN_NET_PEER_DOWN});
             log_traffic(it->second, "down");
+            if (const auto l = g_drop_log.take(it->first); l.frames)
+                logf(KILN_LOG_WARN, "net: %zu more Kiln frame(s) to peer 0x%x ('%s') dropped before it went (%llu in all)", l.frames, it->first,
+                     it->second.rec.name, static_cast<unsigned long long>(l.total));
             g_held.erase(it->first);
             g_let_in.erase(it->first);
             g_refused.erase(it->first);
@@ -1189,6 +1220,7 @@ void client_flush(uintptr_t session, uintptr_t socket) {
         }
         if (st == 0xFE) {
             C.send_failures.fetch_add(1);
+            g_drop_log.add(KILN_NET_PEER_SERVER);  // in kiln.log at the next client Pre
             if (cap >= 1024 && cap < g_max_frame.load()) g_max_frame.store(static_cast<uint32_t>(cap & ~3ull));
             continue;  // too big: drop it
         }
@@ -1343,6 +1375,7 @@ void __fastcall hk_client_receive(uintptr_t gc) {
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (g_client_faulted.load()) return;
     g_last_client_pre.store(now_ms(), std::memory_order_relaxed);
+    if (!g_server_role) log_drops();  // a joined game's (a hosting one logs from its server role)
     if (g_client_up && now_ms() - g_last_client_hook.load(std::memory_order_relaxed) > 3000) client_set_up(false, 0);
     client_deliver();
 }

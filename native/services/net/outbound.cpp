@@ -104,4 +104,36 @@ Outbound::Flush Outbound::flush(uint64_t now_ms, const SendFn& send, const DropF
     return f;
 }
 
+void DropLog::add(uint32_t peer, size_t frames) {
+    if (!frames) return;
+    std::lock_guard<std::mutex> lk(mu_);
+    Peer& p = peers_[peer];
+    p.pending += frames;
+    p.total += frames;
+}
+
+std::vector<DropLog::Line> DropLog::due(uint64_t now_ms) {
+    std::vector<Line> out;
+    std::lock_guard<std::mutex> lk(mu_);
+    for (auto& [peer, p] : peers_) {
+        if (!p.pending || (p.logged && now_ms - p.last < every_ms_)) continue;
+        out.push_back(Line{peer, p.pending, p.total});
+        p.pending = 0;
+        p.last = now_ms;
+        p.logged = true;
+    }
+    return out;
+}
+
+DropLog::Line DropLog::take(uint32_t peer) {
+    std::lock_guard<std::mutex> lk(mu_);
+    Line l{peer, 0, 0};
+    const auto it = peers_.find(peer);
+    if (it == peers_.end()) return l;
+    l.frames = it->second.pending;
+    l.total = it->second.total;
+    peers_.erase(it);
+    return l;
+}
+
 }  // namespace knet
