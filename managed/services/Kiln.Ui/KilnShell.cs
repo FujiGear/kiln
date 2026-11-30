@@ -709,6 +709,9 @@ internal static partial class KilnShell
     {
         var c = ui.Cursor;
         ui.SetCursor(Ctx.Content.X - c.WindowX, Ctx.Content.Y - c.WindowY);
+        // the redesign's pages in the token look (their plain ImGui parts too: a child's scrollbar): the frame's base is the
+        // classic look (lane B4), and the shell pushed the player's look for today's pages, which keep it
+        using var look = page is ShellLegacyPage ? default : ui.TokenLook();
         try
         {
             page.Draw(ui, Ctx);
