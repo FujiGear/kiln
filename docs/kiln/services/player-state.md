@@ -68,6 +68,52 @@ byte `aim`). The convention:
   <0.9396926, -0.34202015, ...>`, `the game's QuatRotate(camera, (0,0,1)) gives the same direction`, `a player entity no
   client ever drove has no aim`. A real client's camera: guided check `players.aim`.
 
+## Changing the jump type
+
+Since 0.2.0-dev.32.2, `Players.OnJumpSelecting` changes the game's **candidate** jump type before the caller consumes it.
+For example, keep a normal jump when the game selects `Mountain` on steep ground:
+
+```csharp
+public sealed class SteepGroundJump : Mod
+{
+    private IDisposable? _jump;
+
+    public override void OnLoad()
+    {
+        if (!Capabilities.Is("players.jump_selection")) return;
+        _jump = Players.OnJumpSelecting((ref JumpSelection jump) =>
+        {
+            if (jump.Chosen == JumpType.Mountain)
+                jump.Chosen = JumpType.Default;
+        });
+    }
+
+    public override void OnUnload() => _jump?.Dispose();
+}
+```
+
+- `Entity` is the current entity. `World` is `JumpWorld.Server` or `JumpWorld.Prediction`; **a host runs both**.
+- `Original` is the game's original choice. `Chosen` starts as that choice and carries each previous handler's accepted
+  answer, in registration order. Only `Chosen` is writable. Values outside 0..19 throw `ArgumentOutOfRangeException`.
+- `JumpType` uses the raw game bytes: `Default = 1`, `Mountain = 14`. These are **not** `PlayerStateId` values.
+  The example replaces every selected `Mountain`, including the game's sliding-jump branches; it leaves `DoubleMountain` alone.
+- This is **synchronous on the game's job thread**, not the next-Pre `PlayerJumpEvent`. Be fast, deterministic and
+  replay-safe. Do not block, await, call tick-thread-only APIs or unconditionally spend items, send messages or update
+  persistent counters: prediction can revisit the choice during replay.
+- A throwing handler keeps the incoming choice; Kiln logs the exception once per mod and continues to the next handler.
+  Dispose unlistens, and mod unload removes its subscriptions automatically. An already-running callback may finish.
+- This changes a candidate, **not permission**. The game's result status, costs, validation and later fallback remain intact.
+- The mod must be on **server AND clients**, with the same version and configuration (`"side": "both"`, normally
+  `"clients": "mod"`). Kiln does not synchronize handler policy for you. A server-only change can disagree with client
+  prediction; the exact visible correction behavior has not been measured.
+- Capability `players.jump_selection` is true only when `kiln.jump status()` says its hook is installed.
+  `OnJumpSelecting` throws `NotSupportedException` with the native reason when it is unavailable, never a silent no-op.
+
+The hook is `players/JumpTypeChosen`, in `sigdb/symbols/{server,client}.d/player-jump.json`; native ABI
+`native/core/abi/services/kiln_jump.h`, managed API `managed/services/Kiln.Players/JumpSelection.cs`.
+The signature and register contract are checked statically on both pinned builds, and the native/managed listener paths
+are host-tested. Live hook execution and joined-client/hosted prediction behavior have not yet been verified in game.
+
 ## Events
 ```csharp
 public sealed class MyMod : Mod
