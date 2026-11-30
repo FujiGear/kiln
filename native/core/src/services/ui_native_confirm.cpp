@@ -150,6 +150,7 @@ bool hk_renderer(uint8_t* answer, const text::GameText* title, const text::GameT
 }
 
 void KILN_CALL on_insert(KilnRegisters*, void*) {
+    if (t_kiln_call) return;  // a nested UI frame inside our renderer must not draw the fixed window twice
     const uint32_t vanilla = g_vanilla.exchange(0, std::memory_order_acq_rel);
     const bool defer = vanilla != 0 || g_vanilla_before;
     g_vanilla_before = vanilla != 0;
@@ -175,10 +176,19 @@ void KILN_CALL on_insert(KilnRegisters*, void*) {
     }
     uint8_t answer = 0;
     bool keep = true;
-    t_kiln_call = true;
-    const bool ok = env().call_confirm &&
-                    env().call_confirm(g_renderer, &answer, &q.texts[0], &q.texts[1], &q.texts[2], &q.texts[3], &keep);
-    t_kiln_call = false;
+    bool ok = false;
+    try {
+        struct OwnCall {
+            bool before = t_kiln_call;
+            OwnCall() { t_kiln_call = true; }
+            ~OwnCall() { t_kiln_call = before; }
+        } own_call;
+        ok = env().call_confirm &&
+             env().call_confirm(g_renderer, &answer, &q.texts[0], &q.texts[1], &q.texts[2], &q.texts[3], &keep);
+    } catch (...) {
+        // The production adapter catches SEH. Also contain C++ exceptions from a renderer wrapper, restoring the flag
+        // before disabling the feature and returning to the game's frame.
+    }
     if (!ok) {
         off(KILN_UI_CONFIRM_FAILED, "the game's confirmation dialog faulted inside Kiln's call");
         return;

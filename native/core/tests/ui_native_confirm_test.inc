@@ -484,6 +484,38 @@ void confirm_vanilla() {
           "confirm vanilla: it comes back after and is answered once");
 }
 
+void confirm_reentry_and_exception() {
+    setup();
+    prepared();
+    const KilnOwner o = fake::owner("mod:reentry");
+    ask(o, "Outer");
+    during = [] {
+        draw_point();  // a nested frame must not draw the same fixed window again or clear the outer call's flag
+        vanilla();     // still inside Kiln's renderer call: not a vanilla confirmation to defer against
+    };
+    ui_frame();
+    CHECK(kiln_calls == 1 && confirm::g_vanilla.load() == 0 && !confirm::t_kiln_call,
+          "confirm reentry: one draw, nested entry calls stay excluded, thread flag restored");
+    ui_frame();
+    CHECK(kiln_calls == 2, "confirm reentry: the next frame is not falsely deferred");
+
+    setup();
+    prepared();
+    const KilnOwner fault_owner = fake::owner("mod:exception");
+    const uint64_t a = ask(fault_owner, "A"), b = ask(fault_owner, "B");
+    const auto saved_call = env().call_confirm;
+    env().call_confirm = [](uintptr_t, uint8_t*, const text::GameText*, const text::GameText*, const text::GameText*,
+                            const text::GameText*, bool*) -> bool { throw std::runtime_error("renderer exception"); };
+    bool escaped = false;
+    try { draw_point(); } catch (...) { escaped = true; }
+    in_mid = false;
+    env().call_confirm = saved_call;
+    tick();
+    CHECK(!escaped && !confirm::t_kiln_call && !confirm::g_on.load() && result_of(a) && result_of(b) &&
+              result_of(a)->status == KILN_UI_CONFIRM_FAILED && result_of(b)->status == KILN_UI_CONFIRM_FAILED,
+          "confirm exception: frame continues, thread flag restored, every question FAILED and feature off");
+}
+
 void confirm_cancel() {
     setup();
     prepared();
@@ -666,6 +698,7 @@ static void native_confirm_tests() {
     cftest::confirm_fifo();
     cftest::confirm_bound();
     cftest::confirm_vanilla();
+    cftest::confirm_reentry_and_exception();
     cftest::confirm_cancel();
     cftest::confirm_revoked();
     cftest::confirm_fault();
