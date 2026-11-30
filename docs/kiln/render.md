@@ -96,11 +96,12 @@ private void OnFrame(RenderFrameEvent e)
 }
 ```
 
-Positions are **screen pixels**, but `size` is **UI units**: pixels = units * `min(e.Width / 1920, e.Height / 1080)`.
-Do not multiply it by `e.Scale`. The default `size: 0` (or a negative size) selects the game's style size: `PlayerName` and
-`Hint` use its small font size, `Title` its caps-extra-large size, and the others their stored style sizes. `TextAlign.Left`
-(the default), `Center` and `Right` place the corresponding horizontal edge or centre at x. The native renderer handles
-scaling; `MeasureText` still measures the existing overlay font in pixels, not this game style.
+Positions are **screen pixels**, but `size` is **UI units** of the font's em, as the game sizes its text: one em is
+units * `min(e.Width / 1920, e.Height / 1080)` pixels. Do not multiply it by `e.Scale`. The default `size: 0` (or a
+negative size) selects the game's style size: `PlayerName` and `Hint` use its small font size, `Title` its
+caps-extra-large size, and the others their stored style sizes. `TextAlign.Left` (the default), `Center` and `Right`
+place the corresponding horizontal edge or centre at x. The native renderer handles scaling; `MeasureText` still
+measures the existing overlay font in pixels, not this game style.
 
 `Capabilities.Is("ui.text_styles")` is true only when `kiln.render` has the styled-text tail. With an older native table,
 a missing tail function, or `GameTextStyle.None`, `GameText` calls the existing `Text` with its default **white colour and
@@ -210,13 +211,14 @@ from its UI bundle; Kiln reads and caches them on the same worker as the game pa
 | `NOTICE` | 7 | HUD celebration headline | Stored style size |
 | `HINT` | 8 | Menu button hint | Bundle's small font size |
 
-`size_units <= 0` selects that default; a positive value overrides it. Pixel size is
-`size_units * min(viewport_width / 1920, viewport_height / 1080)`. It is **not** multiplied by Kiln's `dpi_scale` or player
-look scale. A 24-unit style is 24 pixels at 1920×1080 and 32 pixels at 2560×1440. Tracking adds `spacing * pixel_size`
-between glyphs, using the same advances in alignment and drawing. Uppercasing covers ASCII and Latin-1 letters only;
-other scripts are left unchanged. Glyph rasterization uses a bounded 1–512 pixel bake; sizes outside that range scale
-its glyph quads and advances to the requested pixel size, rather than rounding a tiny bake to zero or allocating a giant
-atlas glyph. This does not clamp the UI-unit size or change the size/scaling rule above.
+`size_units <= 0` selects that default; a positive value overrides it. The size is the font's em, as the game sizes its
+text: `size_units * min(viewport_width / 1920, viewport_height / 1080)` pixels per em (Dear ImGui's own sizes are the
+font's height, 1.2 ems for the game's Harmonique Display, so the renderer converts). It is **not** multiplied by Kiln's
+`dpi_scale` or player look scale. A 24-unit style is 24 pixels per em at 1920×1080 and 32 at 2560×1440. Tracking adds
+`spacing * pixel_size` between glyphs, using the same advances in alignment and drawing. Uppercasing covers ASCII and
+Latin-1 letters only; other scripts are left unchanged. Glyph rasterization uses a bounded 1–512 pixel bake; sizes
+outside that range scale its glyph quads and advances to the requested pixel size, rather than rounding a tiny bake to
+zero or allocating a giant atlas glyph. This does not clamp the UI-unit size or change the size/scaling rule above.
 
 Only `KILN_RENDER_TEXT_CENTER_X`, `CENTER_Y` and `RIGHT` affect styled text (`RIGHT` wins over `CENTER_X`). `SHADOW` and
 `OUTLINE` flags are ignored: the style decides. Drawing order is shadow in its own colour at its offset scaled by the
