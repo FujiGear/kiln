@@ -150,7 +150,8 @@ internal sealed class PageServer : IKilnPage
         DrawBook(d, split.Book);
         DrawInfo(d, split.Info, windows);
         if (_dialog) DrawDialog(d, windows);
-        // a field of the server's window or menus has the keyboard: Escape, Q / E are the field's, not the shell's
+        // a plain ImGui field of the server's window or menus has the keyboard (a masked field, a shroudlink input: not
+        // game-look widgets, whose Esc / B the shell already leaves to them): Escape, Q / E are the field's, not the shell's
         if (ServerSection.Typing?.Invoke(ui.FrameNumber) == true || (_dialog && UiWidgets.Input.TextActive)) ctx.HoldKeys();
     }
 
