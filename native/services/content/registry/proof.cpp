@@ -7,6 +7,7 @@
 
 #include "../../../core/src/services/boot_gamedata.h"
 #include "boot_hooks.h"
+#include "live_conv.h"
 #include "limits.h"
 
 namespace kc::registry::proof {
@@ -276,10 +277,106 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
     return s;
 }
 
-// ---- the offline client boot proof ----
+// ---- the offline client proof ----
 bool client_local(const FieldSpec& f) { return f.side == "client" && f.joined_client == "localOnly"; }
 
-std::vector<std::string> client_boot_rows(const map::RegMap& rm, const Schema& schema) {
+namespace {
+// A boot row, or a live row whose conversion is lifted out of its binder (live_conv.h): the rows the offline proof can prove.
+bool offline_route(const map::Row& row, const std::string& field) {
+    if (row.backend == map::Backend::Boot) return true;
+    return row.backend == map::Backend::Live && liveconv::offline(row.conv) && field.find("[]") == std::string::npos;
+}
+
+// The byte spans copy differs from base in ([offset, length]; a longer copy: the bytes added behind the base's).
+json diff_spans(const std::vector<uint8_t>& base, const std::vector<uint8_t>& copy) {
+    json touched = json::array();
+    const size_t end = std::max(copy.size(), base.size());
+    const auto differs = [&](size_t k) { return k >= base.size() || k >= copy.size() || copy[k] != base[k]; };
+    for (size_t i = 0; i < end;) {
+        if (!differs(i)) {
+            ++i;
+            continue;
+        }
+        size_t j = i;
+        while (j < end && differs(j)) ++j;
+        touched.push_back(json::array({i, j - i}));
+        i = j;
+    }
+    return touched;
+}
+
+// F1 (client-only step 3): a client-local live row through its conversion lifted out of the live binder (live_conv.h): at the
+// member the binder writes, its offset and size from the client's reflected layout, read through the schema (the model, as the
+// registry reads the game's value) and by the binder's own reader, the probe's bytes put over the base by the binder's conversion
+// (the base's bytes below, the game's original the base's too), read back by the binder's reader and the model, then the value
+// read first put back by the same conversion over the written bytes (the game's original: the base's). An entry where the probe
+// changes no byte gives no evidence (null: the next entry). Not covered here: the stage's mapping gate, the store's layering and
+// compare-before-write, and the game's runtime registry that names the entry (regmap/README.md).
+json live_sample(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& spec, const std::string& type, const std::vector<uint8_t>& base,
+                 const std::string& at, json s) {
+    s["backend"] = "live";
+    if (row.conv != "unlock") return nullptr;  // offline_route names the lifted conversions only
+    if (row.paths.size() != 1 || row.paths[0] != liveconv::kUnlockMember) {
+        s["error"] = std::string("the row's path is not the member the live binder writes (") + liveconv::kUnlockMember + ")";
+        return s;
+    }
+    size_t off = 0, n = 0;
+    std::string why;
+    if (!model::bytes_span(base.data(), base.size(), type, at + liveconv::kUnlockMember, &off, &n, &why)) {
+        s["error"] = "the field's members cannot be located in the resource: " + why;
+        return s;
+    }
+    if (n == 0 || n > liveconv::kMaxBytes) {
+        s["error"] = "the member is no slot the live back-end writes (" + std::to_string(n) + " bytes)";
+        return s;
+    }
+    auto read = [&](const std::vector<uint8_t>& b, std::string* w) {
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* e) { return model::bytes_member(b.data(), b.size(), type, at + path, out, e); };
+        return model::decode(reg, row, spec, get, {}, {}, w, "client");
+    };
+    auto raw = [&](const std::vector<uint8_t>& b) {
+        json m;
+        std::string w;
+        return json::array({model::bytes_member(b.data(), b.size(), type, at + row.paths[0], &m, &w) ? raw_of(row, std::move(m)) : json(nullptr)});
+    };
+    const std::optional<Value> before = read(base, &why);
+    if (!before) return nullptr;
+    if (liveconv::unlock_value(base.data() + off, n) != *before) {
+        s["error"] = "the live binder reads " + liveconv::unlock_value(base.data() + off, n).text_of() + " where the model reads " + before->text_of();
+        return s;
+    }
+    const std::optional<Value> probe = probe_for(spec, *before);
+    if (!probe) return nullptr;
+    std::vector<uint8_t> copy = base;
+    uint8_t out[liveconv::kMaxBytes] = {};
+    if (!liveconv::unlock_bytes(*probe, base.data() + off, base.data() + off, n, out, &why)) {
+        s["error"] = "the live conversion refused the probe: " + why;
+        return s;
+    }
+    std::memcpy(copy.data() + off, out, n);
+    const json touched = diff_spans(base, copy);
+    if (touched.empty()) return nullptr;  // this entry holds the probe's bytes already: no evidence here
+    s["read"] = before->to_json();
+    s["rawBefore"] = raw(base);
+    s["bytesBefore"] = sha_of(base);
+    s["allowed"] = json::array({json::array({off, n})});
+    s["probe"] = probe->to_json();
+    s["readBack"] = liveconv::unlock_value(copy.data() + off, n).to_json();  // the binder's own reader (its live field)
+    const std::optional<Value> model_after = read(copy, &why);
+    if (!model_after || *model_after != *probe)
+        s["error"] = "after the live write the model reads " + (model_after ? model_after->text_of() : std::string("nothing")) + ", not the probe";
+    s["rawAfter"] = raw(copy);
+    s["touched"] = touched;
+    std::vector<uint8_t> again = copy;
+    const bool back = liveconv::unlock_bytes(*before, copy.data() + off, base.data() + off, n, out, &why);
+    if (back) std::memcpy(again.data() + off, out, n);
+    s["reverted"] = back && again == base;
+    s["bytesAfter"] = sha_of(again);
+    return s;
+}
+}  // namespace
+
+std::vector<std::string> client_offline_rows(const map::RegMap& rm, const Schema& schema) {
     std::vector<std::string> out;
     for (const auto& [name, reg] : rm.registries) {
         const RegistrySpec* rs = schema.registry(name);
@@ -289,7 +386,7 @@ std::vector<std::string> client_boot_rows(const map::RegMap& rm, const Schema& s
             const FieldSpec* spec = rs->field(f);
             const auto [list, leaf] = element_of(f);
             const FieldSpec* parent = list.empty() ? nullptr : rs->field(list);
-            if (!mapped(row) || row.backend != map::Backend::Boot || !spec || spec->read_only || !client_local(*spec) || (parent && !client_local(*parent)) ||
+            if (!mapped(row) || !offline_route(row, f) || !spec || spec->read_only || !client_local(*spec) || (parent && !client_local(*parent)) ||
                 !not_applicable(reg, *rs, f, "client").empty())
                 continue;
             out.push_back(name + "." + f);
@@ -298,9 +395,9 @@ std::vector<std::string> client_boot_rows(const map::RegMap& rm, const Schema& s
     return out;
 }
 
-json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
+json client_offline_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
                         const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element) {
-    json s = {{"field", reg.registry + "." + field}, {"entry", id}, {"element", nullptr}, {"provenance", kClientBoot}};
+    json s = {{"field", reg.registry + "." + field}, {"entry", id}, {"element", nullptr}, {"provenance", kClientOffline}};
     const std::string at = entry_element >= 0 ? reg.entries.array + "[" + std::to_string(entry_element) + "]." : std::string();
     const auto rit = reg.rows.find(field);
     const auto [list, leaf] = element_of(field);
@@ -308,10 +405,13 @@ json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, con
     const auto wit = reg.rows.find(written);
     const FieldSpec* spec = rs.field(field);
     const FieldSpec* wspec = rs.field(written);
-    // only a client-local boot row of the client (a shared row is the server lab's, mirrored; never proven here)
-    if (rit == reg.rows.end() || !mapped(rit->second) || rit->second.backend != map::Backend::Boot || wit == reg.rows.end() || wit->second.paths.empty() ||
+    // only a client-local boot row, or live row with a lifted conversion, of the client (a shared row is the server lab's, mirrored;
+    // never proven here)
+    if (rit == reg.rows.end() || !mapped(rit->second) || !offline_route(rit->second, field) || wit == reg.rows.end() || wit->second.paths.empty() ||
         !spec || !wspec || spec->read_only || !client_local(*spec) || !client_local(*wspec) || !not_applicable(reg, rs, field, "client").empty())
         return nullptr;
+    if (rit->second.backend == map::Backend::Live) return live_sample(reg, rit->second, *spec, type, base, at, s);
+    s["backend"] = "boot";
     const map::Row& row = rit->second;
     const map::Row& wrow = wit->second;
     if (!list.empty()) s["element"] = 0;
@@ -376,8 +476,8 @@ json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, con
     auto write = [&](std::vector<uint8_t>* copy, const Value& v, std::vector<stage::BootOutcome>* out) {
         ChainRow set;
         set.kind = WriterKind::Registry;
-        set.mod = set.who = "registry-client-boot-proof";
-        set.source = "client boot proof";
+        set.mod = set.who = "registry-client-offline-proof";
+        set.source = "client offline proof";
         set.op.set = true;
         set.op.value = v;
         stage::BootResource rb;
@@ -403,19 +503,7 @@ json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, con
     s["readBack"] = after ? after->to_json() : json(nullptr);
     s["rawAfter"] = raw(copy);
     // the bytes the probe changed (a longer copy: the bytes it added behind the base's)
-    json touched = json::array();
-    for (size_t i = 0; i < std::max(copy.size(), base.size());) {
-        const auto differs = [&](size_t k) { return k >= base.size() || k >= copy.size() || copy[k] != base[k]; };
-        if (!differs(i)) {
-            ++i;
-            continue;
-        }
-        size_t j = i;
-        while (j < std::max(copy.size(), base.size()) && differs(j)) ++j;
-        touched.push_back(json::array({i, j - i}));
-        i = j;
-    }
-    s["touched"] = touched;
+    s["touched"] = diff_spans(base, copy);
     // a real revert: the value read first, written back by the same writer
     std::vector<uint8_t> again = copy;
     const bool back = write(&again, *wbefore, &out);
@@ -424,18 +512,18 @@ json client_boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, con
     return s;
 }
 
-json client_boot(const ClientBootEnv& e) {
-    json doc = {{"format", 1}, {"kind", "registry-client-boot"}, {"side", "client"}};
+json client_offline(const ClientOfflineEnv& e) {
+    json doc = {{"format", 1}, {"kind", "registry-client-offline"}, {"side", "client"}};
     for (const auto& [k, v] : e.identity.items()) doc[k] = v;
     json samples = json::array(), unsampled = json::object();
     auto log = [&](int level, const std::string& line) {
-        if (e.log) e.log(level, "registry client boot proof: " + line);
+        if (e.log) e.log(level, "registry client offline proof: " + line);
     };
     if (!e.model || !e.regmap || !e.schema || !e.bytes) {
         doc["samples"] = samples, doc["unsampled"] = unsampled;
         return doc;
     }
-    for (const std::string& q : client_boot_rows(*e.regmap, *e.schema)) {
+    for (const std::string& q : client_offline_rows(*e.regmap, *e.schema)) {
         const size_t dot = q.find('.');
         const std::string name = q.substr(0, dot), f = q.substr(dot + 1);
         const map::RegistryMap& reg = e.regmap->registries.at(name);
@@ -454,7 +542,7 @@ json client_boot(const ClientBootEnv& e) {
                     why = "the entry's resource cannot be read (" + w + ")";
                     continue;
                 }
-                sample = client_boot_sample(reg, rs, f, en.id, en.place.key, en.place.type, bytes, reg.entries.kind == map::EntryKind::Array ? en.place.element : -1);
+                sample = client_offline_sample(reg, rs, f, en.id, en.place.key, en.place.type, bytes, reg.entries.kind == map::EntryKind::Array ? en.place.element : -1);
                 if (sample.is_null()) why = "no readable value or representable probe for any entry";
             }
         if (sample.is_null()) {

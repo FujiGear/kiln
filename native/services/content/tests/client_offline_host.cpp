@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The offline client boot proof's host harness (client_boot_host.h): the reflection dump as the game's types, a byte view over
-// the copied resources, the request's identities checked, then proof.cpp's client_boot over Kiln's own model and boot writer.
-#include "client_boot_host.h"
+// The offline client proof's host harness (client_offline_host.h): the reflection dump as the game's types, a byte view over
+// the copied resources, the request's identities checked, then proof.cpp's client_offline over Kiln's own model and boot writer.
+#include "client_offline_host.h"
 
 #include <algorithm>
 #include <deque>
@@ -25,7 +25,7 @@ std::map<uint32_t, const TType*>& hashed();
 }  // namespace gd
 }  // namespace kc
 
-namespace kc::registry::clientboot {
+namespace kc::registry::clientoffline {
 
 namespace {
 namespace fs = std::filesystem;
@@ -65,7 +65,7 @@ class Copies final : public kiln::boot_view::BaseView {
         *out = it == by_type_.end() ? std::vector<KilnAssetKey>{} : it->second;
         return true;
     }
-    const char* source() const override { return "client-boot"; }
+    const char* source() const override { return "client-offline"; }
     bool ready(std::string*) override { return true; }
     std::string digest() override {
         std::string all;
@@ -73,7 +73,7 @@ class Copies final : public kiln::boot_view::BaseView {
         return sha_of(all);
     }
     KilnResult tree(std::string_view, size_t, size_t, uint64_t, std::string*, size_t*, size_t*, std::string* why) override {
-        *why = "the client boot proof reads the copied bytes only";
+        *why = "the client offline proof reads the copied bytes only";
         return KILN_ERR_UNAVAILABLE;
     }
     KilnResult bytes(const KilnAssetKey& key, size_t max, std::string* out, std::string* why) override {
@@ -147,9 +147,9 @@ bool load_types(const json& dump, std::string* why) {
 }
 
 json run_request(const json& req, const Schema& schema, std::string* why) {
-    if (!req.is_object() || req.value("format", 0) != 1 || text(req, "kind") != "registry-client-boot-request")
-        return *why = "not a client boot request of format 1", nullptr;
-    if (text(req, "side") != "client") return *why = "a client boot proof is the game client's (side client)", nullptr;
+    if (!req.is_object() || req.value("format", 0) != 1 || text(req, "kind") != "registry-client-offline-request")
+        return *why = "not a client offline request of format 1", nullptr;
+    if (text(req, "side") != "client") return *why = "a client offline proof is the game client's (side client)", nullptr;
     const std::string exe = text(req, "exeSha256"), digest = text(req, "regmapDigest");
     if (exe.size() != 64 || digest.size() != 64) return *why = "the request names no client exe and regmap/common (exeSha256, regmapDigest)", nullptr;
     // the client exe's reflected layouts
@@ -196,7 +196,7 @@ json run_request(const json& req, const Schema& schema, std::string* why) {
     }
     auto src = model::live_source(view, [&view](uint32_t type, std::vector<KilnAssetKey>* out) { return view.list(type, out); });
     model::Model m(*src, rm, schema);
-    proof::ClientBootEnv e;
+    proof::ClientOfflineEnv e;
     e.model = &m, e.regmap = &rm, e.schema = &schema;
     e.bytes = [&view](const KilnAssetKey& k, std::vector<uint8_t>* out, std::string* w) {
         std::string b;
@@ -206,9 +206,9 @@ json run_request(const json& req, const Schema& schema, std::string* why) {
     };
     e.identity = {{"exeSha256", exe}, {"regmapDigest", digest}, {"archive", req.value("archive", json::object())}, {"reflSha256", sha_of(*refl)},
                   {"resources", std::move(resources)}};
-    json out = proof::client_boot(e);
+    json out = proof::client_offline(e);
     m.release();
     return out;
 }
 
-}  // namespace kc::registry::clientboot
+}  // namespace kc::registry::clientoffline

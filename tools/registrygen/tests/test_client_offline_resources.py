@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""client_boot_resources.py (client-only step 3): the copies the offline client boot proof writes, on a synthetic KFC4 game folder
-(tools/kfc's own writer, no game files): only the client-local boot rows' resources, from the game's own archive (the `.bak` pair
+"""client_offline_resources.py (client-only step 3): the copies the offline client proof writes, on a synthetic KFC4 game folder
+(tools/kfc's own writer, no game files): only the client-local rows' resources, from the game's own archive (the `.bak` pair
 a mod loader kept), with its identity and each copy's SHA-256; the game folder is only read.
 
-    python3 -m unittest discover -s tools/registrygen/tests -p 'test_client_boot_resources.py'
+    python3 -m unittest discover -s tools/registrygen/tests -p 'test_client_offline_resources.py'
 """
 import hashlib
 import json
@@ -18,13 +18,15 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "kfc" / "tests"))
 
-import client_boot_resources as cbr  # noqa: E402
+import client_offline_resources as cbr  # noqa: E402
 from test_kfc import build_kfc, zstd  # noqa: E402  (tools/kfc's synthetic KFC4 writer)
 from test_regmap_check import SCHEMA, Tree  # noqa: E402
 
 THING = 0x00C0FFEE
 G1, G2 = "11111111-2222-4333-8444-555555555555", "66666666-7777-4888-8999-aaaaaaaaaaaa"
 LOCAL = dict(SCHEMA, fields=dict(SCHEMA["fields"], three=dict(SCHEMA["fields"]["three"], side="client", joinedClient="localOnly")))
+# client-only step 3 (F1): a client-local live row too (its resources are the same registry's; the harness decides what it proves)
+LOCAL_LIVE = dict(LOCAL, fields=dict(LOCAL["fields"], on=dict(SCHEMA["fields"]["on"], side="client", joinedClient="localOnly")))
 
 
 def sha(p):
@@ -34,7 +36,7 @@ def sha(p):
 @unittest.skipIf(zstd is None, "no zstd in this Python")
 class Copies(unittest.TestCase):
     def setUp(self):
-        self.work = Path(tempfile.mkdtemp(prefix="client-boot-resources-"))
+        self.work = Path(tempfile.mkdtemp(prefix="client-offline-resources-"))
         self.addCleanup(shutil.rmtree, self.work, True)
         self.game = self.work / "game"
         self.game.mkdir()
@@ -58,7 +60,7 @@ class Copies(unittest.TestCase):
     def test_the_client_local_boot_rows_resources_come_from_the_games_own_archive(self):
         rc, m = self.run_on(LOCAL)
         self.assertEqual(rc, 0, m)
-        self.assertEqual(m["kind"], "registry-client-boot-resources")
+        self.assertEqual(m["kind"], "registry-client-offline-resources")
         self.assertEqual(m["rows"], ["things.three"])
         self.assertEqual(m["archive"], {"indexSha256": sha(self.game / "test.kfc.bak"), "resourcesSha256": sha(self.game / "test.kfc_resources.bak"),
                                         "backup": True})
@@ -69,6 +71,12 @@ class Copies(unittest.TestCase):
             self.assertEqual((r["type"], r["part"], r["registry"]), ("keen::Thing", 0, "things"))
             self.assertEqual(Path(r["file"]).parent, (self.work / "out").resolve())
         self.assertEqual({r["guid"] for r in m["resources"]}, {G1, G2})
+
+    def test_client_local_live_rows_are_listed_with_the_boot_rows(self):
+        rc, m = self.run_on(LOCAL_LIVE)
+        self.assertEqual(rc, 0, m)
+        self.assertEqual(m["rows"], ["things.on", "things.three"])
+        self.assertEqual(len(m["resources"]), 2, "one copy per resource, whichever rows need it")
 
     def test_shared_rows_copy_nothing(self):
         rc, m = self.run_on(SCHEMA)

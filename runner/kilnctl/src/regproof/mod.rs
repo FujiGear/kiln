@@ -20,7 +20,7 @@
 //! (evidence): round-trip suites, values exports and kiln.content's own id table, found by content in the given files and
 //! folders (a Kiln data folder: `content/registry/` and `content/registry/proof/`). Outputs go to a folder outside the
 //! repository; id tables and values exports are kept per build in the maintainer folder ([`ids::Store`]).
-pub mod client_boot;
+pub mod client_offline;
 pub mod formula;
 pub mod ids;
 pub mod mirror;
@@ -78,7 +78,7 @@ pub struct RowVerdict {
     /// an unproven row's reason, in Kiln words (the record's `reasons`: players and mod authors read it)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// an ok row proven other than by the record's provenBy: `client-boot` (client-only step 3, [`client_boot`]), the record's
+    /// an ok row proven other than by the record's provenBy: `client-offline` (client-only step 3, [`client_offline`]), the record's
     /// `provenance`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<String>,
@@ -94,9 +94,9 @@ pub struct Proof {
     /// a client record mirrored from this server build's proof ([`mirror`]), not proven by a lab of its own
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mirror_of: Option<String>,
-    /// client-only step 3: [rows ok, rows covered] of the offline client boot proof the mirror judged ([`client_boot`])
+    /// client-only step 3: [rows ok, rows covered] of the offline client proof the mirror judged ([`client_offline`])
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub client_boot: Option<[usize; 2]>,
+    pub client_offline: Option<[usize; 2]>,
     pub first_build: bool,
     /// the regmap/common the proof judged ([`regmap::digest`]): the record carries it as `regmapDigest`, and kiln.content
     /// enables no row of a record whose digest is not the deployed common's (review2 S1)
@@ -412,8 +412,8 @@ impl Proof {
             let (ok, n) = self.ok_rows();
             let unproven = self.rows.values().filter(|r| r.state == "unproven").count();
             parts.push(format!("rows ok {ok}/{n}{}", if unproven > 0 { format!(" ({unproven} unproven)") } else { String::new() }));
-            if let Some([ok, n]) = self.client_boot {
-                parts.push(format!("client boot {ok}/{n} client-local rows (provenance client-boot)"));
+            if let Some([ok, n]) = self.client_offline {
+                parts.push(format!("client offline {ok}/{n} client-local rows (provenance client-offline)"));
             }
             let mut s = format!("kilnctl regproof --mirror ({}): {}", self.when, parts.join("; "));
             if !self.verified {
@@ -473,7 +473,7 @@ pub fn record(p: &Proof, candidate: &Value) -> Value {
         } else {
             o.insert("reasons".into(), Value::Object(reasons));
         }
-        // client-only step 3: the ok rows another proof than the record's provenBy proved (client-boot: client-local rows only)
+        // client-only step 3: the ok rows another proof than the record's provenBy proved (client-offline: client-local rows only)
         let provenance: serde_json::Map<String, Value> = p.rows.iter()
             .filter_map(|(q, v)| Some((q.clone(), Value::String(v.provenance.clone().filter(|_| v.state == "ok")?))))
             .collect();
@@ -647,9 +647,9 @@ pub struct Gather {
     pub mirror: Option<PathBuf>,
     pub server_exe: Option<PathBuf>,
     pub server_refl: Option<PathBuf>,
-    /// client-only step 3, with the mirror: the offline client boot proof of the client-local boot rows ([`client_boot`]), else made
+    /// client-only step 3, with the mirror: the offline client proof of the client-local rows ([`client_offline`]), else made
     /// when `archive` is given and the regmap has such rows; the client's game folder whose archive it copies from (only read)
-    pub client_boot: Option<PathBuf>,
+    pub client_offline: Option<PathBuf>,
     pub archive: Option<PathBuf>,
 }
 
@@ -1089,28 +1089,28 @@ pub fn gather_mirror(g: &Gather) -> Result<mirror::MirrorInputs> {
     let client_refl = dump(&g.new_refl, &g.new_exe, "client");
     inp.server_refl = server_refl;
     inp.client_refl = client_refl;
-    // client-only step 3: the client-local boot rows are proven by the offline client boot proof, never by the server's record: the
+    // client-only step 3: the client-local rows are proven by the offline client proof, never by the server's record: the
     // given proof, else one made from the client's archive (only read) when the regmap has such rows
-    if g.client_boot.is_some() || (g.archive.is_some() && !client_boot::rows(&map).is_empty()) {
+    if g.client_offline.is_some() || (g.archive.is_some() && !client_offline::rows(&map).is_empty()) {
         if let Some(game) = &g.archive {
-            match client_boot::archive_identity(game) {
+            match client_offline::archive_identity(game) {
                 Ok(a) => inp.archive = Some(a),
                 Err(e) => inp.problems.push(format!("the client's archive: {e:#}")),
             }
         }
-        let path = match (&g.client_boot, &g.archive, &inp.archive) {
+        let path = match (&g.client_offline, &g.archive, &inp.archive) {
             (Some(p), ..) => Some(p.clone()),
             (None, Some(game), Some(a)) => {
                 let refl = g.new_refl.clone().unwrap_or_else(|| g.out.join("refl-client.json"));
-                client_boot::produce(&g.tree, &g.out, game, &refl, &inp.client_sha, &inp.regmap_digest, a)
-                    .map_err(|e| inp.problems.push(format!("the client boot proof: {e:#}"))).ok()
+                client_offline::produce(&g.tree, &g.out, game, &refl, &inp.client_sha, &inp.regmap_digest, a)
+                    .map_err(|e| inp.problems.push(format!("the client offline proof: {e:#}"))).ok()
             }
             _ => None,
         };
         if let Some(p) = path {
-            match std::fs::read_to_string(&p).map_err(anyhow::Error::from).and_then(|t| client_boot::parse(&t)) {
-                Ok(proof) => inp.client_boot = Some(proof),
-                Err(e) => inp.problems.push(format!("the client boot proof {}: {e:#}", p.display())),
+            match std::fs::read_to_string(&p).map_err(anyhow::Error::from).and_then(|t| client_offline::parse(&t)) {
+                Ok(proof) => inp.client_offline = Some(proof),
+                Err(e) => inp.problems.push(format!("the client offline proof {}: {e:#}", p.display())),
             }
         }
     }
@@ -1231,7 +1231,7 @@ pub struct CliArgs {
     pub mirror: Option<PathBuf>,
     pub server_exe: Option<PathBuf>,
     pub server_refl: Option<PathBuf>,
-    pub client_boot: Option<PathBuf>,
+    pub client_offline: Option<PathBuf>,
     pub archive: Option<PathBuf>,
 }
 
@@ -1344,7 +1344,7 @@ fn mirror_cli(a: CliArgs) -> Result<i32> {
     let tree = a.tree.clone().context("which Kiln tree? pass --tree")?;
     let mut g = Gather {
         side: "client".into(), tree, new_exe: a.new_exe, new_refl: a.new_refl, record: a.record, game_build: a.game_build,
-        steam_build: a.steam_build, mirror: a.mirror, server_exe: a.server_exe, server_refl: a.server_refl, client_boot: a.client_boot,
+        steam_build: a.steam_build, mirror: a.mirror, server_exe: a.server_exe, server_refl: a.server_refl, client_offline: a.client_offline,
         archive: a.archive, ..Default::default()
     };
     g.out = match a.out {

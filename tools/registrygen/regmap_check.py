@@ -100,8 +100,8 @@ def NO_PROGRAM_DATA(_guid):
 def game_archive(folder):
     """(archive, backup): the game's own archive in a game folder, read only. A mod loader's patched one holds its mods' resources
     where the game's were, so the `.bak` pair it kept is taken when there is one (Kfc.unpatched, backup True), else the folder's own
-    pair. The client mirror's candidate reads the game's programs from it, and the offline client boot proof (client-only step 3,
-    client_boot_resources.py) copies the client resources from it."""
+    pair. The client mirror's candidate reads the game's programs from it, and the offline client proof (client-only step 3,
+    client_offline_resources.py) copies the client resources from it."""
     from kfc.archive import Kfc  # noqa: E402 (tools/kfc on sys.path)
     backup = Kfc.unpatched(folder)
     return (backup or Kfc(folder)), backup is not None
@@ -116,7 +116,7 @@ def file_sha256(path):
 
 
 def archive_identity(archive, backup):
-    """An archive's identity as the client boot proof records it (kilnctl client_boot.rs Archive): its index and resources files'
+    """An archive's identity as the client offline proof records it (kilnctl client_offline.rs Archive): its index and resources files'
     SHA-256, and whether it is a loader's `.bak` pair."""
     return {"indexSha256": file_sha256(archive.path), "resourcesSha256": file_sha256(archive._resources), "backup": bool(backup)}
 
@@ -364,9 +364,9 @@ def common_digest(root):
     return hashlib.sha256("".join(f"{p.name}\n{hashlib.sha256(p.read_bytes()).hexdigest()}\n" for p in files).encode()).hexdigest()
 
 
-# client-only step 3: a client record's row proven by the client's own offline boot proof (kilnctl regproof, client_boot.rs), the
-# record's "provenance": {"<registry>.<field>": "client-boot"}; the record's provenBy is unchanged (server lab, client mirror or lab)
-CLIENT_BOOT = "client-boot"
+# client-only step 3: a client record's row proven by the client's own offline boot proof (kilnctl regproof, client_offline.rs), the
+# record's "provenance": {"<registry>.<field>": "client-offline"}; the record's provenBy is unchanged (server lab, client mirror or lab)
+CLIENT_OFFLINE = "client-offline"
 
 
 def client_local_rows(root):
@@ -378,23 +378,23 @@ def client_local_rows(root):
 
 
 def provenance_problems(name, side, rec, local):
-    """A record's per-row provenance: client-boot only, only on a client record, only for a client-local row it has ok."""
+    """A record's per-row provenance: client-offline only, only on a client record, only for a client-local row it has ok."""
     prov = rec.get("provenance")
     if prov is None:
         return []
     if not isinstance(prov, dict):
-        return [f"{name}: provenance is an object of \"<registry>.<field>\": \"{CLIENT_BOOT}\""]
+        return [f"{name}: provenance is an object of \"<registry>.<field>\": \"{CLIENT_OFFLINE}\""]
     out = []
     for q, word in sorted(prov.items()):
         if side != "client":
             out.append(f"{name}: {q}: provenance {word!r} on a server record: a server row is proven by the lab alone")
-        elif word != CLIENT_BOOT:
-            out.append(f"{name}: {q}: provenance {word!r} is not known ({CLIENT_BOOT}: the client's offline boot proof)")
+        elif word != CLIENT_OFFLINE:
+            out.append(f"{name}: {q}: provenance {word!r} is not known ({CLIENT_OFFLINE}: the client's offline boot proof)")
         elif q not in local():
-            out.append(f"{name}: {q}: provenance {CLIENT_BOOT} proves client-local fields only (schema side client, joinedClient "
+            out.append(f"{name}: {q}: provenance {CLIENT_OFFLINE} proves client-local fields only (schema side client, joinedClient "
                        "localOnly): a shared row is proven by the server lab and mirrored")
         elif (rec.get("rows") or {}).get(q) != "ok":
-            out.append(f"{name}: {q}: provenance {CLIENT_BOOT} names a row the record does not have ok")
+            out.append(f"{name}: {q}: provenance {CLIENT_OFFLINE} names a row the record does not have ok")
     return out
 
 
@@ -402,7 +402,7 @@ def record_problems(root):
     """The committed build records that kiln.content would not enable (review3 S3): a verified record whose regmapDigest is
     missing or is not this tree's regmap/common's. Such a record turns every registry edit off on its build, so an edit of
     regmap/common needs a new proof (kilnctl regproof) and a new client mirror before it ships. A row's provenance
-    (client-only step 3) is client-boot, for a client-local row of a client record only."""
+    (client-only step 3) is client-offline, for a client-local row of a client record only."""
     out = []
     digest = common_digest(root)
     cache = {}

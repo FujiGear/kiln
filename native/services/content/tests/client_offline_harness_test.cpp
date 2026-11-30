@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: MIT
-// The offline client boot proof's host harness (client_boot_host.h, client-only step 3) on a small fixture: a reflection dump in
+// The offline client proof's host harness (client_offline_host.h, client-only step 3) on a small fixture: a reflection dump in
 // kfc.py's shape, one copied resource, a regmap/common folder, and the generated schema with three of balance's boot fields made
 // client-local (side client, joinedClient localOnly; no shipped registry has one yet). On the host with ASan/UBSan:
 //   - each client-local boot row: read, the probe written by Kiln's real boot writer, read back, the original written back the same
 //     way (the bytes are the base's again), the bytes it changed inside the field's own members (a list: its element 0 only);
-//   - a shared row is not part of it; every sample says provenance client-boot; the document carries the request's identities;
+//   - recipes.unlock (the shipped schema's client-local live field) through its conversion lifted out of the live binder
+//     (registry/live_conv.h) on a copied recipe resource; a shared live row and an unlifted client-local live row are never sampled;
+//   - a shared row is not part of it; every sample says provenance client-offline and its back-end; the document carries the
+//     request's identities;
 //   - an identity that does not hold (the resource's bytes, the reflection's exe, the regmap/common) refuses the whole proof.
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <stdexcept>
 #include <string>
 
 #include "../../../core/src/services/boot_gamedata.h"
 #include "../registry/schema_ir.h"
-#include "client_boot_host.h"
+#include "client_offline_host.h"
 
 namespace {
 using namespace kc::registry;
@@ -57,8 +61,34 @@ json dump() {
                                                                                                     {{"name", "keep"}, {"type", "test::u32"}, {"offset", 4}}})}},
         {{"name", "test::Looks"}, {"kind", 18}, {"size", 24}, {"inner", "test::Base"}, {"fields", json::array({
             {{"name", "levels"}, {"type", "test::BlobArray<test::u32>"}, {"offset", 8}}, {{"name", "tail"}, {"type", "test::u32"}, {"offset", 16}},
-            {{"name", "spare"}, {"type", "test::f32"}, {"offset", 20}}})}}})}};
+            {{"name", "spare"}, {"type", "test::f32"}, {"offset", 20}}})}},
+        // recipes.unlock's shape (client-only step 3): a recipe's knowledge requirement, a 12-byte query, inline in the registry
+        // resource's recipes array (registries.cpp: "RecipeInfo lives inline in the RecipeRegistryResource's array")
+        {{"name", "test::Knowledge"}, {"kind", 18}, {"size", 12}, {"inner", nullptr}, {"fields", json::array({{{"name", "kind"}, {"type", "test::u32"}, {"offset", 0}},
+            {{"name", "item"}, {"type", "test::u32"}, {"offset", 4}}, {{"name", "level"}, {"type", "test::u32"}, {"offset", 8}}})}},
+        {{"name", "test::Recipe"}, {"kind", 18}, {"size", 20}, {"inner", nullptr}, {"fields", json::array({{{"name", "recipeId"}, {"type", "test::u32"}, {"offset", 0}},
+            {{"name", "knowledgeRequirement"}, {"type", "test::Knowledge"}, {"offset", 4}}, {{"name", "craftTime"}, {"type", "test::u32"}, {"offset", 16}}})}},
+        {{"name", "test::BlobArray<test::Recipe>"}, {"kind", 24}, {"size", 8}, {"inner", "test::Recipe"}},
+        {{"name", "test::Recipes"}, {"kind", 18}, {"size", 12}, {"inner", nullptr}, {"fields", json::array({{{"name", "recipes"}, {"type", "test::BlobArray<test::Recipe>"}, {"offset", 0}},
+            {{"name", "after"}, {"type", "test::u32"}, {"offset", 8}}})}}})}};
 }
+
+// two recipes at 16: the first needs no knowledge (it reads "always": a probe there changes nothing), the second needs some
+std::string recipes_resource() {
+    std::string b(56, '\0');
+    auto u32 = [&](size_t at, uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    const int32_t rel = 16;
+    std::memcpy(b.data(), &rel, 4);
+    u32(4, 2), u32(8, 0xabcdef01u);
+    u32(16, 7), u32(32, 30);                                       // recipe 7: no requirement, craft time 30
+    u32(36, 9), u32(40, 1), u32(44, 0x1234), u32(48, 2), u32(52, 45);  // recipe 9: requirement {1, 0x1234, 2}, craft time 45
+    return b;
+}
+const char* kRecipesGuid = "5b0b0b0b-0000-4000-8000-00000000abcd";
+const char* kRecipes = R"({"regmap": 1, "registry": "recipes",
+  "entries": {"kind": "array", "resourceType": "test::Recipes", "array": "recipes", "id": "recipeId", "unnamed": "recipe_%08x"},
+  "rows": {"unlock": {"paths": ["knowledgeRequirement"], "conv": "unlock", "read": "now", "backend": "live", "clientNeeds": true},
+           "duration": {"paths": ["craftTime"], "conv": "int", "read": "now", "backend": "live", "clientNeeds": true}}})";
 
 const char* kRegmap = R"({"regmap": 1, "registry": "balance",
   "entries": {"kind": "single", "resourceType": "test::Looks", "resourceGuid": "82706b40-61b1-4b8f-8b23-dcec6971bda1", "unnamed": "balance"},
@@ -77,20 +107,24 @@ Schema fixture_schema() {
 }
 
 // A request over the fixture written under dir; the identities as kilnctl writes them.
-json request(const fs::path& dir) {
+json request(const fs::path& dir, bool recipes = false) {
+    fs::remove_all(dir);
     put(dir / "refl.json", dump().dump());
     put(dir / "regmap" / "balance.json", kRegmap);
     put(dir / "resources" / "balance.bin", resource());
-    std::string digest;
-    {
-        const std::string files = std::string("balance.json\n") + sha(kRegmap) + "\n";
-        digest = sha(files);
+    std::string files = std::string("balance.json\n") + sha(kRegmap) + "\n";
+    json resources = json::array({{{"guid", kGuid}, {"type", "test::Looks"}, {"part", 0}, {"file", (dir / "resources" / "balance.bin").string()},
+                                   {"sha256", sha(resource())}}});
+    if (recipes) {
+        put(dir / "regmap" / "recipes.json", kRecipes);
+        put(dir / "resources" / "recipes.bin", recipes_resource());
+        files += std::string("recipes.json\n") + sha(kRecipes) + "\n";
+        resources.push_back({{"guid", kRecipesGuid}, {"type", "test::Recipes"}, {"part", 0}, {"file", (dir / "resources" / "recipes.bin").string()},
+                             {"sha256", sha(recipes_resource())}});
     }
-    return {{"format", 1}, {"kind", "registry-client-boot-request"}, {"side", "client"}, {"exeSha256", kExe}, {"regmapDigest", digest},
+    return {{"format", 1}, {"kind", "registry-client-offline-request"}, {"side", "client"}, {"exeSha256", kExe}, {"regmapDigest", sha(files)},
             {"archive", {{"indexSha256", std::string(64, '1')}, {"resourcesSha256", std::string(64, '2')}, {"unpatched", true}}},
-            {"refl", (dir / "refl.json").string()}, {"regmap", (dir / "regmap").string()},
-            {"resources", json::array({{{"guid", kGuid}, {"type", "test::Looks"}, {"part", 0}, {"file", (dir / "resources" / "balance.bin").string()},
-                                        {"sha256", sha(resource())}}})}};
+            {"refl", (dir / "refl.json").string()}, {"regmap", (dir / "regmap").string()}, {"resources", std::move(resources)}};
 }
 
 bool inside(const json& spans, const json& allowed) {
@@ -107,9 +141,9 @@ void proves_the_client_local_boot_rows(const fs::path& dir) {
     const Schema schema = fixture_schema();
     std::string why;
     const json req = request(dir);
-    const json p = clientboot::run_request(req, schema, &why);
+    const json p = clientoffline::run_request(req, schema, &why);
     check(!p.is_null(), "the fixture's proof is written: " + why);
-    check(p["format"] == 1 && p["kind"] == "registry-client-boot" && p["side"] == "client" && p["exeSha256"] == kExe &&
+    check(p["format"] == 1 && p["kind"] == "registry-client-offline" && p["side"] == "client" && p["exeSha256"] == kExe &&
               p["regmapDigest"] == req["regmapDigest"] && p["archive"] == req["archive"] && p["reflSha256"] == sha(dump().dump()) &&
               p["resources"][0]["sha256"] == sha(resource()),
           "the proof records the exe, regmap/common, archive, reflection and resource identities: " + p.dump().substr(0, 600));
@@ -117,7 +151,7 @@ void proves_the_client_local_boot_rows(const fs::path& dir) {
     for (const json& s : p["samples"]) by[s["field"]] = s;
     check(by.size() == 3 && !by.count("balance.skillPointsPerLevel"), "the three client-local rows, nothing of the shared one: " + p["samples"].dump());
     for (const auto& [f, s] : by) {
-        check(s["provenance"] == "client-boot" && !s.contains("error"), f + ": provenance client-boot, no error: " + s.dump());
+        check(s.value("provenance", "") == "client-offline" && s.value("backend", "") == "boot" && !s.contains("error"), f + ": provenance client-offline, a boot sample, no error: " + s.dump());
         check(s["readBack"] == s["probe"] && s["probe"] != s["read"], f + ": the real writer's probe reads back: " + s.dump());
         check(s["reverted"] == true && s["bytesBefore"] == sha(resource()) && s["bytesAfter"] == s["bytesBefore"],
               f + ": written back to the base's bytes exactly: " + s.dump());
@@ -136,23 +170,52 @@ void proves_the_client_local_boot_rows(const fs::path& dir) {
     check(p["unsampled"].empty(), "every client-local row sampled: " + p["unsampled"].dump());
 }
 
+// client-only step 3, the coordinator's F1: recipes.unlock (the shipped schema's client-local live field, conv unlock) proven
+// through its conversion lifted out of the live binder (registry/live_conv.h, the function bind_unlock calls) on the copied
+// recipe resource: the first recipe needs no knowledge (a probe changes nothing there: no evidence), the second is sampled; a
+// shared live row is never produced, and a client-local live row whose conversion is not lifted is not sampled.
+void proves_a_client_local_live_row_through_its_lifted_conversion(const fs::path& dir) {
+    Schema schema = generated_schema();
+    std::string why;
+    const json p = clientoffline::run_request(request(dir, true), schema, &why);
+    check(!p.is_null(), "the recipes fixture's proof is written: " + why);
+    std::map<std::string, json> by;
+    for (const json& s : p["samples"]) by[s["field"]] = s;
+    check(by.count("recipes.unlock") && !by.count("recipes.duration"), "recipes.unlock is sampled, the shared live row is not: " + p["samples"].dump());
+    check(by.count("balance.levelCap") == 0, "the shipped schema's balance rows are shared: nothing of them");
+    const json& u = by["recipes.unlock"];
+    check(u.value("backend", "") == "live" && u.value("provenance", "") == "client-offline" && !u.contains("error"), "a live sample, provenance client-offline: " + u.dump());
+    check(u["read"] == "game" && u["probe"] == "always" && u["readBack"] == "always" && u["element"].is_null(),
+          "the requirement read as game, cleared by the lifted conversion, read back as always: " + u.dump());
+    check(u["allowed"] == json::array({json::array({40, 12})}), "the second recipe's knowledge requirement (its 12 bytes at 16 + 20 + 4): " + u.dump());
+    check(inside(u["touched"], u["allowed"]) && u["touched"] == json::array({json::array({40, 1}), json::array({44, 2}), json::array({48, 1})}),
+          "only the requirement's own bytes were cleared: " + u.dump());
+    check(u["reverted"] == true && u["bytesBefore"] == sha(recipes_resource()) && u["bytesAfter"] == u["bytesBefore"],
+          "\"game\" written back by the same conversion restores the game's bytes exactly: " + u.dump());
+    // a client-local live row whose conversion has no offline-provable function: never sampled
+    FieldSpec& d = schema.registries.at("recipes").fields.at("duration");
+    d.side = "client", d.joined_client = "localOnly";
+    const json q = clientoffline::run_request(request(dir, true), schema, &why);
+    for (const json& s : q["samples"]) check(s["field"] != "recipes.duration", "an unlifted live conversion is not proven offline: " + s.dump());
+}
+
 void an_identity_that_does_not_hold_refuses_the_proof(const fs::path& dir) {
     const Schema schema = fixture_schema();
     std::string why;
     json req = request(dir);
     req["resources"][0]["sha256"] = std::string(64, '0');
-    check(clientboot::run_request(req, schema, &why).is_null() && why.find("not the copied resource") != std::string::npos, "the resource's bytes: " + why);
+    check(clientoffline::run_request(req, schema, &why).is_null() && why.find("not the copied resource") != std::string::npos, "the resource's bytes: " + why);
     req = request(dir);
     req["exeSha256"] = std::string(64, 'd');
-    check(clientboot::run_request(req, schema, &why).is_null() && why.find("reflection dump is of exe") != std::string::npos, "the reflection's exe: " + why);
+    check(clientoffline::run_request(req, schema, &why).is_null() && why.find("reflection dump is of exe") != std::string::npos, "the reflection's exe: " + why);
     req = request(dir);
     req["regmapDigest"] = std::string(64, 'e');
-    check(clientboot::run_request(req, schema, &why).is_null() && why.find("regmap") != std::string::npos, "the regmap/common: " + why);
+    check(clientoffline::run_request(req, schema, &why).is_null() && why.find("regmap") != std::string::npos, "the regmap/common: " + why);
     req = request(dir);
     req["side"] = "server";
-    check(clientboot::run_request(req, schema, &why).is_null(), "a server request");
+    check(clientoffline::run_request(req, schema, &why).is_null(), "a server request");
     // the shipped schema has no client-local boot field: the proof holds nothing (it never proves a shared row)
-    const json none = clientboot::run_request(request(dir), generated_schema(), &why);
+    const json none = clientoffline::run_request(request(dir), generated_schema(), &why);
     check(!none.is_null() && none["samples"].empty(), "nothing for shared rows: " + none.dump().substr(0, 300));
 }
 
@@ -160,24 +223,26 @@ void an_identity_that_does_not_hold_refuses_the_proof(const fs::path& dir) {
 
 int main() {
     const char* out = std::getenv("KILN_OUT");
-    const fs::path dir = fs::path(out ? out : "/tmp") / "client-boot-harness-test";
+    const fs::path dir = fs::path(out ? out : "/tmp") / "client-offline-harness-fixture";
     fs::remove_all(dir);
     int failed = 0;
     const std::pair<const char*, void (*)(const fs::path&)> groups[] = {{"proves_the_client_local_boot_rows", proves_the_client_local_boot_rows},
+                                                                       {"proves_a_client_local_live_row_through_its_lifted_conversion",
+                                                                        proves_a_client_local_live_row_through_its_lifted_conversion},
                                                                        {"an_identity_that_does_not_hold_refuses_the_proof", an_identity_that_does_not_hold_refuses_the_proof}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);
         } catch (const std::exception& e) {
             ++failed;
-            std::printf("client-boot-harness-test: FAIL %s: %s (after %d checks)\n", name, e.what(), checks);
+            std::printf("client-offline-harness-test: FAIL %s: %s (after %d checks)\n", name, e.what(), checks);
         }
     }
     fs::remove_all(dir);
     if (failed) {
-        std::printf("client-boot-harness-test: %d group(s) failed, %d checks passed\n", failed, checks);
+        std::printf("client-offline-harness-test: %d group(s) failed, %d checks passed\n", failed, checks);
         return 1;
     }
-    std::printf("client-boot-harness-test: %d checks passed\n", checks);
+    std::printf("client-offline-harness-test: %d checks passed\n", checks);
     return 0;
 }

@@ -27,6 +27,7 @@
 #include "../../core/src/gate_internal.h"
 #include "../items/toolwear_internal.h"  // G11b: items.toolWear's back-end (kiln.internal.toolwear, lane G10)
 #include "registry/drift.h"
+#include "registry/live_conv.h"
 #include "registry/live_table.h"
 #include "registry/formulas.h"
 #include "registry/stage.h"
@@ -1444,26 +1445,24 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
 }
 
 // ---- unlock: "always" clears the recipe's knowledge requirement, "game" keeps the game's ----
+// The conversion is registry/live_conv.h's (client-only step 3: lifted so the offline client proof runs the same function).
+static_assert(registry::liveconv::kMaxBytes == kSlotBytes, "live_conv.h's widest slot is the store's");
 void bind_unlock(const std::shared_ptr<Binding>& b) {
     const Schema& sc = reg(KILN_CONTENT_RECIPES).schema;
-    const auto it = sc.special.find("knowledgeRequirement");
+    const auto it = sc.special.find(registry::liveconv::kUnlockMember);
     const uint32_t size = g_registry_type_size("keen::KnowledgeQueryData");
     if (it == sc.special.end() || size == 0 || size > kSlotBytes) return (void)fail(b, "this game build's recipes have no knowledge requirement Kiln can write");
     const uintptr_t at = b->entry.addr + it->second;
     LayerEval ev = [b, at](const uint8_t* below, uint8_t n, uint8_t* out, std::string* why) {
         uint8_t orig[kSlotBytes] = {};
         if (!store_original(at, n, orig)) std::memcpy(orig, below, n);
-        const Value v = registry::evaluate(b->rows, Value::text(zero_bytes(below, n) ? "always" : "game"), b->spec);
-        if (v.kind != Value::Text || (v.t != "always" && v.t != "game")) return fail(b, *why = "unlock is game or always");
-        if (v.t == "always") std::memset(out, 0, n);
-        else std::memcpy(out, zero_bytes(below, n) ? orig : below, n);
+        const Value v = registry::evaluate(b->rows, registry::liveconv::unlock_value(below, n), b->spec);
+        if (!registry::liveconv::unlock_bytes(v, below, orig, n, out, why)) return fail(b, *why);
         return true;
     };
     if (!put(b, -1, kSubUnlock, at, static_cast<uint8_t>(size), std::move(ev))) return (void)fail(b, "the recipe is not readable");
     fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{at, static_cast<uint8_t>(size)}},
-        [size](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
-            return Value::text(zero_bytes(bytes[0].data(), size) ? "always" : "game");
-        }});
+        [size](const std::vector<SlotBytes>& bytes, std::vector<double>*) { return registry::liveconv::unlock_value(bytes[0].data(), size); }});
 }
 
 // ---- one field ----

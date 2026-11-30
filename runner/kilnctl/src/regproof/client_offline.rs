@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: MIT
-//! The offline client boot proof (client-only step 3; regmap/README.md "Client records"). A client-local row (schema side client,
+//! The offline client proof (client-only step 3; regmap/README.md "Client records"). A client-local row (schema side client,
 //! joinedClient localOnly) is each player's own: no server record covers it, and no game client is ever run for a proof (owner
-//! ruling, 2026-11-23). Its boot fields are proven offline instead: kilnctl copies the client resources the rows' entries are in
-//! from the client's own archive (tools/kfc's read-only reader, the `.bak` pair a mod loader kept when it patched the archive, as
+//! ruling, 2026-11-23). It is proven offline instead: kilnctl copies the client resources the rows' entries are in from the
+//! client's own archive (tools/kfc's read-only reader, the `.bak` pair a mod loader kept when it patched the archive, as
 //! regmap_check.py reads the game's programs for the client mirror's candidate; copies only under `--out`, the game folder is only
-//! read), and a host-native harness (native/services/content/tests/client_boot_host.h; Linux, no Wine, no game process) runs
-//! Kiln's REAL boot writer on them with the client exe's reflected layouts: read, probe written, read back, the value written back
-//! the same way (the bytes must be the base's again), and every byte the probe changed inside the field's own members (a list's:
-//! inside its element). This module makes the harness run ([`produce`]) and judges its proof ([`judge`]): only on the exact
-//! client exe, regmap/common and archive the proof records, only for client-local boot rows; a row it proves is `ok` with the
-//! provenance `client-boot` in the record (`"provenance": {"<registry>.<field>": "client-boot"}`). Shared rows are never its.
+//! read), and a host-native harness (native/services/content/tests/client_offline_host.h; Linux, no Wine, no game process) runs
+//! Kiln's own code on them with the client exe's reflected layouts: a boot row through the REAL boot writer, a live row through its
+//! conversion lifted out of the live binder (native registry/live_conv.h, the function the binder calls; [`OFFLINE_LIVE_CONVS`]).
+//! Per row: read, probe written, read back, the value written back the same way (the bytes must be the base's again), and every
+//! byte the probe changed inside the field's own members (a list's: inside its element). A live sample does not cover the stage's
+//! mapping gate, the store's layering or the game's runtime registry that names the entry. A client-local live row whose
+//! conversion is not lifted stays unproven with that reason ([`not_provable`]). This module makes the harness run ([`produce`]) and
+//! judges its proof ([`judge`]): only on the exact client exe, regmap/common and archive the proof records, only for the client-local
+//! rows it can prove, each sample through the row's own back-end; a row it proves is `ok` with the provenance `client-offline` in
+//! the record (`"provenance": {"<registry>.<field>": "client-offline"}`). Shared rows are never its.
 //!
-//! The proof (`"kind": "registry-client-boot"`, format 1, written by the harness):
+//! The proof (`"kind": "registry-client-offline"`, format 1, written by the harness):
 //! ```jsonc
-//! { "format": 1, "kind": "registry-client-boot", "side": "client", "exeSha256": "<client exe>", "regmapDigest": "<sha256>",
+//! { "format": 1, "kind": "registry-client-offline", "side": "client", "exeSha256": "<client exe>", "regmapDigest": "<sha256>",
 //!   "archive": { "indexSha256": "<sha256>", "resourcesSha256": "<sha256>", "backup": true },  // the pair the copies came from
 //!   "reflSha256": "<the reflection dump's sha256>", "resources": [ { "guid", "type", "part", "sha256" } ],
-//!   "samples": [ { "field": "looks.fog.density", "entry": "game:fog", "element": null, "provenance": "client-boot",
+//!   "samples": [ { "field": "looks.fog.density", "entry": "game:fog", "element": null, "provenance": "client-offline", "backend": "boot",
 //!                  "read": 0.02, "probe": 0.025, "readBack": 0.025, "rawBefore": [0.02], "rawAfter": [0.025],
 //!                  "reverted": true, "bytesBefore": "<sha256>", "bytesAfter": "<sha256>",
 //!                  "allowed": [[48, 4]], "touched": [[49, 3]] } ],          // [offset, length] in the resource's bytes
@@ -31,9 +35,29 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-pub const KIND: &str = "registry-client-boot";
+pub const KIND: &str = "registry-client-offline";
 /// A row's provenance in a client record when this proof proved it (regmap_check.py accepts it for client-local rows only).
-pub const PROVENANCE: &str = "client-boot";
+pub const PROVENANCE: &str = "client-offline";
+/// The live conversions lifted out of their binders into native registry/live_conv.h (`kOffline`): a client-local live row is
+/// proven offline only through one of them (a test keeps the two lists the same).
+pub const OFFLINE_LIVE_CONVS: &[&str] = &["unlock"];
+
+/// The reason of a client-local live row whose conversion has no offline-provable function (regmap/README.md: every client-local
+/// live conversion is lifted out of its binder into registry/live_conv.h to be provable offline).
+pub fn not_lifted(conv: &str) -> String {
+    format!("each player's own game applies it live through the {conv} conversion, which is not lifted out of its live binder for the \
+             offline client proof yet: it is not proven on this build")
+}
+
+/// Why a client-local row cannot be proven offline (a live row whose conversion is not lifted), else None.
+pub fn not_provable(row: &regmap::Row) -> Option<String> {
+    (row.backend == "live" && !OFFLINE_LIVE_CONVS.contains(&row.conv.as_str())).then(|| not_lifted(&row.conv))
+}
+
+/// A boot row, or a live row (not a list's leaf) whose conversion is lifted: the rows the offline proof can prove.
+fn offline_route(field: &str, row: &regmap::Row) -> bool {
+    row.backend == "boot" || (row.backend == "live" && OFFLINE_LIVE_CONVS.contains(&row.conv.as_str()) && regmap::list_of(field).is_none())
+}
 
 /// The archive the copies came from: its index and resources files' SHA-256, and whether they are the `.bak` pair a mod loader
 /// kept beside the archive it patched (the game's own; else the pair is the folder's own).
@@ -61,6 +85,9 @@ pub struct Sample {
     /// the byte spans the probe changed
     #[serde(default)]
     pub touched: Vec<[u64; 2]>,
+    /// the back-end the sample went through (boot, live): the row's own
+    #[serde(default)]
+    pub backend: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -84,17 +111,18 @@ pub struct Proof {
     pub unsampled: BTreeMap<String, String>,
 }
 
-/// A client boot proof; refuses another kind or format.
+/// A client offline proof; refuses another kind or format.
 pub fn parse(text: &str) -> Result<Proof> {
-    let p: Proof = serde_json::from_str(text).context("not a client boot proof")?;
+    let p: Proof = serde_json::from_str(text).context("not a client offline proof")?;
     if p.kind != KIND || p.format != 1 {
         bail!("not a {KIND} file of format 1 (kind {:?}, format {})", p.kind, p.format);
     }
     Ok(p)
 }
 
-/// The rows this proof covers: every mapped boot row of a client-local field (a list's leaf: of a client-local list too) that
-/// applies on the client, of a registry whose entries are a resource, a single resource or an array (proof.cpp client_boot_rows).
+/// The rows this proof covers: every mapped boot row, and live row with a lifted conversion, of a client-local field (a list's leaf:
+/// of a client-local list too) that applies on the client, of a registry whose entries are a resource, a single resource or an
+/// array (proof.cpp client_offline_rows).
 pub fn rows(map: &RegMap) -> BTreeSet<String> {
     let client = regmap::on_side(map, "client");
     regmap::qualified(&client)
@@ -102,7 +130,7 @@ pub fn rows(map: &RegMap) -> BTreeSet<String> {
         .filter(|(_, f, field, row)| {
             matches!(f.entries.kind.as_str(), "single" | "resource" | "array")
                 && row.has_mapping()
-                && row.backend == "boot"
+                && offline_route(field, row)
                 && row.client_local()
                 && regmap::list_of(field).and_then(|l| f.rows.get(l)).is_none_or(regmap::Row::client_local)
         })
@@ -140,26 +168,26 @@ fn outside(x: &Sample) -> Vec<[u64; 2]> {
 }
 
 /// The proof against what it must be of: a blocker (and no row) for another client exe, regmap/common or archive, another side,
-/// or a sample of a row that is not a client-local boot row; else each covered row `ok` (provenance client-boot) where a sample
+/// or a sample of a row that is not a client-local row it can prove; else each covered row `ok` (provenance client-offline) where a sample
 /// passed every check of the lab's round trip (roundtrip.rs) and changed bytes inside the field's own only, `changed` where a
 /// sample failed one, `unproven` without a sample.
 pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
     let mut j = Judged::default();
     if p.side != "client" {
-        j.blockers.push(format!("the client boot proof is of the {:?} side: it is the game client's", p.side));
+        j.blockers.push(format!("the client offline proof is of the {:?} side: it is the game client's", p.side));
     }
     if !p.exe_sha256.eq_ignore_ascii_case(&want.client_sha) {
-        j.blockers.push(format!("the client boot proof is of exe {}, not the client exe {}", short(&p.exe_sha256), short(&want.client_sha)));
+        j.blockers.push(format!("the client offline proof is of exe {}, not the client exe {}", short(&p.exe_sha256), short(&want.client_sha)));
     }
     if !p.regmap_digest.eq_ignore_ascii_case(&want.regmap_digest) {
-        j.blockers.push(format!("the client boot proof was made on another regmap/common ({}, this tree's is {})", short(&p.regmap_digest),
+        j.blockers.push(format!("the client offline proof was made on another regmap/common ({}, this tree's is {})", short(&p.regmap_digest),
                                 short(&want.regmap_digest)));
     }
     match (&p.archive, &want.archive) {
-        (_, None) => j.blockers.push("the client boot proof cannot be tied to an archive: pass --archive (the client's game folder, only read)".into()),
-        (None, _) => j.blockers.push("the client boot proof names no archive it copied from".into()),
+        (_, None) => j.blockers.push("the client offline proof cannot be tied to an archive: pass --archive (the client's game folder, only read)".into()),
+        (None, _) => j.blockers.push("the client offline proof names no archive it copied from".into()),
         (Some(a), Some(b)) if a != b => j.blockers.push(format!(
-            "the client boot proof copied from another archive (index {}, resources {}{}) than the client's own (index {}, resources {}{})",
+            "the client offline proof copied from another archive (index {}, resources {}{}) than the client's own (index {}, resources {}{})",
             short(&a.index_sha256), short(&a.resources_sha256), if a.backup { ", the .bak pair" } else { "" }, short(&b.index_sha256),
             short(&b.resources_sha256), if b.backup { ", the .bak pair" } else { "" })),
         _ => {}
@@ -167,7 +195,7 @@ pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
     let covered = rows(map);
     for x in &p.samples {
         if !covered.contains(&x.trip.field) {
-            j.blockers.push(format!("the client boot proof holds a sample of {}, which is not a client-local boot row (side client, joinedClient \
+            j.blockers.push(format!("the client offline proof holds a sample of {}, which is not a client-local row it can prove (side client, joinedClient \
                                      localOnly): it proves client-local rows only", x.trip.field));
         }
     }
@@ -182,6 +210,9 @@ pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
             let mut e = roundtrip::sample_problems(row, &x.trip, roundtrip::raw_kind(&row.conv));
             if x.provenance != PROVENANCE {
                 e.push(format!("{}: the sample does not carry provenance {PROVENANCE} ({:?})", x.trip.entry, x.provenance));
+            }
+            if x.backend != row.backend {
+                e.push(format!("{}: the sample went through the {:?} back-end, the row's is {}", x.trip.entry, x.backend, row.backend));
             }
             let out = outside(x);
             if x.touched.is_empty() && e.is_empty() {
@@ -198,13 +229,13 @@ pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
             problems.extend(e);
         }
         let verdict = if !problems.is_empty() {
-            RowVerdict { state: "changed".into(), why: problems.into_iter().map(|w| format!("client boot: {w}")).collect(), reason: None, provenance: None }
+            RowVerdict { state: "changed".into(), why: problems.into_iter().map(|w| format!("client offline: {w}")).collect(), reason: None, provenance: None }
         } else if passed {
-            RowVerdict { state: "ok".into(), why: vec![format!("client boot proof on the client exe {}", short(&want.client_sha))], reason: None,
+            RowVerdict { state: "ok".into(), why: vec![format!("client offline proof on the client exe {}", short(&want.client_sha))], reason: None,
                          provenance: Some(PROVENANCE.into()) }
         } else {
-            let r = p.unsampled.get(q).cloned().unwrap_or_else(|| "no client boot sample of it on this build".into());
-            missing.push(format!("no client boot sample ({r})"));
+            let r = p.unsampled.get(q).cloned().unwrap_or_else(|| "no client offline sample of it on this build".into());
+            missing.push(format!("no client offline sample ({r})"));
             RowVerdict { state: "unproven".into(), why: missing, reason: Some(r), provenance: None }
         };
         j.rows.insert(q.clone(), verdict);
@@ -229,14 +260,14 @@ pub fn archive_identity(dir: &Path) -> Result<Archive> {
 }
 
 /// The tools a proof run uses, from the Kiln tree: the resources copier and the harness's build script.
-const COPIER: &str = "tools/registrygen/client_boot_resources.py";
-const HARNESS: &str = "native/services/content/tests/client_boot_harness.sh";
+const COPIER: &str = "tools/registrygen/client_offline_resources.py";
+const HARNESS: &str = "native/services/content/tests/client_offline_harness.sh";
 
-/// Makes the proof of this client build in `<out>/client-boot/`: the client resources of the rows' entries copied from the
+/// Makes the proof of this client build in `<out>/client-offline/`: the client resources of the rows' entries copied from the
 /// archive in `game` (read only), the harness built from the tree and run on them with the client reflection dump `refl`.
 /// Returns the proof file. Nothing is written outside `out`; the game folder and the tree are only read.
 pub fn produce(tree: &Path, out: &Path, game: &Path, refl: &Path, client_sha: &str, regmap_digest: &str, archive: &Archive) -> Result<PathBuf> {
-    let dir = out.join("client-boot");
+    let dir = out.join("client-offline");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let copies = dir.join("resources");
@@ -250,23 +281,23 @@ pub fn produce(tree: &Path, out: &Path, game: &Path, refl: &Path, client_sha: &s
     if &copied != archive {
         bail!("the resources were copied from another archive than the one kilnctl hashed in {}", game.display());
     }
-    let harness = dir.join("client-boot-harness");
+    let harness = dir.join("client-offline-harness");
     let build = std::process::Command::new("bash").arg(tree.join(HARNESS)).arg(&harness)
         .stdout(std::fs::File::create(dir.join("harness-build.log"))?).stderr(std::fs::File::create(dir.join("harness-build.err"))?)
         .status().with_context(|| format!("building the harness ({HARNESS})"))?;
     if !build.success() {
-        bail!("the client boot harness did not build ({build}; {})", dir.join("harness-build.err").display());
+        bail!("the client offline harness did not build ({build}; {})", dir.join("harness-build.err").display());
     }
-    let request = json!({"format": 1, "kind": "registry-client-boot-request", "side": "client", "exeSha256": client_sha, "regmapDigest": regmap_digest,
+    let request = json!({"format": 1, "kind": "registry-client-offline-request", "side": "client", "exeSha256": client_sha, "regmapDigest": regmap_digest,
                          "archive": archive, "refl": refl, "regmap": tree.join("regmap/common"), "resources": manifest["resources"]});
     let req = dir.join("request.json");
     super::ids::write_whole(&req, &(serde_json::to_string_pretty(&request)? + "\n"))?;
-    let proof = dir.join("client-boot.json");
+    let proof = dir.join("client-offline.json");
     let run = std::process::Command::new(&harness).arg(&req).arg(&proof).env("ASAN_OPTIONS", "detect_leaks=0")
         .stdout(std::fs::File::create(dir.join("harness.log"))?).stderr(std::fs::File::create(dir.join("harness.err"))?)
-        .status().context("running the client boot harness")?;
+        .status().context("running the client offline harness")?;
     if !run.success() || !proof.is_file() {
-        bail!("the client boot harness refused ({run}; {})", dir.join("harness.err").display());
+        bail!("the client offline harness refused ({run}; {})", dir.join("harness.err").display());
     }
     Ok(proof)
 }
@@ -304,12 +335,71 @@ mod tests {
 
     fn cap(extra: Value) -> Value {
         let b = "ab".repeat(32);
-        let mut s = json!({"field": "plans.cap", "entry": "game:p", "element": null, "provenance": PROVENANCE, "read": 3, "probe": 4, "readBack": 4,
+        let mut s = json!({"field": "plans.cap", "entry": "game:p", "element": null, "provenance": PROVENANCE, "backend": "boot", "read": 3, "probe": 4, "readBack": 4,
                            "rawBefore": [3], "rawAfter": [4], "reverted": true, "bytesBefore": b, "bytesAfter": b, "allowed": [[12, 4]], "touched": [[12, 1]]});
         for (k, v) in extra.as_object().unwrap() {
             s[k] = v.clone();
         }
         s
+    }
+
+    /// F1: gadgets.tier (a live enum row) made client-local with the lifted `unlock` conversion; gadgets.size client-local, live,
+    /// conv int (no lifted conversion)
+    fn live_map() -> RegMap {
+        let mut m = map();
+        let g = m.get_mut("gadgets").unwrap();
+        let t = g.rows.get_mut("tier").unwrap();
+        t.side = "client".into();
+        t.joined_client = "localOnly".into();
+        t.conv = "unlock".into();
+        t.paths = vec!["knowledgeRequirement".into()];
+        m
+    }
+
+    fn tier(extra: Value) -> Value {
+        let b = "cd".repeat(32);
+        let mut s = json!({"field": "gadgets.tier", "entry": "game:a", "element": null, "provenance": PROVENANCE, "backend": "live", "read": "game",
+                           "probe": "always", "readBack": "always", "rawBefore": [{"kind": 1}], "rawAfter": [{"kind": 0}], "reverted": true,
+                           "bytesBefore": b, "bytesAfter": b, "allowed": [[40, 12]], "touched": [[40, 1]]});
+        for (k, v) in extra.as_object().unwrap() {
+            s[k] = v.clone();
+        }
+        s
+    }
+
+    #[test]
+    fn a_client_local_live_row_is_covered_only_through_a_lifted_conversion() {
+        let m = live_map();
+        assert_eq!(rows(&m), BTreeSet::from(["plans.cap".to_string(), "gadgets.tier".to_string()]), "the lifted live row joins the boot row");
+        let size = &m["gadgets"].rows["size"];
+        assert!(not_provable(size).is_some_and(|r| r.contains("int") && r.contains("lifted")), "{:?}", not_provable(size));
+        assert!(not_provable(&m["gadgets"].rows["tier"]).is_none() && not_provable(&m["plans"].rows["cap"]).is_none());
+        assert!(rows(&sample()).is_empty(), "shared live rows are never covered");
+        let j = judge(&m, &proof(json!([cap(json!({})), tier(json!({}))])), &want());
+        assert!(j.blockers.is_empty(), "{:?}", j.blockers);
+        assert_eq!((j.rows["gadgets.tier"].state.as_str(), j.rows["gadgets.tier"].provenance.as_deref()), ("ok", Some(PROVENANCE)));
+        assert_eq!(j.ok, (2, 2));
+        // a live sample that touched bytes outside the requirement, or that says another back-end
+        for (extra, word) in [(json!({"touched": [[52, 1]]}), "outside"), (json!({"backend": "boot"}), "back-end")] {
+            let j = judge(&m, &proof(json!([cap(json!({})), tier(extra.clone())])), &want());
+            let r = &j.rows["gadgets.tier"];
+            assert_eq!(r.state, "changed", "{extra}: {r:?}");
+            assert!(r.why.iter().any(|w| w.contains(word)), "{word}: {r:?}");
+        }
+        // a sample of the unlifted live row refuses the proof (it covers no such row)
+        let mut size = tier(json!({}));
+        size["field"] = json!("gadgets.size");
+        assert!(judge(&m, &proof(json!([size])), &want()).blockers.iter().any(|b| b.contains("gadgets.size")));
+    }
+
+    /// The Rust list of lifted conversions is native registry/live_conv.h's kOffline.
+    #[test]
+    fn the_offline_live_conversions_are_live_conv_hs() {
+        let h = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/services/content/registry/live_conv.h")).unwrap();
+        let line = h.lines().find(|l| l.contains("kOffline[] =")).expect("kOffline in live_conv.h");
+        let native: Vec<String> = line.split('"').skip(1).step_by(2).map(str::to_string).collect();
+        assert_eq!(native, OFFLINE_LIVE_CONVS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(!native.is_empty());
     }
 
     #[test]
@@ -351,8 +441,8 @@ mod tests {
             (|p, _| p.archive = None, "names no archive"),
             (|_, w| w.archive = None, "--archive"),
             (|p, _| p.side = "server".into(), "client's"),
-            (|p, _| p.samples[0].trip.field = "gadgets.tier".into(), "not a client-local boot row"),
-            (|p, _| p.samples[0].trip.field = "gadgets.size".into(), "not a client-local boot row"),
+            (|p, _| p.samples[0].trip.field = "gadgets.tier".into(), "not a client-local row it can prove"),
+            (|p, _| p.samples[0].trip.field = "gadgets.size".into(), "not a client-local row it can prove"),
         ];
         for (change, word) in cases {
             let (mut p, mut w) = (proof(json!([cap(json!({}))])), want());
@@ -365,7 +455,7 @@ mod tests {
 
     #[test]
     fn the_archive_is_the_backup_pair_a_loader_kept_else_the_folders_own() {
-        let d = std::env::temp_dir().join(format!("kilnctl-client-boot-archive-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kilnctl-client-offline-archive-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("game.kfc"), "live index").unwrap();

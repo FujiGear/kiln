@@ -1115,7 +1115,7 @@ class Records(unittest.TestCase):
         self.assertEqual(rc.record_problems(t.root), [])
 
     # client-only step 3: a client record's row may be proven by the client's own offline boot proof ("provenance":
-    # {"<registry>.<field>": "client-boot"}), and only a client-local row (schema side client, joinedClient localOnly); the
+    # {"<registry>.<field>": "client-offline"}), and only a client-local row (schema side client, joinedClient localOnly); the
     # records' provenBy stays server lab, client mirror or lab
     LOCAL = dict(SCHEMA, fields=dict(SCHEMA["fields"], three=dict(SCHEMA["fields"]["three"], side="client", joinedClient="localOnly")))
 
@@ -1129,19 +1129,19 @@ class Records(unittest.TestCase):
         (t.root / "regmap" / side / f"{'cd' * 32}.json").write_text(json.dumps(rec))
         return rc.record_problems(t.root)
 
-    def test_client_boot_proves_a_client_local_row_of_the_client_record(self):
-        self.assertEqual(self.record_on("client", provenance={"things.three": "client-boot"}), [])
-        self.assertEqual(self.record_on("client", provenance={"things.three": "client-boot"}, verified=False), [])
-        self.assertEqual(self.record_on("client", provenance={"things.three": "client-boot"}, provenBy="lab"), [])
+    def test_client_offline_proves_a_client_local_row_of_the_client_record(self):
+        self.assertEqual(self.record_on("client", provenance={"things.three": "client-offline"}), [])
+        self.assertEqual(self.record_on("client", provenance={"things.three": "client-offline"}, verified=False), [])
+        self.assertEqual(self.record_on("client", provenance={"things.three": "client-offline"}, provenBy="lab"), [])
         self.assertEqual(self.record_on("client"), [], "a record without provenance is as before")
 
-    def test_client_boot_is_refused_for_any_other_row_or_record(self):
+    def test_client_offline_is_refused_for_any_other_row_or_record(self):
         cases = [
-            ("client", {"things.size": "client-boot"}, {}, "client-local"),             # a shared row
-            ("client", {"things.three": "lab"}, {}, "client-boot"),                     # another word
-            ("client", {"things.three": "client-boot"}, {"rows": {"things.three": "unproven"}}, "not have ok"),
-            ("client", {"things.gone": "client-boot"}, {}, "client-local"),             # no such field
-            ("server", {"things.three": "client-boot"}, {}, "server"),                  # never on a server record
+            ("client", {"things.size": "client-offline"}, {}, "client-local"),             # a shared row
+            ("client", {"things.three": "lab"}, {}, "client-offline"),                     # another word
+            ("client", {"things.three": "client-offline"}, {"rows": {"things.three": "unproven"}}, "not have ok"),
+            ("client", {"things.gone": "client-offline"}, {}, "client-local"),             # no such field
+            ("server", {"things.three": "client-offline"}, {}, "server"),                  # never on a server record
             ("client", ["things.three"], {}, "object"),
         ]
         for side, prov, extra, word in cases:
@@ -1149,11 +1149,11 @@ class Records(unittest.TestCase):
             self.assertEqual(len(problems), 1, (side, prov, problems))
             self.assertIn(word, problems[0], (side, prov))
         # the schema decides: the same row without localOnly is shared
-        problems = self.record_on("client", schema=SCHEMA, provenance={"things.three": "client-boot"})
+        problems = self.record_on("client", schema=SCHEMA, provenance={"things.three": "client-offline"})
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("client-local", problems[0])
-        # provenBy is unchanged: a client record is mirror or lab, never client-boot as a whole
-        problems = self.record_on("client", provenBy="client-boot", provenance={"things.three": "client-boot"})
+        # provenBy is unchanged: a client record is mirror or lab, never client-offline as a whole
+        problems = self.record_on("client", provenBy="client-offline", provenance={"things.three": "client-offline"})
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("provenBy", problems[0])
 

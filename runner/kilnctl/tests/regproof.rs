@@ -248,7 +248,7 @@ fn the_mirror_never_oks_a_client_local_row() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// A client game folder for the client boot proof (client-only step 3): an archive pair (a mod loader's patched one and the
+/// A client game folder for the client offline proof (client-only step 3): an archive pair (a mod loader's patched one and the
 /// `.bak` pair it kept, which is the game's own); kilnctl hashes the pair it would copy from. The proof's identity of it.
 fn archive(t: &Path) -> (PathBuf, Value) {
     let game = t.join("game");
@@ -261,49 +261,49 @@ fn archive(t: &Path) -> (PathBuf, Value) {
     (game, json!({"indexSha256": sha("KFC4 index"), "resourcesSha256": sha("the game's resources"), "backup": true}))
 }
 
-/// The harness's proof (tests/client_boot_host.h): gadgets.cap round-tripped by the real boot writer on a copied resource, inside
+/// The harness's proof (tests/client_offline_host.h): gadgets.cap round-tripped by the real boot writer on a copied resource, inside
 /// its own member's bytes, written back to the base's bytes.
-fn client_boot_proof(t: &Path, tree: &Path, archive: &Value) -> (PathBuf, Value) {
+fn client_offline_proof(t: &Path, tree: &Path, archive: &Value) -> (PathBuf, Value) {
     let b = "ef".repeat(32);
-    let cap = json!({"field": "gadgets.cap", "entry": "game:a", "element": null, "provenance": "client-boot", "read": 1.5, "probe": 2.5,
+    let cap = json!({"field": "gadgets.cap", "entry": "game:a", "element": null, "provenance": "client-offline", "backend": "boot", "read": 1.5, "probe": 2.5,
                      "readBack": 2.5, "rawBefore": [1.5], "rawAfter": [2.5], "reverted": true, "bytesBefore": b, "bytesAfter": b,
                      "allowed": [[4, 4]], "touched": [[6, 2]]});
-    let p = json!({"format": 1, "kind": "registry-client-boot", "side": "client", "exeSha256": CLIENT, "regmapDigest": digest(tree),
+    let p = json!({"format": 1, "kind": "registry-client-offline", "side": "client", "exeSha256": CLIENT, "regmapDigest": digest(tree),
                    "archive": archive, "reflSha256": "aa".repeat(32), "resources": [], "samples": [cap], "unsampled": {}});
-    let path = t.join("inputs/client-boot.json");
+    let path = t.join("inputs/client-offline.json");
     put(&path, &p);
     (path, p)
 }
 
-fn with_client_boot(a: &[String], proof: &Path, game: &Path) -> Vec<String> {
+fn with_client_offline(a: &[String], proof: &Path, game: &Path) -> Vec<String> {
     let mut a = a.to_vec();
-    a.extend(["--client-boot".into(), proof.to_string_lossy().into_owned(), "--archive".into(), game.to_string_lossy().into_owned()]);
+    a.extend(["--client-offline".into(), proof.to_string_lossy().into_owned(), "--archive".into(), game.to_string_lossy().into_owned()]);
     a
 }
 
-/// client-only step 3: the client boot proof makes a client-local row ok, with provenance client-boot; it is accepted for
+/// client-only step 3: the client offline proof makes a client-local row ok, with provenance client-offline; it is accepted for
 /// client-local rows only (a sample of a shared row refuses the proof and never touches the mirrored row).
 #[test]
-fn client_boot_rows_are_accepted_only_for_client_local_rows() {
-    let t = scratch("client-boot");
+fn client_offline_rows_are_accepted_only_for_client_local_rows() {
+    let t = scratch("client-offline");
     let (tree, a) = mirror_setup(&t);
     let (game, id) = archive(&t);
-    let (proof, mut p) = client_boot_proof(&t, &tree, &id);
-    let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    let (proof, mut p) = client_offline_proof(&t, &tree, &id);
+    let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
     assert!(o.status.success(), "{}", text(&o));
     let rec = client_record(&t);
     assert_eq!(rec["verified"], true, "{rec}");
     assert_eq!(rec["provenBy"], "mirror", "the record is still the mirror's");
     assert_eq!(rec["rows"]["gadgets.cap"], "ok", "{rec}");
-    assert_eq!(rec["provenance"], json!({"gadgets.cap": "client-boot"}), "{rec}");
+    assert_eq!(rec["provenance"], json!({"gadgets.cap": "client-offline"}), "{rec}");
     assert!(rec.get("reasons").is_none_or(|r| r.get("gadgets.cap").is_none()), "{rec}");
-    assert!(rec["proof"].as_str().unwrap().contains("client boot 1/1"), "{rec}");
+    assert!(rec["proof"].as_str().unwrap().contains("client offline 1/1"), "{rec}");
     // a sample of a shared row: not a client-local field, so the proof is not taken
     let mut size = p["samples"][0].clone();
     size["field"] = json!("gadgets.size");
     p["samples"].as_array_mut().unwrap().push(size);
     put(&proof, &p);
-    let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
     assert!(text(&o).contains("client-local"), "{}", text(&o));
     let rec = client_record(&t);
@@ -313,11 +313,11 @@ fn client_boot_rows_are_accepted_only_for_client_local_rows() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// client-only step 3: a client boot proof is tied to the exact client exe, regmap/common and archive (the `.bak` pair a loader
+/// client-only step 3: a client offline proof is tied to the exact client exe, regmap/common and archive (the `.bak` pair a loader
 /// kept: the game's own); one of another refuses it, and its rows stay unproven.
 #[test]
-fn a_client_boot_proof_of_another_identity_is_refused() {
-    let t = scratch("client-boot-identity");
+fn a_client_offline_proof_of_another_identity_is_refused() {
+    let t = scratch("client-offline-identity");
     let (tree, a) = mirror_setup(&t);
     let (game, id) = archive(&t);
     type Change = fn(&mut Value);
@@ -329,10 +329,10 @@ fn a_client_boot_proof_of_another_identity_is_refused() {
         (|p| p["side"] = json!("server"), "client's"),
     ];
     for (change, word) in cases {
-        let (proof, mut p) = client_boot_proof(&t, &tree, &id);
+        let (proof, mut p) = client_offline_proof(&t, &tree, &id);
         change(&mut p);
         put(&proof, &p);
-        let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+        let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!(o.status.code(), Some(1), "{word}: {}", text(&o));
         assert!(text(&o).contains(word), "{word}: {}", text(&o));
         let rec = client_record(&t);
@@ -340,9 +340,9 @@ fn a_client_boot_proof_of_another_identity_is_refused() {
         assert!(rec.get("provenance").is_none(), "{word}: {rec}");
     }
     // the archive the proof read must be given (kilnctl hashes it itself)
-    let (proof, _) = client_boot_proof(&t, &tree, &id);
+    let (proof, _) = client_offline_proof(&t, &tree, &id);
     let mut no_archive = a.clone();
-    no_archive.extend(["--client-boot".into(), proof.to_string_lossy().into_owned()]);
+    no_archive.extend(["--client-offline".into(), proof.to_string_lossy().into_owned()]);
     let o = kilnctl(&t, &no_archive.iter().map(String::as_str).collect::<Vec<_>>());
     assert_ne!(o.status.code(), Some(0), "{}", text(&o));
     assert!(text(&o).contains("--archive"), "{}", text(&o));
@@ -354,8 +354,8 @@ fn a_client_boot_proof_of_another_identity_is_refused() {
 /// client-only step 3: a write that changed bytes outside the field's own members, or did not write the base's bytes back, is a
 /// failed sample: the row is changed, never ok.
 #[test]
-fn a_client_boot_byte_preservation_failure_is_refused() {
-    let t = scratch("client-boot-bytes");
+fn a_client_offline_byte_preservation_failure_is_refused() {
+    let t = scratch("client-offline-bytes");
     let (tree, a) = mirror_setup(&t);
     let (game, id) = archive(&t);
     type Change = fn(&mut Value);
@@ -364,19 +364,101 @@ fn a_client_boot_byte_preservation_failure_is_refused() {
         (|s| s["touched"] = json!([[2, 4]]), "outside"),
         (|s| s["allowed"] = json!([]), "outside"),
         (|s| { s["reverted"] = json!(false); s["bytesAfter"] = json!("01".repeat(32)); }, "revert"),
-        (|s| s["provenance"] = json!("lab"), "client-boot"),
+        (|s| s["provenance"] = json!("lab"), "client-offline"),
     ];
     for (change, word) in cases {
-        let (proof, mut p) = client_boot_proof(&t, &tree, &id);
+        let (proof, mut p) = client_offline_proof(&t, &tree, &id);
         change(&mut p["samples"][0]);
         put(&proof, &p);
-        let o = kilnctl(&t, &with_client_boot(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+        let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
         let rec = client_record(&t);
         assert_eq!(rec["rows"]["gadgets.cap"], "changed", "{word}: {rec}\n{}", text(&o));
         assert!(rec.get("provenance").is_none(), "{word}: {rec}");
         let report = std::fs::read_to_string(t.join("out/report.txt")).unwrap();
         assert!(report.contains(word), "{word}: {report}");
     }
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// client-only step 3 (F1): the mirror's tree with gadgets.unlock, recipes.unlock's shape: a client-local live enum field whose
+/// conversion (unlock, onto the entry's knowledge requirement) is lifted out of its live binder (registry/live_conv.h).
+fn with_unlock(t: &Path, tree: &Path, conv: &str) {
+    let read = |p: &Path| -> Value { serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap() };
+    let rm = tree.join("regmap/common/gadgets.json");
+    let mut m = read(&rm);
+    m["rows"]["unlock"] = json!({"paths": ["knowledgeRequirement"], "conv": conv, "read": "now", "backend": "live", "clientNeeds": true});
+    put(&rm, &m);
+    let sc = tree.join("schema/registry/gadgets.json");
+    let mut s = read(&sc);
+    s["fields"]["unlock"] = json!({"type": "enum", "values": ["game", "always"], "applies": "now", "side": "client", "joinedClient": "localOnly"});
+    put(&sc, &s);
+    let i = t.join("inputs");
+    let mut server = read(&i.join("server-record.json"));
+    server["regmapDigest"] = json!(digest(tree));
+    put(&i.join("server-record.json"), &server);
+    let mut client = read(&i.join("client-record.json"));
+    client["rows"]["gadgets.unlock"] = json!("ok");
+    put(&i.join("client-record.json"), &client);
+}
+
+fn unlock_sample(extra: Value) -> Value {
+    let b = "cd".repeat(32);
+    let mut s = json!({"field": "gadgets.unlock", "entry": "game:a", "element": null, "provenance": "client-offline", "backend": "live",
+                       "read": "game", "probe": "always", "readBack": "always", "rawBefore": [{"kind": 1, "item": 4660}],
+                       "rawAfter": [{"kind": 0, "item": 0}], "reverted": true, "bytesBefore": b, "bytesAfter": b,
+                       "allowed": [[40, 12]], "touched": [[40, 1], [44, 2]]});
+    for (k, v) in extra.as_object().unwrap() {
+        s[k] = v.clone();
+    }
+    s
+}
+
+/// client-only step 3 (F1): a recipes.unlock-shaped row (client-local, live, conv unlock) is proven ok offline through its lifted
+/// conversion, provenance client-offline; a live sample that changed bytes outside the requirement is refused (changed).
+#[test]
+fn a_client_local_live_unlock_row_is_proven_offline() {
+    let t = scratch("client-offline-live");
+    let (tree, a) = mirror_setup(&t);
+    with_unlock(&t, &tree, "unlock");
+    let (game, id) = archive(&t);
+    let (proof, mut p) = client_offline_proof(&t, &tree, &id);
+    p["samples"].as_array_mut().unwrap().push(unlock_sample(json!({})));
+    put(&proof, &p);
+    let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(o.status.success(), "{}", text(&o));
+    let rec = client_record(&t);
+    assert_eq!(rec["rows"]["gadgets.unlock"], "ok", "{rec}");
+    assert_eq!(rec["provenance"], json!({"gadgets.cap": "client-offline", "gadgets.unlock": "client-offline"}), "{rec}");
+    assert!(rec["proof"].as_str().unwrap().contains("client offline 2/2"), "{rec}");
+    p["samples"][1] = unlock_sample(json!({"touched": [[40, 1], [60, 4]]}));
+    put(&proof, &p);
+    let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    let rec = client_record(&t);
+    assert_eq!(rec["rows"]["gadgets.unlock"], "changed", "{rec}\n{}", text(&o));
+    assert!(rec.get("provenance").is_none_or(|v| v.get("gadgets.unlock").is_none()), "{rec}");
+    assert!(std::fs::read_to_string(t.join("out/report.txt")).unwrap().contains("outside"));
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// client-only step 3 (F1): a client-local live row whose conversion is not lifted for the offline proof stays unproven with
+/// that reason, and a proof's sample of it is refused (the proof covers no such row).
+#[test]
+fn a_client_local_live_row_without_a_lifted_conversion_stays_unproven() {
+    let t = scratch("client-offline-unlifted");
+    let (tree, a) = mirror_setup(&t);
+    with_unlock(&t, &tree, "flag");
+    let o = kilnctl(&t, &a.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(o.status.success(), "{}", text(&o));
+    let rec = client_record(&t);
+    assert_eq!(rec["rows"]["gadgets.unlock"], "unproven", "{rec}");
+    assert!(rec["reasons"]["gadgets.unlock"].as_str().is_some_and(|r| r.contains("flag") && r.contains("lifted")), "{rec}");
+    let (game, id) = archive(&t);
+    let (proof, mut p) = client_offline_proof(&t, &tree, &id);
+    p["samples"].as_array_mut().unwrap().push(unlock_sample(json!({})));
+    put(&proof, &p);
+    let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("gadgets.unlock"), "{}", text(&o));
     let _ = std::fs::remove_dir_all(&t);
 }
 

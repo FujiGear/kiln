@@ -147,7 +147,7 @@ game's member and type names go in `evidence` only. regmap_check.py refuses a re
                                  "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)" } },
   "regmapDigest": "<sha256>",                              // the regmap/common it was proven on (rows enabled only on it)
   "provenBy": "lab",                                       // lab (kilnctl regproof on lab evidence) | mirror (client, --mirror)
-  "provenance": { "looks.fog.density": "client-boot" },    // client records only: a client-local row the client boot proof proved
+  "provenance": { "looks.fog.density": "client-offline" },    // client records only: a client-local row the client offline proof proved
   "aliases": { "renames": [], "removals": [], "suffixes": [] } }
 ```
 
@@ -158,24 +158,40 @@ there as "Unavailable" before it looks at the record, the proof producer names i
 sampling it, and kilnctl judges and writes only the rows that apply on the record's side (the server record has no row of a
 client-only field, never even `unmapped`). A **client-local** row (schema `side` client and `joinedClient` localOnly: each
 player's own game authors the value, it is never sent or compared at the join) has no server row to mirror: `--mirror` never
-marks it ok, whatever a server record says, and it stays `unproven` until the client's offline boot proof proves it on that
-client build; the record then names it in `"provenance"` with `client-boot`.
+marks it ok, whatever a server record says, and it stays `unproven` until the offline client proof proves it on that client
+build; the record then names it in `"provenance"` with `client-offline`.
 
-**The offline client boot proof** (`kilnctl regproof --side client --mirror ... --archive <client game folder>`, kilnctl
-`regproof/client_boot.rs`). No game client is run: `tools/registrygen/client_boot_resources.py` copies the resources the
-client-local boot rows' entries are in from the client's own archive (regmap_check.py `game_archive`, the read-only reader the
-mirror's candidate uses: a mod loader's `.bak` pair is the game's own) into `<out>/client-boot/resources/`, and a host-native
-harness (`native/services/content/tests/client_boot_harness.sh` builds it; Linux, no Wine, no game process) runs Kiln's real boot
-writer on those copies with the client exe's reflected layouts: per row, on the first entry that gives a sample, read, probe
-written, read back, the value written back the same way (the bytes must be the base's again), and the byte spans the probe changed,
-which must lie inside the field's own members (a list's: inside its element 0; an array entry's: inside its element). The proof
-(`"kind": "registry-client-boot"`) records the client exe, the regmap/common digest, the archive (its index's and resources' SHA-256
-and whether it is the `.bak` pair) and each copy's SHA-256; every sample carries `"provenance": "client-boot"`. kilnctl takes it
-only on that exact exe, regmap/common and archive (it hashes the archive in `--archive` itself), only with samples of client-local
-boot rows, and judges each sample as the lab's round trip plus the byte spans: passed `ok` (provenance client-boot), failed
-`changed`, none `unproven`. It produces nothing for shared rows: they keep the server lab and the mirror. regmap_check.py (`record_problems`, tools/check.sh)
-accepts `client-boot` only on a client record, only for a client-local row the record has `ok`; `provenBy` stays `lab` for a
-server record and `mirror` or `lab` for a client one.
+**The offline client proof** (`kilnctl regproof --side client --mirror ... --archive <client game folder>`, kilnctl
+`regproof/client_offline.rs`). No game client is run: `tools/registrygen/client_offline_resources.py` copies the resources the
+client-local rows' entries are in from the client's own archive (regmap_check.py `game_archive`, the read-only reader the mirror's
+candidate uses: a mod loader's `.bak` pair is the game's own) into `<out>/client-offline/resources/`, and a host-native harness
+(`native/services/content/tests/client_offline_harness.sh` builds it; Linux, no Wine, no game process) runs Kiln's own code on those
+copies with the client exe's reflected layouts and Kiln's model over the copies for the entries. A **boot** row goes through the
+real boot writer (`boothook::write`). A **live** row goes through its conversion lifted out of its live binder into
+`native/services/content/registry/live_conv.h` (the very function the binder calls; `recipes.unlock`'s `unlock` today), at the
+member the binder writes, its offset and size from the reflected layout. Per row, on the first entry where the probe changes bytes:
+read, probe written, read back, the value read first written back the same way (the bytes must be the base's again), and the byte
+spans the probe changed, which must lie inside the field's own members (a list's: inside its element 0; an array entry's: inside its
+element); each sample says its `"backend"` (`boot`, `live`). The proof (`"kind": "registry-client-offline"`) records the client exe,
+the regmap/common digest, the archive (its index's and resources' SHA-256 and whether it is the `.bak` pair) and each copy's
+SHA-256; every sample carries `"provenance": "client-offline"`. kilnctl takes it only on that exact exe, regmap/common and archive (it
+hashes the archive in `--archive` itself), only with samples of the client-local rows it can prove, each through the row's own
+back-end, and judges each sample as the lab's round trip plus the byte spans: passed `ok` (provenance client-offline), failed
+`changed`, none `unproven`. It produces nothing for shared rows: they keep the server lab and the mirror. regmap_check.py
+(`record_problems`, tools/check.sh) accepts `client-offline` only on a client record, only for a client-local row the record has
+`ok`; `provenBy` stays `lab` for a server record and `mirror` or `lab` for a client one.
+
+What the offline proof of a **live** row does **not** cover: the stage's mapping gate (registry_live.cpp `bind` refuses a field
+whose row is not `ok` in a verified record before any binder runs), the store's layering (the evaluated layer, compare-before-write,
+rollback, the game-memory writer) and the game's runtime registry that names the entry (registries.cpp builds the recipes from
+the world's `g38_items::RecipeRegistry` map; the bytes it names are the resource's own, which the proof writes). It proves the
+conversion and the member it writes on this client build; the lab's live suites prove the back-end around it on the server.
+
+**The rule for client-local live fields.** A client-local live row is provable offline only through its conversion lifted out of
+its binder: a pure function in `registry/live_conv.h`, named in `kOffline`, called by the binder itself (kilnctl's
+`OFFLINE_LIVE_CONVS` lists the same; a test keeps them equal). Every future client-local live conversion has to be lifted the same
+way. Until it is, kilnctl leaves its row `unproven` with the reason "each player's own game applies it live through the <conv>
+conversion, which is not lifted out of its live binder for the offline client proof yet".
 
 Row states: `ok` (proven on this build), `changed` (the build changed what the row maps, or a lab step disproved it: a
 Kiln update is needed), `unproven` (nothing is wrong that kilnctl can see, but the lab gave no evidence for it yet, for
