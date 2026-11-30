@@ -2098,6 +2098,70 @@ pub(crate) fn restart(how: &Relaunch) -> std::io::Error {
     restart_command(&target, appimage, &args, std::env::vars_os(), how).exec()
 }
 
+/// Self-update's AppImage restart: Tauri's pre-exit cleanup, a fresh host environment, and no inherited mount pipe.
+/// Returns only on failure; the caller logs it and falls back to Tauri's restart.
+#[cfg(target_os = "linux")]
+pub(crate) fn restart_clean(app: &tauri::AppHandle, target: &Path) -> std::io::Error {
+    use std::os::unix::process::CommandExt;
+    // Tauri 2.12.5's AppHandle::restart calls this before its direct process restart (tauri/src/app.rs).
+    app.cleanup_before_exit();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // A normal restart is no crash, just as in restart(): clear the render-start breadcrumbs.
+    before_restart(&Relaunch::default());
+    let mut cmd = restart_command(target, true, &args, std::env::vars_os(), &Relaunch::default());
+    // Last step before exec: in particular, the old AppImage runtime's keepalive pipe must not go along.
+    if let Err(e) = cloexec_all_from(3) {
+        return e;
+    }
+    cmd.exec()
+}
+
+/// Mark open descriptors close-on-exec, leaving stdin/out/err alone when first is 3. Do not close them here:
+/// Tauri's fallback restart still runs in this process if exec fails.
+#[cfg(target_os = "linux")]
+fn cloexec_all_from(first: std::os::fd::RawFd) -> std::io::Result<()> {
+    use std::ffi::CStr;
+    use std::io::Error;
+    // SAFETY: the path is NUL-terminated; a successful directory stream stays open until closedir below.
+    let dir = unsafe { libc::opendir(c"/proc/self/fd".as_ptr()) };
+    if dir.is_null() {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: dir is an open directory stream.
+    let listing_fd = unsafe { libc::dirfd(dir) };
+    let result = (|| {
+        loop {
+            // SAFETY: errno is thread-local; dir stays open and each entry is read before the next readdir.
+            let entry = unsafe {
+                *libc::__errno_location() = 0;
+                libc::readdir(dir)
+            };
+            if entry.is_null() {
+                let err = Error::last_os_error();
+                return if err.raw_os_error() == Some(0) { Ok(()) } else { Err(err) };
+            }
+            // SAFETY: readdir returned an entry whose d_name is NUL-terminated.
+            let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+            let Some(fd) = name.to_str().ok().and_then(|s| s.parse::<std::os::fd::RawFd>().ok()) else { continue };
+            if fd < first || fd == listing_fd {
+                continue;
+            }
+            // SAFETY: fcntl checks the descriptor, preserves its existing flags and never closes it. Another thread
+            // may have closed it since readdir: EBADF is harmless, but every other failure aborts this exec attempt.
+            let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+            if flags == -1 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } == -1 {
+                let err = Error::last_os_error();
+                if err.raw_os_error() != Some(libc::EBADF) {
+                    return Err(err);
+                }
+            }
+        }
+    })();
+    // SAFETY: dir is still open and no entry pointer is used after this closes its descriptor.
+    unsafe { libc::closedir(dir) };
+    result
+}
+
 /// Linux, in Tauri's setup (the window exists): the watchdog's clock, the webview's acceleration policy in software
 /// mode, the web process's end, and the facts a black window needs in launcher.log.
 #[cfg(target_os = "linux")]
@@ -2473,6 +2537,67 @@ mod tests {
         // a plain executable inherits the environment as it is
         let plain = restart_command(Path::new("/usr/bin/kiln-launcher"), false, &a, vars, &Relaunch::software_fallback());
         assert_eq!(envs(&plain), vec![(os(RESTARTED), Some(os("1")))]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn clean_restart_does_not_inherit_the_old_mounts_pipe() {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+        let mut pipe = [-1; 2];
+        // SAFETY: pipe points to room for both returned descriptors; OwnedFd closes each one.
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        let pipe = pipe.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) });
+        // Use high descriptor numbers: ls itself may open the low numbers after exec closes ours.
+        let pipe = pipe.map(|fd| {
+            // SAFETY: fd is open; F_DUPFD returns a new descriptor without CLOEXEC.
+            let high = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD, 200) };
+            assert!(high >= 200, "{}", std::io::Error::last_os_error());
+            unsafe { OwnedFd::from_raw_fd(high) }
+        });
+        for fd in &pipe {
+            // SAFETY: each descriptor belongs to pipe and is still open.
+            assert_eq!(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC, 0);
+        }
+        let listed = || {
+            let output = Command::new("/bin/sh").args(["-c", "ls /proc/self/fd"]).output().unwrap();
+            assert!(output.status.success(), "{:?}", output);
+            String::from_utf8(output.stdout).unwrap().lines().map(str::to_string).collect::<Vec<_>>()
+        };
+        let before = listed();
+        for fd in &pipe {
+            assert!(before.contains(&fd.as_raw_fd().to_string()), "the unmarked pipe must reach the child: {before:?}");
+        }
+        cloexec_all_from(3).unwrap();
+        let after = listed();
+        for fd in &pipe {
+            assert!(!after.contains(&fd.as_raw_fd().to_string()), "old mount pipe fd {} reached the child: {after:?}", fd.as_raw_fd());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clean_restart_removes_current_and_old_appimage_mounts_from_the_environment() {
+        let os = |s: &str| OsString::from(s);
+        // The shipped-start fixtures in kiln-manage's hostenv tests: a restart after an in-place update.
+        let (current, old) = ("/tmp/.mount_kiln_lKoobjE", "/tmp/.mount_kiln_lQ7fXwa");
+        let vars = vec![
+            (os("APPDIR"), os(current)),
+            (os("APPIMAGE"), os("/games/Kiln.AppImage")),
+            (os("LD_LIBRARY_PATH"), os(&format!("{current}/usr/lib/:{old}/usr/lib/:{old}/lib/:/opt/host/lib"))),
+            (os("PATH"), os(&format!("{current}/usr/bin/:{old}/usr/bin/:/usr/local/bin:/usr/bin"))),
+            (os("PYTHONHOME"), os(&format!("{old}/usr/"))),
+        ];
+        let args = [os("--deck"), os("--nxm"), os("nxm://enshrouded/mods/1/files/2")];
+        let cmd = restart_command(Path::new("/games/Kiln.AppImage"), true, &args, vars, &Relaunch::default());
+        assert_eq!(cmd.get_program(), "/games/Kiln.AppImage");
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), args.iter().map(|a| a.as_os_str()).collect::<Vec<_>>());
+        let env: Vec<_> = cmd.get_envs().map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string()))).collect();
+        assert!(env.contains(&(os("APPDIR"), None)) && env.contains(&(os("APPIMAGE"), None)), "{env:?}");
+        assert!(env.contains(&(os("PYTHONHOME"), None)), "{env:?}");
+        assert!(env.contains(&(os("LD_LIBRARY_PATH"), Some(os("/opt/host/lib")))), "{env:?}");
+        assert!(env.contains(&(os("PATH"), Some(os("/usr/local/bin:/usr/bin")))), "{env:?}");
+        assert!(!env.iter().filter_map(|(_, v)| v.as_ref()).any(|v| v.to_string_lossy().contains(".mount_")), "{env:?}");
     }
 
     /// The player's click in a message (crate::dialog) wins over a mode they asked for: the restart leaves the render

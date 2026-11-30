@@ -139,6 +139,19 @@ fn steps(f: &[Failure]) -> Vec<(&str, Step)> {
 }
 
 #[test]
+fn clean_restart_is_only_for_a_nonempty_appimage_on_linux() {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    assert_eq!(clean_restart_target(None), None, "a plain Linux, Windows or macOS install keeps Tauri's restart");
+    assert_eq!(clean_restart_target(Some(OsString::new())), None, "an empty APPIMAGE is not an AppImage start");
+    for image in ["/games/Kiln Launcher.AppImage", " "] {
+        let expected = cfg!(target_os = "linux").then(|| PathBuf::from(image));
+        assert_eq!(clean_restart_target(Some(OsString::from(image))), expected, "only Linux with non-empty APPIMAGE restarts cleanly");
+    }
+}
+
+#[test]
 fn try_sources_stops_at_the_first_success() {
     let srcs = vec![dead_source("a"), dead_source("b"), dead_source("c")];
     let tried = Arc::new(Mutex::new(Vec::new()));
