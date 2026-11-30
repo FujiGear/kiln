@@ -108,6 +108,29 @@
     },
     "legacy": {
       "conflicts": "When two mods change the same game record, the Gate's choice and both mods will be listed here."
+    },
+    "confirm": {
+      "kicker": "Confirm changes",
+      "question": "Confirm",
+      "question_from": "{mod} asks",
+      "reset": {
+        "title": "Reset {owner} settings?",
+        "body": "Restore the editable settings for {owner} to their defaults? You can undo this change.",
+        "safe": "Keep settings",
+        "act": "Reset to defaults"
+      },
+      "disable": {
+        "title": "Disable {mod}?",
+        "body": "{mod} will not load in this profile until you enable it again.",
+        "safe": "Keep enabled",
+        "act": "Disable mod"
+      },
+      "remove": {
+        "title": "Remove {mod}?",
+        "body": "{mod} will be removed from this profile. You can add it again in the Kiln Launcher.",
+        "safe": "Keep mod",
+        "act": "Remove mod"
+      }
     }
   },
   "mods": {
