@@ -40,7 +40,7 @@ namespace DocSnippets.docs_services_taming_2
     {
         public async Task Run()
         {
-#line 259 "docs/kiln/services/taming.md"
+#line 268 "docs/kiln/services/taming.md"
 NativeTaming.Hook("my-mod:fox", new NativeTamingHook
 {
     Progress = e => Log.Info($"{e.By} petted {e.Creature}: {e.After}/{e.Required}"),

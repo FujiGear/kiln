@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_storage_1
 {
-#line 65 "docs/kiln/modding/registries/storage.md"
+#line 66 "docs/kiln/modding/registries/storage.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class ChestStock : Mod
 {

@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_arsenals_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 48 "docs/kiln/modding/registries/arsenals.md"
+#line 49 "docs/kiln/modding/registries/arsenals.md"
 registry.Alter(stage =>
 {
     var arsenal = stage.Arsenals["game:enemy_vukah_melee"];

@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_loot_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 57 "docs/kiln/modding/registries/loot.md"
+#line 58 "docs/kiln/modding/registries/loot.md"
 registry.Alter(stage =>
 {
     foreach (var entry in stage.Loot.Select("game:material_t1_*")) entry.Stack.Max += 1;

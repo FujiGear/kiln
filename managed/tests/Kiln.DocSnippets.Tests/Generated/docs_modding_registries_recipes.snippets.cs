@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_recipes_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 67 "docs/kiln/modding/registries/recipes.md"
+#line 68 "docs/kiln/modding/registries/recipes.md"
 registry.Alter(stage =>
 {
     var forge = new RegistryId("game:prop_production_t1_forge");
