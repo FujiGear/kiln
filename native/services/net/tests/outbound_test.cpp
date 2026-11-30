@@ -92,6 +92,16 @@ void t3_bound() {
     int yes = 0;
     for (int i = 0; i < 20; ++i) yes += q(o, 0x81, static_cast<uint8_t>(i), 0) ? 1 : 0;
     CHECK(yes == 8 && o.pending() == 8, "at most 8 frames wait, also behind the same peer's earlier ones (%d queued, %zu pending)", yes, o.pending());
+    Wire w;
+    bool pending = false, accepted = false;
+    o.flush(1, [&](uint32_t peer, const uint8_t*, size_t) {
+        pending = o.pending_for(peer);
+        accepted = q(o, peer, 20, 1);
+        return Outbound::Sent::Later;
+    }, w.drop());
+    CHECK(pending && !accepted && o.pending() == 8,
+          "frames being retried still reserve their place and count against the bound");
+
 }
 
 void t4_shutdown() {

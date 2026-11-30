@@ -70,6 +70,7 @@ private:
     const uint64_t max_age_ms_, stuck_ms_;
     mutable std::mutex mu_;
     std::deque<Pending> q_;
+    std::vector<uint32_t> in_flight_;  // peer of each frame reserved by the current flush, under mu_
     std::atomic<bool> shutdown_{false}, server_down_{false};
 };
 
