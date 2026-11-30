@@ -76,6 +76,18 @@ test.describe("the Bases page", () => {
     expect(Math.abs(at.y + at.height / 2 - (map.y + map.height / 2))).toBeLessThan(40);
   });
 
+  test("Show on the map where the map's Flame Altars were switched off: they come back on, and the pin flashes", async ({ page }) => {
+    // the map remembers its layers (kiln.admin.map.v1): this browser had the Flame Altars hidden
+    await page.addInitScript(() => localStorage.setItem("kiln.admin.map.v1", JSON.stringify({ altars: false })));
+    await kilnwarden(page, "bases");
+    await page.getByTestId(`base-expand-${HALL}`).click(LOAD);
+    await page.getByTestId("base-altar-5102-show").click();
+    await expect(page).toHaveURL(/#\/servers\/lab\/admin\/map$/);
+    await expect(page.getByRole("checkbox", { name: "Show Flame Altars and their build zones" })).toBeChecked(LOAD);
+    await expect(page.locator(".ka-altar.flash")).toHaveCount(1, LOAD);
+    await expect(page.locator(".ka-altar.flash")).toContainText("Brannoc's hall · altar 2 of 2");
+  });
+
   test("a role that may not read the Flame Altars list: the altars by name only, and a hint", async ({ page }) => {
     // the server's Kiln has altars_list, the session doesn't list it (the host opens it to moderators and up): the mock's
     // bases_list then has each altar's entity and id only, as Kiln.Admin without kiln.build

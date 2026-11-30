@@ -305,7 +305,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   useEffect(() => {
     if (focus.focus && eng.current) {
       eng.current.flyTo(focus.focus.x, focus.focus.z, focus.focus.zoom ?? 5.5);
-      if (focus.focus.altar != null) setFlashAltar(focus.focus.altar);
+      // an altar asked for (the Bases page) is shown: the Flame Altars come back on where this map had them off
+      if (focus.focus.altar != null) { setFlashAltar(focus.focus.altar); if (!ui.altars) setUi({ altars: true }); }
       focus.set(null);
     }
   }, [focus, assets]);
