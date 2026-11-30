@@ -245,6 +245,9 @@ pub fn openers(t: &Target, ask: Ask, d: Desktop) -> Vec<Opener> {
         }],
         Desktop::Mac => vec![match (t, ask) {
             (Target::File(f), Ask::Show) => o("open -R", "open", vec!["-R".into(), f.into()], 3),
+            // Launch Services treats application bundles as programs even though their filesystem type is directory.
+            (Target::Folder(p), _) if p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+                || p.join("Contents/Info.plist").is_file() => o("open -R", "open", vec!["-R".into(), p.into()], 3),
             (Target::File(p), Ask::Open) | (Target::Folder(p), _) => o("open", "open", vec![p.into()], 3),
         }],
         Desktop::Free { kde } => {
@@ -635,11 +638,22 @@ pub fn target_for(base: Option<&str>, path: &str, ask: Ask, windows: bool) -> Re
     let shown = if path.trim().is_empty() { base.unwrap_or_default() } else { path };
     let abs = absolute(base, path, windows).ok_or_else(|| Error::not_found(format!("{shown} is not a folder Kiln can open")))?;
     let t = target(&abs).ok_or_else(|| Error::not_found(format!("{} does not exist", abs.display())))?;
-    if let (Ask::Open, Target::File(f)) = (ask, &t) {
-        let leads_to = std::fs::canonicalize(f).ok();
-        if !opens_in_app(f) || leads_to.as_deref().is_some_and(|r| !opens_in_app(r)) {
-            return Err(Error::new(ErrorCode::Refused, format!("Kiln opens only settings and text files in their app (.{}), not {}",
-                OPENS_IN_APP.join(", ."), f.display())));
+    if ask == Ask::Open {
+        let selected = match &t { Target::File(f) | Target::Folder(f) => f };
+        let resolved = selected.canonicalize().map_err(|_| Error::new(ErrorCode::Refused, "Could not resolve the selected path."))?;
+        if let Some(base) = base.filter(|_| absolute(None, path, windows).is_none()) {
+            let root = Path::new(base.trim()).canonicalize().map_err(|_| Error::new(ErrorCode::Refused, "Could not resolve the base folder."))?;
+            if !resolved.starts_with(root) {
+                return Err(Error::new(ErrorCode::Refused, "The selected path is outside the base folder."));
+            }
+        }
+        if let Target::File(f) = &t {
+            if !resolved.is_file() || !opens_in_app(f) || !opens_in_app(&resolved) {
+                return Err(Error::new(ErrorCode::Refused, format!("Kiln opens only settings and text files in their app (.{}), not {}",
+                    OPENS_IN_APP.join(", ."), f.display())));
+            }
+            // Hand the opener the file we checked. On Windows the desktop expects an ordinary DOS or UNC path.
+            return Ok(Target::File(if windows { PathBuf::from(windows_form(&resolved.to_string_lossy())) } else { resolved }));
         }
     }
     Ok(t)
@@ -818,6 +832,10 @@ mod tests {
         assert_eq!(runs(&file, Ask::Show, Desktop::Mac), [("open -R", prog("open", &["-R", fs]))]);
         assert_eq!(runs(&dir, Ask::Open, Desktop::Mac), [("open", prog("open", &["/home/p/Steam Library/Enshrouded/mods/first-person"]))]);
         assert_eq!(runs(&dir, Ask::Show, Desktop::Mac), runs(&dir, Ask::Open, Desktop::Mac));
+        let bundle = Target::Folder(PathBuf::from("/Applications/Tool.app"));
+        for ask in [Ask::Open, Ask::Show] {
+            assert_eq!(runs(&bundle, ask, Desktop::Mac), [("open -R", prog("open", &["-R", "/Applications/Tool.app"]))]);
+        }
         for d in [KDE, FREE, Desktop::Windows, Desktop::Mac] {
             for t in [&file, &dir] {
                 for ask in [Ask::Open, Ask::Show] {
@@ -913,7 +931,7 @@ mod tests {
         let game = root.to_str().unwrap();
         let ask = |rel: &str, a| target_for(Some(game), &format!("mods/first-person/{rel}"), a, false);
         for f in ok {
-            assert_eq!(ask(f, Ask::Open), Ok(Target::File(mods.join(f))), "{f}");
+            assert_eq!(ask(f, Ask::Open), Ok(Target::File(mods.join(f).canonicalize().unwrap())), "{f}");
         }
         for f in bad {
             let e = ask(f, Ask::Open).expect_err(f);
@@ -921,12 +939,21 @@ mod tests {
             assert!(e.message.contains(f), "{f}: {}", e.message);
             assert_eq!(ask(f, Ask::Show), Ok(Target::File(mods.join(f))), "{f}: Show in folder shows it");
         }
+        // A game-relative file must still be under the selected base after path resolution.
+        assert_eq!(target_for(Some(mods.to_str().unwrap()), "../../../outside.txt", Ask::Open, false).unwrap_err().code,
+                   ErrorCode::Refused);
         // a link with a settings file's name to a program: refused by what it leads to
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(mods.join("payload.exe"), mods.join("linked.json")).unwrap();
             assert_eq!(ask("linked.json", Ask::Open).map_err(|e| e.code), Err(ErrorCode::Refused));
             assert_eq!(ask("linked.json", Ask::Show), Ok(Target::File(mods.join("linked.json"))));
+            std::os::unix::fs::symlink(mods.join("config.txt"), mods.join("settings.json")).unwrap();
+            assert_eq!(ask("settings.json", Ask::Open), Ok(Target::File(mods.join("config.txt").canonicalize().unwrap())));
+            std::os::unix::fs::symlink(&root, mods.join("elsewhere")).unwrap();
+            std::fs::write(root.join("outside.txt"), "notes").unwrap();
+            assert_eq!(target_for(Some(mods.to_str().unwrap()), "elsewhere/outside.txt", Ask::Open, false).unwrap_err().code,
+                       ErrorCode::Refused);
         }
         // a folder (even one named like a program) and a file that is gone open their folder as before
         assert_eq!(ask("tools.exe", Ask::Open), Ok(Target::Folder(mods.join("tools.exe"))));
