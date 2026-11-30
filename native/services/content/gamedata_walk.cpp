@@ -19,15 +19,23 @@
 #include <set>
 
 #include "gamedata.h"
+#include "resource_read.h"
 
 namespace kc::gd {
 
 // ============================================================================================= blobs =============
 
+namespace {
+template <class T>
+bool read_resource_value(uintptr_t address, T& out) {
+    return read_resource_bytes(address, &out, sizeof out);
+}
+}  // namespace
+
 bool blob_array(uintptr_t addr, uintptr_t* data, uint32_t* count) {
     int32_t rel = 0;
     uint32_t n = 0;
-    if (!rdv(addr, rel) || !rdv(addr + 4, n) || n > 1000000) return false;
+    if (!read_resource_value(addr, rel) || !read_resource_value(addr + 4, n) || n > 1000000) return false;
     *count = rel ? n : 0;
     *data = rel && n ? addr + static_cast<intptr_t>(rel) : 0;
     return true;
@@ -35,12 +43,24 @@ bool blob_array(uintptr_t addr, uintptr_t* data, uint32_t* count) {
 
 bool blob_variant(uintptr_t addr, uint32_t* hash, uintptr_t* data, uint32_t* size) {
     int32_t rel = 0;
-    if (!rdv(addr, *hash) || !rdv(addr + 4, rel) || !rdv(addr + 8, *size)) return false;
+    if (!read_resource_value(addr, *hash) || !read_resource_value(addr + 4, rel) || !read_resource_value(addr + 8, *size)) return false;
     *data = *hash ? addr + 4 + static_cast<intptr_t>(rel) : 0;
     return true;
 }
 
-std::string blob_string(uintptr_t addr) { return read_blob_string(addr); }
+std::string blob_string(uintptr_t addr) {
+    if (!ResourceReadScope::bounded()) return read_blob_string(addr);
+    uintptr_t data = 0;
+    uint32_t size = 0;
+    char bytes[512];
+    if (!blob_array(addr, &data, &size) || !data || size > sizeof bytes || !read_resource_bytes(data, bytes, size)) return {};
+    for (uint32_t i = 0; i < size; ++i) {
+        const auto c = static_cast<unsigned char>(bytes[i]);
+        if (c < 0x20 || c >= 0x7f) return {};
+    }
+    return std::string(bytes, size);
+}
+
 
 // ============================================================================================= leaves ============
 
@@ -134,7 +154,7 @@ Node deref(Node n) {
         }
         if (n.t->kind == K_BLOBOPT) {
             int32_t rel = 0;
-            if (!rdv(n.addr, rel) || !rel) return Node{};
+            if (!read_resource_value(n.addr, rel) || !rel) return Node{};
             const TType* in = n.t->inner();
             n = Node{in ? in->resolved() : nullptr, n.addr + static_cast<intptr_t>(rel)};
             continue;
@@ -155,6 +175,7 @@ bool elements(const Node& n, std::vector<Node>* out) {
     if (!er) return false;
     if (n.t->kind == K_ARRAY) {
         const uint32_t es = er->size ? er->size : (n.t->count ? n.t->size / n.t->count : 0);
+        if (!ResourceReadScope::contains(n.addr, static_cast<size_t>(std::min(n.t->count, 4096u)) * es)) return false;
         for (uint32_t i = 0; i < n.t->count && i < 4096; ++i) out->push_back(Node{el, n.addr + i * es});
         return true;
     }
@@ -163,6 +184,7 @@ bool elements(const Node& n, std::vector<Node>* out) {
         uint32_t c = 0;
         if (!blob_array(n.addr, &d, &c)) return false;
         const uint32_t es = er->size ? er->size : 12;
+        if (c && !ResourceReadScope::contains(d, static_cast<size_t>(std::min(c, 100000u)) * es)) return false;
         for (uint32_t i = 0; i < c && i < 100000; ++i) out->push_back(Node{el, d + static_cast<uintptr_t>(i) * es});
         return true;
     }
@@ -203,7 +225,7 @@ bool variant_is(const Node& raw, const std::string& want) {
 uint32_t config_id_of(const Node& cfg) {
     const TField* f = cfg.t ? cfg.t->field("configId") : nullptr;
     uint32_t v = 0;
-    if (f) rdv(cfg.addr + f->offset, v);
+    if (f) read_resource_value(cfg.addr + f->offset, v);
     return v;
 }
 
@@ -452,7 +474,7 @@ bool resolve(Root kind, Node root, const std::string& path, std::vector<Resolved
                     const Node e = deref(els[i]);
                     const TField* gf = e.t && e.t->kind == K_STRUCT ? e.t->field("guid") : nullptr;
                     uint8_t have[16];
-                    if (gf && rd(e.addr + gf->offset, have, 16) && std::memcmp(have, g, 16) == 0) {
+                    if (gf && read_resource_bytes(e.addr + gf->offset, have, 16) && std::memcmp(have, g, 16) == 0) {
                         State s2 = st;
                         s2.node = els[i];
                         s2.path = st.path + "[" + tk.s + "]";
@@ -631,7 +653,7 @@ gjson node_json(const Node& raw, int depth) {
     Field f;
     if (raw.t && raw.t->resolved() && raw.t->resolved()->kind != K_BLOBVAR && leaf_of(raw.t, &f)) {
         uint8_t b[16] = {};
-        if (!rd(raw.addr + f.offset, b, f.bytes)) return nullptr;
+        if (!read_resource_bytes(raw.addr + f.offset, b, f.bytes)) return nullptr;
         return leaf_json(f, b);
     }
     if (depth <= 0) return "...";
@@ -712,6 +734,8 @@ void add_name(uint32_t id, const std::string& n, int weight) {
 }  // namespace
 
 void configs_build() {
+    // The vocabulary reads independent ImpactProgram resources.
+    const ResourceReadScope independent(nullptr, 0);
     std::lock_guard lock(g_cfg_mu);
     if (g_cfg_built) {
         // new programs (tools/impact, served by kiln.assets) bring new config names: look again every 2 s at most

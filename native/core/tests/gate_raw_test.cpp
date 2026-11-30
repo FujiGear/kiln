@@ -1227,6 +1227,38 @@ void test_reads_survive_steps() {
     f.g->frame_close(&next);
 }
 
+void failed_lease_reads_do_not_count() {
+    for (bool strict : {false, true}) {
+        Fixture f;
+        f.g->config().frame_reads = 1;
+        f.g->config().frame_hard = strict;
+        const KilnOwner owner = f.core.make("mod:leases");
+        KilnGateFrameBackend backend{};
+        backend.size = sizeof backend;
+        backend.component = [](void*, uint32_t, KilnEntity entity, uint32_t, const void** out, uint32_t*) -> KilnResult {
+            static const int value = 42;
+            if (entity != 1) return KILN_ERR_NOT_FOUND;
+            *out = &value;
+            return KILN_OK;
+        };
+        f.g->register_frame(f.svc, &backend);
+        f.turn();
+
+        KilnGateFrame frame{};
+        frame.size = sizeof frame;
+        const void* ptr = nullptr;
+        check(f.g->frame_open(owner, KILN_WORLD_SERVER, &frame) == KILN_OK, "lease opens with one read");
+        check(f.g->frame_component(&frame, 2, 0, &ptr, nullptr) == KILN_ERR_NOT_FOUND && frame.reads_left == 1,
+              "a missing component does not spend a lease read");
+        check(f.g->frame_component(&frame, 1, 0, &ptr, nullptr) == KILN_OK && ptr, "a valid component can use the slot");
+        if (!strict)
+            check(f.g->frame_component(&frame, 2, 0, &ptr, nullptr) == KILN_ERR_NOT_FOUND, "soft slow path preserves NOT_FOUND");
+        f.g->frame_close(&frame);
+        check(world_frame(*f.g, "frameReads") == 1 && world_frame(*f.g, "frameOver") == 0,
+              "only the successful lookup is counted, even on the slow path");
+    }
+}
+
 // ---- the frame-read accounting model (gate_core.cpp's header), against a reference -------------------------------------
 // A seeded random run: four workers (threads that keep their raw_read slots between tasks) and the world thread, two
 // owners, raw reads that answer, fail in their copy, or stall in it for 0 to 14 steps and then answer or fail, entity
@@ -1559,6 +1591,7 @@ int main() {
     test_strict_refused_query();
     test_soft_refund_keeps_others();
     test_reads_survive_steps();
+    failed_lease_reads_do_not_count();
     test_accounting_model();
     test_short_workers();
     test_batches_across_steps();

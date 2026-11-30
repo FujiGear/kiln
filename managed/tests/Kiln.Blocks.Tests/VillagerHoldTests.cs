@@ -579,6 +579,65 @@ public sealed class VillagerHoldTests
     }
 
     [Fact]
+    public void RenewingTheSameHoldKeepsTheReturnInFlightAndTheNextReturnDue()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Assert.Empty(g.GoTos);
+        g.Lands(Basement);
+        Look(g, h);
+
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Returns);
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Look(g, h, 8);
+        Assert.Equal([Basement, Basement], g.Returns);
+    }
+
+    [Fact]
+    public void FrequentRenewalDoesNotPostponeTheRecoveryPoll()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        g.Lands(Basement);
+        Look(g, h);
+
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Returns);
+        for (var i = 0; i < 20; i++)
+        {
+            g.Now += VillagerHolds.PumpMs / 2;
+            h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+            h.Pump();
+        }
+        Assert.Equal([Basement, Basement], g.Returns);
+    }
+
+    [Fact]
+    public void ARenewalThatSendsItsGoToStartsTheResendPaceAgain()
+    {
+        // off the spot by a chat: the hold's GoTo 4 s after the start, then every 4 s
+        var (g, h) = Held(Basement);
+        g.Positions[E] = Basement with { X = Basement.X + 12 };
+        Look(g, h, 4);
+        Assert.Single(g.GoTos);
+        Look(g, h, 3);
+        // the same spot again (Living Legends' next station cycle) sends its GoTo: the next one waits the full 4 s, as
+        // a first hold's does, not the second left of the hold it renews
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Assert.Equal(2, g.GoTos.Count);
+        Look(g, h, 3);
+        Assert.Equal(2, g.GoTos.Count);
+        Look(g, h);
+        Assert.Equal(3, g.GoTos.Count);
+    }
+
+    [Fact]
     public void WhereKilnsTeleportLandedCountsAsTheSpot()
     {
         var (g, h) = Held(Basement);
@@ -591,7 +650,7 @@ public sealed class VillagerHoldTests
         Assert.Single(g.Moved);
         // the same spot again (Living Legends' next station cycle): the landing still counts
         h.Start(V(), Basement, TimeSpan.FromMinutes(10));
-        g.GoTos.Clear();
+        Assert.Empty(g.GoTos);
         Look(g, h, 10);
         Assert.Empty(g.GoTos);
         // off it by a chat: walked back to the spot itself

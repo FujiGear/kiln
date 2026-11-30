@@ -26,6 +26,7 @@
 
 using namespace kc::registry;
 using views::json;
+using views::StreamResult;
 using views::TypeDesc;
 using views::TypeKind;
 
@@ -432,11 +433,11 @@ views::ServiceEnv bench_env(World& w) {
         ++w.member_calls;
         if (k.type == kTemplate) {
             const int i = template_of(k);
-            if (i < 0 || i >= kTemplates) return *why = "no such resource", false;
-            return column(w.shapes[static_cast<size_t>(i % kShapes)], list, rest, each, why);
+            if (i < 0 || i >= kTemplates) return *why = "no such resource", StreamResult::Failed;
+            return column(w.shapes[static_cast<size_t>(i % kShapes)], list, rest, each, why) ? StreamResult::Ok : StreamResult::Failed;
         }
-        if (k.type == kChunk) return column(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], list, rest, each, why);
-        return *why = "no such resource", false;
+        if (k.type == kChunk) return column(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], list, rest, each, why) ? StreamResult::Ok : StreamResult::Failed;
+        return *why = "no such resource", StreamResult::Failed;
     };
     e.elements = [&w](const KilnAssetKey& k, const std::string&, const std::string& path, const views::Each& each, json* out, bool* listed,
                       std::string* why, views::Budget*) {
@@ -444,12 +445,12 @@ views::ServiceEnv bench_env(World& w) {
         *listed = false;
         if (k.type == kTemplate) {
             const int i = template_of(k);
-            if (i < 0 || i >= kTemplates) return *why = "no such resource", false;
-            if (path == "name") return *out = w.names[static_cast<size_t>(i)], true;
-            return elements(w.shapes[static_cast<size_t>(i % kShapes)], path, each, out, listed, why);
+            if (i < 0 || i >= kTemplates) return *why = "no such resource", StreamResult::Failed;
+            if (path == "name") return *out = w.names[static_cast<size_t>(i)], StreamResult::Ok;
+            return elements(w.shapes[static_cast<size_t>(i % kShapes)], path, each, out, listed, why) ? StreamResult::Ok : StreamResult::Failed;
         }
-        if (k.type == kChunk) return elements(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], path, each, out, listed, why);
-        return *why = "no such resource", false;
+        if (k.type == kChunk) return elements(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], path, each, out, listed, why) ? StreamResult::Ok : StreamResult::Failed;
+        return *why = "no such resource", StreamResult::Failed;
     };
     e.kinds = [&w](const KilnAssetKey& k, const std::string&, const std::string& path, std::unordered_map<std::string, uint32_t>* held, std::string* why) {
         ++w.member_calls;

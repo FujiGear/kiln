@@ -71,6 +71,33 @@ public sealed class RegistryEntryNamesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_replaced_resolver_cannot_put_its_answer_back_into_the_cache()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string id = "game:perk_damage_ice";
+        DisplayNames.RegisterEntries("perks", _ =>
+        {
+            entered.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            return ("Old Ice Damage", DisplayNameSource.Game);
+        });
+        var old = Task.Run(() => DisplayNames.Entry("perks", id));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            DisplayNames.RegisterEntries("perks", _ => ("Ice Damage", DisplayNameSource.Game));
+            Assert.Equal("Ice Damage", DisplayNames.Entry("perks", id).Name);
+        }
+        finally
+        {
+            release.Set();
+            await old;
+        }
+        Assert.Equal("Ice Damage", DisplayNames.Entry("perks", id).Name);
+    }
+
+    [Fact]
     public void A_known_name_is_kept_and_a_made_one_is_asked_again_later()
     {
         var calls = 0;
