@@ -83,8 +83,12 @@ bool check_current(uintptr_t zones, uint32_t actor, const Sphere& sphere, Reader
 }
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include "kiln_api.h"
 #include "../include/kiln_tools_policy.h"

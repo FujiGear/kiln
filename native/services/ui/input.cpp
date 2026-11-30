@@ -1168,8 +1168,7 @@ WORD g_pad_prev[4] = {}; // protected by g_pad_mu
 kui::pad::Controllers g_pad_buttons;
 kui::pad::View g_pad_views[4];          // kiln.ui.input pad_state: the game's last poll of each (protected by g_pad_mu)
 std::atomic<bool> g_xinput_hooked{false};
-PadState g_pad_fed{};
-bool g_pad_fed_any = false;
+kui::device::FedPad g_pad_fed;      // render thread: the pad ImGui was given last, and the snapshot's (input_device.h)
 kui::device::NavStick g_nav_stick;  // render thread: the left stick as the D-pad for ImGui (input_device.h)
 
 // kiln.ui.widgets' input snapshot (kiln_ui_widgets.h input, input_device.h): latched once per overlay frame.
@@ -1330,9 +1329,7 @@ void feed_pad(ImGuiIO& io) {
         p = g_pads.followed();
     }
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    if (g_pad_fed_any && std::memcmp(&p, &g_pad_fed, sizeof p) == 0) return;
-    g_pad_fed = p;
-    g_pad_fed_any = true;
+    if (!g_pad_fed.take(p)) return;  // ImGui has this state already
     // the left stick moves the focus like the D-pad (the design's controller rules; input_device.h NavStick)
     const uint16_t nav = g_nav_stick.step(p.lx, p.ly);
     auto key = [&](ImGuiKey k, WORD mask) { io.AddKeyEvent(k, ((p.buttons | nav) & mask) != 0); };
@@ -1370,14 +1367,18 @@ void feed_pad(ImGuiIO& io) {
     io.AddKeyAnalogEvent(ImGuiKey_GamepadR2, p.rt >= kiln::ui::kTriggerThreshold, p.rt / 255.0f);
 }
 
-// kiln.ui.widgets' input snapshot of this overlay frame (input_device.h). Render thread, once per frame after feed_pad.
-void latch_snapshot(bool pointer_moved) {
+// kiln.ui.widgets' input snapshot of this overlay frame (input_device.h). Render thread, once per frame after feed_pad;
+// `feeding`: feed_pad ran this frame (Kiln has the input).
+void latch_snapshot(bool pointer_moved, bool feeding) {
     kui::device::Facts f;
     f.frame = ++g_input_frame;
+    // the pad exactly as feed_pad gave it to ImGui (settled, kept presses hidden), never a second read of the polls: one
+    // that landed in between would show B held here a frame before ImGui's B, and the shell, which reads both, would
+    // step back twice
+    f.pad = g_pad_fed.snapshot(feeding);
     bool connected = false;
     {
         std::lock_guard<std::mutex> lk(g_pad_mu);
-        if (capturing() && g_pads.seen()) f.pad = g_pads.followed();  // as ImGui is fed it: settled, kept presses hidden
         for (const auto& v : g_pad_views) connected = connected || v.connected;
     }
     f.device = g_dev_now.load(std::memory_order_relaxed);
@@ -1701,8 +1702,9 @@ void input_replay() {
         }
         if ((buttons & RI_MOUSE_WHEEL) && !g_legacy_wheel_seen) io.AddMouseWheelEvent(0, static_cast<float>(data) / WHEEL_DELTA);
     }
-    if (capturing()) feed_pad(io);
-    latch_snapshot(pointer_moved);
+    const bool feeding = capturing();  // one answer for the feed and the snapshot
+    if (feeding) feed_pad(io);
+    latch_snapshot(pointer_moved, feeding);
     // one line per capture, 2 s in: which input reaches the overlay (was every 2 s while open)
     static bool capture_was = false, stats_done = false;
     const bool cap = capturing();
@@ -1739,7 +1741,7 @@ void input_capture_changed() {
             for (int b = 0; b < ImGuiMouseButton_COUNT; ++b) io.AddMouseButtonEvent(b, false);
         if (!cap) {
             io.ClearInputKeys();
-            g_pad_fed_any = false;
+            g_pad_fed.reset();
             g_nav_stick.reset();
             // the next screen starts from what the pads do then, not from the press that closed this one
             std::lock_guard<std::mutex> lk(g_pad_mu);

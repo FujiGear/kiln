@@ -38,17 +38,18 @@ void scene_components() {
     };
     fill(0, 0, kui::g_w, kui::g_h, page);
     // the title: Kiln's ember mark and the caps title, the subtitle at the right, a gold-brown rule under them
-    const float mark = 46 * s, ty = top + mark * 0.5f;
-    fill(x0, top, x0 + mark, top + mark, t.colors[KILN_UI_TOKEN_EMBER]);
-    fill(x0 + mark * 0.3f, top + mark * 0.3f, x0 + mark * 0.7f, top + mark, page);
+    const float mark = 46 * s, head = std::max(mark, 45 * 1.1f * s), ty = top + head * 0.5f;  // the h1's line: 1.1 em
+    fill(x0, ty - mark * 0.5f, x0 + mark, ty + mark * 0.5f, t.colors[KILN_UI_TOKEN_EMBER]);
+    fill(x0 + mark * 0.3f, ty - mark * 0.2f, x0 + mark * 0.7f, ty + mark * 0.5f, page);
     draw(KILN_TEXT_STYLE_UI_SCREEN_TITLE, x0 + mark + 18 * s, ty, "Default components", KILN_RENDER_TEXT_CENTER_Y, 45);
     draw(KILN_TEXT_STYLE_UI_SECONDARY, x1, ty, "Enshrouded \xc2\xb7 Game look", KILN_RENDER_TEXT_RIGHT | KILN_RENDER_TEXT_CENTER_Y, 22);
-    float y = top + mark + 23 * s;
+    float y = std::round(top + head + 23 * s);
     fill(x0, y, x1, y + s, 0xa38c67ffu);
     y += s + 12 * s;
     // the column heads
     const char* states[] = {"Normal", "Hover", "Pressed", "Focused", "Disabled", "Error"};
     fill(x0, y, x1, y + 56 * s, head_row);
+    fill(x0, y + 55 * s, x1, y + 56 * s, row_line);
     draw(KILN_TEXT_STYLE_UI_CAPTION, x0 + 22 * s, y + 28 * s, "Widget", KILN_RENDER_TEXT_CENTER_Y, 18);
     for (int c = 0; c < 6; ++c)
         draw(KILN_TEXT_STYLE_UI_CAPTION, x0 + label_w + col_w * (c + 0.5f), y + 28 * s, states[c], KILN_RENDER_TEXT_CENTER_X | KILN_RENDER_TEXT_CENTER_Y, 18);
@@ -92,7 +93,10 @@ void scene_components() {
     const KilnStr tabs[] = {ks("Mods"), ks("Keys")};
     int ri = 0;
     for (const Row& r : rows) {
-        const float rh = (r.tall ? 172 : 106) * s;
+        // a row is at least 106 units (the open drop-down's 172) and grows with its tallest sample (10 units of padding
+        // above and below, the 1-unit rule), as the plate's grid does
+        float rh = (r.tall ? 172 : 106) * s;
+        for (int c = 0; c < 6; ++c) rh = std::max(rh, std::ceil(sizes[ri][c][1] + 21 * s));
         fill(x0, y, x1, y + rh, (ri % 2 == 0) ? even : odd);
         fill(x0, y + rh - s, x1, y + rh, row_line);
         draw(KILN_TEXT_STYLE_UI_BODY, x0 + 22 * s, y + rh * 0.5f, r.name, KILN_RENDER_TEXT_CENTER_Y, 25);
@@ -166,7 +170,7 @@ void scene_components() {
                     ImGui::Dummy(ImVec2(rw, rhh));
                     if (c == 3) w->focus_ring(p.x, p.y, p.x + rw, p.y + rhh);
                     measured = false;
-                    sizes[ri][c][0] = rw, sizes[ri][c][1] = rhh + (c == 5 ? (2 + 5 + 16 * 1.26f) * s : 0);
+                    sizes[ri][c][0] = rw, sizes[ri][c][1] = rhh + (c == 5 ? (2 + 5 + 16 * 1.2f) * s : 0);
                     if (c == 5) {
                         d->AddRect(ImVec2(p.x - 2 * s, p.y - 2 * s), ImVec2(p.x + rw + 2 * s, p.y + rhh + 2 * s), IM_COL32(0xff, 0x9c, 0x99, 0xff), 0, 0, s);
                         draw(KILN_TEXT_STYLE_UI_SECONDARY, p.x + rw * 0.5f, p.y + rhh + 7 * s, "! List unavailable", KILN_RENDER_TEXT_CENTER_X, 16);
@@ -185,7 +189,7 @@ void scene_components() {
                 st.size = sizeof st;
                 if (w->state(&st) == KILN_OK && st.x1 > st.x0) {
                     float hgt = st.y1 - st.y0;
-                    if (c == 5 && r.kind != kBadge) hgt += (2 + 5 + 16 * 1.26f) * s;
+                    if (c == 5 && r.kind != kBadge) hgt += (2 + 5 + 16 * 1.2f) * s;
                     if (r.kind == kTooltip) hgt += 7 * s;
                     sizes[ri][c][0] = st.x1 - st.x0;
                     sizes[ri][c][1] = hgt;
