@@ -47,7 +47,7 @@
                    stage is wired and each registry is marked stable (docs/kiln/modding/registries/README.md)
          KILNX032  the Gate (Kiln.Gate: Gate, GateField and the generated instance-registry fields, GateRaw) for its first release
                    (0.2.0-dev.32 round 3, docs/kiln/services/gate.md)
-         KILNX033  the in-game UI rebuild of 0.2.0-dev.32 (docs/kiln/ui.md) for its first release: mod icons (Kiln.ModInfo.Icon,
+         KILNX033  the in-game UI rebuild of 0.2.0-dev.32.2 (docs/kiln/ui.md) for its first release: mod icons (Kiln.ModInfo.Icon,
                    Kiln.Ui's ModIcons and ModIcon) and the rebuild's other new UI API
        In use today: KILNX001 on lab and test members in Kiln.Creatures, Kiln.Items, Kiln.Players, Kiln.Quests,
        Kiln.Rules, Kiln.Saves, Kiln.Skills and Kiln.Vfx; KILNX002 on Kiln.Client's SteamGuard, Kiln.Network's

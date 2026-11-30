@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mod icons (0.2.0-dev.32; DESIGN "Mod icons", docs/kiln/modding/mod-icons.md): the picture a mod shows in Kiln's menus
+// Mod icons (0.2.0-dev.32.2; DESIGN "Mod icons", docs/kiln/modding/mod-icons.md): the picture a mod shows in Kiln's menus
 // and the launcher. A declared and readable icon first (the manifest's, else mod-icon.png in the mod folder, any framework); a missing or unreadable one shows the fixed die of the mod's
 // engine: Kiln (flame, ember brown), ShroudForge (smith's tools, aubergine), EML (crystal, blue-green), XHL (bough, moss),
 // every other engine the compass rose (slate). The five dies are Kiln's own art (launcher/src/assets/mod-icons, embedded
@@ -15,7 +15,7 @@ using System.Text.Json;
 namespace Kiln;
 
 /// <summary>The picture a mod shows in Kiln's menus and the launcher: its own icon, or the default emblem of its engine
-/// (<see cref="ModIcons"/>). Since 0.2.0-dev.32.</summary>
+/// (<see cref="ModIcons"/>). Since 0.2.0-dev.32.2.</summary>
 [Experimental("KILNX033")]
 public sealed class ModIcon
 {
@@ -53,7 +53,7 @@ public sealed class ModIcon
 /// icon is the file its manifest names (<c>kiln.mod.json</c> <c>"icon"</c>, or the <c>mod.json</c> <c>"icon"</c> of a
 /// ShroudForge, EML, XHL, EMF or Shroudtopia mod), else <see cref="Convention"/> (<c>mod-icon.png</c>) at the root of the
 /// mod's folder, which any framework's mod can ship. Kiln's Mods and Settings pages and the Kiln Launcher show the same. Any thread; a file is read at most once
-/// while it stays the same. Since 0.2.0-dev.32.</summary>
+/// while it stays the same. Since 0.2.0-dev.32.2.</summary>
 [Experimental("KILNX033"), AnyThread]
 public static class ModIcons
 {

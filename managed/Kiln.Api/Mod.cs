@@ -126,7 +126,7 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// 256 x 256 px, sRGB, the silhouette inside the middle 214 x 214 px); null when it names none or a path Kiln does not
     /// read (a warning in kiln.log says why). Whether the file is there and readable is not checked here: Kiln.Ui's
     /// <c>ModIcons</c> reads it and gives the default emblem of the mod's engine for a missing or unreadable file, as
-    /// Kiln's menus and the launcher show it. Since 0.2.0-dev.32.</summary>
+    /// Kiln's menus and the launcher show it. Since 0.2.0-dev.32.2.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033")]
     public string? Icon { get; init; }
 }
