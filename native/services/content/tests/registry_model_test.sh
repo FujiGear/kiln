@@ -7,6 +7,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
+# Check full-range preset durations against refl.cpp itself; registry_model_fakes.cpp does not enforce its storage checks.
+echo "== registry-time-encoding-test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -ffunction-sections -fdata-sections \
+    -fsanitize=address,undefined -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/registry_time_encoding_test.cpp" "$here/../refl.cpp" -Wl,--gc-sections -o "$out/registry-time-encoding-test"
+"$out/registry-time-encoding-test"
 echo "== registry-model-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -ffunction-sections -fdata-sections \
     -fsanitize=address,undefined -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
