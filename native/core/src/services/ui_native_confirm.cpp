@@ -240,12 +240,13 @@ bool ensure(std::string* why) {
     }
     g_renderer = renderer;
     g_ui_app = app;
-    void* next = nullptr;
+    // The hook engine writes the continuation before publishing the detour. Give it the storage the handler actually
+    // reads, not a local copied after install returns: a vanilla UI call can enter on another thread before then.
     if (!env().hook_raw ||
-        env().hook_raw(renderer, kRendererLabel, 0, reinterpret_cast<void*>(&hk_renderer), &next) != KILN_OK || !next)
+        env().hook_raw(renderer, kRendererLabel, 0, reinterpret_cast<void*>(&hk_renderer),
+                       reinterpret_cast<void**>(&g_next)) != KILN_OK || !g_next)
         return *why = "kiln.hooks refused the hook on the game's confirmation renderer (kiln.log says why)",
                refuse(*why, true);
-    g_next = reinterpret_cast<RendererFn>(next);
     // the counting detour is in (and harmless) before anything draws
     if (!env().hook_mid || env().hook_mid(insert, kInsertLabel, &on_insert) != KILN_OK)
         return *why = "kiln.hooks refused the hook inside the game's UI frame (kiln.log says why)", refuse(*why, true);

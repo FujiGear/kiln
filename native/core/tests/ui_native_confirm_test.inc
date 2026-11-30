@@ -254,6 +254,28 @@ void confirm_table_and_install() {
           "confirm: later calls install nothing again and write no game memory");
 }
 
+void confirm_install_publication() {
+    setup();
+    // The chain publishes its entry before hook_raw returns, after writing *original. A worker doing the first status
+    // can therefore race a vanilla UI call before ensure() regains control.
+    const auto saved_hook_raw = env().hook_raw;
+    env().hook_raw = [](uintptr_t, const char*, int32_t, void* fn, void** original) -> KilnResult {
+        *original = reinterpret_cast<void*>(&fake_renderer);
+        const bool published = confirm::g_next == &fake_renderer;
+        CHECK(published, "confirm install: the continuation is usable as soon as the entry is published");
+        if (published) {
+            uint8_t a = 0;
+            const text::GameText t{"Vanilla", 7, 1};
+            reinterpret_cast<RendererFn>(fn)(&a, &t, &t, &t, &t);
+        }
+        return KILN_OK;
+    };
+    std::thread first([] { status_now(); });
+    first.join();
+    env().hook_raw = saved_hook_raw;
+    CHECK(confirm::g_vanilla.load() == 1, "confirm install: a call racing first status forwards and counts vanilla");
+}
+
 void confirm_arguments() {
     setup();
     prepared();
@@ -637,6 +659,7 @@ void confirm_texts() {
 
 static void native_confirm_tests() {
     cftest::confirm_table_and_install();
+    cftest::confirm_install_publication();
     cftest::confirm_arguments();
     cftest::confirm_unavailable();
     cftest::confirm_yes_no_back();
