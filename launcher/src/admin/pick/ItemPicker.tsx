@@ -77,7 +77,8 @@ export const itemDebugName = (i: ItemHit, mod: ReadonlyMap<string, string> = new
   i.debug ?? (mod.has(i.name) || looksLikeDebugName(i.name) ? i.name : null);
 
 /** The hits as the picker lists them, in the server's order: each by the name players see (./names.tsx itemLabel: the
- *  host's game names, the server's, the mod's, else a marked guess), its debug name and number in the small line.
+ *  host's game names, the server's, the mod's, else a marked guess), its facts under it; its debug name and number only its hover title and description
+ *  (EntityPicker: never drawn as text).
  *  `by`: stored as the item's number or as its debug name. */
 export function itemOptions(hits: readonly ItemHit[], mod: ReadonlyMap<string, string> = new Map(), by: "id" | "name" = "id", game: GameNames | null = null): PickOption<ItemHit>[] {
   const out: PickOption<ItemHit>[] = [];
@@ -86,7 +87,7 @@ export function itemOptions(hits: readonly ItemHit[], mod: ReadonlyMap<string, s
     if (by === "name" && !debug) continue;
     const label = itemLabel({ id: i.id, debug, name: i.name }, { game, mod });
     out.push({
-      id: by === "name" ? debug! : String(i.id), name: label.name, guess: label.guess, sub: debug && debug !== label.name ? `${debug} · #${i.id}` : `#${i.id}`,
+      id: by === "name" ? debug! : String(i.id), name: label.name, guess: label.guess, ref: debug && debug !== label.name ? `${debug} · #${i.id}` : `#${i.id}`,
       tags: itemTags(i), tone: rarityTone(i.rarity), icon: debug, keywords: `${debug ?? ""} ${i.name}`, aliases: debug ? [debug, i.name] : [i.name], data: { ...i, name: label.name },
     });
   }

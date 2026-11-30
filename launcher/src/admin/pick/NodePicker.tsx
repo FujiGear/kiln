@@ -14,7 +14,7 @@ const LEVEL_TONE: Record<string, string> = { everyone: "ok", admin: "warn", cons
 /** The nodes as the picker lists them: the registered ones, then each mod's `mod.*`, then `*`. */
 export function nodeOptions(nodes: readonly NodeRow[], words: { everyNodeOf: (mod: string) => string; everyNode: string }): PickOption<NodeRow>[] {
   const out: PickOption<NodeRow>[] = nodes.map((n) => ({
-    id: n.node, name: n.node, sub: n.description || n.owner || n.node,
+    id: n.node, name: n.node, sub: n.description || n.owner || undefined,
     tags: n.level ? [{ label: String(n.level).toLowerCase(), tone: LEVEL_TONE[String(n.level).toLowerCase()] ?? "idle" }] : [],
     keywords: `${n.description ?? ""} ${n.owner ?? ""}`, data: n,
   }));

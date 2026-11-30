@@ -13,7 +13,7 @@ const PEOPLE: KnownPlayer[] = [
   { steamId: "76561198000000102", name: "Ysolde", online: true },
 ];
 
-test("players: who is in the world first, then who was seen, by name; the SteamID in small text", () => {
+test("players: who is in the world first, then who was seen, by name; the SteamID only the row's hover title", () => {
   const o = playerOptions(PEOPLE);
   expect(o.map((x) => [x.group, x.name, x.id])).toEqual([
     ["In the world", "Brannoc", "76561198000000101"],
@@ -29,6 +29,21 @@ test("players: who is in the world first, then who was seen, by name; the SteamI
   expect(playerOptions(PEOPLE, ["76561198000000101"]).map((x) => x.name)).toEqual(["Ysolde", "Maren", "Unknown"]);
   // the same player twice (online and in the history): once, online
   expect(playerOptions([...PEOPLE, { steamId: "76561198000000101", name: "Brannoc (old)" }]).filter((x) => x.id === "76561198000000101").length).toBe(1);
+});
+
+test("players nobody has a name for, or who share one, are told apart by the last digits of their SteamID", () => {
+  const o = playerOptions([...PEOPLE, { steamId: "76561198000004321", name: null, lastSeen: 40 }, { steamId: "76561198000000888", name: "Maren" }]);
+  const row = (id: string) => o.find((x) => x.id === id)!;
+  // two "Unknown" rows no longer look the same: a fact under each, never the whole id (that is the hover title)
+  expect([row("76561198000000777").name, row("76561198000000777").sub]).toEqual(["Unknown", "…0777"]);
+  expect([row("76561198000004321").name, row("76561198000004321").sub]).toEqual(["Unknown", "…4321"]);
+  expect(row("76561198000004321").ref).toBe("76561198000004321");
+  // two players called Maren too; a name nobody else has needs nothing
+  expect(row("76561198000000555").sub).toBe("…0555");
+  expect(row("76561198000000888").sub).toBe("…0888");
+  expect(row("76561198000000101").sub).toBeUndefined();
+  // found by those digits
+  expect(rankOptions(o, "4321").map((x) => x.id)).toEqual(["76561198000004321"]);
 });
 
 test("a pasted SteamID64 is taken as it is; anything else is not an id", () => {

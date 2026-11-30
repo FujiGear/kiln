@@ -10,6 +10,9 @@ import { installProtect } from "./fixtures/protectMock";
 
 const HARNESS = (hash: string) => `/src/admin/harness/index.html?kap=ws://kap.test/kap#/servers/lab/admin/${hash}`;
 const LOAD = { timeout: 30_000 };
+// a picker row by what it is inside the game: never drawn as text (owner 2026-11-29), only the row's hover title and
+// its accessible description
+const optionByRef = (scope: { locator: Page["locator"] }, ref: string) => scope.locator(`[role="option"][title*="${ref}"]`);
 
 async function kilnwardenHost(page: Page) {
   await page.addInitScript(() => { (window as unknown as { __kilnHarnessHost: unknown }).__kilnHarnessHost = { kind: "kilnwarden" }; });
@@ -40,7 +43,7 @@ test("a session with gamedata_set alone has no reset or first-edit Undo", async 
   await kapServer(page, (world) => { world.ops = world.ops.filter((op) => op !== "gamedata_reset"); });
   await page.goto(HARNESS("gamedata"));
   await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "templates" }).click(LOAD);
-  await page.getByRole("table", { name: "Entries" }).getByText("template_test_A").click(LOAD);
+  await page.getByRole("table", { name: "Entries" }).locator('[data-raw-id="template_test_A"]').click(LOAD);  // the debug name: the row name's hover title, never drawn
   await page.getByRole("button", { name: "Advanced: set a path by hand" }).click();
   await expect(page.getByRole("button", { name: "Reset", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "More: Health.max" }).click();
@@ -89,14 +92,17 @@ test.describe("Kilnwarden's Raids > New group", () => {
     await expect(box).toHaveAttribute("placeholder", "Search creatures by name");
     await expect(box).toHaveAttribute("aria-expanded", "false");
 
-    // a click opens the whole catalog, in groups by kind, with the template name and the level beside each name
+    // a click opens the whole catalog, in groups by kind, with the level beside each name (the template name only its
+    // hover title and description)
     await box.click();
     const list = page.getByRole("listbox", { name: "Creature" });
     await expect(list).toBeVisible(LOAD);
     await expect(box).toHaveAttribute("aria-expanded", "true");
     await expect(list.getByRole("group", { name: "Enemies" })).toBeVisible();
     await expect(list.getByRole("option").first()).toContainText("Creature");
-    await expect(list.getByRole("option").first()).toContainText("Enemy_Test_");
+    await expect(list.getByRole("option").first()).not.toContainText("Enemy_Test_");
+    await expect(list.getByRole("option").first()).toHaveAttribute("title", /^Enemy_Test_/);
+    await expect(list.getByRole("option").first()).toHaveAccessibleDescription(/^Enemy_Test_/);
     await expect(list.getByRole("option").first()).toContainText("level");
     // the open list is drawn over the page, not clipped by the picker's own box (an option below it can be clicked
     // where it is shown)
@@ -118,7 +124,9 @@ test.describe("Kilnwarden's Raids > New group", () => {
     await box.press("Enter");
     await expect(list).toBeHidden();
     await expect(box).toHaveValue("Creature B");
-    await expect(form.locator(".ka-pick-id")).toHaveText("Enemy_Test_B_Ranged");
+    await expect(form.locator(".ka-pick-id")).toHaveCount(0);
+    await expect(box).toHaveAttribute("title", "Enemy_Test_B_Ranged");
+    await expect(box).toHaveAccessibleDescription("Enemy_Test_B_Ranged");
     await expect(box).toBeFocused();
 
     // Esc closes the list and nothing else
@@ -180,6 +188,11 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(box).toHaveValue("Creature A");
     await page.getByRole("button", { name: "Spawn", exact: true }).click();
     await expect(page.getByText("Spawned 1 × Creature A")).toBeVisible(LOAD);
+    // the types seen near players: each by the name it goes by here, its template name only the name box's hover title
+    const seen = page.getByRole("table", { name: "Seen enemy types" });
+    await expect(seen.getByRole("textbox").first()).toHaveAttribute("title", /^Enemy_Test_/, LOAD);
+    await expect(seen.getByRole("columnheader", { name: "Template" })).toHaveCount(0);
+    await expect(seen).not.toContainText("Enemy_Test_");
   });
 
   test("Players > Give an item: the item picker lists category and rarity; the amount is a stepper", async ({ page }) => {
@@ -191,7 +204,10 @@ test.describe("the launcher's own pages (mock mode)", () => {
     const first = list.getByRole("option").first();
     await expect(first).toContainText("Test Sword T1", LOAD);
     await expect(first).toContainText("Weapons");
-    await expect(first).toContainText("#");
+    // its debug name and number: the row's hover title and description, never drawn
+    await expect(first).not.toContainText("#");
+    await expect(first).toHaveAttribute("title", /^Test_Weapon_Sword_T1 · #\d+$/);
+    await expect(first).toHaveAccessibleDescription(/^Test_Weapon_Sword_T1 · #\d+$/);
     await first.click();
     await expect(box).toHaveValue("Test Sword T1");
     const amount = page.getByRole("group", { name: "Amount" });
@@ -274,20 +290,30 @@ test.describe("the launcher's own pages (mock mode)", () => {
     const list = page.getByRole("listbox");
     await expect(list.getByRole("group", { name: "Items" })).toBeVisible(LOAD);
     await expect(list.getByRole("group", { name: "Recipes" })).toBeVisible();
-    // a row leads with the name players see, its kind and rarity as words, on a tile; the debug name is the small line
-    const hit = list.getByRole("group", { name: "Items" }).getByRole("option", { name: /Test_Weapon_Sword_T1/ });
+    // a row leads with the name players see, its kind and rarity as words, on a tile; the debug name is only its hover
+    // title and its description
+    const hit = optionByRef(list.getByRole("group", { name: "Items" }), "Test_Weapon_Sword_T1");
     await expect(hit.locator(".ka-pick-name")).toHaveText("Test Sword T1");
     await expect(hit.locator(".ka-pick-meta")).toContainText("Weapons");
-    await expect(hit.locator(".ka-pick-meta small")).toHaveText(/^Test_Weapon_Sword_T1 · 0x/);
+    await expect(hit).toHaveAttribute("title", /^Test_Weapon_Sword_T1 · 0x/);
+    await expect(hit).toHaveAccessibleDescription(/^Test_Weapon_Sword_T1 · 0x/);
+    await expect(hit).not.toContainText("Test_Weapon_Sword_T1");
+    await expect(hit.locator("small")).toHaveCount(0);
     await expect(hit.locator(".ka-tile")).toBeVisible();
     // a recipe is named after what it makes, and shows that item's tile
-    const recipe = list.getByRole("group", { name: "Recipes" }).getByRole("option", { name: /Recipe_Test_Weapon_Sword_T1/ });
+    const recipe = optionByRef(list.getByRole("group", { name: "Recipes" }), "Recipe_Test_Weapon_Sword_T1");
     await expect(recipe.locator(".ka-pick-name")).toHaveText("Test Sword T1");
     await expect(recipe.locator(".ka-tile")).toBeVisible();
     await hit.click();
-    // the entry's card too: the name players see, then its kind, debug name and ids small
-    await expect(page.locator(".ka-entry .ka-entry-name")).toHaveText("Test Sword T1", LOAD);
-    await expect(page.locator(".ka-entry .ka-entry-sub")).toContainText("Test_Weapon_Sword_T1");
+    // the entry's card too: the name players see, then its kind; its debug name and ids only the name's hover title,
+    // which is its accessible description (no hidden copy: Ctrl+F, getByText and a heading's name never see it)
+    const entryName = page.locator(".ka-entry .ka-entry-name");
+    await expect(entryName).toHaveText("Test Sword T1", LOAD);
+    await expect(entryName.locator("[title]")).toHaveAttribute("title", /^Test_Weapon_Sword_T1 · 0x/);
+    await expect(entryName.locator("[title]")).toHaveAccessibleDescription(/^Test_Weapon_Sword_T1 · 0x/);
+    await expect(page.getByText("Test_Weapon_Sword_T1")).toHaveCount(0);
+    await expect(page.locator(".ka-entry .ka-entry-sub")).not.toContainText("Test_Weapon_Sword_T1");
+    await expect(page.locator(".ka-entry .ka-entry-sub .k-mono")).toHaveCount(0);
     // an enum is a segmented choice: one click changes it, and the row then shows the game's value and Reset
     const rarity = page.getByRole("row", { name: /^rarity/ });
     await expect(rarity.getByRole("radiogroup")).toBeVisible(LOAD);
@@ -302,15 +328,17 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(rarity.getByRole("radio", { name: was, exact: true })).toBeChecked(LOAD);
     // Kiln.Admin lists recipe quantities separately from writable scalar fields.
     await box.fill("Recipe_Test_Weapon_Sword_T1");
-    await list.getByRole("group", { name: "Recipes" }).getByRole("option", { name: /Recipe_Test_Weapon_Sword_T1/ }).click(LOAD);
+    await optionByRef(list.getByRole("group", { name: "Recipes" }), "Recipe_Test_Weapon_Sword_T1").click(LOAD);
     const needs = page.getByRole("group", { name: "Needs" });
-    await expect(needs).toContainText("Test_Material_Logs_T1", LOAD);
+    await expect(needs).toContainText("Test Logs T1", LOAD);
     await expect(needs).toContainText("× 6");
     await expect(needs.getByRole("button")).toHaveCount(0);
-    // an ingredient row: its tile, the name players see, the debug name small under it
+    // an ingredient row: its tile, the name players see; the debug name only its hover title (its description)
     const logs = needs.locator(".ka-ingredient").first();
     await expect(logs.locator(".ka-ingredient-shown")).toHaveText("Test Logs T1");
-    await expect(logs.locator("small")).toHaveText("Test_Material_Logs_T1");
+    await expect(logs.locator("small")).toHaveCount(0);
+    await expect(logs.locator(".ka-ingredient-shown [title]")).toHaveAttribute("title", "Test_Material_Logs_T1");
+    await expect(page.getByText("Test_Material_Logs_T1")).toHaveCount(0);
     await expect(logs.locator(".ka-tile")).toBeVisible();
     // an entry is found by the name players see, not only by its debug name
     await box.fill("test axe");
@@ -319,19 +347,56 @@ test.describe("the launcher's own pages (mock mode)", () => {
     // first, as the item whose name that is
     await expect(list.getByRole("group", { name: "Recipes" }).getByRole("option").first().locator(".ka-pick-name")).toHaveText(/^Test Axe T\d$/, LOAD);
     await box.fill("test axe t1");
-    await expect(list.getByRole("group", { name: "Recipes" }).getByRole("option").first()).toContainText("Recipe_Test_Weapon_Axe_T1", LOAD);
-    await expect(list.getByRole("group", { name: "Items" }).getByRole("option").first()).toContainText("Test_Weapon_Axe_T1");
-    // an entry nobody has a display name for (a drop table): a readable guess, marked as one; the debug name small
+    await expect(list.getByRole("group", { name: "Recipes" }).getByRole("option").first()).toHaveAttribute("title", /^Recipe_Test_Weapon_Axe_T1 /, LOAD);
+    await expect(list.getByRole("group", { name: "Items" }).getByRole("option").first()).toHaveAttribute("title", /^Test_Weapon_Axe_T1 /);
+    // an entry nobody has a display name for (a drop table): a readable guess, marked as one; found by its debug name,
+    // which is only its hover title
     await box.fill("Drop_Test_Creature_A");
-    const drop = list.getByRole("option", { name: /Drop_Test_Creature_A/ });
+    const drop = optionByRef(list, "Drop_Test_Creature_A");
     await expect(drop.locator(".ka-pick-name")).toHaveText("Test Creature A", LOAD);
     await expect(drop.locator(".ka-pick-name")).toHaveClass(/ka-name-guess/);
+  });
+
+  test("Content > New content: what a mod's item is based on reads as a name; its debug name only the hover title", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/content");
+    await page.getByRole("tab", { name: /New content/ }).click(LOAD);
+    const table = page.getByRole("table", { name: "Definitions" });
+    const shard = table.getByRole("row", { name: /Test Shard/ });
+    await expect(shard).toBeVisible(LOAD);
+    // a game item nobody named here: a marked guess, the debug name after the guess note
+    await expect(shard.locator('[data-raw-id="Test_Material_Resin_T1"]')).toHaveText("Test Material Resin (T1)", LOAD);
+    await expect(shard.locator('[data-raw-id="Test_Material_Resin_T1"]')).toHaveAttribute("title", /\nTest_Material_Resin_T1$/);
+    await expect(table).not.toContainText("Test_Material_Resin_T1");
+    // the open definition's card says the same
+    await shard.click();
+    const card = page.locator(".k-card", { has: page.locator(".ka-entry-name", { hasText: "Test Shard" }) });
+    await expect(card.locator('[data-raw-id="Test_Material_Resin_T1"]')).toBeVisible(LOAD);
+    await expect(card).not.toContainText("Test_Material_Resin_T1");
+  });
+
+  test("Content on an older Kiln.Admin (one field at a time): the card and its toast name the entry, never by its debug name", async ({ page }) => {
+    await kapServer(page, (world) => { world.ops = world.ops.filter((op) => op !== "content_entry"); });
+    await page.goto(HARNESS("content"));
+    const box = page.getByRole("combobox", { name: "Look up" });
+    await box.fill("Test_Weapon_Sword_T1", LOAD);
+    await optionByRef(page.getByRole("listbox").getByRole("group", { name: "Items" }), "Test_Weapon_Sword_T1 ").click(LOAD);
+    const card = page.locator(".k-card", { hasText: "one field at a time" });
+    await expect(card).toBeVisible(LOAD);
+    await expect(card.locator('[data-raw-id="Test_Weapon_Sword_T1"]')).toHaveAttribute("title", /Test_Weapon_Sword_T1$/);
+    await expect(card).not.toContainText("Test_Weapon_Sword_T1");
+    await card.getByRole("textbox", { name: "Field" }).fill("rarity");
+    await card.getByRole("button", { name: "Read" }).click();
+    await card.getByRole("textbox", { name: "New value" }).fill("Epic", LOAD);
+    await card.getByRole("button", { name: "Set", exact: true }).click();
+    const done = page.getByText(/\.rarity = Epic \(temporary\)/);
+    await expect(done).toBeVisible(LOAD);
+    await expect(done).not.toContainText("Test_Weapon_Sword_T1");
   });
 
   test("a drop stack edit addresses the selected stack's native field", async ({ page }) => {
     await page.goto("/#/servers/lab/admin/content");
     await page.getByRole("combobox", { name: "Look up" }).fill("Drop_Test_Creature_A", LOAD);
-    await page.getByRole("listbox").getByRole("option", { name: /Drop_Test_Creature_A/ }).click();
+    await optionByRef(page.getByRole("listbox"), "Drop_Test_Creature_A").click(LOAD);
     const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Chance" }) });
     await table.getByRole("button", { name: "More: [1].countMax", exact: true }).click();
     await expect(page.getByText("Test Creature A: [1].countMax = 2")).toBeVisible(LOAD);
@@ -340,7 +405,7 @@ test.describe("the launcher's own pages (mock mode)", () => {
   test("Game data: a section's entries, values as steppers, a reset per field", async ({ page }) => {
     await page.goto("/#/servers/lab/admin/gamedata");
     await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "templates" }).click(LOAD);
-    await page.getByRole("table", { name: "Entries" }).getByText("template_test_A").click(LOAD);
+    await page.getByRole("table", { name: "Entries" }).locator('[data-raw-id="template_test_A"]').click(LOAD);  // the debug name: the row name's hover title, never drawn
     const health = page.getByRole("row", { name: /^Health\.max/ });
     await expect(health.getByRole("textbox")).toHaveValue("100", LOAD);
     await expect(health.getByRole("button", { name: "Reset" })).toHaveCount(0);
@@ -352,7 +417,7 @@ test.describe("the launcher's own pages (mock mode)", () => {
     // another section: the rows are the entry's own leaves (gamedata_get answers the entry's node around them), and a
     // step sets that path
     await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "buffs" }).click();
-    await page.getByRole("table", { name: "Entries" }).getByText("buff_test_A").click(LOAD);
+    await page.getByRole("table", { name: "Entries" }).locator('[data-raw-id="buff_test_A"]').click(LOAD);  // the debug name: the row name's hover title, never drawn
     const buffHealth = page.getByRole("row", { name: /^Health\.max/ });
     await expect(buffHealth.getByRole("textbox")).toHaveValue("100", LOAD);
     await expect(page.getByRole("row", { name: /^address/ })).toHaveCount(0);
@@ -362,8 +427,11 @@ test.describe("the launcher's own pages (mock mode)", () => {
     const box = page.getByRole("combobox", { name: "Search" });
     await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "All" }).click();
     await box.fill("buff_test_B");
-    await page.getByRole("listbox").getByRole("option", { name: /buff_test_B/ }).click(LOAD);
-    await expect(page.getByRole("heading", { name: "buff_test_B" })).toBeVisible(LOAD);
+    await optionByRef(page.getByRole("listbox"), "buff_test_B").click(LOAD);
+    // the card's heading is the (guessed) name and its section; the debug name only the name's hover title
+    const heading = page.getByRole("heading", { name: /^Buff Test B buffs$/ });
+    await expect(heading).toBeVisible(LOAD);
+    await expect(heading.locator('[data-raw-id^="buff_test_B"]')).toHaveAttribute("title", /\nbuff_test_B/);
   });
 
   test("coordinates: Pick on the map opens the map in a dialog, and Use this spot fills the boxes", async ({ page }) => {
@@ -462,6 +530,11 @@ test.describe("Kilnwarden's Teams and Bases", () => {
     const chests = lock.locator(".ka-nearby-list").getByRole("button");
     await expect(chests).toHaveCount(4, LOAD);
     await expect(chests.nth(3)).toBeDisabled();  // nobody is near it: no entity now
+    // a chest's row is its name and facts; its template, entity and loot id only the row's hover title
+    await expect(chests.nth(1)).toHaveAttribute("title", "Prop_Loot_T2_Chest_Iron · #7202");
+    await expect(chests.nth(3)).toHaveAttribute("title", /\nProp_Loot_T2_Chest_Iron · 0x51c0a004$/);
+    await expect(lock.locator(".ka-nearby-list")).not.toContainText("#720");
+    await expect(lock.locator(".ka-nearby-list")).not.toContainText("0x51c0a0");
     await chests.nth(1).click();
     await expect(lock.getByRole("textbox", { name: "Entity" })).toHaveValue("7202");
     await lock.getByRole("button", { name: "Lock", exact: true }).click();

@@ -321,20 +321,24 @@ function NearbyChests({ picked, onPick }: { picked: number | null; onPick: (enti
             : !chests.length ? <span className="k-hint">{t("admin.bases.nearNone")}</span>
               : (
                 <div className="ka-nearby-list">
-                  {chests.map((c) => (
-                    <button key={c.lootId} type="button" className={"ka-pick-row" + (c.entity != null && c.entity === picked ? " sel cur" : "")} disabled={c.entity == null} aria-pressed={c.entity != null && c.entity === picked}
-                      title={c.entity == null ? t("admin.bases.nearNotLoadedTip") : undefined} onClick={() => { if (c.entity != null) onPick(c.entity); }}>
-                      <span className="ka-pick-icon"><Tile size={34} kind="loot" /></span>
-                      <span className="ka-pick-text">
-                        <span className="ka-pick-name"><Name label={{ name: prettyDebugName(c.template) || t("admin.bases.nearChest"), guess: !!c.template }} /></span>
-                        <span className="ka-pick-meta">
-                          <span className="k-badge k-tone-idle">{t("admin.zones.metres", { n: far(c) })}</span>
-                          {c.entity == null ? <span className="k-badge k-tone-warn">{t("admin.bases.nearNotLoaded")}</span> : c.looted ? <span className="k-badge k-tone-idle">{t("admin.bases.nearLooted")}</span> : c.opened ? <span className="k-badge k-tone-idle">{t("admin.bases.nearOpened")}</span> : null}
-                          <small className="k-mono">{c.entity != null ? `#${c.entity}` : c.lootId}</small>
+                  {chests.map((c) => {
+                    // what the chest is inside the game: never drawn (owner 2026-11-29), only the row's hover title,
+                    // which is also its accessible description
+                    const ref = [c.template, c.entity != null ? `#${c.entity}` : c.lootId].filter(Boolean).join(" · ");
+                    return (
+                      <button key={c.lootId} type="button" className={"ka-pick-row" + (c.entity != null && c.entity === picked ? " sel cur" : "")} disabled={c.entity == null} aria-pressed={c.entity != null && c.entity === picked}
+                        title={c.entity == null ? `${t("admin.bases.nearNotLoadedTip")}\n${ref}` : ref} onClick={() => { if (c.entity != null) onPick(c.entity); }}>
+                        <span className="ka-pick-icon"><Tile size={34} kind="loot" /></span>
+                        <span className="ka-pick-text">
+                          <span className="ka-pick-name"><Name label={{ name: prettyDebugName(c.template) || t("admin.bases.nearChest"), guess: !!c.template }} /></span>
+                          <span className="ka-pick-meta">
+                            <span className="k-badge k-tone-idle">{t("admin.zones.metres", { n: far(c) })}</span>
+                            {c.entity == null ? <span className="k-badge k-tone-warn">{t("admin.bases.nearNotLoaded")}</span> : c.looted ? <span className="k-badge k-tone-idle">{t("admin.bases.nearLooted")}</span> : c.opened ? <span className="k-badge k-tone-idle">{t("admin.bases.nearOpened")}</span> : null}
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
     </div>

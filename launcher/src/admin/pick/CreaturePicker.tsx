@@ -1,6 +1,6 @@
 // The creature picker: the server's creature catalog (Kiln.Admin's creature_catalog: every template and every variant
 // a mod registered) as a searchable list, wherever a page wants a creature: a spawner, "Summon now", a raid group's
-// lines, the Spawn page. It shows the display name, the template name in small text, the kind (the list's groups),
+// lines, the Spawn page. It shows the display name (the template name only as its hover title), the kind (the list's groups),
 // the level and whether it is a boss, with the creature's picture (./icons.tsx CreatureIcon: the host's portrait, else a
 // glyph of its kind or type). Stored by template name (`by="name"`: what creature_spawn, spawners_set and
 // groups_set take) or by template GUID (`by="guid"`: the Spawn page's `spawn` op).
@@ -44,10 +44,10 @@ export function creatureOptions(rows: readonly CreatureRow[], by: "name" | "guid
     if (c.level) tags.push({ label: c.levelMax && c.levelMax !== c.level ? tr("admin.pick.creature.levels", { min: c.level, max: c.levelMax }) : tr("admin.pick.creature.level", { level: c.level }) });
     if (c.boss) tags.push({ label: tr("admin.pick.creature.boss"), tone: "ember" });
     if (c.runtime) tags.push({ label: tr("admin.pick.creature.modded"), tone: "info" });
-    // what players call it (the catalog's display name); a template name is never the name, only the small line
+    // what players call it (the catalog's display name); a template name is never drawn, only the hover title
     const shown = creatureLabel(c);
     out.push({
-      id, name: shown.name, guess: shown.guess, sub: c.name, tags, group: kindLabel(c.kind), icon: c.name, aliases: [c.name, c.guid],
+      id, name: shown.name, guess: shown.guess, ref: c.name, tags, group: kindLabel(c.kind), icon: c.name, aliases: [c.name, c.guid],
       keywords: `${c.guid} ${c.faction ?? ""} ${c.kind ?? ""}`, data: c,
     });
   }

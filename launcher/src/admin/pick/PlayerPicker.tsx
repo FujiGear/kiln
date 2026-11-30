@@ -29,10 +29,16 @@ export function playerOptions(players: readonly KnownPlayer[], exclude: readonly
     if (!had || (p.online && !had.online)) by.set(p.steamId, { ...had, ...p, name: p.name || had?.name });
     else if (!had.name && p.name) by.set(p.steamId, { ...had, name: p.name });
   }
-  return [...by.values()]
+  const list = [...by.values()];
+  // a name nobody has ("Unknown") or that two players share: the last digits of the SteamID tell those rows apart, as
+  // a fact under the name ("…0777"); the whole SteamID is only the row's hover title
+  const uses = new Map<string, number>();
+  for (const p of list) if (p.name) uses.set(p.name, (uses.get(p.name) ?? 0) + 1);
+  return list
     .sort((a, b) => Number(!!b.online) - Number(!!a.online) || Number(!a.name) - Number(!b.name) || (a.name ?? "").localeCompare(b.name ?? "") || a.steamId.localeCompare(b.steamId))
     .map((p) => ({
-      id: p.steamId, name: p.name || tr("admin.players.unknown"), sub: p.steamId,
+      id: p.steamId, name: p.name || tr("admin.players.unknown"), ref: p.steamId,
+      sub: !p.name || (uses.get(p.name) ?? 0) > 1 ? `…${p.steamId.slice(-4)}` : undefined,
       tags: p.online ? [{ label: tr("admin.pick.player.online"), tone: "ok" }] : [],
       group: p.online ? tr("admin.pick.player.inWorld") : tr("admin.pick.player.seen"), data: p,
     }));

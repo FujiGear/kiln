@@ -4,7 +4,7 @@
 // one); a name or a 0x id typed as it is still opens that entry (the picker's raw id).
 // A row leads with the name players see (./names.tsx entryLabel: an item's name, a recipe's result's, a creature
 // template's; a marked guess where nobody has one), on a tile with the item's icon (a recipe shows what it makes) or
-// the kind's glyph; the debug name and the id are the small line.
+// the kind's glyph; the debug name and the id are only the row's hover title and description.
 import { useMemo, useState } from "react";
 import { useAdminQuery, useHasOp } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
@@ -77,7 +77,8 @@ export function parseEntryKey(key: string, fallback: string, kinds: readonly str
  *  first result's; none for the other kinds. */
 export const entryIcon = (h: Pick<EntryHit, "kind" | "name" | "icon">): string | null => h.icon ?? (h.kind === "items" ? h.name : null);
 
-/** One hit as the picker lists it: the name players see, the debug name and id in the small line, its facts. */
+/** One hit as the picker lists it: the name players see and its facts; its debug name and id only its hover title and
+ *  description (EntityPicker: never drawn as text). */
 export function entryOption(h: EntryHit, label: (kind: string) => string, src: NameSources = {}): PickOption<EntryHit> {
   const shown = entryLabel(h, src);
   const tags: PickTag[] = [];
@@ -86,7 +87,7 @@ export function entryOption(h: EntryHit, label: (kind: string) => string, src: N
   if (h.modified) tags.push({ label: tr("admin.gameData.changed"), tone: "ember" });
   if (h.clone) tags.push({ label: tr("admin.gameData.clone"), tone: "info" });
   return {
-    id: entryKey(h.kind, h.name), name: shown.name, guess: shown.guess, sub: h.id ? `${h.name} · ${h.id}` : h.name, tags, group: label(h.kind), tone: rarityTone(h.rarity),
+    id: entryKey(h.kind, h.name), name: shown.name, guess: shown.guess, ref: h.id ? `${h.name} · ${h.id}` : h.name, tags, group: label(h.kind), tone: rarityTone(h.rarity),
     icon: entryIcon(h), keywords: `${h.guid ?? ""} ${h.display ?? ""}`, aliases: h.id ? [h.name, h.id] : [h.name], data: h,
   };
 }

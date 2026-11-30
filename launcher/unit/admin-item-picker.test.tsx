@@ -11,9 +11,9 @@ const SWORD: ItemHit = { id: 328060575, name: "Iron Sword", debug: "Weapon_Sword
 const LOGS: ItemHit = { id: 471823515, name: "Wood Logs", debug: "Material_T1_Wood_Logs", gear: false, category: "Materials", rarity: "Common", maxStack: 500, levelMin: 0, levelMax: 0, blueprint: false };
 const OLD: ItemHit = { id: 1588514360, name: "Test Sword T1", gear: true };
 
-test("a row: the name, the debug name and number in small text, category, level, rarity (a word and a colour), the icon's key", () => {
+test("a row: the name, the debug name and number as its ref (never drawn), category, level, rarity (a word and a colour), the icon's key", () => {
   const [sword, logs] = itemOptions([SWORD, LOGS]);
-  expect(sword).toMatchObject({ id: "328060575", name: "Iron Sword", sub: "Weapon_Sword_T2 · #328060575", tone: "ka-rarity-rare", icon: "Weapon_Sword_T2" });
+  expect(sword).toMatchObject({ id: "328060575", name: "Iron Sword", ref: "Weapon_Sword_T2 · #328060575", tone: "ka-rarity-rare", icon: "Weapon_Sword_T2" });
   expect(sword.tags?.map((g) => g.label)).toEqual(["Weapons", "level 5–12", "Rare"]);
   expect(logs).toMatchObject({ id: "471823515", name: "Wood Logs", tone: "ka-rarity-common", icon: "Material_T1_Wood_Logs" });
   expect(logs.tags?.map((g) => g.label)).toEqual(["Materials", "stacks to 500"]);
@@ -22,7 +22,7 @@ test("a row: the name, the debug name and number in small text, category, level,
 
 test("a hit of an older Kiln.Admin (no category, no rarity, no debug name) reads as before: gear or stacks", () => {
   const [o] = itemOptions([OLD, { id: 7, name: "Twigs", gear: false }]);
-  expect(o).toMatchObject({ id: "1588514360", name: "Test Sword T1", sub: "#1588514360", icon: null });
+  expect(o).toMatchObject({ id: "1588514360", name: "Test Sword T1", ref: "#1588514360", icon: null });
   expect(o.tone).toBeUndefined();
   expect(o.tags?.map((g) => g.label)).toEqual(["gear"]);
   expect(itemTags({ id: 7, name: "Twigs", gear: false }).map((g) => g.label)).toEqual(["stacks"]);
@@ -31,7 +31,7 @@ test("a hit of an older Kiln.Admin (no category, no rarity, no debug name) reads
 test("a mod's item shows the name its mod gave it; stored by debug name where a registry wants that", () => {
   const mod = new Map([["Kiln_Sample_FrostShard", "Frost Shard"]]);
   const [o] = itemOptions([{ id: 9, name: "Kiln_Sample_FrostShard", gear: false }], mod, "name");
-  expect(o).toMatchObject({ id: "Kiln_Sample_FrostShard", name: "Frost Shard", sub: "Kiln_Sample_FrostShard · #9", icon: "Kiln_Sample_FrostShard" });
+  expect(o).toMatchObject({ id: "Kiln_Sample_FrostShard", name: "Frost Shard", ref: "Kiln_Sample_FrostShard · #9", icon: "Kiln_Sample_FrostShard" });
   // a hit without a debug name cannot be stored by name: left out
   expect(itemOptions([OLD], new Map(), "name")).toEqual([]);
   expect(itemOptions([SWORD], new Map(), "name")[0].id).toBe("Weapon_Sword_T2");
@@ -61,19 +61,28 @@ test("in the list a row carries its icon, its facts and its colour", () => {
   expect(h).toContain('data-icon="Weapon_Sword_T2"');
   expect(h).toMatch(/class="ka-pick-name ka-rarity-rare">Iron Sword</);
   expect(h).toContain("Weapons");
-  expect(h).toContain("Weapon_Sword_T2 · #328060575");
+  // the debug name and number: the row's hover title and its screen-reader description, never a line of text
+  expect(h).toMatch(/<button[^>]*title="Weapon_Sword_T2 · #328060575"/);
+  expect(h).not.toContain(' hidden=""');
+  expect(h).not.toMatch(/<small[^>]*>[^<]*Weapon_Sword_T2/);
+  // the chosen item's box: the same as its title and description
+  expect(h.match(/<input[^>]*>/)![0]).toContain('title="Weapon_Sword_T2 · #328060575"');
+  expect(h.match(/<input[^>]*>/)![0]).not.toContain("aria-describedby");
+  // in the page twice: the row's title and the box's, never as text
+  expect((h.match(/Weapon_Sword_T2 · #328060575/g) ?? []).length).toBe(2);
+  expect(h).not.toContain("ka-pick-id");
 });
 
 test("the name players see leads: the host's game names first, a debug name never; a guess is marked", () => {
   // the launcher's own game names, in the UI language, by item number
   const game = { items: { "328060575": "Eisenschwert" } };
   const [sword, logs] = itemOptions([SWORD, LOGS], new Map(), "id", game);
-  expect(sword).toMatchObject({ name: "Eisenschwert", guess: false, sub: "Weapon_Sword_T2 · #328060575" });
+  expect(sword).toMatchObject({ name: "Eisenschwert", guess: false, ref: "Weapon_Sword_T2 · #328060575" });
   expect(sword.data?.name).toBe("Eisenschwert");
   expect(logs).toMatchObject({ name: "Wood Logs", guess: false });
   // an item the server has no name for (it sends the debug name) and nobody else either: a readable guess, marked
   const [ore] = itemOptions([{ id: 5, name: "Material_T2_Ore_Copper", debug: "Material_T2_Ore_Copper", gear: false }]);
-  expect(ore).toMatchObject({ name: "Copper Ore (T2)", guess: true, sub: "Material_T2_Ore_Copper · #5", icon: "Material_T2_Ore_Copper" });
+  expect(ore).toMatchObject({ name: "Copper Ore (T2)", guess: true, ref: "Material_T2_Ore_Copper · #5", icon: "Material_T2_Ore_Copper" });
   // the same from an older Kiln.Admin, which sends no debug field at all
   expect(itemOptions([{ id: 5, name: "Material_T2_Ore_Copper", gear: false }])[0]).toMatchObject({ name: "Copper Ore (T2)", guess: true, icon: "Material_T2_Ore_Copper" });
 });
