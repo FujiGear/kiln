@@ -19,6 +19,9 @@ use serde_json::{json, Value};
 
 /// A JSON answer may be this long (posts, the feed: a few KiB).
 pub const ANSWER_MAX: u64 = 256 * 1024;
+/// Anonymous histories include up to 20 reports × 50 replies × 4000 characters, plus metadata and JSON escaping
+/// (relay-api.md). Only that endpoint needs this larger, still bounded answer; the other endpoints keep ANSWER_MAX.
+const ANONYMOUS_POSTS_MAX: u64 = 32 * 1024 * 1024;
 /// The known-problems list may be this long.
 pub const KNOWN_MAX: u64 = 512 * 1024;
 /// The zip the relay takes (PLAN 7.3).
@@ -490,7 +493,7 @@ impl<'a> Relay<'a> {
         struct Answer {
             posts: Vec<Option<AnonPost>>,
         }
-        let a: Answer = self.json(Method::Post, "/anonymous/posts", Payload::Json(json!({ "keys": keys })), false, ANSWER_MAX)?;
+        let a: Answer = self.json(Method::Post, "/anonymous/posts", Payload::Json(json!({ "keys": keys })), false, ANONYMOUS_POSTS_MAX)?;
         if a.posts.len() != keys.len() {
             return Err(relay_down());
         }
@@ -862,6 +865,29 @@ mod tests {
         assert_eq!(kind_of(&Relay::new(base(), &t, "1").anonymous_posts(&keys).unwrap_err()), Some("relay"));
         // no keys: nothing is asked
         assert!(Relay::new(base(), &t, "1").anonymous_posts(&[]).unwrap().is_empty());
+        assert_eq!(fake.seen().len(), 1);
+    }
+
+    #[test]
+    fn a_full_batch_of_team_reply_histories_fits_the_anonymous_answer_bound() {
+        // relay-api.md permits 20 reports, each with 50 replies of 4000 characters. Even one non-ASCII history
+        // exceeds the 256 KiB bound used by the old endpoints, whose posts do not carry reply text.
+        let text = "界".repeat(4000);
+        let replies = (0..50).map(|n| json!({
+            "id": format!("157399088421000{n:04}"), "name": "Rowan", "at": "2026-11-18T12:05:00.000Z",
+            "edited": null, "text": text, "attachments": 0
+        })).collect::<Vec<_>>();
+        let posts = (0..20).map(|_| anon_post(json!(replies))).collect::<Vec<_>>();
+        let fake = FakeRelay::start(move |_| ok(json!({ "posts": posts })));
+        let t = fake.transport();
+        let keys = (0..20).map(|n| format!("{}{}", &ANON_KEY[..42], (b'a' + n) as char)).collect::<Vec<_>>();
+        let got = Relay::new(base(), &t, "1").anonymous_posts(&keys).unwrap();
+        assert_eq!(got.len(), 20);
+        for p in got {
+            let p = p.unwrap();
+            assert_eq!(p.replies.len(), 50);
+            assert_eq!(p.replies[49].text.as_deref(), Some(text.as_str()));
+        }
         assert_eq!(fake.seen().len(), 1);
     }
 
