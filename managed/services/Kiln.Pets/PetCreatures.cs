@@ -87,13 +87,20 @@ internal static class PetCreatures
         IPetCreatureSource source;
         lock (Gate)
         {
-            if (Blocks.TryGetValue(id, out var block)) return (block.DisplayName, block.NameSource);
+            if (Blocks.TryGetValue(id, out var block)) return DisplayNames.Clean(block.DisplayName) is { } named ? (named, block.NameSource) : null;
             if (Names.TryGetValue(id, out var known)) return known;
             source = _source;
         }
-        if (!id.StartsWith("game:", StringComparison.Ordinal) || !source.Ready) return null;   // not cached: asked again later
-        (string, DisplayNameSource)? name = source.Resolve(id, out _) is { } info && DisplayNames.Clean(info.DisplayName) is { } shown
-            ? (shown, info.NameSource) : null;
+        (string, DisplayNameSource)? name;
+        try
+        {
+            if (!id.StartsWith("game:", StringComparison.Ordinal) || !source.Ready) return null;   // not cached: asked again later
+            name = source.Resolve(id, out _) is { } info && DisplayNames.Clean(info.DisplayName) is { } shown ? (shown, info.NameSource) : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;   // a name never fails a snapshot: the definition id's name meanwhile, asked again later
+        }
         lock (Gate)
         {
             if (!ReferenceEquals(source, _source)) return name;    // swapped meanwhile (tests): not remembered
