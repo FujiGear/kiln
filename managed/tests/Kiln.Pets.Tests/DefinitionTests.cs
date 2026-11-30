@@ -30,7 +30,8 @@ internal sealed class FakeCreatures : IPetCreatureSource
         reason = why;
         if (why is not null) return null;
         var t = Templates.First(x => x.Template == g);
-        return new PetCreatureInfo(id, g, null, t.LevelMax, t.Name, PetCreatures.ProblemOf(id, t.Kind, t.Boss), t.Kind);
+        // as kiln.creatures names a template its catalog has no name for: made from its template name ("Wild Beast Wolf")
+        return new PetCreatureInfo(id, g, null, t.LevelMax, DisplayNames.Derived(t.Name, id), PetCreatures.ProblemOf(id, t.Kind, t.Boss), t.Kind);
     }
 }
 

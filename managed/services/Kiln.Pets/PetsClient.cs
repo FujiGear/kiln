@@ -28,7 +28,7 @@ namespace Kiln;
 ///     float y = 40 * f.Scale;
 ///     foreach (PetViewEntry pet in view.Entries)
 ///     {
-///         f.Draw.Text(20 * f.Scale, y, $"{pet.Label}  {pet.Current}/{pet.Maximum}  {pet.Life}", new Color(240, 240, 240, 255), 14 * f.Scale);
+///         f.Draw.Text(20 * f.Scale, y, $"{pet.DisplayName}  {pet.Current}/{pet.Maximum}  {pet.Life}", new Color(240, 240, 240, 255), 14 * f.Scale);
 ///         y += 18 * f.Scale;
 ///     }
 /// });
@@ -238,7 +238,7 @@ public static class PetsClient
                 var p = Math.Clamp((float)(row.Entry.ReviveElapsed / row.Entry.ReviveDuration), 0f, 1f);
                 d.FillRect(row.X, row.Y + row.BarHeight, row.X + row.Width * p, row.Y + row.BarHeight + 2 * f.Scale, new Color(80, 200, 255, 230));
             }
-            d.Text(row.X + 4 * f.Scale, row.Y + 1, $"{row.Entry.Label}  {row.Entry.Current}/{row.Entry.Maximum}  {row.Status}", new Color(240, 240, 240, 255), 12 * f.Scale);
+            d.Text(row.X + 4 * f.Scale, row.Y + 1, $"{row.Entry.DisplayName}  {row.Entry.Current}/{row.Entry.Maximum}  {row.Status}", new Color(240, 240, 240, 255), 12 * f.Scale);
         }
         if (!o.RecoveryMarkers || view is null || !f.Camera.Valid) return;
         foreach (var e in view.Entries)
@@ -246,7 +246,7 @@ public static class PetsClient
             {
                 // a UI marker only: never a target or an interaction entity
                 f.World.Circle(a, 0.8, new Color(80, 220, 255, 220));
-                f.World.Label(a, e.Label, new Color(80, 220, 255, 255));
+                f.World.Label(a, e.DisplayName, new Color(80, 220, 255, 255));
             }
     }
 }

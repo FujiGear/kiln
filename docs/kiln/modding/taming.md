@@ -204,6 +204,7 @@ r = await Taming.Advance(player, p.Id, TamingRequest.New(p.Token));   // weaken:
 p = r.Progress!;
 var choices = Taming.Choices(player, p.Id);
 var pick = choices.Choices[0].Selection;                    // the server's read of the slot the player chose
+// a menu shows choices.Choices[i].Label ("Cat Food Bait x4") or .DisplayName: never the slot's id
 r = await Taming.Advance(player, p.Id, TamingRequest.New(choices.Token), pick);
 if (r.Ok && r.Pet is { } pet) { /* tamed: pet is the new Kiln.Pets record */ }
 else if (r.Refusal == TamingRefusal.CommitDeferred) { /* every step paid: Taming.Retry later, nothing more is taken */ }

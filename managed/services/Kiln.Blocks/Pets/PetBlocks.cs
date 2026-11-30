@@ -161,7 +161,7 @@ internal static class PetCompiler
         low.Json["pet"] = JsonNode.Parse(PetsRuntime.CanonicalJson(def));
         low.AfterCommit(() =>
         {
-            if (block is not null) PetCreatures.RegisterBlock(block.Id, block.Variant!, block.Template, block.Id, block.LevelMax, block.DisplayName);
+            if (block is not null) PetCreatures.RegisterBlock(block.Id, block.Variant!, block.Template, block.Id, block.LevelMax, block.DisplayName, block.NameSource);
             var result = Kiln.Pets.DefineAs(def, mod);
             if (!result.Ok) BlocksBridge.Log(LogLevel.Error, $"blocks: {mod}: {ctx.Block}: Pets.Define refused it: {result.Reason}");
         });
@@ -189,7 +189,10 @@ internal static class PetCompiler
         var info = handle.Info;
         var template = info.TemplateGuid != Guid.Empty ? info.TemplateGuid : Creatures.Available && Creatures.Template(info.Template) is { } t ? t.Id : Guid.Empty;
         var gameMax = Creatures.Available && Creatures.Template(info.Template) is { } gt ? gt.LevelMax : 0;
-        return (id, new PetCreatureInfo(id, template, info.Variant, gameMax, handle.Block.Name ?? handle.Name));
+        // its name for players (a pet's name when its definition gives none): the block's Name, else one made from the block's
+        // name ("wolf-pet" is "Wolf Pet"), never the block name as it stands (docs/kiln/modding/display-names.md)
+        var (shown, source) = DisplayNames.Pick(null, null, handle.Block.Name, handle.Name, id);
+        return (id, new PetCreatureInfo(id, template, info.Variant, gameMax, shown, NameSource: source));
     }
 
     /// <summary>The handle of the creature block a pet names (an inline one is compiled now as <paramref name="inner"/>).</summary>

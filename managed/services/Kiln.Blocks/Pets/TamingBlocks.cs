@@ -326,7 +326,7 @@ internal static class TamingCompiler
         var blockName = ctx.Block;
         low.AfterCommit(() =>
         {
-            foreach (var b in blocks) PetCreatures.RegisterBlock(b.Id, b.Variant!, b.Template, b.Id, b.LevelMax, b.DisplayName);
+            foreach (var b in blocks) PetCreatures.RegisterBlock(b.Id, b.Variant!, b.Template, b.Id, b.LevelMax, b.DisplayName, b.NameSource);
             if (late.Count == 0) Commit(def, mod, blockName);
             else BlockRuntime.AddReady(owner, problem => Late(def, mod, blockName, late, problem));
         });

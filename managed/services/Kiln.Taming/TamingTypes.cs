@@ -302,8 +302,22 @@ public sealed record TamingProgress(TameAttemptId Id, PlayerRef Owner, ulong Wor
 /// label for a menu. Pass <see cref="Selection"/> to <see cref="Taming.Advance"/> to pay the step from that slot; the server
 /// checks it again when the cost runs (<c>StaleSelection</c> if the slot changed). Since 0.2.0-dev.32.</summary>
 /// <param name="Selection">The slot, as read: its inventory owner, slot, item and count.</param>
-/// <param name="Label">A short text for a menu: the slot's name and count (at most 64 characters). It is not localized.</param>
-public sealed record TamingItemChoice(ItemSelection Selection, string Label);
+/// <param name="Label">A short text for a menu, made by the server: the item's <see cref="DisplayName"/> and the count
+/// ("Cat Food Bait x4", at most 64 characters). It is the server's (English on a dedicated server); a client menu that wants
+/// the player's language reads <see cref="DisplayName"/> on its own side. Before 0.2.0-dev.32's final release it was the
+/// slot's id and count ("3:12 x4").</param>
+public sealed record TamingItemChoice(ItemSelection Selection, string Label)
+{
+    /// <summary>The name players see for the slot's item, as <c>ItemInfo.DisplayName</c> gives it (the game's text, Kiln's
+    /// shipped name, the mod's name, else one made from its debug name or id: "Item b59dfc2c"); "Nothing" for no item. Never
+    /// null or empty. Since 0.2.0-dev.32.</summary>
+    /// <remarks>Any thread; never waits. Read where it is shown: the game's texts are a game client's, in its language.</remarks>
+    public string DisplayName => Selection.ExpectedItem.IsNone ? DisplayNames.NoItem : ItemNames.Of(Selection.ExpectedItem).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for no item). Since
+    /// 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource =>
+        Selection.ExpectedItem.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Selection.ExpectedItem).Source;
+}
 
 /// <summary>The answer of <see cref="Taming.Choices"/>: the slots that can pay the attempt's next step, with the token of the
 /// view they were read on. Since 0.2.0-dev.32.</summary>

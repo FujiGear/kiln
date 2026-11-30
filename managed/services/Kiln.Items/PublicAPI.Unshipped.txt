@@ -21,6 +21,8 @@ Kiln.CostReceipt.CostReceipt(Kiln.ItemId Item, int Requested, int Taken, bool Co
 Kiln.CostReceipt.Deconstruct(out Kiln.ItemId Item, out int Requested, out int Taken, out bool Committed) -> void
 Kiln.CostReceipt.Disposition.get -> Kiln.CostDisposition
 Kiln.CostReceipt.Disposition.init -> void
+Kiln.CostReceipt.DisplayName.get -> string!
+Kiln.CostReceipt.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.CostReceipt.DurabilityAfter.get -> int?
 Kiln.CostReceipt.DurabilityAfter.init -> void
 Kiln.CostReceipt.DurabilityBefore.get -> int?

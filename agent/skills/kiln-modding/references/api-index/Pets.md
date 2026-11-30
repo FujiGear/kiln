@@ -281,12 +281,14 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 - `Body { get; init; } -> EntityRef` — The body while `PetSnapshot.Presence` is Live or Retiring; none otherwise.
 - `BodyGeneration { get; init; } -> ulong` — The body's generation (the broker's; 0: no body).
 - `Definition { get; init; } -> string` — The id of its `PetDefinition` (`my-mod:hound`).
+- `DisplayName { get; } -> string` — The name players see for the pet, never null or empty (docs/kiln/modding/display-names.md): its definition's...
+- `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `PetSnapshot.DisplayName` comes from: `DisplayNameSource.Mod` (the definition's name, or a creature block's)...
 - `DownedBody { get; init; } -> EntityRef` — A downed pet's decorative body while it lies at its anchor (`PetDownedOutcome.Body`): an inert entity, never a...
 - `DurableRevision { get; init; } -> ulong` — The highest `PetSnapshot.StateRevision` a committed save holds.
 - `Health { get; init; } -> int` — Its health (0 while down; while it has no body, its kept share of `PetSnapshot.HealthMax`).
 - `HealthMax { get; init; } -> int` — Its maximum health (the last body's).
 - `Id { get; init; } -> PetId` — The pet's id: stable for the life of its record, whatever bodies it has.
-- `Label { get; init; } -> string` — The name its owner reads.
+- `Label { get; init; } -> string` — The name its owner reads: the same name as `PetSnapshot.DisplayName` (as Kiln makes a snapshot).
 - `LastCommit { get; init; } -> PetCommit?` — The save that holds `PetSnapshot.DurableRevision`; null before the first.
 - `Level { get; init; } -> int` — Its level, 1 to 255 (from the definition's `PetLevelPolicy`).
 - `Life { get; init; } -> PetLife` — Alive, down or released.
@@ -321,9 +323,11 @@ enum: None, Spawning, Downing, Dismissing, Reviving, Releasing
 - `Body { get; init; } -> PetBodyViewKey?` — Its body; null while it has none.
 - `Current { get; init; } -> int` — Its health now (0 while it is down).
 - `Definition { get; init; } -> string` — The id of its definition (`my-mod:hound`).
+- `DisplayName { get; } -> string` — The name players see for the pet, never null or empty, as the server named it (`PetSnapshot.DisplayName`: its...
+- `DisplayNameSource { get; init; } -> DisplayNameSource` — Where `PetViewEntry.DisplayName` comes from, as the server sends it (`PetSnapshot.DisplayNameSource`...
 - `DurableRevision { get; init; } -> ulong` — The highest revision a committed save holds (`PetSnapshot.DurableRevision`): a HUD may show a pet whose state is not...
 - `Id { get; init; } -> PetId` — The pet's id (`PetSnapshot.Id`).
-- `Label { get; init; } -> string` — The name its owner reads (at most 64 bytes).
+- `Label { get; init; } -> string` — The name its owner reads, as the server sends it (at most 64 bytes): the same name as `PetViewEntry.DisplayName`.
 - `Level { get; init; } -> int` — Its level.
 - `Life { get; init; } -> PetLife` — Alive or down.
 - `Maximum { get; init; } -> int` — Its maximum health.

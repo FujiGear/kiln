@@ -36,7 +36,7 @@ public sealed class PetsSampleMod : Mod
             if (_cooldown.Refuses(e.Owner, e.Pet.Definition)) e.Cancel();
         });
         Events.On<PetRevivedEvent>(e => _cooldown.Revived(e.Owner, e.Change.After.Definition));
-        Events.On<PetDownedEvent>(e => Log.Info($"{e.Change.After.Label} of {e.Owner} went down ({e.Change.Cause}): {e.Change.After.Life}, {e.Change.After.Presence}"));
+        Events.On<PetDownedEvent>(e => Log.Info($"{e.Change.After.DisplayName} of {e.Owner} went down ({e.Change.Cause}): {e.Change.After.Life}, {e.Change.After.Presence}"));
     }
 
     // Kiln's rows say what is there: a command refuses with the row's reason instead of throwing deep inside
@@ -53,7 +53,7 @@ public sealed class PetsSampleMod : Mod
     private static PetSnapshot Nth(CharacterKey key, int n) =>
         Pets.Of(key).ElementAtOrDefault(n - 1) ?? throw new CommandException($"you have no pet {n} (/pet list)");
 
-    private static string Line(PetResult r) => r.Ok ? $"{r.Pet!.Label}: {r.Pet.Life}, {r.Pet.Presence}, {r.Pet.Health}/{r.Pet.HealthMax}" : $"refused: {r.Reason}";
+    private static string Line(PetResult r) => r.Ok ? $"{r.Pet!.DisplayName}: {r.Pet.Life}, {r.Pet.Presence}, {r.Pet.Health}/{r.Pet.HealthMax}" : $"refused: {r.Reason}";
 
     [Command("pet give", Description = "a new pet: hound or duelist", Permission = CommandPermission.Admin)]
     private async Task Give(CommandContext c, string kind = "hound")
@@ -70,7 +70,7 @@ public sealed class PetsSampleMod : Mod
         var (_, key) = Owner(c);
         var n = 0;
         foreach (var p in Pets.Of(key))
-            c.Reply($"{++n}. {p.Label} ({p.Definition}): {p.Life}, {p.Presence}, {p.Health}/{p.HealthMax}, {p.RequestedOrder}{(p.WantsSummoned ? ", out" : "")}");
+            c.Reply($"{++n}. {p.DisplayName} ({p.Definition}): {p.Life}, {p.Presence}, {p.Health}/{p.HealthMax}, {p.RequestedOrder}{(p.WantsSummoned ? ", out" : "")}");
         if (n == 0) c.Reply("no pets (/pet give)");
     }
 

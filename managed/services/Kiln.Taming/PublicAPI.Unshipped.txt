@@ -209,6 +209,8 @@ Kiln.TamingFailedEvent
 Kiln.TamingItemChoice
 Kiln.TamingItemChoice.<Clone>$() -> Kiln.TamingItemChoice!
 Kiln.TamingItemChoice.Deconstruct(out Kiln.ItemSelection! Selection, out string! Label) -> void
+Kiln.TamingItemChoice.DisplayName.get -> string!
+Kiln.TamingItemChoice.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.TamingItemChoice.Equals(Kiln.TamingItemChoice? other) -> bool
 Kiln.TamingItemChoice.Label.get -> string!
 Kiln.TamingItemChoice.Label.init -> void
@@ -592,6 +594,8 @@ override Kiln.TamingCostView.Equals(object? obj) -> bool
 Kiln.TamingCostView.Equals(Kiln.TamingCostView? other) -> bool
 Kiln.TamingCostView.<Clone>$() -> Kiln.TamingCostView!
 Kiln.TamingCostView.Deconstruct(out Kiln.ItemId Item, out int Taken, out Kiln.CostState State) -> void
+Kiln.TamingCostView.DisplayName.get -> string!
+Kiln.TamingCostView.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.TamingOwnerView.WorldEpoch.get -> ulong
 Kiln.TamingOwnerView.WorldEpoch.init -> void
 Kiln.TamingOwnerView.Sequence.get -> ulong

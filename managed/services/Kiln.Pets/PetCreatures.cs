@@ -11,12 +11,16 @@ namespace Kiln;
 /// <param name="Template">The template a body spawns from.</param>
 /// <param name="Variant">A creature block's kiln.creatures variant (a body spawns through it); null for a game creature.</param>
 /// <param name="LevelMax">The creature's highest level; 0 when unknown.</param>
-/// <param name="DisplayName">Its name for owners when the definition gives none.</param>
+/// <param name="DisplayName">Its name for owners when the definition gives none: a name for players, never a debug name as
+/// it stands (a game creature's <c>CreatureTemplate.DisplayName</c>, a creature block's name or one made from its block
+/// name: docs/kiln/modding/display-names.md).</param>
 /// <param name="Problem">Why no body may be made of it (null: it may): a villager, a boss.</param>
 /// <param name="Kind">What it is: an enemy (fights through the game's enemy AI), wildlife or a farm animal (walks, never
 /// fights: no combat AI), as kiln.creatures' catalog says. A creature block is an enemy body.</param>
+/// <param name="NameSource">Where <paramref name="DisplayName"/> comes from (a game creature: Kiln's creature catalog, else
+/// derived from its template name; a creature block: its mod's <c>Name</c>, else derived from its block name).</param>
 internal sealed record PetCreatureInfo(string Id, Guid Template, string? Variant, int LevelMax, string DisplayName, string? Problem = null,
-    CreatureKind Kind = CreatureKind.Enemy)
+    CreatureKind Kind = CreatureKind.Enemy, DisplayNameSource NameSource = DisplayNameSource.Derived)
 {
     /// <summary>The game's enemy AI fights for it (an attack order, EngineGuard); wildlife and farm animals have none.</summary>
     public bool CanFight => Kind == CreatureKind.Enemy;
@@ -36,20 +40,74 @@ internal static class PetCreatures
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<string, PetCreatureInfo> Blocks = new(StringComparer.Ordinal);
+    // the names of game creatures already resolved (null: the game has no such creature), so a pet's name is no catalog
+    // search per snapshot; cleared with the blocks and when a test swaps the source
+    private static readonly Dictionary<string, (string Name, DisplayNameSource Source)?> Names = new(StringComparer.Ordinal);
+    private const int MaxNames = 4096;
+    private static IPetCreatureSource _source = new GameCreatureSource();
 
     /// <summary>The source of game creatures (the creature catalog of kiln.creatures); tests set their own.</summary>
-    internal static IPetCreatureSource Source { get; set; } = new GameCreatureSource();
-
-    /// <summary>Kiln.Blocks: a creature block a pet may name, by its Kiln id <c>&lt;mod&gt;:&lt;block&gt;</c>.</summary>
-    internal static void RegisterBlock(string id, string variant, Guid template, string templateName, int levelMax, string displayName)
+    internal static IPetCreatureSource Source
     {
-        lock (Gate) Blocks[id] = new PetCreatureInfo(id, template, variant, levelMax, displayName);
+        get => Volatile.Read(ref _source);
+        set
+        {
+            lock (Gate)
+            {
+                _source = value;
+                Names.Clear();
+            }
+        }
+    }
+
+    /// <summary>Kiln.Blocks: a creature block a pet may name, by its Kiln id <c>&lt;mod&gt;:&lt;block&gt;</c>.
+    /// <paramref name="displayName"/> is its name for players, from <paramref name="source"/> (the block's own <c>Name</c>:
+    /// <see cref="DisplayNameSource.Mod"/>; one made from its block name: <see cref="DisplayNameSource.Derived"/>).</summary>
+    internal static void RegisterBlock(string id, string variant, Guid template, string templateName, int levelMax, string displayName,
+        DisplayNameSource source = DisplayNameSource.Mod)
+    {
+        lock (Gate) Blocks[id] = new PetCreatureInfo(id, template, variant, levelMax, displayName, NameSource: source);
     }
 
     internal static void ResetForTests()
     {
-        lock (Gate) Blocks.Clear();
+        lock (Gate)
+        {
+            Blocks.Clear();
+            Names.Clear();
+        }
         Source = new GameCreatureSource();
+    }
+
+    /// <summary>The creature's name for players (<see cref="PetCreatureInfo.DisplayName"/> and its source), or null while it
+    /// cannot be resolved here (the game's creatures not readable yet, no such creature or block). A game creature is resolved
+    /// once and remembered; any thread.</summary>
+    internal static (string Name, DisplayNameSource Source)? NameOf(string id)
+    {
+        IPetCreatureSource source;
+        lock (Gate)
+        {
+            if (Blocks.TryGetValue(id, out var block)) return DisplayNames.Clean(block.DisplayName) is { } named ? (named, block.NameSource) : null;
+            if (Names.TryGetValue(id, out var known)) return known;
+            source = _source;
+        }
+        (string, DisplayNameSource)? name;
+        try
+        {
+            if (!id.StartsWith("game:", StringComparison.Ordinal) || !source.Ready) return null;   // not cached: asked again later
+            name = source.Resolve(id, out _) is { } info && DisplayNames.Clean(info.DisplayName) is { } shown ? (shown, info.NameSource) : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;   // a name never fails a snapshot: the definition id's name meanwhile, asked again later
+        }
+        lock (Gate)
+        {
+            if (!ReferenceEquals(source, _source)) return name;    // swapped meanwhile (tests): not remembered
+            if (Names.Count >= MaxNames) Names.Clear();
+            Names[id] = name;
+        }
+        return name;
     }
 
     /// <summary>True when the id names a creature block Kiln.Blocks registered.</summary>
@@ -134,7 +192,8 @@ internal static class PetCreatures
             }
             var t = Creatures.Template(g)!;
             reason = null;
-            return new PetCreatureInfo(id, g, null, t.LevelMax, t.DisplayName.Length > 0 ? t.DisplayName : t.Name, ProblemOf(id, t.Kind, t.IsBoss), t.Kind);
+            // CreatureTemplate.DisplayName: Kiln's catalog, else made from the template name (never empty since 0.2.0-dev.31.35)
+            return new PetCreatureInfo(id, g, null, t.LevelMax, t.DisplayName, ProblemOf(id, t.Kind, t.IsBoss), t.Kind, t.DisplayNameSource);
         }
     }
 }

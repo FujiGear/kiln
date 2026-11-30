@@ -108,7 +108,7 @@ if (Capabilities.Is(Pets.DownedCapability))
 }
 r = await Pets.Release(who, pet, PetRequest.New());
 if (!r.Ok) Log.Info($"not released: {r.Refusal}");
-foreach (var p in Pets.Of(owner)) Log.Info($"{p.Label}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");
+foreach (var p in Pets.Of(owner)) Log.Info($"{p.DisplayName}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");   // "Hound: Ready Live 80/100"
 #line default
         }
     }
@@ -125,7 +125,7 @@ namespace DocSnippets.docs_modding_pets_6
     {
         public async Task Run()
         {
-#line 249 "docs/kiln/modding/pets.md"
+#line 254 "docs/kiln/modding/pets.md"
 // the owner's game: a key or a button of your HUD
 if (!Capabilities.Is(Pets.CommandsCapability)) return;   // no Kiln server, or a game without Kiln.Network
 PetCommandAnswer answer = await PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet));
@@ -141,7 +141,7 @@ namespace DocSnippets.docs_modding_pets_7
     {
         public async Task Run()
         {
-#line 259 "docs/kiln/modding/pets.md"
+#line 264 "docs/kiln/modding/pets.md"
 Events.On<PetCommandRequestedEvent>(e =>
 {
     if (e.Command.Kind != PetCommandKind.Release) return;

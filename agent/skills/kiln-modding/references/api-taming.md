@@ -93,7 +93,8 @@ else if (r.Refusal == TamingRefusal.CommitDeferred) { /* every step paid: Taming
   `Begin` claims the target (another attempt is `Busy`) and holds a roster slot for the pet.
 - **Feed and tool steps take a selection**: one slot, read by the server (`Taming.Choices`, or `ItemSelection.Of` of an
   `Items.Read` slot). Nothing searches when the cost runs; a slot that changed is `StaleSelection` and **nothing** is taken.
-  A client never names a slot id: build a picker from `Choices` and send back which row.
+  A client never names a slot id: build a picker from `Choices` and send back which row. Show each row's `DisplayName`
+  (the item's name for players) or `Label` ("Cat Food Bait x4"), never the slot id.
 - **Weaken and native steps take none.**
 - **The token rotates.** Keep the last `TamingResult.Progress`; the next request is `TamingRequest.New(progress.Token)` (its
   `StepChallenge`, `Revision`, `CompletedSteps`). A stale one is `StaleStep` / `StaleSession`, with nothing taken.

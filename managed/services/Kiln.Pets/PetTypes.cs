@@ -106,8 +106,27 @@ public sealed record PetSnapshot
     /// <summary>The id of its <see cref="PetDefinition"/> (<c>my-mod:hound</c>). A record whose definition is not defined in this
     /// session stays dormant.</summary>
     public string Definition { get; init; } = "";
-    /// <summary>The name its owner reads.</summary>
+    /// <summary>The name its owner reads: the same name as <see cref="DisplayName"/> (as Kiln makes a snapshot). Kept beside it;
+    /// show <see cref="DisplayName"/>, which is never empty. Before 0.2.0-dev.32's final release a pet whose definition has no
+    /// <see cref="PetDefinition.Name"/> was labelled with its definition id (<c>my-mod:hound</c>).</summary>
     public string Label { get; init; } = "";
+    /// <summary>The name players see for the pet, never null or empty (docs/kiln/modding/display-names.md): its definition's
+    /// <see cref="PetDefinition.Name"/> (<see cref="DisplayNameSource.Mod"/>), else its creature's name (a game creature's
+    /// <c>CreatureTemplate.DisplayName</c>: Kiln's creature catalog, else made from the template name; a creature block's
+    /// <c>Name</c>, else made from its block name), else one made from the definition id (<c>my-mod:hound</c> is "Hound").
+    /// <see cref="DisplayNameSource"/> says which. It is <see cref="Label"/> when that has a name (an empty label, or one that
+    /// is the definition id itself, gives the name made from <see cref="Definition"/>). Since 0.2.0-dev.32.</summary>
+    /// <remarks>Any thread. The name is the server's (a pet's names are its mod's and Kiln's catalog's: no game text).</remarks>
+    public string DisplayName => PetNames.Shown(Label, Definition);
+    /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Mod"/> (the definition's name, or a
+    /// creature block's), <see cref="DisplayNameSource.Catalog"/> (Kiln's creature catalog) or
+    /// <see cref="DisplayNameSource.Derived"/>. Since 0.2.0-dev.32.</summary>
+    public DisplayNameSource DisplayNameSource
+    {
+        get => PetNames.ShownSource(Label, Definition, _displayNameSource);
+        init => _displayNameSource = value;
+    }
+    private readonly DisplayNameSource _displayNameSource;
     /// <summary>The server world session its body belongs to (0: no body).</summary>
     public ulong WorldEpoch { get; init; }
     /// <summary>The body's generation (the broker's; 0: no body). A new body never has an old generation.</summary>

@@ -40,6 +40,16 @@ public sealed partial class SampleCreatureTests
     [GeneratedRegex("""game:[a-z0-9_]+(?:~[0-9a-f]{8})?""")]
     private static partial Regex GameId();
 
+    /// <summary>What a file says about pets: the whole file, but for the blocks schema only its pet and taming definitions
+    /// (its other blocks name creatures that are no pets: 31.33's villagerCombat names a villager, merged into dev.32 since).</summary>
+    private static string PetText(string root, string file)
+    {
+        var text = File.ReadAllText(Path.Combine(root, file));
+        if (!file.EndsWith(".schema.json", StringComparison.Ordinal)) return text;
+        var defs = System.Text.Json.Nodes.JsonNode.Parse(text)!["$defs"]!.AsObject();
+        return string.Join("\n", defs.Where(d => d.Key is "pet" or "taming").Select(d => d.Value!.ToJsonString()));
+    }
+
     [Fact]
     public void Every_creature_the_sample_and_the_pages_name_is_one_the_game_has()
     {
@@ -52,7 +62,7 @@ public sealed partial class SampleCreatureTests
         var named = 0;
         var wrong = new List<string>();
         foreach (var file in Files)
-            foreach (var id in GameId().Matches(File.ReadAllText(Path.Combine(root, file))).Select(m => m.Value).Distinct())
+            foreach (var id in GameId().Matches(PetText(root, file)).Select(m => m.Value).Distinct())
             {
                 named++;
                 var (template, why) = PetCreatures.Match(id, rows.Select(r => (r.Template, r.Name)));

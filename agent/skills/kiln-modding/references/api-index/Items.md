@@ -42,6 +42,8 @@ enum: StackTake, GearWear, StackRefund, GearRestore
 ## CostReceipt `upcoming` — A cost's receipt: what was asked, what moved, and whether it happened.
 - `CostReceipt(ItemId Item, int Requested, int Taken, bool Committed)`
 - `Committed { get; init; } -> bool` — True when it happened (state `CostState.Committed`).
+- `DisplayName { get; } -> string` — The name players see for `CostReceipt.Item`, as `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `CostReceipt.DisplayName` comes from (`DisplayNameSource.Derived` for no item).
 - `Disposition { get; init; } -> CostDisposition` — How what moved compares with what was asked (committed and uncertain receipts).
 - `DurabilityAfter { get; init; } -> int?` — Gear: the durability after it.
 - `DurabilityBefore { get; init; } -> int?` — Gear: the durability before the change, as read in kiln.items' program.

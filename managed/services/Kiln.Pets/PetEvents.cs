@@ -12,7 +12,7 @@ namespace Kiln;
 /// is release) that share the pet's <see cref="PetSnapshot.StateRevision"/>. They are not cancelable; to refuse a revive or change what a downed pet becomes, use
 /// <see cref="PetRevivingEvent"/> and <see cref="PetDowningEvent"/>, which are asked first.</remarks>
 /// <example><code>
-/// Events.On&lt;PetChangeEvent&gt;(e =&gt; Log.Info($"{e.GetType().Name}: {e.Change.After.Label} ({e.Change.Cause}) {e.Change.Before.Life} -&gt; {e.Change.After.Life}"));
+/// Events.On&lt;PetChangeEvent&gt;(e =&gt; Log.Info($"{e.GetType().Name}: {e.Change.After.DisplayName} ({e.Change.Cause}) {e.Change.Before.Life} -&gt; {e.Change.After.Life}"));
 /// </code></example>
 /// <seealso cref="PetChange"/>
 public abstract class PetChangeEvent : KilnEvent
