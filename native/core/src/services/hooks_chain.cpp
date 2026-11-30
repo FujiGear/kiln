@@ -1698,6 +1698,7 @@ extern "C" void kiln_hk_typed_dispatch(KilnCallFrame* frame, void* lp) {
     try {
         st.prepare(link->sret_size ? reinterpret_cast<void*>(frame->gpr[0]) : nullptr, link->sret_size);
     } catch (...) { // allocation failed before any handler ran: pass straight through, with no snapshot needed
+        HandlerPause pause;  // this may be a nested dispatch: do not charge the original to its enclosing handler
         kiln_hk_call_frame(link->cont, frame, link->arg_count);
         return;
     }

@@ -3,9 +3,11 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <thread>
 
+#include "services/kiln_hooks.h"
 #include "../src/services/hooks_timing.h"
 #include "../src/tick_stats.h"
 
@@ -22,6 +24,25 @@ struct Clock {
 using namespace kiln::hooks::timing;
 using Handler = Scope<Clock>;
 using Original = Pause<Clock>;
+using HandlerPause = Original;
+// Only preparation failure and the Windows call adapter are faked. The try/catch is extracted from typed dispatch.
+struct Preparation {
+    void prepare(void*, uint32_t) { throw std::bad_alloc(); }
+};
+struct PreparationLink {
+    uint32_t sret_size = 128, arg_count = 0;
+    void* cont = nullptr;
+};
+unsigned forwarded = 0;
+void kiln_hk_call_frame(void*, KilnCallFrame* frame, uint32_t) {
+    ++forwarded;
+    Clock::ticks += 1000;  // the original must not be charged to an enclosing handler
+    frame->rax = 42;
+}
+void failed_preparation(KilnCallFrame* frame, PreparationLink* link) {
+    Preparation st;
+#include "hooks_timing_prepare.g.h"
+}
 void dispatch(Counter& counter, uint64_t ticks) {
     Handler handler(counter);
     Clock::ticks += ticks;
@@ -90,6 +111,25 @@ int main(int argc, char** argv) {
     } catch (int) {}
     dispatch(a, 10);
     check(a.read().ticks == 130 && a.read().calls == 5, "a handler unwind accounts its work and restores TLS for the next dispatch");
+
+    Counter enclosing;
+    KilnCallFrame failed_frame{};
+    PreparationLink failed_link;
+    {
+        Handler handler(enclosing);
+        Clock::ticks += 4;
+        failed_preparation(&failed_frame, &failed_link);
+        Clock::ticks += 6;
+    }
+    check(forwarded == 1 && failed_frame.rax == 42, "typed preparation failure still forwards once and preserves the original result");
+    check(enclosing.read().ticks == 10 && enclosing.read().calls == 1,
+          "typed preparation failure excludes fallback original time from an enclosing handler");
+    const Counts before_fallback = enclosing.read();
+    failed_preparation(&failed_frame, &failed_link);  // also safe without an enclosing handler
+    dispatch(enclosing, 7);
+    check(forwarded == 2 && enclosing.read().ticks == before_fallback.ticks + 7 &&
+          enclosing.read().calls == before_fallback.calls + 1,
+          "typed preparation fallback restores TLS for subsequent calls");
 
     Counter concurrent;
     auto work = [&] { for (int i = 0; i < 10000; ++i) dispatch(concurrent, 3); };
