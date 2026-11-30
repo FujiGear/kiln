@@ -24,6 +24,7 @@ pub const KILN_SURV_HOME_MOVED: i32 = 16;
 pub const KILN_SURV_INDETERMINATE: i32 = 6;
 pub const KILN_SURV_KNOWLEDGE_WRITTEN: i32 = 1;
 pub const KILN_SURV_NO_CHANGE: i32 = 1;
+pub const KILN_SURV_ONLY_IF_FREE: i32 = 2;
 pub const KILN_SURV_OP_ASSIGN_BED: i32 = 3;
 pub const KILN_SURV_OP_RECRUIT: i32 = 1;
 pub const KILN_SURV_OP_SUMMON: i32 = 2;

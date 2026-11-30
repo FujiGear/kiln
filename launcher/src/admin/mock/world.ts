@@ -198,22 +198,41 @@ export class MockWorld {
     return this.fx.items.filter((i) => i.name.toLowerCase().includes(ql)).sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)) || a.name.length - b.name.length).slice(0, 50)
       .map((i) => this.itemHit(i));
   }
-  /** A hit as Kiln.Admin 0.2.0-dev.31.34 answers it: the fixture's row (a capture's own fields win) with a debug name,
-   *  a category, a rarity, a stack size and a level range made up from the synthetic name. */
+  /** A hit as Kiln.Admin 0.2.0-dev.31.35 answers it: the fixture's row (a capture's own fields win) with a debug name,
+   *  a category, a rarity, a stack size and a level range made up from the synthetic name, and its displayName (never
+   *  empty: the fixture's name). */
   itemHit(i: Any) {
     const n = this.fx.items.indexOf(i);
     const rarity = ["Common", "Uncommon", "Rare", "Epic", "Legendary"][i.gear ? n % 5 : 0];
     const category = i.gear ? (/armor|helmet|chest|boots|gloves|shield/i.test(i.name) ? "Equipment" : /tool|pickaxe|axe/i.test(i.name) ? "Tools" : "Weapons")
       : /potion|food|soup|bandage/i.test(i.name) ? "Consumables" : /arrow|ammo/i.test(i.name) ? "Ammunition" : "Materials";
     const tier = Number(/T(\d+)/.exec(i.name)?.[1] ?? 1);
+    // the debug name is the items registry's name for the same id (as in the game), else one made from the name
+    const debug = (this.fx.content?.names?.items ?? []).find((n: Any) => parseInt(n.id, 16) === i.id)?.name ?? String(i.name).replace(/[^A-Za-z0-9]+/g, "_");
     return {
-      debug: String(i.name).replace(/[^A-Za-z0-9]+/g, "_"), category, rarity, maxStack: i.gear ? 1 : 500,
-      levelMin: i.gear ? tier * 5 : 0, levelMax: i.gear ? tier * 5 + 4 : 0, blueprint: false, ...i,
+      debug, category, rarity, maxStack: i.gear ? 1 : 500,
+      levelMin: i.gear ? tier * 5 : 0, levelMax: i.gear ? tier * 5 + 4 : 0, blueprint: false, displayName: i.name, ...i,
     };
+  }
+  /** What a registry entry is to a player, as Kiln.Admin 0.2.0-dev.31.35 says it (Ops.Content.cs AddContentSubject): an
+   *  item entry is its item, a recipe its first result (here: the item it is named after); `display` only where the
+   *  item has a name. Loot and drop tables of the synthetic fixture stand for no item. */
+  subject(kind: string, n: { id: string; name: string }): Obj {
+    const own = kind === "items" ? n : kind === "recipes" ? (this.fx.content.names.items ?? []).find((x) => x.name === n.name.replace(/^Recipe_/, "")) : undefined;
+    const item = own ? this.fx.items.find((i) => i.id === parseInt(own.id, 16)) : undefined;
+    if (!item) return {};
+    const hit = this.itemHit(item);
+    return { display: item.name, item: item.id, icon: hit.debug, rarity: hit.rarity, category: hit.category, ...(item.gear ? { gear: true } : {}) };
+  }
+  /** A recipe's or a drop table's stack with its item's number and display name (Ops.Content.cs RecipeStackJson). */
+  namedStack(st: Any): Any {
+    const own = (this.fx.content.names.items ?? []).find((x) => x.name === st.name);
+    const item = own ? this.fx.items.find((i) => i.id === parseInt(own.id, 16)) : undefined;
+    return item ? { ...st, id: item.id, display: item.name } : st;
   }
   op_inventory(req: Obj) {
     const p = this.player(req);
-    const slots = this.fx.items.slice(0, 12).map((it, n) => ({ item: it.id, count: it.gear ? 1 : 5 + 7 * n, name: it.name, ...(it.gear ? { level: 12, rarity: "Rare", equipped: n % 2 === 0 } : {}) }));
+    const slots = this.fx.items.slice(0, 12).map((it, n) => ({ item: it.id, count: it.gear ? 1 : 5 + 7 * n, name: it.name, displayName: it.name, ...(it.gear ? { level: 12, rarity: "Rare", equipped: n % 2 === 0 } : {}) }));
     return { inventories: [{ link: 1, entity: p.entity + 1, category: "Backpack", slots: slots.slice(0, 8) }, { link: 2, entity: p.entity + 2, category: "Equipment", slots: slots.slice(8) }], generic: 40, available: 32 };
   }
   op_give_item(req: Obj) {
@@ -473,11 +492,15 @@ export class MockWorld {
     const q = typeof req.q === "string" ? req.q.trim() : "";
     if (!q) throw new OpError("q required");
     const ql = q.toLowerCase();
+    // found by debug name, by id, and by the name players see (an item's, a recipe's result's: Ops.Content.cs); an exact
+    // name first, then one that starts with the text, whichever of the two names it is (ContentSearchRank)
+    const shown = (n: Any) => String(this.subject(kind, n).display ?? "").toLowerCase();
+    const rank = (n: Any) => Math.min(...[n.name.toLowerCase(), shown(n)].map((s) => (s === ql ? 0 : s.startsWith(ql) ? 1 : 2)));
     return (this.fx.content.names[kind] ?? [])
-      .filter((n) => n.name.toLowerCase().includes(ql) || n.id === q)
-      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)) || a.name.length - b.name.length)
+      .filter((n) => n.name.toLowerCase().includes(ql) || n.id === q || shown(n).includes(ql))
+      .sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length)
       .slice(0, typeof req.limit === "number" ? req.limit : 30)
-      .map((n) => ({ ...n, modified: [...this.changes.keys()].some((k) => k.startsWith(`${kind}|${n.name}|`)) }));
+      .map((n) => ({ ...n, modified: [...this.changes.keys()].some((k) => k.startsWith(`${kind}|${n.name}|`)), ...this.subject(kind, n) }));
   }
   op_content_entry(req: Obj) {
     const kind = this.kindOf(req);
@@ -488,7 +511,11 @@ export class MockWorld {
       f.changed = f.value !== f.original;
     }
     e.modified = e.fields.some((f: Any) => f.changed);
-    return e;
+    for (const k of ["inputs", "outputs", "stacks"]) if (Array.isArray(e[k])) e[k] = e[k].map((st: Any) => this.namedStack(st));
+    // displayName (Kiln.Admin 0.2.0-dev.31.35, ContentEntry.DisplayName): never empty, beside `display` (only where the
+    // entry's item has a name): the fixture's, else the item's name, else one made from the debug name
+    const subject = this.subject(kind, e);
+    return { ...e, ...subject, displayName: e.displayName ?? subject.display ?? String(e.name).replace(/_+/g, " ") };
   }
   field(req: Obj) {
     const e = this.entry(req);

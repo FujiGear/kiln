@@ -20,6 +20,8 @@ Kiln.EntityDestroyedEvent.TemplateName.get -> string?
 Kiln.EntityInfo
 Kiln.EntityInfo.<Clone>$() -> Kiln.EntityInfo!
 Kiln.EntityInfo.Deconstruct(out Kiln.EntityId Entity, out System.Guid? Template, out string? TemplateName, out Kiln.WorldPosition Position, out float YawDegrees, out bool IsTracked, out ulong Serial, out long? SpawnTime, out Kiln.EntityId Parent) -> void
+Kiln.EntityInfo.DisplayName.get -> string!
+Kiln.EntityInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.EntityInfo.Entity.get -> Kiln.EntityId
 Kiln.EntityInfo.Entity.init -> void
 Kiln.EntityInfo.EntityInfo(Kiln.EntityId Entity, System.Guid? Template, string? TemplateName, Kiln.WorldPosition Position, float YawDegrees, bool IsTracked, ulong Serial, long? SpawnTime, Kiln.EntityId Parent) -> void
@@ -99,6 +101,7 @@ Kiln.TemplateInfo.<Clone>$() -> Kiln.TemplateInfo!
 Kiln.TemplateInfo.Deconstruct(out System.Guid Id, out string! Name, out string! DisplayName, out Kiln.TemplateKind Kind, out bool Shipped, out bool LoadedByGame, out bool? NeverSaved, out bool Expires) -> void
 Kiln.TemplateInfo.DisplayName.get -> string!
 Kiln.TemplateInfo.DisplayName.init -> void
+Kiln.TemplateInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.TemplateInfo.Equals(Kiln.TemplateInfo? other) -> bool
 Kiln.TemplateInfo.Expires.get -> bool
 Kiln.TemplateInfo.Expires.init -> void
@@ -125,6 +128,8 @@ Kiln.TemplateKind.Unknown = 0 -> Kiln.TemplateKind
 Kiln.TrackedEntity
 Kiln.TrackedEntity.<Clone>$() -> Kiln.TrackedEntity!
 Kiln.TrackedEntity.Deconstruct(out ulong Serial, out Kiln.EntityId Entity, out System.Guid Template, out string! TemplateName, out Kiln.WorldPosition Position, out Kiln.WorldPosition SpawnPosition, out System.DateTimeOffset SpawnedAt, out bool IsLive, out Kiln.SpawnFlags Flags, out string! Tag, out string! Origin) -> void
+Kiln.TrackedEntity.DisplayName.get -> string!
+Kiln.TrackedEntity.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.TrackedEntity.Entity.get -> Kiln.EntityId
 Kiln.TrackedEntity.Entity.init -> void
 Kiln.TrackedEntity.Equals(Kiln.TrackedEntity? other) -> bool

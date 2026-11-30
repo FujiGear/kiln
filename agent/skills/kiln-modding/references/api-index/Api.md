@@ -282,6 +282,12 @@ enum: Refused, Registered, AcceptedNextStart, Retained
 ## DefinitionTiming `0.2.4` — What a definition call may settle for.
 enum: RequireRegistered, AllowNextStart
 
+## DisplayNames `0.2.32` — Display names: what Kiln's types answer as `DisplayName` (since 0.2.0-dev.31.35).
+- `static FromDebugName(string? debugName) -> string` — A readable name made from a game debug name: `"Material_T2_Ore_Copper"` is `"Copper Ore (T2)"`...
+
+## DisplayNameSource `0.2.32` — Where a `DisplayName` came from.
+enum: Derived, Game, Catalog, Mod
+
 ## EcsProgramBinding `0.2.4` — The outcome of `EcsPrograms.TryBind`.
 - `EcsProgramBinding(bool Ok, string? Reason, WorldKind World, IDisposable? Handle)`
 - `Handle { get; init; } -> IDisposable?` — The binding: dispose it to unbind (the mod's unload does too).
@@ -795,7 +801,7 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.31" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "0.2.32" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.

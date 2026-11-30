@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.31): part 3 of 3
+# Native ABI rows (mod API 0.2.32): part 3 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -369,6 +369,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiChestApi — 24 bytes
 - kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
 - kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
+
+## services/kiln_ui_hudline.h — service `kiln.ui.hudline`
+### KilnUiHudLineApi — 32 bytes
+- kiln_ui_hudline.h `KilnUiHudLineApi.prepare` @8 `0.2.32` — Installs the hooks of 'kinds' (KILN_UI_HUDLINE_*) that are not in yet, once each (call it on the tick or...
+- kiln_ui_hudline.h `KilnUiHudLineApi.post_line` @16 `0.2.32` — A line shown 'tenths' tenths of a second (10..300) from its first draw.
+- kiln_ui_hudline.h `KilnUiHudLineApi.post_banner` @24 `0.2.32` — A banner (one line: a '\n' becomes a space).
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
 ### KilnUiInputApi — 48 bytes

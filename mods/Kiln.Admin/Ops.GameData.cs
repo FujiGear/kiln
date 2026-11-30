@@ -122,6 +122,8 @@ internal static partial class Ops
     {
         ["section"] = section, ["name"] = e.Name, ["id"] = "0x" + e.Id.ToString("x8"), ["guid"] = e.Guid == Guid.Empty ? null : e.Guid.ToString(),
         ["modified"] = e.Modified, ["clone"] = e.IsClone,
+        ["displayNameDerived"] = e.DisplayNameSource == DisplayNameSource.Derived,
+        ["displayName"] = e.DisplayName,  // since 0.2.0-dev.31.35: buffs, perks, skills and items by the game's or the mod's name
     };
 
     private static JsonNode? ParseOrText(string text)

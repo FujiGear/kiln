@@ -409,6 +409,12 @@ Kiln.DefinitionRegistrationState.Retained = 3 -> Kiln.DefinitionRegistrationStat
 Kiln.DefinitionTiming
 Kiln.DefinitionTiming.AllowNextStart = 1 -> Kiln.DefinitionTiming
 Kiln.DefinitionTiming.RequireRegistered = 0 -> Kiln.DefinitionTiming
+Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Catalog = 2 -> Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Derived = 0 -> Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Game = 1 -> Kiln.DisplayNameSource
+Kiln.DisplayNameSource.Mod = 3 -> Kiln.DisplayNameSource
+Kiln.DisplayNames
 Kiln.EcsProgramBinding
 Kiln.EcsProgramBinding.<Clone>$() -> Kiln.EcsProgramBinding!
 Kiln.EcsProgramBinding.Deconstruct(out bool Ok, out string? Reason, out Kiln.WorldKind World, out System.IDisposable? Handle) -> void
@@ -1421,7 +1427,7 @@ const Kiln.Events.MaxDepth = 32 -> int
 const Kiln.Events.MaxFaults = 5 -> int
 const Kiln.ModLocale.Fallback = "en" -> string!
 const Kiln.ModLocale.MaxFileBytes = 1048576 -> int
-const Kiln.Mods.ApiVersion = "0.2.31" -> string!
+const Kiln.Mods.ApiVersion = "0.2.32" -> string!
 const Kiln.Pacing.ServerIdleWaitNs = 40000000 -> long
 const Kiln.Pacing.ServerMaxWaitNs = 1000000000 -> long
 const Kiln.Pacing.ServerMinWaitNs = 100000 -> long
@@ -1560,6 +1566,7 @@ static Kiln.DefinitionRegistrationOptions.operator !=(Kiln.DefinitionRegistratio
 static Kiln.DefinitionRegistrationOptions.operator ==(Kiln.DefinitionRegistrationOptions? left, Kiln.DefinitionRegistrationOptions? right) -> bool
 static Kiln.DefinitionRegistrationResult.operator !=(Kiln.DefinitionRegistrationResult? left, Kiln.DefinitionRegistrationResult? right) -> bool
 static Kiln.DefinitionRegistrationResult.operator ==(Kiln.DefinitionRegistrationResult? left, Kiln.DefinitionRegistrationResult? right) -> bool
+static Kiln.DisplayNames.FromDebugName(string? debugName) -> string!
 static Kiln.EcsProgramBinding.operator !=(Kiln.EcsProgramBinding? left, Kiln.EcsProgramBinding? right) -> bool
 static Kiln.EcsProgramBinding.operator ==(Kiln.EcsProgramBinding? left, Kiln.EcsProgramBinding? right) -> bool
 static Kiln.EcsPrograms.Available.get -> bool

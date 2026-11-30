@@ -2,12 +2,14 @@
 // form beside it: teleport (to a player, a waypoint, a grave or coordinates), give items, heal, god mode, kill (typed
 // confirmation), progression (level, experience, skill points: kiln.progression), tell, inventory. Plus everyone seen
 // on this server.
+import { teamColor } from "../api/protect-admin";
 import { useState } from "react";
 import { adminHost, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPlayerActivity } from "../../api/admin";
 import { rich, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, useServerId, withAdmin, type CoordText } from "../common";
 import { Stepper } from "../pick/controls";
 import { ItemPicker, RarityChoice } from "../pick/ItemPicker";
+import { Name, itemLabel, useGameNames } from "../pick/names";
 import { OfflineNote } from "../ConnectionBar";
 import { hostHasFeature, useHostOp } from "../catalog";
 import { knownPlayers, saveWaypoint, useHistory } from "../history";
@@ -51,7 +53,7 @@ function PlayersPage() {
                 columns={[
                   { key: "name", header: t("admin.players.colPlayer"), sort: (a, b) => playerName(a).localeCompare(playerName(b)), render: (p) => <NameId name={playerName(p)} id={p.steamId ?? t("admin.players.entityId", { entity: p.entity })} /> },
                   { key: "state", header: t("admin.players.colState"), width: "96px", render: (p) => (p.healthMax && (p.health ?? 0) <= 0 ? <span className="k-badge k-tone-err">{t("admin.players.stateDead")}</span> : p.god ? <span className="k-badge k-tone-ember">{t("admin.players.godMode")}</span> : p.admin ? <span className="k-badge k-tone-warn">{t("admin.players.stateAdmin")}</span> : <span className="k-badge k-tone-ok">{t("admin.players.statePlaying")}</span>) },
-                  ...(sessions && players.some((p) => p.team) ? [{ key: "team", header: t("kwDeck.players.team"), width: "112px", sort: (a: AdminPlayer, b: AdminPlayer) => (a.team?.name ?? "").localeCompare(b.team?.name ?? ""), render: (p: AdminPlayer) => (p.team ? <span className="ka-inline"><span className="ka-team-dot" style={p.team.color ? { background: p.team.color } : undefined} aria-hidden />{p.team.name}</span> : <span className="k-muted">-</span>) }] : []),
+                  ...(sessions && players.some((p) => p.team) ? [{ key: "team", header: t("kwDeck.players.team"), width: "112px", sort: (a: AdminPlayer, b: AdminPlayer) => (a.team?.name ?? "").localeCompare(b.team?.name ?? ""), render: (p: AdminPlayer) => (p.team ? <span className="ka-inline"><span className="ka-team-dot" style={{ backgroundColor: teamColor(p.team.color) ?? undefined }} aria-hidden />{p.team.name}</span> : <span className="k-muted">-</span>) }] : []),
                   { key: "hp", header: t("admin.players.colHealth"), width: sessions ? "110px" : "130px", render: (p) => (p.healthMax ? <HealthBar health={p.health} max={p.healthMax} /> : <span className="k-muted">-</span>) },
                   { key: "pos", header: t("admin.players.colPosition"), width: sessions ? "124px" : "140px", align: "right", render: (p) => <span className="k-mono">{fmtPos(p.pos)}</span> },
                 ]}
@@ -213,16 +215,27 @@ function GiveRow({ p }: { p: AdminPlayer }) {
       onError: (e) => toastError(e),
     });
   };
+  // what is given: the amount and, for gear, its level and rarity, each under its label; then Give on a row of its
+  // own, the form's one filled button, saying what it gives
   return (
-    <div className="ka-tool">
+    <div className="ka-tool ka-give">
       <label className="k-label" htmlFor={`give-${p.entity}`}>{t("admin.players.giveItem")}</label>
       <ItemPicker id={`give-${p.entity}`} value={item} onPick={setItem} placeholder={t("admin.players.searchItems")} />
-      <div className="ka-inline">
-        <Stepper label={t("admin.players.amount")} value={count} integer min={1} max={10000} onCommit={(v) => setCount(v ?? 1)} />
-        {item?.gear ? <Stepper label={t("admin.players.level")} placeholder={t("admin.players.levelPlaceholder")} value={level} nullable integer min={1} max={100} start={item.levelMin || 1} onCommit={setLevel} /> : null}
-        <Button size="s" disabled={!has || !item} loading={give.isPending} onClick={send}>{t("admin.players.give")}</Button>
+      <div className="ka-give-rows">
+        <label className="k-label" htmlFor={`give-n-${p.entity}`}>{t("admin.players.amount")}</label>
+        <Stepper id={`give-n-${p.entity}`} label={t("admin.players.amount")} value={count} integer min={1} max={10000} onCommit={(v) => setCount(v ?? 1)} />
+        {item?.gear ? (
+          <>
+            <label className="k-label" htmlFor={`give-l-${p.entity}`}>{t("admin.players.level")}</label>
+            <Stepper id={`give-l-${p.entity}`} label={t("admin.players.level")} placeholder={t("admin.players.levelOwn")} value={level} nullable integer min={1} max={100} start={item.levelMin || 1} onCommit={setLevel} />
+            <span className="k-label">{t("admin.players.rarity")}</span>
+            <RarityChoice value={rarity} onChange={setRarity} own={t("admin.items.rarityOwn")} />
+          </>
+        ) : null}
       </div>
-      {item?.gear ? <RarityChoice value={rarity} onChange={setRarity} own={t("admin.items.rarityOwn")} /> : null}
+      <Button className="ka-give-go" variant="primary" disabled={!has || !item} loading={give.isPending} onClick={send}>
+        {item ? t("admin.players.giveWhat", { count, item: item.name }) : t("admin.players.give")}
+      </Button>
     </div>
   );
 }
@@ -321,6 +334,7 @@ function TellRow({ p }: { p: AdminPlayer }) {
 
 function Inventory({ entity }: { entity: number }) {
   const t = useT();
+  const game = useGameNames();
   const q = useAdminQuery<InventoryResult>("inventory", { entity }, { refetchInterval: 10_000 });
   if (q.error) return <div className="k-error-text">{q.error.message}</div>;
   if (!q.data) return <div className="k-muted">{t("admin.players.readingInventory")}</div>;
@@ -333,7 +347,7 @@ function Inventory({ entity }: { entity: number }) {
           <div className="ka-list">
             {inv.slots.map((s, i) => (
               <div key={i} className="ka-row-item">
-                <span>{s.name ?? `#${s.item}`}</span>
+                <span><Name label={itemLabel({ id: s.item, name: s.name }, { game })} /></span>
                 {s.level ? <Badge tone="info">{t("admin.players.levelBadge", { level: s.level })}</Badge> : null}
                 {s.rarity ? <Badge tone="ember">{s.rarity}</Badge> : null}
                 {s.equipped ? <Badge tone="ok">{t("admin.players.equipped")}</Badge> : null}

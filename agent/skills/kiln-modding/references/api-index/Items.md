@@ -434,6 +434,8 @@ enum: Unknown, Player, Npc, PlayerStorage, ProductionStation, BaseStorage
 - `InventorySlot(SlotId Slot, ItemId Item, int Count, EntityId ItemEntity, int Level, ItemRarity? Rarity, InventoryCategory Category, int Link, bool IsGear, bool IsEquipped, bool IsBroken, ushort ItemState)`
 - `Category { get; init; } -> InventoryCategory` — The category of the inventory link the slot sits in.
 - `Count { get; init; } -> int` — How many of it are in the slot.
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the slot's item, as `ItemInfo.DisplayName` gives it; "Empty" for a slot without an item.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `InventorySlot.DisplayName` comes from (`DisplayNameSource.Derived` for an empty slot too).
 - `IsBroken { get; init; } -> bool` — True when the item is broken (no durability left).
 - `IsEmpty { get; } -> bool` — True when the slot holds no item or a count of 0.
 - `IsEquipped { get; init; } -> bool` — True when the item is equipped.
@@ -498,14 +500,15 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 ## ItemInfo — An item definition from the server world's item registry.
 - `ItemInfo(ItemId Id, string Name, string? DisplayName, int MaxStack, ItemCategory Category, ItemRarity Rarity, bool IsGear, int LevelMin, int LevelMax, byte EquipSlot, uint Flags, Guid Guid)`
 - `Category { get; init; } -> ItemCategory` — The game's category of the item.
-- `DisplayName { get; init; } -> string?` — The name players see, from the catalog Kiln ships; null when that catalog does not know the item.
+- `DisplayName { get; init; } -> string?` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, the shipped catalog's English name or...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `ItemInfo.DisplayName` comes from: `DisplayNameSource.Derived` when no source has a name for the item.
 - `EquipSlot { get; init; } -> byte` — The game's equipment slot type of the item.
 - `Flags { get; init; } -> uint` — The game's raw ItemFlag bits.
 - `Guid { get; init; } -> Guid` — The item's GUID in the game's registry.
 - `Id { get; init; } -> ItemId` — The item's id, the hash of its `Guid` (see `ItemId.FromGuidBytes`).
 - `IsBlueprint { get; } -> bool` — Blueprints and other unlock items (ItemFlag IsBlueprint).
 - `IsGear { get; init; } -> bool` — True for gear: an item with a level, a rarity and perks.
-- `Label { get; } -> string` — The display name when the shipped catalog knows it, else the game's debug name.
+- `Label { get; } -> string` — The same as `ItemInfo.DisplayName`, never null (kept for mods built before 0.2.0-dev.31.35, when it was the catalog...
 - `LevelMax { get; init; } -> int` — The highest level the item rolls at.
 - `LevelMin { get; init; } -> int` — The lowest level the item rolls at.
 - `MaxStack { get; init; } -> int` — How many fit in one stack.

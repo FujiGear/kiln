@@ -406,7 +406,9 @@
       "one": "{count} change applied (saved when a world runs)",
       "other": "{count} changes applied (saved when a world runs)"
     },
-    "saved": "{id}: saved"
+    "saved": "{id}: saved",
+    "saved_restart": "{id}: saved, applies at the next start",
+    "pending_restart": "Saved. Applies at the next start (running now: {value})."
   },
   "configpage": {
     "caption": "SETTINGS"

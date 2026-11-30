@@ -123,3 +123,52 @@ test("an icon per entry where the picker has one, and a disabled picker takes no
   expect(count(h, /data-icon="/g)).toBe(4);  // the chosen one beside the box, and one per row
   expect(input(html({ disabled: true }))).toContain("disabled");
 });
+
+test("a row is two lines: the name first and whole, then its facts and id, muted; the name is never squeezed out", () => {
+  const h = html({ defaultOpen: true });
+  // the name's own line comes before the facts' line, inside one text column
+  expect(h).toMatch(/<span class="ka-pick-text"><span class="ka-pick-name">Wolf<\/span><span class="ka-pick-meta">.*?level 5–30.*?<small class="k-mono">Enemy_Wildlife_Wolf_T2<\/small><\/span><\/span>/);
+  // a row whose small text would only repeat its name has no second line
+  const plain = html({ defaultOpen: true, options: [{ id: "Wolf", name: "Wolf" }] });
+  expect(plain).not.toContain("ka-pick-meta");
+  // the entry that is stored is marked in the list
+  const cur = html({ defaultOpen: true, value: "Enemy_Wildlife_Wolf_T2" });
+  expect(count(cur, /class="ka-pick-row[^"]* cur"/g)).toBe(1);
+  expect(cur).toContain("ka-pick-check");
+});
+
+test("a name that is only a guess is drawn as one, in the list and in the box", () => {
+  const options: PickOption[] = [{ id: "Material_T2_Ore_Copper", name: "Copper Ore (T2)", guess: true }];
+  const h = html({ defaultOpen: true, options, value: "Material_T2_Ore_Copper" });
+  expect(h).toMatch(/class="ka-pick-name ka-name-guess" title="[^"]*internal name[^"]*">Copper Ore \(T2\)</);
+  expect(input(h)).toContain("ka-name-guess");
+  expect(input(h)).toContain('value="Copper Ore (T2)"');
+  expect(h).toMatch(/<span class="ka-pick-id k-mono"[^>]*>Material_T2_Ore_Copper<\/span>/);
+});
+
+test("while an answer is on its way the list shows skeleton rows; with nothing to show it says why and what to do", () => {
+  const waiting = html({ defaultOpen: true, defaultText: "wo", ranked: true, minChars: 2, options: [], loading: true, renderIcon: () => <i /> });
+  expect(count(waiting, /class="ka-pick-skel"/g)).toBe(4);
+  expect(count(waiting, /class="ka-pick-skel-tile"/g)).toBe(4);
+  expect(waiting).toContain('aria-busy="true"');
+  expect(waiting).toMatch(/role="status"[^>]*>Searching…|Searching…<\/div>/);
+  // the whole list still loading
+  expect(html({ defaultOpen: true, options: [], loading: true })).toContain("Loading the list…");
+  // nothing matches what was typed
+  const none = html({ defaultOpen: true, defaultText: "zzz" });
+  expect(none).toContain("ka-pick-empty");
+  expect(none).toContain("No match for “zzz”");
+  // nothing to choose from at all, with the picker's own hint
+  const empty = html({ defaultOpen: true, options: [], emptyHint: "Players show here once they have been on." });
+  expect(empty).toContain("Nothing to choose from yet");
+  expect(empty).toContain("Players show here once they have been on.");
+  expect(html({ defaultOpen: true, options: [] })).toContain("the # button takes it as it is");
+});
+
+test("a closed set (a team, a base, a player in the world) takes no raw id: no # button, no typed row", () => {
+  const h = html({ closed: true, defaultOpen: true, defaultText: "enemy_new_variant" });
+  expect(h).not.toContain("paste a raw id");
+  expect(h).not.toContain("as typed");
+  expect(h).toContain("Nothing matches. Try another word.");
+  expect(html({ closed: true, defaultRaw: true })).toContain('role="combobox"');
+});

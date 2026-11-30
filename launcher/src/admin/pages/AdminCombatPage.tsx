@@ -11,6 +11,8 @@ import { useHistory, type DeathRecord } from "../history";
 import CombatTally from "./CombatTally";
 import type { EnemiesResult, HealthResult } from "../types";
 import { Stepper } from "../pick/controls";
+import { useCreatureLabel } from "../pick/CreaturePicker";
+import { Name, looksLikeDebugName, prettyDebugName } from "../pick/names";
 import { Avatar, Badge, Button, Card, EmptyState, HealthBar, NumberInput, Page, PageHeader, Select, Table, Tabs, Toggle, agoS, confirm, fmtPos, toastError, toastOk, whenS } from "../ui";
 
 /** A death's origin as shown (unknown origins as they are). */
@@ -129,6 +131,7 @@ function EntityCard() {
 /** Creatures within a radius of a player or a spot (the `enemies` op). */
 function NearCard({ players }: { players: AdminPlayer[] }) {
   const t = useT();
+  const creature = useCreatureLabel();
   const [atSel, setAt] = useState("");
   const at = atSel || (players[0] ? `p:${players[0].entity}` : "coords");
   const [coords, setCoords] = useState<CoordText>(coordText(null));
@@ -166,7 +169,7 @@ function NearCard({ players }: { players: AdminPlayer[] }) {
             maxHeight={320}
             columns={[
               { key: "e", header: t("admin.combat.colEntity"), width: "90px", render: (r) => <span className="k-mono">{r.entity}</span> },
-              { key: "n", header: t("admin.spawn.creature"), render: (r) => r.name ?? r.guid ?? "?" },
+              { key: "n", header: t("admin.spawn.creature"), render: (r) => (r.name ? <span title={r.name}><Name label={creature(r.name)} /></span> : <span className="k-mono k-muted">{r.guid ?? "?"}</span>) },
               { key: "p", header: t("admin.items.where"), width: "150px", render: (r) => <span className="k-mono">{fmtPos(r.pos)}</span> },
             ]}
             empty={<EmptyState title={t("admin.combat.noCreatures")} />}
@@ -187,7 +190,7 @@ function DeathsCard() {
       <span className="k-muted">{t("admin.combat.nobodyKiller", { origin: originText(d.origin) ?? "?" })}</span>
     ) : (
       <span className="ka-death-killer">
-        {d.killerName ?? t("admin.combat.entityLower", { entity: String(d.killer) })} {d.killerKind ? <Badge tone={d.killerKind === "player" ? "warn" : "idle"}>{d.killerKind}</Badge> : null}
+        {d.killerName ? (looksLikeDebugName(d.killerName) ? <span title={d.killerName}><Name label={{ name: prettyDebugName(d.killerName), guess: true }} /></span> : d.killerName) : t("admin.combat.entityLower", { entity: String(d.killer) })} {d.killerKind ? <Badge tone={d.killerKind === "player" ? "warn" : "idle"}>{d.killerKind}</Badge> : null}
         {d.origin && d.origin !== "Game" ? <span className="k-muted">{originText(d.origin)}</span> : null}
       </span>
     );

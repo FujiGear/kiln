@@ -74,6 +74,7 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`, `Is.X
 - `static Relate(Faction a, Faction b, Relation relation, bool mutual = true) -> void` — a toward b, and b toward a unless `mutual` is false.
 - `static Reset() -> void` — Gives every relation the calling mod set back to the game.
 - `static Status { get; } -> FactionStatus?` — What kiln.npcai reports, or null without it.
+- `static TryBetween(EntityId a, EntityId b) -> (bool Fights, bool Friends)?` `0.2.32` — As `Factions.Between`, but null where Between throws because there is no answer: a or b has no faction (a prop, a...
 
 ## FactionStatus — What kiln.npcai reports: which hooks it has, what is set, how often the game asked and Kiln answered.
 - `FactionStatus(bool Available, bool Installed, int Relations, int CreatureRows, int Pairs, int Mapped, ulong Calls, ulong Answered, ulong ByPair, ulong ByRow, ulong ByTable)`

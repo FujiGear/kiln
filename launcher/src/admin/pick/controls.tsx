@@ -120,8 +120,11 @@ export function Swatches({ value, onChange, "aria-label": aria, colors = SWATCHE
   const t = useT();
   const cur = value.toLowerCase();
   const custom = !colors.some((c) => c.toLowerCase() === cur);
+  // a grid whose rows are as even as they can be (11 swatches: 6 and 5), so the last one never stands alone
+  const n = colors.length + 1;
+  const columns = Math.ceil(n / Math.ceil(n / 6));
   return (
-    <span className="ka-swatches" role="radiogroup" aria-label={aria}>
+    <span className="ka-swatches" role="radiogroup" aria-label={aria} style={{ gridTemplateColumns: `repeat(${columns}, 28px)` }}>
       {colors.map((c) => (
         <button key={c} type="button" role="radio" aria-checked={c.toLowerCase() === cur} aria-label={c} title={c} className={cx("ka-swatch", c.toLowerCase() === cur && "on")}
           disabled={disabled} style={{ background: c }} onClick={() => onChange(c)} />

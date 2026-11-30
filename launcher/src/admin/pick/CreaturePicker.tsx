@@ -1,16 +1,18 @@
 // The creature picker: the server's creature catalog (Kiln.Admin's creature_catalog: every template and every variant
 // a mod registered) as a searchable list, wherever a page wants a creature: a spawner, "Summon now", a raid group's
 // lines, the Spawn page. It shows the display name, the template name in small text, the kind (the list's groups),
-// the level and whether it is a boss. Stored by template name (`by="name"`: what creature_spawn, spawners_set and
+// the level and whether it is a boss, with the creature's picture (./icons.tsx CreatureIcon: the host's portrait, else a
+// glyph of its kind or type). Stored by template name (`by="name"`: what creature_spawn, spawners_set and
 // groups_set take) or by template GUID (`by="guid"`: the Spawn page's `spawn` op).
 // Without the catalog (an older Kiln.Admin, a role whose session does not list the op) and without a list of the
 // page's own, it is the text box it replaced, with a hint (EntityPicker `unavailable`).
 import { useMemo } from "react";
 import { useAdminQuery, useHasOp } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
-import { prettyTemplate } from "../catalog";
 import { EntityPicker } from "./EntityPicker";
+import { CreatureIcon } from "./icons";
 import type { PickOption, PickTag } from "./logic";
+import { creatureLabel, type Label } from "./names";
 
 /** A row of creature_catalog (Ops.Creatures.cs); a page's own list needs the GUID and the template name only. */
 export interface CreatureRow {
@@ -42,8 +44,10 @@ export function creatureOptions(rows: readonly CreatureRow[], by: "name" | "guid
     if (c.level) tags.push({ label: c.levelMax && c.levelMax !== c.level ? tr("admin.pick.creature.levels", { min: c.level, max: c.levelMax }) : tr("admin.pick.creature.level", { level: c.level }) });
     if (c.boss) tags.push({ label: tr("admin.pick.creature.boss"), tone: "ember" });
     if (c.runtime) tags.push({ label: tr("admin.pick.creature.modded"), tone: "info" });
+    // what players call it (the catalog's display name); a template name is never the name, only the small line
+    const shown = creatureLabel(c);
     out.push({
-      id, name: c.display || prettyTemplate(c.name), sub: c.name, tags, group: kindLabel(c.kind),
+      id, name: shown.name, guess: shown.guess, sub: c.name, tags, group: kindLabel(c.kind), icon: c.name, aliases: [c.name, c.guid],
       keywords: `${c.guid} ${c.faction ?? ""} ${c.kind ?? ""}`, data: c,
     });
   }
@@ -64,6 +68,10 @@ export interface CreaturePickerProps {
   "aria-label"?: string;
 }
 
+/** A creature's tile: its portrait where the host has one (AdminHost.creatureIconsRoot), else its kind's glyph; a boss
+ *  and a mod's creature with their own edge. */
+const icon = (o: PickOption<CreatureRow>) => <CreatureIcon creature={o.data} modded={o.data?.runtime} />;
+
 /** The picker over rows somebody else fetched. `has`: the server serves creature_catalog to this session. */
 export function CreaturePickerView({ rows, has, loading, by = "name", value, onChange, placeholder, ...rest }: Omit<CreaturePickerProps, "extra"> & { rows: readonly CreatureRow[]; has: boolean; loading?: boolean }) {
   const t = useT();
@@ -75,6 +83,8 @@ export function CreaturePickerView({ rows, has, loading, by = "name", value, onC
       onChange={(id, o) => onChange(id, o?.data)}
       options={options}
       loading={loading}
+      renderIcon={icon}
+      emptyHint={t("admin.pick.creature.emptyHint")}
       unavailable={!has && !options.length}
       unavailableHint={by === "guid" ? undefined : t("admin.pick.creature.noCatalog")}
       placeholder={placeholder ?? t("admin.pick.creature.placeholder")}
@@ -100,13 +110,20 @@ export function CreaturePicker({ extra, ...rest }: CreaturePickerProps) {
   return <CreaturePickerView {...rest} rows={rows} has={cat.has} loading={cat.loading} />;
 }
 
-/** A stored creature id as its name (the catalog's display name; the id itself where the catalog has none), for
- *  lists that only show it. One catalog query for the page (the pickers on it share it). */
-export function useCreatureName(by: "name" | "guid" = "name"): (id: string) => string {
+/** A stored creature id as what players call it, for lists that only show it: the catalog's display name; where the
+ *  catalog has none (or does not know the id), a guess from the template name, marked as one (draw it with <Name>).
+ *  One catalog query for the page (the pickers on it share it). */
+export function useCreatureLabel(by: "name" | "guid" = "name"): (id: string) => Label {
   const { rows } = useCreatureRows();
   return useMemo(() => {
-    const names = new Map<string, string>();
-    for (const c of rows) names.set((by === "guid" ? c.guid : c.name).toLowerCase(), c.display || prettyTemplate(c.name));
-    return (id: string) => names.get(id.toLowerCase()) ?? id;
+    const known = new Map<string, Label>();
+    for (const c of rows) known.set((by === "guid" ? c.guid : c.name).toLowerCase(), creatureLabel(c));
+    return (id: string) => known.get(id.toLowerCase()) ?? creatureLabel({ name: id });
   }, [rows, by]);
+}
+
+/** As useCreatureLabel, the name alone (a title, a tooltip, a toast). */
+export function useCreatureName(by: "name" | "guid" = "name"): (id: string) => string {
+  const label = useCreatureLabel(by);
+  return useMemo(() => (id: string) => label(id).name, [label]);
 }

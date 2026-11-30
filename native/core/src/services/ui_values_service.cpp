@@ -26,6 +26,7 @@
 #include "../log.h"
 #include "../registry.h"
 #include "../sigdb.h"
+#include "../tick.h"
 #include "hooks_internal.h"
 #include "service.h"
 #include "services/kiln_caps.h"
@@ -267,6 +268,69 @@ bool draw_text(const TextDraw* d, uintptr_t* node_out) {
     }
 }
 
+// kiln.ui.hudline: a call of the game's code from a mid hook on the UI thread (XpLineUpdate, XpLineDraw,
+// CenterMessagePush), and one of Kiln's rows drawn as XpLineDraw draws its label (HudLineDraw, ui_values_internal.h).
+// No C++ objects with destructors here (__try).
+using Game2Fn = uint64_t(__fastcall*)(uintptr_t a, uintptr_t b);
+bool call_game(uintptr_t fn, uintptr_t a, uintptr_t b, uint64_t* rax) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *rax = reinterpret_cast<Game2Fn>(fn)(a, b);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.hudline call of the game's HUD", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
+using ChildFrameFn = void*(__fastcall*)(void* frame, uint64_t id);
+using FrameFn = void(__fastcall*)(void* frame);
+using MarginsFn = void(__fastcall*)(void* node, const void* margins);
+// A row's child frame ended after a fault inside the row (its own guard; best effort): a child frame left open would be
+// the game's fatal layout assert at the column's end, an end that faults too changes nothing.
+bool end_hud_frame(uintptr_t fn, void* frame) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        reinterpret_cast<FrameFn>(fn)(frame);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.hudline ending a line's frame after a fault", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool draw_hud_line(const HudLineDraw* d) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    alignas(16) uint8_t frame[0x80];  // the game's child frame object is 0x28 bytes (0xa3cbd0 writes through +0x22)
+    alignas(16) uint8_t obj[0x200];   // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+    volatile bool open = false;       // the child frame is begun and not ended
+    __try {
+        std::memset(frame, 0, sizeof frame);
+        std::memset(obj, 0, sizeof obj);
+        reinterpret_cast<ChildFrameFn>(d->child_fn)(frame, 0);
+        open = true;
+        reinterpret_cast<TextLineFn>(d->line_fn)(obj, &d->text, reinterpret_cast<const void*>(d->style), 0);
+        obj[d->shown] = 1;
+        uint16_t flags = 0;
+        std::memcpy(&flags, obj + d->flags, 2);
+        flags |= 8;
+        std::memcpy(obj + d->flags, &flags, 2);
+        std::memcpy(obj + d->size_field, &d->small_size, 4);
+        reinterpret_cast<MarginsFn>(d->margins_fn)(*reinterpret_cast<void**>(obj + d->node), d->margins);
+        reinterpret_cast<FrameFn>(d->plate_fn)(frame);
+        reinterpret_cast<TextDrawFn>(d->draw_fn)(obj);
+        open = false;  // a fault inside the end itself is not ended twice
+        reinterpret_cast<FrameFn>(d->end_fn)(frame);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.hudline line in the +XP column", reinterpret_cast<const void*>(d->line_fn));
+        if (open) end_faulted_hud_row(*d, frame, obj, cap.stack, cap.frames, &end_hud_frame);
+        return false;
+    }
+}
+
 bool node_rect(uintptr_t fn, uintptr_t node, float out[4]) {
     __try {
         const float* r = reinterpret_cast<NodeRectFn>(fn)(reinterpret_cast<void*>(node));
@@ -468,6 +532,8 @@ void wire() {
     e.call_click = &call_click;
     e.cursor_client = &cursor_client;
     e.screen_target = &screen_target;
+    e.call_game = &call_game;
+    e.draw_hud_line = &draw_hud_line;
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
 }
@@ -488,7 +554,7 @@ bool init() {
                                             "ui.gemforge.inspect", "gems.sockets", "ui.gemforge.sources",
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
                                             "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
-                                            "map.view.clip"};
+                                            "map.view.clip", "ui.hud.lines", "ui.hud.banner"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
@@ -515,6 +581,12 @@ KILN_SERVICE(ui_values, KILN_UI_VALUES_SERVICE, KILN_UI_VALUES_VERSION, kiln::ui
 namespace {
 // kiln.ui.inventory shares kiln.ui.values' registry, environment and slot frames: available where that one is.
 bool inventory_init() { return kiln::image().side == KILN_SIDE_CLIENT; }
+
+bool hudline_init() {
+    if (!inventory_init()) return false;
+    KilnHandle h = 0;
+    return kiln::tick::subscribe_world(0, &kiln::uivalues::hudline_world_event, nullptr, &h) == KILN_OK;
+}
 }  // namespace
 KILN_SERVICE(ui_inventory, KILN_UI_INVENTORY_SERVICE, KILN_UI_INVENTORY_VERSION, kiln::uivalues::inventory_table(),
              &inventory_init);
@@ -531,3 +603,6 @@ KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uival
 
 // kiln.map v1 (GitHub issue 154): the world map's view; shares kiln.ui.values' environment and installers.
 KILN_SERVICE(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(), &inventory_init);
+
+// Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): draw hooks go in at its first prepare.
+KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &hudline_init);

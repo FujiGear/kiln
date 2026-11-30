@@ -241,6 +241,9 @@ pub fn read_source(dir: &Path) -> Result<PackSource> {
     if s.format > SOURCE_FORMAT {
         return Err(err(ErrorCode::Unsupported, format!("{}: made by a newer Kiln (format {}): update Kiln", p.display(), s.format)));
     }
+    if !valid_id(&s.id) || !crate::profile::is_profile_id(&s.profile) {
+        return Err(err(ErrorCode::Schema, format!("{}: invalid pack or profile id", p.display())));
+    }
     Ok(s)
 }
 
@@ -760,7 +763,8 @@ fn settings_walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<String>) {
             continue;
         }
         let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
-        let Ok(t) = e.file_type() else { continue };
+        let Ok(t) = std::fs::symlink_metadata(e.path()) else { continue };
+        if crate::quick::import_is_link(&t) { continue; }
         if t.is_dir() {
             settings_walk(&e.path(), &r, depth + 1, out);
         } else if t.is_file() && pack::override_path_ok(&r) {
@@ -779,12 +783,16 @@ pub fn config_dir(dirs: &DataDirs, profile: &str) -> PathBuf {
 pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
     let s = read_source(dir)?;
     let cdir = config_dir(dirs, &s.profile);
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &cdir)?;
     let mut out = Vec::new();
     let mut files = Vec::new();
     settings_walk(&cdir, "", 0, &mut files);
     files.sort();
     for rel in files {
-        let snap_mod = crate::config::read_snapshot(&cdir, &rel).ok().flatten().map(|s| s.mod_id);
+        let snap = if settings_file(&dirs.root, &crate::config::snapshot_path(&cdir, &rel))? {
+            crate::config::read_snapshot(&cdir, &rel).ok().flatten()
+        } else { None };
+        let snap_mod = snap.as_ref().map(|s| s.mod_id.clone());
         let f = File { file: rel, mod_id: snap_mod };
         let path = cdir.join(&f.file);
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -817,7 +825,6 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
                 continue;
             }
         };
-        let snap = crate::config::read_snapshot(&cdir, &f.file).ok().flatten();
         let defaults: BTreeMap<String, Value> = snap.as_ref().map(|s| s.entries.iter().map(|e| (e.path.clone(), e.default.clone())).collect()).unwrap_or_default();
         cf.defaults = snap.is_some();
         for (k, v) in leaves {
@@ -845,6 +852,216 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
         out.push(cf);
     }
     Ok(out)
+}
+
+/// An installed copy of the pack: a profile that is an instance of it (a Crucible install of the pack, the Studio's
+/// test). Its settings are its own: what the creator changes while playing a copy lands there, not in the pack's profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackCopy {
+    pub profile: String,
+    pub name: String,
+    /// Settings files in its config folder.
+    pub settings: usize,
+    /// The Studio's "Test this pack" instance.
+    pub test: bool,
+    /// The game's loaded profile.
+    pub active: bool,
+}
+
+/// What "Capture from my current settings" read: the profile it reads (the pack's own), its settings files, and the
+/// installed copies of the pack, so the Studio can say where the creator's settings are when they played a copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureReport {
+    /// The profile whose settings travel (the pack is built from it).
+    pub profile: String,
+    /// Its name (None: the profile is gone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    pub files: Vec<CaptureFile>,
+    pub copies: Vec<PackCopy>,
+}
+
+/// [capture] with the profile it reads and the installed copies of the pack. `active`: the game's loaded profile.
+pub fn capture_report(dirs: &DataDirs, dir: &Path, active: Option<&str>) -> Result<CaptureReport> {
+    let s = read_source(dir)?;
+    let files = capture(dirs, dir)?;
+    let profile_name = crate::profile::get(dirs, &s.profile).ok().map(|p| p.name);
+    Ok(CaptureReport { profile: s.profile.clone(), profile_name, files, copies: copies_of(dirs, &s, active)? })
+}
+
+fn copies_of(dirs: &DataDirs, s: &PackSource, active: Option<&str>) -> Result<Vec<PackCopy>> {
+    let mut out = Vec::new();
+    for (pid, inst) in pack::instances(dirs)? {
+        if inst.pack != s.id || pid == s.profile {
+            continue;
+        }
+        let Ok(p) = crate::profile::get(dirs, &pid) else { continue };
+        let mut files = Vec::new();
+        let cfg = config_dir(dirs, &pid);
+        crate::engine_mods::refuse_symlink_path(&dirs.root, &cfg)?;
+        settings_walk(&cfg, "", 0, &mut files);
+        out.push(PackCopy { test: s.test_profile.as_deref() == Some(pid.as_str()), active: active == Some(pid.as_str()), profile: pid, name: p.name, settings: files.len() });
+    }
+    // the loaded one first, then the ones with settings, then by name
+    out.sort_by(|a, b| b.active.cmp(&a.active).then((b.settings > 0).cmp(&(a.settings > 0))).then(a.name.cmp(&b.name)));
+    Ok(out)
+}
+
+/// What [take_settings] did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenSettings {
+    /// The copy's profile.
+    pub from: String,
+    /// The settings files copied into the pack's profile.
+    pub files: Vec<String>,
+    /// Where the pack's profile's own files that were replaced (they differed) are kept; None when none were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<PathBuf>,
+}
+
+// A missing optional settings file is allowed. An unreadable file or a link in either profile stops the take.
+fn settings_file(root: &Path, path: &Path) -> Result<bool> {
+    crate::engine_mods::refuse_symlink_path(root, path)?;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Ok(_) => Err(err(ErrorCode::Refused, format!("{} is not a settings file", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(crate::util::io_at(path, "inspecting")(e)),
+    }
+}
+
+fn settings_digest(root: &Path, path: &Path) -> Result<Option<String>> {
+    if settings_file(root, path)? { Ok(Some(crate::util::sha256(path)?)) } else { Ok(None) }
+}
+
+fn settings_backup_dir(base: &Path) -> Result<PathBuf> {
+    let parent = base.parent().expect("backup root");
+    std::fs::create_dir_all(parent).map_err(crate::util::io_at(parent, "creating"))?;
+    for n in 1u64.. {
+        let dir = if n == 1 { base.to_owned() } else { crate::util::with_suffix(base, &format!("-{n}")) };
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(crate::util::io_at(&dir, "creating")(e)),
+        }
+    }
+    Err(err(ErrorCode::Io, "no free settings backup directory"))
+}
+
+struct SettingsChange<'a> {
+    to: PathBuf,
+    incoming: PathBuf,
+    old_digest: Option<String>,
+    new_digest: String,
+    backup_rel: Option<&'a str>,
+    perms: std::fs::Permissions,
+}
+
+/// Copies the settings files of an installed copy of the pack ([PackCopy]) into the pack's own profile, with their
+/// .schema snapshots (the mods' defaults), so Capture offers what the creator set while playing the copy. A file of the
+/// pack's profile that differs is copied to `<data>/backups/studio-settings-<pack>-<time>/` first; nothing is deleted.
+/// Every file is read before anything is written: a file of the pack's profile that cannot be read (so not kept) stops
+/// it, and so does a pack's profile that is gone.
+pub fn take_settings(dirs: &DataDirs, dir: &Path, from: &str) -> Result<TakenSettings> {
+    // Two launchers taking settings must preflight and replace in the same order, including the backups.
+    let lock_path = dirs.root.join(".studio-settings.lock");
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &lock_path)?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&lock_path)
+        .map_err(crate::util::io_at(&lock_path, "opening"))?;
+    lock.lock().map_err(crate::util::io_at(&lock_path, "locking"))?;
+    let _lock = crate::util::LockedFile(lock);
+    let s = read_source(dir)?;
+    let copy = from != s.profile && pack::instance(dirs, from).ok().flatten().is_some_and(|i| i.pack == s.id);
+    if !copy {
+        return Err(Error::not_found(format!("{from} is no installed copy of the pack {}", s.name)));
+    }
+    // never a config folder for a profile that is not there
+    crate::profile::get(dirs, &s.profile).map_err(|mut e| {
+        e.message = format!("the pack's profile {} cannot take the settings: {}", s.profile, e.message);
+        e
+    })?;
+    let (src, dst) = (config_dir(dirs, from), config_dir(dirs, &s.profile));
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &src)?;
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &dst)?;
+    let mut files = Vec::new();
+    settings_walk(&src, "", 0, &mut files);
+    files.sort();
+    if files.is_empty() {
+        return Err(Error::not_found(format!("the copy {from} has no settings files yet")));
+    }
+    // Freeze incoming bytes on disk and read every existing target before touching the pack's settings.
+    // Stage under a new, exclusively created directory; no amount of config data accumulates in memory.
+    let stage = crate::library::TempDir::create_new(dirs.root.join(format!(".studio-take-{}", crate::util::uuid_v4()?)))?;
+    let mut plan = Vec::new();
+    for (i, rel) in files.iter().enumerate() {
+        let paths = [
+            (src.join(rel), dst.join(rel), false),
+            (crate::config::snapshot_path(&src, rel), crate::config::snapshot_path(&dst, rel), true),
+        ];
+        for (from_path, to, schema) in paths {
+            if !settings_file(&dirs.root, &from_path)? {
+                if schema { continue; }
+                return Err(Error::not_found(format!("{} is gone", from_path.display())));
+            }
+            let incoming = stage.path().join(format!("{i}-{}", u8::from(schema)));
+            let mut source = std::fs::File::open(&from_path).map_err(crate::util::io_at(&from_path, "opening"))?;
+            let perms = source.metadata().map_err(crate::util::io_at(&from_path, "inspecting"))?.permissions();
+            let mut open = std::fs::OpenOptions::new();
+            open.create_new(true).write(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                open.mode(0o600);
+            }
+            let mut out = open.open(&incoming).map_err(crate::util::io_at(&incoming, "creating"))?;
+            std::io::copy(&mut source, &mut out).map_err(crate::util::io_at(&from_path, "staging"))?;
+            drop(out);
+            let new = crate::util::sha256(&incoming)?;
+            let old = settings_digest(&dirs.root, &to)?;
+            if old.as_ref() == Some(&new) {
+                std::fs::remove_file(&incoming).map_err(crate::util::io_at(&incoming, "removing"))?;
+            } else {
+                plan.push(SettingsChange { to, incoming, old_digest: old, new_digest: new, backup_rel: (!schema).then_some(rel.as_str()), perms });
+            }
+        }
+    }
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &dirs.backups())?;
+    let base = dirs.backups().join(format!("studio-settings-{}-{}", s.id, crate::util::ts_compact(crate::util::now_unix())));
+    let mut kept: Option<PathBuf> = None;
+    let write = |kept: &mut Option<PathBuf>| -> Result<()> {
+        for entry in &plan {
+            let to = &entry.to;
+            let current = settings_digest(&dirs.root, to)?;
+            if current.as_ref() == Some(&entry.new_digest) { continue; }
+            if current != entry.old_digest {
+                return Err(err(ErrorCode::Busy, format!("{} changed while taking settings; try again", to.display())));
+            }
+            if let (Some(rel), Some(expected)) = (entry.backup_rel, &entry.old_digest) {
+                if kept.is_none() { *kept = Some(settings_backup_dir(&base)?); }
+                let aside = kept.as_ref().expect("reserved backup directory").join(rel);
+                crate::engine_mods::refuse_symlink_path(&dirs.root, &aside)?;
+                crate::util::copy_atomic_exclusive(to, &aside)?;
+                if crate::util::sha256(&aside)? != *expected {
+                    return Err(err(ErrorCode::Busy, format!("{} changed during backup; try again", to.display())));
+                }
+            }
+            crate::engine_mods::refuse_symlink_path(&dirs.root, to)?;
+            let data = std::fs::File::open(&entry.incoming).map_err(crate::util::io_at(&entry.incoming, "opening"))?;
+            crate::util::write_atomic_reader_exclusive(to, data, Some(entry.perms.clone()))?;
+        }
+        Ok(())
+    };
+    // a write that fails part way says where the files it already replaced are kept
+    write(&mut kept).map_err(|mut e| {
+        if let Some(k) = &kept {
+            e.message = format!("{}; the files it replaced so far are kept in {}", e.message, k.display());
+        }
+        e
+    })?;
+    Ok(TakenSettings { from: from.to_string(), files, kept })
 }
 
 /// One capture choice: a file and its keys (empty: the whole file).

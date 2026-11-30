@@ -111,6 +111,17 @@ public readonly record struct SkillNode(
     uint Id, SkillNodeType Type, int Cost, int MaxLevel, int LevelIndex, int ClassAlignment, uint ActiveSkillItem,
     int Incoming, int Outgoing, int Index, float UiX, float UiY)
 {
+    /// <summary>The name players see for the node, never null or empty (since 0.2.0-dev.31.35): the game's text of its
+    /// name (in the game's text language on a game client; English from a Kiln catalog on a server), else one made from
+    /// its id ("Skill 81d8b64f").</summary>
+    /// <remarks>Any thread; never waits (the game's skill tree is read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.SkillNode(Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;
+    /// <summary>The node's name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.SkillNode(Id, null, language).Name;
+
     /// <summary>The node's id, type and cost on one line.</summary>
     public override string ToString() => $"0x{Id:x8} {Type} cost {Cost}{(MaxLevel > 0 ? $" x{MaxLevel}" : "")}";
 }
@@ -121,7 +132,13 @@ public readonly record struct SkillNode(
 /// <param name="Level">The node's level: 1 for a plain node, up to <paramref name="MaxLevel"/> for a node with levels.</param>
 /// <param name="MaxLevel">The node's highest level (0: a node with one unlock).</param>
 /// <param name="Cost">What the node costs now, in skill points.</param>
-public readonly record struct UnlockedSkillNode(uint Id, int Level, int MaxLevel, int Cost);
+public readonly record struct UnlockedSkillNode(uint Id, int Level, int MaxLevel, int Cost)
+{
+    /// <summary>The name players see for the node, as <see cref="SkillNode.DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayName => DisplayNames.SkillNode(Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id).Source;
+}
 
 /// <summary>What a progression request did. <see cref="After"/> is read two steps after the change (the game's
 /// player_level and player_skilltree ran by then; a grant over several levels levels up one level per step).</summary>

@@ -91,11 +91,11 @@
       "capabilities": [
         {
           "name": "abilities.buff_list",
-          "members": 2
+          "members": 3
         },
         {
           "name": "abilities.buffs",
-          "members": 3
+          "members": 4
         },
         {
           "name": "abilities.natives.attach",
@@ -260,7 +260,7 @@
         },
         {
           "name": "identity.entities",
-          "members": 22
+          "members": 26
         },
         {
           "name": "items.inventory_kinds",
@@ -1214,7 +1214,7 @@
         },
         {
           "name": "survivors.assign",
-          "members": 4
+          "members": 5
         },
         {
           "name": "survivors.recruit",

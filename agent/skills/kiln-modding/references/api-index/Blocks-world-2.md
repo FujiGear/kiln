@@ -1,5 +1,10 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## ProcessingBlock — How a station works on its own.
+- `GoesOutInRain { get; init; } -> bool?` — Rain puts it out.
+- `Running { get; init; } -> RunningBlock?` — What shows while it runs.
+- `Slots { get; init; } -> int?` — Inventory slots, inputs and outputs in one.
+
 ## PropBlock — Something placed that stands there: furniture, a banner, a lamp.
 - `PropBlock(PropBlock original)`
 - `Collider { get; init; } -> BoxCollider?` — What a player bumps into and what hits stop at: one box.
@@ -78,7 +83,8 @@ enum: Done, Partial, NotEnough, NoRoom, NotAStation, NoBase, NoRecipe, WrongWork
 - `Base { get; init; } -> BaseId` — The base it stands in; `BaseId.None` when none.
 - `BaseIndex { get; init; } -> int` — That base's record index this session; -1 when none.
 - `CraftsLoaded { get; init; } -> int` — Complete crafts of the selected recipe its inputs hold now (as the game counts them).
-- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15): the name of the item that places it ("Charcoal Kiln"), else its...
+- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15), never null or empty since 0.2.0-dev.31.35: the name of the item that...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `StationInfo.DisplayName` comes from.
 - `Duration { get; init; } -> TimeSpan` — The cycle in progress' duration (its own recipe), else one cycle of the selected recipe; scaled by the server's...
 - `Entity { get; init; } -> EntityId` — The station.
 - `IsRunning { get; } -> bool` — A cycle runs.
@@ -182,7 +188,8 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 ## StationRecipe `0.2.6` — A recipe as a station runs it.
 - `StationRecipe(uint Id, uint Workshop, IReadOnlyList<StationInput> Inputs, IReadOnlyList<StationStack> Outputs, TimeSpan Duration, int WaterCharges, bool AlwaysUnlocked)`
 - `AlwaysUnlocked { get; init; } -> bool` — True when the recipe needs no knowledge (no unlock).
-- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15): its first output's (`Items.DisplayName`), else the recipe's own name...
+- `DisplayName { get; init; } -> string?` `0.2.7` — A name for players (since 0.2.0-dev.29.15), never null or empty since 0.2.0-dev.31.35: its first output's...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `StationRecipe.DisplayName` comes from.
 - `Duration { get; init; } -> TimeSpan` — One cycle, not scaled by the server's factory speed.
 - `Id { get; init; } -> uint` — The recipe id.
 - `Inputs { get; init; } -> IReadOnlyList<StationInput>` — Its inputs as the data has them (per craft).
@@ -235,6 +242,8 @@ enum: Craft, Fill, Select, UseAllOptions, Stop, Water
 - `StationStack()`
 - `StationStack(ItemId Item, int Count)`
 - `Count { get; init; } -> int` — How many of it.
+- `DisplayName { get; } -> string` `0.2.32` — The item's name for players, as `ItemInfo.DisplayName` gives it; "Nothing" for no item.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `StationStack.DisplayName` comes from.
 - `Item { get; init; } -> ItemId` — The item.
 
 ## StationState — What a station is doing: the game's `FactoryStationState`.

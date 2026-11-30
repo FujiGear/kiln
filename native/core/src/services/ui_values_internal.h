@@ -36,6 +36,7 @@
 #include "services/kiln_ui_tints.h"
 #include "services/kiln_ui_chest.h"
 #include "services/kiln_map.h"
+#include "services/kiln_ui_hudline.h"
 #include "services/kiln_ui_values.h"
 
 namespace kiln::uivalues {
@@ -131,12 +132,21 @@ struct Env {
     bool (*call_tint)(KilnUiTintFn, const KilnUiItemView*, uint32_t*, void*, KilnResult*) = nullptr;
     bool (*draw_chest)(uintptr_t, const text::GameText*, bool*) = nullptr;
     bool (*call_chest)(KilnUiChestFn, const KilnUiChestPress*, void*, KilnResult*) = nullptr;
+    // ---- kiln.ui.hudline (ui_native_hudline.cpp, 0.2.0-dev.31.35) ----
+    // fn(a, b) of the game under a structured-exception guard, *rax its return; false = it faulted.
+    bool (*call_game)(uintptr_t fn, uintptr_t a, uintptr_t b, uint64_t* rax) = nullptr;
+    // One of Kiln's rows in the +XP column, drawn as HudLineDraw says, under a structured-exception guard: false = it faulted.
+    bool (*draw_hud_line)(const struct HudLineDraw* d) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
 // kiln.map v1 (ui_map.cpp): the world map's view of each UI frame (list kListMap: its installer, row map.view)
 const KilnMapApi* map_table();
 void map_reset_for_tests();  // reset_for_tests() and the map's own state (host tests only)
+const KilnUiHudLineApi* hudline_table();
+void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
+void hudline_reset_for_tests();
+size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the game now
 Env& env();
 void logf(int level, const char* fmt, ...);
 
@@ -430,6 +440,37 @@ struct TextDraw {
     float small_size = 0;
 };
 inline constexpr int32_t kTextObjectBytes = 0x150;
+// One of kiln.ui.hudline's rows in the HUD's +XP column, drawn the way XpLineDraw draws its label (client 0xcf9f11..
+// 0xcf9fab; sigdb @ui/XpLineDraw.label): ChildFrame(frame, 0); NativeTextLine(object, text, style, 0); object[shown] = 1;
+// flags |= 8 and the size field = the small font size; Margins(node, margins); Plate(frame); NativeTextDraw(object);
+// UiFrameEnd(frame). Offsets are inside the game's 0x150-byte text object; the frame object is 0x28 bytes.
+struct HudLineDraw {
+    uintptr_t child_fn = 0, line_fn = 0, margins_fn = 0, plate_fn = 0, draw_fn = 0, end_fn = 0;
+    uintptr_t style = 0;  // the style record inside the UI bundle
+    text::GameText text{};
+    int32_t shown = 0, node = 0, flags = 0, size_field = 0;
+    float small_size = 0;
+    uint8_t margins[16] = {};
+};
+// NativeTextLine opens a child on its text object and closes it before returning. Only unwind that child
+// for a fault after its begin returned and before its end began. Never retry a partially executed pop.
+// The measured constructor interval and frame flags are pinned by test_xp_line.py for this client.
+inline void end_faulted_hud_row(const HudLineDraw& d, uint8_t* row, uint8_t* obj, const uintptr_t* stack, size_t depth,
+                                bool (*end)(uintptr_t, void*)) {
+    if (obj[0x14] && !obj[0x16]) {
+        for (size_t i = 0; i < depth; ++i) {
+            const uintptr_t offset = stack[i] - d.line_fn;
+            // A caller return address at +0x29 means the child constructor is still running.
+            if (offset >= (i == 0 ? 0x29u : 0x2au) && offset <= 0x17au) {
+                if (end(d.end_fn, obj)) end(d.end_fn, row);
+                return;
+            }
+        }
+        // An unconfirmed or partially popped inner frame makes an outer pop unsafe.
+        return;
+    }
+    end(d.end_fn, row);
+}
 // A provider registered with KUI_LINES_IN_GAME_TOOLTIP: installs the native sites once when ui.tooltip.lines is
 // available (false = the lines stay in the details window).
 bool tooltip_lines_request();

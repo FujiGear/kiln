@@ -32,6 +32,7 @@
 #include "../src/services/ui_item_detail.cpp"
 #include "../src/services/ui_native_tints.cpp"
 #include "../src/services/ui_native_chest.cpp"
+#include "../src/services/ui_native_hudline.cpp"
 
 using namespace kiln::uivalues;
 
@@ -3003,6 +3004,7 @@ void write_layout_validation() {
 #include "ui_item_detail_test.inc"
 #include "ui_native_tints_test.inc"
 #include "ui_native_chest_test.inc"
+#include "ui_native_hudline_test.inc"
 #include "ui_slot_subscription_compat_test.inc"
 #include "ui_values_gate_test.inc"
 }  // namespace
@@ -3061,6 +3063,7 @@ int main() {
     item_detail_tests();
     native_tints_tests();
     native_chest_tests();
+    native_hudline_tests();
     slot_subscription_compat_tests();
     gate_noted_tests();
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

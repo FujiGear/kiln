@@ -24,7 +24,9 @@ internal static partial class Ops
                     var o = new JsonObject { ["item"] = s.Item.Value, ["count"] = s.Count };
                     if (!s.ItemEntity.IsNone) o["pide"] = s.ItemEntity.Value;
                     if (s.IsGear) { o["level"] = s.Level; o["rarity"] = s.Rarity?.ToString(); o["equipped"] = s.IsEquipped; }
-                    if (Items.Get(s.Item) is { } info) o["name"] = info.DisplayName ?? mod.GetValueOrDefault(info.Name) ?? info.Label;
+                    var info = s.Item.IsNone ? null : Items.Get(s.Item);
+                    if (info is not null) o["name"] = ItemName(info, mod);
+                    if (!s.Item.IsNone) o["displayName"] = info is not null ? ItemDisplayName(info, mod) : s.DisplayName;
                     slots.Add(o);
                 }
                 inventories.Add(new JsonObject { ["link"] = i + 1, ["entity"] = entity.Value, ["category"] = category.ToString(), ["slots"] = slots });
@@ -63,23 +65,39 @@ internal static partial class Ops
         {
             var q = req["q"]?.GetValue<string>() ?? throw new AdminError("q required");
             var mod = ModItemNames();
-            var hits = Items.Search(q, 50).ToList();
-            foreach (var (debug, shown) in mod)
-                if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
-                    !hits.Any(h => h.Id == extra.Id))
-                    hits.Add(extra);
-            return new JsonArray([.. hits.Select(i => (JsonNode)ItemHitJson(i, mod))]);
+            return new JsonArray([.. ItemsCalled(q, mod).Select(i => (JsonNode)ItemHitJson(i, mod))]);
         });
+    }
+
+    /// <summary>The items found by a text, as the admin pages search them (item_search, content_search): by the name
+    /// players see or the debug name (Items.Search), then a mod's items by the names their definitions give them. At
+    /// most 50.</summary>
+    internal static List<ItemInfo> ItemsCalled(string q, IReadOnlyDictionary<string, string> modNames)
+    {
+        var hits = Items.Search(q, 50).ToList();
+        foreach (var (debug, shown) in modNames)
+            if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
+                !hits.Any(h => h.Id == extra.Id))
+                hits.Add(extra);
+        return hits;
     }
 
     /// <summary>One item_search hit. <c>category</c> and <c>rarity</c> are the enums' names (ItemCategory, ItemRarity); a
     /// value a game update added that they do not name yet is its number as text.</summary>
     internal static JsonObject ItemHitJson(ItemInfo i, IReadOnlyDictionary<string, string> modNames) => new()
     {
-        ["id"] = i.Id.Value, ["name"] = i.DisplayName ?? modNames.GetValueOrDefault(i.Name) ?? i.Name, ["debug"] = i.Name, ["gear"] = i.IsGear,
+        ["id"] = i.Id.Value, ["name"] = ItemName(i, modNames), ["debug"] = i.Name, ["gear"] = i.IsGear,
         ["category"] = EnumName(i.Category), ["rarity"] = EnumName(i.Rarity), ["maxStack"] = i.MaxStack,
         ["levelMin"] = i.LevelMin, ["levelMax"] = i.LevelMax, ["blueprint"] = i.IsBlueprint,
+        ["displayName"] = ItemDisplayName(i, modNames),
     };
+
+    /// <summary>What players call an item: the name of the catalog Kiln ships, else the name its mod's definition gives
+    /// it. Null where nobody has a name for it (the caller then sends none, or the debug name where an op always did).
+    /// Since 0.2.0-dev.31.35 <see cref="ItemInfo.DisplayName"/> is never null: a name only made from the debug name
+    /// (<see cref="DisplayNameSource.Derived"/>) counts as none here.</summary>
+    internal static string? ItemShownName(ItemInfo i, IReadOnlyDictionary<string, string> modNames) =>
+        i.DisplayNameSource != DisplayNameSource.Derived ? i.DisplayName : modNames.GetValueOrDefault(i.Name) is { Length: > 0 } mod ? mod : null;
 
     private static string EnumName<T>(T value) where T : struct, Enum =>
         Enum.IsDefined(value) ? value.ToString() : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -107,4 +125,16 @@ internal static partial class Ops
 
         static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
     }
+
+    /// <summary>What players call an item, never null and never its debug name as it stands (since 0.2.0-dev.31.35; the
+    /// <c>displayName</c> of item_search hits and inventory slots): <see cref="ItemInfo.DisplayName"/> (the game's text,
+    /// Kiln's shipped name, the name the mod's definition gives), with the mods' definition names by debug name before a
+    /// name made from the debug name (<see cref="DisplayNames.FromDebugName"/>).</summary>
+    internal static string ItemDisplayName(ItemInfo i, IReadOnlyDictionary<string, string> modNames) =>
+        i.DisplayNameSource == DisplayNameSource.Derived && modNames.GetValueOrDefault(i.Name) is { Length: > 0 } mod ? mod : i.DisplayName;
+
+    /// <summary>The <c>name</c> of item_search hits and inventory slots, as before 0.2.0-dev.31.35: a name a source has
+    /// (<see cref="ItemInfo.DisplayName"/> unless it is only derived), else the mods' definition name by debug name, else
+    /// the debug name itself (<c>displayName</c> is the one that is never a debug name).</summary>
+    internal static string ItemName(ItemInfo i, IReadOnlyDictionary<string, string> modNames) => ItemShownName(i, modNames) ?? i.Name;
 }

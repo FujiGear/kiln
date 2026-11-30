@@ -99,6 +99,18 @@ fn a_pack_starts_from_a_profile_or_empty_and_ids_stay_unique() {
 }
 
 #[test]
+fn capture_refuses_a_non_regular_schema_snapshot() {
+    let t = tmp("schema-file");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let cfg = studio::config_dir(&dirs, &st.source.profile);
+    let path = kiln_manage::config::snapshot_path(&cfg, "alpha.json");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(studio::capture_report(&dirs, &st.dir, None).unwrap_err().code, kiln_manage::ErrorCode::Refused);
+}
+
+#[test]
 fn settings_are_captured_from_the_profile_against_the_mods_defaults() {
     let t = tmp("capture");
     let dirs = DataDirs::at(t.0.join("data"));
@@ -344,4 +356,216 @@ fn a_loaded_test_instance_goes_back_to_the_packs_profile_before_it_is_replaced()
     studio::test_end(&dirs, &st.dir, Some(&inst)).unwrap();
     assert_eq!(profile::active(&dirs, &inst).unwrap().map(|a| a.profile_id), Some(st.source.profile.clone()), "the pack's own profile is loaded again");
     assert!(profile::list(&dirs).unwrap().iter().all(|p| !p.name.ends_with("(test)")));
+}
+
+/// AlphaNovaLight 11-29: he made a pack from his profile, installed it from Crucible ("<pack> (AlphaNovaLight's
+/// pack)", a profile of its own) and played that copy, so his settings changes landed in the copy. Capture read only
+/// the pack's own profile and found nothing ("This profile has no settings files yet"). The report names the profile it
+/// reads and lists the installed copies of the pack with their settings files; the creator can take a copy's settings
+/// into the pack's profile (files that differ there are kept in backups), and Capture then offers them.
+#[test]
+fn capture_names_its_profile_and_takes_settings_from_an_installed_copy_of_the_pack() {
+    let t = tmp("copy");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let own = st.source.profile.clone();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let req = pack::InstallRequest {
+        source: kiln_manage::modpack::ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
+        consent: true,
+        allow_http: false,
+        name: Some("Ember run (Alpha's pack)".into()),
+        optional: BTreeMap::new(),
+        activate: Some(false),
+    };
+    let copy = pack::install(&dirs, None, &req, &mut NoProgress).unwrap().profile.id;
+    // the pack's own profile has no settings; the copy he plays has them
+    std::fs::remove_dir_all(dirs.profile(&own).join("config")).unwrap();
+    let cfg = dirs.profile(&copy).join("config");
+    put(&cfg, "alpha.json", br#"{ "range": 30, "smash": true }"#);
+    put(&cfg, ".schema/alpha.json", br#"{ "format": 1, "source": "kiln", "file": "alpha.json", "id": "alpha", "mod": "alpha",
+        "entries": [ { "path": "range", "type": "int", "default": 12 }, { "path": "smash", "type": "bool", "default": true } ] }"#);
+
+    let r = studio::capture_report(&dirs, &st.dir, Some(&copy)).unwrap();
+    assert_eq!(r.profile, own);
+    assert_eq!(r.profile_name.as_deref(), Some("Ember run"));
+    assert!(r.files.is_empty());
+    assert_eq!(r.copies, [studio::PackCopy { profile: copy.clone(), name: "Ember run (Alpha's pack)".into(), settings: 1, test: false, active: true }]);
+    // the copy is not the loaded profile: still listed, not active
+    assert!(!studio::capture_report(&dirs, &st.dir, Some(&own)).unwrap().copies[0].active);
+
+    // only an installed copy of this pack is taken from
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &own).unwrap_err().code, ErrorCode::NotFound);
+    let taken = studio::take_settings(&dirs, &st.dir, &copy).unwrap();
+    assert_eq!(taken.files, ["alpha.json"]);
+    assert!(taken.kept.is_none(), "nothing of the pack's profile was replaced");
+    let r = studio::capture_report(&dirs, &st.dir, None).unwrap();
+    let alpha = r.files.iter().find(|f| f.path == "alpha.json").unwrap();
+    assert!(alpha.defaults, "the copy's .schema snapshot came along");
+    assert_eq!(alpha.keys.iter().map(|k| (k.key.as_str(), k.value.clone())).collect::<Vec<_>>(), [("range", serde_json::json!(30))]);
+
+    // a file of the pack's profile that differs is kept aside, not lost
+    put(&dirs.profile(&own).join("config"), "alpha.json", br#"{ "range": 99 }"#);
+    let again = studio::take_settings(&dirs, &st.dir, &copy).unwrap();
+    let kept = again.kept.expect("the replaced file is kept");
+    assert_eq!(std::fs::read_to_string(kept.join("alpha.json")).unwrap(), r#"{ "range": 99 }"#);
+    assert!(std::fs::read_to_string(dirs.profile(&own).join("config/alpha.json")).unwrap().contains("30"));
+
+    // a copy without settings files: nothing to take
+    std::fs::remove_dir_all(&cfg).unwrap();
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::NotFound);
+}
+
+/// The pack built and installed as a copy ("Ember run (Alpha's pack)"), not loaded; the pack's own profile without
+/// settings, the copy with alpha.json and its .schema snapshot. -> (pack's profile, copy).
+fn with_a_copy(dirs: &DataDirs, st: &studio::Studio) -> (String, String) {
+    let built = studio::build(dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let req = pack::InstallRequest {
+        source: kiln_manage::modpack::ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
+        consent: true,
+        allow_http: false,
+        name: Some("Ember run (Alpha's pack)".into()),
+        optional: BTreeMap::new(),
+        activate: Some(false),
+    };
+    let copy = pack::install(dirs, None, &req, &mut NoProgress).unwrap().profile.id;
+    let own = st.source.profile.clone();
+    std::fs::remove_dir_all(dirs.profile(&own).join("config")).unwrap();
+    let cfg = dirs.profile(&copy).join("config");
+    put(&cfg, "alpha.json", br#"{ "range": 30, "smash": true }"#);
+    put(&cfg, ".schema/alpha.json", br#"{ "format": 1, "source": "kiln", "file": "alpha.json", "id": "alpha", "mod": "alpha",
+        "entries": [ { "path": "range", "type": "int", "default": 12 }, { "path": "smash", "type": "bool", "default": true } ] }"#);
+    (own, copy)
+}
+
+/// Review of the profile-config lane: a settings file of the pack's profile that cannot be read cannot be kept first, so
+/// it is never replaced. Taking the settings is refused before anything is written (it went on as if the file were not
+/// there and wrote over it, with no copy kept).
+#[cfg(unix)]
+#[test]
+fn take_settings_never_replaces_a_file_it_could_not_keep() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tmp("take-unreadable");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    put(&dirs.profile(&copy).join("config"), "beta/settings.ini", b"[Loot]\nchance = 9\n");
+    let cfg = dirs.profile(&own).join("config");
+    put(&cfg, "beta/settings.ini", b"[Loot]\nchance = 7\n");
+    let locked = cfg.join("beta/settings.ini");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        // root reads it anyway: nothing to check here
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        return;
+    }
+    let refused = studio::take_settings(&dirs, &st.dir, &copy);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(refused.is_err(), "refused: {refused:?}");
+    assert_eq!(std::fs::read_to_string(&locked).unwrap(), "[Loot]\nchance = 7\n", "the file it could not read stays");
+    assert!(!cfg.join("alpha.json").exists(), "nothing was written before the refusal");
+    let takes = std::fs::read_dir(dirs.backups()).into_iter().flatten().flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("studio-settings-")).count();
+    assert_eq!(takes, 0, "no backup folder of a take that did not happen");
+}
+
+/// Review of the profile-config lane: the pack's own profile is gone (deleted after the pack was made). Taking a copy's
+/// settings is refused and makes no config folder for a profile that does not exist (it wrote profiles/<id>/config/).
+#[test]
+fn take_settings_refuses_when_the_packs_profile_is_gone() {
+    let t = tmp("take-gone");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    std::fs::remove_dir_all(dirs.profile(&own)).unwrap();
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::NotFound);
+    assert!(!dirs.profile(&own).exists(), "no folder for the profile that is gone");
+}
+
+/// Review of the profile-config lane: a file the pack's profile already has the same still gets the copy's .schema
+/// snapshot when it has none, so Capture knows the mod's defaults (it offered every key as differing).
+#[test]
+fn take_settings_brings_the_snapshot_of_a_file_that_was_already_the_same() {
+    let t = tmp("take-same");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    put(&dirs.profile(&own).join("config"), "alpha.json", br#"{ "range": 30, "smash": true }"#);
+    let taken = studio::take_settings(&dirs, &st.dir, &copy).unwrap();
+    assert!(taken.kept.is_none(), "nothing differed");
+    let r = studio::capture_report(&dirs, &st.dir, None).unwrap();
+    let alpha = r.files.iter().find(|f| f.path == "alpha.json").unwrap();
+    assert!(alpha.defaults, "the copy's .schema snapshot came along");
+    assert_eq!(alpha.keys.iter().map(|k| k.key.as_str()).collect::<Vec<_>>(), ["range"], "smash is at its default: not offered");
+}
+
+#[cfg(unix)]
+#[test]
+fn take_settings_checks_settings_and_schema_directories_before_writing() {
+    let t = tmp("take-linked");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    let cfg = dirs.profile(&own).join("config");
+    let other = t.0.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::create_dir(&cfg).unwrap();
+    std::os::unix::fs::symlink(&other, cfg.join(".schema")).unwrap();
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::Refused);
+    assert!(!cfg.join("alpha.json").exists());
+    assert!(std::fs::read_dir(&other).unwrap().next().is_none());
+}
+
+#[test]
+fn capture_checks_the_profile_id_before_reading_settings() {
+    let t = tmp("capture-invalid-profile");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let mut st = studio_of(&dirs, &t.0);
+    st.source.profile = "../other".to_owned();
+    studio::write_source(&st.dir, &st.source).unwrap();
+    assert!(studio::capture_report(&dirs, &st.dir, None).is_err());
+}
+
+/// Isolate peak RSS from other tests. The old take held both 24 MiB files in memory at once.
+#[cfg(target_os = "linux")]
+#[test]
+fn take_settings_streams_large_private_files() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "KILN_STUDIO_STREAM_TEST_DATA";
+    const SIZE: u64 = 24 * 1024 * 1024;
+    if let Some(data) = std::env::var_os(CHILD) {
+        let dirs = DataDirs::at(data);
+        let source = PathBuf::from(std::env::var_os("KILN_STUDIO_STREAM_TEST_SOURCE").unwrap());
+        let copy = std::env::var("KILN_STUDIO_STREAM_TEST_COPY").unwrap();
+        let peak_kib = || {
+            std::fs::read_to_string("/proc/self/status").unwrap().lines()
+                .find_map(|s| s.strip_prefix("VmHWM:")).unwrap().split_whitespace().next().unwrap().parse::<u64>().unwrap()
+        };
+        let before = peak_kib();
+        let result = studio::take_settings(&dirs, &source, &copy).unwrap();
+        assert!(peak_kib() < before + 16 * 1024, "whole settings files stayed in memory");
+        let kept = result.kept.unwrap().join("large.ini").metadata().unwrap();
+        assert_eq!(kept.len(), SIZE);
+        assert_eq!(kept.permissions().mode() & 0o777, 0o600);
+        return;
+    }
+    let t = tmp("stream-settings");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let (own, copy) = with_a_copy(&dirs, &st);
+    for (id, size) in [(&own, SIZE), (&copy, SIZE + 1)] {
+        let cfg = dirs.profile(id).join("config");
+        put(&cfg, "large.ini", b"");
+        let file = std::fs::File::options().write(true).open(cfg.join("large.ini")).unwrap();
+        file.set_permissions(std::fs::Permissions::from_mode(0o600)).unwrap();
+        file.set_len(size).unwrap();
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "take_settings_streams_large_private_files", "--nocapture"])
+        .env(CHILD, &dirs.root).env("KILN_STUDIO_STREAM_TEST_SOURCE", &st.dir).env("KILN_STUDIO_STREAM_TEST_COPY", copy)
+        .output().unwrap();
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
+    let taken = dirs.profile(&own).join("config/large.ini").metadata().unwrap();
+    assert_eq!(taken.len(), SIZE + 1);
+    assert_eq!(taken.permissions().mode() & 0o777, 0o600);
 }

@@ -11,7 +11,7 @@ import { OfflineNote } from "../ConnectionBar";
 import { Choice, Swatches } from "../pick/controls";
 import { SteamIdPicker } from "../pick/PlayerPicker";
 import { Badge, Banner, Button, Card, EmptyState, Field, Page, PageHeader, Table, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
-import { LIMITS, PVP_MODES, nameOf, teamProblem, type PvpMode, type PvpState, type Problem, type Team, type TeamInput } from "../api/protect-admin";
+import { LIMITS, PVP_MODES, nameOf, teamColor, teamProblem, type PvpMode, type PvpState, type Problem, type Team, type TeamInput } from "../api/protect-admin";
 
 function problemText(p: Problem): string | null {
   if (!p) return null;
@@ -68,13 +68,13 @@ function TeamList({ teams, error, onEdit }: { teams: Team[]; error?: string; onE
       <Table aria-label={t("admin.teams.listTitle")} rows={teams} rowKey={(x) => x.id} maxHeight={480}
         empty={<EmptyState title={t("admin.teams.noneTitle")} hint={t("admin.teams.noneHint")} />}
         columns={[
-          { key: "n", header: t("admin.teams.name"), render: (x) => <span><span className="ka-swatch" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, background: x.color, marginRight: 6 }} /><b>{x.name}</b>{x.createdBy ? <span className="k-hint"> {t("admin.teams.byPlayer", { name: nameOf(x.createdBy, teams) })}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
+          { key: "n", header: t("admin.teams.name"), render: (x) => <span><span className="ka-swatch" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, backgroundColor: teamColor(x.color) ?? undefined, marginRight: 6 }} /><b>{x.name}</b>{x.createdBy ? <span className="k-hint"> {t("admin.teams.byPlayer", { name: nameOf(x.createdBy, teams) })}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
           { key: "m", header: t("admin.teams.members"), render: (x) => <span style={{ fontSize: 15 }}>{x.members.map((m) => nameOf(m, [x]) + (x.leaders.includes(m) ? " ★" : "")).join(", ") || <span className="k-muted">{t("admin.teams.nobody")}</span>}</span> },
           { key: "o", header: t("admin.teams.online"), width: "80px", align: "right", render: (x) => `${x.online?.length ?? 0} / ${x.members.length}` },
           { key: "f", header: t("admin.teams.friendlyFire"), width: "110px", render: (x) => (x.friendlyFire ? <Badge tone="warn">{t("admin.teams.on")}</Badge> : <Badge>{t("admin.teams.off")}</Badge>) },
           ...(canSet || canRemove ? [{
             key: "x", header: "", width: "150px", render: (x: Team) => (
-              <span className="ka-inline" style={{ gap: 4 }}>
+              <span className="ka-row-actions">
                 {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(x)}>{t("admin.teams.edit")}</Button> : null}
                 {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                   if (await confirm({ title: t("admin.teams.removeTitle", { name: x.name }), body: <p>{t("admin.teams.removeBody")}</p>, ok: t("common.remove"), danger: true })) remove.mutate({ id: x.id });

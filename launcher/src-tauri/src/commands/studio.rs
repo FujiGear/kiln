@@ -9,7 +9,7 @@ use kiln_manage::catalog::auto::{AutoCatalog, AutoState, AutoStatus};
 use kiln_manage::crucible::{Crucible, publish};
 use kiln_manage::lint::LintReport;
 use kiln_manage::modpack::pack::{self, Credit};
-use kiln_manage::modpack::studio::{self, CaptureChoice, CaptureFile, LayerFile, NewPack, PackSource, PickHit, Studio, StudioOrder, StudioSummary, TestReport};
+use kiln_manage::modpack::studio::{self, CaptureChoice, CaptureReport, LayerFile, NewPack, PackSource, PickHit, Studio, StudioOrder, StudioSummary, TakenSettings, TestReport};
 use kiln_manage::{Error, ErrorCode};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -55,20 +55,46 @@ pub async fn studio_credits_set(pack_id: String, credits: BTreeMap<String, Credi
     blocking(move || studio::set_credits(&dirs()?, &dir(&pack_id)?, &credits)).await
 }
 
-/// "Capture from my current settings": with a game whose active profile is the pack's, the game's config folder is
-/// copied back into the profile first (what the creator changed while playing).
+/// "Capture from my current settings": with a game whose active profile is the pack's (or an installed copy of it),
+/// the game's config folder is copied back into that profile first (what the creator changed while playing). The
+/// report names the profile it reads and lists the installed copies of the pack (studio::capture_report).
+/// `copy_back: false` (the tab opening): the game's loaded profile is named, nothing is copied back.
 #[tauri::command]
-pub async fn studio_capture(pack_id: String, game_id: Option<String>) -> Result<Vec<CaptureFile>, Error> {
+pub async fn studio_capture(pack_id: String, game_id: Option<String>, copy_back: Option<bool>) -> Result<CaptureReport, Error> {
     blocking(move || {
         let d = dirs()?;
         let at = dir(&pack_id)?;
-        if let Some(g) = game_id.as_deref().map(game).transpose().ok().flatten() {
-            let s = studio::read_source(&at)?;
-            if kiln_manage::profile::active(&d, &g).ok().flatten().is_some_and(|a| a.profile_id == s.profile) {
-                let _ = kiln_manage::profile::copy_back(&d, &s.profile, &g);
-            }
-        }
-        studio::capture(&d, &at)
+        let active = active_copied_back(&d, &at, game_id.as_deref(), copy_back != Some(false))?;
+        studio::capture_report(&d, &at, active.as_deref())
+    })
+    .await
+}
+
+/// The game's loaded profile, its config copied back first (`copy`) when it is the pack's profile or a copy of the pack.
+fn active_copied_back(d: &kiln_manage::paths::DataDirs, at: &std::path::Path, game_id: Option<&str>, copy: bool) -> Result<Option<String>, Error> {
+    let Some(g) = game_id.map(game).transpose()? else { return Ok(None) };
+    let Some(activation) = kiln_manage::profile::active(d, &g)? else { return Ok(None) };
+    let active = activation.profile_id;
+    let s = studio::read_source(at)?;
+    let of_pack = pack::instance(d, &active).ok().flatten().is_some_and(|i| i.pack == s.id);
+    if copy && activation.path_mode == kiln_manage::game::PathMode::Copy && (active == s.profile || of_pack) {
+        kiln_manage::profile::copy_back(d, &active, &g)?;
+    }
+    Ok(Some(active))
+}
+
+/// "Take its settings": an installed copy's settings files go into the pack's profile (studio::take_settings), then
+/// Capture reads them.
+#[tauri::command]
+pub async fn studio_take_settings(pack_id: String, from: String, game_id: Option<String>) -> Result<(TakenSettings, CaptureReport), Error> {
+    blocking(move || {
+        let d = dirs()?;
+        let at = dir(&pack_id)?;
+        let active = active_copied_back(&d, &at, game_id.as_deref(), true)?;
+        let taken = studio::take_settings(&d, &at, &from)?;
+        launcher_log("studio", &format!("{pack_id}: took {} settings file(s) from {from}{}", taken.files.len(),
+            taken.kept.as_ref().map(|k| format!("; replaced files kept in {}", k.display())).unwrap_or_default()));
+        Ok((taken, studio::capture_report(&d, &at, active.as_deref())?))
     })
     .await
 }

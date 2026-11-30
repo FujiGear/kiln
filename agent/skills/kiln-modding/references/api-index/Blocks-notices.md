@@ -4,7 +4,7 @@
 enum: None, Shown, Sent, Chat
 
 ## NoticePlace `0.2.31` — Where on the player's screen a notice shows (`Notices.ShowAt`).
-enum: BottomRight, BottomLeft, TopRight, TopLeft, TopCenter
+enum: BottomRight, BottomLeft, TopRight, TopLeft, TopCenter, GameLine `0.2.32`, Banner `0.2.32`
 
 ## NoticeResult `0.2.30` — The answer to `Notices.Show`: `NoticeResult.Ok` when the notice was shown, sent or said in chat.
 - `Delivery { get; } -> NoticeDelivery` — How it went.

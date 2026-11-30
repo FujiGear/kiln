@@ -152,8 +152,9 @@ report was AlphaNovaLight's, who found "Variant id or template name" on Kilnward
 |---|---|---|
 | `EntityPicker` (`EntityPicker.tsx`, rules in `logic.ts`) | the base: a text box that owns a list, as the ARIA combobox pattern has it (combobox, listbox, groups, options, `aria-activedescendant`). It shows the stored id's name with the id in small text under it; typing narrows the list (every word in the name, the id or the small text; keywords such as a GUID from three letters on), the arrows move, Enter picks, Esc closes the list | options from the caller: everything (narrowed here), or a server search's answer (`ranked`) |
 | `CreaturePicker` | display name, template name, the kind as groups, level, boss, "added by a mod"; stored by template name or variant id (`creature_spawn`, spawners, groups) or by GUID (`spawn`) | `creature_catalog` (one query per page), plus rows a page brings |
-| `ItemPicker`, `ItemNamePicker` | icon, name, category, level range, rarity (its colour and the word), debug name and number; stored by number (`give_item`, `spawn_item`) or by debug name (`item_edits_set`) | `item_search` (`category`, `rarity`, `maxStack`, `levelMin`, `levelMax`, `blueprint` since 0.2.0-dev.31.34; an older Kiln.Admin's hits list as before) |
-| `ContentEntryPicker`, `GameDataEntryPicker` (`EntryPicker.tsx`) | an entry found by name, in groups by kind or section; every kind at once, or one | `content_search`, `gamedata_search` |
+| `ItemPicker`, `ItemNamePicker`, `RarityChoice` | icon, name, category, level range, rarity (its colour and the word), debug name and number; the rarity to give at is one line of gems with the chosen one's word; stored by number (`give_item`, `spawn_item`) or by debug name (`item_edits_set`) | `item_search` (`category`, `rarity`, `maxStack`, `levelMin`, `levelMax`, `blueprint` since 0.2.0-dev.31.34; an older Kiln.Admin's hits list as before) |
+| `ContentEntryPicker`, `GameDataEntryPicker` (`EntryPicker.tsx`) | an entry found by name, in groups by kind or section; every kind at once, or one. A row leads with the name players see, a category and rarity, on a tile (a recipe: the icon and name of what it makes; a creature template: the creature catalog's name) | `content_search` (`display`, `item`, `icon`, `rarity`, `category`, `gear` since 0.2.0-dev.31.35; an older Kiln.Admin's hits show a guessed name), `gamedata_search` |
+| `TeamPicker`, `NamedPicker`, `PlayerHere` (`OptionPicker.tsx`) | a team with its colour, one of a few named things, the players in the world: closed sets (no raw id), where native selects stood | what the page has (`teams_list`, `bases_list`, the state push) |
 | `SteamIdPicker` (`PlayerPicker.tsx`) | a player by SteamID64: in the world first, then seen before or named in the permissions file | the state push, the admin pages' history, `permissions_get` |
 | `NodePicker` | the registered permission nodes with what they do and their default level, each mod's `mod.*`, `*` | `permissions_get`'s `nodes` |
 | `Stepper`, `Choice`, `FlagChips`, `Swatches` (`controls.tsx`) | a number between minus and plus with its unit and range (empty = "the game's value" where that exists); one of a few as a segmented control (the select above five options); several of a few as chips; a colour as swatches | - |
@@ -169,36 +170,94 @@ Rules every picker keeps:
   the id; an id the list does not have is shown as it is, with "not in this server's list".
 - **No list, no picker.** Where the session does not list the op (an older Kiln.Admin, a role whose session has no
   `creature_catalog` or `item_search`) the picker is the plain text box it replaced, with a hint that says why.
-- **Looks:** the design system's input, select, segmented control and buttons, the suggestion list's `.ka-suggest`, and
-  `.ka-picker` (the root; `.ka-pick` is the master lists'), `.ka-pick-*`, `.ka-stepper`, `.ka-flagchip`, `.ka-swatch` in `admin.css`, on the `--k-*` tokens only, so a host's
-  theme layer styles them.
+- **Looks:** the design system's input, segmented control and buttons, and `.ka-picker` (the root; `.ka-pick` is the
+  master lists'), `.ka-pick-*`, `.ka-tile`, `.ka-stepper`, `.ka-flagchip`, `.ka-swatch` in `admin.css`, on the `--k-*`
+  tokens only, so a host's theme layer styles them.
 
-**Icons.** Items have icons, creatures have none. The game ships one UI texture per item (`<debug name>_icon`), and the
-launcher's own game art already has them, made from the user's installed game (`<data>/editor-assets/icons`,
-[gameart.md](gameart.md)); the host says where they are (`AdminHost.itemIconsRoot()`: the launcher gives its
-`kiln-asset` folder `editor/`, a mod's item comes through the art's `modded/items.json`). `pick/icons.tsx` is the one
-source: `ItemIcon` by debug name, the neutral tile where there is none (a host without game art, an item without art,
-art not made yet; after three misses with no hit the folder is left alone until the page is loaded again). Nothing is
-bundled, committed or fetched from elsewhere. No picture per creature is known in the game's UI textures: the
-`*_icon` textures are items (a boss's trophy is an item too), and the map's are marker icons; the other small UI
-textures of an extraction were not checked name by name (`ls <data>/editor-assets/ui` on a launcher with game art
-settles it). The pictures of creatures Kiln can make are kiln-eml's rendered portraits
-([../emf-portraits.md](../emf-portraits.md)), a GPL component that draws from the client's render models, which a
-dedicated server's archives do not have. A creature thumbnail in the picker therefore needs a Kiln lane of its own
-(below), and is left out.
+### How a picker looks (0.2.0-dev.31.35)
+The owner's words for them: "modern, sleek, animated, and clean", and "I hate showing things like
+'Material_T2_Ore_Copper'". What follows from that, and where it is:
 
-What a creature thumbnail would take: (1) a launcher task beside "Prepare game art" that asks kiln-eml's portrait
-renderer for one still per creature template of the installed client (a few hundred templates, against the
-renderer's limit of 32 pictures a start, so batches and a cache keyed by game build), written to
-`<data>/admin-assets/creatures/<template guid>.webp`; (2) `AdminHost.creatureIconsRoot()` beside `itemIconsRoot()`; (3) for Kilnwarden on a rented
-server, which has no client: a way for the owner's launcher to hand the pictures over (an upload the panel stores), or
-no pictures there. No mod API is needed for any of it; the renderer's GPL boundary and its budget are the work.
+- **The name always wins.** A row is two lines: the name on the first, whole (it wraps before it is cut), and under
+  it, muted, the row's facts (kind, level, rarity) and its id. In 31.34 the facts and the id did not shrink, so in a
+  narrow column (Give an item's 300 px aside, Raids, Spawners, Permissions > Players) the name was squeezed to a letter
+  or to nothing.
+- **Display names lead everywhere** (`pick/names.tsx`): a row, a chosen entry, a table cell, a recipe's ingredient, an
+  entry's card and a toast show what players call the thing. A debug name is only the small second line, a search
+  key, and the `#` raw view. Where a name comes from, best first:
+  1. the host's game names in the UI language (`AdminHost.gameNames(language)`, read once per language, asked again
+     while it has none: the Kiln Launcher reads its own game art's `names/names.json`, every item in the game's 15
+     languages, by item number; Kilnwarden is to give its asset API's);
+  2. what the server says (`item_search`'s `name`, `content_search`'s and `content_entry`'s `display` since
+     0.2.0-dev.31.35, `creature_catalog`'s `display`): the catalog Kiln ships, English;
+  3. what a mod named its own item (`content_definitions`);
+  4. a readable guess made from the debug name (`prettyDebugName`: "Material_T2_Ore_Copper" → "Copper Ore (T2)"),
+     drawn as a guess (`<Name>`, `.ka-name-guess`: slanted, a little quieter, a tooltip that says what it is).
+  An entry is still found and picked by its debug name or id typed whole (`PickOption.aliases`), and the registries'
+  items, their loot data and the recipes that make them are found by the item's display name too.
+- **The open list** is drawn on the page's body (a portal, `position: fixed`; `logic.ts` `placeList`): at least 360 px
+  wide whatever its box, moved left to stay in the window, above the box where there is no room below, never clipped
+  by a scroll box, and it follows its box while it is open (not drawn while the box is scrolled out of sight:
+  `inView`). In a modal dialog it is drawn inside the dialog (`listHost`), where screen readers keep to while the
+  dialog is open. On a window 640 px wide or narrower it is a **sheet**: the
+  window's width, from under the box to the window's foot, with a grip, what it lists and a close button.
+- **Tiles** (`pick/icons.tsx`): every entry stands on a 38 px tile, a little lighter than the page, its edge in the
+  item's rarity (a boss: ember; a mod's: blue). Inside is the game's icon where the host has it, else a glyph for the
+  kind of thing (an item category, a registry or game data section, a creature kind, a permission node). The glyphs
+  are the launcher's own icon set (lucide), not game art. Creatures show their portrait where the host has one
+  (`AdminHost.creatureIconsRoot`), else their kind's glyph. Players show their initials and the online dot.
+- **Motion and states:** the list fades in (150 ms) and out (120 ms), the chosen entry's tile and id line come in,
+  rows have hover and keyboard-highlight states; while a search is on its way the list shows skeleton rows; with
+  nothing to show it says what is the matter and what to do (too few letters, no match, nothing to choose from). All
+  of it is off with `prefers-reduced-motion`.
+- **Closed sets are pickers too** (`pick/OptionPicker.tsx`, `EntityPicker`'s `closed`: no raw id): a team with its
+  colour (`TeamPicker`: a base's and a lock's owner team), a base (`NamedPicker`: a zone that follows a base), and the
+  players in the world as one-click buttons (`PlayerHere`: a zone's centre "where Brannoc stands"; a picker once
+  there are more than six). They replaced native `<select>`s.
+- **Lock an object** takes an entity id. The one op that lists objects by place is `world_chests` (the world's loot
+  chests within 64 m of a spot), so where the session has it the form lists the chests near a player or a spot picked
+  on the map, and one click takes the entity; for anything else (a chest a player built, a door, a prop) no op lists
+  it, so the id box stays and says so.
+- **Phones** (a web host's page at 390 px; the launcher's window is never that narrow): the rules hang on `.ka-page`
+  (`ui/index.tsx` `Page`: a class on every admin page's own root, so a host's `.wa-admin > ...` rules still fit) and
+  the `.ka-*` classes: two columns stack, a form goes under its table, a table scrolls sideways in its own box, a
+  field table reads as cards, and the map dialog puts the map above its side panel.
+
+**Icons.** Items have icons; creatures have portraits where a host gives them and a glyph everywhere else. The game
+ships one UI texture per item (`<debug name>_icon`), and the launcher's own game art already has them, made from the
+user's installed game (`<data>/editor-assets/icons`, [gameart.md](gameart.md)); the host says where they are
+(`AdminHost.itemIconsRoot()`: the launcher gives its `kiln-asset` folder `editor/`, a mod's item comes through the art's
+`modded/items.json`; Kilnwarden gives Kiln's asset API, `https://assets.kiln.nexus/v1/items/<build>/`, which answers the
+same `icons/<debug>_icon.webp` layout, `services/asset-api`). `pick/icons.tsx` is the one source: `ItemIcon` by debug
+name on its tile, the tile with the category's glyph where there is none (a host without game art, an item without art,
+art not made yet; after three misses with no hit the folder is left alone until the page is loaded again). A root on
+another web origin (the asset API) carries the game's art only, so no `modded/items.json` is asked of it; a root on a
+`*.localhost` name is the app's own (the launcher on Windows: `http://kiln-asset.localhost/`) and keeps its overlay.
+Nothing is bundled, committed or fetched from anywhere the host did not name.
+
+No picture per creature is known in the game's UI textures: the `*_icon` textures are items (a boss's trophy is an item
+too), and the map's are marker icons. `AdminHost.creatureIconsRoot()` (since 0.2.0-dev.31.35) names where portraits
+are, laid out as the asset API's `creatures` kind (`<template name>@64.webp`); `CreatureIcon` shows the portrait on the
+creature's tile, and without one (no root, no portrait, a mod's variant id) its kind's glyph (enemy, wildlife, animal,
+villager), or where the kind has none a drawing of the creature's type, ours: `boss` (the catalog's boss flag),
+`undead` (factions Skeleton, Fogger), `beast` (Vukah, WildBeast, Wildlife, FarmAnimal; kinds wildlife and animal),
+`humanoid` (Scavenger, Cyclops, Drak, the players' side; kind villager), else the plain creature glyph (Ancients'
+constructs, HitAll and factions the game adds later). The tile carries the type as `data-glyph`. The portraits themselves are kiln-eml's rendered stills
+([../emf-portraits.md](../emf-portraits.md)) from the client's render models, which a dedicated server's archives do not
+have: the gameart-cdn lane's PORTRAITS.md has the plan (the owner's client renders a pack per game build, the asset API
+serves it to every host).
 
 Checks: `unit/admin-pick-logic.test.ts` (search, groups, keys, raw ids, steppers), `admin-entity-picker.test.tsx` (the
 combobox as drawn, the raw-id box, the fallback), `admin-creature-picker.test.tsx`, `admin-item-picker.test.tsx`,
 `admin-entry-picker.test.tsx`, `admin-player-picker.test.tsx`, `admin-pick-controls.test.tsx`,
-`admin-pick-fields.test.tsx`, `admin-spot-pick.test.tsx`; `tests/admin-pickers.spec.ts` runs them in a real page (the
-harness as Kilnwarden for Raids > New group, the launcher's mock for the rest).
+`admin-pick-fields.test.tsx`, `admin-spot-pick.test.tsx`, `admin-pick-names.test.tsx` (where a name comes from, the
+guess, the host's game names); `tests/admin-pickers.spec.ts` runs them in a real page (the harness as Kilnwarden for
+Raids, Teams, Bases and the 390 px checks, the launcher's mock for the rest: a row's name whole in a narrow column, the
+list's place, the sheet, the states). `tests/admin-picker-goldens.spec.ts` compares golden screenshots of the key
+states at 1440 and 390 px (Linux renders; the mocks' invented content on fallback tiles, never game art; redraw with
+`--update-snapshots` after a change that is meant to be seen). `tests/admin-picker-shots.spec.ts` draws the owner's
+review set, only with `SHOTS=<dir>`; with `KILN_SHOT_ART=<the launcher's game art folder>` the shots show the game's
+own icons and names, handed to the page by request interception (read where they are, never copied).
 
 ## The @kiln/admin-ui package
 The admin pages are also a workspace package for web pages: Kilnwarden (the web panel mod, mod id `kilnwarden`,
@@ -235,7 +294,7 @@ the title; with neither, the launcher's line) the Markers tab's "No map data yet
 undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command
 `server_restart`), `itemIconsRoot()` (since 0.2.0-dev.31.34: where the game's item icons are, laid out as the launcher's
-game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
+game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()` (since 0.2.0-dev.31.35: where creature portraits are, `<template name>@64.webp`; without it a glyph), `gameNames(language)` (since 0.2.0-dev.31.35: a promise of the game's own display names in a UI language, `{items: {"<item number>": name}}`, or null; the launcher reads its game art's `names/names.json`; the pages show these before the server's English names; without it they show the server's), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
 so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
 launcher gives none, and every player is listed alike). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
 restore. Kiln.Admin's op `server_restart` is something else, a KAP request (`kapOps(call).serverRestart`), and the

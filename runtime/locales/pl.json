@@ -375,7 +375,9 @@
       "many": "Zastosowano {count} zmian (zapisane, gdy działa świat)",
       "other": "Zastosowano {count} zmian (zapisane, gdy działa świat)"
     },
-    "saved": "{id}: zapisano"
+    "saved": "{id}: zapisano",
+    "saved_restart": "{id}: zapisano, zadziała od następnego uruchomienia",
+    "pending_restart": "Zapisano. Zadziała od następnego uruchomienia (teraz: {value})."
   },
   "configpage": {
     "caption": "USTAWIENIA"

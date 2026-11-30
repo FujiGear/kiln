@@ -105,12 +105,14 @@ internal static partial class Ops
             return new JsonArray([.. Progression.UnlockedNodes(p.Entity).Select(n => (JsonNode)new JsonObject
             {
                 ["id"] = $"0x{n.Id:x8}", ["name"] = NodeName(n.Id), ["level"] = n.Level, ["maxLevel"] = n.MaxLevel, ["cost"] = n.Cost,
+                ["displayName"] = n.DisplayNameSource != DisplayNameSource.Derived ? n.DisplayName : NodeName(n.Id),
             })]);
         });
         bridge.Register("skill_tree", _ => new JsonArray([.. Progression.Tree.Select(n => (JsonNode)new JsonObject
         {
             ["id"] = $"0x{n.Id:x8}", ["name"] = NodeName(n.Id), ["type"] = n.Type.ToString(), ["class"] = ClassName(n.ClassAlignment),
             ["cost"] = n.Cost, ["maxLevel"] = n.MaxLevel, ["x"] = n.UiX, ["y"] = n.UiY,
+            ["displayName"] = n.DisplayNameSource != DisplayNameSource.Derived ? n.DisplayName : NodeName(n.Id),  // since 0.2.0-dev.31.35
         })]));
         var commands = Commands.RegisterAll(new ProgressionCommands());
         log.Info($"progression ops on ({Progression.Status}); chat commands: {string.Join(", ", commands.Select(c => "/" + c.Info.Name))}");

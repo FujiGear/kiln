@@ -161,6 +161,19 @@ The op table is the file bridge's (`mods/Kiln.Admin/Ops*.cs`). Changes ops make 
 like any mod's. Arguments are the request's fields; `entity` is a player's entity id unless noted. Source of
 truth for each op's arguments and result: its `Ops.*.cs` file.
 
+**Display names** (since 0.2.0-dev.31.35). Answers that name a game thing carry `displayName` beside their name fields:
+what players call it, never null and never the debug name as it stands. It is the game's own text (in the host's game
+language; English on a dedicated server that has a Kiln catalog), else Kiln's shipped name, else the mod's own name, else a
+readable name made from the debug name (`Material_T2_Ore_Copper` is "Copper Ore (T2)"); see
+[display names](../modding/display-names.md). The fields that were there keep their meaning: `name` (a name a source
+has, else the mod's name, else the debug name; on a hosting client the game's text in its language), `debug`, and
+`creature_catalog`'s `display` (the catalog's name or ""), although Kiln's own `DisplayName` members are never null or
+empty since then. The ops: `inventory` (each slot that holds an item), `item_search`, `creature_catalog`,
+`creature_near`, `creature_inspect`, `creature_set`, `gamedata_search` and `gamedata_definitions` (buffs, perks, skill
+nodes and items by the game's or the mod's name; templates, arsenals and sequences derived), `skill_nodes`, `skill_tree`
+(the ability item's name for a node the game's texts do not name here), `knowledge_npcs`, `quests_list`, `quest_state`
+and `content_entry`.
+
 | Area (file) | Op | Arguments |
 |---|---|---|
 | core (AdminMod.cs) | `ping` | - |
@@ -211,9 +224,9 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `content_set` | kind, entry, field, value |
 | | `content_reset` | kind, entry, field |
 | | `content_fields` | kind |
-| | `content_search` | kind, q, limit? |
-| | `content_entry` | kind, entry |
-| | `content_recipe` | entry |
+| | `content_search` | kind, q, limit? (answers `{id, name, modified}` and, since 0.2.0-dev.31.35, what the entry is to a player: `display` (an item's name; a recipe's: its first result's; left out where nobody has one, never the debug name), `item` (that item's number), `icon` (its debug name), `rarity`, `category`, `gear`. Items and loot are found by the item's display name too, recipes by the display name of their first result, and an entry whose display name is `q` comes first as one whose debug name is) |
+| | `content_entry` | kind, entry (the same `display`, `item`, `icon`, `rarity`, `category`, `gear` since 0.2.0-dev.31.35; a recipe's `inputs`/`outputs` and a drop table's `stacks` carry each item's `id` and `display`) |
+| | `content_recipe` | entry (stacks as `content_entry`'s) |
 | | `content_definitions` | - |
 | | `content_report` | - |
 | | `content_dump` | - |

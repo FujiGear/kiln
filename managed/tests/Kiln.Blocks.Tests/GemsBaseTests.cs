@@ -139,11 +139,14 @@ public sealed class GemsBaseTests : IDisposable
         _w.Catalog[i] = _w.Catalog[i] with { DisplayName = null };  // the item catalog knows no name for a mod's item
         _w.Names[ModGem.Value] = "Gem of Frostbite";
         Assert.Equal("Gem of Frostbite", GemReads.Get(_w, ModGem)!.DisplayName);
+        Assert.Equal(DisplayNameSource.Mod, GemReads.Get(_w, ModGem)!.DisplayNameSource);
         Assert.Equal("T1_Gem_GemOfBleeding shown", GemReads.Get(_w, Bleeding)!.DisplayName);  // a game gem: the catalog's
         GemReads.Forget();
         _w.Names.Clear();
         _w.Key++;
-        Assert.Null(GemReads.Get(_w, ModGem)!.DisplayName);  // no name of its own: null, as before
+        // no name of its own: never null since 0.2.0-dev.31.35 (a name made from its debug name), and Derived says so
+        Assert.Equal("My Mod Gem Frostbite", GemReads.Get(_w, ModGem)!.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, GemReads.Get(_w, ModGem)!.DisplayNameSource);
     }
 
     [Theory]
