@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Kiln.TamingTests;
 
+[Collection("TamingCaps")]   // its kit sets Backend.Current, process-wide: NativeTamingTests' backend raced it (displayname-reg's Linux runs)
 public sealed class ClockTests
 {
     [Theory]
