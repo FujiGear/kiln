@@ -144,7 +144,9 @@ public sealed class ConfigDisplayTagsTests : KilnTest
 
         var warnings = new List<string>();
         var (colors, items) = ConfigSchema.OptionTags(type, ["Gold", "Frost"], "colour", warnings);
-        Assert.Equal([null, "#93CDDB"], colors);  // Gold untagged: a list, not swatches
+        Assert.Equal(2, colors.Length);
+        Assert.Null(colors[0]);  // Gold untagged: a list, not swatches
+        Assert.Equal("#93CDDB", colors[1]);
         Assert.Empty(items);
         var line = Assert.Single(warnings);
         Assert.Contains("entry 'colour', option Gold: its tags could not be read", line, StringComparison.Ordinal);
