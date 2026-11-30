@@ -4612,6 +4612,7 @@
     "tab": {
       "game": "게임",
       "proxy": "프록시",
+      "launcher": "런처",
       "mods": "Kiln 모드",
       "crash": "충돌",
       "ticks": "틱 통계",

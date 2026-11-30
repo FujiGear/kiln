@@ -4703,6 +4703,7 @@
     "tab": {
       "game": "Jogo",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Mods do Kiln",
       "crash": "Travamentos",
       "ticks": "Estatísticas de tick",

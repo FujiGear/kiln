@@ -4703,6 +4703,7 @@
     "tab": {
       "game": "Spiel",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Kiln-Mods",
       "crash": "Abstürze",
       "ticks": "Tick-Werte",

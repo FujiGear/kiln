@@ -5094,6 +5094,7 @@
     "tab": {
       "game": "游戏",
       "proxy": "代理",
+      "launcher": "启动器",
       "mods": "Kiln 模组",
       "crash": "崩溃记录",
       "ticks": "模拟步统计",

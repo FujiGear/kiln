@@ -1171,7 +1171,9 @@ export interface LogFile {
   path: string;
   size: number;
   modified: string;
-  kind: "kiln" | "proxy" | "mod" | "game" | "sigdb" | "crash" | "other";
+  /** "launcher": the launcher's own `<data>/logs/launcher.log`, named "launcher.log" (kiln#164: the Logs page's
+   *  Launcher tab); listed with every target's logs, read and followed by that name. */
+  kind: "kiln" | "proxy" | "mod" | "game" | "sigdb" | "crash" | "other" | "launcher";
 }
 export interface LogChunk {
   file: string;
