@@ -13,7 +13,8 @@
 // Dim only:
 //   5 DIM    the frame's copy, decoded, the look, mixed with the picture by weight, encoded: one full-size step
 //
-// decode and encode are screen.hlsl's (the same transfer values), with the transfer passed in.
+// decode and encode are screen.hlsl's (the same transfer values), with the transfer passed in, and one more: 3, scRGB read with HDR10's
+// SDR white (chain.cpp kTransferScrgb), so that the soft clip and the look are the same light on both HDR swapchains.
 
 struct Push
 {
@@ -21,7 +22,7 @@ struct Push
     float2 source;       // the size of the texture read, in texels
     float levelScale;    // swapchain pixels per texel of the image drawn to (1, 2, 4, 8)
     uint stage;
-    uint transfer;       // 0 the view already gives linear light, 1 sRGB, 2 PQ with Rec.2020 primaries
+    uint transfer;       // 0 the view already gives linear light, 1 sRGB, 2 PQ with Rec.2020 primaries, 3 scRGB (linear, 1.0 = 80 cd/m2)
     float weight;        // how much shows, 0..1
     float4 gain;         // rgb: multiplies (linear); w: saturation
     float4 vignette;     // rgb: colour (linear); a: how much at the edge
@@ -34,6 +35,7 @@ struct Push
 
 static const float3 Luma = float3(0.2126, 0.7152, 0.0722);
 static const float PqWhite = 10000.0 / 203.0;  // SDR white, 203 cd/m2 (ITU-R BT.2408), is 1.0 here
+static const float ScrgbWhite = 203.0 / 80.0;  // the same white in scRGB, whose 1.0 is 80 cd/m2: HDR10 and scRGB calm alike
 static const float3x3 ToRec2020 = float3x3(
     0.6274040, 0.3292820, 0.0433136,
     0.0690970, 0.9195400, 0.0113612,
@@ -74,6 +76,7 @@ float3 decode(float3 v)
 {
     if (pc.transfer == 1) return srgb_decode(v);
     if (pc.transfer == 2) return mul(FromRec2020, pq_decode(v) * PqWhite);
+    if (pc.transfer == 3) return v / ScrgbWhite;
     return v;
 }
 
@@ -81,6 +84,7 @@ float3 encode(float3 c)
 {
     if (pc.transfer == 1) return srgb_encode(c);
     if (pc.transfer == 2) return pq_encode(max(mul(ToRec2020, c), 0.0) / PqWhite);
+    if (pc.transfer == 3) return c * ScrgbWhite;
     return c;
 }
 

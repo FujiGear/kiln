@@ -155,9 +155,17 @@ GAUSS = GAUSS / (GAUSS[0] + 2 * GAUSS[1:].sum())
 CLIP_T, CLIP_S = 0.6, 0.4
 
 
+SCRGB_WHITE = 203 / 80  # the backdrop reads scRGB (1.0 = 80 cd/m2) with HDR10's SDR white, 203 cd/m2, as 1.0
+
+
 def shader_transfer(fmt, cs):
-    """What the shaders read the swapchain's values as: 0 linear (the view decodes sRGB formats; scRGB), 1 sRGB in UNORM, 2 PQ."""
-    return 0 if fmt in (SRGB_BGRA, SRGB_RGBA, FLOAT16) else (2 if cs == CS_HDR10 else 1)
+    """What the backdrop reads the swapchain's values as: 0 linear (the view decodes sRGB formats), 1 sRGB in UNORM, 2 PQ, 3 scRGB at 203 cd/m2."""
+    return 0 if fmt in (SRGB_BGRA, SRGB_RGBA) else 3 if fmt == FLOAT16 else (2 if cs == CS_HDR10 else 1)
+
+
+def t_decode(t, v):
+    """The swapchain's linear values (what Screen.decode gives) into the backdrop's light: scRGB scaled to HDR10's white."""
+    return v / SCRGB_WHITE if t == 3 else v
 
 
 def t_encode(t, c):
@@ -165,6 +173,8 @@ def t_encode(t, c):
         return srgb_encode(c)
     if t == 2:
         return pq_encode(np.maximum(c @ TO_2020.T, 0) / PQ_WHITE)
+    if t == 3:
+        return c * SCRGB_WHITE
     return c
 
 
@@ -225,9 +235,9 @@ def look(b, c, px, py, W, H):
 
 
 def blur_values(b, linear, t):
-    """What the blur's last step writes (the shader's values: encoded for t 1 and 2, linear for t 0), at full weight."""
+    """What the blur's last step writes (the shader's values: encoded for t 1 and 2, linear for t 0, scRGB for t 3), at full weight."""
     H, W = linear.shape[:2]
-    l1 = halve(soft_clip(linear))
+    l1 = halve(soft_clip(t_decode(t, linear)))
     l2 = halve(l1)
     l3 = halve(l2)
     l3 = gauss(gauss(l3, 1), 0)
@@ -238,8 +248,11 @@ def blur_values(b, linear, t):
     return upsample(up1, H, W)
 
 
-def dim_linear(b, linear, weight=1.0):
+def dim_linear(b, linear, weight=1.0, t=0):
+    """The dim, in the swapchain's linear values (t 3: in scRGB's, the look worked at HDR10's white)."""
     H, W = linear.shape[:2]
+    if t == 3:
+        return dim_linear(b, linear / SCRGB_WHITE, weight) * SCRGB_WHITE
     return linear + (look(b, linear, np.arange(W) + 0.5, np.arange(H) + 0.5, W, H) - linear) * weight
 
 
@@ -627,6 +640,9 @@ for name in FORMATS:
         image = test_image(w, h, seed=5, hdr=s.fmt == FLOAT16)
         if s.fmt == A2B10:
             image[h // 2, w // 2] = [1.0, 1.0, 1.0]   # 10000 cd/m2: the soft clip keeps it from spreading
+        if s.fmt == FLOAT16:
+            image[h // 2, w // 2] = [125.0, 125.0, 125.0]  # 10000 cd/m2 in scRGB
+            image[h // 4, :] = SCRGB_WHITE                 # SDR white (203 cd/m2), as HDR10's 1.0
         before = s.pack(image)
         held, _ = s.unpack(before, w, h)
         linear = s.decode(held)
@@ -641,11 +657,19 @@ for name in FORMATS:
             # the soft clip: an HDR highlight of 10000 cd/m2 behind the menu stays under SDR white after the blur
             if s.fmt == A2B10:
                 check(float(np.max(s.decode(got))) < 1.0, f"{name}: a 10000 cd/m2 highlight stays under SDR white ({float(np.max(s.decode(got))):.3f})")
+            if s.fmt == FLOAT16:
+                # scRGB is calmed in the same light as HDR10: SDR white at 203 cd/m2, so a highlight ends under it, and a row of SDR
+                # white comes out as bright as HDR10's 1.0 would (not soft-clipped as if 80 cd/m2 were white)
+                peak = float(np.max(got))
+                check(peak < SCRGB_WHITE, f"{name}: a 10000 cd/m2 highlight stays under SDR white ({peak:.3f} < {SCRGB_WHITE:.3f})")
+                as_80 = blur_values(b, linear, 0)  # read as if 1.0 (80 cd/m2) were white: clipped from 48 cd/m2, darker
+                apart = float(np.max(np.abs(got - as_80) / np.maximum(np.abs(as_80), 0.02)))
+                check(apart > 0.2, f"{name}: not read as if 80 cd/m2 were white (differs from that by up to {apart * 100:.0f}%)")
             ask(backdrop(fade_in=0, fade_out=0, mode=DIM))
             got, drew = s.frame(image, 1.1)
             check(drew and lib.sg_drawn_mode() == DIM, f"{name}: asked again for the dim only, it changes at the next frame")
             bd = backdrop(fade_in=0, fade_out=0, mode=DIM)
-            compare(s, got, dim_linear(bd, linear), f"{name}: dimmed only")
+            compare(s, got, dim_linear(bd, linear, t=t), f"{name}: dimmed only")
             alpha = s.unpack(s.raw(image, 1.2)[0], w, h)[1]
             check(float(np.min(alpha)) == 1.0, f"{name}: the dim keeps alpha")
             # a strength under 1: the blur blended over the picture by it, in the swapchain's own values (a fade's frames are the same)
@@ -656,7 +680,7 @@ for name in FORMATS:
             compare_backdrop(s, got, s.decode(blend) if t in (1, 2) else blend, f"{name}: at strength 0.5, half over the picture")
             ask(backdrop(fade_in=0, fade_out=0, mode=DIM, strength=0.5))
             got, _ = s.frame(image, 1.4)
-            compare(s, got, dim_linear(bd, linear, 0.5), f"{name}: dimmed at strength 0.5")
+            compare(s, got, dim_linear(bd, linear, 0.5, t), f"{name}: dimmed at strength 0.5")
             # with an effect playing: the effect first, then the backdrop over the picture with it
             e = effect(tint=(1.0, 0.3, 0.3, 1.0), exposure=0.5)
             hfx = lib.sg_play(e)

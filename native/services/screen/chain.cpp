@@ -28,6 +28,9 @@ alignas(4) const unsigned char kFragment[] = {
 
 constexpr VkFormat kLevelFormat = VK_FORMAT_R16G16B16A16_SFLOAT;  // colour attachment, sampled and filtered on every Vulkan device
 constexpr uint32_t kTimes = 31;                                    // frames the GPU time is the median of
+// backdrop.hlsl's transfer for scRGB (pass.cpp's 0 on an R16G16B16A16_SFLOAT swapchain, whose 1.0 is 80 cd/m2): read with SDR white at
+// 203 cd/m2 as HDR10 is, so that the soft clip and the vignette's colour mean the same light in both
+constexpr uint32_t kTransferScrgb = 3;
 
 // shaders/backdrop.hlsl's Push, 80 bytes
 struct Push {
@@ -382,7 +385,7 @@ struct Chain::Impl {
 
     bool build_swapchain(const ChainTarget& t) {
         extent = t.extent;
-        transfer = t.transfer;
+        transfer = t.transfer == 0 && t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? static_cast<int>(kTransferScrgb) : t.transfer;
         VkResult r;
         // five sets: the copy, then each level
         VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 5}, {VK_DESCRIPTOR_TYPE_SAMPLER, 5}};
