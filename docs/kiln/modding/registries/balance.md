@@ -2,7 +2,7 @@
 
 <!-- Generated from schema/registry/balance.json by tools/registrygen/registrygen.py. Do not edit. -->
 
-The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.
+The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).
 
 Schema version 0.1.4, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 

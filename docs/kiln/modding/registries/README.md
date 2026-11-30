@@ -677,7 +677,7 @@ Every field of every registry says when an edit of it takes effect, in the schem
 |---|---|---|
 | `now` | at the next use (the next craft, roll, hit, payment) | gear numbers, recipe inputs, loot stack sizes, drop chances |
 | `worldLoad` | when a world loads: in place before the world's save is read | `items.maxStack` (a lower value cuts stacks in that save) |
-| `restart` | after a game restart: the game reads it once at start | the balance table |
+| `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
 
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
 unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fifteen fields are in that state on the

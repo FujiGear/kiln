@@ -6,7 +6,7 @@
   "version": "0.1.4",
   "stability": "experimental",
   "experimentalId": "KILNX031",
-  "doc": "The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.",
+  "doc": "The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).",
   "ids": {
     "game": "game:balance",
     "mod": "(none: one entry)",
