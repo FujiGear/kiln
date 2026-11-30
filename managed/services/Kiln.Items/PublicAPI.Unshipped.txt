@@ -107,3 +107,32 @@ static Kiln.GearLayoutSlot.operator ==(Kiln.GearLayoutSlot? left, Kiln.GearLayou
 static Kiln.GearLayoutSlot.Replace(Kiln.EquipmentSlot slot, Kiln.ItemInstanceRef worn, Kiln.SlotId returnTo, Kiln.ItemInstanceRef incoming, Kiln.SlotId source) -> Kiln.GearLayoutSlot!
 static Kiln.Items.EquipLayout(Kiln.EntityId player, Kiln.GearLayout! layout, Kiln.EquipOptions options = Kiln.EquipOptions.None) -> System.Threading.Tasks.Task<Kiln.GearLayoutResult!>!
 static Kiln.Items.ScopeOf(Kiln.EntityId player) -> Kiln.EquipmentSetScope?
+Kiln.GearLayout.Ranged.get -> Kiln.RangedLayout?
+Kiln.GearLayout.Ranged.init -> void
+Kiln.GearLayoutResult.RangedCell.get -> Kiln.SlotId
+Kiln.GearLayoutResult.RangedCell.init -> void
+Kiln.GearLayoutStatus.Unsupported = 10 -> Kiln.GearLayoutStatus
+Kiln.RangedLayout
+Kiln.RangedLayout.<Clone>$() -> Kiln.RangedLayout!
+Kiln.RangedLayout.Deconstruct(out Kiln.ItemInstanceRef Selected, out Kiln.SlotId SelectedCell, out Kiln.ItemInstanceRef Incoming, out Kiln.SlotId Source, out Kiln.SlotId FinalCell, out Kiln.SlotId ReturnTo) -> void
+Kiln.RangedLayout.Equals(Kiln.RangedLayout? other) -> bool
+Kiln.RangedLayout.FinalCell.get -> Kiln.SlotId
+Kiln.RangedLayout.FinalCell.init -> void
+Kiln.RangedLayout.Incoming.get -> Kiln.ItemInstanceRef
+Kiln.RangedLayout.Incoming.init -> void
+Kiln.RangedLayout.RangedLayout(Kiln.ItemInstanceRef Selected, Kiln.SlotId SelectedCell, Kiln.ItemInstanceRef Incoming, Kiln.SlotId Source, Kiln.SlotId FinalCell, Kiln.SlotId ReturnTo) -> void
+Kiln.RangedLayout.ReturnTo.get -> Kiln.SlotId
+Kiln.RangedLayout.ReturnTo.init -> void
+Kiln.RangedLayout.Selected.get -> Kiln.ItemInstanceRef
+Kiln.RangedLayout.Selected.init -> void
+Kiln.RangedLayout.SelectedCell.get -> Kiln.SlotId
+Kiln.RangedLayout.SelectedCell.init -> void
+Kiln.RangedLayout.Source.get -> Kiln.SlotId
+Kiln.RangedLayout.Source.init -> void
+override Kiln.RangedLayout.Equals(object? obj) -> bool
+override Kiln.RangedLayout.GetHashCode() -> int
+override Kiln.RangedLayout.ToString() -> string!
+static Kiln.RangedLayout.Clear(Kiln.ItemInstanceRef selected, Kiln.SlotId selectedCell, Kiln.SlotId returnTo = default(Kiln.SlotId)) -> Kiln.RangedLayout!
+static Kiln.RangedLayout.operator !=(Kiln.RangedLayout? left, Kiln.RangedLayout? right) -> bool
+static Kiln.RangedLayout.operator ==(Kiln.RangedLayout? left, Kiln.RangedLayout? right) -> bool
+static Kiln.RangedLayout.Select(Kiln.ItemInstanceRef selected, Kiln.SlotId selectedCell, Kiln.ItemInstanceRef incoming, Kiln.SlotId source, Kiln.SlotId finalCell, Kiln.SlotId returnTo = default(Kiln.SlotId)) -> Kiln.RangedLayout!

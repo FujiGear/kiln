@@ -45,7 +45,18 @@ struct RangedIntent {
     uint32_t want_item = 0;
     uint64_t final_cell = 0;
     uint64_t old_return = 0;
+    uint32_t expect_item = 0, expect_stamp = 0, want_stamp = 0;  // populated by the stamped ABI request
 };
+
+inline RangedIntent ranged_intent(const KilnLayoutRangedV1& r) {
+    RangedIntent out;
+    out.present = r.size != 0;
+    out.expect_cell = r.expect_cell, out.expect_pide = r.expect_entity;
+    out.source_cell = r.source_cell, out.want_pide = r.want_entity, out.want_item = r.want_item;
+    out.final_cell = r.final_cell, out.old_return = r.old_return;
+    out.expect_item = r.expect_item, out.expect_stamp = static_cast<uint32_t>(r.expect_stamp), out.want_stamp = static_cast<uint32_t>(r.want_stamp);
+    return out;
+}
 
 enum class LayoutOp : uint8_t { Remove = 1, Fill = 2, Move = 3, Deselect = 4, Select = 5 };
 
@@ -85,8 +96,9 @@ inline bool layout_slot(uint8_t game_slot) { return game_slot <= 11 || game_slot
 inline bool layout_cell(uint64_t c) { return c != 0 && (c >> 40) == 0 && KILN_SLOT_INDEX(c) < kSlotsPerPage && KILN_SLOT_INVENTORY(c) != 0; }
 
 // The request as the C ABI allows it (kiln_items_layout.h). False with the reason.
-inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64_t* empties, uint32_t empty_count, char* why, size_t cap) {
-    if (count == 0 || count > KILN_LAYOUT_MAX_SLOTS || !e) return std::snprintf(why, cap, "a layout names 1 to 20 slots"), false;
+inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64_t* empties, uint32_t empty_count, char* why, size_t cap,
+                         bool has_ranged = false) {
+    if ((!count && !has_ranged) || count > KILN_LAYOUT_MAX_SLOTS || (count && !e)) return std::snprintf(why, cap, "a layout names 1 to 20 slots, or a ranged change"), false;
     if (empty_count > KILN_LAYOUT_MAX_EMPTIES || (empty_count && !empties)) return std::snprintf(why, cap, "a layout names at most 32 empty cells"), false;
     bool seen[kSelectionSlots] = {};
     for (uint32_t i = 0; i < count; ++i) {
@@ -142,6 +154,31 @@ inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64
                 return std::snprintf(why, cap, "empty cell %u is also slot entry %u's source cell", i, k), false;
     }
     return true;
+}
+
+// Read a ranged tail only after both opt-in checks. V1 callers may allocate exactly 112 bytes.
+inline bool valid_layout_request(const KilnLayoutRequestV1* r, KilnLayoutRangedV1* ranged, char* why, size_t cap) {
+    *ranged = {};
+    if (!r || r->size < KILN_LAYOUT_REQUEST_V1_SIZE || !r->player || r->reserved ||
+        (r->flags & ~(KILN_LAYOUT_REQUEST_DRY_RUN | KILN_LAYOUT_REQUEST_RANGED)))
+        return std::snprintf(why, cap, "bad layout request size, player, flags or reserved field"), false;
+    const bool has = (r->flags & KILN_LAYOUT_REQUEST_RANGED) != 0;
+    if (has) {
+        if (r->size < sizeof(KilnLayoutRequestV1) || !r->ranged)
+            return std::snprintf(why, cap, "the ranged flag needs a 120-byte request and a ranged pointer"), false;
+        const KilnLayoutRangedV1& v = *r->ranged;
+        auto identity = [](uint32_t entity, uint32_t item, uint64_t stamp) {
+            return entity ? entity >= 1024 && entity <= 0x7FFFFFFFu && item && stamp && stamp <= UINT32_MAX : item == 0 && stamp == 0;
+        };
+        if (v.size != sizeof v || v.reserved || !identity(v.expect_entity, v.expect_item, v.expect_stamp) ||
+            !identity(v.want_entity, v.want_item, v.want_stamp) ||
+            (v.expect_entity ? !layout_cell(v.expect_cell) : v.expect_cell != 0 || v.old_return != 0) ||
+            (v.want_entity ? !layout_cell(v.source_cell) || !layout_cell(v.final_cell) : v.source_cell != 0 || v.final_cell != 0) ||
+            (v.old_return && !layout_cell(v.old_return)))
+            return std::snprintf(why, cap, "bad ranged size, reserved field, stamped identity or cell"), false;
+        *ranged = v;
+    }
+    return valid_layout(r->slots, r->slot_count, r->empty_cells, r->empty_count, why, cap, has);
 }
 
 namespace layout_detail {
@@ -245,7 +282,9 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
     uint64_t ranged_source = ranged.source_cell;
     if (ranged.present) {
         const uint32_t old_pide = old_ranged && !is_empty(*old_ranged) ? pide_of(*old_ranged) : 0;
-        if (ranged_cell != ranged.expect_cell || old_pide != ranged.expect_pide)
+        if (ranged_cell != ranged.expect_cell || old_pide != ranged.expect_pide ||
+            (ranged.expect_item && (!old_ranged || old_ranged->item != ranged.expect_item)) ||
+            (ranged.expect_stamp && stamp_of(old_pide) != ranged.expect_stamp))
             KLAY_STALE(UINT32_MAX, "the ranged selection cell or item entity is not what the layout expects");
         if (ranged_cell && (!old_ranged || is_empty(*old_ranged) || !old_pide || old_ranged->count != 1))
             KLAY_REFUSE(KILN_SET_REFUSAL_SHAPE, UINT32_MAX, "the selected ranged cell does not hold one item entity that can be deselected");
@@ -264,7 +303,8 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
             const Stack* final = stack(ranged.final_cell);
             if (final && !is_empty(*final) && final->pide == ranged.want_pide && final->item == ranged.want_item) ranged_source = ranged.final_cell;
             const Stack* incoming = stack(ranged_source);
-            if (!ranged.want_pide || !incoming || is_empty(*incoming) || incoming->pide != ranged.want_pide || incoming->item != ranged.want_item || incoming->count != 1)
+            if (!ranged.want_pide || !incoming || is_empty(*incoming) || incoming->pide != ranged.want_pide || incoming->item != ranged.want_item || incoming->count != 1 ||
+                (ranged.want_stamp && stamp_of(ranged.want_pide) != ranged.want_stamp))
                 KLAY_STALE(UINT32_MAX, "the wanted ranged item entity is not in source_cell or already in final_cell");
             if (!layout_cell(ranged_source) || !own(ranged_source))
                 KLAY_REFUSE(KILN_SET_REFUSAL_NOT_HERE, UINT32_MAX, "the ranged source must be in the player's backpack or own storages");
@@ -509,7 +549,7 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
 }
 
 // The layout as a set's entries, for the decision (PlayerEquippingEvent): what each slot gets.
-inline uint32_t layout_set_ops(const KilnLayoutSlotV1* e, uint32_t count, KilnSetOpV1* out) {
+inline uint32_t layout_set_ops(const KilnLayoutSlotV1* e, uint32_t count, KilnSetOpV1* out, const KilnLayoutRangedV1* ranged = nullptr) {
     for (uint32_t i = 0; i < count; ++i) {
         KilnSetOpV1 o{};
         o.size = sizeof o;
@@ -521,6 +561,13 @@ inline uint32_t layout_set_ops(const KilnLayoutSlotV1* e, uint32_t count, KilnSe
             o.instance_stamp = e[i].incoming_stamp;
         }
         out[i] = o;
+    }
+    if (ranged && ranged->size) {
+        KilnSetOpV1 o{};
+        o.size = sizeof o, o.equipment_slot = 12;
+        o.kind = ranged->want_entity ? 1 : 0;
+        o.item_entity = ranged->want_entity, o.item_id = ranged->want_item, o.instance_stamp = ranged->want_stamp;
+        out[count++] = o;
     }
     return count;
 }

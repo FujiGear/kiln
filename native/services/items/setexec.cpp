@@ -344,7 +344,7 @@ void set_run(const Access& a, KilnEntity player, uint8_t* tx, const SetJob& job,
         rules.slot_type = &guarded_slot_type;
         rules.accepts = &layout_accepts;
         rules.writable = &layout_writable;
-        *out = execute_layout(g, job, rules);
+        *out = execute_layout(g, job, rules, ranged_intent(job.ranged));
         return;
     }
     GameEngine g(a, player, tx, *l, &pages[0]);

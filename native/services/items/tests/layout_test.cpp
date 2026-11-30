@@ -878,6 +878,66 @@ void run_ranged_failures() {
           "a post-commit change between two empty cells of an untouched selection is indeterminate too");
 }
 
+void run_layout_request() {
+    static_assert(sizeof(KilnLayoutRangedV1) == 72);
+    static_assert(sizeof(KilnLayoutRequestV1) == 120 && offsetof(KilnLayoutRequestV1, ranged) == 112);
+    static_assert(sizeof(KilnLayoutResultV1) == 6376);  // unchanged: no outer size field, no result tail
+    KilnLayoutSlotV1 gear = lslot(kGlider, 0, 0, 0, 0, 0, 0);
+    KilnLayoutRequestV1 r{};
+    r.size = 112, r.player = P, r.slot_count = 1, r.slots = &gear;
+    r.ranged = reinterpret_cast<const KilnLayoutRangedV1*>(uintptr_t{1});
+    alignas(KilnLayoutRequestV1) uint8_t legacy[112];
+    std::memcpy(legacy, &r, sizeof legacy);
+    KilnLayoutRangedV1 out{};
+    char why[256];
+    check(valid_layout_request(reinterpret_cast<const KilnLayoutRequestV1*>(legacy), &out, why, sizeof why) && out.size == 0,
+          "request v1: a real 112-byte allocation is accepted without reading a tail");
+    r.size = sizeof r;
+    check(valid_layout_request(&r, &out, why, sizeof why) && out.size == 0, "request v2 without flag: the ranged pointer is ignored");
+    r.flags = KILN_LAYOUT_REQUEST_RANGED;
+    r.size = 112;
+    check(!valid_layout_request(&r, &out, why, sizeof why), "request ranged flag without the 120-byte tail: invalid");
+    r.size = sizeof r, r.ranged = nullptr;
+    check(!valid_layout_request(&r, &out, why, sizeof why), "request ranged flag with a null ranged pointer: invalid");
+    KilnLayoutRangedV1 ranged{};
+    ranged.size = sizeof ranged;
+    ranged.expect_entity = R1, ranged.expect_item = Staff, ranged.expect_stamp = R1 - 4000, ranged.expect_cell = slot(G1, 0);
+    ranged.want_entity = R2, ranged.want_item = Staff, ranged.want_stamp = R2 - 4000;
+    ranged.source_cell = slot(S1, 3), ranged.final_cell = slot(G1, 0), ranged.old_return = slot(S1, 3);
+    r.ranged = &ranged, r.slot_count = 0, r.slots = nullptr;
+    check(valid_layout_request(&r, &out, why, sizeof why) && out.want_entity == R2 && out.expect_stamp == R1 - 4000,
+          "request v2: zero gear slots with a ranged change carries identities, stamps and cells");
+    r.flags = 0;
+    check(!valid_layout_request(&r, &out, why, sizeof why), "request without ranged flag: zero gear slots stays invalid");
+    r.flags = KILN_LAYOUT_REQUEST_RANGED | 4u;
+    check(!valid_layout_request(&r, &out, why, sizeof why), "request unknown flag bits remain invalid");
+    r.flags = KILN_LAYOUT_REQUEST_RANGED;
+    for (int k = 0; k < 4; ++k) {
+        const KilnLayoutRangedV1 good = ranged;
+        if (k == 0) ranged.size = 8;
+        if (k == 1) ranged.reserved = 1;
+        if (k == 2) ranged.want_stamp = 1ull << 32;
+        if (k == 3) ranged.expect_entity = 1;
+        check(!valid_layout_request(&r, &out, why, sizeof why), "request ranged: bad size, reserved bits, stamp or entity is invalid");
+        ranged = good;
+    }
+    SetJob j = job_of(ranged_world(), {}, {slot(S2, 4)});
+    j.ranged = ranged;
+    check(j.is_layout(), "a ranged-only job stays a layout throughout the shared queue");
+    KilnSetOpV1 ops[kSelectionSlots]{};
+    check(layout_set_ops(nullptr, 0, ops, &ranged) == 1 && ops[0].equipment_slot == 12 && ops[0].item_entity == R2 &&
+              ops[0].instance_stamp == ranged.want_stamp, "the layout decision includes the ranged slot and desired stamped identity");
+    for (int k = 0; k < 3; ++k) {
+        FakeGame g = ranged_world();
+        KilnLayoutRangedV1 bad = ranged;
+        if (k == 0) ++bad.expect_stamp;
+        if (k == 1) bad.expect_item = Helm;
+        if (k == 2) ++bad.want_stamp;
+        const SetOutcome o = execute_layout(g, j, rules(), ranged_intent(bad));
+        check(o.status == SetStatus::StaleSnapshot && g.tx_opens == 0, "ranged item type and stamps are checked before opening the transaction");
+    }
+}
+
 void run_snapshot() {
     FakeGame g = world();
     SetModel no_roots = g.live;
@@ -939,6 +999,7 @@ void run_reader() {
 
 int main() {
     run_rules();
+    run_layout_request();
     run_snapshot();
     run_reader();
     run_deselect();

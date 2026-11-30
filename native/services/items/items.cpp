@@ -1837,6 +1837,7 @@ const KilnItemsLayoutApiV1 kLayoutTable = {
     {sizeof(KilnItemsLayoutApiV1), KILN_ITEMS_LAYOUT_VERSION},
     &t_layout_status,
     &t_layout_apply,
+    sizeof(KilnLayoutRequestV1),
 };
 
 const KilnItemsInventoryKindsApi kKindsTable = {
