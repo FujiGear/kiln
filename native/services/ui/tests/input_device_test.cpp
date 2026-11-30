@@ -39,8 +39,8 @@ static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 int main() {
     using namespace kui::device;
     static_assert(KILN_UI_DEVICE_KEYBOARD == 0 && KILN_UI_DEVICE_GAMEPAD == 1, "the header's device values");
-    static_assert(KILN_UI_GLYPHS_AUTO == 0 && KILN_UI_GLYPHS_XBOX == 1 && KILN_UI_GLYPHS_PLAYSTATION == 2 &&
-                      KILN_UI_GLYPHS_SWITCH == 3,
+    static_assert(KILN_UI_PAD_GLYPHS_AUTO == 0 && KILN_UI_PAD_GLYPHS_XBOX == 1 && KILN_UI_PAD_GLYPHS_PLAYSTATION == 2 &&
+                      KILN_UI_PAD_GLYPHS_SWITCH == 3,
                   "the header's glyph values");
 
     // ---- the last device ----
@@ -177,20 +177,20 @@ int main() {
 
     // ---- glyphs ----
     {
-        CHECK(valid_setting(KILN_UI_GLYPHS_AUTO) && valid_setting(KILN_UI_GLYPHS_SWITCH) && !valid_setting(4));
+        CHECK(valid_setting(KILN_UI_PAD_GLYPHS_AUTO) && valid_setting(KILN_UI_PAD_GLYPHS_SWITCH) && !valid_setting(4));
         CHECK(!valid_setting(0xFFFFFFFFu));
-        CHECK(from_game_style(0) == KILN_UI_GLYPHS_XBOX);
-        CHECK(from_game_style(1) == KILN_UI_GLYPHS_PLAYSTATION);
-        CHECK(from_game_style(2) == KILN_UI_GLYPHS_SWITCH);
-        CHECK(from_game_style(3) == KILN_UI_GLYPHS_AUTO && from_game_style(255) == KILN_UI_GLYPHS_AUTO);
+        CHECK(from_game_style(0) == KILN_UI_PAD_GLYPHS_XBOX);
+        CHECK(from_game_style(1) == KILN_UI_PAD_GLYPHS_PLAYSTATION);
+        CHECK(from_game_style(2) == KILN_UI_PAD_GLYPHS_SWITCH);
+        CHECK(from_game_style(3) == KILN_UI_PAD_GLYPHS_AUTO && from_game_style(255) == KILN_UI_PAD_GLYPHS_AUTO);
         // the setting wins; Auto takes what was detected; nothing detected: Xbox
-        CHECK(resolve(KILN_UI_GLYPHS_PLAYSTATION, KILN_UI_GLYPHS_SWITCH) == KILN_UI_GLYPHS_PLAYSTATION);
-        CHECK(resolve(KILN_UI_GLYPHS_XBOX, KILN_UI_GLYPHS_PLAYSTATION) == KILN_UI_GLYPHS_XBOX);
-        CHECK(resolve(KILN_UI_GLYPHS_AUTO, KILN_UI_GLYPHS_SWITCH) == KILN_UI_GLYPHS_SWITCH);
-        CHECK(resolve(KILN_UI_GLYPHS_AUTO, KILN_UI_GLYPHS_AUTO) == KILN_UI_GLYPHS_XBOX);
-        CHECK(resolve(KILN_UI_GLYPHS_AUTO, 9) == KILN_UI_GLYPHS_XBOX);
-        CHECK(resolve(9, KILN_UI_GLYPHS_PLAYSTATION) == KILN_UI_GLYPHS_PLAYSTATION);  // a bad setting is Auto
-        static_assert(resolve(KILN_UI_GLYPHS_SWITCH, 0) == KILN_UI_GLYPHS_SWITCH, "constexpr");
+        CHECK(resolve(KILN_UI_PAD_GLYPHS_PLAYSTATION, KILN_UI_PAD_GLYPHS_SWITCH) == KILN_UI_PAD_GLYPHS_PLAYSTATION);
+        CHECK(resolve(KILN_UI_PAD_GLYPHS_XBOX, KILN_UI_PAD_GLYPHS_PLAYSTATION) == KILN_UI_PAD_GLYPHS_XBOX);
+        CHECK(resolve(KILN_UI_PAD_GLYPHS_AUTO, KILN_UI_PAD_GLYPHS_SWITCH) == KILN_UI_PAD_GLYPHS_SWITCH);
+        CHECK(resolve(KILN_UI_PAD_GLYPHS_AUTO, KILN_UI_PAD_GLYPHS_AUTO) == KILN_UI_PAD_GLYPHS_XBOX);
+        CHECK(resolve(KILN_UI_PAD_GLYPHS_AUTO, 9) == KILN_UI_PAD_GLYPHS_XBOX);
+        CHECK(resolve(9, KILN_UI_PAD_GLYPHS_PLAYSTATION) == KILN_UI_PAD_GLYPHS_PLAYSTATION);  // a bad setting is Auto
+        static_assert(resolve(KILN_UI_PAD_GLYPHS_SWITCH, 0) == KILN_UI_PAD_GLYPHS_SWITCH, "constexpr");
     }
 
     // ---- the snapshot ----
@@ -218,8 +218,8 @@ int main() {
     {
         Facts f;
         f.device = KILN_UI_DEVICE_GAMEPAD;
-        f.glyph_setting = KILN_UI_GLYPHS_AUTO;
-        f.detected = KILN_UI_GLYPHS_PLAYSTATION;
+        f.glyph_setting = KILN_UI_PAD_GLYPHS_AUTO;
+        f.detected = KILN_UI_PAD_GLYPHS_PLAYSTATION;
         f.flags = KILN_UI_INPUT_LIVE | KILN_UI_INPUT_PAD_CONNECTED;
         f.pad = pad(kA | kRB, 0, 0, 0, 32767, 255, 0);
         f.frame = 42;
@@ -229,7 +229,7 @@ int main() {
         fill(f, &in);
         CHECK(in.size == sizeof(KilnUiWidgetsInput) && in.size == 88);
         CHECK(in.device == KILN_UI_DEVICE_GAMEPAD);
-        CHECK(in.glyphs == KILN_UI_GLYPHS_PLAYSTATION && in.glyph_setting == KILN_UI_GLYPHS_AUTO);
+        CHECK(in.glyphs == KILN_UI_PAD_GLYPHS_PLAYSTATION && in.glyph_setting == KILN_UI_PAD_GLYPHS_AUTO);
         CHECK(in.flags == (KILN_UI_INPUT_LIVE | KILN_UI_INPUT_PAD_CONNECTED));
         CHECK(near(in.left_trigger, 1.0f) && in.right_trigger == 0);
         CHECK(in.right_stick_x == 0 && near(in.right_stick_y, 1.0f));  // up positive
@@ -241,13 +241,13 @@ int main() {
         // a setting out of range is stored as Auto; an unknown device value as the keyboard
         f.glyph_setting = 17;
         f.device = 5;
-        f.detected = KILN_UI_GLYPHS_AUTO;
+        f.detected = KILN_UI_PAD_GLYPHS_AUTO;
         fill(f, &in);
-        CHECK(in.glyph_setting == KILN_UI_GLYPHS_AUTO && in.glyphs == KILN_UI_GLYPHS_XBOX);
+        CHECK(in.glyph_setting == KILN_UI_PAD_GLYPHS_AUTO && in.glyphs == KILN_UI_PAD_GLYPHS_XBOX);
         CHECK(in.device == KILN_UI_DEVICE_KEYBOARD);
         // the defaults before the first frame: keyboard, Xbox, nothing held, not live
         fill(Facts{}, &in);
-        CHECK(in.device == KILN_UI_DEVICE_KEYBOARD && in.glyphs == KILN_UI_GLYPHS_XBOX && in.flags == 0 &&
+        CHECK(in.device == KILN_UI_DEVICE_KEYBOARD && in.glyphs == KILN_UI_PAD_GLYPHS_XBOX && in.flags == 0 &&
               in.pad_held == 0 && in.frame == 0);
     }
     // device_frame: the frame the device last changed

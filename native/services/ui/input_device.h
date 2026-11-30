@@ -151,15 +151,15 @@ inline Scroll scroll_of(int16_t rx, int16_t ry) {
 
 // ---- glyphs ----
 
-/** A setting (KILN_UI_GLYPHS_*) as stored: anything else is not one (input.cpp refuses it). */
-constexpr bool valid_setting(uint32_t v) { return v <= KILN_UI_GLYPHS_SWITCH; }
-/** keen::ControllerButtonStyle (Xbox 0, Playstation 1, NintendoSwitch 2) as KILN_UI_GLYPHS_*; anything else: AUTO (unknown). */
-constexpr uint32_t from_game_style(uint32_t style) { return style <= 2 ? style + 1 : uint32_t{KILN_UI_GLYPHS_AUTO}; }
-/** The family hints draw: the setting, else (Auto) what was detected (KILN_UI_GLYPHS_AUTO: nothing), else Xbox. */
+/** A setting (KILN_UI_PAD_GLYPHS_*) as stored: anything else is not one (input.cpp refuses it). */
+constexpr bool valid_setting(uint32_t v) { return v <= KILN_UI_PAD_GLYPHS_SWITCH; }
+/** keen::ControllerButtonStyle (Xbox 0, Playstation 1, NintendoSwitch 2) as KILN_UI_PAD_GLYPHS_*; anything else: AUTO (unknown). */
+constexpr uint32_t from_game_style(uint32_t style) { return style <= 2 ? style + 1 : uint32_t{KILN_UI_PAD_GLYPHS_AUTO}; }
+/** The family hints draw: the setting, else (Auto) what was detected (KILN_UI_PAD_GLYPHS_AUTO: nothing), else Xbox. */
 constexpr uint32_t resolve(uint32_t setting, uint32_t detected) {
-    if (setting >= KILN_UI_GLYPHS_XBOX && setting <= KILN_UI_GLYPHS_SWITCH) return setting;
-    if (detected >= KILN_UI_GLYPHS_XBOX && detected <= KILN_UI_GLYPHS_SWITCH) return detected;
-    return KILN_UI_GLYPHS_XBOX;
+    if (setting >= KILN_UI_PAD_GLYPHS_XBOX && setting <= KILN_UI_PAD_GLYPHS_SWITCH) return setting;
+    if (detected >= KILN_UI_PAD_GLYPHS_XBOX && detected <= KILN_UI_PAD_GLYPHS_SWITCH) return detected;
+    return KILN_UI_PAD_GLYPHS_XBOX;
 }
 
 // ---- kiln.ui.widgets' input snapshot ----
@@ -188,8 +188,8 @@ inline uint32_t pad_held(const PadState& p) {
  *  kept hidden), all zero while Kiln does not have the input. */
 struct Facts {
     uint32_t device = KILN_UI_DEVICE_KEYBOARD;
-    uint32_t glyph_setting = KILN_UI_GLYPHS_AUTO;
-    uint32_t detected = KILN_UI_GLYPHS_AUTO;  // the detected family, AUTO: none
+    uint32_t glyph_setting = KILN_UI_PAD_GLYPHS_AUTO;
+    uint32_t detected = KILN_UI_PAD_GLYPHS_AUTO;  // the detected family, AUTO: none
     uint32_t flags = 0;                       // KILN_UI_INPUT_*
     PadState pad{};
     uint64_t frame = 0, device_frame = 0;
@@ -200,7 +200,7 @@ inline void fill(const Facts& f, KilnUiWidgetsInput* out) {
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->device = f.device == KILN_UI_DEVICE_GAMEPAD ? KILN_UI_DEVICE_GAMEPAD : KILN_UI_DEVICE_KEYBOARD;
-    out->glyph_setting = valid_setting(f.glyph_setting) ? f.glyph_setting : uint32_t{KILN_UI_GLYPHS_AUTO};
+    out->glyph_setting = valid_setting(f.glyph_setting) ? f.glyph_setting : uint32_t{KILN_UI_PAD_GLYPHS_AUTO};
     out->glyphs = resolve(out->glyph_setting, f.detected);
     out->flags = f.flags;
     out->left_trigger = pad::trigger(f.pad.lt);
