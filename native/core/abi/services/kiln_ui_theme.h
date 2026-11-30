@@ -468,10 +468,10 @@ typedef struct KilnUiThemeApi {
     void(KILN_CALL* preload)(void);
 
     /* sound: plays a KILN_UI_SOUND_* on the game's Ui scene through kiln.audio. KILN_OK: queued (it starts after the
-     *   game's next UI frame), or held back by its cooldown (hover: 1 s; focus, slider and typing: one per 60 ms), which
-     *   is silent on purpose. UNAVAILABLE: the player turned them off, kiln.audio is not there, or the game's
-     *   configuration does not name it (yet: the first ask starts the read). NOT_FOUND: no such KILN_UI_SOUND_*.
-     *   Any thread. */
+     *   game's next UI frame), or held back by its cooldown (hover: 1 s; focus and slider steps: one per 100 ms; typing:
+     *   one per 60 ms), which is silent on purpose. UNAVAILABLE: the player turned them off, kiln.audio is not there, or
+     *   the game's configuration does not name it (yet: the first ask starts the read). NOT_FOUND: no such
+     *   KILN_UI_SOUND_*. Any thread. */
     KilnResult(KILN_CALL* sound)(uint32_t sound);
 
     /* status: what was read (KilnUiThemeStatus; set out->size first). Any thread. */

@@ -355,13 +355,27 @@ static void sounds() {
     CHECK(l.play(KILN_UI_SOUND_HOVER, 1000, 1000));
     CHECK(!l.play(KILN_UI_SOUND_HOVER, 1500, 1000));
     CHECK(l.play(KILN_UI_SOUND_HOVER, 2000, 1000));
-    // focus moves with a held stick: one per 60 ms
+    // focus moves with a held stick or d-pad and slider steps of a drag: one per 100 ms (ImGui repeats a held key 20 times
+    // a second and a drag changes the value every frame; their clips are 0.43 to 0.55 s long, so 16 a second stacked
+    // seven deep)
     CHECK(l.play(KILN_UI_SOUND_FOCUS, 0, 1000));
     CHECK(!l.play(KILN_UI_SOUND_FOCUS, 30, 1000));
-    CHECK(l.play(KILN_UI_SOUND_FOCUS, 60, 1000));
+    CHECK(!l.play(KILN_UI_SOUND_FOCUS, 60, 1000));
+    CHECK(l.play(KILN_UI_SOUND_FOCUS, 100, 1000));
+    CHECK(l.play(KILN_UI_SOUND_SLIDER, 0, 1000) && !l.play(KILN_UI_SOUND_SLIDER, 16, 1000) && !l.play(KILN_UI_SOUND_SLIDER, 83, 1000));
+    CHECK(l.play(KILN_UI_SOUND_SLIDER, 100, 1000));
+    {  // a slider dragged for one second at 60 frames a second, its value changing every frame: ten steps heard
+        art::Limiter d;
+        int heard = 0;
+        for (uint64_t f = 0; f < 60; ++f) heard += d.play(KILN_UI_SOUND_SLIDER, 5000 + f * 1000 / 60, 1000) ? 1 : 0;
+        CHECK(heard == 10);
+    }
+    // typing with the pad letter board: one per 60 ms
+    CHECK(l.play(KILN_UI_SOUND_TEXT_ENTER, 0, 1000) && !l.play(KILN_UI_SOUND_TEXT_ENTER, 30, 1000));
+    CHECK(l.play(KILN_UI_SOUND_TEXT_ENTER, 60, 1000));
     // a confirmation or a tab change is never held back; each sound has its own clock
     CHECK(l.play(KILN_UI_SOUND_CONFIRM, 60, 1000) && l.play(KILN_UI_SOUND_CONFIRM, 61, 1000));
-    CHECK(l.play(KILN_UI_SOUND_TAB, 61, 1000) && l.play(KILN_UI_SOUND_SLIDER, 61, 1000));
+    CHECK(l.play(KILN_UI_SOUND_TAB, 61, 1000) && l.play(KILN_UI_SOUND_TAB, 62, 1000));
     CHECK(!l.play(KILN_UI_SOUND_COUNT, 0, 1000));
     // a hover cooldown of 0 (a mod's token) lets every hover through
     art::Limiter z;
@@ -408,6 +422,33 @@ static void font_metrics() {
     auto zero = sfnt(0x00010000u, 0, 980, -220);
     CHECK(fm::em_height(zero.data(), zero.size()) == 0);
     CHECK(fm::em_height(h.data(), 40) == 0);
+    // a damaged or hostile file never reads past its end (ASan): every cut, a table count of 65535, tables pointing past
+    // the end or wrapping around, and every byte of the directory and tables flipped
+    for (size_t n = 0; n < h.size(); ++n) {
+        std::vector<uint8_t> cut(h.begin(), h.begin() + static_cast<long>(n));  // its own allocation: ASan sees its end
+        CHECK(fm::em_height(cut.data(), cut.size()) == 0);  // hhea, the last table, is never whole
+    }
+    {
+        auto many = h;
+        many[4] = 0xff, many[5] = 0xff;
+        CHECK(fm::em_height(many.data(), many.size()) == 0);
+        auto past = h;
+        past[12 + 8] = 0xff, past[12 + 9] = 0xff, past[12 + 10] = 0xff, past[12 + 11] = 0xf0;  // head's offset near 4 GiB
+        CHECK(fm::em_height(past.data(), past.size()) == 0);
+        auto wrap = h;
+        wrap[28 + 12] = 0xff, wrap[28 + 13] = 0xff, wrap[28 + 14] = 0xff, wrap[28 + 15] = 0xff;  // hhea's length 4 GiB
+        CHECK(fm::em_height(wrap.data(), wrap.size()) == 0);
+        auto far = ttc;
+        far[12] = 0xff, far[13] = 0xff, far[14] = 0xff, far[15] = 0xf0;  // the collection's first font past the end
+        CHECK(fm::em_height(far.data(), far.size()) == 0);
+        for (size_t i = 0; i < h.size(); ++i)
+            for (uint8_t x : {uint8_t(0x01), uint8_t(0x80), uint8_t(0xff)}) {
+                std::vector<uint8_t> m(h);
+                m[i] ^= x;
+                const float e = fm::em_height(m.data(), m.size());
+                CHECK(e == 0 || (e > 0.5f && e < 4.0f));
+            }
+    }
     // a real font on this machine, when there is one (Noto Serif's tables say 1.362)
     std::ifstream f("/usr/share/fonts/noto/NotoSerif-Regular.ttf", std::ios::binary);
     if (f) {

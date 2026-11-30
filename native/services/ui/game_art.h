@@ -178,16 +178,19 @@ inline std::string guid_text(const uint8_t g[16]) {
     return s;
 }
 
-// ---- the sounds' cooldowns: the game's 1 s for hover (sounds.menu.mouseHoverTimeout), and a short gap for the sounds
-// a held key, a stick or a drag repeats (focus moves, slider steps, typing) so they do not stack into noise ----
-inline constexpr uint64_t kRepeatGapMs = 60;
+// ---- the sounds' cooldowns: the game's 1 s for hover (sounds.menu.mouseHoverTimeout), and a gap for the sounds a held
+// key, a stick or a drag repeats so they do not stack into noise: focus moves and slider steps one per 100 ms (ImGui repeats
+// a held key 20 times a second, a dragged slider changes every frame; their clips last 0.43 to 0.55 s: at 16 a second they
+// stacked seven deep), typing one per 60 ms (one press each) ----
+inline constexpr uint64_t kRepeatGapMs = 100;
+inline constexpr uint64_t kTypingGapMs = 60;
 inline uint64_t cooldown_ms(uint32_t sound, uint64_t hover_ms) {
     switch (sound) {
         case KILN_UI_SOUND_HOVER: return hover_ms;
         case KILN_UI_SOUND_FOCUS:
-        case KILN_UI_SOUND_SLIDER:
+        case KILN_UI_SOUND_SLIDER: return kRepeatGapMs;
         case KILN_UI_SOUND_TEXT_ENTER:
-        case KILN_UI_SOUND_TEXT_DELETE: return kRepeatGapMs;
+        case KILN_UI_SOUND_TEXT_DELETE: return kTypingGapMs;
         default: return 0;
     }
 }
