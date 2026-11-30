@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Host tests of kiln.client's building input (src/services/client_building_input.cpp):
 // the members' refusals and argument rules, latest-id ownership, the producer's press and release on a stand-in
-// ClientPlayerInput, cancel after press or dispatch, the exact-target dismantle, the 5 s timeout, producer stop and
-// reload, session end, owner retirement, and the producer's thread rules (it never waits for a caller, allocates nothing,
-// and callers only ever get a copied state). Run by test-client-building-input.sh (asan, tsan).
+// ClientPlayerInput, the cursor's verdict a mod's placement clears, cancel after press or dispatch, the exact-target
+// dismantle, the 5 s timeout, producer stop and reload, session end, owner retirement, and the producer's thread rules (it
+// never waits for a caller, allocates nothing, and callers only ever get a copied state). Run by
+// test-client-building-input.sh (asan, tsan).
 #include "services/client_building_input.h"
 
 #include <sanitizer/allocator_interface.h>
@@ -45,8 +46,9 @@ __attribute__((no_sanitize("address", "thread", "undefined"))) void on_free(cons
 // The layout of keen::ecs::ClientPlayerInput on client 26430625 as its reflection describes it (sigdb/types/client/
 // 5d9ef2f1...: ClientPlayerInputData.cursorInput 760, digitalInput 936, createBuildingItemAction 500,
 // buildingStockCycleAction 160; PlayerInputType MainhandAction 0, _Tap 1, _Hold 2, _Release 3, SecondaryBuildingAction 4,
-// ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40): the values sigdb's client.input_observation fixes.
-constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40};
+// ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40): the values sigdb's client.input_observation fixes; and
+// cursorInput's primaryFlags 872 (secondaryFlags at +4), sigdb's client.cursor_verdict.
+constexpr bi::Layout kLayout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872};
 constexpr size_t kRecord = 1536;
 constexpr uint64_t bit(unsigned n) { return uint64_t{1} << n; }
 
@@ -78,23 +80,26 @@ struct Record {
         std::memcpy(&v, bytes.data() + off, 4);
         return v;
     }
+    void set_u32(size_t off, uint32_t v) { std::memcpy(bytes.data() + off, &v, 4); }
 };
 // The Memory given to the producer: plain copies with a write log and switchable faults.
 struct Mem {
     bool fail_read = false, fail_write = false;
+    size_t fail_at = SIZE_MAX;  // a copy that touches this offset of the record faults (read or write)
     std::vector<std::pair<size_t, size_t>> writes;  // (offset in the record, size), in order
     uintptr_t base = 0;
     bool log = false;
+    bool faults_at(uintptr_t at, size_t n) const { return fail_at != SIZE_MAX && at - base <= fail_at && fail_at < at - base + n; }
 };
 bool mem_read(void* ctx, void* dst, uintptr_t src, size_t n) {
     auto* m = static_cast<Mem*>(ctx);
-    if (m && m->fail_read) return false;
+    if (m && (m->fail_read || m->faults_at(src, n))) return false;
     std::memcpy(dst, reinterpret_cast<const void*>(src), n);
     return true;
 }
 bool mem_write(void* ctx, uintptr_t dst, const void* src, size_t n) {
     auto* m = static_cast<Mem*>(ctx);
-    if (m && m->fail_write) return false;
+    if (m && (m->fail_write || m->faults_at(dst, n))) return false;
     if (m && m->log) m->writes.emplace_back(dst - m->base, n);
     std::memcpy(reinterpret_cast<void*>(dst), src, n);
     return true;
@@ -412,6 +417,155 @@ void undo_and_layout_bits() {
     const uint32_t place = submit_ok(A, request(KILN_BUILDING_ACTION_PLACE));
     visit(s, 3);
     check(undo37 && place != 0 && s.digital() == (bit(11) | bit(12)), "layout: another build's bit numbers are used as given");
+}
+
+// The cursor's verdict (0.2.0-dev.32.2): the game's server takes four keen::ecs::CursorFlag bits from the player's own
+// cursor (InvalidCursorTransform 0, AreaOccupied 8, InvalidSurfaceNormal 10, DisableCursor 15), so a mod's placement was
+// refused whenever the player's crosshair was invalid. Wherever a request writes its transform, both verdict words lose
+// those four bits; every other bit, every other visit and an UNDO or a SELECT stay the game's.
+constexpr uint32_t kVerdict = (1u << 0) | (1u << 8) | (1u << 10) | (1u << 15);
+constexpr uint32_t kPrimary = 0xffffffffu;           // every bit set: only the four go
+constexpr uint32_t kSecondary = kVerdict | 0x000a1002u;  // the four and a few others (bits 1, 12, 17, 19)
+
+void set_verdict(Record& r, uint32_t primary = kPrimary, uint32_t secondary = kSecondary, uint32_t at = kLayout.cursor_flags) {
+    r.set_u32(at, primary);
+    r.set_u32(at + 4, secondary);
+}
+bool verdict_is(const Record& r, uint32_t primary, uint32_t secondary, uint32_t at = kLayout.cursor_flags) {
+    return r.u32(at) == primary && r.u32(at + 4) == secondary;
+}
+constexpr uint32_t kCleared = kPrimary & ~kVerdict, kClearedSecondary = kSecondary & ~kVerdict;
+
+void cursor_verdict() {
+    check(kLayout.cursor_flags == 872 && kCleared == 0xffff7afeu && kClearedSecondary == 0x000a1002u,
+          "verdict: the words at +872 and +876, the four bits 0, 8, 10, 15");
+    // A place: cleared at its press and again at its release, where its transform is written; not at a visit in between
+    // or after it, and never while the player's own building action is down.
+    fresh();
+    const uint32_t id = submit_ok(A, request(KILN_BUILDING_ACTION_PLACE));
+    Record r;
+    set_verdict(r);
+    r.set_digital(bit(0));  // the player's own MainhandAction
+    visit(r, 1);
+    check(state_of(A, id) == KILN_BUILDING_INPUT_QUEUED && verdict_is(r, kPrimary, kSecondary),
+          "verdict: the player's own building action keeps the player's verdict");
+    r.set_digital(0);
+    Mem m;
+    m.log = true;
+    visit(r, 2, &m);
+    check(state_of(A, id) == KILN_BUILDING_INPUT_PRESSED && verdict_is(r, kCleared, kClearedSecondary),
+          "verdict: the press clears the four bits of both words, every other bit kept");
+    const std::vector<std::pair<size_t, size_t>> press{{kLayout.cursor, 112}, {kLayout.cursor_flags, 8}, {kLayout.digital, 8}};
+    check(m.writes == press, "verdict: written after the transform, before the press bits (one message carries both)");
+    set_verdict(r);  // the game's cursor program writes the player's verdict again for the next step
+    visit(r, 2);
+    check(verdict_is(r, kPrimary, kSecondary) && state_of(A, id) == KILN_BUILDING_INPUT_PRESSED,
+          "verdict: a second visit at the press's version writes nothing");
+    visit(r, 3);
+    check(state_of(A, id) == KILN_BUILDING_INPUT_DISPATCHED && verdict_is(r, kCleared, kClearedSecondary),
+          "verdict: the release clears them again, with its transform");
+    set_verdict(r);
+    visit(r, 4);
+    visit(r, 5);
+    check(verdict_is(r, kPrimary, kSecondary), "verdict: once dispatched, the player's verdict stays");
+    Record idle;
+    set_verdict(idle);
+    const auto untouched = idle.bytes;
+    visit(idle, 6);
+    check(idle.bytes == untouched, "verdict: no request, nothing cleared");
+
+    // A remove: the same at its press and its release.
+    fresh();
+    const uint32_t remove = submit_ok(A, request(KILN_BUILDING_ACTION_REMOVE));
+    Record q;
+    set_verdict(q);
+    visit(q, 1);
+    const bool pressed = state_of(A, remove) == KILN_BUILDING_INPUT_PRESSED && verdict_is(q, kCleared, kClearedSecondary);
+    set_verdict(q);
+    visit(q, 2);
+    check(pressed && state_of(A, remove) == KILN_BUILDING_INPUT_DISPATCHED && verdict_is(q, kCleared, kClearedSecondary),
+          "verdict: a remove clears them at its press and its release");
+
+    // A dismantle: at every visit of its hold, as its transform.
+    fresh();
+    g_now = 2000;
+    const uint32_t dismantle = submit_ok(A, request(KILN_BUILDING_ACTION_DISMANTLE));
+    Record d;
+    set_verdict(d);
+    visit(d, 1);
+    const bool first = verdict_is(d, kCleared, kClearedSecondary);
+    set_verdict(d);
+    g_now = 2600;
+    visit(d, 2);
+    const bool held = verdict_is(d, kCleared, kClearedSecondary) && state_of(A, dismantle) == KILN_BUILDING_INPUT_PRESSED;
+    set_verdict(d);
+    g_now = 3300;
+    visit(d, 3);
+    const bool released = verdict_is(d, kCleared, kClearedSecondary) && state_of(A, dismantle) == KILN_BUILDING_INPUT_DISPATCHED;
+    set_verdict(d);
+    visit(d, 4);
+    check(first && held && released && verdict_is(d, kPrimary, kSecondary),
+          "verdict: a dismantle clears them at every visit of its hold and at its release, then never");
+
+    // An undo writes no transform and a selection no bits: the player's verdict stays.
+    fresh();
+    const uint32_t undo = submit_ok(A, request(KILN_BUILDING_ACTION_UNDO));
+    Record u;
+    set_verdict(u);
+    visit(u, 1);
+    visit(u, 2);
+    check(undo != 0 && state_of(A, undo) == KILN_BUILDING_INPUT_DISPATCHED && verdict_is(u, kPrimary, kSecondary),
+          "verdict: an undo keeps the player's verdict");
+    fresh();
+    KilnBuildingInput select = request(KILN_BUILDING_ACTION_SELECT);
+    select.material_item_id = 3;
+    const uint32_t picked = submit_ok(A, select);
+    Record s;
+    set_verdict(s);
+    visit(s, 1);
+    check(state_of(A, picked) == KILN_BUILDING_INPUT_DISPATCHED && verdict_is(s, kPrimary, kSecondary),
+          "verdict: a selection keeps the player's verdict");
+
+    // The words follow the layout; a build without them (0: client.cursor_verdict not resolved) keeps the player's
+    // verdict and still writes the transform, as before 0.2.0-dev.32.2.
+    fresh();
+    bi::Layout moved = kLayout;
+    moved.cursor_flags = 1200;
+    bi::bind(&moved);
+    submit_ok(A, request(KILN_BUILDING_ACTION_PLACE));
+    Record o;
+    set_verdict(o);
+    set_verdict(o, kPrimary, kSecondary, 1200);
+    visit(o, 1);
+    check(verdict_is(o, kCleared, kClearedSecondary, 1200) && verdict_is(o, kPrimary, kSecondary),
+          "verdict: another build's offset is used as given");
+    fresh();
+    bi::Layout none = kLayout;
+    none.cursor_flags = 0;
+    bi::bind(&none);
+    const uint32_t old = submit_ok(A, request(KILN_BUILDING_ACTION_PLACE));
+    Record p;
+    set_verdict(p);
+    Mem pm;
+    pm.log = true;
+    visit(p, 1, &pm);
+    const bool kept_press = verdict_is(p, kPrimary, kSecondary) && p.transform(0).position[0] == 6442450944ll &&
+                            pm.writes == std::vector<std::pair<size_t, size_t>>{{kLayout.cursor, 112}, {kLayout.digital, 8}};
+    visit(p, 2);
+    check(kept_press && state_of(A, old) == KILN_BUILDING_INPUT_DISPATCHED && verdict_is(p, kPrimary, kSecondary) &&
+              p.u32(0) == 0,
+          "verdict: unresolved (0): the player's verdict stays, the transform is written, offset 0 is never touched");
+
+    // A verdict that cannot be copied ends the request cancelled, before its press bits.
+    fresh();
+    const uint32_t faulty = submit_ok(A, request(KILN_BUILDING_ACTION_PLACE));
+    Record f;
+    Mem fm;
+    fm.fail_at = kLayout.cursor_flags + 4;
+    const auto f0 = bi::stats().faults;
+    visit(f, 1, &fm);
+    check(state_of(A, faulty) == KILN_BUILDING_INPUT_CANCELLED && bi::stats().faults == f0 + 1 && f.digital() == 0,
+          "verdict: a fault on the verdict words ends the request cancelled, nothing pressed");
 }
 
 void cancels() {
@@ -1057,6 +1211,7 @@ int main() {
     physical_action_first();
     select_sequence();
     undo_and_layout_bits();
+    cursor_verdict();
     cancels();
     dismantle();
     timeouts();

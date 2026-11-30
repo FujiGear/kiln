@@ -56,7 +56,15 @@ A submit answers a `BuildingInputResult`: `Ok` means queued, never "built". Read
 - **Hooked at the first request.** Kiln hooks the game's input path only when a mod first submits, never at the start: a
   player without such a mod never has it. That first submit takes a few milliseconds more.
 - **The game decides.** Building costs, permissions and the building mode are the game's: check in your mod that the
-  player can build where you place.
+  player can build where you place. The reach is the held item's, from the character (a Flame Altar: 8 m).
+- **Not the player's crosshair (since 0.2.0-dev.32.2).** Where the player's own crosshair points (the sky, nothing, a
+  spot the game would refuse) no longer refuses your `Place`, `Remove` or `Dismantle`: Kiln clears the four bits of the
+  player's own cursor verdict that the server would take along. The server still checks the area occupied, the
+  character, zone, fog, reach, limits, materials and permission on your spot. **The surface is yours to check**: only
+  the player's client judged the surface normal. Check the surface under your spot before you place (`Crosshair.TryGet`'s
+  `Normal` when the spot came from the crosshair, else `Queries.GroundBelow` around it on the server) and refuse a wall
+  or a slope your item should not stand on. On a game build without the sigdb feature `client.cursor_verdict` the
+  player's crosshair still counts, as before ([the player's crosshair](../services/client-building-input.md#the-players-crosshair-since-020-dev322)).
 
 ## Testing
 

@@ -630,7 +630,7 @@ void core_rows(const std::filesystem::path& dir) {
         CHECK(is("client.building_input", U, KILN_CAP_REASON_SYMBOL_MISSING) && get("client.building_input").text == why &&
                   get("client.building_input").source == "core",
               "building input: no producer bound on this build: unavailable, symbol-missing, with the producer's reason");
-        static const kiln::building_input::Layout layout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40};
+        static const kiln::building_input::Layout layout{760, 936, 500, 160, 0, 1, 2, 3, 4, 5, 7, 40, 872};
         // the lazy producer: ready (an installer waits for the first request, nothing hooked) reads available
         kiln::building_input::set_installer(
             +[](kiln::building_input::Layout* l, const char**) { *l = layout; return kiln::building_input::Install::Bound; });

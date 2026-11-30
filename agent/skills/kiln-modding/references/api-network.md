@@ -48,6 +48,9 @@ server's answer, `TimedOut` after 5 s, `Cancelled`, `Unknown` = not your latest)
 whole client. Bad arguments throw `ArgumentException` (scale each in (0, 1024], a finite non-zero rotation).
 Capability `client.building_input`: a supported API on game client 26430625 (available; Kiln hooks the input path at
 the first request), `symbol-missing` on other builds, where every call throws `KilnUnavailableException`; ask
-`BuildingInput.Available` first. **Not checked in a real game yet.** Native: kiln.client `building_input_submit`,
+`BuildingInput.Available` first. Since 0.2.0-dev.32.2 the player's own crosshair no longer refuses a mod's placement
+(Kiln clears the four verdict bits the server took from it; sigdb `client.cursor_verdict`): the server still checks
+occupancy, reach and the rest, but the surface normal is the mod's to check (`Crosshair.TryGet`'s `Normal`, or
+`Queries.GroundBelow` around the spot). **Not checked in a real game yet.** Native: kiln.client `building_input_submit`,
 `_status`, `_cancel` and `KilnBuildingInput` are in the SDK's `kiln_client.h` (table 80 bytes; check `header.size`). Page:
 `docs/kiln/services/client-building-input.md`; wiki `building-input`.

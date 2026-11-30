@@ -94,8 +94,15 @@ void KILN_CALL on_input_observed(KilnRegisters* r, void*) {
     client_input::visit(r->rbp, r->r14, static_cast<KilnEntity>(r->rbx & 0xffffffffu), g_site);
 }
 
+// The player's own cursor's verdict in the record (sigdb client.cursor_verdict; docs/re/client.md, "The cursor's verdict"):
+// optional to building input. Without it a mod's placement keeps the player's verdict (positions only, as before
+// 0.2.0-dev.32.2); read_layout says why here (nullptr: the layout has the verdict words).
+constexpr const char* kVerdict = "client.cursor_verdict";
+const char* g_verdict_why = "kiln.client has not started";
+
 // The layout the producer writes and the place the version is read, from client.input_observation's constants.
-// nullptr when every one resolved inside the reflected component; else the reason.
+// nullptr when every one resolved inside the reflected component; else the reason. The verdict words (cursor_flags) are
+// filled when client.cursor_verdict resolved, else 0 with g_verdict_why.
 const char* read_layout(building_input::Layout* l) {
     struct Want {
         const char* name;
@@ -117,9 +124,25 @@ const char* read_layout(building_input::Layout* l) {
         if (!sigdb::constant(w.name, w.out) || *w.out < w.lo || *w.out > w.hi)
             return "a client.input_observation layout constant did not resolve or is outside keen::ecs::ClientPlayerInput";
     g_site = {static_cast<uint32_t>(v[0]), static_cast<uint32_t>(v[1])};
+    // The two verdict words (cursorInput.primaryFlags, secondaryFlags at +4): inside the record, over neither the two
+    // transforms nor digitalInput.
+    int64_t flags = 0;
+    if (!sigdb::feature(kVerdict) || !sigdb::constant("client/cpi.cursor_flags", &flags)) {
+        flags = 0;
+        g_verdict_why = "sigdb client.cursor_verdict (the player's own cursor verdict in ClientPlayerInput and the "
+                        "server's merge of its four bits) is not resolved on this game build";
+    } else if (flags < 1 || flags > kInput - 8 || (flags + 8 > v[2] && flags < v[2] + 112) ||
+               (flags + 8 > v[3] && flags < v[3] + 8)) {
+        flags = 0;
+        g_verdict_why = "the client.cursor_verdict constant client/cpi.cursor_flags is outside keen::ecs::ClientPlayerInput "
+                        "or over the cursor transforms or digitalInput";
+    } else {
+        g_verdict_why = nullptr;
+    }
     *l = {static_cast<uint32_t>(v[2]), static_cast<uint32_t>(v[3]), static_cast<uint32_t>(v[4]), static_cast<uint32_t>(v[5]),
           static_cast<uint8_t>(v[6]),  static_cast<uint8_t>(v[7]),  static_cast<uint8_t>(v[8]),  static_cast<uint8_t>(v[9]),
-          static_cast<uint8_t>(v[10]), static_cast<uint8_t>(v[11]), static_cast<uint8_t>(v[12]), static_cast<uint8_t>(v[13])};
+          static_cast<uint8_t>(v[10]), static_cast<uint8_t>(v[11]), static_cast<uint8_t>(v[12]), static_cast<uint8_t>(v[13]),
+          static_cast<uint32_t>(flags)};
     return nullptr;
 }
 
@@ -238,9 +261,10 @@ building_input::Install install_producer(building_input::Layout* layout, const c
     }
     *layout = g_layout_ready;
     KLOG_I("client: building input bound at its first request (observation +0x%llx; cursorInput %u, digitalInput %u, "
-           "createBuildingItemAction %u, buildingStockCycleAction %u; undo bit %u)",
+           "createBuildingItemAction %u, buildingStockCycleAction %u; undo bit %u; cursor verdict %u%s)",
            static_cast<unsigned long long>(g_observation - image().base), layout->cursor, layout->digital,
-           layout->create, layout->stock, static_cast<unsigned>(layout->undo));
+           layout->create, layout->stock, static_cast<unsigned>(layout->undo), layout->cursor_flags,
+           layout->cursor_flags ? "" : ", the player's own kept");
     return building_input::Install::Bound;
 }
 
@@ -271,6 +295,13 @@ void install_building_input() {
     building_input::set_installer(&install_producer);
     KLOG_I("client: building input ready on this build (observation +0x%llx); hooked at the first request",
            static_cast<unsigned long long>(g_observation - image().base));
+    if (layout.cursor_flags)
+        KLOG_I("client: building input: a mod's placement clears the player's own cursor verdict (ClientPlayerInput +%u, "
+               "+%u: invalid cursor, area occupied, surface normal, cursor off); the surface normal is the mod's to check",
+               layout.cursor_flags, layout.cursor_flags + 4);
+    else
+        KLOG_W("client: building input: a mod's placement keeps the player's own cursor verdict (an invalid crosshair "
+               "refuses it): %s", g_verdict_why ? g_verdict_why : "");
 }
 
 building_input::Env env_for(KilnOwner owner) {
