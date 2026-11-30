@@ -346,7 +346,8 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiPadButton.TriggerRight = 7 -> Kiln.UiPadButton
 [KILNX033]Kiln.UiPadButton.View = 8 -> Kiln.UiPadButton
 [KILNX033]Kiln.UiPadFamily
-[KILNX033]Kiln.UiPadFamily.PlayStation = 1 -> Kiln.UiPadFamily
-[KILNX033]Kiln.UiPadFamily.Switch = 2 -> Kiln.UiPadFamily
-[KILNX033]Kiln.UiPadFamily.Xbox = 0 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.PlayStation = 2 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.Switch = 3 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.Xbox = 1 -> Kiln.UiPadFamily
 [KILNX033]static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?
+[KILNX033]Kiln.UiPadFamily.Current = 0 -> Kiln.UiPadFamily
