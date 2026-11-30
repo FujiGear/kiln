@@ -624,6 +624,9 @@ public sealed unsafe class ContentEntry
 {
     private readonly ContentRegistry _registry;
 
+    // Last live output observed for this handle. A worker can name an edited recipe without reading game memory.
+    private long _recipeOutput = -1;
+
     internal ContentEntry(ContentRegistry registry, in ContentNative.Entry e)
     {
         _registry = registry;
@@ -631,6 +634,25 @@ public sealed unsafe class ContentEntry
         Name = e.Name.ToString();
         Modified = (e.Flags & 1) != 0;
         fixed (byte* g = e.Guid) Guid = new Guid(new ReadOnlySpan<byte>(g, 16));
+        if (registry.Kind == ContentKind.Recipes && Modified) _ = FirstRecipeOutput();
+    }
+
+    internal ItemId? FirstRecipeOutput()
+    {
+        if (Game.IsTickThread)
+        {
+            var t = Content.T;
+            if (t != null && t->Stacks != null)
+            {
+                ContentNative.Stack first = default;
+                uint count = 0;
+                var rc = t->Stacks((uint)Kind, Id, ContentNative.Outputs, &first, 1, &count);
+                if (rc is ContentNative.Ok or ContentNative.BufferTooSmall)
+                    Volatile.Write(ref _recipeOutput, count == 0 ? 0 : first.Item);
+            }
+        }
+        var seen = Volatile.Read(ref _recipeOutput);
+        return seen < 0 ? null : new ItemId((uint)seen);
     }
 
     /// <summary>The registry the entry belongs to.</summary>

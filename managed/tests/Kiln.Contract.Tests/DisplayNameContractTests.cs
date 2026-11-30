@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
@@ -145,5 +147,49 @@ public sealed class DisplayNameContractTests
     {
         Assert.Equal(NullabilityState.NotNull, Read(type, "DisplayName"));
         Assert.Equal(typeof(DisplayNameSource), type.GetProperty("DisplayNameSource")!.PropertyType);
+    }
+}
+
+public sealed unsafe class RecipeDisplayNameTests : FakeTableTest
+{
+    private static uint _output;
+    private static int _reads;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Stacks(uint kind, uint id, uint which, ContentNative.Stack* stacks, uint cap, uint* count)
+    {
+        _reads++;
+        *count = 1;
+        stacks[0].Item = _output;
+        return ContentNative.Ok;
+    }
+
+    [Fact]
+    public void Recipe_names_use_current_outputs_and_workers_can_read_a_modified_handle()
+    {
+        const uint logs = 722268629, copper = 731732847;
+        var table = Alloc<ContentNative.Table>();
+        table->Stacks = &Stacks;
+        Swap(typeof(Content), "_table", Box(table));
+        GameNames.UseForTests(GameNameLayout.Measured, new(), new(), new() { [7] = (0, logs) }, "en-us", null);
+        try
+        {
+            _output = copper;
+            _reads = 0;
+            var native = new ContentNative.Entry { Id = 7, Flags = 1 };
+            var recipe = new ContentEntry(Content.Recipes, in native);
+            Backend.TickThread = false;
+            var reads = _reads;
+            Assert.Equal("Copper Ore", recipe.DisplayName);
+            Assert.Equal(DisplayNameSource.Catalog, recipe.DisplayNameSource);
+            Assert.Equal(reads, _reads);
+
+            Backend.TickThread = true;
+            _output = logs;
+            Assert.Equal("Wood Logs", recipe.DisplayName);
+            _output = copper;
+            Assert.Equal("Copper Ore", recipe.DisplayName);
+        }
+        finally { GameNames.ResetForTests(); }
     }
 }

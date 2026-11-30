@@ -17,15 +17,10 @@ internal static class ContentDisplayNames
                 case ContentKind.Items or ContentKind.Loot:
                     return ItemNames.Of(e.Id, null, e.Name);
                 case ContentKind.Recipes:
-                    if (GameNames.Recipe(e.Id) is { } r)
-                    {
-                        if (r.FirstOutput.Value != 0 && ItemNames.Known(r.FirstOutput.Value, null) is { } output) return output;
-                        if (DisplayNames.GameText(r.NameTag) is { } text) return (text, DisplayNameSource.Game);
-                    }
-                    // a recipe the game's data does not list (kiln.content's new recipes): its first result, read where it may be
-                    else if (Game.IsTickThread && e.Outputs.FirstOrDefault() is { Item.IsNone: false } first &&
-                             ItemNames.Known(first.Item.Value, null) is { } made)
-                        return made;
+                    var recipe = GameNames.Recipe(e.Id);
+                    var first = e.FirstRecipeOutput() ?? (e.Modified ? null : recipe?.FirstOutput);
+                    if (first is { IsNone: false } item && ItemNames.Known(item.Value, null) is { } output) return output;
+                    if (recipe is { } r && DisplayNames.GameText(r.NameTag) is { } text) return (text, DisplayNameSource.Game);
                     break;
             }
         }
