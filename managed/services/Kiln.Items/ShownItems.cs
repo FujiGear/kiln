@@ -74,7 +74,7 @@ internal static class ShownItems
             if (ResourceFlags.TryGetValue(id, out var have)) return have;
         try
         {
-            if (!ResourceStore.Available || GameNames.AnyItemGuid(new ItemId(id)) is not { } guid || FlagsOffset() is not { } at) return null;
+            if (!ResourceStore.Available || ResourceGuid(id) is not { } guid || FlagsOffset() is not { } at) return null;
             if (ResourceStore.Read(new ResourceId(guid, ItemInfoType, 0)) is not { } bytes || FlagsIn(bytes, at) is not { } flags) return null;
             lock (Gate) ResourceFlags[id] = flags;
             return flags;
@@ -83,6 +83,16 @@ internal static class ShownItems
         {
             return null;
         }
+    }
+
+    /// <summary>The GUID of the item's ItemInfo resource: a game item's, or a kiln.content item's listed with the game's
+    /// (GameNames); else, once the game's list is read, a kiln.content item defined after that read (a mod's clone of a
+    /// shape: kiln.content's own listing). Null: not known (yet). Never waits.</summary>
+    internal static Guid? ResourceGuid(uint id)
+    {
+        var item = new ItemId(id);
+        if (GameNames.AnyItemGuid(item) is { } listed) return listed;
+        return GameNames.DataReady() ? DefinedNames.GuidOf(id) : null;
     }
 
     /// <summary>The flags of an ItemInfo's bytes at <paramref name="offset"/> (pure; host-tested); null outside them.</summary>
