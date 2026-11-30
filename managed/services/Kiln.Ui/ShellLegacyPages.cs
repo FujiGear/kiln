@@ -52,7 +52,7 @@ internal static class ShellLegacyPages
     [
         new(ShellSection.Mods, DrawMods, h => h.Add(ShellHintAction.Search, KilnText.T("shell.hints.search")).Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll")),
             f => ModManagerHost.Page.Typing(f)),
-        new(ShellSection.Settings, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.settings", DrawSettings)),
+        new(ShellSection.Settings, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.settings", u => DrawSettings(u, ctx.Scale))),
         new(ShellSection.Keys, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.keys", UiEngine.KeysTab)),
         new(ShellSection.Server, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.server", DrawServer), typing: f => ServerSection.Typing?.Invoke(f) == true),
         new(ShellSection.Conflicts, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.conflicts", u => u.TextWrapped(KilnText.T("shell.legacy.conflicts")))),
@@ -70,10 +70,9 @@ internal static class ShellLegacyPages
         page.DrawSection(ui, ctx.Content, ctx.Scale, ModManagerSection.Mods);
     }
 
-    private static void DrawSettings(UiDraw ui)
+    private static void DrawSettings(UiDraw ui, float s)
     {
-        var s = ui.Scale > 0 ? ui.Scale : 1;
-        LookPage.Draw(ui, s, (u, text, _) => u.Separator(text));
+        LookPage.Draw(ui, s, (u, text, _) => u.Separator(text));  // the shell's scale, as the old page gave it its own
         ConfigScreens.Draw(ui, "kiln");
         ui.Separator(KilnText.T("menu.sections.graphics"));
         GraphicsPage.Draw(ui);

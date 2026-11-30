@@ -797,7 +797,7 @@ internal static unsafe class UiEngine
         }
         // A text field blocks presses, but a hold that started before it still needs its release.
         if (k.TextInput != 0 && down) return false;
-        if (KilnShell.Key(k.Vk, mods, down, k.Repeat != 0, pad)) return true;  // the Kiln shell: Q / E, Escape as Back, letters
+        if (KilnShell.Key(k.Vk, mods, down, k.Repeat != 0, pad)) return true;  // the Kiln shell: Q / E, letters for its pages
         // Escape closes the top Kiln screen (the game does not see it: Kiln has the keyboard while a screen is open)
         if (k.Vk == 0x1B && down && k.Repeat == 0 && !Ui.MenuOpen)
         {
