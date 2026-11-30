@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Kiln.Network.Tests;
 
-/// <summary>EMBER #5: <see cref="NetChannel.Ready"/> and <see cref="NetChannel.ReachesServer"/> (0.2.0-dev.32), over
+/// <summary>EMBER #5: <see cref="NetChannel.Ready"/> and <see cref="NetChannel.ReachesServer"/> (0.2.0-dev.32.1), over
 /// ChannelReadyTests' loopback.</summary>
 public sealed partial class ChannelReadyTests
 {

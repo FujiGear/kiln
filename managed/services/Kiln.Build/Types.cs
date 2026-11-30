@@ -154,7 +154,7 @@ public enum BuildFlags
     /// the game's own tools and ShroudForge's voxel writes. Cells of the transient journal it sets leave the journal as a
     /// kept write's do. Not with <see cref="Transient"/> (<see cref="ArgumentException"/>). Native
     /// <c>KILN_BUILD_F_GAME_SAVE</c>; kiln.build has the bit since 0.2.0-dev.31.18 (an older one ignores it and keeps the
-    /// chunks), the managed member since 0.2.0-dev.32.</summary>
+    /// chunks), the managed member since 0.2.0-dev.32.1.</summary>
     GameSave = 1 << 6,
 }
 

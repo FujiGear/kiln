@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// NetChannel.Ready (EMBER #5, 0.2.0-dev.32): the moment a channel starts to reach a peer. A mod that sent too early got false
+// NetChannel.Ready (EMBER #5, 0.2.0-dev.32.1): the moment a channel starts to reach a peer. A mod that sent too early got false
 // (client) or nothing (server) and had to retry until an answer came; EMBER did, for 16 to 20 s in a world it hosted.
 namespace Kiln;
 

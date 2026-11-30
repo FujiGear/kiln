@@ -437,15 +437,15 @@ public static unsafe partial class Items
         /// <summary>True when the rules work here: the hooks can be installed on this game build (capability
         /// <c>items.transfer</c>) and kiln.items has not turned them off. They go off, until the game restarts, when a
         /// server-world transaction of the game's quick stack or move all does not have the layout kiln.items knows
-        /// (<see cref="Status"/>'s <c>Detail</c> names the check that failed; since 0.2.0-dev.32 the capability row says it
+        /// (<see cref="Status"/>'s <c>Detail</c> names the check that failed; since 0.2.0-dev.32.1 the capability row says it
         /// too). A hosting client's own copy of a player's transfer (its prediction) is no such transaction: since
-        /// 0.2.0-dev.32 the rules work in a world a player hosts (before, the first such transfer turned them off while this
+        /// 0.2.0-dev.32.1 the rules work in a world a player hosts (before, the first such transfer turned them off while this
         /// stayed true). Read live.</summary>
         public static bool Available => Can(Caps.Transfer) && Status3()?.TransferHooks != false;
 
         /// <summary>True when the game's sort (Sort Inventory) leaves the stacks of <see cref="Keep"/> and
         /// <see cref="KeepItem"/> rules in place here: the stack stays in its slot and the sort puts nothing over it (feature
-        /// <c>items.transfer.sort</c>; since 0.2.0-dev.32, an older Kiln answers false and its sort ignores keep rules).
+        /// <c>items.transfer.sort</c>; since 0.2.0-dev.32.1, an older Kiln answers false and its sort ignores keep rules).
         /// Only when <see cref="Available"/>. Read live.</summary>
         public static bool SortKeepsAvailable => Can(Caps.Transfer) && SortKeepsReported();
 
@@ -745,10 +745,10 @@ public enum TransferKinds
     /// <summary>Move all.</summary>
     MoveAll = 2,
     /// <summary>Quick stack and move all, and for <see cref="Items.Transfers.Keep"/> and <see cref="Items.Transfers.KeepItem"/>
-    /// also the game's sort (since 0.2.0-dev.32): a keep rule written before <see cref="Sort"/> existed keeps its stack in
+    /// also the game's sort (since 0.2.0-dev.32.1): a keep rule written before <see cref="Sort"/> existed keeps its stack in
     /// place in a sort too. Every kind, the default of every rule.</summary>
     Any = 3,
-    /// <summary>The game's sort of an inventory (Sort Inventory), since 0.2.0-dev.32: a <see cref="Items.Transfers.Keep"/>
+    /// <summary>The game's sort of an inventory (Sort Inventory), since 0.2.0-dev.32.1: a <see cref="Items.Transfers.Keep"/>
     /// or <see cref="Items.Transfers.KeepItem"/> stack stays in its slot and nothing is sorted over it, where
     /// <see cref="Items.Transfers.SortKeepsAvailable"/>. A sort moves nothing in or out, so <see cref="Items.Transfers.Deny"/>
     /// does not take it alone (<see cref="ArgumentException"/>). No <see cref="InventoryTransferEvent"/> is posted for a

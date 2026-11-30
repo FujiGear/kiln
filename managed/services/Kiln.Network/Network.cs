@@ -353,7 +353,7 @@ public sealed class NetChannel : IDisposable
     /// <see cref="SendTo{T}(NetPeer, T)"/> (server) to that peer can deliver, and that peer's messages on this channel reach
     /// its handlers. Raised again after a reconnect. Client: the main thread; server: the tick thread. A handler runs as the
     /// mod that added it and goes when that mod unloads. One added while the channel already reaches a peer is not called for
-    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). Since 0.2.0-dev.32.
+    /// it: read <see cref="ReachesServer"/> (client) or <see cref="NetPeer.HasChannel"/> (server). Since 0.2.0-dev.32.1.
     /// </summary>
     /// <example><code>
     /// var ch = Network.Channel("mymod:main", "1", required: false).Register&lt;Hello&gt;(OnHello, NetDirection.ToServer);
@@ -367,7 +367,7 @@ public sealed class NetChannel : IDisposable
     }
 
     /// <summary>Client side: this channel reaches the server now (connected to a Kiln server that has it under the same
-    /// version, handshake done): <see cref="SendToServer{T}"/> can deliver. Any thread. Since 0.2.0-dev.32.</summary>
+    /// version, handshake done): <see cref="SendToServer{T}"/> can deliver. Any thread. Since 0.2.0-dev.32.1.</summary>
     [ClientOnly]
     [AnyThread]
     public bool ReachesServer => !Closed && NetEngine.ServerLink is { State: NetPeerState.Ready } link && link.HasChannel(Name);

@@ -408,7 +408,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     public void A_game_asks_only_a_server_that_takes_requests()
     {
         HostAccess.Current = null;
-        Network.SetHandshakeProperty(ResendProperty, static () => "0");  // as a server before 0.2.0-dev.32: no such property
+        Network.SetHandshakeProperty(ResendProperty, static () => "0");  // as a server before 0.2.0-dev.32.1: no such property
         HostAccess.Current = Mod;
         Join();
         _registryExport = State(200);

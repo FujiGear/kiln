@@ -114,7 +114,7 @@ Status for displays: `ContentSync.Status` (client: state, fields, bytes), `Conte
   - Parts: each part is cut to **one kiln.net frame** (the server's max frame minus 64 bytes, about 7.9 KB), so the
     state never relies on Kiln.Network's fragmentation. A client accepts parts up to 96 KiB, at most 4096 of them.
   - Pacing: the server sends at most 48 parts per peer per server tick (about 380 KB/s).
-  - **Delivery** (since 0.2.0-dev.32, EMBER #2): a state counts as delivered to a client when the client answers it
+  - **Delivery** (since 0.2.0-dev.32.1, EMBER #2): a state counts as delivered to a client when the client answers it
     (any ack: applied, failed, refused, deferred, hosting), not when kiln.net took its parts. kiln.net drops a frame
     the game refused for 2 s (a client frozen while it loads or applies), and an older client lost frames that came
     while its game read its own channels; such a state used to be logged as sent and never sent again.
@@ -126,7 +126,7 @@ Status for displays: `ContentSync.Status` (client: state, fields, bytes), `Conte
       at once for a part missing below one that came (kiln.net keeps a channel's order, so a gap is a lost frame), and
       for parts missing at the end once nothing came for 3 s. At most 12 asks per state, 2 s apart; the server honours
       16 per state and connection and sends the asked parts at its next tick (while a big state still goes, once the
-      rest went). A server before 0.2.0-dev.32 has no
+      rest went). A server before 0.2.0-dev.32.1 has no
       handler for message 2 and no such property, so a client never asks one; an older client never asks, and this
       server's timer sends it the state again.
     - A client that has the state whole and is sent it again (its answer was lost) sends its last answer again, at most

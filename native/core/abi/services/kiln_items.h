@@ -389,7 +389,7 @@ typedef struct KilnItemsCheckedMoveRequest {
 
 /* KilnItemsStatus2.reserved bits. Older runtimes report zero and refuse the checked request flag. */
 #define KILN_ITEMS_HAS_CHECKED_MOVE 0x01u
-/* Since 0.2.0-dev.32 (EMBER #1): the game's sort (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM rules in
+/* Since 0.2.0-dev.32.1 (EMBER #1): the game's sort (Sort Inventory) leaves the stacks of KEEP_SLOT and KEEP_ITEM rules in
  * place on this build (feature items.transfer.sort; its hooks go in with the transfer hooks). Unset: a sort ignores them. */
 #define KILN_ITEMS_HAS_SORT_KEEP 0x02u
 
@@ -462,7 +462,7 @@ enum {
     KILN_TRANSFER_MOVE_ALL = 2u,
     KILN_TRANSFER_ANY = 3u,     /* quick stack and move all; as a rule's kinds also the sort (every rule made before
                                    KILN_TRANSFER_SORT existed keeps its stacks in place in a sort) */
-    KILN_TRANSFER_SORT = 4u,    /* since 0.2.0-dev.32 (EMBER #1), rules only: the game's sort of an inventory (Sort
+    KILN_TRANSFER_SORT = 4u,    /* since 0.2.0-dev.32.1 (EMBER #1), rules only: the game's sort of an inventory (Sort
                                    Inventory). KEEP_SLOT and KEEP_ITEM stacks stay in their slots and nothing is sorted
                                    over them (KILN_ITEMS_HAS_SORT_KEEP); a DENY with only this bit is INVALID_ARGUMENT (a
                                    sort moves nothing in or out). No event, report or handler call: they stay quick

@@ -1140,7 +1140,7 @@ class RawMaps(unittest.TestCase):
 
 
 class Aliases(unittest.TestCase):
-    """EMBER Q2 (0.2.0-dev.32): a registry's other names of fields (schema "aliases"). A leaf alias names one scalar field, a
+    """EMBER Q2 (0.2.0-dev.32.1): a registry's other names of fields (schema "aliases"). A leaf alias names one scalar field, a
     struct alias every leaf of a struct at the registry's root under its own name. registrygen checks them and carries them
     into every output: kiln.content's table (ir.cpp reads an alias as its field), the data section's field names, a C#
     property, RegistrySchema.Find and the registry's page."""

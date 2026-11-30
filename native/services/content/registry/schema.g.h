@@ -451,7 +451,7 @@ inline constexpr Rename kRenames[] = {
     {nullptr, nullptr, nullptr, false, nullptr, nullptr},
 };
 
-// Other names of fields (the schemas' "aliases", EMBER Q2, since 0.2.0-dev.32): an edit naming one is read as the field
+// Other names of fields (the schemas' "aliases", EMBER Q2, since 0.2.0-dev.32.1): an edit naming one is read as the field
 // before it is checked and matched (ir.cpp parse_batch); reports, registry.json and conflicts name the field. The last
 // row is empty (registry nullptr).
 struct Alias {

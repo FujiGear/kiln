@@ -521,7 +521,7 @@ def check_registry(d, name):
 
 
 def alias_rows(reg):
-    """(alias path, field path) for every name the schema's "aliases" give (EMBER Q2, 0.2.0-dev.32): a leaf alias names one
+    """(alias path, field path) for every name the schema's "aliases" give (EMBER Q2, 0.2.0-dev.32.1): a leaf alias names one
     scalar field ("playerLevelMax" -> "xpCurve.levelMax"), a struct alias every leaf of a struct at the root under its own
     name ("shroudTime.base" -> "fogResistance.base"). Kiln reads an edit naming one as the field (ir.cpp parse_batch,
     RegistrySchema.Find); reports and conflicts name the field."""
@@ -1459,7 +1459,7 @@ def render_native(model, lock):
                 out.append(f"    {{{cstr(name)}, {cstr(frm)}, {cstr(to)}, {kind}, {cstr(old)}, {cstr(renames[old])}}},")
     out += ["    {nullptr, nullptr, nullptr, false, nullptr, nullptr},",
             "};", "",
-            "// Other names of fields (the schemas' \"aliases\", EMBER Q2, since 0.2.0-dev.32): an edit naming one is read as the field",
+            "// Other names of fields (the schemas' \"aliases\", EMBER Q2, since 0.2.0-dev.32.1): an edit naming one is read as the field",
             "// before it is checked and matched (ir.cpp parse_batch); reports, registry.json and conflicts name the field. The last",
             "// row is empty (registry nullptr).",
             "struct Alias {",

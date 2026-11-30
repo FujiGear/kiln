@@ -135,7 +135,7 @@
     },
     "aliases": {
       "type": "object",
-      "description": "Other names of fields (since 0.2.0-dev.32): an edit naming one is read as the field. A leaf alias names one scalar field; a struct alias names a struct at the root, every leaf of it under the alias's name. Reports and conflicts name the field.",
+      "description": "Other names of fields (since 0.2.0-dev.32.1): an edit naming one is read as the field. A leaf alias names one scalar field; a struct alias names a struct at the root, every leaf of it under the alias's name. Reports and conflicts name the field.",
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": {
         "type": "object",

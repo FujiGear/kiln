@@ -475,7 +475,7 @@ PASS move all by the game's function: All Done 280 item(s) in 8 stack(s) 1127 ->
 PASS native handler: it moved a stack itself first (4 of 0x95c119cb), the game moved the rest: 32 items in all, B 60 -> 92
 PASS native handler: cancel: the game's move all did not run; only the handler's own move happened (4 items, canceled 1, A 275 -> 271)
 ```
-**A hosting client runs the transfer twice (EMBER #1, 0.2.0-dev.32) [dis].** `inventory_actions` is a predicted program
+**A hosting client runs the transfer twice (EMBER #1, 0.2.0-dev.32.1) [dis].** `inventory_actions` is a predicted program
 (descriptor flags `0x200`, docs/re/player-state.md), and the client exe's copy of the transfer handler calls quick stack
 and move all as the server's does (C `0x3fd924` quick stack `0x413c90`, C `0x3fdc96` move all `0x414410`; S `0x19ec04` /
 `0x19ef76`). So in a world a player hosts the hooks see the player's transfer in the server world and again as the

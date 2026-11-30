@@ -260,7 +260,7 @@ public static partial class RegistrySchema
     public static IReadOnlyDictionary<string, int> EditsPerCall => s_editsPerCall;
 
     /// <summary>A field by its qualified name (<c>items.maxStack</c>); an index in a list path counts as [] (<c>recipes.inputs[2].count</c>).
-    /// Another name a registry gives a field (its page's "Other names", since 0.2.0-dev.32: <c>balance.playerLevelMax</c>,
+    /// Another name a registry gives a field (its page's "Other names", since 0.2.0-dev.32.1: <c>balance.playerLevelMax</c>,
     /// <c>balance.shroudTime.base</c>) finds that field. Null when there is none.</summary>
     public static RegistryFieldSpec? Find(string qualifiedField)
     {

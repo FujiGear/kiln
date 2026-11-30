@@ -204,16 +204,16 @@ void OnTransfer(InventoryTransferEvent e) =>
   is one stack from `SourceSlot` to `TargetSlot`. That works on a dedicated server, not for a Quick Stack Station.
 - **Cost.** Nothing is hooked until the first rule or subscriber. After that, with nothing registered, a call reads one flag
   and passes through. The hooks are never removed (below). `Items.Transfers.Status()` counts the calls it saw.
-- **The sort** (Sort Inventory, since 0.2.0-dev.32): a `Keep` or `KeepItem` stack stays in its slot when the game sorts that
+- **The sort** (Sort Inventory, since 0.2.0-dev.32.1): a `Keep` or `KeepItem` stack stays in its slot when the game sorts that
   inventory, and the sort puts nothing over it; the other stacks are sorted around it. `TransferKinds.Any` (the default)
   covers the sort, `TransferKinds.Sort` is the sort alone. An empty kept slot keeps nothing (a sort may fill it). `Deny`
   does not stop a sort (it moves nothing in or out): cancel the sort with `ContainerActionEvent` (Kiln.Gameplay), and
   `Deny(container, TransferKinds.Sort)` is an `ArgumentException`. A sort posts no `InventoryTransferEvent`.
-  `Items.Transfers.SortKeepsAvailable` is false on a Kiln before 0.2.0-dev.32 (its sort ignores keep rules) or on a game
+  `Items.Transfers.SortKeepsAvailable` is false on a Kiln before 0.2.0-dev.32.1 (its sort ignores keep rules) or on a game
   build without the sort's hook points.
-- **A world a player hosts** (since 0.2.0-dev.32): the rules work there as on a dedicated server. The hosting player's game
+- **A world a player hosts** (since 0.2.0-dev.32.1): the rules work there as on a dedicated server. The hosting player's game
   runs each transfer twice, as its server and as its own prediction; only the server's is the real one, and the prediction's
-  copy is left alone. Before 0.2.0-dev.32 the first such copy turned the rules off for the session.
+  copy is left alone. Before 0.2.0-dev.32.1 the first such copy turned the rules off for the session.
 - **`Items.Transfers.Available`** is false where the rules cannot work: a game build without the hooks, an older Kiln, or a
   server-world transfer whose layout kiln.items does not know (the hooks then pass through until a restart, and
   `Items.Transfers.Status().Detail` names the check that failed). Read it live; a rule added then throws

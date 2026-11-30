@@ -64,7 +64,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   kiln.saves could not read the world's id from the game; it reads it at load, also for a new world before its first
   save), a transient write is refused (`BuildException`, "unavailable"). `Transient` with `Unloaded` is refused
   (`ArgumentException`): the put-back needs the real earlier cells.
-- **The game's own save rule** (`BuildFlags.GameSave` since 0.2.0-dev.32; native `KILN_BUILD_F_GAME_SAVE`, which kiln.build
+- **The game's own save rule** (`BuildFlags.GameSave` since 0.2.0-dev.32.1; native `KILN_BUILD_F_GAME_SAVE`, which kiln.build
   has since 0.2.0-dev.31.18, so a mod built earlier passed `(BuildFlags)64`): the write adds no
   Kiln region, so the game saves its cells inside base build zones (and in a chunk another Kiln edit keeps) and they
   regrow elsewhere at the next restart, as for the game's own tools and ShroudForge. Kiln's host for ShroudForge's `runtime.world.voxel.write` writes this way.

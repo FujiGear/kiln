@@ -315,7 +315,7 @@ transaction, in the step it runs, so nothing changes between the check and the m
   the game's side: Flamebound Ledger's lab fixture (a deposit into a magic chest, a stale drag refused, a withdraw into an
   exact bag slot, a request sent twice moving once). The guide: [modding/inventory.md](../modding/inventory.md#checked-moves).
 
-**Transfer rules in a world a player hosts, and in the game's sort** (0.2.0-dev.32, EMBER #1, thanks JaceTheGrayOne).
+**Transfer rules in a world a player hosts, and in the game's sort** (0.2.0-dev.32.1, EMBER #1, thanks JaceTheGrayOne).
 - A hosting client runs a player's quick stack and move all twice in one process: in its server world, the real one, and as
   its own prediction (`inventory_actions` is a predicted program, docs/re/player-state.md). Up to 0.2.0-dev.32 the hooks took
   the prediction's transaction (its storage is not the server world's) for a layout they did not know, logged "the game's

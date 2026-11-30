@@ -91,7 +91,7 @@ Layouts used for lists (all from reflection at run time):
   re-checks the region (`VirtualQuery`: committed, read-only, private), makes it `PAGE_READWRITE`, copies, restores.
   Image, mapped and other memory is refused. **[rt]** BigStacks: "2252 change(s) … (writes since boot: 0 writable,
   2257 read-only pages, 746 VirtualProtect pairs)", about 16 ms once at world load.
-- One write batch per applied document (since 0.2.0-dev.32, EMBER #3): an item config value of an `items` rule
+- One write batch per applied document (since 0.2.0-dev.32.1, EMBER #3): an item config value of an `items` rule
   (`"impactValues.ManaCost": 5`, what a content state carries for kiln.gamedata's item values) used to flush the store
   before it was resolved, so each value was a batch of its own on the main thread (EMBER's report on 0.2.0-dev.29.17: a
   joining game froze 7.2 to 8.5 s on 10,997 changes; "2583 change(s) ... 2310 VirtualProtect pairs" took 3.4 s). Now it flushes first only when a change that can

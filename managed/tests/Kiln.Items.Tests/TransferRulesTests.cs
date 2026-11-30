@@ -102,7 +102,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     public void SortKeepsAvailable_reads_kiln_items_sort_bit()
     {
         Assert.True(Items.Transfers.SortKeepsAvailable);
-        _reserved = ItemsNative.HasCheckedMove;  // a build without the sort's hook points, or a Kiln before 0.2.0-dev.32
+        _reserved = ItemsNative.HasCheckedMove;  // a build without the sort's hook points, or a Kiln before 0.2.0-dev.32.1
         Assert.False(Items.Transfers.SortKeepsAvailable);
         Assert.True(Items.Transfers.Available);  // quick stack and move all still keep
     }

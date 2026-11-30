@@ -134,7 +134,7 @@ public static unsafe class ContentSync
             new(r.UInt32(), r.Byte(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), r.String(4096));
     }
 
-    /// <summary>Client to server (since 0.2.0-dev.32): the parts of a state that never arrived, to be sent again. Only to a server
+    /// <summary>Client to server (since 0.2.0-dev.32.1): the parts of a state that never arrived, to be sent again. Only to a server
     /// whose WELCOME has <see cref="ResendProperty"/>; an older server has no handler for message 2 and ignores it.</summary>
     internal sealed record ResendMsg(uint StateId, ushort Parts, IReadOnlyList<ushort> Missing)
     {
@@ -161,7 +161,7 @@ public static unsafe class ContentSync
         }
     }
 
-    /// <summary>Handshake property, value "1" (since 0.2.0-dev.32): a server's WELCOME says it takes <see cref="ResendMsg"/>, so a
+    /// <summary>Handshake property, value "1" (since 0.2.0-dev.32.1): a server's WELCOME says it takes <see cref="ResendMsg"/>, so a
     /// client asks it for the parts it lacks; a client's HELLO carries it too (Kiln's properties go both ways).</summary>
     internal const string ResendProperty = "kiln.content.resend";
 
@@ -1058,7 +1058,7 @@ public static unsafe class ContentSync
         AnswerWhileWaiting();
     }
 
-    /// <summary>The server's WELCOME says it takes <see cref="ResendMsg"/> (a 0.2.0-dev.32 server or later).</summary>
+    /// <summary>The server's WELCOME says it takes <see cref="ResendMsg"/> (a 0.2.0-dev.32.1 server or later).</summary>
     private static bool ServerTakesResends => Network.Server is { } server && server.Properties.TryGetValue(ResendProperty, out var v) && v == "1";
 
     /// <summary>The request for the parts of <paramref name="inc"/> missing below part <paramref name="below"/> + 1, or null when

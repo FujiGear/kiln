@@ -1166,7 +1166,7 @@ internal static class NetEngine
 
     /// <summary>The channels this game shares with its server again; returns the ones it did not share before. In a world this game
     /// hosts the server is this process: every channel open here is the server's too, under its own id, at once, without
-    /// waiting for the server's channel table (before 0.2.0-dev.32 a channel opened after the WELCOME reached the hosted server
+    /// waiting for the server's channel table (before 0.2.0-dev.32.1 a channel opened after the WELCOME reached the hosted server
     /// only once a CHANNELS frame arrived, which the game's own receive loop could free; EMBER #5).</summary>
     private static List<NetChannel> RemapClientChannels(NetPeer link)
     {
