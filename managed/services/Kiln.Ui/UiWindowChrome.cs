@@ -80,6 +80,7 @@ internal static unsafe class ChromeNative
         public delegate* unmanaged[Cdecl]<uint, Line*, uint, void> Hud;
         public delegate* unmanaged[Cdecl]<Options*, int> SetOptions;
         public delegate* unmanaged[Cdecl]<float> ScaleHere;
+        public delegate* unmanaged[Cdecl]<uint, void> PushClassic;
     }
 
     private static Lazy<nint> _table = new(Find);
@@ -121,8 +122,19 @@ internal static unsafe class UiWindowChrome
     internal static bool IsGameLook(UiTheme? theme, UiStyle style) =>
         theme is null && (style == UiStyle.Game || (style == UiStyle.Player && PlayerLookKind is UiLook.Game or UiLook.Translucent));
 
-    /// <summary>A window or screen with these looks wears the frame here: the game look, kiln.ui.chrome there.</summary>
-    internal static bool Wears(UiTheme? theme, UiStyle style) => ChromeNative.Available && IsGameLook(theme, style);
+    /// <summary>The redesign's look reaches a window of <paramref name="owner"/>: Kiln's own, or a mod made for mod API 0.2.35 or
+    /// later (the backdrop's line, UiBackdrop.ForOwner). A published mod made for an older one keeps the look its windows had in
+    /// 0.2.0-dev.32.1: the classic game look, at the display's DPI, without the frame (<see cref="UiDraw.PushWindowLook"/>).</summary>
+    internal static bool NewLookFor(ModContext? owner) => UiBackdrop.ForOwner(owner);
+
+    /// <summary>A window or screen of <paramref name="owner"/> with these looks wears the frame here: the game look, a window the
+    /// redesign reaches (<see cref="NewLookFor"/>), kiln.ui.chrome there.</summary>
+    internal static bool Wears(UiTheme? theme, UiStyle style, ModContext? owner) =>
+        ChromeNative.Available && IsGameLook(theme, style) && NewLookFor(owner);
+
+    /// <summary>The scale a window or panel of <paramref name="owner"/> is sized at: <paramref name="scale"/> (Ui.Scale where it
+    /// is placed), or for a mod the redesign does not reach the display's DPI scale its classic look has.</summary>
+    internal static float ScaleFor(ModContext? owner, float scale, UiDraw ui) => NewLookFor(owner) ? scale : ui.Frame.DpiScale;
 
     /// <summary>The reading surface's opacity: the window's own BackgroundAlpha, else the player's see-through look's
     /// background, else solid.</summary>
@@ -131,10 +143,6 @@ internal static unsafe class UiWindowChrome
         if (windowAlpha is { } a && float.IsFinite(a)) return Math.Clamp(a, 0.05f, 1f);
         return style == UiStyle.Player && PlayerLookKind == UiLook.Translucent ? Math.Clamp(PlayerLook.Current.Background, 0.1f, 1f) : 1f;
     }
-
-    /// <summary>A window should have the world behind it calmed (kiln.screen's backdrop, UiBackdrop): it takes input and did not
-    /// opt out (<see cref="UiWindowOptions.Backdrop"/>).</summary>
-    internal static bool WantsBackdrop(UiWindow w) => w is { Open: true, Disposed: false, Options: { Interactive: true, Backdrop: true } };
 
     /// <summary>The caption of a window's title row: its title, without ImGui's "##" id part.</summary>
     internal static string Caption(string title)
@@ -241,5 +249,24 @@ internal static unsafe class UiWindowChrome
         LookOverride = null;
         MatchOverride = null;
         ChromeNative.ResetForTests();
+    }
+}
+
+public sealed unsafe partial class UiDraw
+{
+    /// <summary>Pushes the look a window or panel of <paramref name="owner"/> is drawn in: a mod made for an older mod API than the
+    /// redesign's keeps the classic game look where it asked for the game's or the player's (kiln.ui.chrome's push_classic; Ui.Scale
+    /// inside is the display's DPI scale again), everything else <see cref="PushLookRaw"/>. True when something was pushed.</summary>
+    internal bool PushWindowLook(UiTheme? theme, UiStyle style, ModContext? owner)
+    {
+        var t = ChromeNative.T;
+        if (theme is null && style != UiStyle.Kiln && !UiWindowChrome.NewLookFor(owner) && UiNative.HasGameUi && t != null &&
+            t->PushClassic != null)
+        {
+            t->PushClassic((uint)style);
+            LookPushed();
+            return true;
+        }
+        return PushLookRaw(theme, style);
     }
 }

@@ -113,6 +113,7 @@ internal static class ServiceNames
         "kiln.ui.item_detail",
         "kiln.ui.slots",
         "kiln.ui.snapshot",
+        "kiln.ui.theme",
         "kiln.ui.tick",
         "kiln.ui.tints",
         "kiln.ui.values",

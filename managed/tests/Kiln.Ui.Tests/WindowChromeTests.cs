@@ -26,6 +26,14 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static readonly List<(string Name, string Caption, uint Flags, uint WindowFlags, float Alpha)> Begun = [];
     private static uint _beginResult;
     private static int _ends;
+    private static readonly List<uint> Classic = [];
+    private static readonly List<uint> Styles = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushClassic(uint style) => Classic.Add(style);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushStyle(uint style) => Styles.Add(style);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int SetOptions(ChromeNative.Options* o)
@@ -71,6 +79,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
     {
         _previous = Backend.Current;
         FakeUiTable.Install();
+        FakeUiTable.Table->Base.Base.Base.PushStyle = &PushStyle;  // kiln.ui's push_style, recorded
         _table = (ChromeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ChromeNative.Table));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(ChromeNative.Table), Version = 1 };
         _table->Begin = &Begin;
@@ -79,6 +88,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
         _table->Hud = &Hud;
         _table->SetOptions = &SetOptions;
         _table->ScaleHere = &ScaleHere;
+        _table->PushClassic = &PushClassic;
         FakeUiTable.Other[ChromeNative.Service] = (nint)_table;
         Backend.Current = new FakeUiTable.Backend();
         UiNative.ResetForTests();
@@ -87,6 +97,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Seen.Clear();
         HudLines.Clear();
         Begun.Clear();
+        Classic.Clear();
+        Styles.Clear();
         _scale = 0;
         _beginResult = ChromeNative.Visible;
         _ends = 0;
@@ -108,7 +120,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(96, sizeof(ChromeNative.Toast));
         Assert.Equal(24, sizeof(ChromeNative.Line));
         Assert.Equal(32, sizeof(ChromeNative.Options));
-        Assert.Equal(8 + 6 * 8, sizeof(ChromeNative.Table));
+        Assert.Equal(8 + 7 * 8, sizeof(ChromeNative.Table));
         Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.Window>(nameof(ChromeNative.Window.Mark)));
         Assert.Equal(16, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.Id)));
         Assert.Equal(72, (int)Marshal.OffsetOf<ChromeNative.Toast>(nameof(ChromeNative.Toast.AgeMs)));
@@ -119,21 +131,21 @@ public sealed unsafe class WindowChromeTests : IDisposable
     public void Windows_in_the_game_look_wear_the_frame_and_others_keep_theirs()
     {
         UiWindowChrome.LookOverride = UiLook.Game;
-        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player));
-        Assert.True(UiWindowChrome.Wears(null, UiStyle.Game));
-        Assert.False(UiWindowChrome.Wears(null, UiStyle.Kiln));  // the mod chose Kiln's ember look
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player, null));
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Game, null));
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Kiln, null));  // the mod chose Kiln's ember look
         UiWindowChrome.LookOverride = UiLook.Translucent;           // the game's look, see-through: the frame too
-        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player));
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player, null));
         UiWindowChrome.LookOverride = UiLook.Kiln;                  // the player chose Kiln's ember look
-        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player));
-        Assert.True(UiWindowChrome.Wears(null, UiStyle.Game));      // a window asking for the game look still gets it
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player, null));
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Game, null));      // a window asking for the game look still gets it
         UiWindowChrome.LookOverride = UiLook.Theme;
-        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player));
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player, null));
         // without kiln.ui.chrome (an older kiln.ui): as before
         UiWindowChrome.LookOverride = UiLook.Game;
         FakeUiTable.Other.Remove(ChromeNative.Service);
         ChromeNative.ResetForTests();
-        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player));
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player, null));
         Assert.True(UiWindowChrome.IsGameLook(null, UiStyle.Player));
     }
 
@@ -189,12 +201,51 @@ public sealed unsafe class WindowChromeTests : IDisposable
     {
         var keep = new UiWindowOptions();
         Assert.True(keep.Backdrop);  // the default: the world calms while the window takes input
-        var w = new UiWindow("Ledger", _ => { }, keep, null);
-        Assert.True(UiWindowChrome.WantsBackdrop(w) == w.Open);
+        Assert.False(new UiWindow("Ledger", _ => { }, keep, null).NoBackdrop);
+        // the option is the backdrop's hook (UiBackdrop.cs): set when the window is made, before its first frame
         var utility = new UiWindow("Map pins", _ => { }, new UiWindowOptions { Backdrop = false }, null);
-        Assert.False(UiWindowChrome.WantsBackdrop(utility));
-        var overlay = new UiWindow("Readout", _ => { }, new UiWindowOptions { Interactive = false }, null);
-        Assert.False(UiWindowChrome.WantsBackdrop(overlay));
+        Assert.True(utility.NoBackdrop);
+        Assert.False(UiBackdrop.Wanted([utility], []));
+    }
+
+    private static ModContext Mod(string id, Version? builtFor)
+    {
+        var m = HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", Path.GetTempPath()), 0, Path.GetTempPath());
+        m.BuiltForApi = builtFor;
+        return m;
+    }
+
+    [Fact]
+    public void A_mod_made_for_an_older_mod_api_keeps_the_look_its_windows_had()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var old = Mod("old-editor", new Version(0, 2, 34));
+        var unknown = Mod("no-api", null);
+        var current = Mod("new-ledger", new Version(0, 2, 35));
+        // the frame: Kiln's own windows and mods made for the redesign's mod API (the backdrop's line, UiBackdrop.Since)
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player, null));
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player, current));
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player, old));
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Game, unknown));
+        // their look: the classic game look (kiln.ui.chrome's push_classic) where they asked for the game's or the player's
+        var ui = new UiDraw();
+        ui.Frame = new UiNative.Frame { DpiScale = 1, Number = 7 };
+        Assert.True(ui.PushWindowLook(null, UiStyle.Player, old));
+        Assert.True(ui.PushWindowLook(null, UiStyle.Game, unknown));
+        Assert.Equal(new uint[] { 2, 1 }, Classic);
+        Assert.Equal(2, ui.LookDepth);  // counted as looks: Kiln takes them off as any other
+        // Kiln's ember look, a mod's own theme or a mod made for the redesign: as before (kiln.ui's push_style)
+        Assert.True(ui.PushWindowLook(null, UiStyle.Kiln, old));
+        Assert.True(ui.PushWindowLook(null, UiStyle.Player, current));
+        Assert.True(ui.PushWindowLook(null, UiStyle.Player, null));
+        Assert.Equal(new uint[] { 2, 1 }, Classic);
+        Assert.Equal(new uint[] { 0, 2, 2 }, Styles);
+        ui.RestoreLooks(0);
+        // their panels are sized at the DPI scale their classic look has, the redesign's at the look's
+        ui.Frame = new UiNative.Frame { DpiScale = 1.25f };
+        Assert.Equal(1.25f, UiWindowChrome.ScaleFor(old, 2f, ui));
+        Assert.Equal(2f, UiWindowChrome.ScaleFor(current, 2f, ui));
+        Assert.Equal(2f, UiWindowChrome.ScaleFor(null, 2f, ui));
     }
 
     [Fact]

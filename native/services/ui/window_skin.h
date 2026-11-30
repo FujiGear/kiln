@@ -364,4 +364,6 @@ const KilnUiChromeApi* chrome_table();  // ui.cpp registers it
 void skin_game_look(ImGuiStyle& st, float dpi_scale);
 // style.cpp, each frame before the looks are built: the game look must be built again (its scale or the tokens changed).
 bool skin_look_stale(float dpi_scale);
+// style.cpp: pushes the classic game look (KILN_UI_STYLE_GAME) or the player's look with it (PLAYER); KILN builds as usual.
+void style_push_classic(uint32_t style);
 }  // namespace kui

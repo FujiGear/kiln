@@ -252,7 +252,7 @@ public static unsafe partial class Ui
                     catch (Exception) { show = false; }
                     if (!show) continue;
                 }
-                var w = o.Width * s;
+                var w = o.Width * UiWindowChrome.ScaleFor(p.Owner, s, ui);  // an older mod's panel: the DPI scale it was made for
                 y.TryGetValue(o.Anchor, out var used);
                 var (x, py, px, ppy) = o.Anchor switch
                 {
@@ -266,7 +266,7 @@ public static unsafe partial class Ui
                 uint flags = (1u << 1) | (1u << 5) | (1u << 6) | (1u << 12); // no resize/collapse, auto-size, no focus on appearing
                 if (!o.Interactive) flags |= (1u << 9) | (1u << 18) | (1u << 19);
                 var looks = ui.LookDepth;
-                ui.PushLookRaw(o.Theme, o.Style);
+                ui.PushWindowLook(o.Theme, o.Style, p.Owner);  // an older mod's panel keeps the classic look (UiWindowChrome.cs)
                 var open = true;
                 if (ui.BeginWindowNoClose($"{p.Title}{p.Id}", flags))
                 {

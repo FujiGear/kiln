@@ -713,6 +713,9 @@ public sealed partial class UiWindow : IDisposable
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
         DockKey = options.PlacementId ?? title;
+#pragma warning disable KILNX033 // the redesign's option
+        NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
+#pragma warning restore KILNX033
     }
 
     private readonly string _id;

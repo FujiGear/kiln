@@ -186,6 +186,7 @@ struct Built {
     ImFont* font = nullptr;  // null: the overlay's default font
 };
 Built g_kiln, g_game, g_player;
+Built g_game_classic, g_player_classic;  // the looks before 0.2.0-dev.32.2: windows of mods made for an older mod API
 uint64_t g_built = 0;
 bool g_styles = false;
 
@@ -463,6 +464,13 @@ void rebuild_if_stale() {
         g_player = g_game;
         if (req.look == KILN_UI_LOOK_TRANSLUCENT) set_background(g_player.st, g_player.pal, req.background, look::kGameWindowAlpha);
     }
+    // the classic game look (the game's palette as ImGui's style at the DPI scale), and the player's look with it
+    make_game(g_game_classic.st, gp, g_scale);
+    g_game_classic.st.Alpha = req.opacity;
+    g_game_classic.pal = gp;
+    g_game_classic.font = game_font();
+    g_player_classic = th || req.look == KILN_UI_LOOK_KILN ? g_player : g_game_classic;
+    if (!th && req.look == KILN_UI_LOOK_TRANSLUCENT) set_background(g_player_classic.st, g_player_classic.pal, req.background, look::kGameWindowAlpha);
     g_built = gen;
     g_styles = true;
 }
@@ -1219,6 +1227,19 @@ void style_push(uint32_t style) {
         push_look(g_player.st, g_player.font, g_player.pal);
     } else {
         push_look(g_kiln.st, g_kiln.font, g_kiln.pal);
+    }
+}
+
+// kiln.ui.chrome's push_classic (window_skin.cpp): the game look as it was before 0.2.0-dev.32.2, or the player's look with it
+void style_push_classic(uint32_t style) {
+    if (!g_styles) return;
+    if (style == KILN_UI_STYLE_GAME) {
+        ensure_game_data();
+        push_look(g_game_classic.st, g_game_classic.font, g_game_classic.pal);
+    } else if (style == KILN_UI_STYLE_PLAYER) {
+        push_look(g_player_classic.st, g_player_classic.font, g_player_classic.pal);
+    } else {
+        style_push(style);
     }
 }
 

@@ -596,8 +596,14 @@ float KILN_CALL c_scale_here() {
     return look_scale_here();
 }
 
+void KILN_CALL c_push_classic(uint32_t style) {
+    if (!in_frame() || !ImGui::GetCurrentContext()) return;
+    style_push_classic(style);
+}
+
 const KilnUiChromeApi kTable = {
     {sizeof(KilnUiChromeApi), KILN_UI_CHROME_VERSION}, &c_begin, &c_end, &c_toasts, &c_hud, &c_set_options, &c_scale_here,
+    &c_push_classic,
 };
 
 }  // namespace

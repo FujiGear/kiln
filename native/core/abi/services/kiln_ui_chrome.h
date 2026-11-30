@@ -13,6 +13,8 @@
  * - HUD lines (hud): a one-line box at one of nine anchors that clear the game's own HUD.
  * - The scale switch (set_options, scale_here): the game look's windows follow the game's UI scale (kiln.ui.theme's scale)
  *   or the display's DPI rule, as the player chose.
+ * - The classic look (push_classic): the game look as it was before 0.2.0-dev.32.2 (the game's palette as ImGui's style at
+ *   the DPI scale, no frame), which Kiln.Ui keeps for the windows of mods made for an older mod API.
  *
  * Positions follow the game's canvas (1920 x 1080 UI units, grown along the longer side) at kiln.ui.theme's scale. Every
  * function is safe to call when the overlay does not draw: it does nothing. Check header.size >= offsetof(KilnUiChromeApi,
@@ -147,6 +149,10 @@ typedef struct KilnUiChromeApi {
     /* scale_here: pixels per UI unit of the look in effect here (inside a frame callback: the look pushed now, else the
      *   player's), which is what a window in that look is sized at; 0 outside a frame. */
     float(KILN_CALL* scale_here)(void);
+    /* push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before 0.2.0-dev.32.2 and
+     *   KILN_UI_STYLE_PLAYER the player's look with it (the player's own theme or Kiln's look stay theirs). Popped with
+     *   kiln.ui's pop_style. Inside a frame callback. */
+    void(KILN_CALL* push_classic)(uint32_t style);
 } KilnUiChromeApi;
 
 #ifdef __cplusplus

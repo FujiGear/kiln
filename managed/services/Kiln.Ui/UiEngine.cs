@@ -532,14 +532,14 @@ internal static unsafe class UiEngine
     {
         var o = w.Options;
         var looks = ui.LookDepth;
-        ui.PushLookRaw(o.Theme, o.Style);  // the player's look unless the window's mod chose its own (first: Ui.Scale is the look's)
+        ui.PushWindowLook(o.Theme, o.Style, w.Owner);  // the player's look unless the mod chose its own (first: Ui.Scale is the look's)
         var vp = UiViewport.Of(ui);
         // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
         // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
         var plan = w.Placer.PlanWindow(vp, o);
         if (dock != null) plan = dock.Place(w, plan);
         plan.Apply(ui);
-        var chrome = UiWindowChrome.Wears(o.Theme, o.Style);  // the game look's frame and title row (UiWindowChrome.cs)
+        var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner);  // the game look's frame and title row (UiWindowChrome.cs)
         if (o.BackgroundAlpha is { } a && !chrome) ui.NextWindowAlpha(a);
         uint flags = 0;
         if (o.AutoResize) flags |= 1u << 6;
@@ -602,7 +602,7 @@ internal static unsafe class UiEngine
         {
             var o = s.Options;
             var looks = ui.LookDepth;
-            ui.PushLookRaw(o.Theme, o.Style);
+            ui.PushWindowLook(o.Theme, o.Style, s.Owner);  // an older mod's screen keeps the classic look (UiWindowChrome.cs)
             if (o.FullScreen)
             {
                 ui.NextWindowPos(0, 0, 1);
@@ -625,7 +625,7 @@ internal static unsafe class UiEngine
             if (o.FullScreen) flags |= (1u << 0) | (1u << 1) | (1u << 2) | (1u << 8);  // no title bar, resize, move or saved settings
             var keep = true;
             ui.CurrentScreen = s;
-            var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style);  // the game look's frame (UiWindowChrome.cs)
+            var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner);  // the game look's frame (UiWindowChrome.cs)
             bool visible;
             if (chrome)
             {
