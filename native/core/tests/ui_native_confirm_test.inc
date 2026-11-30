@@ -608,6 +608,39 @@ void confirm_fault() {
           "confirm fault: the renderer is never called again; each done() came once");
 }
 
+void confirm_fault_status_race() {
+    const auto saved_row = env().row_available;
+    static std::thread* fault_thread = nullptr;
+    bool stayed_off = true;
+    for (int attempt = 0; attempt < 32 && stayed_off; ++attempt) {
+        setup();
+        prepared();
+        // Hold the state lock so the faulting UI thread pauses before recording its permanent refusal. A status on
+        // another thread must not treat an intermediate "drawing off, ready still 1" as permission to reinstall.
+        std::unique_lock lk(confirm::g->mu);
+        std::atomic<bool> started{false};
+        std::thread fault([&] {
+            started.store(true);
+            confirm::off(KILN_UI_CONFIRM_FAILED, "renderer fault");
+        });
+        fault_thread = &fault;
+        while (!started.load()) std::this_thread::yield();
+        for (int spin = 0; spin < 1000 && confirm::g_on.load(); ++spin) std::this_thread::yield();
+        env().row_available = [](const char* name) {
+            const bool available = fake::rows.count(name) != 0;  // the capability read can precede the fault report
+            if (fault_thread && fault_thread->joinable()) fault_thread->join();
+            return available;
+        };
+        lk.unlock();
+        status_now();
+        if (fault.joinable()) fault.join();
+        fault_thread = nullptr;
+        stayed_off = status_now().available == 0;
+        env().row_available = saved_row;
+    }
+    CHECK(stayed_off, "confirm fault race: concurrent first-use status never reinstalls after a renderer fault");
+}
+
 void confirm_delivery() {
     setup();
     prepared();
@@ -702,6 +735,7 @@ static void native_confirm_tests() {
     cftest::confirm_cancel();
     cftest::confirm_revoked();
     cftest::confirm_fault();
+    cftest::confirm_fault_status_race();
     cftest::confirm_delivery();
     cftest::confirm_texts();
 }

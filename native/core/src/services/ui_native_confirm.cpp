@@ -111,10 +111,12 @@ void end_locked(const Question& q, uint32_t status, std::string_view why) {
 
 // Off for the session (lock not held): every question ends with `status` and `why`; kiln.log and the row say so once.
 void off(uint32_t status, const std::string& why) {
-    g_on.store(false, std::memory_order_release);
     bool first = false;
     {
         std::lock_guard lk(g->mu);
+        // Publish drawing-off together with the permanent refusal. Otherwise ensure() can see ready == 1 with
+        // g_on == false and start reinstalling while this fault is still waiting for the state lock.
+        g_on.store(false, std::memory_order_release);
         first = g->ready >= 0;
         g->ready = -1;
         g->reason = why;
