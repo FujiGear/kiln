@@ -189,6 +189,13 @@ a failed move's status otherwise. Kiln remembers the activated cell per player a
 forgets it when the player leaves or the world stops), and checks it still holds that item before moving it back. Each step runs on the tick thread as the storage's mod, also when the
 call came from Kiln itself (a HUD pick): a mod that unloads meanwhile drops the rest.
 
+## Equipment layouts: gear in and out of a storage in one transaction
+
+Since 0.2.0-dev.32 `Items.EquipLayout` changes a player's worn gear together with cells of the player's own storages (and
+backpack) in one inventory transaction, with declared return cells, explicit empties and an all-or-nothing result, also
+with a full backpack (GitHub issue 168): [items.md "Equipment layouts"](items.md#equipment-layouts-kilnitemslayout-since-020-dev32).
+The saving rule there: both halves are captured by the next save; `Status.Paired` after a rejoin says the copies matched.
+
 ## Capability and client boundaries
 
 Check `PlayerStorage.Available` or `Capabilities.Why(PlayerStorage.Capability)`. Required missing hooks/layout facts,
