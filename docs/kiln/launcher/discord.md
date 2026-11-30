@@ -14,15 +14,18 @@ Code: `launcher/src/community/` (the UI), `launcher/src/api/commands.ts` (the co
 - **Optional and off by default.** Settings has "Show the Community page" (on by default). Off hides the page, the
   Deck tab, the reply count and every "Send to Kiln support", and the backend refuses every Discord-related request
   before it is sent (`detail.kind` `hidden`). Shown but signed out, with Rich Presence off, the only requests are the
-  public news feed and the known-problems list (`GET /feed`, `GET /known-issues`), and only when the page is opened.
+  public news feed and the known-problems list (`GET /feed`, `GET /known-issues`), and only when the page is opened,
+  unless the launcher is following reports sent without Discord. Since 0.2.0-dev.32.2, those reports' own keys also let
+  the launcher read their replies while the Community page is shown in Settings; no Discord session is sent.
 - **Nothing leaves the machine without a click** on a screen that shows what goes. A report is prepared, shown (the
   public post as it will look, the zip with its file list, who sees it) and sent as prepared. A tester's hardware is
   shown before Volunteer.
-- **No secret in the launcher.** The only key the launcher holds is the Kiln session key the relay hands out at
-  sign-in. It is kept in the system keyring (Linux Secret Service through `secret-tool`; Windows Credential Manager),
-  else in `<data>/community-session.json` readable by the user only. Never a Discord token, a bot token, a webhook URL
-  or a client secret. The application's client ID (`1570849158431244459`) is public: it names the app for Rich
-  Presence.
+- **No Discord secret in the launcher.** The Kiln session key the relay hands out at sign-in is kept in the system
+  keyring (Linux Secret Service through `secret-tool`; Windows Credential Manager), else in
+  `<data>/community-session.json` readable by the user only. Since 0.2.0-dev.32.2, each report sent without Discord has
+  its own random key in the owner-only `<data>/community-reports.json`; it never reaches the window. Never a Discord
+  token, a bot token, a webhook URL or a client secret. The application's client ID (`1570849158431244459`) is public:
+  it names the app for Rich Presence.
 - **Rich Presence** talks only to the Discord app on this PC (its local IPC socket), only while the switch is on and the
   game runs with Kiln. Nothing goes to Frostdev for it. It never shows a server, world, character or mod name; with
   "Show my Crucible pack" also on, the name and page of the Crucible pack being played (nothing else).
@@ -53,15 +56,57 @@ startup pass on Engines, the crash notice (a banner on Play after the game close
 that run; a line on Deck Home), the Community page and the Deck's tab and Home. Each preselects a kind. Desktop: write
 (one line of up to 90 characters, the kind, up to 1500 more), check what is sent (the public post as it will look, the
 zip's size and what was replaced in it, "What's in this report" with a box to leave out each other mod's log
-(support-report.md, "What's in this report"), who sees the zip: the Kiln team only, everyone in #support, or nobody; what is never in it), sent
-(Open in Discord). Deck: pick what went wrong and when, check and send (Type asks Steam for its keyboard), sent with a
+(support-report.md, "What's in this report"), who sees the zip: the Kiln team only, everyone in #support, or nobody
+(for a signed-in member; reports without Discord below); what is never in it), sent (Open in Discord for a signed-in
+post). Deck: pick what went wrong and when, check and send (Type asks Steam for its keyboard), sent with a
 QR code. The report is the existing support report (`kiln_manage::report`), built once when the dialog opens (again
 when the player leaves a log out or puts it back) and sent as built. Its public post (`kiln_manage::community::post`) holds the player's words, the kind, the report's findings
 and the versions: Kiln, the launcher, the system and the Proton or Wine build, the game's build, how many mods are on.
-Never the mod list: a mod is named only when a finding names it. Every error keeps the draft (not signed in: the
-sign-in comes back to the check step; not in the server: Join and "I've joined"; offline: Save report; frostdev.io down:
+Never the mod list: a mod is named only when a finding names it. Every error keeps the draft (an optional sign-in
+comes back to the check step; membership changed: Join and "I've joined"; offline: Save report; frostdev.io down:
 Retry; too many reports: when again and the last post; too big: Send without the zip). A draft with words survives
 closing the dialog.
+
+**Sending without Discord. Since 0.2.0-dev.32.2.** No Discord sign-in or membership is needed. Signed out, or signed in
+but not in the Kiln Discord, the check step's main button is "Send without Discord"; "Sign in with Discord instead"
+is a separate choice while signed out and keeps the draft. A signed-in send refused because membership changed also
+offers "Send without Discord". The public post shows the same words, findings and versions, but names nobody. The
+zip goes to "The Kiln team only" or "Nobody", never to everyone in #support. With Nobody, report.json alone still
+goes to the relay to build the public post; no zip is sent. The Deck offers the same choices, with the zip row cycling
+between team and nobody. Sent offers "Show my reports".
+
+The report's "Show a desktop notification when Kiln support replies" choice is on by default, separate from the
+signed-in posts' notification setting. A notification says who replied and which report, never the reply's words.
+On Linux, its **Show** button brings the launcher forward and opens that report's replies (`kiln://community`, kind
+`show`), in either UI. A system without notification actions gets a plain notification. Windows' toast instead opens
+the post in Discord: the launcher has no URL scheme of its own to come back through. The report's own notification
+switch can be changed later in Your reports.
+
+**Your reports. Since 0.2.0-dev.32.2.** Reports sent without Discord stay on this PC with the Kiln team's replies,
+including while signed out. Rows show the title, status, and who replied last and when; desktop rows also show the
+reply count. The report id is on hover, not a second line. "Read the replies" expands the team's words on desktop; the Deck opens a
+scrollable dialog. Opening them marks them seen locally and clears their unread count in the header or tab. Team
+replies show the name, time and an edited mark when present. Other players' messages and attachment files are not
+copied into the launcher: it shows counts and offers Open in Discord; a reply whose words the relay could not read
+also points there. There is **no replying from the launcher**: "You can't answer here. For more help, join the Kiln
+Discord." Both UIs offer the invite and the post's Discord link (QR codes on the Deck).
+
+The desktop row's `···` menu offers Copy link, Turn notifications on or off, **Delete my post** (typed confirmation),
+and **Remove from this list**. Delete asks the relay to delete the Discord post, the team's copy of its zip and its
+record, then removes the local entry; it needs the service to be available. Remove only drops the local entry and its
+key, stops following replies, and leaves the Discord post alone, without a request. On the Deck the report's dialog
+has the notification switch, Remove from this list and a hold to delete. Reports the relay no longer knows stay as
+last read, marked "No longer followed", without their key. The launcher keeps the newest 20 reports, asks when the
+page opens and every 5 minutes while the Community page is shown in Settings (not necessarily open). Reports no more
+than 90 days old are asked about while open, and for 7 days after Solved or Closed.
+
+**Availability and limits. Since 0.2.0-dev.32.2.** The relay can keep reports without Discord switched off. Its
+`403 anonymous-off` means **"Reports without Discord aren't available yet"**, not a broken connection. The draft
+stays; Join the Kiln Discord, Sign in with Discord (while signed out), and Save report remain available. The launcher
+remembers this answer for an hour: it hides Send without Discord on the next check step and stops background reply
+reads rather than retrying the refusal. Saved replies remain readable. Sending without Discord is limited to **2
+reports an hour and 5 in 24 hours per network**; the relay also has a shared network limit and a daily limit across
+all anonymous reports. A refusal says which limit was reached and when to try again.
 
 **Known problems** (`known-issues`, format in `kiln_manage::community::known`): the launcher keeps the last copy of
 the public list, fetched with the news when the Community page opens, and matches it against the report's findings on
@@ -112,15 +157,23 @@ party, no secrets, no Ask to Join (the Social SDK is not used). Mock flag `pack`
 `sent`, `read`, `noplan`, `nobuild` (a volunteer gets no checklist), `hidden`; `&problem=crash` (the game runs four
 minutes and closes with a crash report) or `&problem=nokiln` (the next Play starts without Kiln);
 `__kilnMock.community.{reply, approve, setOnline, setRelay, join, readResults, requests}` and `__kilnMock.crash()`.
+Since 0.2.0-dev.32.2, `anon` supplies two reports sent without Discord; `anonoff`, `anonlimit` and `anonall` exercise
+the off answer, the two-an-hour limit and the shared daily limit. `anonReply`, `anonGone`, `showReport`, `setAnonOff`
+and `setAnonLimit` are the corresponding Community hooks. These cases never call the live relay.
 
 ## Privacy
 
-What the launcher does stays within <https://frostdev.io/kiln/privacy> (published 18 November 2026). "What is sent
-and kept" says it in short; `unit/community.test.ts` checks that its words keep the page's promises and times.
+The published privacy page, <https://frostdev.io/kiln/privacy> (18 November 2026), binds these features. "What is sent
+and kept" says the handling in short; `unit/community.test.ts` checks its promises and times. Since 0.2.0-dev.32.2,
+reports without Discord also pass on the Kiln team's words and fetch those reports' replies while signed out. The
+hosted privacy wording for that handling and enabling the anonymous relay are separate owner decisions; changing this
+document does not change the hosted privacy page.
 
-- Nothing about the player is sent until they press a button on a screen that shows what goes. Signed out, the only
-  requests are the public news and the known-problems list when the page opens (`tests/community.spec.ts` checks the
-  mock's record of relay calls; the backend refuses everything while the page is hidden).
+- Nothing about the player is sent until they press a button on a screen that shows what goes. Signed out, without
+  reports already being followed, the only requests are the public news and the known-problems list when the page
+  opens (`tests/community.spec.ts` checks the mock's record of relay calls; the backend refuses everything while the
+  page is hidden in Settings). Since 0.2.0-dev.32.2, a report sent without Discord also authorizes later reply reads
+  with that report's own key, not a Discord session.
 - Sign-in: Kiln gets the Discord ID, name and picture; frostdev.io keeps a fingerprint of the session key (90 days
   unused), the name and picture while signed in. The launcher keeps the session key (keyring, else an owner-only file)
   and the account as last read; sign out removes both here whatever the relay says.
@@ -129,7 +182,11 @@ and kept" says it in short; `unit/community.test.ts` checks that its words keep 
   launcher's version without a test build's number, the findings, the versions line's facts; not when it was written),
   so the relay can write the post. The zip is built in memory, never in a shared temp folder. The zip is redacted
   by `kiln_manage::report` (user, machine and Steam names, Steam ID, IP addresses, the home folder in paths); saves and
-  mod settings are never in it.
+  mod settings are never in it. Since 0.2.0-dev.32.2, without Discord the post names nobody and the zip can go only to
+  the team or nowhere. The relay keeps a fingerprint of the report's random key, the title and state, the report id
+  and the Kiln team's replies with their words, until deletion, 90 days after Solved or Closed, or 30 days after the
+  launcher last asks. The local key and saved replies stay in `community-reports.json` until removed or displaced by
+  newer reports, independently of signing out of Discord.
 - Testers: the hardware lines shown, sent by Volunteer only; results to the build's post; an attached report to the
   team only. Stop testing removes the role and the hardware.
 - Rich Presence: only to the Discord app on this PC, nothing to Frostdev. With Show my Crucible pack on, also the
@@ -137,10 +194,10 @@ and kept" says it in short; `unit/community.test.ts` checks that its words keep 
 
 ## The contract with the relay
 
-The relay runs on frostdev.io (the kilnbot repo). Its contract is the relay's own: `docs/relay-api.md` and the 38
-examples of `docs/relay-contract.json` there (master 3eb30a7, live since 18 November 2026; the two Discord refusal
-examples since the relay's `refusal` branch). This is how the launcher
-uses it. The launcher's tests talk to a fake relay on 127.0.0.1, never to frostdev.io. A copy of the examples is
+The relay runs on frostdev.io (the kilnbot repo). Its contract is the relay's own: `docs/relay-api.md` and
+`docs/relay-contract.json`. Since 0.2.0-dev.32.2, the launcher's copy has 44 endpoint examples, including the reports
+without Discord (43 are launcher calls; `/health` is not). This is how the launcher uses it. The launcher's tests talk
+to a fake relay on 127.0.0.1, never to frostdev.io. A copy of the examples is
 `crates/kiln-manage/src/community/relay-contract.json`; `community::contract` makes the launcher's call for each one
 (all but `/health`, which the launcher never calls) against a strict fake relay that holds every request to the real
 relay's rules (unknown fields, queries, bodies on bodiless calls, content types, the session key's form, the uploads'
@@ -166,12 +223,13 @@ Bearer <session key>`. JSON bodies are `Content-Type: application/json`.
 | 502 `discord-refused` (`discordStatus`, `discordCode`, `discordMessage`) | `discord` (`limited: false`, `status`, `code`, `reason`: Discord's reason when it is one printable line of at most 160 characters) | "Discord didn't accept the report" with Discord's reason: on Kiln's side, not the player's connection; the draft is kept; Retry, Save report. Not an outage: the page's "isn't answering" line is not shown |
 | 503 `discord-rate-limited` (`retryAfter`) | `discord` (`limited: true`, `waitMin`) | "Discord asks Kiln support to wait" and when to try again; the draft is kept; Retry, Save report |
 | 401 `signed-out` | `signin` | forgets the session key (signed out) |
-| 403 `not-member` | `not_member` | "You're not in the Kiln Discord yet", Join and "I've joined" |
+| 403 `not-member` | `not_member` | "You're not in the Kiln Discord yet", Join and "I've joined"; Since 0.2.0-dev.32.2, also Send without Discord |
+| 403 `anonymous-off` | `anon_off` | Since 0.2.0-dev.32.2: "Reports without Discord aren't available yet"; keeps the draft, offers Discord sign-in or Save report, and quiets background anonymous reads for an hour |
 | 403 `too-new` | `too_young` | "This Discord account is too new" (reports from accounts 3 days old and more), Save report; the draft is kept |
 | 404 `not-found` | `not_found` | the post is gone (a report prepared over 30 minutes ago, gone from the launcher, is made again for the player to check) |
 | 410 `expired` | `expired` | a sign-in that ran out |
 | 413 `too-big` (`size`, `limit`) | `too_big` | "The report is too big to send", Send without the zip |
-| 429 `rate-limited` (`limit` hour/day/network, `retryAt`, `lastPost`) | `rate_limited` | "That's a lot of reports", worded for the limit (`detail.limit`): 3 in the last hour, 10 in the last 24 hours, or too many from the network in the last 24 hours; the time until `retryAt` (minutes, else hours); Open my last post (`lastPost` only if it is a `https://discord.com/channels/...` link) |
+| 429 `rate-limited` (`limit` hour/day/network/anonymous, `sent`, `retryAt`, `lastPost`) | `rate_limited` | "That's a lot of reports", worded for the limit (`detail.limit`): signed in, 3 in the last hour or 10 in 24 hours; Since 0.2.0-dev.32.2, without Discord, 2 an hour or 5 in 24 hours per network. The network's shared daily limit and the `anonymous` daily limit across everyone have their own words. The time until `retryAt` (minutes, else hours); Open my last post (`lastPost` only if it is a `https://discord.com/channels/...` link) |
 | 429 `slow-down` | (sign-in poll: still waiting) | |
 | 400 `bad-request` | `bad_request` | a launcher bug; shown as the relay's refusal |
 
@@ -190,6 +248,9 @@ Discord snowflakes); the launcher refuses anything else before sending.
 | `DELETE /session` | | `{ok}` |
 | `DELETE /me?posts=1` / `?posts=0` | | `{ok, forgotten}` |
 | `POST /reports` | multipart: `draft` `{title (3 to 90), kind, when?, text? (1500, 40 lines), zip: team\|public\|none, known?}` and either `zip` (the report zip, file `kiln-report-YYYY-MM-DD.zip`) or, with `zip: none`, `report` (report.json alone, file `report.json`: `{format, tool, findings, versions}`, `tool` `kiln-launcher <version>`) | `{post, tags, reportId, known}` (post used) |
+| `POST /reports/anonymous` (no session; Since 0.2.0-dev.32.2) | the same multipart draft and report as `/reports`, but `zip: team\|none`, never public | `{post: AnonPost, key, reportId, known, tags}`; the key stays in the backend |
+| `POST /anonymous/posts` (no session; Since 0.2.0-dev.32.2) | `{keys: [1 to 20 report keys]}`; keys in the body, never the URL | `{posts: [AnonPost\|null]}` in key order; null means no longer followed |
+| `POST /anonymous/delete` (no session; Since 0.2.0-dev.32.2) | `{key}` | `{ok}`; an unknown key's 404 also lets the launcher remove its local entry |
 | `GET /posts` | | `{posts: [Post], unread}` (posts used; at most 200) |
 | `POST /posts/{id}/seen`, `POST /posts/{id}/solved` | no body | `{post}` (not used: the list is read again) |
 | `DELETE /posts/{id}` | | `{ok}` |
@@ -203,6 +264,12 @@ Discord snowflakes); the launcher refuses anything else before sending.
 `Post` = `{id, title, url: "https://discord.com/channels/<guild>/<thread>", created, status:
 waiting|replied|solved|closed, replies, unread, lastReply: {name, team, at} | null, zip}`; a post that breaks the
 launcher's limits (title 120, a Discord link) is left out of the list.
+
+Since 0.2.0-dev.32.2, `AnonPost` = `{id, title, url, created, status, reportId, zip: team|none,
+replies: [{id, name, at, edited, text, attachments}], others}`. Replies are oldest first, from the Kiln Team role or
+the Kiln app only; `text: null` means the relay could not read the words, `attachments` and `others` are counts.
+Seen state and notification preferences are local, not fields sent back to the relay. There is no anonymous reply
+endpoint.
 
 **The desktop sign-in round trip:** the launcher listens once on `127.0.0.1:<random port>` before `POST /signin` and
 opens `url` in the system browser. After Discord the relay sends the browser to `http://127.0.0.1:<port>/done?c=<one-time
@@ -221,7 +288,8 @@ page then asks for Approve first.
 **The public post** is built by the relay from report.json (the zip's, or report.json alone): the player's line and
 words, the kind, the findings (problems, then warnings, then notes), the versions line from report.json's `versions`
 object (`{kiln, launcher, os, runner, gameBuild, modsOn, deck}`, written by `kiln_manage::report`), where the zip went,
-and the player's mention. The check step draws the same from the same report (`kiln_manage::community::post`): the
+and, for a signed-in post, the player's mention. Since 0.2.0-dev.32.2, a post sent without Discord mentions nobody.
+The check step draws the same from the same report (`kiln_manage::community::post`): the
 relay's versions line ("Kiln 0.2.0-dev.29.18 · Launcher 0.2.0-dev.29.18 · Arch Linux · GE-Proton10-3 · game build
 26404966 · 12 mods on") and its tags (the kind's, then Windows, Linux, or Steam Deck and Linux).
 
@@ -231,6 +299,7 @@ relay's versions line ("Kiln 0.2.0-dev.29.18 · Launcher 0.2.0-dev.29.18 · Arch
 |---|---|---|
 | `community.json` | `{format: 1, shown, presence, presencePack, notify, relay?}` | the player changes it |
 | keyring entry, or `community-session.json` (0600) | `{format: 1, relay: "<host>", session, account}` | sign out |
+| `community-reports.json` (owner-only; Since 0.2.0-dev.32.2) | the newest 20 reports sent without Discord: their keys, posts and team replies, seen reply ids, notification choices and polling state | Delete my post, Remove from this list, or displaced by a newer report; signing out does not remove them |
 | `community-known.json` | the last known-problems list (public) | replaced at the next page open |
 | `community-tester.json` | a tester's results for the current test build `{build, steps: {id: {result, note}}}` | the next build, Stop testing, sign out |
 
