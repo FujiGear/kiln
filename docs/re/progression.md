@@ -79,6 +79,18 @@ xpNeededFromKnowledge (2562)`, rounded half away from zero. **[rt]** the game's 
 "experience per level 1:1000 2:2023 3:3046 4:4069 5:5092 6:6987 10:7437 20:8562 30:9687 40:10812 50:11937"; cap
 "level on (cap 50 …)".
 
+`playerLevelMax` (`BalancingTable +0x0c`, reflection note "Max 'Player' Level. Used in various Balancing Formulas be cautious"; Kiln
+field `balance.xpCurve.levelMax`, also named `balance.playerLevelMax` since schema 0.1.3) is read beyond XpForLevel (EMBER Q2,
+2026-11-30, server 26430253 `f0d824be…`) **[dis]**: a scan of the server exe for the BalancingTable's load (`[registry+0x20]`
+followed by its null check) and a read of `+0x0c` from it finds three: XpForLevel above, and two enemy-versus-player formulas, `0x91e710` and
+`0x91ea30` (called once each, from `0x190f39` and `0x191cfa`), which read `playerHealthPerAP +0x3c`, `flameLevelMax +0x04`,
+`playerLevelMax +0x0c`, `playerBaseHealth +0x38`, `htkStartEvp +0x6c` / `htkEndEvp +0x70` (and `playerStaminaPerAP +0x4c`,
+`expectedBaseDamageFactor +0xc8`): a player's expected health at a level (base health + health per attribute point scaled by
+level / playerLevelMax) and the hits to kill, from htkStartEvp to htkEndEvp by level / playerLevelMax. So a changed level max
+also changes how hard enemies hit a player of each level (offsets from the reflection records at `0x140dd3270..`:
+flameLevelMax +0x04, altarLevelMax +0x08, playerLevelMax +0x0c, playerLevelCap +0x10). A read the scan's shape misses (an
+inlined one through another register) is not ruled out. Not seen in a game.
+
 XP grant (`0x1bbbb0`, the reward helper of trigger_quest_rewards / item sets): `Exp.granted += amount`, the formula
 re-run inline, `XPGainedEvent {player, amount, source}`. The quest rewards check `BasicPlayerInfos[e-1] +0x9D & 0x20`
 (CanReceiveEXP) first (`0x163040` returns the byte), and `IsAdmin` checks bit 0 (CanKickBan): the +0x9D byte holds the

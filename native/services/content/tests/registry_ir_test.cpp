@@ -423,6 +423,48 @@ int main() {
         CHECK(plain.edits.empty() && rf2.size() == 1 && rf2[0].reason.find("no field \"time\"") != std::string::npos, "no migration: the old name is refused, with why");
     }
 
+    // ---- EMBER Q2: other names of fields (a schema's aliases), read as the field always, with no step and no note ----
+    {
+        Schema m = s;
+        m.registries["recipes"].aliases = {{"cookTime", "duration"}};
+        Batch a;
+        std::vector<Refusal> rf;
+        std::string err;
+        const bool ok = parse_batch(std::string(R"({"ir": 1, "mod": "a", "stage": "alter", "edits": [
+            {"registry": "recipes", "select": "game:arrow", "field": "cookTime", "op": {"mul": 2}},
+            {"registry": "recipes", "select": {"id": "game:*", "where": {"cookTime": ">=1"}}, "field": "duration", "op": {"add": 1}}]})"),
+                                    m, &a, &rf, &err);
+        CHECK(ok && rf.empty() && a.edits.size() == 2 && a.edits[0].field == "duration", "an alias is read as its field (cookTime is duration)");
+        CHECK(a.migrated.empty(), "an alias is no migration: nothing is noted, the edit names the field");
+        CHECK(a.edits.size() == 2 && a.edits[1].select.where.is_object() && a.edits[1].select.where.contains("duration") &&
+                  !a.edits[1].select.where.contains("cookTime"),
+              "a where condition naming the alias names the field");
+        Batch own;
+        parse_batch(std::string(R"({"ir": 1, "mod": "a", "stage": "alter", "edits": [
+            {"registry": "recipes", "select": "game:arrow", "field": "duration", "op": {"mul": 2}}]})"), m, &own, &rf, &err);
+        if (!a.edits.empty()) a.edits.pop_back();
+        const Result x = compose(m, b, {}, {mod("a", {a})}), y = compose(m, b, {}, {mod("a", {own})});
+        CHECK(!x.fields.empty() && x.fields.size() == y.fields.size(), "the alias's edit and the field's own give the same fields");
+        for (const auto& [ref, fo] : x.fields) {
+            const auto it = y.fields.find(ref);
+            CHECK(it != y.fields.end() && it->second.result == fo.result && ref.field == "duration",
+                  ("the same value under the field's name: " + ref.text()).c_str());
+        }
+        Batch twice;
+        std::vector<Refusal> rf2;
+        parse_batch(std::string(R"({"ir": 1, "mod": "a", "stage": "add", "edits": [
+            {"registry": "recipes", "entry": "add", "id": "a:bolt", "like": "game:arrow", "fields": {"cookTime": 3, "duration": 4}}]})"), m, &twice, &rf2, &err);
+        CHECK(twice.edits.empty() && rf2.size() == 1 && rf2[0].reason.find("names recipes.duration twice") != std::string::npos &&
+                  rf2[0].reason.find("another name of it") != std::string::npos,
+              ("an add naming the field by both names is refused: " + (rf2.empty() ? std::string("none") : rf2[0].reason)).c_str());
+        Batch plain;
+        std::vector<Refusal> rf3;
+        parse_batch(std::string(R"({"ir": 1, "mod": "a", "stage": "alter", "edits": [
+            {"registry": "recipes", "select": "game:arrow", "field": "cookTime", "op": 4}]})"), s, &plain, &rf3, &err);
+        CHECK(plain.edits.empty() && rf3.size() == 1 && rf3[0].reason.find("no field \"cookTime\"") != std::string::npos,
+              "a schema without the alias refuses the other name, with why");
+    }
+
     // ---- api-shape (dev.32): an appended element's struct leaves nested, as the C# types and the docs show them ----
     {
         std::vector<Refusal> rf;

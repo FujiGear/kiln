@@ -4,7 +4,7 @@
 
 The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.
 
-Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.3, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -21,7 +21,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 Groups of fields:
 
 - `xpCurve`: The experience a level from 6 needs: base = min(start, end) + |end - start| * level / levelMax; need = round(base * seed * 1.5 + fromKnowledge).
-- `fogResistance`: A player's shroud time.
+- `fogResistance`: A player's shroud time (also named shroudTime, the word the items registry uses: armor.shroud, damage.shroud).
 - `durability`: An item's maximum durability: (start + growth * (level - 1)) * rarityDurability[rarity]. Each copy computes it when it is loaded.
 - `rarityDurability`: The durability factor of each rarity.
 - `socketChance`: The chance a new weapon of each rarity gets a gem socket (0 to 1).
@@ -34,7 +34,7 @@ Groups of fields:
 | `xpPerLevel` | list of int 0..100000000, exactly 5 | restart | indexed | 0.1.0 | mapped | restart | The experience levels 1 to 5 need (later levels follow xpCurve). Exactly 5 values, edited one at a time (xpPerLevel[i]). |
 | `xpCurve.start` | int 0..100000000 | restart | number | 0.1.0 | mapped | restart | One end of the curve's base range (base = min(start, end) + /end - start/ * level / levelMax). |
 | `xpCurve.end` | int 0..100000000 | restart | number | 0.1.0 | mapped | restart | The other end of the curve's base range. |
-| `xpCurve.levelMax` | int 1..100000 | restart | number | 0.1.0 | mapped | restart | The level at which the base has moved the whole way from one end of the range to the other. |
+| `xpCurve.levelMax` | int 1..100000 | restart | number | 0.1.0 | mapped | restart | The level at which the base has moved the whole way from one end of the range to the other (also named playerLevelMax). The game reads it beyond the experience curve: the enemy damage formulas divide a player's level by it too (hits to kill and a player's expected health at a level), so a change moves how hard enemies hit at each level as well. |
 | `xpCurve.seed` | int 0..100000000 | restart | number | 0.1.0 | mapped | restart | The factor the base is multiplied by (with 1.5) to give the experience a level needs. |
 | `xpCurve.fromKnowledge` | int 0..100000000 | restart | number | 0.1.0 | mapped | restart | Experience added to every level's need after the factor. |
 | `levelCap` | int 1..1000 | restart | number | 0.1.0 | mapped | restart | The highest player level. |
@@ -74,6 +74,15 @@ Groups of fields:
 | `gear.armorGradient` | float 0..100000 | restart | read-only | 0.1.0 | mapped | serverOnly | The armour each level adds in the armour formula, before the item's share. |
 | `salvage.start` | int 0..1000 | restart | number | 0.1.2 | mapped | restart | The multiple of an unlocked upgrade's cost the salvage gives back at level 0. |
 | `salvage.end` | int 0..1000 | restart | number | 0.1.2 | mapped | restart | The multiple of an unlocked upgrade's cost the salvage gives back at level 100. |
+
+## Other names
+
+An edit may name these fields by another name too. Kiln reads it as the field: the stage, its conflicts, kiln.log and registry.json name the field, an edit naming one field by both names is refused, and in C# the `BalanceEntry` property of the other name is the field's. A Kiln whose schema of this registry is older than the name's Since does not know it.
+
+| Name | Is | Since | Why |
+|---|---|---|---|
+| `playerLevelMax` | `xpCurve.levelMax` | 0.1.3 | The level the game's balance formulas count to, by a name that says so: xpCurve.levelMax is not the experience curve's alone, the enemy damage formulas (hits to kill, a player's expected health at a level) divide a player's level by it too. |
+| `shroudTime` | `fogResistance` (`shroudTime.base`, `shroudTime.perFlameLevel`) | 0.1.3 | The Shroud timer by the word the items registry uses (armor.shroud, damage.shroud): shroudTime.base and shroudTime.perFlameLevel are fogResistance.base and fogResistance.perFlameLevel. |
 
 ## Entries
 

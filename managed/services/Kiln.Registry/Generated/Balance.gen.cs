@@ -54,7 +54,7 @@ public sealed partial class BalanceEntry : IRegistryEntry
     [RegistryField("balance.buildzoneSizesPerAltarLevel", RegistryApplies.Restart, JoinedClient = "restart")]
     public RegistryEntryList<BalanceZoneSize> BuildzoneSizesPerAltarLevel => new(_c, BalanceFields.BuildzoneSizesPerAltarLevel, static (c, i) => new BalanceZoneSize(c, i), static (c, i) => RegistryCells.Snapshot(c, i, BalanceFields.BuildzoneSizesPerAltarLevelElement));
 
-    /// <summary>A player's shroud time.</summary>
+    /// <summary>A player's shroud time (also named shroudTime, the word the items registry uses: armor.shroud, damage.shroud).</summary>
     public BalanceFogResistance FogResistance => new(_c, _i);
 
     /// <summary>An item's maximum durability: (start + growth * (level - 1)) * rarityDurability[rarity]. Each copy computes it when it is loaded.</summary>
@@ -74,6 +74,12 @@ public sealed partial class BalanceEntry : IRegistryEntry
 
     /// <summary>What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.</summary>
     public BalanceSalvage Salvage => new(_c, _i);
+
+    /// <summary>The level the game's balance formulas count to, by a name that says so: xpCurve.levelMax is not the experience curve's alone, the enemy damage formulas (hits to kill, a player's expected health at a level) divide a player's level by it too. The same field as xpCurve.levelMax: an edit through either name is the one edit. Since schema 0.1.3.</summary>
+    public int PlayerLevelMax { get => RegistryCells.Int(_c, BalanceFields.XpCurveLevelMax, _i); set => RegistryCells.Set(_c, BalanceFields.XpCurveLevelMax, _i, value); }
+
+    /// <summary>The Shroud timer by the word the items registry uses (armor.shroud, damage.shroud): shroudTime.base and shroudTime.perFlameLevel are fogResistance.base and fogResistance.perFlameLevel. The same fields as fogResistance: an edit through either name is the one edit. Since schema 0.1.3.</summary>
+    public BalanceFogResistance ShroudTime => new(_c, _i);
 }
 
 /// <summary>The size of an altar's build zone at each altar level, in metres.</summary>
@@ -116,7 +122,7 @@ public sealed partial class BalanceXpCurve
     [RegistryField("balance.xpCurve.end", RegistryApplies.Restart, JoinedClient = "restart")]
     public int End { get => RegistryCells.Int(_c, BalanceFields.XpCurveEnd, _i); set => RegistryCells.Set(_c, BalanceFields.XpCurveEnd, _i, value); }
 
-    /// <summary>The level at which the base has moved the whole way from one end of the range to the other.</summary>
+    /// <summary>The level at which the base has moved the whole way from one end of the range to the other (also named playerLevelMax). The game reads it beyond the experience curve: the enemy damage formulas divide a player's level by it too (hits to kill and a player's expected health at a level), so a change moves how hard enemies hit at each level as well.</summary>
     [RegistryField("balance.xpCurve.levelMax", RegistryApplies.Restart, JoinedClient = "restart")]
     public int LevelMax { get => RegistryCells.Int(_c, BalanceFields.XpCurveLevelMax, _i); set => RegistryCells.Set(_c, BalanceFields.XpCurveLevelMax, _i, value); }
 
@@ -129,7 +135,7 @@ public sealed partial class BalanceXpCurve
     public int FromKnowledge { get => RegistryCells.Int(_c, BalanceFields.XpCurveFromKnowledge, _i); set => RegistryCells.Set(_c, BalanceFields.XpCurveFromKnowledge, _i, value); }
 }
 
-/// <summary>A player's shroud time.</summary>
+/// <summary>A player's shroud time (also named shroudTime, the word the items registry uses: armor.shroud, damage.shroud).</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceFogResistance
 {

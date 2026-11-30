@@ -1113,3 +1113,6 @@
 [KILNX031]Kiln.Registry.TerrainMaterialEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 [KILNX031]Kiln.Registry.WorldEntry.DisplayName.get -> string!
 [KILNX031]Kiln.Registry.WorldEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.get -> int
+[KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.set -> void
+[KILNX031]Kiln.Registry.BalanceEntry.ShroudTime.get -> Kiln.Registry.BalanceFogResistance!

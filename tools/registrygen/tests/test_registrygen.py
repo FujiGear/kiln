@@ -873,11 +873,12 @@ class Repository(unittest.TestCase):
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
         # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added), 0.1.2 since G6b (links writable); difficulty 0.1.1 since OWNER-CALLS (bounds reach
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
-        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added)
+        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added);
+        # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.7", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                         {"balance": "0.1.3", "drops": "0.1.0", "items": "0.1.7", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -1133,6 +1134,104 @@ class RawMaps(unittest.TestCase):
             self.assertIn("raw tier", md)
             hints = out["managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"]
             self.assertNotIn("things.configs", hints)  # KILN124 points at the stable tier: never at a raw map
+        finally:
+            t.close()
+
+
+
+class Aliases(unittest.TestCase):
+    """EMBER Q2 (0.2.0-dev.32): a registry's other names of fields (schema "aliases"). A leaf alias names one scalar field, a
+    struct alias every leaf of a struct at the registry's root under its own name. registrygen checks them and carries them
+    into every output: kiln.content's table (ir.cpp reads an alias as its field), the data section's field names, a C#
+    property, RegistrySchema.Find and the registry's page."""
+
+    @staticmethod
+    def schema(**extra):
+        s = copy.deepcopy(MINI)
+        s["aliases"] = {"bigness": {"of": "size", "doc": "Size by another word.", "since": "0.1.0"},
+                        "pieces": {"of": "parts", "doc": "Parts by another word.", "since": "0.1.0"}}
+        s["aliases"].update(extra)
+        return s
+
+    def errors_of(self, schema):
+        t = Tree(schema)
+        try:
+            return rg.load(t.root).errors
+        finally:
+            t.close()
+
+    def test_aliases_reach_every_output(self):
+        t = Tree(self.schema())
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            lock = t.lock()
+            self.assertEqual(rg.alias_rows(model.registries["things"]), [("bigness", "size"), ("pieces.a", "parts.a"), ("pieces.b", "parts.b")])
+            native = rg.render_native(model, lock)
+            for row in ('{"things", "bigness", "size"},', '{"things", "pieces.a", "parts.a"},', '{"things", "pieces.b", "parts.b"},'):
+                self.assertIn(row, native)
+            self.assertIn("inline constexpr Alias kAliases[] = {", native)
+            names = json.loads(rg.render_section(model, lock))["$defs"]["things"]["$defs"]["field"]["enum"]
+            for n in ("size", "bigness", "pieces.a", "pieces.b"):
+                self.assertIn(n, names)
+            cs = rg.CsWriter(model, lock, model.registries["things"]).render()
+            self.assertIn("    public int Bigness { get => RegistryCells.Int(_c, ThingFields.Size, _i); set => RegistryCells.Set(_c, ThingFields.Size, _i, value); }", cs)
+            self.assertIn("    public ThingParts Pieces => new(_c, _i);", cs)
+            self.assertIn("Size by another word.", cs)
+            self.assertEqual(cs.count('[RegistryField("things.size", RegistryApplies.WorldLoad)]'), 1)  # the field's own property only
+            cat = rg.render_cs_catalog(model, lock)
+            self.assertIn('["things.bigness"] = "things.size",', cat)
+            self.assertIn('["things.pieces.a"] = "things.parts.a",', cat)
+            doc = rg.render_doc(model, lock, model.registries["things"])
+            self.assertIn("## Other names", doc)
+            self.assertIn("| `bigness` | `size` | 0.1.0 | Size by another word. |", doc)
+            self.assertIn("| `pieces` | `parts` (`pieces.a`, `pieces.b`) | 0.1.0 | Parts by another word. |", doc)
+        finally:
+            t.close()
+
+    def test_a_registry_without_aliases_has_none(self):
+        t = Tree()
+        try:
+            model = rg.load(t.root)
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertIn("inline constexpr Alias kAliases[] = {\n    {nullptr, nullptr, nullptr},\n};", native)
+            self.assertNotIn("## Other names", rg.render_doc(model, t.lock(), model.registries["things"]))
+            self.assertIn("s_aliases = new()\n    {\n    };", rg.render_cs_catalog(model, t.lock()))
+        finally:
+            t.close()
+
+    def test_bad_aliases_are_refused(self):
+        cases = {
+            "one lower camel case name": {"big.ness": {"of": "size", "doc": "x", "since": "0.1.0"}},
+            "already has a field of that name": {"color": {"of": "size", "doc": "x", "since": "0.1.0"}},
+            "names no field or struct": {"nothing": {"of": "nowhere", "doc": "x", "since": "0.1.0"}},
+            "a scalar field or a struct of them": {"labels": {"of": "tags", "doc": "x", "since": "0.1.0"}},
+            "a scalar field or a struct of them ": {"count": {"of": "rows[].n", "doc": "x", "since": "0.1.0"}},
+            "an alias is {": {"plain": "size"},
+            "an alias is {\"of\"": {"nodoc": {"of": "size", "since": "0.1.0"}},
+            "is after the schema's version": {"later": {"of": "size", "doc": "x", "since": "0.2.0"}},
+        }
+        for why, alias in cases.items():
+            s = copy.deepcopy(MINI)
+            s["aliases"] = alias
+            errs = self.errors_of(s)
+            self.assertTrue(any(why.strip() in e for e in errs), f"{why}: {errs}")
+        s = copy.deepcopy(MINI)
+        s["aliases"] = ["size"]
+        self.assertTrue(any("aliases is an object" in e for e in self.errors_of(s)))
+
+    def test_an_alias_never_reuses_a_retired_name(self):
+        t = Tree()
+        try:
+            rg.update_lock(t.root)
+            lock = t.lock()
+            lock["registries"]["things"]["retired"]["bigness"] = {"id": 99, "since": "0.1.0", "retiredIn": "0.2.0"}
+            (t.root / "schema" / "registry" / "ids.lock.json").write_text(json.dumps(lock))
+            t.write(self.schema())
+            refuse, _ = rg.transition(rg.load(t.root), rg.read_lock(t.root))
+            self.assertTrue(any("bigness" in e and "retired" in e for e in refuse), refuse)
         finally:
             t.close()
 

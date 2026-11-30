@@ -109,6 +109,11 @@ inline Schema generated_schema() {
         if (steps.empty() || steps.back().from != r.from || steps.back().to != r.to) steps.push_back({r.from, r.to, {}, {}});
         (r.field ? steps.back().fields : steps.back().ids)[r.old_name] = r.new_name;
     }
+    // the other names of fields (kAliases, EMBER Q2)
+    for (const gen::Alias& a : gen::kAliases) {
+        if (!a.registry) break;
+        if (const auto reg = s.registries.find(a.registry); reg != s.registries.end()) reg->second.aliases[a.alias] = a.field;
+    }
     link_elements(&s);
     return s;
 }

@@ -1090,7 +1090,10 @@
             "unlockCost.advanced",
             "unlockCost.advancedFrom",
             "salvage.start",
-            "salvage.end"
+            "salvage.end",
+            "playerLevelMax",
+            "shroudTime.base",
+            "shroudTime.perFlameLevel"
           ]
         },
         "fieldIndexed": {

@@ -372,7 +372,7 @@ public static partial class RegistrySchema
         ["recipes"] = "0.1.0",
         ["loot"] = "0.1.0",
         ["drops"] = "0.1.0",
-        ["balance"] = "0.1.2",
+        ["balance"] = "0.1.3",
         ["arsenals"] = "0.1.0",
         ["creatures"] = "0.1.2",
         ["perks"] = "0.1.1",
@@ -416,5 +416,13 @@ public static partial class RegistrySchema
         ["materials"] = 4096,
         ["terrainMaterials"] = 4096,
         ["spawns"] = 4096,
+    };
+
+    // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field
+    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_aliases = new()
+    {
+        ["balance.playerLevelMax"] = "balance.xpCurve.levelMax",
+        ["balance.shroudTime.base"] = "balance.fogResistance.base",
+        ["balance.shroudTime.perFlameLevel"] = "balance.fogResistance.perFlameLevel",
     };
 }

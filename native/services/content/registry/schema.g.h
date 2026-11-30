@@ -61,7 +61,7 @@ inline constexpr Registry kRegistries[] = {
     {2, "recipes", "0.1.0", true, true, "hidden", true, 65, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
     {3, "loot", "0.1.0", true, true, "disabled", true, 75, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
     {4, "drops", "0.1.0", true, false, "", true, 81, 6, 4096u, "", ""},
-    {5, "balance", "0.1.2", true, false, "", true, 87, 43, 4096u, "", ""},
+    {5, "balance", "0.1.3", true, false, "", true, 87, 43, 4096u, "", ""},
     {6, "arsenals", "0.1.0", true, false, "", true, 130, 6, 4096u, "", ""},
     {7, "creatures", "0.1.2", true, true, "", true, 136, 45, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
     {8, "perks", "0.1.1", true, true, "", true, 181, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", ""},
@@ -449,6 +449,22 @@ struct Rename {
 
 inline constexpr Rename kRenames[] = {
     {nullptr, nullptr, nullptr, false, nullptr, nullptr},
+};
+
+// Other names of fields (the schemas' "aliases", EMBER Q2, since 0.2.0-dev.32): an edit naming one is read as the field
+// before it is checked and matched (ir.cpp parse_batch); reports, registry.json and conflicts name the field. The last
+// row is empty (registry nullptr).
+struct Alias {
+    const char* registry;
+    const char* alias;     // the other name ("playerLevelMax", "shroudTime.base")
+    const char* field;     // the field's path ("xpCurve.levelMax", "fogResistance.base")
+};
+
+inline constexpr Alias kAliases[] = {
+    {"balance", "playerLevelMax", "xpCurve.levelMax"},
+    {"balance", "shroudTime.base", "fogResistance.base"},
+    {"balance", "shroudTime.perFlameLevel", "fogResistance.perFlameLevel"},
+    {nullptr, nullptr, nullptr},
 };
 
 // Field ids by name: <registry>_<path> with '.' as '_' and '[]' left out.

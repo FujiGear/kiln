@@ -260,11 +260,13 @@ public static partial class RegistrySchema
     public static IReadOnlyDictionary<string, int> EditsPerCall => s_editsPerCall;
 
     /// <summary>A field by its qualified name (<c>items.maxStack</c>); an index in a list path counts as [] (<c>recipes.inputs[2].count</c>).
-    /// Null when there is none.</summary>
+    /// Another name a registry gives a field (its page's "Other names", since 0.2.0-dev.32: <c>balance.playerLevelMax</c>,
+    /// <c>balance.shroudTime.base</c>) finds that field. Null when there is none.</summary>
     public static RegistryFieldSpec? Find(string qualifiedField)
     {
         ArgumentNullException.ThrowIfNull(qualifiedField);
         string key = Normalise(qualifiedField);
+        if (s_aliases.TryGetValue(key, out var field)) key = field;  // EMBER Q2: an alias is its field
         foreach (var f in s_fields)
             if (string.Equals(f.Field, key, StringComparison.Ordinal))
                 // a key place ("<field>.0x<8 hex>") is a raw map's only: after another field it is no field (review of R2d)
