@@ -101,6 +101,17 @@ internal static class ShellKeys
     /// error popup over its main-menu page last frame (<paramref name="gameDialogWas"/>: the press closed it).</summary>
     public static bool Back(bool hintClicked, bool claimed, bool pageHeld, bool pageHolds, bool gameDialogWas, bool escape, bool padB) =>
         hintClicked || (claimed && !pageHeld && !pageHolds && !gameDialogWas && (escape || padB));
+
+    /// <summary>The frame's Back and section steps (KilnShell.Input, after the page and the confirmation drew): the page holds
+    /// the keys (<see cref="ShellPageContext.HoldKeys"/>), or a game-look widget of the page or the confirmation had this
+    /// press (<see cref="UiWidgets.HeldBack"/>: a drop-down open, a field or a slider's number being typed in, which Esc / B
+    /// closed or cancelled), so one press has one effect and the next press is the shell's.</summary>
+    public static (bool Back, int Steps) Press(ulong frame, bool pageHolds, bool pageHeld, bool modal, bool claimed, bool gameDialogWas,
+        bool escape, bool padB, bool backClicked, int queued, bool lb, bool rb, bool stepClicked)
+    {
+        var holds = pageHolds || UiWidgets.HeldBack(frame);
+        return (Back(backClicked, claimed, pageHeld, holds, gameDialogWas, escape, padB), Steps(queued, lb, rb, stepClicked, modal, holds));
+    }
 }
 
 /// <summary>The full-screen Kiln menu: header, section rail, hint bar, motion, sounds, backdrop, navigation.</summary>
@@ -323,9 +334,9 @@ internal static partial class KilnShell
         {
             // kiln.ui closed the menu: its key, code, the game page left; or, on a kiln-ui.dll without the Back claim (or
             // after a hitch longer than its lease), Escape / B. A press that only unwound a level (a modal, the page's own
-            // layer, a route, focus to the rail) opens it again there.
+            // layer, a route, focus to the rail), or that a game-look widget had (a drop-down it closed), opens it again there.
             if (!_closeAsked && !_claimed && _lastHost == MenuHost.Standalone && (ui.KeyPressed(UiKey.Escape) || padBack) &&
-                ShellNav.Unwound(DoBack(now)))
+                (UiWidgets.HeldBack(ui.FrameNumber) || ShellNav.Unwound(DoBack(now))))
             {
                 Ui.MenuOpen = true;
                 host = MenuHost.Standalone;
@@ -666,12 +677,10 @@ internal static partial class KilnShell
         var queued = Interlocked.Exchange(ref _steps, 0);
         var lb = ui.KeyPressed(UiKey.GamepadLB, claim: true);
         var rb = ui.KeyPressed(UiKey.GamepadRB, claim: true);
-        var steps = ShellKeys.Steps(queued, lb, rb, stepClicked, modal, Ctx.HoldsKeys);
-        if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
-        // B / Esc while the shell holds the claim (kiln.ui leaves them to it), not a press a text field, a capture or the
-        // game's error popup had
         var escape = ui.KeyPressed(UiKey.Escape);
-        var back = ShellKeys.Back(backClicked, _claimed, _heldKeysBefore, Ctx.HoldsKeys, _backMuted, escape, _padBack);
+        var (back, steps) = ShellKeys.Press(ui.FrameNumber, Ctx.HoldsKeys, _heldKeysBefore, modal, _claimed, _backMuted, escape, _padBack,
+            backClicked, queued, lb, rb, stepClicked);
+        if (steps != 0 && Nav.Step(steps)) SectionChanged(now);
         if (back && DoBack(now) == ShellBackStep.Close) CloseNow(now, asked: true);
         if (Ctx.Requested is { } go) Navigate(go.Section, go.Target, now);
         if (Ctx.CloseRequested && Nav.IsOpen) CloseNow(now, asked: true);

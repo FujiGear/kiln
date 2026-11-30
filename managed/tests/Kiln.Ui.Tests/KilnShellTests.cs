@@ -415,3 +415,178 @@ public sealed class ShellKeyTests
         Assert.Equal(-2, ShellKeys.Steps(queued: -1, lb: true, rb: false, hintClicked: false, modal: false, pageHolds: false));
     }
 }
+
+// A game-look widget that had Esc / B (UiWidgets.HeldBack, noted by UiDraw's wrappers): a drop-down open, a field or a
+// slider's number being typed in, a press held. Dear ImGui hands it the press at the frame's start (the list closes, the
+// edit is cancelled); the shell then leaves Back and its section keys alone for that press, and the next press is its own.
+// The real wrappers over a fake kiln.ui.widgets table that answers the result bits a test scripts; ShellKeys.Press is
+// what KilnShell.Input runs.
+[Collection(Kiln.FakeUi.UiSerial.Name)]
+public sealed unsafe class WidgetBackTests : IDisposable
+{
+    private static uint _answer;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint Button(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr error) => _answer;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint Slider(NativeStr id, NativeStr label, float* v, float min, float max, float step, NativeStr format, uint flags,
+        NativeStr error) => _answer;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint Dropdown(NativeStr id, NativeStr label, int* index, NativeStr* choices, uint count, uint flags, NativeStr error) =>
+        _answer;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint TextField(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr placeholder, uint flags, NativeStr error) =>
+        _answer;
+
+    private readonly IKilnBackend _previous;
+    private readonly WidgetsNative.Table* _table;
+    private readonly UiDraw _ui = new();
+    private static readonly string[] Choices = ["Auto", "Xbox", "PlayStation"];
+
+    public WidgetBackTests()
+    {
+        _previous = Backend.Current;
+        Kiln.FakeUi.FakeUiTable.Install();
+        _table = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
+        _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
+        _table->Button = &Button;
+        _table->Slider = &Slider;
+        _table->Dropdown = &Dropdown;
+        _table->TextField = &TextField;
+        Kiln.FakeUi.FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
+        Backend.Current = new Kiln.FakeUi.FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        _answer = 0;
+        _ui.Frame.Number = 1000;  // past any frame another test noted widgets in
+    }
+
+    public void Dispose()
+    {
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        Kiln.FakeUi.FakeUiTable.Free();
+        System.Runtime.InteropServices.NativeMemory.Free(_table);
+    }
+
+    // One frame: the page's widget answers `answer`, then the shell's keys run as KilnShell.Input runs them (claim held),
+    // on `nav`. Returns the Back step taken (None: no Back).
+    private ShellBackStep Frame(ShellNav nav, Action<UiDraw> widget, uint answer, bool escape = false, bool padB = false, bool rb = false,
+        bool modal = false)
+    {
+        _ui.Frame.Number++;
+        _answer = answer;
+        widget(_ui);
+        var (back, steps) = ShellKeys.Press(_ui.FrameNumber, pageHolds: false, pageHeld: false, modal, claimed: true, gameDialogWas: false,
+            escape, padB, backClicked: false, queued: 0, lb: false, rb, stepClicked: false);
+        if (steps != 0) nav.Step(steps);
+        return back ? nav.Back(modalTookIt: modal, pageTookIt: false, navVisible: true) : ShellBackStep.None;
+    }
+
+    private static ShellNav InAForm()
+    {
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        nav.Push("owner/kiln");
+        return nav;
+    }
+
+    private static void DropdownOf(UiDraw ui)
+    {
+        var i = 0;
+        ui.Dropdown("Controller glyphs", ref i, Choices);
+    }
+
+    private static void FieldOf(UiDraw ui)
+    {
+        var text = "Springlands";
+        ui.TextBox("Greeting", ref text);
+    }
+
+    [Fact]
+    public void AnOpenDropDownTakesEscThenTheNextEscGoesBack()
+    {
+        var nav = InAForm();
+        Assert.Equal(ShellBackStep.None, Frame(nav, DropdownOf, WidgetsNative.Active | WidgetsNative.Focused));  // the list is open
+        // Esc: ImGui closed the list at the frame's start (the drop-down answers CANCELLED); RB in the same frame waits too
+        Assert.Equal(ShellBackStep.None, Frame(nav, DropdownOf, WidgetsNative.Cancelled | WidgetsNative.Focused, escape: true, rb: true));
+        Assert.Equal(ShellSection.Settings, nav.Section);
+        Assert.Equal("owner/kiln", nav.Route);
+        // the list is closed: the next Esc is the shell's
+        Assert.Equal(ShellBackStep.Popped, Frame(nav, DropdownOf, WidgetsNative.Focused, escape: true));
+        Assert.Equal("", nav.Route);
+    }
+
+    [Fact]
+    public void PadBOnAnOpenDropDownClosesOnlyIt()
+    {
+        var nav = InAForm();
+        Frame(nav, DropdownOf, WidgetsNative.Active);
+        // the frame's widgets may not say CANCELLED (a click elsewhere closed it, the list drew no more): held last frame is enough
+        Assert.Equal(ShellBackStep.None, Frame(nav, DropdownOf, 0, padB: true));
+        Assert.Equal("owner/kiln", nav.Route);
+        Assert.Equal(ShellBackStep.Popped, Frame(nav, DropdownOf, 0, padB: true));
+    }
+
+    [Fact]
+    public void EscWhileTypingCancelsOnlyTheEdit()
+    {
+        var nav = InAForm();
+        Frame(nav, FieldOf, WidgetsNative.Active | WidgetsNative.Focused);  // typing
+        Frame(nav, FieldOf, WidgetsNative.Active | WidgetsNative.Focused | WidgetsNative.Changed);
+        Assert.Equal(ShellBackStep.None, Frame(nav, FieldOf, WidgetsNative.Cancelled | WidgetsNative.Focused, escape: true));
+        Assert.Equal("owner/kiln", nav.Route);
+        Assert.Equal(ShellBackStep.Popped, Frame(nav, FieldOf, WidgetsNative.Focused, escape: true));
+    }
+
+    [Fact]
+    public void ASlidersNumberFieldCancelledByBStaysInTheForm()
+    {
+        var nav = InAForm();
+        static void SliderOf(UiDraw ui)
+        {
+            var v = 12f;
+            ui.ValueSlider("Altar radius", ref v, 0, 64, 1);
+        }
+        Frame(nav, SliderOf, WidgetsNative.Active);  // the value is being typed
+        Assert.Equal(ShellBackStep.None, Frame(nav, SliderOf, WidgetsNative.Cancelled, padB: true));
+        Assert.Equal("owner/kiln", nav.Route);
+    }
+
+    [Fact]
+    public void NothingIsHeldWithoutAWidgetThatHasTheKeys()
+    {
+        // a focused, hovered field that is not being typed in, a button: Back at once
+        var nav = InAForm();
+        Assert.Equal(ShellBackStep.Popped, Frame(nav, FieldOf, WidgetsNative.Focused | WidgetsNative.Hovered, escape: true));
+        Assert.Equal(ShellBackStep.ToRail, Frame(nav, ui => ui.ActionButton("Undo", UiButtonKind.Secondary), WidgetsNative.Focused, escape: true));
+        // no widget at all this frame
+        Assert.Equal(ShellBackStep.Close, Frame(nav, _ => { }, 0, escape: true));
+    }
+
+    [Fact]
+    public void AHoldEndsWithTheFrameAfterIt()
+    {
+        var nav = InAForm();
+        Frame(nav, DropdownOf, WidgetsNative.Active);
+        _ui.Frame.Number++;  // a frame in which nothing drew a widget (the page showed something else)
+        Assert.Equal(ShellBackStep.Popped, Frame(nav, _ => { }, 0, escape: true));
+    }
+
+    [Fact]
+    public void AConfirmationsOwnWidgetsHoldTheirPressToo()
+    {
+        // the confirmation's button pressed and held: Esc cancels that press in ImGui, then the next Esc is the modal's Back
+        var nav = InAForm();
+        Frame(nav, ui => ui.ActionButton("Reset", UiButtonKind.Destructive), WidgetsNative.Active, modal: true);
+        Assert.Equal(ShellBackStep.None, Frame(nav, ui => ui.ActionButton("Reset", UiButtonKind.Destructive), 0, escape: true, modal: true));
+        Assert.Equal(ShellBackStep.Modal, Frame(nav, ui => ui.ActionButton("Reset", UiButtonKind.Destructive), 0, escape: true, modal: true));
+        Assert.Equal("owner/kiln", nav.Route);
+    }
+}
