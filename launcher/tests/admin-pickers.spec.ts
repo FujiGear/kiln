@@ -387,7 +387,10 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "All" }).click();
     await box.fill("buff_test_B");
     await optionByRef(page.getByRole("listbox"), "buff_test_B").click(LOAD);
-    await expect(page.getByRole("heading", { name: "buff_test_B" })).toBeVisible(LOAD);
+    // the card's heading is the (guessed) name and its section; the debug name only the name's hover title
+    const heading = page.getByRole("heading", { name: /^Buff Test B buffs$/ });
+    await expect(heading).toBeVisible(LOAD);
+    await expect(heading.locator('[data-raw-id^="buff_test_B"]')).toHaveAttribute("title", /\nbuff_test_B/);
   });
 
   test("coordinates: Pick on the map opens the map in a dialog, and Use this spot fills the boxes", async ({ page }) => {
