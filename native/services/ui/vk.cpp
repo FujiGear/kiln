@@ -344,8 +344,7 @@ void destroy_swap_resources(Device& d, Swap& s) {
     std::vector<VkFence> fences;  // a fence that could not be made again after a failed submit is null (draw)
     for (auto f : s.fences)
         if (f) fences.push_back(f);
-    if (!fences.empty()) d.fn.vkWaitForFences(d.device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, 1000000000ull);
-    for (auto f : fences) g_ext.fence_waited(f);  // never polled again once destroyed
+    g_ext.wait_fences(d.device, fences, d.fn.vkWaitForFences);  // never polled again once destroyed
     for (auto f : s.framebuffers) d.fn.vkDestroyFramebuffer(d.device, f, nullptr);
     for (auto v : s.views) d.fn.vkDestroyImageView(d.device, v, nullptr);
     for (auto f : fences) d.fn.vkDestroyFence(d.device, f, nullptr);
@@ -400,7 +399,7 @@ bool ensure_pool(Device& d, uint32_t family) {
     if (d.pool && d.pool_family == family) return true;
     if (d.pool) {
         // a different queue family than before: rebuild everything that uses the pool
-        d.fn.vkDeviceWaitIdle(d.device);
+        g_ext.wait_device(d.device, d.fn.vkDeviceWaitIdle);
         for (auto& [k, s] : g_swaps)
             if (s.device == d.device) destroy_swap_resources(d, s);
         d.fn.vkDestroyCommandPool(d.device, d.pool, nullptr);
@@ -610,7 +609,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     g_drawing.store(true, std::memory_order_relaxed);
     if (g_dev && g_dev != &d && g_dev->imgui_vk) {
         // the game draws with another device now: move ImGui's backend over (the external images made on the old one go)
-        g_dev->fn.vkDeviceWaitIdle(g_dev->device);
+        g_ext.wait_device(g_dev->device, g_dev->fn.vkDeviceWaitIdle);
         DeviceOps old(*g_dev);
         g_ext.forget_device(&old, g_dev->device, "the game draws with another Vulkan device now");
         ImGui_ImplVulkan_Shutdown();
@@ -995,7 +994,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
         if (dit != g_devices.end()) {
             Device& d = *dit->second;
             if (device_fns_ok(d)) {
-                d.fn.vkDeviceWaitIdle(dev);
+                g_ext.wait_device(dev, d.fn.vkDeviceWaitIdle);
                 {
                     DeviceOps ops(d);  // before ImGui's backend leaves it: the sets go back to its pool
                     g_ext.forget_device(&ops, dev, "the overlay's Vulkan device went away");

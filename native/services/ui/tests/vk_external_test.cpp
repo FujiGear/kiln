@@ -298,7 +298,50 @@ static void release_during_prepare() {
     CHECK(r.gone(ops.id) && ops.inner.views.empty() && ops.inner.sets.empty());
 }
 
+namespace fake {
+int wait_calls = 0;
+VkResult VKAPI_CALL timeout_then_signal(VkDevice, uint32_t count, const VkFence* fences, VkBool32 all, uint64_t) {
+    CHECK(count == 1 && all == VK_TRUE);
+    if (++wait_calls == 1) return VK_TIMEOUT;
+    signalled.insert(reinterpret_cast<uint64_t>(fences[0]));
+    return VK_SUCCESS;
+}
+VkResult VKAPI_CALL wait_lost(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t) { return VK_ERROR_DEVICE_LOST; }
+VkResult VKAPI_CALL fail_then_idle(VkDevice) { return ++wait_calls == 1 ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS; }
+VkResult VKAPI_CALL idle_lost(VkDevice) { ++wait_calls; return VK_ERROR_DEVICE_LOST; }
+}
+
+static void swapchain_wait_completion() {
+    Registry r;
+    FakeOps ops(0xD1);
+    const uint64_t id = r.add(desc(0xA));
+    const uint64_t serial = frame(r, ops, {id}, 0x4FA);
+    r.release(id);
+    fake::wait_calls = 0;
+    r.wait_fences(ops.dev, {handle<VkFence>(0x4FA)}, &fake::timeout_then_signal);
+    // A timeout is not GPU completion: teardown must keep waiting before declaring the reader done or freeing its view.
+    CHECK(fake::wait_calls == 2 && fake::signalled.count(0x4FA));
+    CHECK(r.done(serial));
+    r.collect(ops);
+    CHECK(r.gone(id) && ops.views.empty() && ops.sets.empty());
+    // Device loss also ends the GPU's uses, without waiting forever for a signalled fence.
+    const uint64_t lost = r.add(desc(0xB));
+    const uint64_t lost_serial = frame(r, ops, {lost}, 0x4FB);
+    r.wait_fences(ops.dev, {handle<VkFence>(0x4FB)}, &fake::wait_lost);
+    CHECK(r.done(lost_serial));
+    r.release(lost);
+    r.collect(ops);
+    CHECK(r.gone(lost) && ops.views.empty() && ops.sets.empty());
+    fake::wait_calls = 0;
+    r.wait_device(ops.dev, &fake::fail_then_idle);
+    CHECK(fake::wait_calls == 2);  // a failed idle wait cannot certify the unknown/faulted flights either
+    fake::wait_calls = 0;
+    r.wait_device(ops.dev, &fake::idle_lost);
+    CHECK(fake::wait_calls == 1);
+}
+
 int main() {
+    swapchain_wait_completion();
     register_and_draw();
     drain_before_release();
     polled_from_another_thread();

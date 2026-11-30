@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -310,6 +311,25 @@ public:
         std::lock_guard lk(mu_);
         flights_.erase(std::remove_if(flights_.begin(), flights_.end(), [&](const Flight& f) { return f.fence == fence; }),
                        flights_.end());
+    }
+    // Teardown cannot destroy a fence (or its resources) just because a bounded wait timed out or an idle wait failed.
+    // Only success or device loss certifies completion. Wait without a time limit; transient errors are retried, yielding
+    // rather than claiming the GPU finished. No registry lock is held across these driver calls.
+    void wait_fences(VkDevice device, const std::vector<VkFence>& fences, PFN_vkWaitForFences wait) {
+        if (!fences.empty())
+            for (;;) {
+                const VkResult r = wait(device, static_cast<uint32_t>(fences.size()), fences.data(), VK_TRUE, UINT64_MAX);
+                if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) break;
+                std::this_thread::yield();
+            }
+        for (auto f : fences) fence_waited(f);
+    }
+    void wait_device(VkDevice device, PFN_vkDeviceWaitIdle wait) {
+        for (;;) {
+            const VkResult r = wait(device);
+            if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return;
+            std::this_thread::yield();
+        }
     }
     // The device is idle and about to go (or ImGui's backend leaves it): every view and set made on it is destroyed now
     // (ops null: they go with the device), its flights are over, and its textures are dropped.
