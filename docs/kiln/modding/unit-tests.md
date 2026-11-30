@@ -865,6 +865,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.ui.hudline | unavailable | `kiln.ui.hudline` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.theme | unavailable | `kiln.ui.theme` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.tick | unavailable | `kiln.ui.tick` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.ui.widgets | unavailable | `kiln.ui.widgets` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.vfx | unavailable | `kiln.vfx` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.world.budget | unavailable | `kiln.world.budget` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 <!-- coverage:end -->

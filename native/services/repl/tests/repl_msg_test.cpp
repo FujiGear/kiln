@@ -335,8 +335,8 @@ const void* service(KilnStr name, uint32_t) {
     if (std::string_view(name.ptr, name.len) == KILN_HOOKS_INTERNAL_SERVICE) return serve_internal ? &internal : nullptr;
     return &hooks;
 }
-void reset(uintptr_t far, bool serve, KilnResult rc) {
-    far_site = far;
+void reset(uintptr_t far_at, bool serve, KilnResult rc) {
+    far_site = far_at;
     serve_internal = serve;
     protect_rc = rc;
     protect_fail_at = 0;

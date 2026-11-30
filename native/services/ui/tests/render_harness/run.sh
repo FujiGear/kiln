@@ -3,7 +3,7 @@
 # kiln.ui's offline render harness (README.md): builds it, reads the local game's UI data when it is installed (outside the
 # tree), runs its check, and renders the scenes into PNGs.
 #   run.sh [--check] [--no-game] [--scene NAME] [--size WxH ...] [--out DIR] [other harness arguments]
-# Output: $KILN_OUT/ui-harness/*.png (KILN_OUT default: <repo>/native/build). Needs g++ and zlib; python3 for the game data.
+# Output: $KILN_OUT/ui-harness/*.png (KILN_OUT default: <repo>/native/build). Needs g++ (zlib optional); python3 for the game data.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 native=$(cd "$here/../../../.." && pwd)
@@ -33,12 +33,16 @@ wait
 inc=(-I"$native/services/ui/tests/stubs" -I"$native/services/ui" -I"$native/core/abi" -I"$imgui" -I"$native/third_party"
      -I"$native/services" -I"$here")
 warn=(-Wall -Wextra -Wno-unused-parameter -Wno-unused-function)
-# kiln.ui's own code under test: the looks and fonts, the theme, the game's art, the scale, kiln.render's styled text
-for f in style theme window_skin game_art ui_scale render; do
+# kiln.ui's own code under test: the looks and fonts, the theme, kiln.ui.chrome, the game's art, the scale, kiln.render's
+# styled text, kiln.ui.widgets (the controls, the lists)
+for f in style theme window_skin game_art ui_scale render widgets_core widgets_list; do
   "${cxx[@]}" "${warn[@]}" "${inc[@]}" -c "$native/services/ui/$f.cpp" -o "$b/$f.o" &
 done
 wait
-"${cxx[@]}" "${warn[@]}" "${inc[@]}" "$here/harness.cpp" "$b"/*.o -lz -o "$b/ui-render-harness"
+# zlib compresses the PNGs when its header is there; without it they are written uncompressed (still valid)
+z=()
+if echo '#include <zlib.h>' | "${cxx[@]}" -E -x c++ - >/dev/null 2>&1; then z=(-DKILN_HARNESS_ZLIB); fi
+"${cxx[@]}" "${warn[@]}" "${inc[@]}" "${z[@]}" "$here/harness.cpp" "$b"/*.o ${z:+-lz} -o "$b/ui-render-harness"
 data=()
 if ((game)); then
   "$b/ui-render-harness" --paths > "$b/paths.txt"

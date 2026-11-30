@@ -7,8 +7,6 @@
 
 const KilnUiChromeApi* C() { return kui::chrome_table(); }
 
-KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
-
 // Plate 09: the altar ledger, a mod window in the player's game look, over the dimmed world.
 void scene_flame_altars() {
     const float s = S(), W = kui::g_w, H = kui::g_h;

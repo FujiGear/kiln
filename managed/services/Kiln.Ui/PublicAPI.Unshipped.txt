@@ -156,6 +156,28 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiMotion.PressTravel = 11 -> Kiln.UiMotion
 [KILNX033]Kiln.UiMotion.SectionMs = 2 -> Kiln.UiMotion
 [KILNX033]Kiln.UiMotion.SectionTravel = 10 -> Kiln.UiMotion
+[KILNX033]Kiln.UiKey.GamepadB = 22 -> Kiln.UiKey
+[KILNX033]Kiln.UiKey.GamepadLT = 20 -> Kiln.UiKey
+[KILNX033]Kiln.UiKey.GamepadRT = 21 -> Kiln.UiKey
+[KILNX033]Kiln.UiLetterBoard
+[KILNX033]Kiln.UiLetterBoard.Backspace() -> bool
+[KILNX033]Kiln.UiLetterBoard.Capitals.get -> bool
+[KILNX033]Kiln.UiLetterBoard.Capitals.set -> void
+[KILNX033]Kiln.UiLetterBoard.Clear() -> bool
+[KILNX033]Kiln.UiLetterBoard.Draw(Kiln.UiDraw! ui, string! submitLabel) -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoard.MaxBytes.get -> int
+[KILNX033]Kiln.UiLetterBoard.Open(string! text = "") -> void
+[KILNX033]Kiln.UiLetterBoard.Press(char key) -> bool
+[KILNX033]Kiln.UiLetterBoard.Text.get -> string!
+[KILNX033]Kiln.UiLetterBoard.Text.set -> void
+[KILNX033]Kiln.UiLetterBoard.UiLetterBoard(int maxBytes = 100) -> void
+[KILNX033]Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.Cancelled = 3 -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.Changed = 1 -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.None = 0 -> Kiln.UiLetterBoardResult
+[KILNX033]Kiln.UiLetterBoardResult.Submitted = 2 -> Kiln.UiLetterBoardResult
+[KILNX033]const Kiln.UiLetterBoard.Columns = 8 -> int
+[KILNX033]static Kiln.UiLetterBoard.Letters.get -> string!
 [KILNX033]Kiln.UiNineSliceOptions
 [KILNX033]Kiln.UiNineSliceOptions.Border.get -> (float Left, float Top, float Right, float Bottom)
 [KILNX033]Kiln.UiNineSliceOptions.Border.init -> void
@@ -318,3 +340,35 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]static Kiln.UiScaleInfo.operator ==(Kiln.UiScaleInfo left, Kiln.UiScaleInfo right) -> bool
 [KILNX033]static Kiln.UiTypeToken.operator !=(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
 [KILNX033]static Kiln.UiTypeToken.operator ==(Kiln.UiTypeToken left, Kiln.UiTypeToken right) -> bool
+[KILNX033]Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.Dpad = 10 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadDown = 12 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadHorizontal = 16 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadLeft = 13 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadRight = 14 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadUp = 11 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.DpadVertical = 15 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceBottom = 0 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceLeft = 2 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceRight = 1 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.FaceTop = 3 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStick = 17 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStickHorizontal = 20 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStickPress = 18 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.LeftStickVertical = 19 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.Menu = 9 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStick = 21 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStickHorizontal = 24 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStickPress = 22 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.RightStickVertical = 23 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.ShoulderLeft = 4 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.ShoulderRight = 5 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.TriggerLeft = 6 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.TriggerRight = 7 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadButton.View = 8 -> Kiln.UiPadButton
+[KILNX033]Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.PlayStation = 2 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.Switch = 3 -> Kiln.UiPadFamily
+[KILNX033]Kiln.UiPadFamily.Xbox = 1 -> Kiln.UiPadFamily
+[KILNX033]static Kiln.UiGameLook.PadGlyph(Kiln.UiPadFamily family, Kiln.UiPadButton button) -> Kiln.UiGameArt?
+[KILNX033]Kiln.UiPadFamily.Current = 0 -> Kiln.UiPadFamily

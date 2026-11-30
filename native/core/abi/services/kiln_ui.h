@@ -17,7 +17,8 @@
  * then chat_search (issue #44 Phase 1c, internal only): native Ctrl+R history search snapshots,
  * then pointer, drag_source and drop_target (0.2.0-dev.30.3): the pointer and held buttons, and drag and drop between
  * widgets, for frame callbacks, then popups (0.2.0-dev.31.9): the game's popup panels, then window_state (0.2.0-dev.31.16,
- * issue 149): a window's place and whether the player drags or resizes it, for window docking.
+ * issue 149): a window's place and whether the player drags or resizes it, for window docking, then claim_back
+ * (0.2.0-dev.32.2): the Kiln shell handles Escape and a controller's B itself (its Back stack).
  *
  * How (docs/re/client-render.md):
  *  - The game loads vulkan-1.dll at run time and presents with vkQueuePresentKHR on queue family 0 (no static Vulkan
@@ -532,7 +533,11 @@ enum {
     KILN_UI_KEY_GAMEPAD_Y = 17,         /* face button top (Xbox Y) */
     KILN_UI_KEY_GAMEPAD_START = 18,
     KILN_UI_KEY_GAMEPAD_BACK = 19,
-    KILN_UI_KEY_COUNT = 20,
+    /* 0.2.0-dev.32.2 (an older kiln-ui.dll answers false for these) */
+    KILN_UI_KEY_GAMEPAD_LT = 20,        /* left trigger pulled (from 30 of 255) */
+    KILN_UI_KEY_GAMEPAD_RT = 21,        /* right trigger pulled */
+    KILN_UI_KEY_GAMEPAD_B = 22,         /* face button right (Xbox B): Back, for a host that claims it (claim_back) */
+    KILN_UI_KEY_COUNT = 23,             /* 20 before 0.2.0-dev.32.2 */
 };
 
 /* key_pressed flags */
@@ -1431,6 +1436,16 @@ typedef struct KilnUiApi {
      *   frame where the pointer does not move). Changes nothing.
      * False: outside a frame callback, out NULL or too small (nothing written), or no window of that name (out->flags 0). */
     bool(KILN_CALL* window_state)(KilnStr name, KilnUiWindowState* out);
+    /* Additive size-guarded tail (0.2.0-dev.32.2, the Kiln shell's Back stack; check header.size >= offsetof(KilnUiApi,
+     * claim_back) + sizeof(void*) and the pointer): the caller handles Back itself. While the Kiln menu shows (the overlay
+     * menu is open, or the Kiln page is opening or shown in the game's main menu) and a claim was made in the last 500 ms,
+     * kiln.ui does not take Escape or a controller's B (which it sends as Escape) to close the menu or leave the page: they
+     * go on to the key subscribers and to Dear ImGui's key state (key_pressed KILN_UI_KEY_ESCAPE, KILN_UI_KEY_GAMEPAD_B),
+     * and the caller closes the menu (set_menu 0) or leaves the page (menu_page_leave) itself when its own layers are
+     * done. Call it in every frame callback while you own Back: the claim lapses by itself 500 ms after the last one, so
+     * a host that stops drawing (unloaded, faulted) never leaves Escape dead. A text field still gets Escape first.
+     * Kiln.Ui's call: refused for native plugins (UNAVAILABLE). Any thread. */
+    KilnResult(KILN_CALL* claim_back)(void);
 } KilnUiApi;
 
 /* ====================================================================================================================
