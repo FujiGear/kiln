@@ -256,8 +256,7 @@ void KILN_CALL mid_rx(KilnRegisters* r, void* user) {
 // Before the first hook on site i: the byte kRxJumpRoom past it protected through kiln.internal.hooks, so kiln.hooks
 // refuses a 14-byte jump there (no memory near the game) before it writes a byte. A jump that landed could not be taken
 // out again: kiln.hooks keeps every detour it wrote, a revoke only leaves the trampoline. A 5-byte jump covers the site's
-// first mov (7 or 8 bytes) and never reaches the byte. Best effort: without the table, or when the byte is not the
-// game's own any more (another module's patch), the hook goes in as before and site_jump_ok() checks what landed.
+// first mov (7 or 8 bytes) and never reaches the byte. The guard must succeed before attempting the irreversible install.
 void guard_site(int i, const char* label) {
     if (g_guard[i] != kGuardUntried) return;
     g_guard[i] = kGuardOff;
@@ -268,8 +267,7 @@ void guard_site(int i, const char* label) {
     const KilnResult rc = g_protect->protect_code_ranges(g_owner, &r, 1, KilnStr{reason, sizeof reason - 1});
     g_guard[i] = rc == KILN_OK ? kGuardOn : kGuardOff;
     if (rc != KILN_OK)
-        logf(KILN_LOG_INFO, "repl: %s: the code after the site could not be protected (result %d); the hook's jump is "
-                            "checked after it is written", label, static_cast<int>(rc));
+        logf(KILN_LOG_INFO, "repl: %s: the code after the site could not be protected (result %d); the receive hook will not be installed", label, static_cast<int>(rc));
 }
 
 // The first bytes at a dispatch site after kiln.hooks wrote its jump (game code: read inside a guard).
@@ -313,10 +311,15 @@ void apply_hooks() {
             order.priority = -100;  // after other observers of the same site
             order.label = KilnStr{labels[i], std::strlen(labels[i])};
             guard_site(i, labels[i]);
+            if (g_guard[i] != kGuardOn) {
+                refuse_side(i);
+                logf(KILN_LOG_WARN, "repl: %s: dispatch guard unavailable; message receive hooks on this side are off", labels[i]);
+                continue;
+            }
             const KilnResult rc = g_hooks_api->mid2(g_owner, g_site_at[i], &order, &mid_rx, &g_sites[i], &g_mid[i]);
             g_mid_in[i] = rc == KILN_OK;
             const char* side_name = i < 2 ? "server" : "client";
-            if (!g_mid_in[i] && g_guard[i] == kGuardOn) {
+            if (!g_mid_in[i]) {
                 // kiln.hooks refused it over the protected byte (a 14-byte jump: no memory near the game) or for a
                 // reason of its own; nothing was written. That side's receive hooks go out and stay out.
                 refuse_side(i);
@@ -326,13 +329,8 @@ void apply_hooks() {
                 continue;  // the side's other site: no longer wanted
             }
             if (g_mid_in[i] && !site_jump_ok(g_site_at[i])) {
-                // the byte was not protected and a 14-byte jump landed (no memory near the game): it covers the next
-                // case after the site's jmp rcx and stays (kiln.hooks keeps its detours). That side's receive hooks go
-                // out and stay out
                 refuse_side(i);
-                logf(KILN_LOG_WARN, "repl: %s hook refused: kiln.hooks wrote a 14-byte jump over the dispatch (no memory near "
-                                    "the game), which covers the next case and stays in for the process; %s message "
-                                    "receive hooks are off",
+                logf(KILN_LOG_WARN, "repl: %s: unexpected dispatch bytes after protected install; %s receive hooks are off",
                      labels[i], side_name);
                 continue;
             }
