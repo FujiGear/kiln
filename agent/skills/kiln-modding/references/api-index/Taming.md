@@ -187,6 +187,8 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingCostView `upcoming` — A cost an attempt spent, as its owner's view summarizes it.
 - `TamingCostView(ItemId Item, int Taken, CostState State)`
+- `DisplayName { get; } -> string` — The name players see for `TamingCostView.Item`, as `ItemInfo.DisplayName` gives it on this side (a game client: the...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `TamingCostView.DisplayName` comes from (`DisplayNameSource.Derived` for no item).
 - `Item { get; init; } -> ItemId` — The item.
 - `State { get; init; } -> CostState` — Committed or uncertain.
 - `Taken { get; init; } -> int` — Items taken, or durability units for a tool.
@@ -218,7 +220,9 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingItemChoice `upcoming` — A slot the server offers to pay a step: an inventory slot it read, as an `ItemSelection`, with a label for a menu.
 - `TamingItemChoice(ItemSelection Selection, string Label)`
-- `Label { get; init; } -> string` — A short text for a menu: the slot's name and count (at most 64 characters).
+- `DisplayName { get; } -> string` — The name players see for the slot's item, as `ItemInfo.DisplayName` gives it (the game's text, Kiln's shipped name...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `TamingItemChoice.DisplayName` comes from (`DisplayNameSource.Derived` for no item).
+- `Label { get; init; } -> string` — A short text for a menu, made by the server: the item's `TamingItemChoice.DisplayName` and the count ("Cat Food Bait...
 - `Selection { get; init; } -> ItemSelection` — The slot, as read: its inventory owner, slot, item and count.
 
 ## TamingOwnerView `upcoming` — An owner's whole view of their taming attempts, as one snapshot.
