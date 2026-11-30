@@ -67,6 +67,17 @@ public sealed class VillagerFollowAimTests
     }
 
     [Fact]
+    public void A_stationary_target_at_an_already_reached_aim_does_not_restart_the_path()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 1, 40, owner: null);
+        Look(w, f, 0, 10);
+        Look(w, f, 7.2, 10);
+        Look(w, f, 7.2, 10);
+        Assert.Single(GoTos(w));
+    }
+
+    [Fact]
     public void He_is_aimed_again_at_most_every_half_second()
     {
         var (w, f, v) = Setup();

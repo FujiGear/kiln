@@ -354,7 +354,7 @@ internal sealed class VillagerFollows
 
     // Since 0.2.0-dev.32 (Living Legends #45): a Follow's walk. He sets off once the target is farther than Start; while
     // he walks, the GoTo is aimed again at where the target is now (the target went ReAimMetres on from his aim, or he is
-    // at his aim while the target is still beyond Distance), at most every ReAimMs; once within Distance, that walk ends
+    // at his old aim while the target has moved and is still beyond Distance), at most every ReAimMs; once within Distance, that walk ends
     // where it ends. Before, a GoTo went once a second only while the target was beyond Distance + 2: he reached the old
     // point, stood, and set off again a few metres later (a GoTo is a new path, so at most two a second per follower).
     private void Walk(Entry f, WorldPosition me, WorldPosition to, double d, long now)
@@ -370,7 +370,8 @@ internal sealed class VillagerFollows
             return;
         }
         var since = now - f.AimMs;
-        if ((since >= ReAimMs && (to.DistanceTo(aim) >= ReAimMetres || me.DistanceTo(aim) <= ArriveMetres)) ||
+        var moved = to.DistanceTo(aim);
+        if ((since >= ReAimMs && (moved >= ReAimMetres || (moved > 0 && me.DistanceTo(aim) <= ArriveMetres))) ||
             (since >= PumpMs && d > f.Start))  // Follow's own once a second while far (a walk the game cut short)
             Aim(f, to, now);
     }
