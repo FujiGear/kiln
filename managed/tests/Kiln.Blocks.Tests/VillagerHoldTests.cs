@@ -619,6 +619,25 @@ public sealed class VillagerHoldTests
     }
 
     [Fact]
+    public void ARenewalThatSendsItsGoToStartsTheResendPaceAgain()
+    {
+        // off the spot by a chat: the hold's GoTo 4 s after the start, then every 4 s
+        var (g, h) = Held(Basement);
+        g.Positions[E] = Basement with { X = Basement.X + 12 };
+        Look(g, h, 4);
+        Assert.Single(g.GoTos);
+        Look(g, h, 3);
+        // the same spot again (Living Legends' next station cycle) sends its GoTo: the next one waits the full 4 s, as
+        // a first hold's does, not the second left of the hold it renews
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        Assert.Equal(2, g.GoTos.Count);
+        Look(g, h, 3);
+        Assert.Equal(2, g.GoTos.Count);
+        Look(g, h);
+        Assert.Equal(3, g.GoTos.Count);
+    }
+
+    [Fact]
     public void WhereKilnsTeleportLandedCountsAsTheSpot()
     {
         var (g, h) = Held(Basement);
