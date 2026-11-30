@@ -762,6 +762,24 @@ void run_ranged_exchange() {
           "a ranged exchange and the existing worn-gear layout run in the same ordered transaction");
 }
 
+void run_ranged_mixed_cycle_scratch() {
+    // One cycle spans head H -> staff source S -> ranged final P -> crown source T -> H.
+    // The shield's free return is named by gear, but is not an explicitly declared empty scratch cell.
+    FakeGame g = ranged_world();
+    const uint64_t p = slot(G1, 0), s = slot(S1, 3), t = slot(S1, 0), scratch = slot(S2, 4);
+    const auto gear = std::vector<KilnLayoutSlotV1>{lslot(kHead, W1, Helm, s, I1, Crown, t),
+                                                 lslot(kShield, W3, Buckler, slot(S2, 0), 0, 0, 0)};
+    const RangedIntent r = ranged_change(g, s, p, t);
+    const SetOutcome refused = execute_layout(g, job_of(g, gear), rules(), r);
+    check(refused.status == SetStatus::Refused && refused.refusal == KILN_SET_REFUSAL_NO_ROOM && g.tx_opens == 0 && g.log.empty(),
+          "a cycle mixing ranged and gear moves still requires an explicitly named empty scratch cell");
+    FakeGame h = ranged_world();
+    const SetOutcome done = execute_layout(h, job_of(h, gear, {scratch}), rules(), r);
+    check(done.status == SetStatus::Done && worn(h, kHead) == I1 && worn(h, kRanged) == R2 && in_cell(h, s) == W1 &&
+              in_cell(h, t) == R1 && in_cell(h, scratch) == 0 && h.log.front() == "deselect 12 5021" && h.log.back() == "select 12 5022",
+          "the mixed cycle runs with declared scratch, deselect first and select last");
+}
+
 void run_ranged_clear() {
     FakeGame g = ranged_world();
     const SetModel before = g.live;
@@ -1016,6 +1034,7 @@ int main() {
     run_failures();
     run_ranged_selection();
     run_ranged_exchange();
+    run_ranged_mixed_cycle_scratch();
     run_ranged_clear();
     run_ranged_checks();
     run_ranged_failures();

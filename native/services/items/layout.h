@@ -506,8 +506,9 @@ inline LayoutPlan plan_layout(const SetModel& m, const KilnLayoutSlotV1* e, uint
         const uint32_t x = mv[w].e;
         const LayoutStep opening = step_of(mv[w], 0);
         uint64_t through = 0;
+        const bool ranged_cycle = std::any_of(ring.begin(), ring.end(), [&](size_t r) { return mv[r].ranged; });
         for (size_t n = 0; n < named.size(); ++n) {
-            if (mv[w].ranged && n >= empty_count) break;  // a ranged cycle uses an expressly named empty scratch cell
+            if (ranged_cycle && n >= empty_count) break;  // every cycle involving ranged moves uses an expressly named empty scratch cell
             const uint64_t c = named[n];
             if (!through && !held(c) && accepts(c, opening.item)) through = c;
         }
