@@ -18,7 +18,9 @@ internal static unsafe class PlatesSettings
     {
         PlateScenes.Use("settings", "C3", r => Scene(r, null, null));
         PlateScenes.Use("focused-setting", "C3", r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius"));
-        PlateScenes.Use("settings-4k", "C3", r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius"));
+        // plate 08 is also the shell's (C1's PlatesShell.cs gives it with PlateScenes.Use): set here as before until the
+        // gate lets a page lane's scene replace the shell-only one (a second Use would stop the run)
+        PlateScenes.All["settings-4k"] = r => Scene(r, "flame-altars", "flame-altars/mapAndCompass.trackingRadius");
         PlateScenes.Use("mod-actions", "C3", r => Scene(r, "lantern-keeper", "lantern-keeper/waylights.lanternLight"));
     }
 
@@ -108,6 +110,11 @@ internal static unsafe class PlatesSettings
         public LanternWaylights Waylights { get; set; } = new();
     }
 
+    private sealed class Undo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
     private static readonly Dictionary<string, ModContext> Contexts = [];
     private static IDisposable? _actions;
     private static string _relit = "Moon white";
@@ -184,9 +191,12 @@ internal static unsafe class PlatesSettings
             KilnShell.Nav.PopToRoot();
         }
         KilnShell.Request(ShellSection.Settings, owner is null ? null : "owner:" + owner);
+        // the header's world and connection as the plates show them (C1's PlatesShell.cs does the same)
+        KilnShell.MetaOverride = ("Embervale", KilnShell.ShellConnection.Connected);
+        r.Owned.Add(new Undo(() => KilnShell.MetaOverride = null));
         r.Menu = true;
         Plates.Mouse(-1000, -1000, 0);  // the pointer away: the inspector shows the field the plate inspects
         if (!UiWidgets.Available) r.NotImplementedAll("kiln.ui.widgets is not in this tree: the page draws today's Settings");
-        r.Settle(6);
+        r.Settle(8);  // the art the page and the shell ask for by path: a few frames for their reads
     }
 }
