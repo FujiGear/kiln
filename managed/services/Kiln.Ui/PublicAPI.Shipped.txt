@@ -910,7 +910,9 @@ Kiln.UiDraw.InputText(string! label, ref string! value, int maxBytes = 256) -> b
 Kiln.UiDraw.ItemClicked(Kiln.UiMouseButton button = Kiln.UiMouseButton.Left) -> bool
 Kiln.UiDraw.ItemHovered.get -> bool
 Kiln.UiDraw.ItemIcon(Kiln.ItemId item, float size = 0) -> void
+Kiln.UiDraw.ItemIconAsShown(Kiln.ItemId item, float size = 0) -> void
 Kiln.UiDraw.ItemIconTrimmed(Kiln.ItemId item, float size) -> void
+Kiln.UiDraw.ItemIconTrimmedAsShown(Kiln.ItemId item, float size) -> void
 Kiln.UiDraw.KeyPressed(Kiln.UiKey key, bool repeat = false, bool claim = false) -> bool
 Kiln.UiDraw.LastItem.get -> Kiln.UiItem
 Kiln.UiDraw.LastItemState.get -> Kiln.UiItemState
@@ -1954,6 +1956,7 @@ static Kiln.Ui.Inventory.TintWhen(System.Func<Kiln.UiItemView, Kiln.Color?>! rul
 static Kiln.Ui.Inventory.Unmark(Kiln.EntityId item) -> void
 static Kiln.Ui.ItemIconsAvailable.get -> bool
 static Kiln.Ui.ItemImage(Kiln.ItemId item) -> Kiln.UiImage?
+static Kiln.Ui.ItemImageAsShown(Kiln.ItemId item) -> Kiln.UiImage?
 static Kiln.Ui.LoadFont(byte[]! ttf) -> Kiln.UiFontFile?
 static Kiln.Ui.LoadFont(string! path) -> Kiln.UiFontFile?
 static Kiln.Ui.LoadImage(byte[]! png) -> Kiln.UiImage?

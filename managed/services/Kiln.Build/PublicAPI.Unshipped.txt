@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.BuildFlags.GameSave = 64 -> Kiln.BuildFlags
