@@ -460,6 +460,7 @@ internal sealed class VillagerHolds
                 s.ReturnDue = false;
                 s.Stuck = 0;  // there: as the game's steps start again once a walk arrives
                 ResetAttempts(s);
+                s.TellTries = 0;  // only arrival (or a new spot) refills the per-notification ray budget
                 s.Told = false;
                 if (On(at, s.At)) s.Landing = null;
                 continue;
@@ -491,7 +492,6 @@ internal sealed class VillagerHolds
     {
         s.TryFrom = null;
         s.Stalls = 0;
-        s.TellTries = 0;
     }
 
     private void SendToSpot(Held h, Spot s, WorldPosition? at, long now, VillagerState? state = null)
@@ -532,6 +532,7 @@ internal sealed class VillagerHolds
 
     private VillagerHoldUnreachableReason? UnreachableReason(Spot s)
     {
+        if (s.TellTries >= 3) return VillagerHoldUnreachableReason.NoPath;
         s.TellTries++;
         VoxelRayResult ray;
         try { ray = GroundBelow(s.At with { Y = s.At.Y + HeadroomMetres }, HeadroomMetres + Villagers.HoldRadius); }

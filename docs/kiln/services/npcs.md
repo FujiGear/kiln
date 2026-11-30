@@ -832,7 +832,8 @@ Only after three stalls does Kiln cast a voxel ray from **2 m above the spot dow
   This is the fallback after failed walks, **not** a separate path-search result or proof that no route can ever exist.
 
 A spent ray budget (`BudgetExceeded` or `FrameBudget`) is retried at the next once-a-second look, at most three ray
-attempts in total, then falls back to `NoPath`. Otherwise there is just one ray, never a ray per tick or per resend.
+attempts in total until arrival or a new spot, then falls back to `NoPath`. An off-spot teleport resets the failed walks,
+not this ray budget. Otherwise there is just one ray, never a ray per tick or per resend.
 Kiln does not call `FindPath` or spawn a helper. The ray sees terrain and building voxels, not props or creatures.
 **The game's ray response when starting deep inside solid rock is not verified**: a deeply buried spot may be reported
 as `NoGround` rather than `InsideGround`. The failed-walk event still comes; treat the reason as a diagnostic hint,

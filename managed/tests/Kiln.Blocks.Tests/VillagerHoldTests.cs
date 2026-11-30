@@ -997,6 +997,33 @@ public sealed class VillagerHoldTests
     }
 
     [Theory]
+    [InlineData("BudgetExceeded")]
+    [InlineData("FrameBudget")]
+    public void ATeleportAndSameSpotRenewalDoNotRefillTheThreeRayBudget(string refusal)
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        g.Ray = new VoxelRayResult(false, refusal, null);
+        Look(g, h, 13);
+        Assert.Equal(2, g.Rays.Count);
+        Assert.Empty(g.Unreachable);
+        g.GameTeleports(LabHome);  // the first in-place unstuck teleport, not an arrival or a return
+        Look(g, h);
+        h.Start(V(), LabSpot, Timeout.InfiniteTimeSpan);
+        Look(g, h, 20);
+        Assert.Equal(3, g.Rays.Count);
+        Assert.Equal(VillagerHoldUnreachableReason.NoPath, Assert.Single(g.Unreachable).Reason);
+        Assert.Empty(g.Moved);
+        Assert.Empty(g.Returns);
+        // An actual arrival, unlike a teleport off the spot, starts a fresh notification and ray budget.
+        g.Positions[E] = LabSpot;
+        Look(g, h);
+        g.Positions[E] = LabHome;
+        Look(g, h, 20);
+        Assert.Equal(2, g.Unreachable.Count);
+        Assert.Equal(6, g.Rays.Count);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AnUnavailableRayOrAnExceptionStillGivesTheEventWithNoPath(bool throws)
