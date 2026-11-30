@@ -504,6 +504,7 @@ json client_offline_sample(const map::RegistryMap& reg, const RegistrySpec& rs, 
     s["rawAfter"] = raw(copy);
     // the bytes the probe changed (a longer copy: the bytes it added behind the base's)
     s["touched"] = diff_spans(base, copy);
+    if (s["touched"].empty()) return nullptr;  // a representational no-op is no evidence: try the next entry
     // a real revert: the value read first, written back by the same writer
     std::vector<uint8_t> again = copy;
     const bool back = write(&again, *wbefore, &out);
