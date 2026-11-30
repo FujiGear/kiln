@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Mods plates (01 the library, 07 at 3440x1440, 12 with keyboard / controller focus, 15 scrolled to rows 12-19) drawn by
-// lane C2's page (managed/services/Kiln.Ui/PageMods.cs) inside C1's shell, over the design's review profile
+// lane C2's page (managed/services/Kiln.Ui/PageMods.cs) inside C1's shell (PlatesShell.Open: these scenes replace C1's
+// shell-only ones and score the shell's regions too), over the design's review profile
 // (PlatesFixture.cs) and the mock's own facts about its mods: Flame Altars' ledger entry in the pause menu and its
 // restart-pending radius, the mods with settings forms (settings.js), the authors and descriptions of the mods of other
 // engines, EML and the "other" engine reporting their mods on or off as the mock has them. Replaces the baseline scenes of
@@ -36,8 +37,6 @@ internal static unsafe class PlatesMods
     private static void Scene(PlateRun r, string selected, int rowsAbove = -1, bool focused = false)
     {
         Catalog(r);
-        foreach (var region in new[] { "mast", "nav", "hints" })
-            r.NotImplemented(region, "C1's shell (or D1's glyphs) draws it: scored in their pass, this scene is C2's");
         if (KilnShell.Provided(ShellSection.Mods) is not PageMods page)
         {
             r.NotImplementedAll("the Mods page (PageMods) is not in this tree");
@@ -54,14 +53,13 @@ internal static unsafe class PlatesMods
             (page.MenuSource, page.HasSettings, page.RestartSource) = (fresh.MenuSource, fresh.HasSettings, fresh.RestartSource);
             page.Invalidate();
         }));
-        KilnShell.Request(ShellSection.Mods, "mod:" + PlatesFixture.Id(selected));
-        r.Menu = true;
-        r.Settle();
+        PlatesShell.Open(r, ShellSection.Mods, "mod:" + PlatesFixture.Id(selected));
         PageMods.About.WaitForReads();  // the authors and descriptions, read on a worker
         for (var i = 0; i < 4; i++) r.Frame();
         var index = page.Library.SelectedIndex;
-        // the selected row `rowsAbove` rows down, 7 units under the list's top edge (the row above the first cut)
-        if (rowsAbove >= 0 && index >= 0) ScrollLibrary(r, page, index * 82f - rowsAbove * 82 - 4);
+        // the selected row `rowsAbove` rows down, the row above the first one cut 5 units under the list's top edge (the
+        // list's frame is .listwindow's box, its rows start 2 units in)
+        if (rowsAbove >= 0 && index >= 0) ScrollLibrary(r, page, index * 82f - rowsAbove * 82 - 5);
         if (index >= 0) page.Library.SelectIndex(index);  // free scrolling moved the selection; the plate keeps its mod
         Plates.Mouse(-1000, -1000, 0);
         if (focused)
@@ -130,12 +128,12 @@ internal static unsafe class PlatesMods
             return;
         }
         var slope = (s1 - s0) / 40;
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 8; i++)  // (a pixel of the thumb is several units of the list: a few steps, two frames each)
         {
             var now = page.ScrollList.Scroll;
             if (MathF.Abs(now - units) < 0.5f) break;
             y += (units - now) / slope;
-            Plates.Mouse(x, y, 1); r.Frame();
+            Plates.Mouse(x, y, 1); r.Frame(); r.Frame();
         }
         Plates.Mouse(x, y, 0); r.Frame();
         r.Notes.Add($"the library is at {page.ScrollList.Scroll:0.#} units (asked {units}), rows {page.ScrollList.Visible.First + 1}-" +
