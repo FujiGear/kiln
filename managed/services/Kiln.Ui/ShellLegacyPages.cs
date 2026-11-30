@@ -25,7 +25,7 @@ internal sealed class ShellLegacyPage(ShellSection section, Action<UiDraw, Shell
 
     public void Draw(UiDraw ui, ShellPageContext ctx)
     {
-        if (typing?.Invoke(ui.FrameNumber) == true) ctx.HoldKeys();
+        Hold(ui, ctx);
         try
         {
             draw(ui, ctx);
@@ -36,6 +36,14 @@ internal sealed class ShellLegacyPage(ShellSection section, Action<UiDraw, Shell
             _failedSaid = true;
             UiEngine.Log(LogLevel.Error, $"the Kiln menu's {section} section threw: {e}");
         }
+        Hold(ui, ctx);  // a "press a key" armed by this frame's click holds them from this frame on
+    }
+
+    // The page's text field, or a "press a key" (the Keys tab's rebind, a mod's shortcut box): Escape, B, Q / E and LB / RB are
+    // theirs, not the shell's (kiln.ui puts the Escape that cancels a capture into ImGui's keys too).
+    private void Hold(UiDraw ui, ShellPageContext ctx)
+    {
+        if (UiEngine.WaitsForKey || typing?.Invoke(ui.FrameNumber) == true) ctx.HoldKeys();
     }
 
     public bool Back(ShellPageContext ctx) => false;  // today's pages have no layers of their own the shell could unwind

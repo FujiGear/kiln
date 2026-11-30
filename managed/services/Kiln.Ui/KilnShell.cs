@@ -867,8 +867,20 @@ internal static partial class KilnShell
         return x;
     }
 
-    // The connection in a player's words: a server Kiln speaks with, a vanilla one, a refusal, joining; hosting.
+    private static (string? Words, UiToken Ink) _connection;
+    private static double _connectionAt = double.NegativeInfinity;
+
+    // The connection in a player's words, read twice a second (Network.Status builds its peer lists each time it is asked).
     private static (string? Words, UiToken Ink) Connection()
+    {
+        var now = Clock.Elapsed.TotalMilliseconds;
+        if (now - _connectionAt < 500) return _connection;
+        _connectionAt = now;
+        return _connection = ConnectionNow();
+    }
+
+    // The connection in a player's words: a server Kiln speaks with, a vanilla one, a refusal, joining; hosting.
+    private static (string? Words, UiToken Ink) ConnectionNow()
     {
         try
         {
