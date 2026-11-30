@@ -483,7 +483,11 @@ internal sealed class VillagerHolds
             return true;
         var home = HomeOf(s.V);
         var reason = home is { } hp && hp.DistanceTo(at) <= HomeMetres ? VillagerHoldMove.Home : VillagerHoldMove.Elsewhere;
-        var ev = new VillagerHoldMovedEvent(s.V, s.At, from, at, reason, s.Mod?.Info);
+        // a spot beyond a leash Kiln could not widen (NoWiden): the game's way home would take him straight back, so
+        // a teleport back is off unless a handler asks for it
+        var leash = LeashOf(s.V);
+        var returns = !(s.NoWiden && home is { } hl && !double.IsNaN(leash) && hl.DistanceTo(s.At) + Villagers.HoldRadius > leash);
+        var ev = new VillagerHoldMovedEvent(s.V, s.At, from, at, reason, s.Mod?.Info) { Return = returns };
         Post(ev);
         // the handler may have ended the hold (Release) or given a new one (HoldAt, Follow)
         if (!_held.TryGetValue(e, out var still) || still != h || h.Spot != s) return false;

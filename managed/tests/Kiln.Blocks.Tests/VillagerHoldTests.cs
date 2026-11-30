@@ -613,4 +613,31 @@ public sealed class VillagerHoldTests
         Look(g, h);
         Assert.Equal(VillagerHoldMove.Home, Assert.Single(g.Moved).Reason);
     }
+
+    [Fact]
+    public void BeyondALeashKilnCannotWidenTheReturnIsOffByDefault()
+    {
+        // the game's way home would take him straight back: no teleport back and forth every 10 s
+        var g = new Game { Home = Home, CopiesWork = false };
+        g.Positions[E] = Spot;                   // 141 m from home, the leash 51 m
+        g.Teleports[E] = 1;
+        var h = g.Holds();
+        h.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        g.GameTeleports(Home);
+        Look(g, h);
+        var m = Assert.Single(g.Moved);
+        Assert.False(m.Return);
+        Assert.Empty(g.Returns);
+        // a handler that wants it anyway gets it
+        var (g2, h2) = (new Game { Home = Home, CopiesWork = false }, (VillagerHolds?)null);
+        g2.Positions[E] = Spot;
+        g2.Teleports[E] = 1;
+        g2.OnMoved = e => e.Return = true;
+        h2 = g2.Holds();
+        h2.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        g2.GameTeleports(Home);
+        Look(g2, h2);
+        Assert.Equal([Spot], g2.Returns);
+    }
 }
+

@@ -48,8 +48,10 @@ public sealed class VillagerHoldMovedEvent : KilnEvent
     public VillagerHoldMove Reason { get; }
     /// <summary>The mod whose hold it is (null: none, Kiln's own).</summary>
     public ModInfo? Owner { get; }
-    /// <summary>Kiln takes him back to <see cref="Spot"/> with the engine's teleport (default true). False: he stays where the
-    /// game put him for now, and the hold's GoTo walks him back as it does after any interruption.</summary>
+    /// <summary>Kiln takes him back to <see cref="Spot"/> with the engine's teleport (default true; false when the spot lies
+    /// beyond his leash and Kiln could not widen it on this build, as the game's way home would take him straight back).
+    /// False: he stays where the game put him for now, and the hold's GoTo walks him back as it does after any
+    /// interruption.</summary>
     public bool Return { get; set; } = true;
     /// <summary>The villager and the move, for a log line.</summary>
     public override string ToString() => $"{Villager}: moved off his spot {Spot} from {From} to {To} ({Reason})";

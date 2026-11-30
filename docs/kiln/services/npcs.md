@@ -778,7 +778,9 @@ then Kiln takes him back to the spot with the engine's teleport (fast travel's: 
 (the game's ground search: the nearest walkable floor within about 10 m) counts as the spot from then on, also for a
 `HoldAt` at the same spot again, so no new walk of the unreachable spot starts the steps again. A teleport that leaves
 him on the spot, or moves him less than 4 m (the step's first, where he stands), is no move. Without kiln.world's
-teleport (`Teleport.Available` false) the event comes and the GoTo walks him back.
+teleport (`Teleport.Available` false) the event comes and the GoTo walks him back. A spot beyond a leash Kiln could
+not widen on this build (the warning in kiln.log) has `Return` false to start with: the game's way home would take him
+straight back.
 
 ```csharp
 [Subscribe]

@@ -636,7 +636,7 @@ enum: Home, Elsewhere
 - `From { get; } -> WorldPosition` — Where he stood at Kiln's look before (up to about a second before the teleport).
 - `Owner { get; } -> ModInfo?` — The mod whose hold it is (null: none, Kiln's own).
 - `Reason { get; } -> VillagerHoldMove` — Where that is: home, or somewhere else.
-- `Return { get; set; } -> bool` — Kiln takes him back to `VillagerHoldMovedEvent.Spot` with the engine's teleport (default true).
+- `Return { get; set; } -> bool` — Kiln takes him back to `VillagerHoldMovedEvent.Spot` with the engine's teleport (default true; false when the spot...
 - `Spot { get; } -> WorldPosition` — The spot his hold keeps him at.
 - `To { get; } -> WorldPosition` — Where the teleport put him.
 - `Villager { get; } -> Villager` — The villager.
