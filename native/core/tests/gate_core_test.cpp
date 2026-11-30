@@ -445,6 +445,40 @@ void test_owned_effect_completion_receipts() {
           "test_owned_effect_completion_receipts: kept once receipt becomes the value beneath later holds");
 }
 
+void test_review_owned_effect_transaction_pending() {
+    Fixture f;
+    OwnedEffects owned;
+    owned.build_owned();
+    owned.descs[0].flags |= KILN_GATE_FIELD_TRANSACTIONAL;
+    f.g->register_kind(f.svc, &owned.kind, &owned.kind_id, &owned.first);
+    owned.spawn(1);
+    owned.pending = true;
+    const auto owner = f.mod("transaction");
+    uint64_t txn = 0, ticket = 0, committed = 0;
+    f.g->txn_begin(owner, &txn);
+    auto w = wr(owned.first, Creatures::key(1), vi(200));
+    w.txn = txn;
+    f.g->write(owner, &w, &ticket);
+    f.g->txn_commit(owner, txn, &committed);
+    f.turn();
+    check(res(*f.g, ticket).outcome == KILN_GATE_REFUSED && res(*f.g, committed).outcome == KILN_GATE_REFUSED,
+          "review-ai3a: an owned transactional binder must complete synchronously");
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_APPLIED;
+    done.before = vi(100), done.after = vi(200);
+    check(f.g->complete(ticket, &done) == KILN_ERR_NOT_FOUND,
+          "review-ai3a: a rolled-back owned transaction rejects late completion");
+    owned.pending = false;
+    owned.complete_inline = nullptr;
+    w.txn = 0;
+    w.value = vi(300);
+    f.g->write(owner, &w, &ticket);
+    f.turn();
+    check(owned.get(1).health == 300 && res(*f.g, ticket).outcome == KILN_GATE_APPLIED,
+          "review-ai3a: a rejected owned transaction leaves no binding state for the next write");
+}
+
 void test_owned_effect_world_end() {
     EffectFixture f;
     const auto m = f.mod("m");
@@ -2559,6 +2593,7 @@ int main() {
     test_owned_effect_release_and_revert();
     test_owned_effect_claims_and_reload();
     test_owned_effect_completion_receipts();
+    test_review_owned_effect_transaction_pending();
     test_owned_effect_world_end();
     test_review_int3a_kept_bound_rises();
     test_review_int3a_kept_pending_retry();

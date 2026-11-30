@@ -3074,6 +3074,13 @@ struct Gate::Impl {
             }
             if (txn_reason && br.outcome != KILN_GATE_APPLIED && br.outcome != KILN_GATE_CLAMPED) {
                 *txn_reason = "gate:txn: the binder did not finish its transactional write synchronously";
+                if (owned) {
+                    // The transaction is rolling back. Retire this context and discard any early completion, rather
+                    // than leaving binding_ticket able to accept a later receipt for the refused member.
+                    KilnGateResult refused = br;
+                    refused.outcome = KILN_GATE_REFUSED;
+                    effect_ready(W, c, effect_write, refused, effect);
+                }
                 return false;
             }
             wrote = true;
