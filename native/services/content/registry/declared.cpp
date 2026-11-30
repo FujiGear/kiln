@@ -1111,6 +1111,11 @@ void Host::owner_gone(uint64_t owner) {
     told();
 }
 
+uint64_t Host::revision() const {
+    std::lock_guard lk(mu_);
+    return generation_;
+}
+
 int Host::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out, size_t limit) const {
     std::lock_guard lk(mu_);
     const Decl* x = decl_locked(registry);

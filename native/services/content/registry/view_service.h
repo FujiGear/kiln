@@ -146,8 +146,11 @@ class Service {
     void failed(const char* what) noexcept;
     // Codex R2-04: what the game's data is at now (ServiceEnv::revision); false: the views are not ready (an answer the table kept
     // serves no retry then).
+    // Codex R4-03: and declared, the declared registries' committed generation (declared::Host::revision): a mod's declared
+    // registry changes under its own lock and calls its subscribers before the stage republishes, so the report number and the
+    // live epoch let a subscriber's retry copy the answer made before the change.
     struct Stamp {
-        uint64_t content = 0, world = 0, live = 0;  // Codex R3-04: live, ServiceEnv::revision's
+        uint64_t content = 0, world = 0, live = 0, declared = 0;  // Codex R3-04: live, ServiceEnv::revision's
         bool operator==(const Stamp&) const = default;
     };
     bool stamp(Stamp* out);

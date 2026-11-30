@@ -18,6 +18,8 @@
 #include <thread>
 #include <unistd.h>
 
+#include "../registry/compose.h"
+#include "../registry/declared.h"
 #include "../registry/schema_ir.h"
 #include "../registry/view_service.h"
 
@@ -1477,6 +1479,65 @@ int main(int argc, char** argv) {
         CHECK(h.handed > 0);  // the lists were read through the streaming reads
     }
 #endif
+
+    // ---- Codex R4-03: a kept answer of a mod's declared registry serves no retry once the registry's change is committed. The change
+    // installs its values under the Host's lock and calls the registry's subscribers before the stage republishes: the report number,
+    // the world and the live epoch have not moved, so a subscriber's retry copied the value made before the change while it was told
+    // the new one. The declared registries' generation moves with the values.
+    {
+        declared::Host& host = declared::host();
+        std::vector<std::string> errs;
+        const char* doc = R"({"registrySchema": 1, "registry": "r4lab:knobs", "declaredBy": "r4lab", "version": "0.1.0", "doc": "A lab's knobs.", "applies": "now",
+            "fields": {"speed": {"type": "float", "min": 0, "max": 100, "ops": "number", "default": 1}},
+            "entries": {"r4lab:saw": {"speed": 2}}})";
+        CHECK(host.declare_text(doc, "r4lab", "registries/knobs.json", 0, false, generated_schema(), &errs));
+        for (const std::string& x : errs) std::printf("  r4lab:knobs: %s\n", x.c_str());
+        Schema schema = generated_schema();
+        host.merge_into(&schema);
+        BaseModel base;
+        host.base_into(&base);
+        host.take(compose(schema, base, {}, {}), {});
+        Game h;
+        quests(h);
+        const uint64_t content = 3, world = 1, live = 9;  // none of them moves: the stage has not published the change yet
+        auto e = env(h);
+        e.revision = [&](uint64_t* c, uint64_t* w, uint64_t* l) { *c = content, *w = world, *l = live; };
+        e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) {
+            return static_cast<KilnResult>(declared::host().read(2, r, id, f, out, limit));  // as the stage's read routes a declared one
+        };
+        views::Service t(std::move(e));
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* x) { return KilnStr{x, std::strlen(x)}; };
+        char small[2], big[64];
+        size_t len = 0;
+        const auto speed = [&](char* b, size_t cap) { return api->read(S("r4lab:knobs"), S("r4lab:saw"), S("speed"), b, cap, &len); };
+        CHECK(speed(big, sizeof big) == KILN_OK && std::string(big) == "2.0");
+        bool armed = false;
+        std::string told, retried;
+        KilnResult retry = KILN_ERR_INTERNAL;
+        const uint64_t sub = host.subscribe(0, "r4lab:knobs", [&](const std::string&, const std::string& text, uint64_t) {
+            if (!armed) return;  // the call at once with the values it resolved to
+            told = json::parse(text)["entries"]["r4lab:saw"]["speed"].dump();
+            retry = speed(big, sizeof big);  // the subscriber reads the registry again, with room enough
+            retried = big;
+        });
+        CHECK(speed(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL && len == 3);  // "2.0", kept for the retry
+        armed = true;
+        uint64_t handle = 0;
+        std::string rep;
+        CHECK(host.change(7, "r4lab", R"({"ir": 1, "mod": "r4lab", "stage": "alter", "source": "code:r4lab", "edits": [
+            {"registry": "r4lab:knobs", "select": {"id": "r4lab:saw"}, "field": "speed", "op": 7}]})", &handle, &rep) == KILN_OK && handle);
+        CHECK(told == "7.0" && retry == KILN_OK && retried == told);  // the retry agrees with what the subscriber was told
+        if (retried != told) std::printf("  the retry read %s, the subscriber was told %s\n", retried.c_str(), told.c_str());
+        CHECK(speed(big, sizeof big) == KILN_OK && std::string(big) == "7.0");
+        // nothing moved since: a short read's retry is the kept answer, copied
+        CHECK(speed(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        const KilnResult copied = speed(big, sizeof big);
+        CHECK(copied == KILN_OK && std::string(big) == "7.0");
+        host.unsubscribe(sub);
+        CHECK(host.revert(7, handle) == KILN_OK);
+        host.reset();
+    }
 
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

@@ -162,6 +162,11 @@ class Host {
     // KILN_ERR_BUFFER_TOO_SMALL, measured before any of it is written.
     int read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out,
              size_t limit = SIZE_MAX) const;
+    // Codex R4-03: the declared registries' committed generation, one more at every change of what a read gives (a declaration, a
+    // binder's entries, the stage's or a recompose's resolved values that differ), moved under the Host's lock with the values: a
+    // registry view's kept answer serves no retry once it moved (its subscribers are called after the change, before the stage
+    // publishes its report).
+    uint64_t revision() const;
     int select(uint32_t view, const std::string& registry, const std::string& glob, std::string* out) const;
     // {"registry", "generation", "backend", "entries": {"<id>": {"<field>": value}}}; nullopt: no such registry.
     std::optional<std::string> resolved_text(const std::string& registry) const;

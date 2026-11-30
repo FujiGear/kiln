@@ -301,6 +301,7 @@ static void stage_composes_and_reports() {
     // a live change of the second mod after the stage, then its revert
     uint64_t handle = 0;
     std::string rep2;
+    const uint64_t revision = h.revision();  // Codex R4-03: the declared registries' committed generation
     CHECK(h.change(42, "faster-saws", R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "source": "code:x", "edits": [
         {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"mul": 0.5}},
         {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": 500},
@@ -308,6 +309,7 @@ static void stage_composes_and_reports() {
     const json lr = json::parse(rep2);
     CHECK(lr["accepted"] == 1 && lr["refused"].size() == 2 && handle != 0, "accepted 1; refused the out-of-range value and the game's registry");
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "2.0", "the live change composes over the stage's edits: 4 x 0.5");
+    CHECK(h.revision() > revision, "the committed change moved the revision (a registry view's kept answer is made again)");
     CHECK(seen.find("\"busy-hands:sawmill\":{") != std::string::npos && json::parse(seen)["entries"]["busy-hands:sawmill"]["speed"] == 2.0,
           "the subscriber got the new values");
     CHECK(h.revert(43, handle) == KILN_ERR_NOT_FOUND, "another owner's revert of it is refused");

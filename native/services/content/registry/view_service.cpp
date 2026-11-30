@@ -136,6 +136,7 @@ bool Service::stamp(Stamp* out) {
     *out = Stamp{};
     if (env_.revision) env_.revision(&out->content, &out->world, &out->live);
     else if (env_.generation) out->content = env_.generation();
+    out->declared = declared::host().revision();  // Codex R4-03: a declared registry's change, as it is committed
     return true;
 }
 
