@@ -724,6 +724,7 @@ struct Gate::Impl {
         // (the binder's read_json text, a JSON array; "" when it has none), for the gate/ bundles (G1b)
         std::string before_json, after_json;
     };
+    struct EffectPending;
     struct Ev {
         uint64_t step = 0, effect_revision = 0;
         uint32_t kind = 0;
@@ -735,6 +736,7 @@ struct Gate::Impl {
         KilnGateKey gkey{};
         bool journal = false;
         uint64_t effect_revision = 0;  // opted-in applications only (never a scalar equality test)
+        std::weak_ptr<EffectPending> pending_effect;  // only outstanding owned applications retain rollback context
         Value base{}, last{};
         bool has_last = false;
         uint64_t since = 0, touched = 0;
@@ -775,7 +777,7 @@ struct Gate::Impl {
     };
     // Keep the approximate journal charge at its pre-owned-effects value. Application revisions are bookkeeping,
     // not additional journal data; charging them would evict unflagged fields earlier under the same byte budget.
-    static constexpr size_t kCellJournalBytes = sizeof(Cell) - sizeof(Cell::effect_revision) -
+    static constexpr size_t kCellJournalBytes = sizeof(Cell) - sizeof(Cell::effect_revision) - sizeof(Cell::pending_effect) -
                                                 std::tuple_size_v<decltype(Cell::ring)> * sizeof(Ev::effect_revision);
     struct RawRow {
         uintptr_t address = 0;
@@ -898,7 +900,9 @@ struct Gate::Impl {
     // Owned callbacks can finish later with a different actual before/after. Only this application revision may
     // reconcile the cell; causal row orders also prevent a receipt changing a newer write of the same mod.
     struct EffectPending {
-        uint64_t session = 0, revision = 0;
+        uint64_t session = 0, revision = 0, prior_revision = 0;
+        std::shared_ptr<EffectPending> previous;
+        std::optional<KilnGateResult> receipt;
         uint32_t event = 0, flags = 0;
         bool private_ticket = false, base_from_receipt = false, journal_base = false;
         bool has_base = false;
@@ -909,7 +913,7 @@ struct Gate::Impl {
             bool before = false, after = false;
             std::optional<OwnerRow> prior;
         };
-        std::vector<Row> rows;
+        std::vector<Row> rows, failed_rows;
         std::vector<KilnHandle> holds;
         std::string terminal;
         // Failed applications undo only their own optimistic scalar publication, never a newer revision.
@@ -2603,10 +2607,12 @@ struct Gate::Impl {
         KilnGateBindEffect effect{sizeof(KilnGateBindEffect), event, flags, static_cast<uint32_t>(claims.size()),
                                  W.session, claim, KilnStr{mod.data(), mod.size()}, expected, claims.data()};
         std::shared_ptr<EffectPending> p;
-        c.effect_revision = ++W.effect_revision;
+        const uint64_t prior_revision = std::exchange(c.effect_revision, ++W.effect_revision);
         if (!(flags & KILN_GATE_EFFECT_F_NO_MEMORY)) {
             p = std::make_shared<EffectPending>();
             p->session = W.session, p->revision = c.effect_revision, p->event = event, p->flags = flags;
+            p->prior_revision = prior_revision, p->previous = c.pending_effect.lock();
+            c.pending_effect = p;
             p->asked = w.value;
             p->private_ticket = w.ticket == 0;
             p->journal_base = !c.journal || (!c.has_last && c.rows.size() == c.holds.size());
@@ -2621,7 +2627,7 @@ struct Gate::Impl {
                 results.at(w.ticket).effect = p;
                 W.binding_ticket.store(w.ticket, std::memory_order_release);
             }
-        }
+        } else c.pending_effect.reset();
         *out = KilnGateResult{};
         out->size = sizeof *out, out->ticket = w.ticket, out->field = c.key.field, out->step = W.step;
         out->before = expected;
@@ -2641,38 +2647,79 @@ struct Gate::Impl {
         return p;
     }
 
-    void effect_receipt(World& W, Cell& c, const EffectPending& p, const KilnGateResult& r) {
-        if (p.session != W.session || p.revision != c.effect_revision) return;
+    void effect_undo_rows(World& W, Cell& c, const std::vector<EffectPending::Row>& rows) {
+        for (const auto& row : rows) {
+            auto it = std::find_if(c.rows.begin(), c.rows.end(), [&](const OwnerRow& x) {
+                return x.mod == row.mod && x.kind == KILN_GATE_ONCE && x.last_order == row.order;
+            });
+            if (it == c.rows.end()) continue;
+            if (row.prior) {
+                // The write's values roll back, not a revoke/reload that happened while it was pending.
+                OwnerRow prior = *row.prior;
+                prior.owner = it->owner, prior.orphan = it->orphan, prior.away = it->away, prior.deadline = it->deadline;
+                *it = std::move(prior);
+            } else {
+                if (it->orphan && W.orphans) --W.orphans;
+                if (it->orphan && it->deadline == kInfTurn && W.waiting) --W.waiting;
+                W.journal_bytes -= std::min(W.journal_bytes, sizeof(OwnerRow) + it->mod.size() + it->label.size());
+                c.rows.erase(it);
+            }
+        }
+    }
+
+    void effect_receipt(World& W, Cell& c, EffectPending& p, const KilnGateResult& r) {
+        p.receipt = r;
         const bool applied = r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED;
+        if (p.event == KILN_GATE_EFFECT_APPLY) {
+            // Failed overlapping applications must not restore one another's speculative state. Fold failed
+            // predecessors into this rollback context, without ever publishing their older receipts over a newer ask.
+            while (p.previous && p.previous->receipt && p.previous->event == KILN_GATE_EFFECT_APPLY &&
+                   p.previous->receipt->outcome != KILN_GATE_APPLIED && p.previous->receipt->outcome != KILN_GATE_CLAMPED) {
+                const auto prior = p.previous;
+                p.prior_revision = prior->prior_revision;
+                p.prior_last = prior->prior_last, p.had_last = prior->had_last;
+                p.prior_left = prior->prior_left, p.had_left = prior->had_left;
+                p.prior_unheld = prior->prior_unheld, p.had_unheld = prior->had_unheld, p.prior_held = prior->prior_held;
+                p.prior_published = prior->prior_published, p.had_published = prior->had_published;
+                p.journal_base |= prior->journal_base;
+                auto merge_failed = [&](const EffectPending::Row& row) {
+                    auto it = std::find_if(p.rows.begin(), p.rows.end(), [&](const EffectPending::Row& x) {
+                        return x.mod == row.mod;
+                    });
+                    if (it != p.rows.end() && it->prior && it->prior->last_order == row.order) {
+                        it->prior = row.prior, it->before = row.before;
+                    } else {
+                        auto failed = std::find_if(p.failed_rows.begin(), p.failed_rows.end(), [&](const EffectPending::Row& x) {
+                            return x.mod == row.mod;
+                        });
+                        if (failed == p.failed_rows.end()) p.failed_rows.push_back(row);
+                        else if (row.order > failed->order) *failed = row;
+                    }
+                };
+                for (const auto& row : prior->rows) merge_failed(row);
+                for (const auto& row : prior->failed_rows) merge_failed(row);
+                p.previous = prior->previous;
+            }
+        }
+        if (applied) p.previous.reset();  // a committed application is its own rollback boundary
+        if (p.session != W.session || p.revision != c.effect_revision) return;
+        c.pending_effect.reset();
+        effect_undo_rows(W, c, p.failed_rows);
         if (!applied) {
             if (p.event != KILN_GATE_EFFECT_APPLY) return;  // pending cleanup never published success
+            c.effect_revision = p.prior_revision, c.pending_effect = p.previous;
             c.last = p.prior_last, c.has_last = p.had_last;
             c.left = p.prior_left, c.has_left = p.had_left;
             c.unheld = p.prior_unheld, c.has_unheld = p.had_unheld, c.held_made = p.prior_held;
             c.published = p.prior_published, c.has_published = p.had_published;
-            for (const auto& row : p.rows) {
-                auto it = std::find_if(c.rows.begin(), c.rows.end(), [&](const OwnerRow& x) {
-                    return x.mod == row.mod && x.kind == KILN_GATE_ONCE && x.last_order == row.order;
-                });
-                if (it == c.rows.end()) continue;
-                if (row.prior) {
-                    // The write's values roll back, not a revoke/reload that happened while it was pending.
-                    OwnerRow prior = *row.prior;
-                    prior.owner = it->owner, prior.orphan = it->orphan, prior.away = it->away, prior.deadline = it->deadline;
-                    *it = std::move(prior);
-                } else {
-                    if (it->orphan && W.orphans) --W.orphans;
-                    if (it->orphan && it->deadline == kInfTurn && W.waiting) --W.waiting;
-                    W.journal_bytes -= std::min(W.journal_bytes, sizeof(OwnerRow) + it->mod.size() + it->label.size());
-                    c.rows.erase(it);
-                }
-            }
+            effect_undo_rows(W, c, p.rows);
             if (c.has_published) publish(W, c, c.published);
             else {
                 std::lock_guard l(W.pmu);
                 W.published.erase(c.key);
                 std::erase_if(W.pubs, [&](const auto& pub) { return pub.first == c.key; });
             }
+            if (p.previous && p.previous->receipt) effect_receipt(W, c, *p.previous, *p.previous->receipt);
             return;
         }
         if (r.after.type == KILN_CV_NONE) return;

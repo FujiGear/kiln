@@ -479,6 +479,48 @@ void test_review_owned_effect_transaction_pending() {
           "review-ai3a: a rejected owned transaction leaves no binding state for the next write");
 }
 
+void test_review_owned_effect_failed_revisions() {
+    for (bool same_owner : {true, false}) {
+        for (bool reverse : {false, true}) {
+            EffectFixture f;
+            const auto owner = f.mod("failed"), other = same_owner ? owner : f.mod("other");
+            f.owned.pending = true;
+            const auto first = f.put_effect(owner, 200);
+            f.turn();
+            const auto second = f.put_effect(other, 300);
+            f.turn();
+            for (size_t i : reverse ? std::vector<size_t>{1, 0} : std::vector<size_t>{0, 1}) {
+                auto done = f.owned.receipt(i, KILN_GATE_REFUSED);
+                f.g->complete(i ? second : first, &done);
+            }
+            const auto j = journal(*f.g, "owned[e:1.1].ai.target");
+            check(has(j, R"("last":null)") && !has(j, R"("kind":"once")"),
+                  "review-ai3a: failed overlapping applications leave no speculative prior row");
+        }
+        for (bool first_succeeds : {false, true}) {
+            EffectFixture f;
+            const auto owner = f.mod("first"), other = same_owner ? owner : f.mod("other");
+            f.owned.pending = true;
+            const auto first = f.put_effect(owner, 200);
+            f.turn();
+            const auto second = f.put_effect(other, 300);
+            f.turn();
+            f.owned.set_health(1, 123);
+            auto done = f.owned.receipt(0, first_succeeds ? KILN_GATE_APPLIED : KILN_GATE_REFUSED);
+            f.g->complete(first, &done);
+            done = f.owned.receipt(1, first_succeeds ? KILN_GATE_REFUSED : KILN_GATE_APPLIED);
+            f.g->complete(second, &done);
+            const auto j = journal(*f.g, "owned[e:1.1].ai.target");
+            check(has(j, first_succeeds ? R"("last":200)" : R"("last":300)") && has(j, R"("before":123)"),
+                  "review-ai3a: overlapping success and failure retain the actual committed receipt");
+            f.owned.pending = false;
+            f.expire(first_succeeds ? owner : other);
+            check(f.owned.get(1).health == 123,
+                  "review-ai3a: removal after an overlapping failure restores the actual base");
+        }
+    }
+}
+
 void test_owned_effect_world_end() {
     EffectFixture f;
     const auto m = f.mod("m");
@@ -2594,6 +2636,7 @@ int main() {
     test_owned_effect_claims_and_reload();
     test_owned_effect_completion_receipts();
     test_review_owned_effect_transaction_pending();
+    test_review_owned_effect_failed_revisions();
     test_owned_effect_world_end();
     test_review_int3a_kept_bound_rises();
     test_review_int3a_kept_pending_retry();
