@@ -156,7 +156,21 @@ int main() {
     assert(kTable.text_styled(1, 0, 0, "ab", inf, 0) == KILN_ERR_INVALID_ARGUMENT);
     const int empty_before = d->VtxBuffer.Size;
     assert(kTable.text_styled(1, 0, 0, "", 0, 0) == KILN_OK && d->VtxBuffer.Size == empty_before);
-    std::puts("render_styled_host: fallback, passes, face, tracking, flags and refusals passed");
+    // Positive UI sizes are not restricted to ImGui's rasterizer sizes: keep the requested geometry even below
+    // half a pixel (ImGui rounds that bake to zero) or above a practical atlas size (do not bake a giant glyph).
+    style.uppercase = false; style.spacing = 0; style.outline = false; style.shadow = false;
+    for (const float pixels : {0.125f, 65536.0f}) {
+        const auto extreme = vertices([&] { assert(kTable.text_styled(1, 100, 200, "A", pixels, 0) == KILN_OK); });
+        assert(extreme.size() == 4);
+        auto* baked = font->GetFontBaked(std::clamp(pixels, 1.0f, 512.0f));
+        const auto* glyph = baked->FindGlyph('A');
+        const float scale = pixels / baked->Size;
+        assert(extreme[0].pos.x == 100 + glyph->X0 * scale && extreme[0].pos.y == 200 + glyph->Y0 * scale);
+        assert(extreme[2].pos.x == 100 + glyph->X1 * scale && extreme[2].pos.y == 200 + glyph->Y1 * scale);
+        for (const auto& v : extreme) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));
+        assert(ImGui::GetFont() == font);
+    }
+    std::puts("render_styled_host: fallback, passes, face, tracking, flags, refusals and 2 extreme sizes passed");
     kui::drawing = false;
     ImGui::Render();
 
@@ -194,6 +208,31 @@ int main() {
     assert(tiny == selected);
     std::printf("float_slider: actual mouse selected %.9g in [%.9g, %.9g], release kept it\n", tiny, tiny_min, tiny_max);
     ImGui::DestroyContext();
+
+    // Also exercise an unlocked, dynamic atlas, as the real Vulkan backend uses. A huge draw must not rasterize at
+    // the requested huge size; the locked legacy atlas above would conceal that by choosing its existing bake.
+    ImGui::CreateContext();
+    auto& dynamic_io = ImGui::GetIO();
+    dynamic_io.IniFilename = nullptr;
+    dynamic_io.DisplaySize = ImVec2(1920, 1080);
+    dynamic_io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    dynamic_io.Fonts->AddFontDefaultVector();
+    ImGui::NewFrame();
+    kui::drawing = true;
+    auto* dynamic_font = ImGui::GetFont();
+    auto* dynamic_draw = ImGui::GetBackgroundDrawList();
+    for (const float pixels : {0.125f, 65536.0f}) {
+        const int start = dynamic_draw->VtxBuffer.Size;
+        assert(kTable.text_styled(1, 100, 200, "A", pixels, 0) == KILN_OK);
+        assert(dynamic_draw->VtxBuffer.Size == start + 4);
+        assert(dynamic_font->LastBaked->Size >= 1 && dynamic_font->LastBaked->Size <= 512);
+        assert(ImGui::GetFont() == dynamic_font);
+    }
+    for (const auto& v : dynamic_draw->VtxBuffer) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));
+    kui::drawing = false;
+    ImGui::Render();
+    ImGui::DestroyContext();
+    std::puts("render_styled_sizes: 4 locked/dynamic atlas cases passed");
 
     // A snapshot cannot call a canceled callback, and unsubscribe waits for an in-flight call.
     auto state = std::make_shared<kui::CallbackLifetime>();

@@ -178,7 +178,9 @@ from its UI bundle; Kiln reads and caches them on the same worker as the game pa
 `size_units * min(viewport_width / 1920, viewport_height / 1080)`. It is **not** multiplied by Kiln's `dpi_scale` or player
 look scale. A 24-unit style is 24 pixels at 1920×1080 and 32 pixels at 2560×1440. Tracking adds `spacing * pixel_size`
 between glyphs, using the same advances in alignment and drawing. Uppercasing covers ASCII and Latin-1 letters only;
-other scripts are left unchanged.
+other scripts are left unchanged. Glyph rasterization uses a bounded 1–512 pixel bake; sizes outside that range scale
+its glyph quads and advances to the requested pixel size, rather than rounding a tiny bake to zero or allocating a giant
+atlas glyph. This does not clamp the UI-unit size or change the size/scaling rule above.
 
 Only `KILN_RENDER_TEXT_CENTER_X`, `CENTER_Y` and `RIGHT` affect styled text (`RIGHT` wins over `CENTER_X`). `SHADOW` and
 `OUTLINE` flags are ignored: the style decides. Drawing order is shadow in its own colour at its offset scaled by the
