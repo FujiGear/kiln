@@ -320,6 +320,35 @@ public sealed unsafe class SystemsTests
         wrap.Dispose();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_unmarked_write_feeds_component_watches_with_and_without_event_subscribers(bool listenForWrites)
+    {
+        using var w = new FakeWorld(n => n is "systems.wraps" or ComponentChanges.Capability);
+        var mod = NewMod("unmarked-watch");
+        using var sub = listenForWrites ? Events.On<ComponentWrittenEvent>(_ => { }) : null;
+        var watched = ComponentChanges.Watch(new(ComponentWatchScope.Entities, [new EntityId(w.EntityIds[0])], ObservedComponents.Fuel));
+        Assert.True(watched.Ok, watched.Reason);
+        using var watch = watched.Watch!;
+        var wrap = InMod(mod, () => Systems.Wrap("fuel_setup").Wrap!);
+        wrap.AfterEach((ref EntityView e) =>
+        {
+            e.WriteUnmarked<FuelBlock>("Fuel").Current = 7;
+            e.WriteUnmarked<FuelBlock>("keen::ecs::Fuel").Current += 1;
+        });
+        w.Call(w.Wraps[0]);
+        var write = Assert.Single(w.WatchWrites);  // not the two unwatched entities, nor twice for the slot alias
+        Assert.Equal(w.EntityIds[0], write.Entity);
+        Assert.Equal(4u, write.Component);  // Fuel's native component-watch index
+        Assert.Equal(100, BitConverter.ToInt32(write.Before.AsSpan(8)));
+        Assert.Equal(8, BitConverter.ToInt32(write.After.AsSpan(8)));
+        Assert.Equal("unmarked-watch", write.Mod);
+        Assert.Equal(0, w.MarkCalls);
+        Assert.Equal(0, wrap.Stats.Faults);
+        wrap.Dispose();
+    }
+
     [Fact]
     public void A_marked_write_after_an_unmarked_one_of_the_same_slot_still_marks_it_once()
     {
