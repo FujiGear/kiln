@@ -1,4 +1,4 @@
-# A hosted world's own settings (`keen::ecs::GameSettings` in the world save slot) on the game client
+# World settings: hosted-world saves, named presets and the difficulty menu
 
 Client build 26430625 (`enshrouded.exe` sha256 `5d9ef2f1…`, image base `0x140000000`, RVAs below). Static analysis only
 (capstone over the PE image, a `.pdata` caller walk, `tools/sigport/sigdb_check.py`); the game was never run. A read-only
@@ -202,6 +202,232 @@ was read with capstone over the image and a `.pdata` / displacement / rel32 scan
 - That the server world's step, where Kiln writes the running world's copy, and the save tick `0xE66750` run on the same
   thread (static: `0xE66750` is reached only from the GameServer thread's function `0xE52690`; the server world steps on
   the GameServer thread on a hosted client, seen at runtime).
-- `GameSettingsPresetsResource`'s min/max on this build (a game resource, not read): kiln.settings warns about values outside
-  the readme's ranges, which the game may clamp at the next start.
+- Runtime behavior after editing the named preset resource or the menu's separate copies (section 7): the resource data
+  and read sites below are static evidence, not an in-game test.
 - Whether a joined player's own copy of a world (their saves) has a record: Save() refuses on a joined client.
+
+
+## 7. Named world-setting presets and the difficulty menu (0.2.0-dev.32.2 research)
+
+Static findings from the scoped world-settings research, recorded here without claiming a runtime test. The canonical preset resource, the settings bounds, and the menu resource are distinct editing targets.
+
+- **Proven** means observed in the supplied binaries, decoded game resources, or current Kiln source. It does not mean tested in a running game.
+- **Inferred** means a conclusion or implementation recommendation based on that evidence.
+- All executable addresses below are **RVAs**, with preferred image base `0x140000000`.
+- **S:** `/mnt/Dongus/kiln-wave/sfi/out/binaries/server-26430253/enshrouded_server.exe`, SHA-256 `f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2`.
+- **C:** `/mnt/Dongus/kiln-wave/sfi/out/binaries/client-26430625/enshrouded.exe`, SHA-256 `5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77`.
+
+### Preset resource, complete values and readers
+
+#### Resource and layout
+
+**Proven:** both game archives contain one `keen::GameSettingsPresetsResource`, GUID `46e14df6-fb8f-4f66-9463-e23b9e19e48e`, type hash `0x6ffb1e9f`. Their decoded resources are **byte-identical**, including all preset values.
+
+- Resource bytes: **904**; SHA-256 `efb35eb07a7391fc29b85cadcd67275cf58dfed1973dd69974407c113e41fb9a`.
+- Root structure: **296 bytes**, not the complete resource size.
+- Root fields: `minValues +0x00`, `maxValues +0x90`, `presets +0x120`.
+- Reflection records: **S `0x1055760`**, **C `0x1af93e0`**.
+- Preset element: `keen::ecs::GameSettingsPresetConfig`, stride **`0x98`**, with `presetId +0`, `settings +8`.
+- Element reflection records: **S `0x1177e20`**, **C `0x172d6d0`**.
+
+**Proven:** there are **four** array elements, in this storage order:
+
+| Index | `presetId` | Enum value | Element offset in resource | Settings offset |
+|---|---|---:|---:|---:|
+| 0 | Relaxed | 1 | `0x128` | `0x130` |
+| 1 | Hard | 2 | `0x1c0` | `0x1c8` |
+| 2 | Default | 0 | `0x258` | `0x260` |
+| 3 | Survival | 3 | `0x2f0` | `0x2f8` |
+
+`Custom = 4` is an enum option, **not a fifth resource preset**. Enum reflection: **S `0x11771b0`**, **C `0x172c060`**.
+
+#### Complete preset settings
+
+**Proven:** each preset contains all **38** fields below. Offsets are relative to its 144-byte `settings` block. Decimal factors denote the corresponding binary32 values; for example, `0.9` is stored as `0.8999999761581421`, `0.7` as `0.699999988079071`, and `0.3` as `0.30000001192092896`. Durations are shown in seconds; their stored `keen::Time.value` is signed nanoseconds.
+
+| Setting and offset | Default | Relaxed | Hard | Survival |
+|---|---|---|---|---|
+| `playerHealthFactor +0x00` | 1 | 2 | 1 | 0.75 |
+| `playerManaFactor +0x04` | 1 | 2 | 1 | 1 |
+| `playerStaminaFactor +0x08` | 1 | 2 | 1 | 1 |
+| `playerBodyHeatFactor +0x0c` | 1 | 2 | 1 | 0.75 |
+| `playerDivingTimeFactor +0x10` | 1 | 1.5 | 0.9 | 0.75 |
+| `enableDurability +0x14` | true | false | true | true |
+| `enableStarvingDebuff +0x15` | false | false | false | true |
+| `foodBuffDurationFactor +0x18` | 1 | 1.5 | 0.9 | 0.7 |
+| `fromHungerToStarving +0x20` | 600 s | 600 s | 600 s | 600 s |
+| `shroudTimeFactor +0x28` | 1 | 1.5 | 1 | 1 |
+| `tombstoneMode +0x2c` | AddBackpackMaterials | NoTombstone | AddBackpackMaterials | Everything |
+| `enableGliderTurbulences +0x2d` | true | false | true | true |
+| `weatherFrequency +0x2e` | Normal | Rare | Normal | Often |
+| `fishingDifficulty +0x2f` | Normal | Easy | Normal | Hard |
+| `miningDamageFactor +0x30` | 1 | 1.5 | 1 | 0.75 |
+| `plantGrowthSpeedFactor +0x34` | 1 | 2 | 1 | 1 |
+| `resourceDropStackAmountFactor +0x38` | 1 | 1.5 | 1 | 0.75 |
+| `factoryProductionSpeedFactor +0x3c` | 1 | 2 | 1 | 1 |
+| `perkUpgradeRecyclingFactor +0x40` | 0.5 | 1 | 0.5 | 0.3 |
+| `perkCostFactor +0x44` | 1 | 0.5 | 1 | 1.25 |
+| `experienceCombatFactor +0x48` | 1 | 1.5 | 0.5 | 0.5 |
+| `experienceMiningFactor +0x4c` | 1 | 1.25 | 0.5 | 0.5 |
+| `experienceExplorationQuestsFactor +0x50` | 1 | 1 | 1 | 1 |
+| `randomSpawnerAmount +0x54` | Automatic | Few | Many | Many |
+| `aggroPoolAmount +0x55` | Normal | Few | Normal | Normal |
+| `enemyDamageFactor +0x58` | 1 | 0.5 | 1.25 | 1.5 |
+| `enemyHealthFactor +0x5c` | 1 | 0.5 | 1 | 1 |
+| `enemyStaminaFactor +0x60` | 1 | 0.5 | 1 | 1 |
+| `enemyPerceptionRangeFactor +0x64` | 1 | 0.75 | 1 | 1 |
+| `bossDamageFactor +0x68` | 1 | 0.5 | 1 | 1 |
+| `bossHealthFactor +0x6c` | 1 | 0.5 | 1.5 | 1.5 |
+| `threatBonus +0x70` | 1 | 0.5 | 1.5 | 1.5 |
+| `pacifyAllEnemies +0x74` | false | false | false | false |
+| `tamingStartleRepercussion +0x75` | LoseSomeProgress | KeepProgress | LoseSomeProgress | LoseAllProgress |
+| `dayTimeDuration +0x78` | 1800 s | 1800 s | 1800 s | 1800 s |
+| `nightTimeDuration +0x80` | 720 s | 720 s | 720 s | 1200 s |
+| `curseModifier +0x88` | Normal | Easy | Normal | Hard |
+| `flameLevelFogRemoval +0x89` | 11 | 11 | 11 | 11 |
+
+#### When the authoritative preset resource is read
+
+**Proven — dedicated server:** configuration/bootstrap function **S `0x53aba0`** loads the preset resource at **`+0xe43` (`0x53b9e3`)**. It checks `Custom` at **`+0xf9b` (`0x53bb3b`)**. For a named preset, it searches by `presetId`, stepping `0x98`, and copies all 144 settings bytes at **`+0xfec` (`0x53bb8c`) through `0x53bbeb`**. For Custom, it instead clamps the supplied settings against `minValues/maxValues` at **`+0x1054` (`0x53bbf4`)**, calling **S `0x172e00`**.
+
+**Inferred timing:** these are process-start configuration values, not settings read only when generating a new world. Changing this resource does not itself rewrite an already-running settings block.
+
+**Proven — client-hosted/single-player worlds:** **C `0x870c60`** first checks whether session host settings already exist. It reads the world’s preset, then searches the resource array at **`+0x16c` (`0x870dcc`)** and copies the selected block at **`+0x1b8` (`0x870e18`)**. It stores that block in the session at **`+0x203` (`0x870e63`)**. Custom follows the separate saved-settings/clamp path, calling **C `0x3d1d30`** at `0x870dc2`.
+
+**Proven:** another client play-state path, **C `0x8520a0`**, performs the same selection at **`+0x2032` (`0x8540d2`)**, copies the block at **`+0x2074` (`0x854114`)**, then hands it to **C `0x86cea0`**, which copies it into session host settings.
+
+**Inferred timing:** named presets are applied when establishing host settings for a world/session, including loading an existing named-preset world; they are not continuously consulted by gameplay.
+
+#### Important client-menu distinction
+
+**Proven:** `FbUiBundle.difficultySettings` contains separate preset records:
+
+- `presetDefault → Default`
+- `presetBuilder → Relaxed`
+- `presetCombatChallenge → Hard`
+- `presetSurvivalist → Survival`
+- `custom → Custom`
+
+The four named UI settings blocks equal their authoritative preset blocks in the shipped data.
+
+**Proven:** the world inspector copies these **UI records**, not `GameSettingsPresetsResource.presets[]`, through **C `0xd54640`**. The calls originate in **C `0xc8a7d0`**, starting at **`+0x41f` (`0xc8abef`)**, from UI-resource offsets `0x13670`, `0x13588`, `0x13840`, `0x13758`, and `0x13928`.
+
+**Inferred consequence:** modifying only the authoritative preset resource can change hosted-world startup values while leaving the menu’s preset descriptions/comparison values unchanged. Menu parity needs explicit handling of those additional UI copies; it must not be claimed as an automatic effect of a canonical preset edit.
+
+### Slider-step layout, values, and client readers
+
+#### Layout
+
+**Proven — client reflection:**
+
+- `keen::FbUiBundle` record **C `0x1aa8510`**, root size `0x14038`.
+- `difficultySettings` at **`+0x13420`**.
+- `keen::FbUiDifficultySettings` record **C `0x199ca50`**, size `0x600`.
+- Its `settingValues` begins at `+0`, type `keen::FbUiDifficultyOptionValues`, record **C `0x1998f90`**, size `0x168`.
+- Each numeric option is a **12-byte** `keen::FbUiDifficultyOptionValue`: `isAvailable` bool at `+0`, padding, and `steps` at `+4`.
+- `steps` is `BlobArray<keen::float>`: signed 32-bit relative offset at `+0`, unsigned 32-bit count at `+4`; elements are binary32 floats. Option-value reflection record **C `0x1995f90`**.
+
+Thus an option at offset `o` in `settingValues` has its steps header at resource offset **`0x13424 + o`**.
+
+**Proven:** the client UI resource uses the same GUID as the authoritative preset resource but type hash **`0xfef918b8`**. It is **244,792 bytes**, SHA-256 `90d21609dacfdc79ada0096762ca9cd45e4e0d654753f144e9603dc6ee9e7cbd`.
+
+**Proven — server absence:** S has an empty, one-byte `FbUiBundle` reflection type at **`0x1028db0`**, and its archive has **zero** resources of that type. There is no corresponding server slider function to cite.
+
+#### Values and readers
+
+**Proven:** all 29 numeric option records below have `isAvailable = true`. Preserve their ordering: several arrays run descending.
+
+Reader notation:
+
+- **A:** C function `0xba3e20`
+- **B:** C function `0xc66890`
+- **C:** C function `0xc81210`
+- **D:** C function `0xcd2250`
+
+Each cited instruction adds the exact option’s steps-header offset before decoding and copying the array.
+
+| UI option; option offset | Stored steps, in order | Client reader |
+|---|---|---|
+| `enemyDamage; 0x000` | .25, .5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5 | A `+0x20a` = `0xba402a` |
+| `enemyHealth; 0x00c` | .25, .5, .75, 1, 1.5, 2, 3, 4 | A `+0xc7d` = `0xba4a9d` |
+| `enemyStamina; 0x018` | .5, .75, 1, 1.25, 1.5, 1.75, 2 | A `+0x164c` = `0xba546c` |
+| `enemyPerceptionRange; 0x024` | .5, .75, 1, 1.25, 1.5, 1.75, 2 | A `+0x18ba` = `0xba56da` |
+| `enemyAttackFrequency; 0x030` | .25, .5, .75, 1, 1.5, 2, 3, 4 | A `+0x2149` = `0xba5f69` |
+| `bossHealth; 0x03c` | .2, .3, .4, .5, .6, .7, .8, .9, 1, 1.5, 2, 2.5, 3, 3.5, 4 | A `+0x11e7` = `0xba5007` |
+| `bossDamage; 0x048` | .2, .3, .4, .5, .6, .7, .8, .9, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5 | A `+0x713` = `0xba4533` |
+| `miningXp; 0x054` | 2, 1.5, 1, .75, .5, .25, 0 | B `+0x1873` = `0xc68103` |
+| `questXp; 0x060` | 2, 1.5, 1, .75, .5, .25 | B `+0x1ad9` = `0xc68369` |
+| `combatXp; 0x06c` | 2, 1.5, 1, .75, .5, .25 | B `+0x1d3f` = `0xc685cf` |
+| `playerHealth; 0x078` | 4, 3, 2, 1.5, 1, .75, .5, .25 | B `+0x1ef` = `0xc66a7f` |
+| `playerStamina; 0x084` | 4, 3, 2, 1.5, 1, .75, .5, .25 | B `+0xc50` = `0xc674e0` |
+| `playerMana; 0x090` | 4, 3, 2, 1.5, 1, .75, .5, .25 | B `+0x6ee` = `0xc66f7e` |
+| `playerDivingTime; 0x09c` | 2, 1.5, 1, .9, .75 | B `+0x160d` = `0xc67e9d` |
+| `shroudTime; 0x0a8` | 2, 1.5, 1.25, 1, .9, .8, .7, .6, .5 | D `+0xc3d` = `0xcd2e8d` |
+| `durability; 0x0b4` | 2, 1.5, 1, .75, .5 | No reader located |
+| `dayTime; 0x0c0` | 2, 4, 8, 12, 20, 30, 45, 60 | D `+0x18be` = `0xcd3b0e` |
+| `nightTime; 0x0cc` | 2, 4, 8, 12, 20, 30, 45, 60 | D `+0x1b9a` = `0xcd3dea` |
+| `foodDuration; 0x0d8` | 2, 1.75, 1.5, 1.25, 1, .9, .8, .7, .6, .5 | D `+0x1e91` = `0xcd40e1` |
+| `productionTime; 0x0e4` | 2, 1.75, 1.5, 1.25, 1, .75, .5, .25 | C `+0x1ef` = `0xc813ff` |
+| `plantGrowTime; 0x0f0` | 2, 1.75, 1.5, 1.25, 1, .75, .5, .25 | C `+0x6f0` = `0xc81900` |
+| `weaponUpgradeCost; 0x0fc` | .25, .3, .5, .75, 1, 1.25, 1.5, 1.75, 2 | C `+0xc52` = `0xc81e62` |
+| `perkUpgradeRecyclingFactor; 0x108` | 1, .9, .8, .7, .6, .5, .4, .3, .2, .1, 0 | C `+0x11b4` = `0xc823c4` |
+| `worldRefreshTime; 0x114` | .5, .75, 1, 2, 3, 4, 5 | No reader located |
+| `miningDamage; 0x120` | 2, 1.5, 1, .75, .5 | C `+0x1611` = `0xc82821` |
+| `dropAmount; 0x12c` | 2, 1.5, 1, .75, .5, .25 | C `+0x1877` = `0xc82a87` |
+| `starvingTime; 0x138` | 20, 15, 10, 8, 5 | D `+0x67d` = `0xcd28cd` |
+| `bodyHeat; 0x144` | 2, 1.5, 1, .75, .5 | B `+0x11b2` = `0xc67a42` |
+| `flameLevelFogRemoval; 0x150` | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 | D `+0x1199` = `0xcd33e9` |
+
+**Proven:** the common copy helper **C `0xd8b6e0`** takes the decoded pointer/count, copies the floats at **`+0xb1` (`0xd8b791`)**, and stores the count. The settings-panel dispatcher **C `0xb92d50`** calls these four section functions at `0xb93e5a`, `0xb93e6e`, `0xb93e82`, and `0xb93e96`.
+
+**Proven:** day/night step values are **minutes**, not stored seconds or nanoseconds. For example, D converts the current nanoseconds to minutes, calls the slider, then converts back with `60,000,000,000` at **`+0x1a9b` (`0xcd3ceb`)** and **`+0x1ad6` (`0xcd3d26`)**. Preserve these UI units when exposing the raw step tables.
+
+**Inferred:** `durability.steps` and `worldRefreshTime.steps` are currently unused remnants. I found no direct reader of either option/steps-header offset in the executable search and no use in the four traced section functions. This is **not proof of absence of every possible indirect reader**. Their gameplay effect remains unproven; a controlled client UI observation or a newly located indirect reader would resolve it.
+
+**Proven:** the remaining 11 `settingValues` members are booleans, not step arrays: `tombstoneMode`, `randomSpawnerAmount`, `aggroPoolAmount`, `enableDurability`, `enableStarvingDebuff`, `pacifyAllEnemies`, `weatherFrequency`, `enableGliderTurbulences`, `tamingStartleRepercussion`, `cursesSetting`, and `fishingDifficulty`.
+
+#### UI units and separate preset copies
+
+The `dayTime`, `nightTime` and `starvingTime` step lists use **minutes** in the menu, not the seconds exposed by the settings API or the signed nanoseconds in the settings block. Their readers are the D-function sites in the table above; the explicit day/night conversion sites are cited after it. Other step lists keep their stored float units (factors, or flame levels). Ordering is data: do not sort the descending lists.
+
+The five menu preset records are independent copies, including the menu-only Custom record. The four named copies have the same 38 settings as the canonical presets in shipped data; a write to one resource does not mirror into the other. `presetBuilder`, `presetDefault`, `presetSurvivalist`, `presetCombatChallenge` and `custom` begin at resource offsets `0x13588`, `0x13670`, `0x13758`, `0x13840` and `0x13928` respectively. Each wraps a settings block; the world inspector copies these records through C `0xd54640`, not the canonical preset array.
+
+### Read timing, restart contract and multiplayer
+
+| Data | Proven native read timing | Recommended initial Kiln contract |
+|---|---|---|
+| All 38 settings of each authoritative preset | S configuration bootstrap; C host-settings establishment/world-session start | `restart`, boot backend |
+| 27 traced slider-step lists | Re-read when their UI section is evaluated, then copied into the slider setup | Native `read: now`; initially `applies: restart`, boot backend |
+| `durability.steps`, `worldRefreshTime.steps` | Reader not located | No writable-effect promise; read-only/unproven |
+
+**Proven Kiln constraint:** a boot backend may serve only an `applies: restart` field, even when the game itself reads the data at use: `native/services/content/registry/regmap.cpp:504-528`. Existing balance lists already use `read: now` with a boot backend: `/mnt/Dongus/kiln-wave/dev32/wt/next/regmap/common/balance.json:11-19`.
+
+**Proven:** the current generic live registry routing lists neither preset resources nor `FbUiBundle`: `native/services/content/registry_live.cpp:257-282`.
+
+**Inferred:** do not advertise live slider edits until a lifetime-safe live writer for these resource arrays exists. Their native readers support a next-panel-evaluation effect; the present boot-only route does not.
+
+#### Which machines need the mod?
+
+**Proven:** the server sends actual settings values, not instructions for a client to select its local preset. The full block is copied into outgoing server-info data by:
+
+- **S `0x7c2610 +0x3b4` (`0x7c29c4`)**.
+- **C hosted-server `0xe66060 +0x3b4` (`0xe66414`)**.
+
+The ordinary client receive function **C `0x874ed0`** checks for the settings block at **`+0x235` (`0x875105`)**, copies all 144 bytes, and calls the native settings setter at **`+0x2b4` (`0x875184`)**. That setter, **C `0xece3f0`**, copies the supplied block at `+0x2a` onward without consulting either preset resource.
+
+**Inferred client requirement:**
+
+- **Dedicated-server preset changes:** the server needs the mod; joining clients do **not** need it merely to receive those chosen settings.
+- **Client-hosted/single-player preset changes:** the hosting client needs the mod. Joining clients do not need the host’s preset table for the settings-message path.
+- **Slider changes:** every client that should see the altered choices needs the UI mod. A dedicated-server installation cannot change another player’s local slider tables.
+- **UI preset-mirror changes:** the client displaying that menu needs them.
+
+**Recommendation — inferred:** do not blanket-set `clientNeeds: true` for authoritative preset values or local UI lists. Kiln’s join fingerprint specifically includes boot rows whose mappings say clients need their own copies: `native/services/content/registry/stage.cpp:2837-2865`. Runtime multiplayer behavior with these proposed registries was not tested here.
+
+### Scope and evidence limits
+
+- The research reported 111 static assertions passed, 0 failed: resource counts and hashes, four preset IDs, all 38 settings per preset, byte-identical server/client canonical resources, equality of the four named UI copies, and all 29 step arrays and availability flags. This documentation pass did not rerun those binary/resource assertions.
+- The two arrays without located readers remain effect-unproven; no edit may claim they change gameplay.
+- `difficultyPresets` is the canonical-preset registry, separate from the existing `difficulty` bounds registry. Preset identity is the reflected `presetId` name, never the array index; the identity is read-only, and entries cannot be added or removed. The four display names are Default, Relaxed, Hard and Survival.
+- The `difficultyUi` registry is deferred until client-only boot singleton routing and its checks exist. The findings above document its source without implementing that mechanism or claiming UI parity.
+- No game client, live server, player save, runtime proof, multiplayer session or UI observation was used here.
