@@ -73,6 +73,10 @@ internal static unsafe class UiCaps
             ServiceCaps.LowerOff(Ui.Inventory.ChestButtonCapability, CapabilityReason.ServiceOlder, "kiln.ui.chest is not available");
         if (UiNativeTints.T == null)
             ServiceCaps.LowerOff(Ui.Inventory.TintCapability, CapabilityReason.ServiceOlder, "kiln.ui.tints is not available");
+        // Ui.Confirm (0.2.0-dev.32.2): kiln-core's kiln.ui.confirm; the row itself is the sigdb feature, lowered by kiln-core
+        // where the dialog cannot be (another build, a refused hook, a fault)
+        if (UiConfirm.T == null)
+            ServiceCaps.LowerOff(Ui.ConfirmCapability, CapabilityReason.ServiceOlder, UiConfirm.NoService);
         // Collected lines have one production consumer: the overlay's Item details window.
         ServiceCaps.LowerFeatures(Service, "ui.values.tooltip_lines");
         if (!RenderNative.Available) ServiceCaps.LowerFeatures(Render, "render.camera", Ui.World.OutlineCapability);

@@ -1066,6 +1066,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.AmmoList.Available=ui.ammo.list", // Is("ui.ammo.list")
         "P:Kiln.Ui.AmmoList.PicksAvailable=ui.ammo.pick", // Is("ui.ammo.pick")
         "P:Kiln.Ui.Available=kiln.ui", // via Kiln.UiNative.Available
+        "P:Kiln.Ui.CanConfirm=ui.confirm", // [CapabilityGuard("ui.confirm")]
         "P:Kiln.Ui.Crafting.MenuAvailable=kiln.craftmenu", // UiNative.Craft != null: Services.Get("kiln.craftmenu")
         "P:Kiln.Ui.ItemIconsAvailable=kiln.assets", // via Kiln.ResourceStore.HasTextureRgba
         "P:Kiln.Ui.World.OutlinesAvailable=ui.world_outline", // Is("ui.world_outline")

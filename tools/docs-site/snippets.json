@@ -50,6 +50,9 @@
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] }
     } },
+    "docs/kiln/ui.md": { "cover": "listed", "fences": {
+      "28": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] }
+    } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },

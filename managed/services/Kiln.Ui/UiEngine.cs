@@ -308,6 +308,7 @@ internal static unsafe class UiEngine
         Ui.Screens.RemoveOwnedBy(mod);
         Ui.Crafting.RemoveOwnedBy(mod);
         UiInventoryScreens.RemoveOwnedBy(mod);
+        UiConfirm.RemoveOwnedBy(mod);  // its questions come off the game's screen, their tasks canceled
         KeyBindings.RemoveOwnedBy(mod);
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);
