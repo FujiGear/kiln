@@ -11,7 +11,7 @@
 //! - Ids from answers are checked before they go into a path; texts and links before they are kept or shown.
 
 use super::settings::RelayBase;
-use super::{Account, Feed, SupportPost};
+use super::{Account, AnonPost, Feed, SupportPost};
 use crate::net::{self, Body, Method, Request, Transport};
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,8 @@ pub enum Kind {
     /** Discord refused the relay's request, or its rate limit holds it (`discord-refused`, `discord-rate-limited`):
      *  frostdev.io answered, so not an outage; the problem is on Kiln's side, not the player's connection. */
     Discord,
+    /// Reports without a Discord sign-in are turned off on the relay (`anonymous-off`).
+    AnonOff,
 }
 
 impl Kind {
@@ -64,6 +66,7 @@ impl Kind {
             Kind::NotFound => "not_found",
             Kind::BadRequest => "bad_request",
             Kind::Discord => "discord",
+            Kind::AnonOff => "anon_off",
         }
     }
 }
@@ -104,6 +107,7 @@ pub fn refusal(status: u16, body: &[u8]) -> Error {
         (401, _) => err(ErrorCode::AuthFailed, Kind::Signin, "Sign in with Discord again."),
         (403, "not_member") => err(ErrorCode::Refused, Kind::NotMember, "You're not in the Kiln Discord yet."),
         (403, "too_young" | "too_new") => err(ErrorCode::Refused, Kind::TooYoung, "This Discord account is too new to send reports."),
+        (403, "anonymous_off") => err(ErrorCode::Refused, Kind::AnonOff, "Kiln support takes reports only with a Discord sign-in right now."),
         // the verifier, secret or one-time code is not this sign-in's: the UI words it as a relay that answered badly,
         // the sign-in tells it apart (a code a local page made up must not end the attempt)
         (403, "refused") => Error::new(ErrorCode::Refused, "Kiln support isn't answering right now.").with_detail(json!({ "kind": Kind::Relay.as_str(), "refused": true })),
@@ -116,7 +120,8 @@ pub fn refusal(status: u16, body: &[u8]) -> Error {
             let last = v.get("last").or_else(|| v.get("lastPost")).and_then(Value::as_str).filter(|u| super::is_discord_url(u));
             // which limit (docs/relay-api.md: `hour` and `day` per account, `network` per network, a rolling 24 hours for
             // the last two) and until when (`retryAt`); the UI words each limit apart
-            let limit = v.get("limit").and_then(Value::as_str).filter(|l| matches!(*l, "hour" | "day" | "network"));
+            // `anonymous`: everyone's reports without a sign-in together (their 429 also says `sent`)
+            let limit = v.get("limit").and_then(Value::as_str).filter(|l| matches!(*l, "hour" | "day" | "network" | "anonymous"));
             let sent = num("sent").or(match limit { Some("hour") => Some(3), Some("day") => Some(10), Some("network") => Some(20), _ => None });
             let wait = num("waitMin").or_else(|| {
                 let at = crate::util::parse_rfc3339(v.get("retryAt")?.as_str()?)?;
@@ -226,6 +231,20 @@ impl Grant {
         self.account.validate()?;
         Ok(self)
     }
+}
+
+/// The answer to `POST /reports/anonymous`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnonSent {
+    pub post: AnonPost,
+    /// The report's key (43 base64url characters): kept on this PC with the report, never shown.
+    pub key: String,
+    pub report_id: String,
+    #[serde(default)]
+    pub known: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// `POST /signin/poll`'s answer.
@@ -444,23 +463,44 @@ impl<'a> Relay<'a> {
     /// `draft`: [`super::post::wire`]; `with`: the zip (file name, bytes), or report.json alone when the player chose
     /// that nobody gets the zip ([`crate::report::public_json`]): the relay builds the post from either.
     pub fn report(&self, draft: Value, with: Attachment) -> Result<SupportPost> {
-        if let Attachment::Zip(_, z) = &with
-            && z.len() as u64 > ZIP_MAX
-        {
-            return Err(refusal(413, json!({ "error": "too_big", "size": z.len(), "limit": ZIP_MAX }).to_string().as_bytes()));
-        }
-        let mut parts = vec![("draft".to_string(), "application/json".to_string(), None, draft.to_string().into_bytes())];
-        match with {
-            Attachment::Zip(name, z) => parts.push(("zip".to_string(), "application/zip".to_string(), Some(name.to_string()), z.to_vec())),
-            Attachment::ReportJson(j) => parts.push(("report".to_string(), "application/json".to_string(), Some("report.json".to_string()), j.to_vec())),
-        }
         #[derive(Deserialize)]
         struct Answer {
             post: SupportPost,
         }
-        let a: Answer = self.json(Method::Post, "/reports", Payload::Form(parts), true, ANSWER_MAX)?;
+        let a: Answer = self.json(Method::Post, "/reports", report_form(draft, with)?, true, ANSWER_MAX)?;
         a.post.validate()?;
         Ok(a.post)
+    }
+
+    /// A report without a Discord sign-in (docs/kiln/launcher/discord.md, "Sending without Discord"): the same form,
+    /// never with the session, so nothing ties it to an account. The answer's key is the only way to its replies.
+    pub fn report_anonymous(&self, draft: Value, with: Attachment) -> Result<AnonSent> {
+        let a: AnonSent = self.json(Method::Post, "/reports/anonymous", report_form(draft, with)?, false, ANSWER_MAX)?;
+        check_session(&a.key).map_err(|_| relay_down())?;
+        Ok(AnonSent { post: a.post.cleaned()?, ..a })
+    }
+
+    /// The posts of reports sent without a sign-in, by their keys (in the body, never in the address): one answer per
+    /// key, in their order, `None` for a report the relay no longer knows. No keys: nothing is asked.
+    pub fn anonymous_posts(&self, keys: &[String]) -> Result<Vec<Option<AnonPost>>> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        #[derive(Deserialize)]
+        struct Answer {
+            posts: Vec<Option<AnonPost>>,
+        }
+        let a: Answer = self.json(Method::Post, "/anonymous/posts", Payload::Json(json!({ "keys": keys })), false, ANSWER_MAX)?;
+        if a.posts.len() != keys.len() {
+            return Err(relay_down());
+        }
+        a.posts.into_iter().map(|p| p.map(AnonPost::cleaned).transpose()).collect()
+    }
+
+    /// "Delete my post" for a report sent without a sign-in.
+    pub fn anonymous_delete(&self, key: &str) -> Result<()> {
+        let key = check_session(key).map_err(|_| Error::invalid("That report's key can't be sent to Kiln support."))?;
+        self.call(Method::Post, "/anonymous/delete", Payload::Json(json!({ "key": key })), false, ANSWER_MAX).map(drop)
     }
 
     pub fn posts(&self) -> Result<Vec<SupportPost>> {
@@ -526,6 +566,22 @@ impl<'a> Relay<'a> {
         }
         Ok(self.json::<Answer>(Method::Post, "/tester/results", Payload::Form(parts), true, ANSWER_MAX)?.result)
     }
+}
+
+/// The report form both report calls send: the draft, and the zip or report.json alone. A zip over the relay's limit
+/// is refused here, before anything is sent.
+fn report_form(draft: Value, with: Attachment) -> Result<Payload> {
+    if let Attachment::Zip(_, z) = &with
+        && z.len() as u64 > ZIP_MAX
+    {
+        return Err(refusal(413, json!({ "error": "too_big", "size": z.len(), "limit": ZIP_MAX }).to_string().as_bytes()));
+    }
+    let mut parts = vec![("draft".to_string(), "application/json".to_string(), None, draft.to_string().into_bytes())];
+    match with {
+        Attachment::Zip(name, z) => parts.push(("zip".to_string(), "application/zip".to_string(), Some(name.to_string()), z.to_vec())),
+        Attachment::ReportJson(j) => parts.push(("report".to_string(), "application/json".to_string(), Some("report.json".to_string()), j.to_vec())),
+    }
+    Ok(Payload::Form(parts))
 }
 
 fn form_body(boundary: &str, parts: &[(String, String, Option<String>, Vec<u8>)]) -> Vec<u8> {
@@ -750,6 +806,87 @@ mod tests {
         let e = Relay::new(base(), &t, "1").with_session(KEY).report(json!({}), Attachment::Zip("r.zip", &big)).unwrap_err();
         assert_eq!(kind_of(&e), Some("too_big"));
         assert!(fake.seen().is_empty());
+    }
+
+    const ANON_KEY: &str = "YW5vbi1yZXBvcnQta2V5LW9mLWZvcnR5LXRocmVlLWNo";
+
+    fn anon_post(replies: Value) -> Value {
+        json!({ "id": "1573990884210000077", "title": "Mods don't load", "url": "https://discord.com/channels/1/1573990884210000077", "created": "2026-11-18T12:00:00.000Z",
+            "status": "replied", "reportId": "KR-7F3Q", "zip": "team", "replies": replies, "others": 1 })
+    }
+
+    #[test]
+    fn a_report_without_a_sign_in_never_carries_the_session_and_brings_back_its_key() {
+        let fake = FakeRelay::start(|_| status(201, json!({ "post": anon_post(json!([])), "key": ANON_KEY, "reportId": "KR-7F3Q", "known": null, "tags": ["Mods"] })));
+        let t = fake.transport();
+        // signed in or not: the anonymous call sends no session
+        let sent = Relay::new(base(), &t, "1").with_session(KEY)
+            .report_anonymous(json!({ "title": "Mods don't load", "kind": "noload", "zip": "team" }), Attachment::Zip("kiln-report-2026-11-18.zip", b"PK\x03\x04zip")).unwrap();
+        assert_eq!((sent.key.as_str(), sent.report_id.as_str(), sent.post.report_id.as_str()), (ANON_KEY, "KR-7F3Q", "KR-7F3Q"));
+        let seen = &fake.seen()[0];
+        assert_eq!((seen.method.as_str(), seen.path()), ("POST", "/reports/anonymous"));
+        assert!(seen.header("authorization").is_none() && seen.header("cookie").is_none());
+        assert_eq!(multipart(seen).iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["draft", "zip"]);
+        // a key that is not one is not kept
+        let fake = FakeRelay::start(|_| status(201, json!({ "post": anon_post(json!([])), "key": "short", "reportId": "KR-7F3Q" })));
+        let t = fake.transport();
+        let e = Relay::new(base(), &t, "1").report_anonymous(json!({}), Attachment::ReportJson(b"{}")).unwrap_err();
+        assert_eq!(kind_of(&e), Some("relay"));
+    }
+
+    #[test]
+    fn the_replies_are_asked_for_with_the_keys_in_the_body_and_come_back_in_their_order() {
+        let replies = json!([
+            { "id": "1573990884210000090", "name": "Rowan", "at": "2026-11-18T12:05:00.000Z", "edited": null, "text": "Turn off Night Sky.\nThen start again.", "attachments": 0 },
+            { "id": "1573990884210000091", "name": "Kiln support", "at": "2026-11-18T12:06:00.000Z", "edited": null, "text": null, "attachments": 1 },
+            { "id": "1573990884210000092", "name": "Evil", "at": "2026-11-18T12:07:00.000Z", "text": "bell\u{7}", "attachments": 0 },
+        ]);
+        let answer = json!({ "posts": [anon_post(replies), null] });
+        let fake = FakeRelay::start(move |_| ok(answer.clone()));
+        let t = fake.transport();
+        let keys = [ANON_KEY.to_string(), ANON_KEY.replace('Y', "Z")];
+        let got = Relay::new(base(), &t, "1").with_session(KEY).anonymous_posts(&keys).unwrap();
+        assert_eq!(got.len(), 2);
+        assert!(got[1].is_none(), "a key the relay doesn't know");
+        let p = got[0].as_ref().unwrap();
+        assert_eq!(p.replies.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Rowan", "Kiln support"], "a reply that can't be shown is left out");
+        assert_eq!(p.replies[0].text.as_deref(), Some("Turn off Night Sky.\nThen start again."));
+        assert_eq!((p.replies[1].text.as_deref(), p.replies[1].attachments), (None, 1));
+        let seen = &fake.seen()[0];
+        assert_eq!((seen.method.as_str(), seen.path()), ("POST", "/anonymous/posts"));
+        assert!(seen.header("authorization").is_none());
+        assert_eq!(seen.json(), json!({ "keys": keys }));
+        // an answer that doesn't match the keys is the relay answering badly
+        let fake = FakeRelay::start(|_| ok(json!({ "posts": [null] })));
+        let t = fake.transport();
+        assert_eq!(kind_of(&Relay::new(base(), &t, "1").anonymous_posts(&keys).unwrap_err()), Some("relay"));
+        // no keys: nothing is asked
+        assert!(Relay::new(base(), &t, "1").anonymous_posts(&[]).unwrap().is_empty());
+        assert_eq!(fake.seen().len(), 1);
+    }
+
+    #[test]
+    fn a_report_without_a_sign_in_is_deleted_with_its_key() {
+        let fake = FakeRelay::start(|_| ok(json!({ "ok": true })));
+        let t = fake.transport();
+        let r = Relay::new(base(), &t, "1");
+        assert!(r.anonymous_delete("not a key").is_err());
+        assert!(fake.seen().is_empty());
+        r.anonymous_delete(ANON_KEY).unwrap();
+        let seen = &fake.seen()[0];
+        assert_eq!((seen.method.as_str(), seen.path(), seen.json()), ("POST", "/anonymous/delete", json!({ "key": ANON_KEY })));
+        assert!(seen.header("authorization").is_none());
+    }
+
+    #[test]
+    fn sending_without_a_sign_in_turned_off_and_its_limits_are_kinds_the_ui_words() {
+        assert_eq!(kind_of(&refusal(403, br#"{"error":"anonymous-off","message":"x"}"#)), Some("anon_off"));
+        let at = crate::util::rfc3339(crate::util::now_unix() + 3 * 3600);
+        let d = refusal(429, format!(r#"{{"error":"rate-limited","limit":"anonymous","sent":100,"retryAt":"{at}","lastPost":null}}"#).as_bytes()).detail.unwrap();
+        assert_eq!((d["kind"].as_str(), d["limit"].as_str(), d["sent"].as_u64(), d["waitMin"].as_u64()), (Some("rate_limited"), Some("anonymous"), Some(100), Some(180)));
+        // the relay's own count wins over the signed-in defaults (2 an hour without a sign-in, not 3)
+        let d = refusal(429, br#"{"error":"rate-limited","limit":"hour","sent":2,"waitMin":40,"lastPost":null}"#).detail.unwrap();
+        assert_eq!(d["sent"], 2);
     }
 
     #[test]

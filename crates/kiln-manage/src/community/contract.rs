@@ -1,5 +1,6 @@
 //! The relay's contract, example by example: `relay-contract.json` is the kilnbot repo's docs/relay-contract.json
-//! (master 3eb30a7, the relay live on frostdev.io since 18 November 2026), the examples its own test checks against the
+//! (master c2c1e58 with the reports-without-Discord change of dev.32's next-anon-reports lane, the patch in
+//! out/next-anon-reports/kilnbot; master 3eb30a7 is the relay live on frostdev.io since 18 November 2026), the examples its own test checks against the
 //! real relay. For each one the launcher's client makes the call against a strict fake relay ([`FakeRelay::strict`]:
 //! the real relay's rules for every request, [`super::testing::relay_rules`]), which answers with the example's
 //! answer. The test checks that the request has the example's method, path and fields, that the relay would take it,
@@ -100,6 +101,15 @@ fn call(name: &str, r: &Relay) -> Got {
             r.tester_results(results, None).map(|m| json!(m.build)).map_err(detail)
         }
         "stop testing" => r.tester_leave().map(|_| Value::Null).map_err(detail),
+        n if n.starts_with("without Discord: send a report") || n == "without Discord: sending is off" || n.starts_with("without Discord: too many") => {
+            let draft = json!({ "title": "Mods don't load since the game update", "kind": "noload", "text": "It worked yesterday.", "zip": "team" });
+            r.report_anonymous(draft, Attachment::Zip("kiln-report-2026-11-18.zip", b"PK\x05\x06"))
+                .map(|a| json!({ "id": a.post.id, "key": a.key, "report": a.report_id, "replies": a.post.replies.len() })).map_err(detail)
+        }
+        "without Discord: the replies" => r.anonymous_posts(&[TOKEN.to_string(), TOKEN.to_string()])
+            .map(|p| json!(p.iter().map(|x| x.as_ref().map(|p| json!({ "status": p.status, "replies": p.replies.iter().map(|r| r.text.clone()).collect::<Vec<_>>(), "others": p.others }))).collect::<Vec<_>>()))
+            .map_err(detail),
+        n if n.starts_with("without Discord: Delete my post") => r.anonymous_delete(TOKEN).map(|_| Value::Null).map_err(detail),
         "sign out" => r.signout().map(|_| Value::Null).map_err(detail),
         "sign out and forget me (and delete my posts)" => r.forget(true).map(|_| Value::Null).map_err(detail),
         other => panic!("the contract has an example the launcher is not checked against: {other}"),
@@ -156,6 +166,19 @@ fn expect(name: &str, got: &Got) {
         "tester state with a read mark" => assert_eq!(got.as_ref().unwrap(), &json!({ "tester": true, "read": "Rowan" })),
         "send test results" => assert_eq!(got.as_ref().unwrap(), "0.2.0-dev.30"),
         "test results for a build without a #testing post" => assert!(got.is_err()),
+        "without Discord: send a report (zip to the team)" => {
+            assert_eq!(got.as_ref().unwrap(), &json!({ "id": SNOWFLAKE, "key": TOKEN, "report": "KR-7F3Q", "replies": 0 }));
+        }
+        "without Discord: sending is off" => assert_eq!(kind(got).as_deref(), Some("anon_off")),
+        "without Discord: too many from this network this hour" => {
+            let d = got.as_ref().unwrap_err();
+            assert_eq!((d["kind"].as_str(), d["limit"].as_str(), d["sent"].as_u64(), d["last"].is_null()), (Some("rate_limited"), Some("hour"), Some(2), true));
+        }
+        "without Discord: the replies" => {
+            assert_eq!(got.as_ref().unwrap(), &json!([{ "status": "replied", "replies": ["Turn off Night Sky until 0.4 is out."], "others": 1 }, null]));
+        }
+        "without Discord: Delete my post" => assert!(got.is_ok(), "{got:?}"),
+        "without Discord: Delete my post, unknown key" => assert_eq!(kind(got).as_deref(), Some("not_found")),
         other => panic!("no expectation for {other}"),
     }
 }
@@ -221,7 +244,7 @@ fn every_example_of_the_relays_contract_holds_for_the_launcher() {
         expect(name, &got);
         checked += 1;
     }
-    assert_eq!(checked, 37, "every example but /health");
+    assert_eq!(checked, 43, "every example but /health");
 }
 
 #[test]

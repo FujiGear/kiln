@@ -237,9 +237,9 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
         _ => sub.to_string(),
     };
     let key = format!("{} {route}", r.method);
-    const ROUTES: [&str; 18] = ["POST /signin", "POST /signin/exchange", "POST /signin/poll", "GET /me", "DELETE /session", "DELETE /me", "POST /reports",
+    const ROUTES: [&str; 21] = ["POST /signin", "POST /signin/exchange", "POST /signin/poll", "GET /me", "DELETE /session", "DELETE /me", "POST /reports",
         "GET /posts", "POST /posts/:id/seen", "POST /posts/:id/solved", "DELETE /posts/:id", "GET /feed", "GET /known-issues", "GET /tester", "POST /tester",
-        "DELETE /tester", "POST /tester/results", "GET /health"];
+        "DELETE /tester", "POST /tester/results", "GET /health", "POST /reports/anonymous", "POST /anonymous/posts", "POST /anonymous/delete"];
     if !ROUTES.contains(&key.as_str()) {
         return vec![format!("no such endpoint: {key}")];
     }
@@ -263,7 +263,9 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
         }
     }
     // the session: every call but the sign-in's and the public ones; the public ones never carry it (the launcher's own)
-    let public = matches!(key.as_str(), "POST /signin" | "POST /signin/exchange" | "POST /signin/poll" | "GET /feed" | "GET /known-issues" | "GET /health");
+    // reports without a sign-in (and their replies) never carry it either: nothing may tie them to an account
+    let public = matches!(key.as_str(), "POST /signin" | "POST /signin/exchange" | "POST /signin/poll" | "GET /feed" | "GET /known-issues" | "GET /health"
+        | "POST /reports/anonymous" | "POST /anonymous/posts" | "POST /anonymous/delete");
     match (public, r.header("authorization")) {
         (true, Some(_)) => bad.push("a public call carries the session key".into()),
         (false, a) if !a.and_then(|a| a.strip_prefix("Bearer ")).is_some_and(b64_43) => bad.push("no session key of 43 base64url characters (401)".into()),
@@ -276,7 +278,7 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
         bad.push("the User-Agent is not kiln-launcher/<version>".into());
     }
     // JSON bodies: application/json, at most 8 KiB, an object with the fields the relay knows
-    if matches!(key.as_str(), "POST /signin" | "POST /signin/exchange" | "POST /signin/poll" | "POST /tester") {
+    if matches!(key.as_str(), "POST /signin" | "POST /signin/exchange" | "POST /signin/poll" | "POST /tester" | "POST /anonymous/posts" | "POST /anonymous/delete") {
         if ctype != "application/json" {
             bad.push("not Content-Type: application/json (415)".into());
         }
@@ -318,6 +320,19 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
                     }
                 }
             }
+            "POST /anonymous/posts" => {
+                only(&v, &["keys"], "the request", &mut bad);
+                let keys = v["keys"].as_array().cloned().unwrap_or_default();
+                if keys.is_empty() || keys.len() > 20 || !keys.iter().all(|k| k.as_str().is_some_and(b64_43)) {
+                    bad.push("keys: 1 to 20 report keys of 43 base64url characters".into());
+                }
+            }
+            "POST /anonymous/delete" => {
+                only(&v, &["key"], "the request", &mut bad);
+                if !v["key"].as_str().is_some_and(b64_43) {
+                    bad.push("key must be 43 base64url characters".into());
+                }
+            }
             _ => {
                 only(&v, &["hardware", "beta"], "the request", &mut bad);
                 if !v.get("beta").is_none_or(Value::is_boolean) {
@@ -340,7 +355,7 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
         }
     }
     // the uploads: multipart/form-data with the parts the relay knows
-    if matches!(key.as_str(), "POST /reports" | "POST /tester/results") {
+    if matches!(key.as_str(), "POST /reports" | "POST /reports/anonymous" | "POST /tester/results") {
         if ctype != "multipart/form-data" || !r.header("content-type").is_some_and(|c| c.contains("boundary=")) {
             bad.push("not a multipart form (415)".into());
             return bad;
@@ -351,7 +366,7 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
         let form = multipart(r);
         let part = |n: &str| form.iter().find(|p| p.0 == n);
         let names: Vec<&str> = form.iter().map(|p| p.0.as_str()).collect();
-        if key == "POST /reports" {
+        if key == "POST /reports" || key == "POST /reports/anonymous" {
             for n in names.iter().filter(|n| !["draft", "zip", "report"].contains(n)) {
                 bad.push(format!("the form has the unknown part {n}"));
             }
@@ -372,6 +387,9 @@ pub(crate) fn relay_rules(r: &Seen) -> Vec<String> {
             let zip = draft.get("zip").and_then(Value::as_str).unwrap_or("team");
             if !["team", "public", "none"].contains(&zip) {
                 bad.push("the draft's zip".into());
+            }
+            if key == "POST /reports/anonymous" && zip == "public" {
+                bad.push("a report without a sign-in never attaches its zip to the public post (400)".into());
             }
             if (zip == "none") != (part("report").is_some() && part("zip").is_none()) || (zip != "none" && part("zip").is_none()) {
                 bad.push("zip team or public sends the part zip; none sends report (report.json alone)".into());
