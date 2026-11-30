@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Jump-type chooser's shared return: server 26430253 / client 26430625, statically qualified on read-only copies by native/services/players/tests/jump_sigdb_test.py (EMBER #18 step 1). No hook is installed here.",
+  "symbols": {
+    "players/JumpTypeChooser": {
+      "comment": "Scope anchor for JumpTypeChosen, not a hook site. Pins the frame and Windows x64 nonvolatile register setup: rbx = rcx (result), rdi = rdx (choice context), rbp = r8 (DynamicLocomotion), r12 = r9 (SlopeConfig). Chooser size 0x37e on both qualified builds.",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 20 56 57 41 54 41 55 41 57 48 83 EC 50 0F 57 C0 0F 29 74 24 40 F2 49 0F 2A 80 E8 00 00 00 48 8B FA 48 8B 52 38 48 8B D9 4D 8B E1 49 8B E8" }
+      ]
+    },
+    "players/JumpTypeChosen": {
+      "comment": "Mid-hook site at chooser +0x360 (server 0x1c50b0 / client 0x4258d0), before movaps xmm6,[rsp+0x40]. Every return passes here; the only ret is +0x37d. rbx is still the result pointer: uint8 JumpType at +8, status at +0. The scoped pattern starts at +0x305 and guards the Slide/Mountain writes, the ordinary Mountain=14 store at +0x33c, Default=1, status writes and rax=rbx before the complete epilogue. No bare-epilogue fallback: changing a guard or the entry register setup must make the site unavailable.",
+      "find": [
+        { "scope": { "symbol": "players/JumpTypeChooser", "size": 894 }, "pattern": "84 C0 44 88 2B 48 8B C3 44 89 6B 04 74 06 C6 43 08 0F EB 47 C6 43 08 0E EB 41 0F 2F 35 ?? ?? ?? ?? 76 1A F3 41 0F 10 44 24 04 F3 0F 59 05 ?? ?? ?? ?? 0F 2F C6 76 06 C6 43 08 0E EB 14 40 84 F6 74 0B 45 84 FF 74 06 C6 43 08 05 EB 04 C6 43 08 01 44 88 2B 44 89 6B 04 48 8B C3 0F 28 74 24 40 4C 8D 5C 24 50 49 8B 5B 30 49 8B 6B 48 49 8B E3 41 5F 41 5D 41 5C 5F 5E C3", "offset": 91 }
+      ]
+    }
+  },
+  "features": {
+    "players.jump_type": {
+      "symbols": ["players/JumpTypeChooser", "players/JumpTypeChosen"]
+    }
+  }
+}

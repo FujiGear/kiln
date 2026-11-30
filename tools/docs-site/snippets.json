@@ -59,6 +59,9 @@
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },
       "2": { "wrap": "method", "stubs": ["bool MakeMyPet(PlayerRef who, EntityId creature) => false"] }
     } },
+    "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
+      "3": { "wrap": "file" }
+    } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
       "2": { "wrap": "method" },
