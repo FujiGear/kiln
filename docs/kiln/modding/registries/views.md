@@ -268,8 +268,8 @@ once and a kind it does not hold is refused without a walk to it. Kiln's world p
 GUID map in one call, the templates 2,048 a call, a chunk part in one or two (INT3b: one field a call, ~110k calls, 31.6 s for
 the bosses where the game's bytes take 0.33 s). A call whose answer does not fit the buffer (`KILN_ERR_BUFFER_TOO_SMALL`) keeps
 it: the same call next on the same thread, within 2 s, copies it instead of making it again (every member of the table, since
-0.2.0-dev.32) when it fits that call's buffer, no registry edit was published and no world started or stopped meanwhile; else the
-call reads the game's values again.
+0.2.0-dev.32) when it fits that call's buffer, no registry change was applied (a live edit, a re-authored pass landing, before
+its report is published) or published and no world started or stopped meanwhile; else the call reads the game's values again.
 
 ## Not in this release
 

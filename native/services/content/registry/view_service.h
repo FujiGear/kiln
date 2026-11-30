@@ -84,9 +84,14 @@ struct ServiceEnv {
     std::function<void(const json& catalog)> exported;
     // Codex R2-04: what the game's data is at now, for an answer a short buffer sends its caller back for (the table keeps it for the
     // retry): the registry's report number (a live edit, a world's registry load) and the session's world generation (a world
-    // started or stopped). A kept answer serves the retry only while both are what they were when it was made, and the views are
-    // ready. Unset: the registry generation (ServiceEnv::generation) and no world.
-    std::function<void(uint64_t* content, uint64_t* world)> revision;
+    // started or stopped). A kept answer serves the retry only while all three are what they were when it was made, and the views
+    // are ready. Unset: the registry generation (ServiceEnv::generation) and no world.
+    // Codex R3-04: and *live, the data as it is committed: the live registry's epoch (registry_live_epoch, sampled under
+    // kiln.content's store lock that the bytes a read decodes are written under: one more at every composition the live back-end
+    // lands, a Registry.Reauthor turn's install included, and at a world's begin and end). An applied change moves it as its bytes
+    // are written, before the report that names it is published (the report number moves only then, and a stable view's values
+    // with it).
+    std::function<void(uint64_t* content, uint64_t* world, uint64_t* live)> revision;
     // Codex R2-03: read_many's bounds, checked while its answer is made (0: kiln_registry_view.h's, 65,536 entries, a selector's
     // too, 1,048,576 values (entries x fields), 64 MiB of answer); a test sets smaller ones. Codex R3-03: the bytes hold while each
     // value is made too: its read (the env's budget), its conversion and its text get what the answer has left.
@@ -120,7 +125,7 @@ class Service {
     // Codex R2-04: what the game's data is at now (ServiceEnv::revision); false: the views are not ready (an answer the table kept
     // serves no retry then).
     struct Stamp {
-        uint64_t content = 0, world = 0;
+        uint64_t content = 0, world = 0, live = 0;  // Codex R3-04: live, ServiceEnv::revision's
         bool operator==(const Stamp&) const = default;
     };
     bool stamp(Stamp* out);

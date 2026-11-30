@@ -1004,7 +1004,7 @@ int main(int argc, char** argv) {
         quests(h);
         uint64_t content = 1, world = 1;
         auto e = env(h);
-        e.revision = [&](uint64_t* c, uint64_t* w) { *c = content, *w = world; };
+        e.revision = [&](uint64_t* c, uint64_t* w, uint64_t* l) { *c = content, *w = world, *l = 1; };
         views::Service t(std::move(e));
         const KilnRegistryViewApi* api = views::view_table(&t);
         const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
@@ -1029,6 +1029,45 @@ int main(int argc, char** argv) {
         CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
         const int calls = h.member_calls;
         CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"" && h.member_calls == calls);  // nothing moved: copied
+    }
+
+    // ---- Codex R3-04: a kept answer serves no retry once a change has landed in the game's data, before the report that names it
+    // is published: a prepared Registry.Reauthor turn writes its bytes and moves the live epoch, and owes registry.json (the report
+    // number) to a later job, so the retry copied the answer made before it. The report number still moves a stable view's.
+    {
+        Game h;
+        quests(h);
+        h.registry["items|game:wood|maxStack"] = "500";
+        uint64_t content = 7, world = 1, live = 40;
+        auto e = env(h);
+        e.revision = [&](uint64_t* c, uint64_t* w, uint64_t* l) { *c = content, *w = world, *l = live; };
+        views::Service t(std::move(e));
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        char small[4], big[256];
+        size_t len = 0;
+        std::string fresh;
+        const auto kind = [&](char* b, size_t cap) { return api->read(S("quest"), S("game:quest_main"), S("kind"), b, cap, &len); };
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL && len == 6);  // "main", kept
+        h.res[kQuest][0].second["kind"] = "Side_Quest", ++live;  // the turn installed: its bytes written, the epoch moved, no report yet
+        CHECK(kind(big, sizeof big) == KILN_OK && t.read("quest", "game:quest_main", "kind", &fresh) == KILN_OK && std::string(big) == fresh &&
+              fresh == "\"sideQuest\"");  // the sufficient retry is a fresh read
+        // a batch the same way
+        const char* req = R"({"ids": ["game:quest_main"], "fields": ["kind", "xpReward"]})";
+        CHECK(api->read_many_json(S("quest"), S(req), small, sizeof small, &len) == KILN_ERR_BUFFER_TOO_SMALL);
+        h.res[kQuest][0].second["xpReward"] = 250, ++live;
+        CHECK(api->read_many_json(S("quest"), S(req), big, sizeof big, &len) == KILN_OK && t.read_many("quest", req, &fresh) == KILN_OK &&
+              std::string(big, len) == fresh && json::parse(fresh)["entries"][0]["values"] == json::parse(R"(["sideQuest", 250])"));
+        // nothing moved: the kept answer is copied, not made again
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        const int calls = h.member_calls;
+        CHECK(kind(big, sizeof big) == KILN_OK && h.member_calls == calls);
+        // a stable view keeps the report number: its value follows the published report, the live epoch unchanged
+        const auto stack = [&](char* b, size_t cap) { return api->read(S("items"), S("game:wood"), S("maxStack"), b, cap, &len); };
+        char two[2];
+        CHECK(stack(two, sizeof two) == KILN_ERR_BUFFER_TOO_SMALL && len == 3);
+        h.registry["items|game:wood|maxStack"] = "750", ++content;  // the report published
+        CHECK(stack(big, sizeof big) == KILN_OK && std::string(big) == "750");
     }
 
 #ifndef NO_READ_MANY

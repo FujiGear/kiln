@@ -160,7 +160,7 @@ bool Service::stamp(Stamp* out) {
     std::string why;
     if (env_.ready && !env_.ready(&why)) return false;
     *out = Stamp{};
-    if (env_.revision) env_.revision(&out->content, &out->world);
+    if (env_.revision) env_.revision(&out->content, &out->world, &out->live);
     else if (env_.generation) out->content = env_.generation();
     return true;
 }

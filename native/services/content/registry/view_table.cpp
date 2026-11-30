@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "../content.h"
+#include "../registry_live.h"
 #include "model_bytes.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_types.h"
@@ -86,12 +87,16 @@ ServiceEnv make_env() {
     };
     e.generation = [] { return stage::runner().generation(); };
     // Codex R2-04: a kept answer's game data: the registry's report number (one more at each live publish: an edit, a world's
-    // registry load) and the session's generation (it changes whenever a world starts or stops)
-    e.revision = [](uint64_t* content, uint64_t* world) {
+    // registry load) and the session's generation (it changes whenever a world starts or stops). Codex R3-04: and the live
+    // registry's epoch, sampled under the store lock (registry_live_epoch takes it): a prepared Registry.Reauthor turn's install
+    // moves it as it writes the bytes and owes its report to a later job, so the report number alone let a retry copy the answer
+    // made before the turn
+    e.revision = [](uint64_t* content, uint64_t* world, uint64_t* live) {
         *content = stage::runner().report_number();
         KilnSessionInfo si{};
         si.size = sizeof si;
         *world = g_api && g_api->session && g_api->session(&si) == KILN_OK ? si.generation : 0;
+        *live = registry_live_epoch();
     };
     e.parts = [](uint32_t type) {
         std::vector<KilnAssetKey> keys;
