@@ -50,8 +50,10 @@ inline constexpr float kStackLimitY = 300;      // the stack grows up to here (u
 
 // The game's own icons of the four notice tones (FbUiBundle.icons.genericIcons: white masks the tone's colour tints),
 // KILN_UI_TONE_* order; Kiln draws its own glyph where one is not there.
+// Error is the game's cross ("missing"), the pair of Success's check mark (its "unfulfilled" is the empty box of an unmet
+// requirement, not an error).
 inline constexpr const char* kToneArt[4] = {"icons.genericIcons.infoCircle", "icons.genericIcons.checkmark",
-                                            "icons.genericIcons.warningTriangle", "icons.genericIcons.unfulfilled"};
+                                            "icons.genericIcons.warningTriangle", "icons.genericIcons.missing"};
 
 struct Box {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -188,6 +190,19 @@ inline void clear_of(Place& p, const Box& hud, float gap) {
     else p.y = std::max(p.y, hud.y1 + gap);
 }
 
+// Any other HUD box in the place's column (x0..x1, where its notices are drawn) that the stack would grow into: the stack
+// ends before it (a stack growing up stops under a box above its edge, one growing down over a box below it), so notices
+// never cover a HUD line (a MiddleLeft line beside the left stack, a TopLeft box of several lines). The newest notice
+// still shows (stack).
+inline void stop_at(Place& p, float x0, float x1, const Box& hud, float gap) {
+    if (hud.h() <= 0 || hud.x1 <= x0 || hud.x0 >= x1) return;
+    if (p.up) {
+        if (hud.y1 <= p.y) p.limit = std::max(p.limit, hud.y1 + gap);
+    } else if (hud.y0 >= p.y) {
+        p.limit = std::min(p.limit, hud.y0 - gap);
+    }
+}
+
 // The tops of a place's notices (`h` their heights, oldest first), newest nearest the edge. The newest always shows;
 // an older one that would cross the limit waits out of sight with every one older (shown false). Returns how many show.
 inline size_t stack(const float* h, size_t n, const Place& p, float gap, float* top, bool* shown) {
@@ -285,7 +300,9 @@ inline bool utf8_cont(unsigned char c) { return (c & 0xC0) == 0x80; }
 
 // `s` in lines no wider than `max_w` (`width(std::string_view)` measures), at spaces; a word wider than a line breaks
 // between characters; '\n' ends a line. More than `max_lines` lines (0: no limit): the last one shown is cut to fit an
-// ellipsis (`ellipsis_w` wide) and marked. A line has at least one character.
+// ellipsis (`ellipsis_w` wide) and marked. A line has at least one character. With a limit, wrapping stops one line past
+// it and no run longer than kWrapRunBytes is measured whole, so a mod's huge text costs no more than the lines shown.
+inline constexpr size_t kWrapRunBytes = 2048;
 template <class Width>
 std::vector<Span> wrap(std::string_view s, float max_w, Width&& width, size_t max_lines = 0, float ellipsis_w = 0) {
     std::vector<Span> out;
@@ -296,15 +313,16 @@ std::vector<Span> wrap(std::string_view s, float max_w, Width&& width, size_t ma
         while (i < s.size() && utf8_cont(static_cast<unsigned char>(s[i]))) ++i;
         return i;
     };
+    auto enough = [&] { return max_lines > 0 && out.size() > max_lines; };
     size_t i = 0;
-    while (i <= s.size()) {
+    while (i <= s.size() && !enough()) {
         size_t end = s.find('\n', i);
         if (end == std::string_view::npos) end = s.size();
         size_t eol = end;
         while (eol > i && (s[eol - 1] == ' ' || s[eol - 1] == '\r')) --eol;
         if (eol <= i) out.push_back({i, 0});  // an empty line
         size_t a = i;
-        while (a < eol) {
+        while (a < eol && !enough()) {
             while (a < eol && s[a] == ' ') ++a;  // a line starts at a word
             if (a >= eol) break;
             // the longest run of whole words that fits
@@ -314,7 +332,7 @@ std::vector<Span> wrap(std::string_view s, float max_w, Width&& width, size_t ma
                 while (w < eol && s[w] == ' ') ++w;
                 size_t e = w;
                 while (e < eol && s[e] != ' ') ++e;
-                if (measure(a, e) <= max_w) {
+                if (e - a <= kWrapRunBytes && measure(a, e) <= max_w) {
                     fit = e;
                     b = e;
                 } else {

@@ -221,6 +221,27 @@ static void stacking() {
     CHECK(near(tt[1], 73) && near(tt[0], 73 + 92 + 11));
     // none
     CHECK(skin::stack(hh, 0, tc, 11, tt, ss) == 0);
+    // a HUD box in a place's column stops the stack before it: a MiddleLeft line (centred at 540) under the left stack, a
+    // three-line TopLeft box reaching past the stack's usual limit; boxes beside the column or on the far side do nothing
+    skin::Place left = skin::place(KILN_UI_PLACE_STACK, 1920, 1080, 72);
+    skin::stop_at(left, 72, 72 + units::kToastWidth, skin::Box{72, 517, 300, 563}, 11);
+    CHECK(near(left.limit, 574));
+    float t3[8];
+    bool s3[8];
+    CHECK(skin::stack(tall, 8, left, 11, t3, s3) == 3);  // 972 - 574 = 398 units hold three 117-unit steps
+    for (size_t k = 0; k < 8; ++k)
+        if (s3[k]) CHECK(t3[k] >= 574);
+    skin::Place left2 = skin::place(KILN_UI_PLACE_STACK, 1920, 1080, 72);
+    skin::stop_at(left2, 72, 542, skin::Box{72, 234, 360, 337}, 11);
+    CHECK(near(left2.limit, 348));
+    skin::stop_at(left2, 72, 542, skin::Box{1500, 517, 1848, 563}, 11);  // a MiddleRight box: another column
+    skin::stop_at(left2, 72, 542, skin::Box{72, 990, 300, 1036}, 11);    // below the stack's edge
+    skin::stop_at(left2, 72, 542, skin::Box{}, 11);                      // none
+    CHECK(near(left2.limit, 348) && near(left2.y, 972));
+    // a stack growing down (the top right one) stops over a MiddleRight box below its edge
+    skin::Place right = skin::place(KILN_UI_PLACE_TOP_RIGHT, 1920, 1080, 72);
+    skin::stop_at(right, 1848 - 470, 1848, skin::Box{1600, 517, 1848, 563}, 11);
+    CHECK(near(right.limit, 506));
 }
 
 static void sizes() {
@@ -296,6 +317,33 @@ static void wrap() {
     // an empty text is one empty line; a nonsense width is one unit
     CHECK(skin::wrap("", 100, mono).size() == 1);
     CHECK(skin::wrap("ab", NAN, mono).size() == 2);
+    // a mod's huge text (a stack trace in a toast) is measured only as far as the lines shown: wrapping stops once one
+    // line more than allowed exists, every frame stays cheap; the cut is the same as for a short text
+    std::string big;
+    for (int k = 0; k < 20000; ++k) big += "word" + std::to_string(k % 10) + (k % 37 == 0 ? "\n" : " ");
+    size_t calls = 0;
+    auto counted = [&](std::string_view v) {
+        ++calls;
+        return mono(v);
+    };
+    w = skin::wrap(big, 300, counted, 4, 30);
+    CHECK(w.size() == 4 && w[3].ellipsis);
+    CHECK(calls < 400);
+    std::string blob(100000, 'x');  // one word, no spaces
+    calls = 0;
+    w = skin::wrap(blob, 300, counted, 4, 30);
+    CHECK(w.size() == 4 && w[3].ellipsis && w[0].len == 30);
+    CHECK(calls < 1000);
+    // without a limit every line is still there
+    CHECK(skin::wrap(big, 300, mono).size() > 1000);
+}
+
+// The tone icons are the game's: Error is its cross ("missing"), not the empty box of an unmet requirement
+static void tone_art() {
+    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_INFO]) == "icons.genericIcons.infoCircle");
+    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_OK]) == "icons.genericIcons.checkmark");
+    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_WARN]) == "icons.genericIcons.warningTriangle");
+    CHECK(std::string(skin::kToneArt[KILN_UI_TONE_BAD]) == "icons.genericIcons.missing");
 }
 
 int main() {
@@ -307,6 +355,7 @@ int main() {
     stacking();
     sizes();
     wrap();
+    tone_art();
     std::printf("window_skin_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

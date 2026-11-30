@@ -164,7 +164,7 @@ void tone_glyph(ImDrawList* d, uint32_t tone, const Box& b, ImU32 col, float s) 
             d->AddRectFilled(ImVec2(c.x - th * 0.5f, c.y - r * 0.3f), ImVec2(c.x + th * 0.5f, c.y + r * 0.3f), IM_COL32(40, 45, 61, 255));
             d->AddRectFilled(ImVec2(c.x - th * 0.5f, c.y + r * 0.45f), ImVec2(c.x + th * 0.5f, c.y + r * 0.45f + th), IM_COL32(40, 45, 61, 255));
             break;
-        case KILN_UI_TONE_BAD: d->AddRect(ImVec2(b.x0 + r * 0.2f, b.y0 + r * 0.2f), ImVec2(b.x1 - r * 0.2f, b.y1 - r * 0.2f), col, 0, 0, th); break;
+        case KILN_UI_TONE_BAD: cross(d, c, r * 0.62f, col, th * 1.3f); break;  // the game's "missing" cross, as its art
         default:
             d->AddCircleFilled(c, r * 0.95f, col);
             d->AddRectFilled(ImVec2(c.x - th * 0.5f, c.y - r * 0.15f), ImVec2(c.x + th * 0.5f, c.y + r * 0.55f), IM_COL32(40, 45, 61, 255));
@@ -192,9 +192,10 @@ bool from_plugin(void* ret) {
 // ---- windows ----
 struct WinState {
     uint64_t appeared_ms = 0;
+    int seen_frame = 0;
     bool close_hovered = false;
 };
-std::unordered_map<ImGuiID, WinState> g_wins;
+std::unordered_map<ImGuiID, WinState> g_wins;  // windows begun in the last minute or so (pruned in begin)
 
 struct Open {
     ImGuiWindow* win = nullptr;
@@ -221,7 +222,11 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     KilnUiChromeWindow o{};
     o.flags = KILN_UI_CHROME_TITLE_ROW | KILN_UI_CHROME_CLOSE;
     if (w && w->size >= sizeof o) o = *w;
-    const std::string nm(name.ptr, name.len);
+    // ImGui gets only the "###" id: the caption is the chrome's, and a label in the name would be drawn again by ImGui's own
+    // title bar under the title row ("Ledger###x" and "###x" are one window; a name without "###" becomes "###name")
+    const std::string_view given(name.ptr, name.len);
+    const size_t id_at = given.find("###");
+    const std::string nm = id_at == std::string_view::npos ? "###" + std::string(given) : std::string(given.substr(id_at));
     const std::string caption(o.caption.ptr && o.caption.len ? std::string(o.caption.ptr, o.caption.len) : std::string());
     const KilnUiTokens t = theme_tokens_now();
     const uint32_t* c = t.colors;
@@ -233,7 +238,11 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     ImGuiWindow* before = ImGui::FindWindowByName(nm.c_str());
     const bool appearing = !before || !before->WasActive;
     const ImGuiID wid = ImHashStr(nm.c_str());
+    const int frame = ImGui::GetFrameCount();
+    if (frame % 3600 == 0)  // windows not begun for a while (a screen whose title changes is a new window each time)
+        std::erase_if(g_wins, [&](const auto& kv) { return frame - kv.second.seen_frame > 3600; });
     WinState& st = g_wins[wid];
+    st.seen_frame = frame;
     const uint64_t now = now_ms();
     if (appearing) st.appeared_ms = now;
     const float fade = (o.flags & KILN_UI_CHROME_NO_MOTION) ? 1.0f : skin::appear_alpha(t, static_cast<float>(now - st.appeared_ms));
@@ -255,7 +264,9 @@ uint32_t KILN_CALL c_begin(KilnStr name, const KilnUiChromeWindow* w) {
     // the surface is the chrome's own (below): ImGui's background and title bar stay clear
     for (ImGuiCol col : {ImGuiCol_WindowBg, ImGuiCol_TitleBg, ImGuiCol_TitleBgActive, ImGuiCol_TitleBgCollapsed})
         ImGui::PushStyleColor(col, ImVec4(0, 0, 0, 0));
-    ImGuiWindowFlags flags = static_cast<ImGuiWindowFlags>(o.window_flags) | ImGuiWindowFlags_NoCollapse;
+    // no collapse (the title row has no arrow); no "unsaved" bullet of ImGui's own title bar in the title row (Kiln.Ui's
+    // input-less windows pass bit 18, ImGui 1.89's NoNavInputs, which is UnsavedDocument in 1.93)
+    ImGuiWindowFlags flags = (static_cast<ImGuiWindowFlags>(o.window_flags) | ImGuiWindowFlags_NoCollapse) & ~ImGuiWindowFlags_UnsavedDocument;
     if (row) flags &= ~ImGuiWindowFlags_NoTitleBar;
     else flags |= ImGuiWindowFlags_NoTitleBar;
     const bool visible = ImGui::Begin(nm.c_str(), nullptr, flags);
@@ -424,13 +435,22 @@ struct Laid {
     std::vector<skin::Span> title, body;   // wrapped lines
 };
 
+// A notice's text as drawn: a mod's text beyond what four lines can show is never measured (cut at a character's start)
+constexpr size_t kTitleBytes = 512, kBodyBytes = 2048, kCaptionBytes = 128;
+std::string_view view(const KilnStr& k, size_t cap) {
+    if (!k.ptr || !k.len) return {};
+    size_t n = std::min<size_t>(k.len, cap);
+    while (n > 0 && n < k.len && skin::utf8_cont(static_cast<unsigned char>(k.ptr[n]))) --n;
+    return {k.ptr, n};
+}
+
 Laid lay_out(const KilnUiChromeToast& e, float s, float ts) {
     Laid l;
-    const std::string_view title(e.title.ptr ? e.title.ptr : "", e.title.ptr ? e.title.len : 0);
-    const std::string_view body(e.body.ptr ? e.body.ptr : "", e.body.ptr ? e.body.len : 0);
+    const std::string_view title = view(e.title, kTitleBytes);
+    const std::string_view body = view(e.body, kBodyBytes);
     if (e.place == KILN_UI_PLACE_TOP_CENTER) {
         // one message (Kiln.Ui hands a server notice's lines joined as its title)
-        const std::string_view cap(e.caption.ptr ? e.caption.ptr : "", e.caption.ptr ? e.caption.len : 0);
+        const std::string_view cap = view(e.caption, kCaptionBytes);
         const float room = units::kNoticeMaxWidth - skin::notice_text_x() - units::kNoticePadX - 1;
         auto width = [&](std::string_view v) { return text_w(KILN_TEXT_STYLE_UI_LIST_NAME, v, units::kNoticeTitle, s) / s; };
         l.title = skin::wrap(title, room, width, 3, width("\xE2\x80\xA6"));
@@ -479,15 +499,15 @@ void draw_toast(ImDrawList* d, const KilnUiChromeToast& e, const Laid& l, const 
     const float x = b.x0 + skin::toast_text_x() * s;
     float y = b.y0 + (1 + units::kToastPadT) * s;
     const float cap_line = units::kToastCaption * units::kLine * ts;
-    if (e.caption.ptr && e.caption.len)
-        text(d, KILN_TEXT_STYLE_UI_CAPTION, x, y + cap_line * s * 0.5f, {e.caption.ptr, e.caption.len}, units::kToastCaption, s,
+    if (const std::string_view cap = view(e.caption, kCaptionBytes); !cap.empty())
+        text(d, KILN_TEXT_STYLE_UI_CAPTION, x, y + cap_line * s * 0.5f, cap, units::kToastCaption, s,
              with_alpha(tone, alpha), KILN_RENDER_TEXT_CENTER_Y);
     y += (cap_line + units::kToastTitleGap) * s;
-    const std::string_view title(e.title.ptr ? e.title.ptr : "", e.title.ptr ? e.title.len : 0);
+    const std::string_view title = view(e.title, kTitleBytes);
     draw_lines(d, KILN_TEXT_STYLE_UI_LIST_NAME, title, l.title, x, y, units::kToastTitle, units::kToastTitle * units::kLine * ts, s,
                with_alpha(c[KILN_UI_TOKEN_INK], alpha));
     y += (std::max<size_t>(1, l.title.size()) * units::kToastTitle * units::kLine * ts + units::kToastTitleGap) * s;
-    const std::string_view body(e.body.ptr ? e.body.ptr : "", e.body.ptr ? e.body.len : 0);
+    const std::string_view body = view(e.body, kBodyBytes);
     draw_lines(d, KILN_TEXT_STYLE_UI_SECONDARY, body, l.body, x, y, units::kToastBody, units::kToastBody * units::kLine * ts, s,
                with_alpha(c[KILN_UI_TOKEN_SUB], alpha));
     // Kiln's ember diamond in the corner: the notice is Kiln's
@@ -511,12 +531,48 @@ void draw_notice(ImDrawList* d, const KilnUiChromeToast& e, const Laid& l, const
     image(d, mark(), mk, IM_COL32(255, 255, 255, static_cast<int>(255 * alpha)));
     const float x = b.x0 + skin::notice_text_x() * s;
     // the caption sits on the body's baseline in its line (an inline caption in the design's block)
-    if (e.caption.ptr && e.caption.len)
-        text(d, KILN_TEXT_STYLE_UI_MARK, x, ty + cap_line * 0.6f * s, {e.caption.ptr, e.caption.len}, units::kNoticeCaption, s,
+    if (const std::string_view cap = view(e.caption, kCaptionBytes); !cap.empty())
+        text(d, KILN_TEXT_STYLE_UI_MARK, x, ty + cap_line * 0.6f * s, cap, units::kNoticeCaption, s,
              with_alpha(c[KILN_UI_TOKEN_CAPTION_GOLD], alpha), KILN_RENDER_TEXT_CENTER_Y);
-    const std::string_view title(e.title.ptr ? e.title.ptr : "", e.title.ptr ? e.title.len : 0);
+    const std::string_view title = view(e.title, kTitleBytes);
     draw_lines(d, KILN_TEXT_STYLE_UI_LIST_NAME, title, l.title, x, ty + cap_line * s, units::kNoticeTitle, units::kNoticeTitle * units::kLine * ts, s,
                with_alpha(c[KILN_UI_TOKEN_INK], alpha));
+}
+
+// Each notice's lines, measured once (a toast is drawn every frame for seconds; measuring is a styled text pass per word):
+// by id, kept while its text, place, the scale, the player's text scale, the tokens and the fonts stay the same, dropped
+// when the notice is no longer listed.
+struct LaidKey {
+    uint64_t text = 0;
+    float s = 0, ts = 0;
+    uint32_t place = 0, revision = 0, faces = 0;
+    int sources = 0;
+    bool operator==(const LaidKey&) const = default;
+};
+struct LaidEntry {
+    LaidKey key;
+    Laid laid;
+    bool filled = false;
+};
+std::unordered_map<uint64_t, LaidEntry> g_laid;
+
+uint64_t fnv(uint64_t h, std::string_view v) {
+    for (const unsigned char ch : v) h = (h ^ ch) * 1099511628211ull;
+    return (h ^ 0x1ffu) * 1099511628211ull;  // a separator: ("ab", "c") is not ("a", "bc")
+}
+
+const Laid& laid_for(const KilnUiChromeToast& e, float s, const KilnUiTokens& t) {
+    LaidKey k;
+    k.text = fnv(fnv(fnv(1469598103934665603ull, view(e.caption, kCaptionBytes)), view(e.title, kTitleBytes)), view(e.body, kBodyBytes));
+    k.s = s, k.ts = t.text_scale, k.place = e.place, k.revision = t.revision, k.faces = style_game_faces();
+    k.sources = ImGui::GetIO().Fonts->Sources.Size;  // a language's font merged into the faces measures differently
+    LaidEntry& c = g_laid[e.id];
+    if (!c.filled || !(c.key == k)) {
+        c.key = k;
+        c.laid = lay_out(e, s, t.text_scale);
+        c.filled = true;
+    }
+    return c.laid;
 }
 
 uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
@@ -545,11 +601,13 @@ uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
             sounded = true;
         }
     }
-    std::erase_if(g_sounded, [&](uint64_t id) {
+    auto listed = [&](uint64_t id) {
         for (uint32_t i = 0; i < n; ++i)
-            if (list[i].id == id && list[i].state != KILN_UI_TOAST_DONE) return false;
-        return true;
-    });
+            if (list[i].id == id && list[i].state != KILN_UI_TOAST_DONE) return true;
+        return false;
+    };
+    std::erase_if(g_sounded, [&](uint64_t id) { return !listed(id); });
+    std::erase_if(g_laid, [&](const auto& kv) { return !listed(kv.first); });
     ImDrawList* d = ImGui::GetForegroundDrawList();
     for (uint32_t pl = 0; pl < KILN_UI_PLACE_COUNT; ++pl) {
         std::vector<uint32_t> idx;
@@ -559,22 +617,25 @@ uint32_t KILN_CALL c_toasts(KilnUiChromeToast* list, uint32_t n) {
         skin::Place place = skin::place(pl, cv.w, cv.h, t.metrics[KILN_UI_METRIC_OUTER_INSET]);
         const uint32_t ha = skin::anchor_of_place(pl);
         if (ha < KILN_UI_ANCHOR_COUNT) skin::clear_of(place, g_hud[ha], units::kToastGap);
-        std::vector<Laid> laid;
+        // and the place's column ends before any other HUD box it would grow into
+        const float col_w = pl == KILN_UI_PLACE_TOP_CENTER ? units::kNoticeMaxWidth : units::kToastWidth, col_x = place.x - place.ax * col_w;
+        for (const Box& hb : g_hud) skin::stop_at(place, col_x, col_x + col_w, hb, units::kToastGap);
+        std::vector<const Laid*> laid;
         std::vector<float> h, top(idx.size());
         std::unique_ptr<bool[]> shown(new bool[idx.size()]);
         for (uint32_t i : idx) {
-            laid.push_back(lay_out(list[i], s, t.text_scale));
-            h.push_back(laid.back().h);
+            laid.push_back(&laid_for(list[i], s, t));
+            h.push_back(laid.back()->h);
         }
         skin::stack(h.data(), idx.size(), place, units::kToastGap, top.data(), shown.get());
         for (size_t k = 0; k < idx.size(); ++k) {
             if (!shown[k]) continue;
             const KilnUiChromeToast& e = list[idx[k]];
             const skin::Phase& p = ph[idx[k]];
-            const float x0 = place.x - place.ax * laid[k].w, y0 = top[k] + p.shift;
-            const Box b{cv.x + x0 * s, cv.y + y0 * s, cv.x + (x0 + laid[k].w) * s, cv.y + (y0 + laid[k].h) * s};
-            if (pl == KILN_UI_PLACE_TOP_CENTER) draw_notice(d, e, laid[k], b, p.alpha, t, s);
-            else draw_toast(d, e, laid[k], b, p.alpha, t, s);
+            const float x0 = place.x - place.ax * laid[k]->w, y0 = top[k] + p.shift;
+            const Box b{cv.x + x0 * s, cv.y + y0 * s, cv.x + (x0 + laid[k]->w) * s, cv.y + (y0 + laid[k]->h) * s};
+            if (pl == KILN_UI_PLACE_TOP_CENTER) draw_notice(d, e, *laid[k], b, p.alpha, t, s);
+            else draw_toast(d, e, *laid[k], b, p.alpha, t, s);
         }
     }
     return left;
