@@ -54,6 +54,8 @@ KilnResult Watch::enqueue(KilnOwner owner, const KilnPin* spec, uint64_t id, Kil
         if (it == rows.end()) return KILN_ERR_NOT_FOUND;  // no arbitrary public integer becomes a native pool slot
         op.pin = it->pin; op.slot = it->slot;
     }
+    // Backpressure is independent of the engine's live-pin limit: no producer can grow the backlog indefinitely.
+    if (queue_.size() >= 1024) return KILN_ERR_BUFFER_TOO_SMALL;
     if (next_ticket_ == UINT64_MAX) return KILN_ERR_INTERNAL;
     op.epoch = diff_.epoch(); op.registry = registry_; op.ticket = ++next_ticket_;
     queue_.push_back(op); *ticket = op.ticket; return KILN_OK;

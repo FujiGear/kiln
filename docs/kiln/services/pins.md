@@ -20,7 +20,9 @@ rather than using stale pins. A later valid sample can recover.
 ## Creating and removing pins
 
 `create` and `remove` copy their arguments into a lock-protected queue from any thread. `KILN_OK` returns a nonzero
-ticket, **not a completed mutation**. At most 16 operations from the admission batch execute at each client **Pre**,
+ticket, **not a completed mutation**. The queue holds at most 1024 waiting operations; a full queue returns
+`KILN_ERR_BUFFER_TOO_SMALL`, ticket zero and no callback. Retry after a later Pre drains some work. This is queue
+backpressure, not a per-mod pin limit. At most 16 operations from the admission batch execute at each client **Pre**,
 before the game program pass and pin copier; the remaining queue waits. Never mutate these nodes at Post/render:
 the UI cache borrows their inline name pointers. Done callbacks receive copied receipts at Pre after the batch,
 outside native calls and watcher locks. A callback's newly queued work waits for another Pre.

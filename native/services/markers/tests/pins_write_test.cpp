@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Fake native pool: no game, no Windows/Wine. The production queue/drain, validation and slot guards are real.
+#include <atomic>
 #include <cstring>
 #include <map>
+#include <thread>
 #include <set>
 #include "check.h"
 #include "pins_watch.h"
@@ -115,6 +117,30 @@ int main() {
         w.poll(1); CHECK_EQ(s.events.size(), 16u); w.drain(1); CHECK_EQ(f.creates, 17); w.poll(1); CHECK_EQ(s.events.size(), 17u);
     }
     kmk_test::end("pins writes: Pre only, 16 per tick, assigned ids and exactly one ADDED delivered in Post");
+    kmk_test::begin();
+    {
+        Fake f; Watch w(true, true, true, f.access(), f.ownership()); start(w); Sink s;
+        std::atomic<int> accepted{0}, refused{0}, bad{0};
+        std::vector<std::thread> producers;
+        for (int n = 0; n < 8; ++n) producers.emplace_back([&] {
+            const auto p = spec();
+            for (int i = 0; i < 256; ++i) {
+                uint64_t ticket = 99;
+                const auto rc = w.create(7, &p, &Sink::result, &s, &ticket);
+                if (rc == KILN_OK && ticket) ++accepted;
+                else if (rc == KILN_ERR_BUFFER_TOO_SMALL && !ticket) ++refused;
+                else ++bad;
+            }
+        });
+        for (auto& thread : producers) thread.join();
+        CHECK_EQ(accepted.load(), 1024); CHECK_EQ(refused.load(), 1024); CHECK_EQ(bad.load(), 0);
+        CHECK_EQ(f.creates, 0); CHECK(s.done.empty());
+        w.drain(1); CHECK_EQ(f.creates, 16); CHECK_EQ(s.done.size(), 16u);
+        for (int i = 0; i < 16; ++i) create(w, s);
+        uint64_t ticket = 99; const auto p = spec();
+        CHECK_EQ(w.create(7, &p, &Sink::result, &s, &ticket), KILN_ERR_BUFFER_TOO_SMALL); CHECK_EQ(ticket, 0u);
+    }
+    kmk_test::end("pins writes: any-thread admission is bounded to 1024 pending operations and drain releases capacity");
     kmk_test::begin();
     {
         Fake f; Watch w(true, true, true, f.access(), f.ownership()); start(w); Sink s;

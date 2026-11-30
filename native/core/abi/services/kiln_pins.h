@@ -142,8 +142,10 @@ typedef struct KilnPinsApi {
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, KilnPinEventFn fn, void* user, KilnHandle* out);
     /* Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself. */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
-    /* Both queue calls copy their inputs and return immediately. KILN_OK means queued, not committed: *ticket is
-     * nonzero and done (required) is called once with the final result while the owner remains live. Immediate ABI
+    /* Both queue calls copy their inputs and return immediately. At most 1024 operations may wait in the queue;
+     * a full queue returns BUFFER_TOO_SMALL with ticket zero and no callback (retry after a later Pre).
+     * KILN_OK means queued, not committed: *ticket is nonzero and done (required) is called once with the final result
+     * while the owner remains live. Immediate ABI
      * errors, REVOKED, a missing capability (UNAVAILABLE), or an unknown/stale remove id (NOT_FOUND at admission)
      * set *ticket = 0 and schedule no callback. Later slot reuse/occupancy failure and a full native pool are completion
      * refusals. create requires spec.id = 0, colour <= 7, name_len <= 128, valid UTF-8, a valid type (header comment)
