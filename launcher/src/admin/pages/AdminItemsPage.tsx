@@ -31,7 +31,7 @@ function ItemsPage() {
   const [selId, setSel] = useState<number | null>(null);
   const mod = useModItemNames();
   // each row by the name players see (pick/names.tsx: the game's own in the UI language, the server's, a mod's, else a
-  // marked guess); the debug name is the small text
+  // marked guess); the debug name is only its hover title
   const game = useGameNames();
   const rows = useMemo<ItemRow[]>(() => (search.data ?? []).map((r) => {
     const debug = itemDebugName(r, mod);
@@ -66,7 +66,7 @@ function ItemsPage() {
           <WellInput label={t("admin.items.searchLabel")} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} note={count} style={{ fontSize: 16 }} />
           <Table aria-label={t("admin.pages.items")} fill rows={rows} rowKey={(r) => String(r.id)} rowHeight={44} selectedKey={sel ? String(sel.id) : null} onRowClick={(r) => setSel(r.id)}
             columns={[
-              { key: "n", header: t("admin.items.colItem"), sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="ka-item-cell"><ItemIcon name={r.icon} size={34} rarity={r.rarity} category={r.category} /><NameId name={<span className={rarityTone(r.rarity)}><Name label={r} /></span>} id={r.debug ?? undefined} /></span> },
+              { key: "n", header: t("admin.items.colItem"), sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="ka-item-cell"><ItemIcon name={r.icon} size={34} rarity={r.rarity} category={r.category} /><NameId name={<span className={rarityTone(r.rarity)}><Name label={r} rawId={r.debug ? `${r.debug} · #${r.id}` : `#${r.id}`} /></span>} /></span> },
               // an older Kiln.Admin's hit has no category: gear or stacks, as before
               ...(rows.some((r) => r.category) ? [
                 { key: "c", header: t("admin.items.colKind"), width: "124px", sort: (a: ItemRow, b: ItemRow) => (a.category ?? "").localeCompare(b.category ?? ""), render: (r: ItemRow) => <span className={`k-badge k-tone-${r.gear ? "ember" : "idle"}`}>{r.category && !/^\d+$/.test(r.category) ? categoryLabel(r.category) : r.gear ? t("admin.items.gear") : t("admin.items.stacks")}</span> },
@@ -127,8 +127,8 @@ function GiveForm({ item, players }: { item: ItemRow; players: AdminPlayer[] }) 
         <div className="ka-item-head">
           <ItemIcon name={item.icon} size={56} rarity={item.rarity} category={item.category} />
           <div style={{ minWidth: 0 }}>
-            <span className={rarityTone(item.rarity)} style={{ fontSize: 20, fontWeight: 500, color: rarityTone(item.rarity) ? undefined : "var(--k-text-0)", overflowWrap: "anywhere" }}><Name label={item} /></span>
-            <div className="k-mono k-muted" style={{ fontSize: 14.5, overflowWrap: "anywhere" }}>{item.debug ? `${item.debug}, ` : ""}#{item.id}{item.category ? "" : `, ${item.gear ? t("admin.items.gear") : t("admin.items.stacks")}`}</div>
+            <span className={rarityTone(item.rarity)} style={{ fontSize: 20, fontWeight: 500, color: rarityTone(item.rarity) ? undefined : "var(--k-text-0)", overflowWrap: "anywhere" }}><Name label={item} rawId={item.debug ? `${item.debug} · #${item.id}` : `#${item.id}`} /></span>
+            {item.category ? null : <div className="k-muted" style={{ fontSize: 14.5 }}>{item.gear ? t("admin.items.gear") : t("admin.items.stacks")}</div>}
             {item.category ? <PickTags tags={itemTags({ ...item, debug: item.debug ?? undefined })} /> : null}
           </div>
         </div>

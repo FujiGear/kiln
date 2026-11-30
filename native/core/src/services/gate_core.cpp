@@ -1,6 +1,34 @@
 // SPDX-License-Identifier: MIT
 // The Gate's core: see gate_core.h. No Windows dependency (host-tested); kiln-core.dll compiles it as a service source.
 // gate: binder core (the Gate's policy; it never dereferences game memory itself, binders and the raw back-end do)
+//
+// ---- The frame-read accounting model (one for every path that counts reads; Codex R4-01, R4-05, R4-06) --------------
+// The budget B (Config::frame_reads) is per owner, per world, per step: soft (the default: counted, warned once) or strict
+// (frame_hard: refused). Both are read per charge (kiln.json sets them once, at start).
+// A charge is what one call reads for an owner in a world: a raw read 1, a lease read 1, a ray 1 (kiln.queries charges it
+// once it casts it), an entity query the origins it read. It belongs to the step the world was in when it began: a raw
+// read's is the step its thread read before it counted (or took its slot), a lease's its own, a query's when it charges.
+// The Gate keeps one count C per (owner, world, step) (OwnerRec::frame_reads for the step now, frame_earlier for others):
+//  1. C = the reads of the step that answered, + (strict) the raw reads of it still in their copy. A raw read answers when
+//     its copy does; a lease read and a query's reads when they are made. A refused or failed read never answers.
+//  2. Strict: a charge of n is admitted only when C + n <= B (room first). A refused charge is in no count, so it holds no
+//     slot; its n reads count past the budget, once, when it is refused.
+//  3. Soft: a read counts once it answered, never before: nothing is reserved and nothing given back. A strict raw read
+//     (counted before its copy) that its copy refuses gives back exactly its one read, in its own step, however long the
+//     copy took (the step's count is kept while the read is in flight: rule 5).
+//  4. Reads past the budget (the owner's frameOver; the world's is the sum of its owners') = the refused reads + for every
+//     step max(0, answered - B). Every change of C moves them by what it changes of max(0, C - B) (count_reads,
+//     uncount_read, refuse_reads), so a refund never takes back what another call's reads added.
+//  5. No window of steps: a read counts in its own step whenever it is settled. A soft raw read waits in its thread's slot
+//     (ReadSlot: one per thread, kept for the process, so what a thread that ended read still counts) until the thread's
+//     next locked read, the world's next step (Gate::turn sweeps the world's slots: settle_reads) or a report. A thread
+//     marks its slot busy (seq_cst) before it reads the world's step, and a step leaves the owner's count only after a turn
+//     stored a newer one, so a sweep either sees a read in flight (and keeps that step's count: pinned) or the thread sees
+//     the newer step. An earlier step's count goes at the first sweep that finds nothing in flight in it.
+// Not held: a lease's share (B - C when it opens) is no reservation. A lease counts its reads when it settles (frame_close,
+// or when the share is spent), in its own step; with strict, what other paths counted meanwhile can then take C past B,
+// and what passes it counts by rule 4. A lease's share and a strict admission see C as settled so far: a soft raw read
+// still in its thread's slot is not in it yet (soft refuses nothing).
 #include "gate_core.h"
 
 #include <algorithm>
@@ -10,8 +38,10 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <new>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 
@@ -320,6 +350,33 @@ struct Rd {
     }
 };
 
+// A thread's raw_read batch (Codex R4-05): one per thread that ever read, made at its first read and kept for the process
+// (a thread that ends leaves it, and what it holds is still settled: kiln-core has no thread-local destructors), listed for
+// the Gates' sweeps. Its key (the Gate, owner, world and step of the batch) is written by its own thread only, under the
+// Gate's owner lock and the slot's own; a sweep reads it under both. `reads`: reads of the batch that answered and are
+// not counted yet; `busy`: the thread is in a read, between the step it read and the count it makes (the model's pin).
+struct ReadSlot {
+    std::mutex m;  // the key's
+    uint64_t gate = 0, step = 0, revokes = 0;
+    KilnOwner owner = 0;
+    uint32_t world = 0;
+    uint32_t batch = 0;  // reads begun in this batch (its thread's own count: a batch is at most kReadBatch reads)
+    std::atomic<uint64_t> reads{0};
+    std::atomic<uint32_t> busy{0};
+    ReadSlot* next = nullptr;
+};
+std::atomic<ReadSlot*> g_read_slots{nullptr};
+thread_local ReadSlot* t_read_slot = nullptr;  // a pointer: nothing to destroy at thread exit
+ReadSlot* read_slot() {
+    if (ReadSlot* s = t_read_slot) return s;
+    auto* s = new (std::nothrow) ReadSlot();
+    if (!s) return nullptr;
+    s->next = g_read_slots.load(std::memory_order_relaxed);
+    while (!g_read_slots.compare_exchange_weak(s->next, s, std::memory_order_release, std::memory_order_relaxed)) {
+    }
+    return t_read_slot = s;
+}
+
 // Kiln.Saves' word on an item key its binder says names nothing now (gate_host.h set_away; review of G8p)
 std::atomic<AwayFn> g_away{nullptr};
 // ... and its live key of an item named by its record, i:<record id> (gate_host.h set_record_keys)
@@ -404,42 +461,99 @@ struct Gate::Impl {
         uint64_t frame_step[KILN_WORLD_KINDS] = {};
         uint64_t frame_total = 0, frame_over = 0;
         bool frame_warned[KILN_WORLD_KINDS] = {};
-        // the owner's last earlier steps with reads and their counts, oldest first (frame_at): a raw_read batch a worker
-        // settles after another worker's read moved the count on still counts in its own step (Codex R2-07). Nothing here
-        // waits for a thread to settle (Codex R3-05: a thread that ends never does)
+        // the owner's earlier steps something may still count into (the accounting model at the top of this file): a step
+        // left since its world's last sweep (a thread's batch of it not settled yet), and one a thread's read is in flight
+        // in (pinned by the last sweep: a copy that stalls across many steps counts or gives back in its own step,
+        // Codex R4-05). No window of steps: they were the last 8 with reads, and a step older than those lost what
+        // settled into it later
         struct EarlierStep {
             uint64_t step = 0, reads = 0;
             uint32_t world = 0;
         };
-        static constexpr uint32_t kEarlier = 8;
-        EarlierStep frame_earlier[kEarlier] = {};
-        uint32_t frame_earlier_n = 0;
+        std::vector<EarlierStep> frame_earlier;
         uint64_t seen_turn = 0;  // the server turn it was first seen in (reload grace)
     };
     std::mutex omu;
     std::unordered_map<KilnOwner, OwnerRec> owners;
     // (under omu) an owner's read count of world w moves to `step`, the world's step now: every path that counts a read
-    // calls it. The step it leaves is kept with its count if it had reads (a worker may settle its raw_read batch of that
-    // step after another worker's read began the next one: Codex R2-07), the oldest of the 8 kept making room. Codex R3-05:
-    // kept for that long whether or not a batch of it is still open; it was kept while one was open, and a thread that
-    // ended with its batch open left its step kept until 8 later ones pushed it out
-    static void frame_at(OwnerRec& o, uint32_t w, uint64_t step) {
+    // calls it. The step it leaves is kept with its count if it had reads, until its world's next sweep (settle_reads)
+    // finds nothing in flight in it; one with none is dropped (what still settles into it finds it again, at 0)
+    void frame_at(OwnerRec& o, uint32_t w, uint64_t step) {
         if (o.frame_step[w] == step) return;
-        if (o.frame_reads[w]) {
-            if (o.frame_earlier_n == OwnerRec::kEarlier) {
-                std::copy(o.frame_earlier + 1, o.frame_earlier + OwnerRec::kEarlier, o.frame_earlier);
-                --o.frame_earlier_n;
-            }
-            o.frame_earlier[o.frame_earlier_n++] = OwnerRec::EarlierStep{o.frame_step[w], o.frame_reads[w], w};
-        }
+        if (o.frame_reads[w]) o.frame_earlier.push_back(OwnerRec::EarlierStep{o.frame_step[w], o.frame_reads[w], w}), any_earlier = true;
         o.frame_step[w] = step, o.frame_reads[w] = 0;
     }
-    // (under omu) the owner's read count of step `at` of world w: its step now or a kept earlier one; null: neither (dropped)
-    static uint64_t* step_count(OwnerRec& o, uint32_t w, uint64_t at) {
-        if (o.frame_step[w] == at) return &o.frame_reads[w];
-        for (uint32_t i = 0; i < o.frame_earlier_n; ++i)
-            if (o.frame_earlier[i].world == w && o.frame_earlier[i].step == at) return &o.frame_earlier[i].reads;
-        return nullptr;
+    // (under omu) the owner's read count of step `at` of world w: its step now or a kept earlier one, made (at 0) when it
+    // went with none (the pointer is good until the owner's earlier steps change)
+    uint64_t& step_count(OwnerRec& o, uint32_t w, uint64_t at) {
+        if (o.frame_step[w] == at) return o.frame_reads[w];
+        for (OwnerRec::EarlierStep& e : o.frame_earlier)
+            if (e.world == w && e.step == at) return e.reads;
+        any_earlier = true;
+        return o.frame_earlier.emplace_back(OwnerRec::EarlierStep{at, 0, w}).reads;
+    }
+    bool any_earlier = false;  // (under omu) an owner may have earlier steps: the sweep looks at the owners only then
+    // One count rule for every path that counts reads (leases, raw reads, query charges; Codex R4-06): a step's reads past
+    // the budget are max(0, count - budget), so each change of a count moves the owner's and the world's overage by what it
+    // changes of that, never by a step of one per call. The world's frameReads/frameOver are the sums of its owners'.
+    static uint64_t past(uint64_t n, uint64_t budget) { return n > budget ? n - budget : 0; }
+    // (under omu) `reads` more in the count `n` of an owner's step of world w
+    void count_reads(OwnerRec& o, uint32_t w, uint64_t& n, uint64_t reads) {
+        const uint64_t over = past(n + reads, cfg.frame_reads) - past(n, cfg.frame_reads);
+        n += reads;
+        o.frame_total += reads, o.frame_over += over;
+        worlds[w].frame_reads += reads, worlds[w].frame_over += over;
+    }
+    // (under omu) one read counted in `n` before its copy, given back because the copy refused it: exactly what it added to
+    // the count and to the reads past the budget, never what another call's reads added
+    void uncount_read(OwnerRec& o, uint32_t w, uint64_t& n) {
+        if (!n) return;
+        const uint64_t over = past(n, cfg.frame_reads) - past(n - 1, cfg.frame_reads);
+        --n;
+        o.frame_total -= std::min<uint64_t>(o.frame_total, 1), o.frame_over -= std::min(o.frame_over, over);
+        World& W = worlds[w];
+        W.frame_reads -= std::min<uint64_t>(W.frame_reads, 1), W.frame_over -= std::min<uint64_t>(W.frame_over, over);
+    }
+    // (under omu) a strict charge of `reads` refused for the room left: in no count (it holds no slot), counted past the
+    // budget only
+    void refuse_reads(OwnerRec& o, uint32_t w, uint64_t reads) {
+        o.frame_over += reads;
+        worlds[w].frame_over += reads;
+    }
+    // (under omu) what slot s holds of this Gate's reads, counted in its batch's step (another Gate's are left to it)
+    void settle_slot(ReadSlot& s) {
+        if (s.gate != id) return;
+        const uint64_t n = s.reads.exchange(0, std::memory_order_acq_rel);
+        if (!n) return;
+        auto it = owners.find(s.owner);
+        if (it != owners.end()) count_reads(it->second, s.world, step_count(it->second, s.world, s.step), n);
+    }
+    // (under omu) the sweep: every thread's batch of the worlds in `worlds_mask` counted in its step, then their earlier
+    // steps dropped but those a thread's read is in flight in (pinned). Each read's thread marks itself busy (seq_cst)
+    // before it reads the world's step, and a step leaves the owner's count (frame_at) only after a turn stored a newer one,
+    // so a sweep that finds a thread idle has its count already (its last read cleared busy after counting: release) or the
+    // thread saw the newer step and counts there (Dekker on busy and the world's step: Codex R4-05)
+    void settle_reads(uint32_t worlds_mask) {
+        std::vector<std::tuple<KilnOwner, uint32_t, uint64_t>> pins;
+        for (ReadSlot* s = g_read_slots.load(std::memory_order_acquire); s; s = s->next) {
+            // idle with nothing waiting (most slots: a thread between reads, or one that ended): nothing to count or keep,
+            // no lock (busy first, as below)
+            if (!s->busy.load() && !s->reads.load(std::memory_order_acquire)) continue;
+            std::lock_guard k(s->m);
+            if (s->gate != id || !(worlds_mask & (1u << s->world))) continue;
+            const bool busy = s->busy.load() != 0;  // before its reads are taken
+            settle_slot(*s);
+            if (busy) pins.emplace_back(s->owner, s->world, s->step);
+        }
+        if (!any_earlier) return;
+        any_earlier = false;
+        for (auto& [oid, o] : owners) {
+            std::erase_if(o.frame_earlier, [&, oid = oid](const OwnerRec::EarlierStep& e) {
+                if (!(worlds_mask & (1u << e.world))) return false;
+                return std::find(pins.begin(), pins.end(), std::make_tuple(oid, e.world, e.step)) == pins.end();
+            });
+            any_earlier = any_earlier || !o.frame_earlier.empty();
+        }
     }
     std::map<std::tuple<KilnOwner, std::string, std::string>, KilnOwner> foreign_owners;
     struct ModRow {
@@ -2039,6 +2153,11 @@ struct Gate::Impl {
         W.turn_wall = t0;
         W.batching = true;
         W.step = step;
+        {
+            // the world's step moved on: every thread's raw_read batch of the steps before counted in its own (Codex R4-05)
+            std::lock_guard l(omu);
+            settle_reads(1u << wk);
+        }
         ++W.turn_no;
         W.snaps.clear();
         if (wk == KILN_WORLD_SERVER) server_turn_no.store(W.turn_no, std::memory_order_relaxed);
@@ -4502,7 +4621,7 @@ KilnResult Gate::frame_open(KilnOwner owner, uint32_t world_kind, KilnGateFrame*
     std::lock_guard l(impl_->omu);
     Impl::OwnerRec* o = impl_->owner_locked(owner);
     if (!o || o->revoked) return KILN_ERR_REVOKED;
-    Impl::frame_at(*o, world_kind, W.step);
+    impl_->frame_at(*o, world_kind, W.step);
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->world_kind = world_kind;
@@ -4538,17 +4657,18 @@ KilnResult Gate::frame_component(KilnGateFrame* frame, KilnEntity entity, uint32
             std::lock_guard l(impl_->omu);
             Impl::OwnerRec* o = impl_->owner_locked(owner);
             if (!o || o->revoked) return KILN_ERR_REVOKED;
-            Impl::frame_at(*o, wk, W.step);
-            o->frame_reads[wk] += lease_used(frame) + 1;
-            o->frame_total += lease_used(frame) + 1;
-            W.frame_reads += lease_used(frame) + 1;
+            impl_->frame_at(*o, wk, W.step);
+            // the lease's reads so far are made; this one, strict, only with room (Codex R4-01: a refused read takes no
+            // slot, it is counted past the budget only)
+            impl_->count_reads(*o, wk, o->frame_reads[wk], lease_used(frame));
+            const bool refused = impl_->cfg.frame_hard && o->frame_reads[wk] >= impl_->cfg.frame_reads;
+            if (refused)
+                impl_->refuse_reads(*o, wk, 1);
+            else
+                impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
             frame->reserved[0] = owner;  // share 0 from here: every further read comes this way
-            over = o->frame_reads[wk] > impl_->cfg.frame_reads;
-            if (over) {
-                ++o->frame_over;
-                ++W.frame_over;
-                if (!o->frame_warned[wk]) o->frame_warned[wk] = warn = true;
-            }
+            over = refused || o->frame_reads[wk] > impl_->cfg.frame_reads;
+            if (over && !o->frame_warned[wk]) o->frame_warned[wk] = warn = true;
         }
         if (warn)
             impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " +
@@ -4569,12 +4689,13 @@ void Gate::frame_close(KilnGateFrame* frame) {
         std::lock_guard l(impl_->omu);
         auto it = impl_->owners.find(owner);
         if (it != impl_->owners.end()) {
-            Impl::World& W = impl_->worlds[wk];
-            Impl::frame_at(it->second, wk, W.step);
-            it->second.frame_reads[wk] += used;
-            it->second.frame_total += used;
+            // in the lease's own step (its reads were made there: frame_component refuses another step's), also when it is
+            // closed in a later one
+            const uint64_t now = impl_->worlds[wk].step.load(), low = frame->reserved[1] & 0xffffffffffull;
+            uint64_t at = (now & ~0xffffffffffull) | low;
+            if (at > now) at -= 1ull << 40;
+            impl_->count_reads(it->second, wk, impl_->step_count(it->second, wk, at), used);
         }
-        impl_->worlds[wk].frame_reads += used;
     }
     frame->reserved[0] = frame->reserved[1] = 0;
     frame->reads_left = 0;
@@ -4607,83 +4728,68 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     uint32_t wk = KILN_WORLD_SERVER;
     for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k)
         if (env_.on_world_thread(env_.user, k)) { wk = k; break; }
-    // fix-step-perf: with the soft budget (the default) a thread counts an owner's reads itself and settles them under the
-    // owner lock once in kReadBatch reads, at another owner, world or step, and after a revoke. An old mod's mid hooks read
-    // game data on the job threads some 13,000 times a second; one lock per read made those threads queue on it. The strict
-    // budget keeps the lock per read (it refuses the read past the budget). What a thread has not settled yet (the reads of
-    // its current owner and step after the batch's first, at most kReadBatch - 1) is missing from the owner's count until it
-    // does, and is lost if the thread ends first. The batch's first read counts at once, under the lock the batch begins in
-    // (Codex R3-05: a worker that ends after one read lost it). A batch counts in its own step even when another thread's
-    // read began the next one first (Codex R2-07: the owner keeps its last 8 earlier steps' counts). Only a read that
-    // answers is counted (Codex R2-01): one the copy refused (the memory changed since its class was asked) spends no
-    // budget, soft or strict: a read counted before its copy gives its count back.
-    struct ReadBatch {
-        uint64_t gate = 0, step = 0, revokes = 0;
-        KilnOwner owner = 0;
-        uint32_t world = 0, reads = 0;
-    };
+    // The frame-read count, by the accounting model at the top of this file. Soft (the default): a read counts once it
+    // answered, in the step it began in, through its thread's slot (fix-step-perf: one owner lock per kReadBatch reads, at
+    // another owner, world or step, and after a revoke; an old mod's mid hooks read game data on the job threads some 13,000
+    // times a second, and one lock per read made those threads queue on it). The slot's reads are counted at the thread's
+    // next locked read, at the world's next step or before a report, whichever comes first, also when the thread has ended
+    // (Codex R3-05, R4-05). Strict: the lock per read, a free slot first (Codex R3-02), counted before the copy and given back
+    // in its own step if the copy refuses the read. Only a read that answers counts (Codex R2-01).
     static constexpr uint32_t kReadBatch = 32;
-    thread_local ReadBatch batch;
-    const uint64_t step = impl_->worlds[wk].step.load(std::memory_order_relaxed);
+    Impl::World& W = impl_->worlds[wk];
     const bool soft = !impl_->cfg.frame_hard;
-    if (soft && batch.gate == impl_->id && batch.owner == owner && batch.world == wk && batch.step == step && batch.reads + 1 < kReadBatch &&
-        batch.revokes == impl_->revokes.load(std::memory_order_acquire)) {
-        const KilnResult rc = rb.read(rb.user, a, out, len);
-        if (rc == KILN_OK) ++batch.reads;
-        return rc;
-    }
-    const uint64_t budget = impl_->cfg.frame_reads;
-    bool charged = false;  // counted in the owner's step `charged_step` before the copy (given back if it refuses the read)
-    uint64_t charged_step = 0;
-    {
-        std::lock_guard l(impl_->omu);
-        // `reads` more in the count `n` of an owner's step, with the reads past the budget
-        auto count = [budget](Impl::OwnerRec& o, uint64_t& n, uint64_t reads) {
-            const uint64_t before = n, after = before + reads;
-            n = after;
-            if (after > budget) o.frame_over += after - std::max(before, budget);
-        };
-        // the batch this thread began (its Gate's: a batch of another Gate is dropped, its Gate may be gone), settled into the
-        // count of its step: the owner's step now, or a kept earlier one (a step older than the 8 kept: dropped)
-        if (batch.gate == impl_->id && batch.owner && batch.reads)
-            if (Impl::OwnerRec* b = impl_->owner_locked(batch.owner))
-                if (uint64_t* n = Impl::step_count(*b, batch.world, batch.step)) count(*b, *n, batch.reads);
-        batch = ReadBatch{};
-        Impl::OwnerRec* o = impl_->owner_locked(owner);
-        if (!o || o->revoked) return KILN_ERR_REVOKED;
-        if (!soft) {
-            Impl::World& W = impl_->worlds[wk];
-            Impl::frame_at(*o, wk, W.step);
-            // a free slot first (Codex R3-02): a refused try takes none, it is counted past the budget only. It took one,
-            // so a read whose copy failed while another was refused gave back a slot and left the count with none answered
-            if (o->frame_reads[wk] >= budget) {
-                ++o->frame_over;
-                return KILN_ERR_UNAVAILABLE;
-            }
-            ++o->frame_reads[wk];
-            charged = true, charged_step = o->frame_step[wk];
-        } else {
-            // the batch begins in the world's step now (the turn may have begun another one since `step` was read), and this
-            // read, its first, counts there now (Codex R3-05)
-            const uint64_t now = impl_->worlds[wk].step.load(std::memory_order_relaxed);
-            Impl::frame_at(*o, wk, now);
-            count(*o, o->frame_reads[wk], 1);
-            charged = true, charged_step = now;
-            batch.gate = impl_->id, batch.owner = owner, batch.world = wk, batch.step = now;
-            batch.revokes = impl_->revokes.load(std::memory_order_acquire);
+    ReadSlot* s = t_read_slot;
+    if (soft && s) {
+        s->busy.store(1);  // seq_cst, before the step is read: a sweep that finds the step moved on sees this read in flight
+        if (s->gate == impl_->id && s->owner == owner && s->world == wk && s->step == W.step.load() && s->batch + 1 < kReadBatch &&
+            s->revokes == impl_->revokes.load(std::memory_order_acquire)) {
+            ++s->batch;
+            const KilnResult rc = rb.read(rb.user, a, out, len);
+            if (rc == KILN_OK) s->reads.fetch_add(1, std::memory_order_relaxed);
+            s->busy.store(0, std::memory_order_release);  // after the count: a sweep that sees it idle sees its count
+            return rc;
         }
     }
-    const KilnResult rc = rb.read(rb.user, a, out, len);
-    if (rc != KILN_OK && charged) {
-        // the copy refused it: its count given back (soft: with the read past the budget it made), and a soft batch it began
-        // ends (it holds no read: the thread's next read begins another)
-        if (soft) batch = ReadBatch{};
+    if (!s && !(s = read_slot())) return KILN_ERR_UNAVAILABLE;  // no memory for this thread's slot: refused, nothing read
+    s->busy.store(1);
+    struct Idle {
+        ReadSlot* s;
+        ~Idle() { s->busy.store(0, std::memory_order_release); }
+    } idle{s};
+    const uint64_t budget = impl_->cfg.frame_reads;
+    bool charged = false;  // strict: counted in `step` before the copy (given back there if the copy refuses the read)
+    uint64_t step = 0;
+    {
         std::lock_guard l(impl_->omu);
-        if (Impl::OwnerRec* o = impl_->owner_locked(owner))
-            if (uint64_t* n = Impl::step_count(*o, wk, charged_step); n && *n) {
-                if (soft && *n > budget && o->frame_over) --o->frame_over;
-                --*n;
+        impl_->settle_slot(*s);  // this thread's batch so far, in its own step
+        Impl::OwnerRec* o = impl_->owner_locked(owner);
+        if (!o || o->revoked) return KILN_ERR_REVOKED;
+        step = W.step.load();  // seq_cst, after busy
+        impl_->frame_at(*o, wk, step);
+        if (!soft) {
+            // a free slot first (Codex R3-02): a refused try takes none, it is counted past the budget only
+            if (o->frame_reads[wk] >= budget) {
+                impl_->refuse_reads(*o, wk, 1);
+                return KILN_ERR_UNAVAILABLE;
             }
+            impl_->count_reads(*o, wk, o->frame_reads[wk], 1);
+            charged = true;
+        }
+        // the slot's key: this read's step (a sweep keeps that step's count while the read is in flight) and, soft, the batch
+        std::lock_guard k(s->m);
+        if (s->gate != impl_->id) s->reads.store(0, std::memory_order_relaxed);  // another Gate's batch: dropped (it may be gone)
+        s->gate = impl_->id, s->owner = owner, s->world = wk, s->step = step;
+        s->revokes = impl_->revokes.load(std::memory_order_acquire);
+        s->batch = soft ? 1 : kReadBatch;  // strict: never a batch
+    }
+    const KilnResult rc = rb.read(rb.user, a, out, len);
+    if (rc == KILN_OK) {
+        if (soft) s->reads.fetch_add(1, std::memory_order_relaxed);
+    } else if (charged) {
+        // the copy refused it: its count given back in its own step (kept while this read is in flight, however long)
+        std::lock_guard l(impl_->omu);
+        auto it = impl_->owners.find(owner);
+        if (it != impl_->owners.end()) impl_->uncount_read(it->second, wk, impl_->step_count(it->second, wk, step));
     }
     return rc;
 }
@@ -4698,16 +4804,16 @@ KilnResult Gate::frame_charge(KilnOwner owner, uint32_t world_kind, uint32_t rea
         Impl::OwnerRec* o = impl_->owner_locked(owner);
         if (!o || o->revoked) return KILN_ERR_REVOKED;
         Impl::World& W = impl_->worlds[world_kind];
-        Impl::frame_at(*o, world_kind, W.step);
-        o->frame_reads[world_kind] += reads;
-        o->frame_total += reads;
-        W.frame_reads += reads;
-        over = o->frame_reads[world_kind] > impl_->cfg.frame_reads;
-        if (over) {
-            ++o->frame_over;
-            ++W.frame_over;
-            if (!o->frame_warned[world_kind]) o->frame_warned[world_kind] = warn = true;
-        }
+        impl_->frame_at(*o, world_kind, W.step);
+        // strict: room first (Codex R4-01). A refused charge takes no slot, it is counted past the budget only: a ray it
+        // refused took one and kept it, so a raw read's refund in the same step left the count with none answered
+        const bool refused = impl_->cfg.frame_hard && o->frame_reads[world_kind] + reads > impl_->cfg.frame_reads;
+        if (refused)
+            impl_->refuse_reads(*o, world_kind, reads);
+        else
+            impl_->count_reads(*o, world_kind, o->frame_reads[world_kind], reads);
+        over = refused || o->frame_reads[world_kind] > impl_->cfg.frame_reads;
+        if (over && !o->frame_warned[world_kind]) o->frame_warned[world_kind] = warn = true;
     }
     if (warn)
         impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " + std::to_string(impl_->cfg.frame_reads) +
@@ -4854,6 +4960,11 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
 
 KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
     if (!buf && cap) return KILN_ERR_INVALID_ARGUMENT;
+    {
+        // the frame counts the report gives include every thread's raw_read batch so far (Codex R4-05)
+        std::lock_guard l(impl_->omu);
+        impl_->settle_reads((1u << KILN_WORLD_KINDS) - 1);
+    }
     static const char* const wn[] = {"server", "prediction", "client"};
     std::string j = "{\"format\":1,\"gate\":{";
     for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k) {

@@ -16,9 +16,9 @@ const HITS: EntryHit[] = [
 ];
 const label = (k: string) => ({ items: "Items", recipes: "Recipes", templates: "Templates" })[k] ?? k;
 
-test("a row per entry leads with the name players see; the debug name and id are the small text; its kind is the group", () => {
+test("a row per entry leads with the name players see; the debug name and id are its ref (never drawn); its kind is the group", () => {
   const o = entryOptions(HITS, label);
-  expect(o.map((x) => [x.group, x.name, x.guess, x.sub])).toEqual([
+  expect(o.map((x) => [x.group, x.name, x.guess, x.ref])).toEqual([
     ["Items", "Iron Sword", false, "Test_Weapon_Sword_T2 · 0x138dce9f"],
     // nobody has a name for it (an older Kiln.Admin): a readable guess, marked; never the debug name as the name
     ["Items", "Test Weapon Sword (T1)", true, "Test_Weapon_Sword_T1 · 0x5eaece38"],
@@ -46,7 +46,7 @@ test("a row per entry leads with the name players see; the debug name and id are
 
 test("a creature template is called what the creature catalog calls it", () => {
   const [o] = entryOptions([{ kind: "templates", id: "0x00001000", name: "Enemy_Wildlife_Wolf_T2", display: "Wolf" }], label);
-  expect(o).toMatchObject({ name: "Wolf", guess: false, sub: "Enemy_Wildlife_Wolf_T2 · 0x00001000" });
+  expect(o).toMatchObject({ name: "Wolf", guess: false, ref: "Enemy_Wildlife_Wolf_T2 · 0x00001000" });
 });
 
 test("game data rows keep the server's name through selection and fall back for older servers or derived names", () => {
@@ -78,7 +78,10 @@ test("the list shows the groups by kind; a guessed name is drawn as a guess, a r
   expect((h.match(/role="option"/g) ?? []).length).toBe(4);
   expect(h).toMatch(/class="ka-pick-name ka-rarity-rare">Iron Sword</);
   expect(h).toMatch(/class="ka-pick-name ka-name-guess" title="[^"]*internal name[^"]*">Test Weapon Sword \(T1\)</);
-  // the debug name is there, but only in the small second line
-  expect(h).toMatch(/<small class="k-mono">Test_Weapon_Sword_T1 · 0x5eaece38<\/small>/);
+  // the debug name is there, but only as the row's hover title (after the guess note) and its description, never drawn
+  expect(h).toMatch(/<button[^>]*title="Test_Weapon_Sword_T1 · 0x5eaece38"/);
+  expect(h).toMatch(/class="ka-pick-name ka-name-guess" title="[^"]*internal name[^"]*\nTest_Weapon_Sword_T1 · 0x5eaece38"/);
+  expect(h).not.toContain(' hidden=""');
+  expect(h).not.toMatch(/<small[^>]*>[^<]*Test_Weapon_Sword_T1/);
   expect(h).not.toMatch(/class="ka-pick-name[^"]*"[^>]*>Test_Weapon_Sword_T1</);
 });

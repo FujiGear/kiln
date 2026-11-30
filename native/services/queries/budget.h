@@ -39,15 +39,23 @@ public:
     // There is a server world whose first Pre was published.
     bool ready(uint32_t session, uint64_t step) const { return live_ && session != 0 && session == session_ && step > started_step_; }
 
+    // What admit would answer now, counting nothing (a ray the asking mod's frame budget may still refuse asks first)
+    Admit check(uint32_t session, uint64_t step) const {
+        if (!ready(session, step)) return Admit::WorldNotReady;
+        if (step != bucket_step_) return Admit::Ok;  // a new bucket
+        if (calls_ >= limits_.max_rays || elapsed_ns_ >= static_cast<uint64_t>(limits_.max_microseconds) * 1000u) return Admit::BudgetExceeded;
+        return Admit::Ok;
+    }
+
     // One ray wants in. Ok counts it.
     Admit admit(uint32_t session, uint64_t step) {
-        if (!ready(session, step)) return Admit::WorldNotReady;
+        const Admit a = check(session, step);
+        if (a != Admit::Ok) return a;
         if (step != bucket_step_) {
             bucket_step_ = step;
             calls_ = 0;
             elapsed_ns_ = 0;
         }
-        if (calls_ >= limits_.max_rays || elapsed_ns_ >= static_cast<uint64_t>(limits_.max_microseconds) * 1000u) return Admit::BudgetExceeded;
         ++calls_;
         return Admit::Ok;
     }

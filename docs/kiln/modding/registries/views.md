@@ -258,8 +258,9 @@ resources change, and a call keeps the listing it started on.
 **Many fields of many entries in one call** (`read_many_json`, since 0.2.0-dev.32): the request
 `{"ids": ["<id>" or "guid:<GUID>", ...] or "<selector>", "fields": ["<field>", ...], "reasons": true}` (at most 65,536 ids and
 256 fields; `"*"` every entry in the view's order; a call reads at most 65,536 entries, a selector's too, and 1,048,576 values,
-entries times fields, and answers at most 64 MiB, each value's read stopping where it would go over: over one,
-`KILN_ERR_INVALID_ARGUMENT`, ask fewer a call) answers
+entries times fields, and answers at most 64 MiB of its own text, the Kiln values counted exactly as they are written, each value
+stopping where it would go over (a list one element at a time; an answer of exactly 64 MiB is made whole); a value whose game data
+alone is more than 64 MiB of text refuses the call too, read it alone: over one, `KILN_ERR_INVALID_ARGUMENT`, ask fewer a call) answers
 `{"view", "fields", "refused"?: {"<k>": "<reason>"}, "entries": [{"id", "guid"?, "values": [...], "refused"?: [<k>, ...],
 "reasons"?: {"<k>": "<reason>"}} or {"id", "missing"}]}`: each value and each refusal as `read` gives it, in the order asked; a
 field no entry reads (no such field on this build) is named once in the top `refused`, a field an entry has no value of is `null`
@@ -269,8 +270,9 @@ once and a kind it does not hold is refused without a walk to it. Kiln's world p
 GUID map in one call, the templates 2,048 a call, a chunk part in one or two (INT3b: one field a call, ~110k calls, 31.6 s for
 the bosses where the game's bytes take 0.33 s). A call whose answer does not fit the buffer (`KILN_ERR_BUFFER_TOO_SMALL`) keeps
 it: the same call next on the same thread, within 2 s, copies it instead of making it again (every member of the table, since
-0.2.0-dev.32) when it fits that call's buffer, no registry change was applied (a live edit, a re-authored pass landing, before
-its report is published) or published and no world started or stopped meanwhile; else the call reads the game's values again.
+0.2.0-dev.32) when it fits that call's buffer, no registry change was applied (a live edit, a re-authored pass landing, a mod's
+declared registry changing, before its report is published) or published and no world started or stopped meanwhile; else the
+call reads the game's values again.
 
 ## Not in this release
 

@@ -85,6 +85,17 @@ test("a guess is drawn as one: the same words, a subtle style and a tooltip that
   expect(guess).toContain("internal name");
 });
 
+test("a name's raw id is only its hover title (its accessible description): no text, hidden or not, in the page", () => {
+  // a visually hidden copy was read twice by screen readers (the text, then the title as the description), was found
+  // by Ctrl+F and getByText as an invisible match, went into headings' names and was copied with the name
+  const real = renderToStaticMarkup(<Name label={{ name: "Wood Acid", guess: false }} rawId="Material_T1_Wood_Acid · #1635234852" />);
+  expect(real).toBe('<span title="Material_T1_Wood_Acid · #1635234852" data-raw-id="Material_T1_Wood_Acid · #1635234852">Wood Acid</span>');
+  const guess = renderToStaticMarkup(<Name label={{ name: "Copper Ore (T2)", guess: true }} rawId="Material_T2_Ore_Copper" />);
+  expect(guess).toMatch(/^<span class="ka-name-guess" title="[^"]*internal name[^"]*\nMaterial_T2_Ore_Copper" data-raw-id="Material_T2_Ore_Copper">Copper Ore \(T2\)<\/span>$/);
+  // an id that is the name itself adds nothing
+  expect(renderToStaticMarkup(<Name label={{ name: "Wolf", guess: false }} rawId="Wolf" />)).toBe("Wolf");
+});
+
 test("the launcher's names file: the UI language's items, English where that language has none", () => {
   const file = { format: 1, languages: { "en-us": { items: { "1": "Twigs", "2": "Flint" }, skills: {} }, "de-de": { items: { "1": "Zweige" } }, "pt-br": { items: { "1": "Gravetos" } } } };
   expect(gameNamesKey("de")).toBe("de-de");

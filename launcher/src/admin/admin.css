@@ -128,7 +128,8 @@
 .ka-pick-mode { flex: none; }
 .ka-pick-chosen { animation: ka-pop .18s var(--k-out) backwards; }
 .ka-pick-line { display: flex; align-items: baseline; gap: 0 10px; flex-wrap: wrap; min-width: 0; animation: ka-rise .16s var(--k-out) backwards; }
-.ka-pick-id { font-size: 13.5px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+/* a fact under the chosen entry (a team's member count); never an id (owner 2026-11-29: ids are hover titles only) */
+.ka-pick-sub { font-size: 13.5px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
 .ka-pick-tags { display: inline-flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; }
 .ka-pick-tags .k-badge { font-size: 14px; }
 .ka-pick-icon { flex: none; display: inline-grid; place-items: center; }
@@ -265,7 +266,6 @@ input.ka-name-guess { cursor: text; }
 /* the name players see, whole; the debug name small under it */
 .ka-ingredient-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ka-ingredient-shown { color: var(--k-text-0); overflow-wrap: anywhere; line-height: 1.25; }
-.ka-ingredient-name small { font-size: 13px; line-height: 1.3; color: var(--k-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ka-ingredient-count { flex: none; }
 /* a control applied as it is changed (pick/fields.tsx LiveInput): no box of its own, it only hears the focus leave */
 .ka-live { display: contents; }
@@ -288,7 +288,6 @@ input.ka-name-guess { cursor: text; }
 .ka-entry-name:not([class*="ka-rarity-"]) { color: var(--k-text-0); }
 .ka-entry-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; font-size: 15px; font-weight: 400; }
 .ka-entry-sub .k-badge { font-size: 14.5px; }
-.ka-entry-sub .k-mono { font-size: 13.5px; color: var(--k-text-3); overflow-wrap: anywhere; }
 .ka-item-cell .ka-tile { align-self: center; }
 
 /* Give an item (Players): the picker, then what is given in labelled rows, then the one filled button */
@@ -357,6 +356,14 @@ input.ka-name-guess { cursor: text; }
   .ka-page .k-grid-2, .ka-page .k-grid-3, .ka-page .k-grid-main { grid-template-columns: minmax(0, 1fr); }
   .ka-page .k-table { overflow-x: auto; overscroll-behavior-x: contain; }
   .ka-page .k-table > .k-table-head, .ka-page .k-table > .k-table-scroll, .ka-page .k-table > .k-table-empty { min-width: 560px; }
+  /* a table made to fit a phone (its own narrow column set) opts out with .ka-table-fit around it: its columns' own
+     minimums decide, nothing is pushed off the screen behind a wide first column (the combat tally). Its head and rows
+     share one grid column as wide as the head's columns need (the rows add nothing to it: the virtualizer places them),
+     so a window narrower than that (320 px) scrolls the table as one, its rows under their heads, not each on its own */
+  .ka-page .ka-table-fit > .k-table { display: grid; grid-template-columns: minmax(min-content, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .ka-page .ka-table-fit > .k-table > .k-table-head, .ka-page .ka-table-fit > .k-table > .k-table-scroll,
+  .ka-page .ka-table-fit > .k-table > .k-table-empty { min-width: 0; }
+  .ka-page .ka-table-fit { min-width: 0; }
   .ka-page .k-card-titles { justify-content: flex-start; }
   .ka-stats { gap: 10px 22px; }
   .ka-inline > .k-field { min-width: 0; max-width: 100%; }

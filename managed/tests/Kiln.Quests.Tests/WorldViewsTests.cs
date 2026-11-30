@@ -413,6 +413,34 @@ public sealed class WorldViewsTests : IDisposable
     }
 
     [Fact]
+    public void A_template_catalog_over_the_batch_ceiling_with_only_later_parts_is_an_empty_template_set()
+    {
+        // Codex R4-07: five later parts, no part 0 template key, over a ceiling of four: the one call of every entry is refused, and
+        // kiln.assets' listing (which succeeded) already says there is no template, so the map is empty, never a failed scan
+        var v = ViewWorldData.TemplateView;
+        var later = new List<string>();
+        for (var i = 0; i < 5; i++)
+        {
+            var g = Guid.NewGuid();
+            var id = $"game:later_{i}.p1";
+            _bytes.Data[(g, GameLayout.TemplateType, 1)] = WorldProgressTests.Template($"Later_{i}");
+            _views.Named(v, $"guid:{g}", id).Value(v, id, "name", $"Later_{i}");
+            later.Add(id);
+        }
+        _views.Entries(v, [.. later]);
+        var gate = new Ceiling(_views, 4);
+        RegistryReads.Override = gate;
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes, mapPage: 2);
+
+        Assert.Empty(raw.Templates());
+        Assert.Empty(views.Templates());   // no exception: the template set is empty
+        Assert.Equal(1, gate.Refused);
+        Assert.Empty(gate.Pages);          // no guid: page asked
+        Assert.Null(views.Template(Guid.NewGuid()));
+    }
+
+    [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
         Assert.True(ViewWorldData.Open(out _, out var registry) is false && registry);   // a registry whose views have no query db yet

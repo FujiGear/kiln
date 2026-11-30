@@ -1111,7 +1111,12 @@ void Host::owner_gone(uint64_t owner) {
     told();
 }
 
-int Host::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out) const {
+uint64_t Host::revision() const {
+    std::lock_guard lk(mu_);
+    return generation_;
+}
+
+int Host::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out, size_t limit) const {
     std::lock_guard lk(mu_);
     const Decl* x = decl_locked(registry);
     if (!x || (view != 0 && view != 2) || !x->d.spec.field(field)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1123,12 +1128,14 @@ int Host::read(uint32_t view, const std::string& registry, const std::string& id
     if (at == r.index.end()) return KILN_ERR_NOT_FOUND;
     const auto& fields = r.entries[at->second].second;
     const auto f = fields.find(field);
-    if (f == fields.end()) {
+    const Value* v = f == fields.end() ? nullptr : &f->second;
+    if (!v) {
         const auto d = x->d.defaults.find(field);
         if (d == x->d.defaults.end()) return KILN_ERR_UNAVAILABLE;
-        return *out = dump(d->second.to_json()), KILN_OK;
+        v = &d->second;
     }
-    *out = dump(f->second.to_json());
+    if (limit != SIZE_MAX && text_size(*v, limit) > limit) return KILN_ERR_BUFFER_TOO_SMALL;  // Codex R4-02: never written whole first
+    *out = dump(v->to_json());
     return KILN_OK;
 }
 

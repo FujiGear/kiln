@@ -2,14 +2,17 @@
 // nodes), instead of a text box that wants an id. The base of ./CreaturePicker.tsx, ./ItemPicker.tsx and the others.
 //
 // It is the ARIA combobox: a text box (role combobox) that owns a list (listbox, groups, options). The box shows the
-// stored id's name, with the id itself in small text under it. Typing narrows the list; the arrows move through it,
+// stored id's name, with its facts under it. Typing narrows the list; the arrows move through it,
 // Enter picks, Esc closes it (./logic.ts keyStep). Free text stays possible everywhere:
 //   - a row "Use ... as typed" takes what was typed as a raw id, and so does leaving the box with a pasted id in it;
 //   - the "#" button turns the picker into a plain id box ("Advanced: paste a raw id") and back;
 //   - where the server has no list at all (`unavailable`: an older Kiln.Admin, a role without the op) it is that plain
 //     box with a hint, as before the picker.
 // A row is two lines: the name on top, always whole (a guessed name in its own style: ./names.tsx), and under it,
-// muted, the row's facts and its id. A debug name or an id is never the first line.
+// muted, the row's facts. A debug name or an id is never drawn as text (owner 2026-11-29: no "Material_T1_Wood_Acid ·
+// #1635234852" line): what an entry is inside the game (./logic.ts optionRef) is the row's and the box's hover title,
+// which is also their accessible description (their names are the row's text and the box's label), and the "#" view's
+// text; typing it still finds the entry. No hidden copy of it in the page: getByText and the like would find it.
 // The open list is drawn on the page's body (a portal, `position: fixed`, ./logic.ts placeList), so it can be wider
 // than a picker in a narrow column and no scroll box clips it; in a modal dialog it is drawn inside the dialog instead
 // (./logic.ts listHost: screen readers keep to an open aria-modal dialog). It follows its box, and is not drawn while
@@ -24,7 +27,7 @@ import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useSt
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import { IconButton, TextInput, cx } from "../ui";
-import { exactPick, groupOptions, inView, isExact, keyStep, listHost, optionFor, pickOnBlur, placeList, rankOptions, type Box, type HostNode, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
+import { exactPick, groupOptions, inView, isExact, keyStep, listHost, optionFor, optionRef, pickOnBlur, placeList, rankOptions, type Box, type HostNode, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
 
 export interface EntityPickerProps<T = unknown> {
   /** the stored id ("": nothing chosen) */
@@ -248,6 +251,9 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   }
 
   const shown = text ?? selected?.name ?? p.value;
+  // what the stored entry is inside the game: the box's hover title (so its description), never a line of its own
+  const selRef = text === null && selected ? optionRef(selected) : null;
+  const selSub = selected?.sub && selected.sub !== selected.name ? selected.sub : null;
   const unknown = !!p.value && !selected && !p.loading && p.options.length > 0 && !p.ranked;
   const guessTitle = t("admin.pick.name.guess");
   const current = (p.value ?? "").trim().toLowerCase();
@@ -268,18 +274,21 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
       {rows.map((g) => {
         const opts = g.options.map((o) => {
           const i = n++;
-          const sub = o.sub ?? o.id;
+          const sub = o.sub && o.sub !== o.name ? o.sub : null;
+          // its hover title, so its accessible description (the row's name is its text)
+          const ref = optionRef(o);
           const isCurrent = !!current && o.id.toLowerCase() === current;
           return (
             <button key={`${o.id}\u0000${i}`} id={`${id}-opt-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === st.at} className={cx("ka-pick-row", i === st.at && "sel", isCurrent && "cur")}
+              title={ref ?? undefined}
               onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
               {p.renderIcon ? <span className="ka-pick-icon">{p.renderIcon(o)}</span> : null}
               <span className="ka-pick-text">
-                <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? guessTitle : undefined}>{o.name}</span>
-                {o.tags?.length || sub !== o.name ? (
+                <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? (ref ? `${guessTitle}\n${ref}` : guessTitle) : undefined}>{o.name}</span>
+                {o.tags?.length || sub ? (
                   <span className="ka-pick-meta">
                     <PickTags tags={o.tags} />
-                    {sub !== o.name ? <small className="k-mono">{sub}</small> : null}
+                    {sub ? <small>{sub}</small> : null}
                   </span>
                 ) : null}
               </span>
@@ -335,7 +344,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           aria-activedescendant={st.open && st.at >= 0 ? `${id}-opt-${st.at}` : undefined}
           data-esc-clears={st.open ? "" : undefined}
           className={cx(text === null && selected?.tone, text === null && selected?.guess && "ka-name-guess")}
-          title={text === null && selected?.guess ? guessTitle : undefined}
+          title={text === null && selected?.guess ? (selRef ? `${guessTitle}\n${selRef}` : guessTitle) : selRef ?? undefined}
           value={shown}
           placeholder={p.placeholder}
           disabled={p.disabled}
@@ -353,10 +362,10 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
         )}
         {drawn ? (host ? createPortal(drawn, host) : drawn) : null}
       </div>
-      {p.value && text === null ? (
+      {p.value && text === null && (selSub || selected?.tags?.length || unknown) ? (
         <div key={p.value} className="ka-pick-line">
-          {selected && (selected.sub ?? selected.id) !== selected.name ? <span className="ka-pick-id k-mono" title={selected.sub ?? selected.id}>{selected.sub ?? selected.id}</span> : null}
           {selected ? <PickTags tags={selected.tags} /> : null}
+          {selSub ? <small className="ka-pick-sub">{selSub}</small> : null}
           {unknown ? <span className="k-hint">{t("admin.pick.notListed")}</span> : null}
         </div>
       ) : null}

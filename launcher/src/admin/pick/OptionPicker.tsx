@@ -28,8 +28,8 @@ export function TeamPicker({ teams, value, onChange, none, id, "aria-label": ari
 }) {
   const t = useT();
   const options = useMemo<PickOption<TeamLike | null>[]>(() => [
-    { id: NONE, name: none, sub: none, data: null },
-    ...teams.map((x) => ({ id: x.id, name: x.name, sub: x.members ? t("admin.pick.team.members", { n: x.members.length }) : x.name, data: x })),
+    { id: NONE, name: none, ref: "", data: null },
+    ...teams.map((x) => ({ id: x.id, name: x.name, sub: x.members ? t("admin.pick.team.members", { n: x.members.length }) : undefined, data: x })),
   ], [teams, none, t]);
   return (
     <EntityPicker<TeamLike | null>
@@ -48,9 +48,9 @@ export function TeamPicker({ teams, value, onChange, none, id, "aria-label": ari
 
 /** One of a few named things by id (a base, a group): `none` as TeamPicker's. */
 export function NamedPicker({ options, value, onChange, none, kind, id, "aria-label": aria, disabled }: {
-  options: readonly { id: string; name: string; sub?: string }[]; value: string | null; onChange: (id: string | null) => void; none: string; kind?: string; id?: string; "aria-label"?: string; disabled?: boolean;
+  options: readonly { id: string; name: string; sub?: string; ref?: string }[]; value: string | null; onChange: (id: string | null) => void; none: string; kind?: string; id?: string; "aria-label"?: string; disabled?: boolean;
 }) {
-  const rows = useMemo<PickOption[]>(() => [{ id: NONE, name: none, sub: none }, ...options.map((o) => ({ id: o.id, name: o.name, sub: o.sub ?? o.name }))], [options, none]);
+  const rows = useMemo<PickOption[]>(() => [{ id: NONE, name: none, ref: "" }, ...options.map((o) => ({ id: o.id, name: o.name, sub: o.sub, ref: o.ref }))], [options, none]);
   return (
     <EntityPicker
       id={id}
@@ -70,7 +70,7 @@ export function NamedPicker({ options, value, onChange, none, kind, id, "aria-la
  *  more of them than fit a row or two, a picker over them instead. */
 export function PlayerHere({ players, onPick, label, caption, max = 6 }: { players: readonly AdminPlayer[]; onPick: (p: AdminPlayer) => void; label: (name: string) => string; /** words before the buttons */ caption?: string; max?: number }) {
   const t = useT();
-  const options = useMemo<PickOption<AdminPlayer>[]>(() => players.map((p) => ({ id: String(p.entity), name: playerName(p), sub: p.steamId ?? playerName(p), data: p })), [players]);
+  const options = useMemo<PickOption<AdminPlayer>[]>(() => players.map((p) => ({ id: String(p.entity), name: playerName(p), ref: p.steamId ?? "", data: p })), [players]);
   if (!players.length) return null;
   if (players.length > max)
     return (

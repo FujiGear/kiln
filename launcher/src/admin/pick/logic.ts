@@ -16,8 +16,13 @@ export interface PickOption<T = unknown> {
   id: string;
   /** what players see */
   name: string;
-  /** the small second text; default the id */
+  /** a small second text that is a fact, not an id (a permission node's description, a team's member count); none
+   *  by default */
   sub?: string;
+  /** what it is inside the game (a debug name and number, a template name, a SteamID64): never drawn as text (owner
+   *  2026-11-29), only the row's and the box's hover title and their screen-reader description, and a search key.
+   *  Default: the id where it is not the name; "" for none. */
+  ref?: string;
   tags?: PickTag[];
   /** entries of one group are listed together under this heading */
   group?: string;
@@ -45,19 +50,26 @@ const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** 0: the name starts with what was typed; 1: a word of the name starts with its first word; 2: the id or a keyword
  *  does; 3: the name has it; 4: it is somewhere else; -1: no match. Every typed word must be in the name, the id or
- *  the small text; the keywords (a GUID, a faction) count only from three letters on, so that one letter does not
+ *  the small text or what it is in the game (`ref`); the keywords (a GUID, a faction) count only from three letters on, so that one letter does not
  *  find every entry whose GUID happens to hold it. */
 function score(o: PickOption, query: string, parts: string[]): number {
   const name = fold(o.name);
   const id = fold(o.id);
-  const shown = `${name} ${id} ${fold(o.sub ?? "")}`;
+  const shown = `${name} ${id} ${fold(o.sub ?? "")} ${fold(o.ref ?? "")}`;
   const keys = fold(o.keywords ?? "");
   if (!parts.every((p) => shown.includes(p) || (p.length >= 3 && keys.includes(p)))) return -1;
   if (name.startsWith(query)) return 0;
   if (words(name).some((w) => w.startsWith(parts[0]))) return 1;
-  if (id.startsWith(query) || words(`${id} ${keys} ${fold(o.sub ?? "")}`).some((w) => w.startsWith(parts[0]))) return 2;
+  if (id.startsWith(query) || words(`${id} ${keys} ${fold(o.sub ?? "")} ${fold(o.ref ?? "")}`).some((w) => w.startsWith(parts[0]))) return 2;
   if (name.includes(parts[0])) return 3;
   return 4;
+}
+
+/** What an option is inside the game, for its hover title and screen-reader description: its `ref`, else its id
+ *  where that is not its name; null for none. Never drawn as text. */
+export function optionRef(o: Pick<PickOption, "id" | "name" | "ref">): string | null {
+  const r = (o.ref ?? (o.id !== o.name ? o.id : "")).trim();
+  return r && r !== o.name ? r : null;
 }
 
 /** The options that match `query`, best first; all of them in their own order for an empty query. */

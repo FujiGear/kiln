@@ -339,7 +339,8 @@ bool walk(const json& doc, const std::string& path, json* out, std::string* why)
     return at != nullptr;
 }
 // ... a column: one member of every element of the list (rbytes::column: the list's elements, each element's member alone)
-bool column(const json& doc, const std::string& list, const std::string& rest, json* out, std::string* why) {
+// Codex R4-02: each value handed over as it is made, as rbytes::column's streaming read (the batch converts and charges it first)
+bool column(const json& doc, const std::string& list, const std::string& rest, const views::Each& each, std::string* why) {
     const json* l = walk_ptr(doc, list, why);
     if (!l || !l->is_array()) return *why = list + " is not a list", false;
     std::vector<std::string> segs;  // the member path below each element, once (as rbytes::column)
@@ -349,8 +350,6 @@ bool column(const json& doc, const std::string& list, const std::string& rest, j
         if (dot == std::string::npos) break;
         start = dot + 1;
     }
-    *out = json::array();
-    out->get_ref<json::array_t&>().reserve(l->size());
     for (const json& x : *l) {
         const json* cur = &x;
         for (const std::string& seg : segs) {
@@ -358,8 +357,29 @@ bool column(const json& doc, const std::string& list, const std::string& rest, j
             cur = cur->is_object() && it != cur->end() ? &*it : nullptr;
             if (!cur) break;
         }
-        out->push_back(cur ? *cur : json(nullptr));
+        if (!each(cur ? json(*cur) : json(nullptr))) return why->clear(), false;
     }
+    return true;
+}
+// Codex R4-02: a list's elements one at a time (rbytes::elements); no list: the member as it is
+bool elements(const json& doc, const std::string& path, const views::Each& each, json* out, bool* listed, std::string* why) {
+    *listed = false;
+    const json* l = walk_ptr(doc, path, why);
+    if (!l) return false;
+    if (!l->is_array()) return *out = *l, true;
+    for (const json& x : *l)
+        if (!each(json(x))) return why->clear(), false;
+    return *listed = true;
+}
+// Codex R4-02: the kinds a member holds from its elements' "$type" (rbytes::kinds)
+bool kinds(const json& doc, const std::string& path, std::unordered_map<std::string, uint32_t>* held, std::string* why) {
+    held->clear();
+    const json* l = walk_ptr(doc, path, why);
+    if (!l) return false;
+    if (l->is_object()) return l->contains("$type") && (*l)["$type"].is_string() && ++(*held)[(*l)["$type"].get<std::string>()], true;
+    if (!l->is_array()) return l->is_null() || (*why = path + " holds no kinds of value", false);
+    for (const json& x : *l)
+        if (const auto t = x.is_object() ? x.find("$type") : x.end(); x.is_object() && t != x.end() && t->is_string()) ++(*held)[t->get<std::string>()];
     return true;
 }
 
@@ -407,15 +427,38 @@ views::ServiceEnv bench_env(World& w) {
         }
         return *why = "no such resource", false;
     };
-    e.column = [&w](const KilnAssetKey& k, const std::string&, const std::string& list, const std::string& rest, json* out, std::string* why,
-                    views::Budget*) {
+    e.column = [&w](const KilnAssetKey& k, const std::string&, const std::string& list, const std::string& rest, const views::Each& each,
+                    std::string* why, views::Budget*) {
         ++w.member_calls;
         if (k.type == kTemplate) {
             const int i = template_of(k);
             if (i < 0 || i >= kTemplates) return *why = "no such resource", false;
-            return column(w.shapes[static_cast<size_t>(i % kShapes)], list, rest, out, why);
+            return column(w.shapes[static_cast<size_t>(i % kShapes)], list, rest, each, why);
         }
-        if (k.type == kChunk) return column(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], list, rest, out, why);
+        if (k.type == kChunk) return column(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], list, rest, each, why);
+        return *why = "no such resource", false;
+    };
+    e.elements = [&w](const KilnAssetKey& k, const std::string&, const std::string& path, const views::Each& each, json* out, bool* listed,
+                      std::string* why, views::Budget*) {
+        ++w.member_calls;
+        *listed = false;
+        if (k.type == kTemplate) {
+            const int i = template_of(k);
+            if (i < 0 || i >= kTemplates) return *why = "no such resource", false;
+            if (path == "name") return *out = w.names[static_cast<size_t>(i)], true;
+            return elements(w.shapes[static_cast<size_t>(i % kShapes)], path, each, out, listed, why);
+        }
+        if (k.type == kChunk) return elements(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], path, each, out, listed, why);
+        return *why = "no such resource", false;
+    };
+    e.kinds = [&w](const KilnAssetKey& k, const std::string&, const std::string& path, std::unordered_map<std::string, uint32_t>* held, std::string* why) {
+        ++w.member_calls;
+        if (k.type == kTemplate) {
+            const int i = template_of(k);
+            if (i < 0 || i >= kTemplates) return *why = "no such resource", false;
+            return kinds(w.shapes[static_cast<size_t>(i % kShapes)], path, held, why);
+        }
+        if (k.type == kChunk) return kinds(k.part + 1 == kParts ? w.chunks.back() : w.chunks[k.part % kChunkShapes], path, held, why);
         return *why = "no such resource", false;
     };
     e.regmap = [](map::RegMap*) { return false; };

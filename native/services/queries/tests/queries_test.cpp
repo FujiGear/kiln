@@ -189,6 +189,8 @@ static void test_budget() {
     for (int i = 0; i < 64; ++i) CHECK(b.admit(1, 11) == Admit::Ok);
     CHECK(b.admit(1, 11) == Admit::BudgetExceeded);  // the 65th
     CHECK(b.calls() == 64);
+    // check answers what admit would, counting nothing (Codex R4-01: ray_voxels_by asks it before the frame budget)
+    CHECK(b.check(1, 11) == Admit::BudgetExceeded && b.check(1, 12) == Admit::Ok && b.check(2, 12) == Admit::WorldNotReady && b.calls() == 64);
     CHECK(b.admit(1, 12) == Admit::Ok && b.calls() == 1);  // the next published step
     // time: a 700 us call into an empty bucket completes; the next is refused; the one after the step is not
     CHECK(b.admit(1, 13) == Admit::Ok);
@@ -316,6 +318,11 @@ bool seh_ray(uintptr_t fn, void* out, uintptr_t grid, const float* from, const f
 }
 }
 
+// kiln.internal.gate as kiln.queries sees it: frame_charge counted here, answering gate_answer (the _by entries' charge)
+static KilnGateInternalApi fake_gate{};
+static int gate_charges = 0;
+static KilnResult gate_answer = KILN_OK;
+
 static void service_start(uint32_t minimum) {
     world(1, 0, 0, 0, 4, 8, 4);
     g_mem[kMinimum].resize(sizeof minimum);
@@ -394,7 +401,9 @@ static void service_start(uint32_t minimum) {
         return KILN_OK;
     };
     service_api.service = [](KilnStr name, uint32_t) -> const void* {
-        return std::string(name.ptr, name.len) == KILN_CAPS_SERVICE ? static_cast<const void*>(&service_caps) : &service_world;
+        const std::string n(name.ptr, name.len);
+        if (n == KILN_GATE_INTERNAL_SERVICE) return &fake_gate;
+        return n == KILN_CAPS_SERVICE ? static_cast<const void*>(&service_caps) : &service_world;
     };
     service_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
     service_api.register_service = [](KilnOwner, KilnStr, const void*) -> KilnResult { return KILN_OK; };
@@ -468,6 +477,37 @@ static void test_in_program() {
     CHECK(t_ray_voxels(&r, &out) == KILN_ERR_WRONG_THREAD && game_calls == 3);
     world_in_program = 0;
     CHECK(t_ray_voxels(&r, &out) == KILN_OK && out.ok && game_calls == 4); // 0 again after the program: cast again
+}
+
+// Codex R4-01: ray_voxels_by charges the asking mod's frame budget once, for a ray it casts: a ray refused before its cast
+// (no world yet, out of the grid, the shared ray budget spent) charges nothing, and one the strict budget refuses
+// (frame_charge KILN_ERR_UNAVAILABLE) is refused FrameBudget before the ray budget or the game is asked. It charged
+// before anything else, so a refused ray still held the read it never made
+static void test_ray_charge() {
+    service_start(kRayMinLengthBits);
+    fake_gate.header.size = sizeof fake_gate;
+    fake_gate.frame_charge = [](KilnOwner owner, uint32_t world_kind, uint32_t reads) -> KilnResult {
+        CHECK(owner == 7 && world_kind == KILN_WORLD_SERVER && reads == 1);
+        ++gate_charges;
+        return gate_answer;
+    };
+    KilnQueryRayRequest r{sizeof r, 0, {1, 10, 1}, {2, 10, 1}};
+    KilnQueryRayResult out{};
+    out.size = sizeof out;
+    auto reason = [&] { return std::string(out.reason.ptr, out.reason.len); };
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && !out.ok && reason() == "WorldNotReady" && gate_charges == 0);  // before the first Pre
+    ++service_step;
+    r.from.x = -1;
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && !out.ok && reason() == "OutOfGrid" && gate_charges == 0 && game_calls == 0);
+    r.from.x = 1;
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && out.ok && gate_charges == 1 && game_calls == 1 && g_budget.calls() == 1);
+    gate_answer = KILN_ERR_UNAVAILABLE;
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && !out.ok && reason() == "FrameBudget" && gate_charges == 2 && game_calls == 1 &&
+          g_budget.calls() == 1);
+    gate_answer = KILN_OK;
+    while (g_budget.calls() < g_budget.limits().max_rays) CHECK(t_ray_voxels(&r, &out) == KILN_OK && out.ok);  // the uncharged entry
+    CHECK(t_ray_voxels_by(7, &r, &out) == KILN_OK && !out.ok && reason() == "BudgetExceeded" && gate_charges == 2);
+    CHECK(t_ray_voxels_by(0, &r, &out) == KILN_OK && !out.ok && gate_charges == 2);  // owner 0: never charged (as before)
 }
 
 static void test_entity_dependencies() {
@@ -848,6 +888,7 @@ int main() {
     test_entities();
     test_service();
     test_in_program();
+    test_ray_charge();
     test_entity_dependencies();
     test_path_classify();
     test_path_params();

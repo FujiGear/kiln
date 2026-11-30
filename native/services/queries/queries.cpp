@@ -183,7 +183,12 @@ KilnResult refuse(KilnQueryRayResult* out, const char* reason, size_t len) {
 }
 #define KQ_REFUSE(out, reason) refuse(out, reason, sizeof(reason) - 1)
 
-KilnResult KILN_CALL t_ray_voxels(const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
+bool charge(KilnOwner owner, uint32_t reads);  // the Gate section below
+
+// A ray; `owner` (ray_voxels_by's asking mod, 0: ray_voxels) has it charged as one read of its frame budget, once it is
+// cast: a ray refused before (bad arguments, no world, out of the grid, the shared ray budget spent) charges nothing, and
+// one the mod's strict budget refuses (FrameBudget) leaves the ray budget and the game unasked (Codex R4-01)
+KilnResult ray_voxels(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
     if (!req || !out || req->size < sizeof(KilnQueryRayRequest) || out->size < sizeof(KilnQueryRayResult)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof(KilnQueryRayResult));
@@ -214,6 +219,14 @@ KilnResult KILN_CALL t_ray_voxels(const KilnQueryRayRequest* req, KilnQueryRayRe
     }
     if (!kq::box_contains(box, ray.from) || !kq::box_contains(box, ray.to)) return KQ_REFUSE(out, "OutOfGrid");
 
+    if (owner) {
+        switch (g_budget.check(c.session, c.step)) {
+            case kq::Admit::Ok: break;
+            case kq::Admit::WorldNotReady: return KQ_REFUSE(out, "WorldNotReady");
+            case kq::Admit::BudgetExceeded: return KQ_REFUSE(out, "BudgetExceeded");
+        }
+        if (!charge(owner, 1)) return KQ_REFUSE(out, "FrameBudget");
+    }
     switch (g_budget.admit(c.session, c.step)) {
         case kq::Admit::Ok: break;
         case kq::Admit::WorldNotReady: return KQ_REFUSE(out, "WorldNotReady");
@@ -252,6 +265,7 @@ KilnResult KILN_CALL t_ray_voxels(const KilnQueryRayRequest* req, KilnQueryRayRe
     out->distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     return KILN_OK;
 }
+KilnResult KILN_CALL t_ray_voxels(const KilnQueryRayRequest* req, KilnQueryRayResult* out) { return ray_voxels(0, req, out); }
 
 // ---- entity origins ----------------------------------------------------------------------------------------------------
 
@@ -330,15 +344,7 @@ bool charge(KilnOwner owner, uint32_t reads) {
 }
 
 KilnResult KILN_CALL t_ray_voxels_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
-    if (!req || !out || req->size < sizeof(KilnQueryRayRequest) || out->size < sizeof(KilnQueryRayResult)) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_api->on_tick_thread()) return t_ray_voxels(req, out);  // the same refusal
-    if (!charge(owner, 1)) {
-        const uint32_t size = out->size;
-        std::memset(out, 0, sizeof(KilnQueryRayResult));
-        out->size = size;
-        return KQ_REFUSE(out, "FrameBudget");
-    }
-    return t_ray_voxels(req, out);
+    return ray_voxels(owner, req, out);
 }
 KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
                                    KilnQueryEntityResult* out) {

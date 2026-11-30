@@ -93,6 +93,35 @@ bool contains(const Node& root, uintptr_t address, size_t count) {
     return root.size == 0 || (address >= root.begin && address - root.begin <= root.size && count <= root.size - (address - root.begin));
 }
 nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool typed = false, Budget* b = nullptr);
+
+// json_of's list t at n (Codex R4-02: elements hands each element over as it is made instead of a list of them): after begin(count),
+// each element in order as json_of makes it inside the list (a byte list's bytes as numbers), to each. None: json_of makes no list of
+// it (*none what it gives instead: nullptr, or a null where the depth is used up); Stopped: begin, each or the budget stopped it.
+enum class List { Done, None, Stopped };
+template <class Begin, class Each>
+List list_of(const gd::Node& n, const gd::TType* t, int depth, const Node& root, bool typed, Budget* b, Begin begin, Each each, nlohmann::json* none) {
+    *none = nullptr;
+    const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
+    if (!el || !el->size) return List::None;
+    uintptr_t data = n.addr;
+    uint32_t count = t->count;
+    if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(n.addr, &data, &count)) return List::None;
+    if (count > 65536 || (count && (!data || count > SIZE_MAX / el->size || !contains(root, data, static_cast<size_t>(count) * el->size)))) return List::None;
+    if (el->kind != gd::K_U8 && depth <= 0) return *none = null_of(b), List::None;
+    if (!begin(count)) return List::Stopped;
+    if (el->kind == gd::K_U8) {
+        std::vector<uint8_t> bytes(count);
+        if (count && !rd(data, bytes.data(), count)) return List::None;
+        for (uint8_t byte : bytes)
+            if (!take(b, byte < 10 ? 1 : byte < 100 ? 2 : 3) || !each(nlohmann::json(byte))) return List::Stopped;
+        return List::Done;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        nlohmann::json v = json_of(gd::Node{el, data + static_cast<size_t>(i) * el->size}, depth - 1, root, typed, b);
+        if (spent(b) || !each(std::move(v))) return List::Stopped;
+    }
+    return List::Done;
+}
 // dev.32 J1d: a struct as the object of its members and its qualified type ("$type"), a struct of one scalar too
 nlohmann::json typed_object(const gd::Node& n, int depth, const Node& root, Budget* b) {
     const gd::TType* t = n.t ? n.t->resolved() : nullptr;
@@ -131,29 +160,16 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool type
     Field leaf;
     if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return plain(gd::node_json(n, depth), b);
     if (t->kind == gd::K_ARRAY || t->kind == gd::K_BLOBARRAY) {
-        const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
-        if (!el || !el->size) return nullptr;
-        uintptr_t data = n.addr;
-        uint32_t count = t->count;
-        if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(n.addr, &data, &count)) return nullptr;
-        if (count > 65536 || (count && (!data || count > SIZE_MAX / el->size || !contains(root, data, static_cast<size_t>(count) * el->size)))) return nullptr;
-        if (el->kind != gd::K_U8 && depth <= 0) return null_of(b);
-        if (!take(b, brackets(count))) return nullptr;  // a long list's commas alone may be more than the answer has left
-        nlohmann::json a = nlohmann::json::array();
-        if (el->kind == gd::K_U8) {
-            std::vector<uint8_t> bytes(count);
-            if (count && !rd(data, bytes.data(), count)) return nullptr;
-            for (uint8_t byte : bytes) {
-                if (!take(b, byte < 10 ? 1 : byte < 100 ? 2 : 3)) return nullptr;
-                a.push_back(byte);
-            }
-        } else {
-            for (uint32_t i = 0; i < count; ++i) {
-                a.push_back(json_of(gd::Node{el, data + static_cast<size_t>(i) * el->size}, depth - 1, root, typed, b));
-                if (spent(b)) return nullptr;
-            }
-        }
-        return a;
+        nlohmann::json a = nlohmann::json::array(), none;
+        const List r = list_of(
+            n, t, depth, root, typed, b,
+            [&](uint32_t count) { return take(b, brackets(count)); },  // a long list's commas alone may be more than the answer has left
+            [&](nlohmann::json&& v) {
+                a.push_back(std::move(v));
+                return true;
+            },
+            &none);
+        return r == List::Done ? a : r == List::None ? none : nlohmann::json(nullptr);
     }
     if (t->kind == gd::K_STRUCT && t->name == "keen::impact::Configurations") {
         // dev.32 R2d (the raw map): every config by its id ("0x%08x"), never by a program's name for it (which differs per program
@@ -258,7 +274,11 @@ bool member_typed(const Node& at, const std::string& path, nlohmann::json* out, 
     });
 }
 
-bool column(const Node& at, const std::string& list, const std::string& rest, nlohmann::json* out, std::string* why, Budget* budget) {
+namespace {
+// column's walk (Codex R4-02: the streaming column shares it): after begin(count), each element's member to each, in the list's order.
+// false + *why (each's false: *why "")
+template <class Begin, class Each>
+bool column_of(const Node& at, const std::string& list, const std::string& rest, std::string* why, Budget* budget, Begin begin, Each emit) {
     std::vector<gd::Resolved> rs;
     std::string err;
     if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), list, &rs, &err) || rs.size() != 1)
@@ -274,7 +294,7 @@ bool column(const Node& at, const std::string& list, const std::string& rest, nl
         return *why = list + ": its elements are outside the resource", false;
     // Codex R3-03: the column's commas first (a million elements' are a megabyte), then each value as it is made: one longer than
     // the answer has left stops at the element that goes over, never decoded whole
-    if (!take(budget, brackets(count))) return over(list, why);
+    if (!begin(count)) return over(list, why);
     std::vector<std::string> segs;  // the member path below each element, once
     for (size_t start = 0; !rest.empty() && rest != "$type";) {
         const size_t dot = rest.find('.', start);
@@ -305,33 +325,112 @@ bool column(const Node& at, const std::string& list, const std::string& rest, nl
             is_leaf = r->kind != gd::K_BLOBVAR && gd::leaf_of(mt, &leaf) && leaf.bytes <= 16;
         }
     }
-    nlohmann::json a = nlohmann::json::array();
-    a.get_ref<nlohmann::json::array_t&>().reserve(count);
     for (uint32_t i = 0; i < count && !spent(budget); ++i) {
         gd::Node n{el, data + static_cast<size_t>(i) * el->size};
+        nlohmann::json v;
         if (mt) {
             if (!is_leaf) {
-                a.push_back(json_of(gd::Node{mt, n.addr + off}, kDepth, at, true, budget));
-                continue;
+                v = json_of(gd::Node{mt, n.addr + off}, kDepth, at, true, budget);
+            } else {
+                uint8_t b[16] = {};  // as gd::node_json reads a leaf
+                v = rd(n.addr + off + leaf.offset, b, leaf.bytes) ? plain(gd::leaf_json(leaf, b), budget) : null_of(budget);
             }
-            uint8_t b[16] = {};  // as gd::node_json reads a leaf
-            a.push_back(rd(n.addr + off + leaf.offset, b, leaf.bytes) ? plain(gd::leaf_json(leaf, b), budget) : null_of(budget));
-            continue;
-        }
-        if (rest == "$type") {  // a variant element's kind: its qualified type
+        } else if (rest == "$type") {  // a variant element's kind: its qualified type
             uint32_t hash = 0, size = 0;
             uintptr_t d = 0;
             const gd::TType* vt = el->kind == gd::K_BLOBVAR && gd::blob_variant(n.addr, &hash, &d, &size) && hash ? gd::type_hash(hash) : nullptr;
-            a.push_back(vt && take(budget, vt->name.size() + 2) ? nlohmann::json(vt->name) : null_of(vt ? nullptr : budget));
-            continue;
+            v = vt && take(budget, vt->name.size() + 2) ? nlohmann::json(vt->name) : null_of(vt ? nullptr : budget);
+        } else {
+            bool ok = true;
+            for (const std::string& seg : segs)
+                if (!(ok = gd::member_node(n, seg, &n))) break;
+            v = ok ? json_of(n, kDepth, at, true, budget) : null_of(budget);  // the member's JSON as the whole list's element holds it
         }
-        bool ok = true;
-        for (const std::string& seg : segs)
-            if (!(ok = gd::member_node(n, seg, &n))) break;
-        a.push_back(ok ? json_of(n, kDepth, at, true, budget) : null_of(budget));  // the member's JSON as the whole list's element holds it
+        if (spent(budget)) break;
+        if (!emit(std::move(v))) return why->clear(), false;
     }
     if (spent(budget)) return over(list, why);
+    return true;
+}
+}  // namespace
+
+bool column(const Node& at, const std::string& list, const std::string& rest, nlohmann::json* out, std::string* why, Budget* budget) {
+    nlohmann::json a = nlohmann::json::array();
+    const bool ok = column_of(
+        at, list, rest, why, budget,
+        [&](uint32_t count) {
+            if (!take(budget, brackets(count))) return false;
+            a.get_ref<nlohmann::json::array_t&>().reserve(count);
+            return true;
+        },
+        [&](nlohmann::json&& v) {
+            a.push_back(std::move(v));
+            return true;
+        });
+    if (!ok) return false;
     *out = std::move(a);
+    return true;
+}
+
+bool column(const Node& at, const std::string& list, const std::string& rest, const Each& each, std::string* why, Budget* budget) {
+    return column_of(at, list, rest, why, budget, [](uint32_t) { return true; }, [&](nlohmann::json&& v) { return each(std::move(v)); });
+}
+
+bool elements(const Node& at, const std::string& path, const Each& each, nlohmann::json* out, bool* listed, std::string* why, Budget* budget) {
+    *listed = false;
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    // a list member_typed reads as json_of's list at kDepth: each element made as it makes it there, handed over instead of kept
+    if (!path.empty() && gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) && rs.size() == 1) {
+        const gd::Node n = rs[0].node;
+        const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+        Field leaf;
+        if (t && (t->kind == gd::K_ARRAY || t->kind == gd::K_BLOBARRAY) && contains(at, n.addr, t->size) && !gd::leaf_of(n.t, &leaf)) {
+            nlohmann::json none;
+            const List r = list_of(n, t, kDepth, at, true, budget, [](uint32_t) { return true; }, [&](nlohmann::json&& v) { return each(std::move(v)); }, &none);
+            if (r == List::Done) return *listed = true;
+            if (r == List::None) return spent(budget) ? over(path, why) : (*out = std::move(none), true);
+            return spent(budget) ? over(path, why) : (why->clear(), false);
+        }
+    }
+    return member_typed(at, path, out, why, false, budget);  // no list here: the member as it is read
+}
+
+bool kinds(const Node& at, const std::string& path, std::unordered_map<std::string, uint32_t>* held, std::string* why) {
+    held->clear();
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) || rs.size() != 1)
+        return *why = err.empty() ? path + ": nothing there" : err, false;
+    const gd::Node n = rs[0].node;
+    const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+    if (!t || !contains(at, n.addr, t->size)) return *why = path + " is not readable", false;
+    if (t->kind == gd::K_BLOBVAR) {  // as json_of's typed variant and typed_object make its "$type": a struct with its data
+        uint32_t hash = 0, size = 0;
+        uintptr_t data = 0;
+        const gd::TType* vt = gd::blob_variant(n.addr, &hash, &data, &size) && hash ? gd::type_hash(hash) : nullptr;
+        const gd::TType* vr = vt ? vt->resolved() : nullptr;
+        if (vr && vr->kind == gd::K_STRUCT && data && contains(at, data, vr->size)) ++(*held)[vr->name];
+        return true;
+    }
+    if (t->kind == gd::K_STRUCT) return ++(*held)[t->name], true;  // a struct the path names: its own type, as an object read gives it
+    if (t->kind != gd::K_ARRAY && t->kind != gd::K_BLOBARRAY) return *why = path + " holds no kinds of value", false;
+    const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
+    if (!el || el->kind != gd::K_BLOBVAR || !el->size) return *why = path + " is not a list of kinds of value", false;
+    uintptr_t data = n.addr;
+    uint32_t count = t->count;
+    if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(n.addr, &data, &count)) return *why = path + " is not readable", false;
+    if (count > (1u << 20) || (count && (!data || count > SIZE_MAX / el->size || !contains(at, data, static_cast<size_t>(count) * el->size))))
+        return *why = path + ": its elements are outside the resource", false;
+    // each element's tag as column's "$type" reads it, counted by type: one name a kind, made once at the end
+    std::unordered_map<const gd::TType*, uint32_t> by;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t hash = 0, size = 0;
+        uintptr_t d = 0;
+        if (gd::blob_variant(data + static_cast<size_t>(i) * el->size, &hash, &d, &size) && hash)
+            if (const gd::TType* vt = gd::type_hash(hash)) ++by[vt];
+    }
+    for (const auto& [vt, k] : by) (*held)[vt->name] += k;
     return true;
 }
 
