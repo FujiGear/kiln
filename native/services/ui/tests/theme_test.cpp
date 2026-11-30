@@ -317,7 +317,7 @@ static void tables() {
     CHECK(pads.size() == size_t(KILN_UI_PAD_FAMILY_COUNT) * size_t(KILN_UI_PAD_BUTTON_COUNT));
     CHECK(art::pad_path(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_SHOULDER_LEFT) == "inputAssets.gamepadButtons.playstation.shoulderLeftUpper");
     CHECK(art::pad_path(KILN_UI_PAD_SWITCH, KILN_UI_PAD_TRIGGER_RIGHT) == "inputAssets.gamepadButtons.nintendoSwitch.shoulderRightLower");
-    CHECK(art::pad_path(KILN_UI_PAD_XBOX, KILN_UI_PAD_RSTICK_VERTICAL) == "inputAssets.gamepadButtons.xbox.rightStickDirectionalVertical");
+    CHECK(art::pad_path(KILN_UI_PAD_XBOX, KILN_UI_PAD_RIGHT_STICK_VERTICAL) == "inputAssets.gamepadButtons.xbox.rightStickDirectionalVertical");
     CHECK(art::pad_path(KILN_UI_PAD_FAMILY_COUNT, 0).empty() && art::pad_path(0, KILN_UI_PAD_BUTTON_COUNT).empty());
     // paths a caller may give
     CHECK(art::valid_path("inputAssets.gamepadButtons.xbox.faceBottom"));

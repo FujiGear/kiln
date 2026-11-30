@@ -369,8 +369,8 @@ enum {
  * inputAssets.gamepadButtons.<family>.<button> of the UI configuration. Every button exists for every family (the d-pad and
  * stick pictures are shared). Buttons are named by position, as the game names them: FACE_BOTTOM is A on Xbox, Cross on
  * PlayStation. Kiln's hint actions map: confirm FACE_BOTTOM, back FACE_RIGHT, alternate FACE_LEFT, search FACE_TOP,
- * previous section SHOULDER_LEFT, next SHOULDER_RIGHT, the triggers TRIGGER_*, move DPAD (or LSTICK), scroll
- * RSTICK_VERTICAL, menu MENU, view VIEW. */
+ * previous section SHOULDER_LEFT, next SHOULDER_RIGHT, the triggers TRIGGER_*, move DPAD (or LEFT_STICK), scroll
+ * RIGHT_STICK_VERTICAL, menu MENU, view VIEW. */
 enum {
     KILN_UI_PAD_XBOX = 0,           /* xbox */
     KILN_UI_PAD_PLAYSTATION = 1,    /* playstation */
@@ -395,14 +395,14 @@ enum {
     KILN_UI_PAD_DPAD_RIGHT = 14,
     KILN_UI_PAD_DPAD_VERTICAL = 15,
     KILN_UI_PAD_DPAD_HORIZONTAL = 16,
-    KILN_UI_PAD_LSTICK = 17,
-    KILN_UI_PAD_LSTICK_PRESS = 18,
-    KILN_UI_PAD_LSTICK_VERTICAL = 19,
-    KILN_UI_PAD_LSTICK_HORIZONTAL = 20,
-    KILN_UI_PAD_RSTICK = 21,
-    KILN_UI_PAD_RSTICK_PRESS = 22,
-    KILN_UI_PAD_RSTICK_VERTICAL = 23,
-    KILN_UI_PAD_RSTICK_HORIZONTAL = 24,
+    KILN_UI_PAD_LEFT_STICK = 17,
+    KILN_UI_PAD_LEFT_STICK_PRESS = 18,
+    KILN_UI_PAD_LEFT_STICK_VERTICAL = 19,
+    KILN_UI_PAD_LEFT_STICK_HORIZONTAL = 20,
+    KILN_UI_PAD_RIGHT_STICK = 21,
+    KILN_UI_PAD_RIGHT_STICK_PRESS = 22,
+    KILN_UI_PAD_RIGHT_STICK_VERTICAL = 23,
+    KILN_UI_PAD_RIGHT_STICK_HORIZONTAL = 24,
     KILN_UI_PAD_BUTTON_COUNT = 25,
 };
 
