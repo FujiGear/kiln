@@ -80,7 +80,22 @@ public sealed class TextTests
     [InlineData("menus", "Menus")]
     [InlineData("pin-priority", "Pin priority")]
     [InlineData("", "")]
+    [InlineData("slot2Count", "Slot2 count")]
+    [InlineData("maxHP", "Max HP")]
+    [InlineData("größeDerKarte", "Größe der karte")]
+    [InlineData("rules.pvp.friendlyFire", "Friendly fire")]
+    [InlineData("frost-edge", "Frost edge")]
     public void A_key_reads_as_words(string key, string words) => Assert.Equal(words, SettingsText.Humanize(key));
+
+    [Theory]
+    [InlineData("\"mapAndCompass.trackingRadius\" must be in [40, 240] (got 300)", "Tracking radius must be in [40, 240] (got 300)")]
+    [InlineData("flame-altars-client: 'mapAndCompass.trackingRadius' is the server's value while you are connected (synced); it can be changed after leaving",
+        "Tracking radius is the server's value while you are connected (synced); it can be changed after leaving")]
+    [InlineData("flame-altars-client: 'MapAndCompass.TrackingRadius' was not changed: cannot write C:/k/config/f.json: denied",
+        "Tracking radius was not changed: cannot write C:/k/config/f.json: denied")]
+    [InlineData("invalid value", "Invalid value")]
+    public void A_refusal_reads_in_words_without_the_raw_ids(string error, string words) =>
+        Assert.Equal(words, SettingsText.Reason(error, "flame-altars-client", "mapAndCompass.trackingRadius", "Tracking radius"));
 
     [Fact]
     public void Numbers_ranges_and_the_slider_format_carry_the_unit()
@@ -449,6 +464,41 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
+    public void Steps_close_together_are_saved_once_with_the_last_value()
+    {
+        // wheel notches, a held arrow key, a held pad direction: each step shows at once, the file is written (and the mod told)
+        // at most once per LiveDelayMs with the last value, not once per step
+        var saves = 0;
+        _file.Changed += _ => saves++;
+        var now = 10_000L;
+        ConfigScreens.Clock = () => now;
+        try
+        {
+            var src = SettingsOwners.Source(Mod)!;
+            var key = _file.Id + "/glowStrength";
+            src.Set(key, 0.55);
+            now += 50;
+            src.Set(key, 0.6);
+            now += 50;
+            src.Set(key, 0.65);
+            Assert.Equal(0.65, Field("glowStrength").Value);           // shown at once
+            ConfigScreens.RunCommits(all: false);                      // the tick, 100 ms after the first step
+            Assert.Equal((0, 0.5), (saves, (double)_file.Get("glowStrength")!));
+            now += ConfigScreens.LiveDelayMs;
+            ConfigScreens.RunCommits(all: false);
+            Assert.Equal((1, 0.65), (saves, (double)_file.Get("glowStrength")!));
+            Assert.Equal(0.65, Field("glowStrength").Value);
+            src.Set(key, 0.7);                                         // a later step: saved on its own
+            ConfigScreens.RunCommits();                                // everything now (the tests' tick)
+            Assert.Equal((2, 0.7), (saves, (double)_file.Get("glowStrength")!));
+        }
+        finally
+        {
+            ConfigScreens.Clock = null;
+        }
+    }
+
+    [Fact]
     public void A_launch_time_value_is_saved_and_waits_for_the_next_launch()
     {
         var src = SettingsOwners.Source(Mod)!;
@@ -471,6 +521,9 @@ public sealed class SourceTests : IDisposable
         var refresh = Field("refresh");
         Assert.Equal("30s", refresh.Value);
         Assert.NotNull(refresh.Error);
+        Assert.DoesNotContain(_file.Id, refresh.Error);           // in words: no config id, no quoted key path
+        Assert.DoesNotContain("\"refresh\"", refresh.Error);
+        Assert.DoesNotContain("'refresh'", refresh.Error);
         src.Set(_file.Id + "/refresh", "5m");   // changed again: the reason goes
         Assert.Null(Field("refresh").Error);
         ConfigScreens.RunCommits();
@@ -618,6 +671,76 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
+    public void An_action_row_reads_its_buttons_once_and_refuses_a_null_button()
+    {
+        // the page draws a snapshot: a list the mod changes later (from any thread) cannot fault the Settings page
+        var list = new List<UiSettingsAction> { new("Relight", () => { }), new("Restore", () => { }) };
+        using var h = UiApi.AddSettingsActions(Mod, new UiSettingsActions { Buttons = list });
+        list.Clear();
+        var row = Assert.Single(SettingsActions.Of(Mod));
+        Assert.Equal(["Relight", "Restore"], row.Buttons.Select(b => b.Label));
+        Assert.Throws<ArgumentException>(() => UiApi.AddSettingsActions(Mod, new UiSettingsActions { Buttons = [null!] }));
+        Assert.Throws<ArgumentException>(() => UiApi.AddSettingsActions(Mod, new UiSettingsActions { Buttons = null! }));
+        Assert.Single(SettingsActions.Of(Mod));
+    }
+
+    [Fact]
+    public void A_failing_callback_is_logged_once_and_the_row_shows_an_error()
+    {
+        var backend = (FakeUiTable.Backend)Backend.Current;
+        int enabledCalls = 0, statusCalls = 0, clicks = 0;
+        var actions = new UiSettingsActions
+        {
+            Buttons =
+            [
+                new("Relight", () => { clicks++; throw new InvalidOperationException("relight broke"); })
+                {
+                    Enabled = () => { enabledCalls++; throw new InvalidOperationException("enabled broke"); },
+                },
+                new("Restore", () => { }),
+            ],
+            Status = () => { statusCalls++; throw new InvalidOperationException("status broke"); },
+        };
+        var previous = HostAccess.Current;
+        HostAccess.Current = _mod;
+        try { UiApi.AddSettingsActions(Mod, actions); }
+        finally { HostAccess.Current = previous; }
+        var row = Assert.Single(SettingsActions.Of(Mod));
+        Assert.Null(SettingsActions.ErrorOf(row));
+        for (var frame = 0; frame < 10; frame++)
+        {
+            Assert.False(SettingsActions.Enabled(row, row.Buttons[0]));  // a throwing Enabled: the button disabled
+            Assert.True(SettingsActions.Enabled(row, row.Buttons[1]));
+            Assert.Null(SettingsActions.Status(row));
+        }
+        Assert.Equal((1, 1), (enabledCalls, statusCalls));                 // not asked again every frame
+        Assert.NotNull(SettingsActions.ErrorOf(row));                      // the row says something went wrong
+        Assert.False(SettingsActions.Run(row, row.Buttons[0]));
+        Assert.False(SettingsActions.Run(row, row.Buttons[0]));
+        Assert.Equal(2, clicks);                                           // each press is the player's: it runs
+        int Logged(string what)
+        {
+            lock (backend.Logs) return backend.Logs.Count(l => l.Contains(what, StringComparison.Ordinal));
+        }
+        Assert.Equal((1, 1, 1), (Logged("enabled broke"), Logged("status broke"), Logged("relight broke")));  // once each
+        Assert.True(SettingsActions.Run(row, row.Buttons[1]));
+    }
+
+    [Fact]
+    public void An_action_row_added_off_the_tick_thread_still_goes_with_its_mod()
+    {
+        // off the tick thread the caller is not known (ModContext.CurrentMod is per thread): the row's owner is the mod whose
+        // code its callbacks are, so the unload removes it and nothing calls into the unloaded mod
+        var actions = new UiSettingsActions { Buttons = [new("Relight", () => { })] };
+        Assert.Null(SettingsActions.OwnerOf(actions));                     // the test's lambdas are no mod's code
+        using (UiApi.AddSettingsActions(Mod, actions)) Assert.Null(Assert.Single(SettingsActions.Of(Mod)).Owner);
+        // a mod that is already gone when its row comes in: refused, nothing left behind
+        _mod.Retire();
+        Assert.Throws<InvalidOperationException>(() => SettingsActions.Add(Mod, actions, _mod));
+        Assert.Empty(SettingsActions.Of(Mod));
+    }
+
+    [Fact]
     public void The_shell_hosts_this_page_in_Settings() =>
         Assert.IsType<PageSettings>(KilnShell.Provided(ShellSection.Settings));
 
@@ -647,6 +770,54 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
+    public void Back_from_the_inspector_returns_to_the_form_before_it_leaves_the_form()
+    {
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav);
+        var page = new PageSettings();
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        page.Inspected = _file.Id + "/glowStrength";
+        page.Inspector.HasFocus = true;                                 // "# Show raw ID" or the exact value has the focus
+        Assert.True(page.Back(ctx));                                    // the page used it: the focus goes to the field
+        Assert.Equal("owner:" + Mod, nav.Route);
+        Assert.False(page.Inspector.HasFocus);
+        Assert.False(page.Back(ctx));                                   // then the shell pops the form
+    }
+
+    [Fact]
+    public void An_open_form_is_read_again_after_a_change_a_save_or_a_short_while_not_every_frame()
+    {
+        var page = new PageSettings();
+        var src = SettingsOwners.Source(Mod)!;
+        var a = page.FormOwner(src, 1000);
+        Assert.Same(a, page.FormOwner(src, 1000 + PageSettings.FormRefreshMs / 2));   // the next frames: as read
+        _file.Set("glowStrength", 0.25);                                              // changed elsewhere (the mod, a reload)
+        var b = page.FormOwner(src, 1000 + PageSettings.FormRefreshMs);               // seen within FormRefreshMs
+        Assert.NotSame(a, b);
+        Assert.Equal(0.25, b.Fields.Single(f => f.Key == _file.Id + "/glowStrength").Value);
+        page.Editor.Change(new SettingsOwners.Target(), Mod, b.Fields.Single(f => f.Key == _file.Id + "/greeting"), "Hail", false, 1300);
+        Assert.Same(b, page.FormOwner(src, 1301));  // a change through another target is not this page's
+        page.Editor.Change(page.Target, Mod, b.Fields.Single(f => f.Key == _file.Id + "/greeting"), "Well met!", false, 1302);
+        var c = page.FormOwner(src, 1303);                                            // this page's change: at once
+        Assert.Equal("Well met!", c.Fields.Single(f => f.Key == _file.Id + "/greeting").Value);
+        ConfigScreens.RunCommits();                                                   // the tick saved it: read again
+        Assert.NotSame(c, page.FormOwner(src, 1304));
+    }
+
+    [Fact]
+    public void The_directory_reads_one_owner_a_frame_not_all_of_them()
+    {
+        var page = new PageSettings();
+        var first = page.Owners(0);
+        Assert.Equal(["kiln", Mod], first.Select(o => o.Id));
+        _file.Set("mapAndCompass.showAltarPins", false);
+        // the next frames read one owner each, in turn: the mod's row shows its marker within a frame per owner
+        var seen = Enumerable.Range(1, 2).Select(i => page.Owners(i).Single(o => o.Id == Mod).Marker).ToArray();
+        Assert.Contains(SettingsMarker.Modified, seen);
+    }
+
+    [Fact]
     public void One_definition_says_whether_a_mod_has_anything_in_Settings()
     {
         Assert.True(UiEngine.HasSettingsFor(Mod));                      // a typed config
@@ -661,6 +832,14 @@ public sealed class SourceTests : IDisposable
         Assert.False(UiEngine.HasSettingsFor("lantern-keeper"));
         Assert.Null(SettingsOwners.Source("lantern-keeper"));
         Assert.DoesNotContain(SettingsOwners.All(), o => o.Id == "lantern-keeper");
+    }
+
+    [Fact]
+    public void A_mod_Kiln_does_not_know_is_named_in_words_not_by_its_id()
+    {
+        using var row = UiApi.AddSettingsActions("lantern-keeper", new UiSettingsActions { Buttons = [new("Relight", () => { })] });
+        Assert.Equal("Lantern keeper", SettingsOwners.All().Single(o => o.Id == "lantern-keeper").Name);
+        Assert.Equal("Flame Altars", SettingsOwners.ModName(Mod));   // the manifest's name wins
     }
 }
 
@@ -689,6 +868,18 @@ public sealed class GameLookSettingsTests : IDisposable
         Assert.Equal(0.8f, LookSettings.TextScaleOf(0.1f));
         Assert.Equal(1f, LookSettings.TextScaleOf(float.NaN));
         Assert.Equal(UiGlyphFamily.Switch, (LookSettings.Default with { Glyphs = "switch" }).GlyphFamily);
+    }
+
+    [Fact]
+    public void A_change_that_waits_for_its_save_is_written_when_a_mod_unloads_or_the_game_quits()
+    {
+        var path = Path.Combine(_dir, "kiln.json");
+        PlayerLook.PathOverride = path;
+        PlayerLook.Change(LookSettings.Default with { TextScale = 1.2f });   // saved half a second later by a worker
+        PlayerLook.FlushSave();                                              // UiEngine.Retire: now
+        Assert.Contains("\"text_scale\": 1.2", File.ReadAllText(path));
+        Assert.Equal(1.2f, PlayerLook.Read(path).TextScale);
+        PlayerLook.FlushSave();                                              // nothing waits: nothing written
     }
 
     [Fact]

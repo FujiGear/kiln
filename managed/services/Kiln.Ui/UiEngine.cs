@@ -313,6 +313,8 @@ internal static unsafe class UiEngine
         FrameHandlers.RemoveOwnedBy(mod);
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
+        PlayerLook.FlushSave();  // nor a change of Settings > Kiln or Graphics that waits for its half second (kiln.json)
+        GraphicsTools.FlushSave();
     }
 
     /// <summary>Tells the native overlay how much there is to draw and whether input must be captured.</summary>

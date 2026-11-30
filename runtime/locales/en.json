@@ -503,6 +503,7 @@
     "now": "Now",
     "applies_next": "Applies at the next launch",
     "actions": "{mod} actions",
+    "actions_failed": "Something went wrong here. The mod's log says what.",
     "undo": "Undo",
     "reset": {
       "button": "Reset to defaults",

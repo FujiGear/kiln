@@ -33,15 +33,28 @@ internal sealed partial class PageSettings : IKilnPage
     // the form's share of the work area beside the inspector (style.css .form-split: 1.5fr 0.86fr)
     internal const float FormShare = 1.5f / (1.5f + 0.86f);
 
+    // what an owner's form shows is read again this often (a server's value, kiln.json edited by hand), and at once after a change
+    // made here or saved by the tick (a config's entries are built anew on each read: hundreds of settings cost a frame)
+    internal const double FormRefreshMs = 250;
+
     private readonly SettingsEditor _editor = new();
     private readonly SettingsOwners.Target _target = new();
     private readonly SettingsInspector _inspector = new();
     private readonly UiScrollList _list = new();
     private string _query = "";
+    // the directory's rows: the owners' ids (read twice a second) and each owner as read last (one is read again a frame)
     private List<SettingsOwner>? _owners;
-    private double _ownersAt = double.NegativeInfinity;
+    private string[] _ids = [];
+    private readonly Dictionary<string, SettingsOwner> _known = new(StringComparer.Ordinal);
+    private double _idsAt = double.NegativeInfinity;
+    private int _next;
+    // the open form's owner as read last, and what made it (FormOwner)
+    private SettingsOwner? _form;
+    private IReadOnlyList<SettingField> _formPlan = [];
+    private double _formAt;
+    private (long Changes, long Saves) _formSeen = (-1, -1);
     private string _route = "";
-    private string? _inspected, _lastFocus, _lastHover;
+    private string? _inspected, _lastFocus, _lastHover, _focusField;
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
 
     /// <summary>Tests and the preview: the field inspected first on an owner's form (null: its first field).</summary>
@@ -61,6 +74,12 @@ internal sealed partial class PageSettings : IKilnPage
     /// <summary>The form's live-apply model (tests).</summary>
     internal SettingsEditor Editor => _editor;
 
+    /// <summary>What the page applies changes through (tests).</summary>
+    internal SettingsOwners.Target Target => _target;
+
+    /// <summary>The side panel (tests: its focus).</summary>
+    internal SettingsInspector Inspector => _inspector;
+
     public ShellSection Section => ShellSection.Settings;
 
     public int Badge => 0;
@@ -79,9 +98,14 @@ internal sealed partial class PageSettings : IKilnPage
         if (ctx.Route != _route)
         {
             _editor.Flush(_target, ctx.NowMs);  // a gesture left behind applies before the page changes
+            // the owner left: its row's count and marker are read again now, not in its turn
+            if (OwnerOf(_route) is { } left) _known.Remove(left);
+            _owners = null;
+            _form = null;
             _route = ctx.Route;
             _confirmReset = null;
-            _lastFocus = _lastHover = null;
+            _lastFocus = _lastHover = _focusField = null;
+            _inspector.HasFocus = false;
             if (OwnerOf(_route) is null) _inspected = null;
         }
         var t = UiGameLook.Tokens;
@@ -98,6 +122,13 @@ internal sealed partial class PageSettings : IKilnPage
         if (_confirmReset is not null)
         {
             _confirmReset = null;  // the safe choice: keep the settings
+            return true;
+        }
+        // the inspector's controls have the focus: back to the field it explains, then the form, the directory, the rail
+        if (OwnerOf(ctx.Route) is not null && _inspector.HasFocus && _inspected is { } field)
+        {
+            _inspector.HasFocus = false;
+            _focusField = field;
             return true;
         }
         _editor.Flush(_target, ctx.NowMs);
@@ -130,13 +161,37 @@ internal sealed partial class PageSettings : IKilnPage
 
     // ---- the directory (plate 02) ----
 
-    private List<SettingsOwner> Owners(double nowMs)
+    // The directory's owners. Which owners there are is read twice a second; an owner new to the list is read at once, and one
+    // owner a frame is read again (its count and marker), so a long list of mods with many settings never costs one frame all
+    // of it (a config's entries and the fields made of them are built anew on each read).
+    internal List<SettingsOwner> Owners(double nowMs)
     {
-        // what a row shows (counts, markers) is read twice a second: a config's entries are rebuilt on each read
-        if (_owners is null || nowMs - _ownersAt > 500 || nowMs < _ownersAt)
+        if (nowMs - _idsAt > 500 || nowMs < _idsAt)
         {
-            _owners = SettingsOwners.All();
-            _ownersAt = nowMs;
+            _idsAt = nowMs;
+            var ids = SettingsOwners.Ids();
+            if (!ids.SequenceEqual(_ids)) _owners = null;
+            _ids = ids;
+            foreach (var gone in _known.Keys.Where(k => Array.IndexOf(_ids, k) < 0).ToArray()) _known.Remove(gone);
+        }
+        else if (_owners is not null && _ids.Length > 0)
+        {
+            var at = _next++ % _ids.Length;
+            if (_next >= _ids.Length) _next = 0;
+            if (SettingsOwners.Source(_ids[at]) is { } src)
+            {
+                var o = src.Owner();
+                _known[o.Id] = o;
+                var i = _owners.FindIndex(x => x.Id == o.Id);
+                if (i >= 0) _owners[i] = o;
+            }
+        }
+        if (_owners is null)
+        {
+            foreach (var id in _ids)
+                if (!_known.ContainsKey(id) && SettingsOwners.Source(id) is { } src)
+                    _known[id] = src.Owner();
+            _owners = _ids.Where(_known.ContainsKey).Select(id => _known[id]).ToList();
         }
         return _owners;
     }
@@ -276,9 +331,24 @@ internal sealed partial class PageSettings : IKilnPage
 
     // ---- an owner's form (plates 16, 17) ----
 
+    /// <summary>The open form's owner: read again <see cref="FormRefreshMs"/> after the last read, and at once after a change made
+    /// through the page or an edit the tick saved or refused (its value, its reason).</summary>
+    internal SettingsOwner FormOwner(ISettingsSource src, double nowMs)
+    {
+        var seen = (_target.Revision, ConfigScreens.Revision);
+        if (_form is null || seen != _formSeen || nowMs - _formAt >= FormRefreshMs || nowMs < _formAt)
+        {
+            _form = src.Owner();
+            _formPlan = SettingsEditor.ResetPlan(_form.Fields);
+            _formAt = nowMs;
+            _formSeen = seen;
+        }
+        return _form;
+    }
+
     private void DrawForm(UiDraw ui, ShellPageContext ctx, UiTokens t, string id, ISettingsSource src)
     {
-        var owner = src.Owner();
+        var owner = FormOwner(src, ctx.NowMs);
         var s = ctx.Scale;
         var c = ctx.Content;
         var gutter = t.Metric(UiMetric.Gutter) * s;
@@ -367,6 +437,10 @@ internal sealed partial class PageSettings : IKilnPage
         string? focusedNow = null, hoveredNow = null;
         var defaultFocus = ctx.WantsDefaultFocus();
         var firstEditable = owner.Fields.FirstOrDefault(f => f.Editable)?.Key;
+        // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
+        // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
+        var wanted = ctx.Nav.FocusWanted;
+        float bandY0 = clipY0 - (clipY1 - clipY0), bandY1 = clipY1 + (clipY1 - clipY0);
         var y = b.ScreenY;
         foreach (var f in owner.Fields)
         {
@@ -375,11 +449,19 @@ internal sealed partial class PageSettings : IKilnPage
                 // plate 16: the first caption's middle 14 units under the region's top, a later one 25 under the row before
                 section = sec;
                 var cy = y + (first ? 14 : 25) * s;
-                SettingsDraw.Divider(ui, x0, cy, sec, s);
+                if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, sec, s);
                 y = cy + CaptionToField * s;
             }
             first = false;
             var rowH = FieldRow * s + (f.Error is not null ? 22 * s : 0);
+            var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || f.Key == _focusField || defaultFocus && f.Key == firstEditable ||
+                       wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
+                       w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
+            if (!keep)
+            {
+                y += rowH;
+                continue;
+            }
             if (f.Key == _inspected)
             {
                 ui.DrawRect(UiLayer.Window, x0 - pad, y, x1 + pad, y + rowH, t[UiToken.Selected]);
@@ -440,7 +522,11 @@ internal sealed partial class PageSettings : IKilnPage
         if (f.Error is { } err) SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
         var key = FieldKey(f.Key);
-        if (ctx.WantsFocus(key) || defaultFocus) ui.FocusKeyboardHere();
+        if (ctx.WantsFocus(key) || defaultFocus || _focusField == f.Key)
+        {
+            ui.FocusKeyboardHere();
+            if (_focusField == f.Key) _focusField = null;  // Back from the inspector: the field it explained
+        }
         var ch = ControlHeight(f) * s;
         float cx0 = x1 - cw, cy0 = y + (h - ch) / 2, cx1 = x1, cy1 = cy0 + ch;
         var id = "##" + f.Key;
@@ -544,9 +630,9 @@ internal sealed partial class PageSettings : IKilnPage
                 y = SettingsDraw.Paragraph(ui, t, about, GameTextStyle.UiBody, UiToken.Sub, x0, y, x1 - x0, s);
             SettingsDraw.MoveTo(ui, x0, y + 24 * s);
             var bottom = y + 24 * s;
-            for (var i = 0; i < row.Actions.Buttons.Count; i++)
+            for (var i = 0; i < row.Buttons.Count; i++)
             {
-                var a = row.Actions.Buttons[i];
+                var a = row.Buttons[i];
                 if (i > 0) ui.SameLine(0, 14 * s);
                 var key = $"action:{r}:{i}";
                 if (ctx.WantsFocus(key)) ui.FocusKeyboardHere();
@@ -559,6 +645,9 @@ internal sealed partial class PageSettings : IKilnPage
             y = bottom;
             if (SettingsActions.Status(row) is { Length: > 0 } status)
                 y = SettingsDraw.Paragraph(ui, t, status, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 18 * s, x1 - x0, s);
+            // a callback of the row threw (logged once to the mod's log): said here, in words
+            if (SettingsActions.ErrorOf(row) is { } failed)
+                y = SettingsDraw.Paragraph(ui, t, failed, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, x1 - x0, s);
         }
         return y;
     }
@@ -569,7 +658,7 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         ui.DrawRect(UiLayer.Window, px + 30 * s, barY, pr - 30 * s, barY + 1 * s, t[UiToken.Rule]);
         SettingsDraw.MoveTo(ui, px + 30 * s, barY + 23 * s);
-        var plan = SettingsEditor.ResetPlan(owner.Fields);
+        var plan = _formPlan;  // read with the owner (FormOwner)
         if (_confirmReset is { } yes)
         {
             if (plan.Count == 0)

@@ -94,23 +94,41 @@ internal static class SettingsOwners
 
     private static bool GraphicsShown => GraphicsListed ?? GraphicsTools.Available;
 
+    /// <summary>The owner ids the directory lists now: Kiln, Graphics (where Kiln's graphics tools are), then each mod's
+    /// (<see cref="IdOf"/>). Cheap: no owner is read.</summary>
+    internal static string[] Ids()
+    {
+        var ids = new List<string> { KilnId };
+        if (GraphicsShown) ids.Add(GraphicsId);
+        foreach (var m in ModIds())
+            if (m != KilnId) ids.Add(IdOf(m));  // an action row added for "kiln" has no page of its own
+        return [.. ids];
+    }
+
     /// <summary>Every owner now: Kiln, Graphics (where Kiln's graphics tools are), then each mod.</summary>
     internal static List<SettingsOwner> All()
     {
-        var list = new List<SettingsOwner> { Kiln.Owner() };
-        if (GraphicsShown) list.Add(Graphics.Owner());
-        foreach (var m in ModIds())
-            if (Source(IdOf(m)) is { } s) list.Add(s.Owner());
+        var list = new List<SettingsOwner>();
+        foreach (var id in Ids())
+            if (Source(id) is { } s) list.Add(s.Owner());
         return list;
     }
 
     /// <summary>The page's target: applies a change to an owner's field.</summary>
     internal sealed class Target : ISettingsTarget
     {
-        public void Set(string owner, string key, object value) => Source(owner)?.Set(key, value);
+        /// <summary>Counts the changes applied through it (the page reads the form again after one).</summary>
+        public long Revision { get; private set; }
+
+        public void Set(string owner, string key, object value)
+        {
+            Revision++;
+            Source(owner)?.Set(key, value);
+        }
     }
 
-    /// <summary>A mod's name as the menu shows it: its manifest's name, else its config's owner's, else its id.</summary>
+    /// <summary>A mod's name as the menu shows it: its manifest's name, else its config's owner's, else its id in words (a row
+    /// added for a mod Kiln does not know: never the raw id).</summary>
     internal static string ModName(string modId)
     {
         try
@@ -123,7 +141,7 @@ internal static class SettingsOwners
             if (Config.All.FirstOrDefault(f => f.ModId == modId)?.Owner?.Info.Name is { Length: > 0 } n) return n;
         }
         catch (Exception) { }
-        return modId;
+        return SettingsText.Humanize(modId);
     }
 
     /// <summary>A mod's place in the load order: Kiln's mod list, else the Mods page's catalog (a mod of another engine);
@@ -198,7 +216,10 @@ internal static class SettingsOwners
                 Step = 20, LiveDrag = false,
             });
             var blur = files.FirstOrDefault(f => f.Id == "backdrop-client");
-            if (blur?.Entries.FirstOrDefault(e => e.Path == "blurBehindMenus") is { } be)
+            ConfigEntry? be = null;
+            try { be = blur?.Entries.FirstOrDefault(e => e.Path == "blurBehindMenus"); }
+            catch (Exception) { }  // a config that cannot be read now: not shown this time (ConfigFields.Of skips it too)
+            if (blur is not null && be is not null)
                 fields.Add(ConfigFields.Field(blur, be, ConfigScreens.ReadOnly(blur), look) with
                 {
                     Label = KilnText.T("settingspage.kiln.blur"), Description = KilnText.T("settingspage.kiln.blur_about"),

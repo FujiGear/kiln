@@ -59,12 +59,17 @@ internal sealed class SettingsInspector
     private string _exactKey = "", _exact = "";
     private string? _exactError;
 
+    /// <summary>A control of the panel had the keyboard / controller focus when it was drawn last ("# Show raw ID", the exact
+    /// value's field): Back then returns the focus to the form's field before it leaves the form.</summary>
+    internal bool HasFocus { get; set; }
+
     /// <summary>Draws the panel at the cursor, <paramref name="widthUnits"/> x <paramref name="heightUnits"/>, about
     /// <paramref name="f"/> (null: the owner has no fields; the panel says so). <paramref name="apply"/> applies a value
     /// typed in the exact-value field; <paramref name="typed"/> reads such a text (null: not a value the field takes).</summary>
     public void Draw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
         Action<string, object> apply, Func<string, string, object?> typed, float widthUnits, float heightUnits)
     {
+        HasFocus = false;
         if (!ui.BeginGamePanel("kiln.settings.inspector", UiPanelStyle.Framed, widthUnits, heightUnits)) return;
         var panel = ui.Cursor;
         var inside = SettingsDraw.BeginInside(ui, "kiln.settings.inspector.in", scroll: true);
@@ -108,6 +113,7 @@ internal sealed class SettingsInspector
         // the raw id on demand (DESIGN.md: ids only in a raw "#" view), at the caption line's end
         ui.PlaceNextWidget(x1 - Math.Min(w * 0.45f, 190 * s), top + 141 * s, x1, top + 169 * s);
         ui.CheckOption(KilnText.T("settingspage.inspector.raw") + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        if (ui.LastWidget.Focused) HasFocus = true;
         var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
         y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiBody, s);
@@ -173,6 +179,7 @@ internal sealed class SettingsInspector
         ui.TextBox("##exact", ref _exact, "", 32, new UiWidgetOptions { Error = _exactError });
         var st = ui.LastWidget;
         if (st.Active) ctx.HoldKeys();
+        if (st.Focused || st.Active) HasFocus = true;
         if (st.Submitted)
         {
             if (typed(f.Key, _exact) is { } v)

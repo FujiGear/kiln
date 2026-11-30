@@ -268,6 +268,14 @@ internal static unsafe class PlayerLook
         }
     }
 
+    /// <summary>Writes a change that still waits for its half second now: a mod's unload (UiEngine.Retire), which the game's quit
+    /// is too, so a change made just before quitting is kept (the Settings page applies each change as it is made). Not on the
+    /// render thread.</summary>
+    internal static void FlushSave()
+    {
+        if (_savePending) SaveNow();
+    }
+
     private static void SaveNow()
     {
         try

@@ -388,11 +388,45 @@ internal sealed class SettingsEditor
 /// <summary>The form's words.</summary>
 internal static class SettingsText
 {
+    // the words of the keys seen (a form is built again a few times a second: its words are made once); any thread
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Words = new(StringComparer.Ordinal);
+
     /// <summary>A key in words: "trackingRadius" "Tracking radius", "max_FPS" "Max FPS", "DimOnly" "Dim only", "pvp.enabled"
     /// "Enabled" (the last part of a path). Capitals runs stay (acronyms); the first word starts with a capital.</summary>
     public static string Humanize(string? key)
     {
         if (string.IsNullOrWhiteSpace(key)) return "";
+        if (Words.TryGetValue(key, out var known)) return known;
+        var words = MakeWords(key);
+        if (Words.Count > 8192) Words.Clear();
+        Words[key] = words;
+        return words;
+    }
+
+    /// <summary>A section path in words, its parts joined by " · " ("map.compass": "Map · Compass").</summary>
+    public static string SectionWords(string path)
+    {
+        if (Words.TryGetValue("\u0001" + path, out var known)) return known;
+        var words = string.Join(" · ", path.Split('.').Select(Humanize));
+        if (Words.Count > 8192) Words.Clear();
+        Words["\u0001" + path] = words;
+        return words;
+    }
+
+    /// <summary>Why a value was refused, in words for the form: a config's message without its id ("flame-altars-client: ") and
+    /// with the entry's quoted key path ("'mapAndCompass.trackingRadius'") as the setting's name (<paramref name="label"/>);
+    /// starts with a capital.</summary>
+    public static string Reason(string error, string configId, string path, string label)
+    {
+        var r = error.Trim();
+        if (r.StartsWith(configId + ":", StringComparison.OrdinalIgnoreCase)) r = r[(configId.Length + 1)..].TrimStart();
+        foreach (var q in new[] { "\"", "'" })
+            r = r.Replace(q + path + q, label, StringComparison.OrdinalIgnoreCase);
+        return r.Length == 0 ? r : char.ToUpper(r[0], CultureInfo.CurrentCulture) + r[1..];
+    }
+
+    private static string MakeWords(string key)
+    {
         var k = key.Trim();
         var dot = k.LastIndexOf('.');
         if (dot >= 0 && dot < k.Length - 1) k = k[(dot + 1)..];
@@ -558,8 +592,9 @@ internal static class ConfigFields
     public static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption)
     {
         var dot = e.Path.LastIndexOf('.');
-        var section = dot > 0 ? string.Join(" · ", e.Path[..dot].Split('.').Select(SettingsText.Humanize)) : fileCaption;
+        var section = dot > 0 ? SettingsText.SectionWords(e.Path[..dot]) : fileCaption;
         var kind = KindOf(e);
+        var label = SettingsText.Humanize(e.Path);
         var locked = e.FromServer ? KilnText.T("settingspage.locked.server") : readOnly is null ? null : KilnText.T("settingspage.locked.server_config");
         var who = e.FromServer || readOnly is not null ? SettingWho.Server : f.Kind == ConfigKind.Server ? SettingWho.Host : SettingWho.Player;
         var step = kind == SettingKind.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
@@ -568,7 +603,7 @@ internal static class ConfigFields
         return new SettingField
         {
             Key = Key(f, e),
-            Label = SettingsText.Humanize(e.Path),
+            Label = label,
             Description = e.Comment,
             Section = section,
             Kind = kind,
@@ -585,7 +620,7 @@ internal static class ConfigFields
             Choices = kind == SettingKind.Choice ? e.Options.Select(o => new SettingChoice(o, SettingsText.Humanize(o))).ToArray() : [],
             Locked = locked,
             Who = who,
-            Error = ConfigScreens.ErrorOf(f, e.Path),
+            Error = ConfigScreens.ErrorOf(f, e.Path) is { } refused ? SettingsText.Reason(refused, f.Id, e.Path, label) : null,
             Hint = e.Type switch
             {
                 "duration" => KilnText.T("config.hint.duration"),
@@ -656,7 +691,9 @@ internal static class ConfigFields
         var slash = key.IndexOf('/');
         if (slash <= 0) return null;
         var f = files.FirstOrDefault(x => x.Id == key[..slash]);
-        var e = f?.Entries.FirstOrDefault(x => string.Equals(x.Path, key[(slash + 1)..], StringComparison.OrdinalIgnoreCase));
+        ConfigEntry? e;
+        try { e = f?.Entries.FirstOrDefault(x => string.Equals(x.Path, key[(slash + 1)..], StringComparison.OrdinalIgnoreCase)); }
+        catch (Exception) { return null; }
         return e is not null && ConfigScreens.TryNumber(e, text, out var v) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : null;
     }
 }
