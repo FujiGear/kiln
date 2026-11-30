@@ -15,3 +15,6 @@ names	PlayerStateId.X	docs/kiln/modding/player-states.md	a placeholder: X stands
 names	AffixBlock.OnHit	docs/kiln/modding/affixes.md	deliberate: the row says an affix block's OnHit WOULD run an effect, which is not built (the 'not yet' list)
 names	Build.CarveTerrain	docs/kiln/services/terrain-tool-carving.md	deliberate: the page says there is no such entry point
 names	UiDraw.ItemDetail	docs/kiln/ui.md	deliberate: the page says there is no such panel
+names	UiWindowOptions.Backdrop	docs/kiln/*.md	TODO(ui-docs): on dev32/ui-b4 (in review), not yet merged into dev32/ui; remove this line when it is
+names	Ui.AddSettingsActions	docs/kiln/modding/*.md	TODO(ui-docs): on dev32/ui-c3 (in review), not yet merged into dev32/ui; remove this line when it is
+names	Ui.Confirm	docs/kiln/modding/game-look-ui.md	TODO(ui-docs): on dev32/int32 (EMBER #14c), not yet merged into dev32/ui; remove this line when it is

@@ -103,8 +103,8 @@ its developer tools do. Kiln.Ui: `UiBackdrop.cs`; [ui.md](../ui.md#the-world-beh
   same white: its 1.0 is 80 cd/m², so 203 cd/m² is 2.54). The blur and the look run in linear light and are encoded back, so HDR is right
   and both HDR swapchains look the same: a 10000 cd/m² highlight behind a menu stays under SDR white.
 
-**The setting** `blurBehindMenus` (`On`, `DimOnly`, `Off`): Kiln's config `kiln/config/backdrop-client.json`, on the Mods page under
-**Kiln settings**.
+**The setting** `blurBehindMenus` (`On`, `DimOnly`, `Off`): Kiln's config `kiln/config/backdrop-client.json`, in game
+**Settings > Kiln > Blur behind menus** (On, Dim only, Off).
 
 **Where it steps down by itself**
 - The blur's images cannot be made: dimmed only (`screen: the blur cannot run (<why>): the backdrop is dimmed only`).

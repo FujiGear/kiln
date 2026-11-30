@@ -932,14 +932,20 @@ guide: [registries/README.md](registries/README.md).
 
 <a id="kilnx033"></a>
 ## KILNX033: the in-game UI rebuild
-**What.** The code uses the API of Kiln's rebuilt in-game UI (the game's own look), for example its foundation in
-Kiln.Ui: `UiGameLook` (tokens, the one UI scale, the game's UI art by field name, the game's UI sounds), `UiTokens`,
-`UiTokenOverride`, `UiDraw.TokenOverride`, `UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`,
-`UiDraw.StyledText`, the type styles `GameTextStyle.UiScreenTitle` to `GameTextStyle.UiPlaceholder` and
-`UiFont.GameItalic` / `GameBoldItalic`. They are `[Experimental("KILNX033")]` while the rebuild lands (mod icons, the
-widget set and the typed configs' display tags for the Settings form, `[Swatch]`, `[ItemIcon]` and `RangeAttribute.Unit`
-([config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)), carry the same id): names and token sets can
-still change.
+**What.** The code uses the API of Kiln's in-game UI rebuilt in the game's own look (the guide:
+[game-look-ui.md](game-look-ui.md)). One id covers all of it: the foundation (`UiGameLook` with its tokens, the one UI
+scale `UiGameLook.Scale`, the game's UI art, menu sounds and controller glyphs; `UiTokens`, `UiTokenOverride`,
+`UiDraw.TokenOverride`, `UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`, `UiDraw.StyledText`,
+`UiDraw.MeasureStyledText`, the type styles `GameTextStyle.UiScreenTitle` to `GameTextStyle.UiPlaceholder`,
+`UiFont.GameItalic` / `GameBoldItalic`), the widget set on `UiDraw` (`ActionButton`, `Toggle`, `ValueSlider`, `ListRow`
+and the rest, with `UiWidgetOptions`, `UiScrollList`, `UiHint` and `UiWidgets`), `UiLetterBoard` and the controller keys
+`UiKey.GamepadB`, `GamepadLT`, `GamepadRT`, a window's `UiWindowOptions.Backdrop`, mod icons (`ModIcons`, `ModIcon`,
+`ModInfo.Icon`), a mod's action buttons in Kiln's Settings (`Ui.AddSettingsActions`, `UiSettingsActions`) and the
+typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`:
+[config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)). They are
+`[Experimental("KILNX033")]` while the rebuild settles: names, token sets and widget options can still change. What every
+mod gets without opting in (its windows' new frame, the new toasts) is not
+behind the id.
 
 **Since when.** 0.2.0-dev.32.2.
 

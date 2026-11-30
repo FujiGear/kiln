@@ -108,7 +108,7 @@ single short word that is easy to type with your language's keyboard or input me
 A file there wins over the launcher's built-in file of the same language, so you can test changes to a translation
 the launcher already ships. A broken file is named under the reload button with what is wrong.
 
-**In game:** put the file in `<game>/kiln/locales/` and choose the language in game (Mods, Kiln settings, Language) or
+**In game:** put the file in `<game>/kiln/locales/` and choose the language in game (Settings, Kiln, Language) or
 in the launcher's Settings, Language, "Kiln in game" (both set kiln.json `ui.language`; "Same as the game" follows the
 game's own language). [translating-game.md](translating-game.md) has the details, the CJK fonts and a preview without
 the game.
