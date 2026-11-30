@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The client's side of Kiln's server windows (docs/kiln/services/server-ui.md). It keeps only what is on screen:
 //  - A Hello (the server's key, a nonce) gets a fresh X25519 key pair for this connection and a HelloAck; a new Hello or
-//    the link's loss forgets everything (keys, pages, links).
+//    the link's loss forgets everything (keys, pages, links). The same Hello again (the server had no answer: ours was lost)
+//    gets the same answer again.
 //  - A page is taken only for a window the player opened here (a server can never pop one up), and only under the current
 //    nonce. A Sensitive link is opened with this connection's private key into a pinned buffer kept while the window is
 //    open; it is never logged and never put in a string until the player opens or copies it.
@@ -56,7 +57,7 @@ internal sealed class ServerUiClient
     private readonly object _gate = new();
     private string? _nonceHex;
     private byte[]? _nonce, _serverKey, _keyId, _clientPrivate, _clientPublic, _clientKeyId;
-    private bool _acked, _sentOff;
+    private bool _acked, _sentOff, _answerAgain;
     private ulong _nextId = 1;
     private WindowEntry[] _windows = [];
     private readonly Dictionary<string, Shown> _open = new(StringComparer.Ordinal);
@@ -96,18 +97,26 @@ internal sealed class ServerUiClient
         if (!CryptographicOperations.FixedTimeEquals(ServerUiWire.KeyId(key), Convert.FromHexString(m.KeyId!))) return;
         lock (_gate)
         {
-            if (m.Nonce == _nonceHex) return;  // the same hello again: keep the key and the ids
-            ForgetLocked();
-            _nonceHex = m.Nonce;
-            _nonce = Convert.FromHexString(m.Nonce!);
-            _serverKey = key;
-            _keyId = ServerUiWire.KeyId(key);
-            _clientPrivate = GC.AllocateArray<byte>(32, pinned: true);
-            X25519.NewPrivateKey(_clientPrivate);
-            _clientPublic = new byte[32];
-            X25519.PublicKey(_clientPrivate, _clientPublic);
-            _clientKeyId = ServerUiWire.KeyId(_clientPublic);
-            _nextId = 1;
+            if (m.Nonce == _nonceHex)
+            {
+                // the same hello again: keep the key and the ids. The server says it again only while it has no answer
+                // from this game (ours was lost on the way): the pump gives the same answer again
+                _answerAgain = _acked;
+            }
+            else
+            {
+                ForgetLocked();
+                _nonceHex = m.Nonce;
+                _nonce = Convert.FromHexString(m.Nonce!);
+                _serverKey = key;
+                _keyId = ServerUiWire.KeyId(key);
+                _clientPrivate = GC.AllocateArray<byte>(32, pinned: true);
+                X25519.NewPrivateKey(_clientPrivate);
+                _clientPublic = new byte[32];
+                X25519.PublicKey(_clientPrivate, _clientPublic);
+                _clientKeyId = ServerUiWire.KeyId(_clientPublic);
+                _nextId = 1;
+            }
         }
         Pump();
     }
@@ -317,6 +326,9 @@ internal sealed class ServerUiClient
                     _windows = [];
                     _listVersion++;
                 }
+                else if (_answerAgain && _acked)
+                    ack = new ServerUiWire.HelloAck(_nonceHex, Convert.ToHexStringLower(_clientPublic!), _sentOff);  // the same answer
+                _answerAgain = false;
             }
         }
         if (ack is not null) Send(ack);
@@ -359,7 +371,7 @@ internal sealed class ServerUiClient
         while (_outbox.TryDequeue(out _)) { }
         if (_clientPrivate is not null) CryptographicOperations.ZeroMemory(_clientPrivate);
         _clientPrivate = _clientPublic = _clientKeyId = _serverKey = _keyId = _nonce = null;
-        _acked = _sentOff = false;
+        _acked = _sentOff = _answerAgain = false;
     }
 
     /// <summary>Tests: what this client would bind into a secret's seal (nonce bytes, key id).</summary>

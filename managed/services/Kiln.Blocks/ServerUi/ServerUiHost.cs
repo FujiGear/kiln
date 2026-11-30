@@ -3,8 +3,8 @@
 // (a server's network handlers run there, and so does the end-of-dispatch drain), except the completion of a mod's async
 // Submit, which only queues itself for the next drain.
 //  - Identity: a connection's player is the one the game gave the connection, never a message field. Each association
-//    (connection, player) gets a fresh 16-byte nonce in a Hello with the server's key; a message under another nonce is
-//    refused and never runs.
+//    (connection, player) gets a fresh 16-byte nonce in a Hello with the server's key, said again until the game answers
+//    (a Hello at the join can be lost); a message under another nonce is refused and never runs.
 //  - Replay: per nonce a high-water submit id. A new id above it advances it before any other check; an id at or below it is
 //    refused and never runs. Secrets' AAD binds nonce, id, revision, key id and the player's SteamID64.
 //  - Each submit is checked twice: on arrival (window open and registered, Visible now, the latest revision sent to this
@@ -28,6 +28,10 @@ internal sealed class ServerUiHost
     internal int SubmitsPerSecond = 2, SubmitBurst = 2, MaxQueuedPerPeer = 8, MaxOpenPerPeer = 4, MaxStartsPerDrain = 16;
     internal int OpensPerSecond = 2, OpenBurst = 4;
     internal long QueueMs = 5_000, ListEveryMs = 2_000, HintEveryMs = 60_000;
+    /// <summary>A Hello the game has not answered is said again (same nonce): this long after the first, doubling up to the
+    /// most. A Hello sent at the join can be lost before the player's game takes it (0.2.0-dev.31.35, a real client on a
+    /// dedicated server), and a game with server windows off never answers.</summary>
+    internal long HelloAgainMs = 2_000, HelloAgainMaxMs = 30_000;
 
     // ---- seams ----
     internal Func<long> Clock = static () => Environment.TickCount64;
@@ -158,6 +162,7 @@ internal sealed class ServerUiHost
         public readonly HashSet<string> Running = new(StringComparer.Ordinal);
         public byte[]? ClientKey, ClientKeyId;
         public bool HelloSent, Acked, Off, Retired;
+        public long HelloAt, HelloEvery;
         public ulong HighWater;
         public string? ListSignature;
         public long ListAt;
@@ -195,7 +200,8 @@ internal sealed class ServerUiHost
         foreach (var conn in _peers.Keys.Where(c => seen is null || !seen.Contains(c)).ToList()) Retire(conn);
     }
 
-    /// <summary>A connection with a player: its nonce (hex), made (and said in a Hello) when the association is new.</summary>
+    /// <summary>A connection with a player: its nonce (hex), made (and said in a Hello) when the association is new, and said
+    /// again while the game has not answered it (<see cref="HelloAgainMs"/>).</summary>
     public string Associate(object connection, EntityId player)
     {
         if (player.IsNone) throw new ArgumentException("no player", nameof(player));
@@ -203,7 +209,7 @@ internal sealed class ServerUiHost
         {
             if (p.Player == player)
             {
-                if (!p.HelloSent) p.HelloSent = Send(connection, new ServerUiWire.Hello(p.NonceHex, _serverKeyHex, _keyIdHex));
+                if (!p.Acked) SayHello(p);
                 return p.NonceHex;
             }
             Retire(connection);
@@ -211,8 +217,22 @@ internal sealed class ServerUiHost
         p = new Peer(connection, player, RandomNumberGenerator.GetBytes(16), new Bucket(SubmitsPerSecond, SubmitBurst, Clock()), new Bucket(OpensPerSecond, OpenBurst, Clock()));
         _peers[connection] = p;
         _order.Add(p);
-        p.HelloSent = Send(connection, new ServerUiWire.Hello(p.NonceHex, _serverKeyHex, _keyIdHex));
+        SayHello(p);
         return p.NonceHex;
+    }
+
+    // Until it went out once: every call (each server step). After: again while unanswered, 2 s after the first, doubling
+    // to every 30 s. The game keeps its key for a Hello it has (same nonce) and answers it again.
+    private void SayHello(Peer p)
+    {
+        var now = Clock();
+        if (p.HelloSent && now - p.HelloAt < p.HelloEvery) return;
+        if (!Send(p.Connection, new ServerUiWire.Hello(p.NonceHex, _serverKeyHex, _keyIdHex))) return;
+        if (p.HelloSent && p.HelloEvery == HelloAgainMs)
+            Note($"server-ui: the game of {p.Player} did not answer its hello in {HelloAgainMs / 1000} s: said again (until it answers, at most every {HelloAgainMaxMs / 1000} s)");
+        p.HelloEvery = p.HelloSent ? Math.Min(p.HelloEvery * 2, HelloAgainMaxMs) : HelloAgainMs;
+        p.HelloSent = true;
+        p.HelloAt = now;
     }
 
     /// <summary>The connection is gone, or its player is.</summary>
@@ -253,6 +273,7 @@ internal sealed class ServerUiHost
             p.ClientKey = Convert.FromHexString(m.ClientKey!);
             p.ClientKeyId = ServerUiWire.KeyId(p.ClientKey);
             p.Acked = true;
+            Note($"server-ui: the game of {p.Player} answered its hello: server windows {(m.Off ? "off" : "on")} there");
         }
         else if (m.ClientKey is { Length: > 0 } && !string.Equals(m.ClientKey, Convert.ToHexStringLower(p.ClientKey!), StringComparison.Ordinal))
         {
