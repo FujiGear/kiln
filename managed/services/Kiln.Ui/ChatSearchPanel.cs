@@ -26,17 +26,17 @@ internal static unsafe class ChatSearchPanel
 
         var count = (int)input.Count;
         var rows = Math.Max(1, count);
-        var (x, y, width, height) = ChatCompletionDisplayRules.PopupRect(
-            ui, input.X, input.Y, input.Width, input.Height, rows, extraHeaderHeight: 36f);
-        var rowHeight = 40f * ui.Scale;
         // The non-focusable list does not steal Enter/Tab/Escape from the
         // native chat key router. Same flags and player theme as completion.
         const uint flags = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
                            (1u << 8) | (1u << 12) | (1u << 18) | (1u << 19);
         var hovered = false;
-        ui.PushStyleRaw(UiStyle.Player);
+        ui.PushStyleRaw(UiStyle.Player);  // first: the sizes below are at the look's scale, as its text (Ui.Scale is the look's)
         try
         {
+            var (x, y, width, height) = ChatCompletionDisplayRules.PopupRect(
+                ui, input.X, input.Y, input.Width, input.Height, rows, extraHeaderHeight: 36f);
+            var rowHeight = 40f * ui.Scale;
             ui.NextWindowPos(x, y, 1);
             ui.NextWindowSize(width, height, 1);
             if (ui.BeginWindowNoClose(KilnText.T("chat.search.title") + "###kiln.chat.search", flags))

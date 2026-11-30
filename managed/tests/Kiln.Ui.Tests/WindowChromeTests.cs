@@ -28,6 +28,14 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static int _ends;
     private static readonly List<uint> Classic = [];
     private static readonly List<uint> Styles = [];
+    private static readonly List<float> FontSizes = [];
+    private static int _fontPops;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PushFontSize(float size) => FontSizes.Add(size);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void PopFontSize() => _fontPops++;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void PushClassic(uint style) => Classic.Add(style);
@@ -80,6 +88,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         _previous = Backend.Current;
         FakeUiTable.Install();
         FakeUiTable.Table->Base.Base.Base.PushStyle = &PushStyle;  // kiln.ui's push_style, recorded
+        FakeUiTable.Table->Base.PushFontSize = &PushFontSize;
+        FakeUiTable.Table->Base.PopFontSize = &PopFontSize;
         _table = (ChromeNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ChromeNative.Table));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(ChromeNative.Table), Version = 1 };
         _table->Begin = &Begin;
@@ -99,6 +109,8 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Begun.Clear();
         Classic.Clear();
         Styles.Clear();
+        FontSizes.Clear();
+        _fontPops = 0;
         _scale = 0;
         _beginResult = ChromeNative.Visible;
         _ends = 0;
@@ -241,11 +253,67 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(new uint[] { 2, 1 }, Classic);
         Assert.Equal(new uint[] { 0, 2, 2 }, Styles);
         ui.RestoreLooks(0);
-        // their panels are sized at the DPI scale their classic look has, the redesign's at the look's
-        ui.Frame = new UiNative.Frame { DpiScale = 1.25f };
-        Assert.Equal(1.25f, UiWindowChrome.ScaleFor(old, 2f, ui));
-        Assert.Equal(2f, UiWindowChrome.ScaleFor(current, 2f, ui));
-        Assert.Equal(2f, UiWindowChrome.ScaleFor(null, 2f, ui));
+    }
+
+    [Fact]
+    public void An_older_mods_own_look_switch_gives_the_classic_look()
+    {
+        // ui.Look(UiStyle.Game) inside a mod made for an older mod API: the game look it had (push_classic), not the redesign's
+        var old = Mod("old-editor", new Version(0, 2, 34));
+        var current = Mod("new-ledger", new Version(0, 2, 35));
+        var ui = UiEngine.DrawContext;  // a scope ends the look on the engine's UiDraw
+        ui.Frame = new UiNative.Frame { DpiScale = 1, Number = 11 };
+        var outer = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = old;
+            using (ui.Look(UiStyle.Game)) { }
+            using (ui.Look(UiStyle.Kiln)) { }
+            ModContext.CurrentMod = current;
+            using (ui.Look(UiStyle.Game)) { }
+            ModContext.CurrentMod = null;  // Kiln's own
+            using (ui.Look(UiStyle.Player)) { }
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+        Assert.Equal(new uint[] { 1 }, Classic);
+        Assert.Equal(new uint[] { 0, 1, 2 }, Styles);
+        Assert.Equal(0, ui.LookDepth);
+    }
+
+    [Fact]
+    public void An_older_mods_config_page_keeps_its_look_scale_and_text_size_inside_kilns_menu()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var old = Mod("old-editor", new Version(0, 2, 34));
+        var current = Mod("new-ledger", new Version(0, 2, 35));
+        var ui = new UiDraw();
+        ui.Frame = new UiNative.Frame { DpiScale = 1.25f, Number = 13 };
+        _scale = 1.25f;  // the classic look is at the DPI scale: its Ui.Scale
+        float seenScale = 0;
+        ModContext? seenMod = null;
+        Assert.True(UiWindowChrome.InvokeModPage(ui, old, d =>
+        {
+            seenScale = d.Scale;
+            seenMod = ModContext.CurrentMod;
+        }, "config page old-editor"));
+        Assert.Equal(new uint[] { 2 }, Classic);         // the classic player's look, as Kiln's menu had in 0.2.0-dev.32.1
+        Assert.Equal(new[] { 16f / 1.25f }, FontSizes);  // the text at the size around it (16 px): 16 px again at its scale
+        Assert.Equal(1, _fontPops);
+        Assert.Equal(1.25f, seenScale);
+        Assert.Same(old, seenMod);
+        Assert.Equal(0, ui.LookDepth);                   // taken off after the page
+        // Kiln's own pages and a mod made for the redesign: in the look around them
+        Assert.True(UiWindowChrome.InvokeModPage(ui, current, _ => { }, "config page new-ledger"));
+        Assert.True(UiWindowChrome.InvokeModPage(ui, null, _ => { }, "config page kiln"));
+        Assert.Single(Classic);
+        Assert.Single(FontSizes);
+        // a page that throws: false, and its look and text size still go
+        Assert.False(UiWindowChrome.InvokeModPage(ui, old, _ => throw new InvalidOperationException("page"), "config page old-editor"));
+        Assert.Equal(2, _fontPops);
+        Assert.Equal(0, ui.LookDepth);
     }
 
     [Fact]
@@ -338,5 +406,13 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(2, HudLines.Count);
         UiHudLook.Draw(HudAnchor.BottomRight, [("x", Color.White)]);
         Assert.Equal(8u, HudLines[^1].Anchor);
+        // a text with line breaks is several lines of the box, in its colour (as ImGui drew it before)
+        HudLines.Clear();
+        UiHudLook.Draw(HudAnchor.TopRight, [("Wind 12 m/s\r\nGusts 20", Color.Yellow), ("Calm", Color.White)]);
+        Assert.Equal([(2u, "Wind 12 m/s", Color.Yellow.Rgba), (2u, "Gusts 20", Color.Yellow.Rgba), (2u, "Calm", 0u)], HudLines);
+        var many = Enumerable.Range(0, 20).Select(i => ($"a{i}\nb{i}", Color.White)).ToArray();
+        Assert.Equal(32, UiHudLook.Split(many).Count);
+        IReadOnlyList<(string, Color)> plain = [("one", Color.White)];
+        Assert.Same(plain, UiHudLook.Split(plain));  // no copy every frame
     }
 }

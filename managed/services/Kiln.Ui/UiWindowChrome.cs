@@ -132,9 +132,29 @@ internal static unsafe class UiWindowChrome
     internal static bool Wears(UiTheme? theme, UiStyle style, ModContext? owner) =>
         ChromeNative.Available && IsGameLook(theme, style) && NewLookFor(owner);
 
-    /// <summary>The scale a window or panel of <paramref name="owner"/> is sized at: <paramref name="scale"/> (Ui.Scale where it
-    /// is placed), or for a mod the redesign does not reach the display's DPI scale its classic look has.</summary>
-    internal static float ScaleFor(ModContext? owner, float scale, UiDraw ui) => NewLookFor(owner) ? scale : ui.Frame.DpiScale;
+    /// <summary>Draws a page of <paramref name="owner"/> inside one of Kiln's own (a config page in Kiln's menu): a mod made for an
+    /// older mod API than the redesign's gets the look it had there in 0.2.0-dev.32.1, the classic player's look at the DPI
+    /// scale (its Ui.Scale) with the text at the size it has here; Kiln's own pages and mods made for the redesign draw in
+    /// the look around them. False when the page threw (as UiModCalls.Invoke).</summary>
+    internal static bool InvokeModPage(UiDraw ui, ModContext? owner, Action<UiDraw> draw, string what)
+    {
+        var looks = ui.LookDepth;
+        UiDraw.FontScope size = default;
+        if (!NewLookFor(owner))
+        {
+            var px = ui.Cursor.FontSize;  // the text size around it, in pixels
+            if (ui.PushWindowLook(null, UiStyle.Player, owner) && px > 0 && ui.Scale is var sc && sc > 0) size = ui.FontSize(px / sc);
+        }
+        try
+        {
+            return UiModCalls.Invoke(owner, draw, ui, what);
+        }
+        finally
+        {
+            size.Dispose();
+            ui.RestoreLooks(looks);
+        }
+    }
 
     /// <summary>The reading surface's opacity: the window's own BackgroundAlpha, else the player's see-through look's
     /// background, else solid.</summary>

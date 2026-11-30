@@ -498,8 +498,9 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>Switches the look (the player's, the game's, Kiln's) for the windows begun inside the scope:
-    /// <c>using (ui.Look(UiStyle.Game)) { ... }</c>. For a mod's own theme: <see cref="Theme(UiTheme)"/>.</summary>
-    public LookScope Look(UiStyle style) => PushLookRaw(null, style) ? new LookScope(TopLook) : default;
+    /// <c>using (ui.Look(UiStyle.Game)) { ... }</c>. For a mod's own theme: <see cref="Theme(UiTheme)"/>. A mod made for a mod
+    /// API older than 0.2.35 gets the game's and the player's look as they were before 0.2.0-dev.32.2.</summary>
+    public LookScope Look(UiStyle style) => PushWindowLook(null, style, ModContext.CurrentMod) ? new LookScope(TopLook) : default;
 
     /// <summary>Ends a <see cref="Look(UiStyle)"/> or <see cref="Theme(UiTheme)"/>. It pops only its own look, while it is the
     /// one on top: one Kiln already took off (a callback that ended without disposing it) is not popped again.</summary>

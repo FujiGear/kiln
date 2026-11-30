@@ -1019,8 +1019,8 @@ internal static unsafe class UiEngine
         {
             ui.Separator(KilnText.T("classic.mods.config_of", ("mod", open)));
             ConfigScreens.Draw(ui, open);
-            foreach (var p in pages.Where(p => p.ModId == open))
-                if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {open}") && Fault(p.Draw, p.Owner, $"config page {open}")) p.H.Dispose();
+            foreach (var p in pages.Where(p => p.ModId == open))  // an older mod's page in the look it had (UiWindowChrome.InvokeModPage)
+                if (!UiWindowChrome.InvokeModPage(ui, p.Owner, p.Draw, $"config page {open}") && Fault(p.Draw, p.Owner, $"config page {open}")) p.H.Dispose();
         }
         else if (pages.Length == 0)
         {
@@ -1045,7 +1045,8 @@ internal static unsafe class UiEngine
         {
             if (p.ModId != modId) continue;
             var looks = ui.LookDepth;
-            if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
+            // an older mod's page in the look, scale and text size it had in 0.2.0-dev.32.1 (UiWindowChrome.InvokeModPage)
+            if (!UiWindowChrome.InvokeModPage(ui, p.Owner, p.Draw, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
                 p.H.Dispose();
             ui.RestoreLooks(looks);
         }

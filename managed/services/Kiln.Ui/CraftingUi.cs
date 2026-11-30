@@ -239,7 +239,6 @@ public static unsafe partial class Ui
             if (ps.Length == 0) return;
             if (_factory && !ps.Any(p => p.Options.AtFactories)) return;  // no panel for factory screens: nothing at all
             var c = PanelScreen;
-            var s = ui.Scale;
             var y = new Dictionary<CraftingPanelAnchor, float>();
             foreach (var p in ps)
             {
@@ -252,7 +251,11 @@ public static unsafe partial class Ui
                     catch (Exception) { show = false; }
                     if (!show) continue;
                 }
-                var w = o.Width * UiWindowChrome.ScaleFor(p.Owner, s, ui);  // an older mod's panel: the DPI scale it was made for
+                var looks = ui.LookDepth;
+                // first: Ui.Scale is the look's (an older mod's panel keeps the classic look at the DPI scale; UiWindowChrome.cs)
+                ui.PushWindowLook(o.Theme, o.Style, p.Owner);
+                var s = ui.Scale;
+                var w = o.Width * s;
                 y.TryGetValue(o.Anchor, out var used);
                 var (x, py, px, ppy) = o.Anchor switch
                 {
@@ -265,8 +268,6 @@ public static unsafe partial class Ui
                 ui.NextWindowSize(w, 0, 1);
                 uint flags = (1u << 1) | (1u << 5) | (1u << 6) | (1u << 12); // no resize/collapse, auto-size, no focus on appearing
                 if (!o.Interactive) flags |= (1u << 9) | (1u << 18) | (1u << 19);
-                var looks = ui.LookDepth;
-                ui.PushWindowLook(o.Theme, o.Style, p.Owner);  // an older mod's panel keeps the classic look (UiWindowChrome.cs)
                 var open = true;
                 if (ui.BeginWindowNoClose($"{p.Title}{p.Id}", flags))
                 {
