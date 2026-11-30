@@ -151,6 +151,7 @@ public sealed class NetPeer
     internal readonly Dictionary<uint, Reassembly> Partial = new();
     internal uint NextSeq;
     internal int HelloAttempts;
+    internal volatile string HelloChannels = "";  // client role: the channels (name, version) the last HELLO named
     internal DateTime NextHelloAt, LastHelloAt;
     internal DateTime? InGameSince;
     internal DateTime? HeldSince;  // server role: its Gameplay Ready waits in the gate (docs/kiln/network.md)

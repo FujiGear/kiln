@@ -95,6 +95,33 @@ public sealed partial class ChannelReadyTests
     }
 
     [Fact]
+    public void A_channel_opened_between_the_hello_and_the_welcome_reaches_a_dedicated_server_both_ways()
+    {
+        Hosting(false, 0x81);
+        NetEngine.OnPeer(_loop.Peer, true);
+        var p = NetEngine.ServerPeers().Single(x => x.Id == _loop.Peer);
+        NetEngine.RefreshInfo(p);
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
+        NetEngine.ClientUiFrame();  // the HELLO goes out without the channel
+        var server = new List<int>();
+        var ch = Open("ember:between", server);  // the server has it (its table says so); this game opens it now
+        var seen = new List<bool>();
+        ch.Ready += peer => seen.Add(peer.IsServer);
+        for (var i = 0; i < 3; i++) _loop.Pump();
+        Assert.Equal(NetPeerState.Ready, NetEngine.ServerLink.State);
+        Assert.True(ch.ReachesServer);
+        Assert.True(p.HasChannel("ember:between"), "the server never learnt that this client has the channel");
+        Assert.True(ch.SendToServer(new Note(5)));
+        _loop.Pump();
+        Assert.Contains(5, server);
+        ClientTimers();
+        ServerTick();
+        Assert.Equal(1, seen.Count(s => s));   // the client's link, once
+        Assert.Equal(1, seen.Count(s => !s));  // the server's record of this client, once
+    }
+
+    [Fact]
     public void A_handler_goes_with_its_channel_and_a_closed_channel_raises_nothing()
     {
         var ch = Open("ember:closed");

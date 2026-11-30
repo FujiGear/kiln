@@ -1050,12 +1050,17 @@ internal static class NetEngine
 
     private static void SendHello(NetPeer link, bool update)
     {
-        var chans = AllChannels().Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
+        var open = AllChannels();
+        var chans = open.Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
+        link.HelloChannels = ChannelsKey(open);
         var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans,
             PropertyValues(hello: true));
         var rc = SendFrame(NetNative.PeerServer, HelloFrame(hello, MaxFrameBytes), link);
         if (!update) Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s)), rc {rc}");
     }
+
+    /// <summary>The channels a HELLO names, as one comparable string (name and version, in the registry's order).</summary>
+    private static string ChannelsKey(IReadOnlyList<NetChannel> open) => string.Join('\n', open.Select(c => c.Name + "\0" + c.Version));
 
     private static int _helloCutLogged;
 
@@ -1113,6 +1118,10 @@ internal static class NetEngine
                 _serverTable = w.Channels.ToList();
                 var added = RemapClientChannels(link);
                 link.State = NetPeerState.Ready;
+                // A channel opened while connecting, after the last HELLO went out, was announced by nothing: the server would drop
+                // its messages although this side's table (and Ready) says it reaches the server. The update goes before any
+                // handler can send on it. From here on, a channel opened anywhere sends its own update (OnChannelsChanged).
+                if (first && link.HelloChannels != ChannelsKey(AllChannels())) SendHello(link, update: true);
                 _serverAdvert = NetAdvertise.Parse(w.Properties, w.KilnVersion);
                 if (first)
                 {
