@@ -13,7 +13,7 @@ import type {
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
 import type { Preflight, StartWarning } from "./commands";
-import type { DataRestoreBase, EngineStatus } from "./commands";
+import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import { adminMockHandlers } from "../admin/mock";
 import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServers";
 import { updateMockHandlers } from "./mockUpdate";
@@ -86,6 +86,8 @@ const commandCalls: string[] = [];
 /** report_save's `exclude` each time ("What's in this report"; tests: `__kilnMock.reportSaves()`). */
 const reportSaves: string[][] = [];
 const openedPaths: string[] = [];
+/** Each file app_open_file was asked to open in its app ("Open <file>"; tests: `__kilnMock.openedFiles()`). */
+const openedFiles: string[] = [];
 /** "Remove its settings too": each mod whose settings went ("<kind>/<id>"; tests: `__kilnMock.settingsRemoved()`). */
 const settingsRemoved: string[] = [];
 /** library_remove's `settings` / library_remove_settings (kiln_manage::mod_settings::remove): refused while the Library
@@ -1415,6 +1417,8 @@ const handlers: Record<string, Handler> = {
     return (settings = next);
   },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },
+  // the browser has no desktop apps: always "opened" (a test plans `{ shownInFolder: true }` with planCommand)
+  app_open_file: (a): OpenedFile => { openedFiles.push(S(a.path)); return { shownInFolder: false }; },
   app_open_url: (a) => { if (!S(a.url).startsWith("https://")) reject("refused", "Only https links open."); openedUrls.push(S(a.url)); return null; },
   // the Discord app is "installed" with ?discordapp=1 (kiln_manage::community::open: the app link, else the web link)
   app_open_discord: (a) => {
@@ -2794,6 +2798,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** Each report_save's `exclude`, in order. */
   reportSaves: () => reportSaves.map((x) => [...x]),
   openedPaths: () => [...openedPaths],
+  openedFiles: () => [...openedFiles],
   settingsRemoved: () => [...settingsRemoved],
   configsCleared: () => [...configsCleared],
   /** One more config file in a target's folder (tests: a long Configs list); `mod`: the mod its snapshot names. */

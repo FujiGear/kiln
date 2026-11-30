@@ -93,20 +93,31 @@ test("ShroudForge settings edit a value through the SchemaForm; kinds without se
   expect(eml.note).toContain("no settings");
 });
 
-// sosmic (0.2.0-dev.31.25): "Open <file>" shows the settings file the engine reads, only once it is there
+// sosmic (0.2.0-dev.31.25): "Open <file>" opens the settings file the engine reads, only once it is there. Dark-Thoughts
+// (0.2.0-dev.32.1, kiln#164 follow-up): it showed the file in Dolphin; now it opens the file in its app (app_open_file),
+// "Show in folder" beside it shows it in its folder (app_open_path), and a file no app opened says it is shown there.
+type OpenMock = { __kilnMock: { openedPaths: () => string[]; openedFiles: () => string[]; planCommand: (cmd: string, plan: unknown) => void } };
 test("the Settings window opens shroudtopia.json once it exists, and ShroudForge's copy in the game", async ({ page }) => {
   await desktop(page, "/");
-  const opened = () => page.evaluate(() => (window as unknown as { __kilnMock: { openedPaths: () => string[] } }).__kilnMock.openedPaths());
+  const opened = () => page.evaluate(() => (window as unknown as OpenMock).__kilnMock.openedFiles());
+  const shown = () => page.evaluate(() => (window as unknown as OpenMock).__kilnMock.openedPaths());
   await openRowMenu(page, "Fly Mode", "shroudtopia");
   await page.getByRole("menuitem", { name: "Settings" }).click();
   const st = page.getByRole("dialog", { name: "Fly Mode settings" });
   await expect(st).toContainText("shroudtopia.json doesn't exist yet");
   await expect(st.getByRole("button", { name: "Open shroudtopia.json" })).toHaveCount(0);
+  await expect(st.getByRole("button", { name: "Show in folder" })).toHaveCount(0);
   // a change writes the file: now it opens
   await st.locator('label.k-toggle[for="sf-active"]').click();
   await expect(st.getByRole("switch", { name: "active" })).not.toBeChecked();
+  const stFile = "/home/player/.local/share/kiln/profiles/ember-run/config/shroudtopia/shroudtopia.json";
   await st.getByRole("button", { name: "Open shroudtopia.json" }).click();
-  await expect.poll(opened).toEqual(["/home/player/.local/share/kiln/profiles/ember-run/config/shroudtopia/shroudtopia.json"]);
+  await expect.poll(opened).toEqual([stFile]);
+  expect(await shown()).toEqual([]);
+  // the reveal is its own button
+  await st.getByRole("button", { name: "Show in folder" }).click();
+  await expect.poll(shown).toEqual([stFile]);
+  expect(await opened()).toEqual([stFile]);
   await st.getByRole("button", { name: "Done" }).click();
   await expect(st).toHaveCount(0);
 
@@ -116,6 +127,12 @@ test("the Settings window opens shroudtopia.json once it exists, and ShroudForge
   const sf = page.getByRole("dialog", { name: "Better Chests settings" });
   await sf.getByRole("button", { name: "Open extended.mod.json" }).click();
   await expect.poll(async () => (await opened()).at(-1)).toMatch(/\/shroudforge\/mods\/better-chests\/extended\.mod\.json$/);
+  await expect(page.getByText("No app opened extended.mod.json, so it is shown in its folder")).toHaveCount(0);
+  // no app for .json files here: the backend showed it in its folder instead, and the toast says so
+  await page.evaluate(() => (window as unknown as OpenMock).__kilnMock.planCommand("app_open_file", { result: { shownInFolder: true } }));
+  await sf.getByRole("button", { name: "Open extended.mod.json" }).click();
+  await expect(page.getByText("No app opened extended.mod.json, so it is shown in its folder")).toBeVisible();
+  await expect(page.getByText("To open extended.mod.json from here, choose a default app for its file type in your system settings.")).toBeVisible();
 });
 
 test("Logs > Engines shows state without overwriting a shared archive backup", async ({ page }) => {

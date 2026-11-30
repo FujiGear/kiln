@@ -180,7 +180,7 @@ fn act_late(m: &Message, a: Action, main_thread: bool) -> bool {
             match logs {
                 Some(l) => {
                     let _ = std::thread::Builder::new().name("open-logs".into()).spawn(move || {
-                        if let Err(e) = crate::reveal::open(None, &l.display().to_string()) {
+                        if let Err(e) = crate::reveal::open(None, &l.display().to_string(), crate::reveal::Ask::Show) {
                             log(&format!("could not open the log folder: {}", e.message));
                         }
                     });
