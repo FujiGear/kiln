@@ -4585,13 +4585,12 @@
       "version": "0.2.0-dev.32.1",
       "status": "next",
       "title": "Report fixes and more mod tools",
-      "summary": "A BETA test build on the beta channel only, for anyone who wants to try it: dev.32 plus fixes from your reports and new mod tools for calm and heal zones, equipment layouts, spell previews and movement. Mod API 0.2.34; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
+      "summary": "Fixes from your reports on dev.32, and new mod tools for calm and heal zones, equipment layouts, spell previews and movement. Mod API 0.2.34; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
       "patch": true,
-      "note": "Beta 1 test builds of this patch are on the launcher's beta channel only (Settings > Updates > Channel). The release channel stays on 0.2.0-dev.32.",
       "features": [
         {
-          "title": "Beta channel and mod API 0.2.34",
-          "text": "How to get it: the launcher offers beta test builds; mods made for this beta need it. Additive API, MDK cache advice, Game save flag, and Nexus SDK packaging for the next Nexus release.",
+          "title": "Mod API 0.2.34",
+          "text": "Mods made with this dev kit need this Kiln. Additive API, the Game save build flag, and the Nexus SDK file carries kiln debug's helper unpacked.",
           "area": "api",
           "gamePending": true
         },
