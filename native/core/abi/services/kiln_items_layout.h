@@ -2,7 +2,7 @@
  * kiln.items.layout v1: equipment layouts, one all-or-nothing change of a player's worn gear together with the player's
  * own backpack and PlayerStorage cells (GitHub issue 168, on top of player storage, issue 128). Since 0.2.0-dev.32
  * (mod API unchanged: an additive table). Served by kiln-items.dll. Usage: docs/kiln/services/items.md "Equipment
- * layouts". Managed face: Kiln.Items (Items.EquipLayout, EquipmentLayout, EquipmentLayoutResult).
+ * layouts". Managed face: Kiln.Items (Items.EquipLayout, GearLayout, GearLayoutResult).
  *
  * What a layout is. Up to 20 gear slots (keen::EquipmentSlot 0-11, 13, 21 and 22: vanity, armour, rings, the shield, the
  * hook and the glider; not the ranged weapon 12 nor the arrow, spell and bait slots 14-16, whose items the game selects
