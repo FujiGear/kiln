@@ -176,8 +176,8 @@ complete settings blocks `game:default`, `game:relaxed`, `game:hard` and `game:s
 never an array position; they cannot be added or removed. Edit them at `GameStart` through `RegistryStage.DifficultyPresets`
 or a data pack, then restart the host. The host sends the chosen settings block to clients, so joining players need no mod
 for these edits (`clients: "none"` for a registry-only pack). Custom settings are not a fifth preset. The settings menu has
-its **own preset copies**: it can still show the old numbers until the separate `difficultyUi` registry is available (not yet
-available). These edits do not change its slider steps or a running world's active settings.
+its **own preset copies**: it can still show the old numbers. These edits do not change its slider steps (the separate
+[`difficultyUi`](difficultyUi.md) registry, on each player's own game) or a running world's active settings.
 
 A mod's own hook of the same game check as a `limits` value (More Flame Altars' altars above 16 with `beyondSixteen`, next to
 `limits.maxAltars`) is never refused: both hooks stay in one chain and the first one answers. Kiln warns in kiln.log and reports

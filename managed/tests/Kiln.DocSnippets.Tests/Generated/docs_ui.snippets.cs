@@ -14,21 +14,9 @@ namespace DocSnippets.docs_ui_28
     {
         public async Task Run()
         {
-#line 2190 "docs/kiln/ui.md"
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-try
-{
-    if (await Ui.Confirm("Burn the letter?", "It is gone for good.", "Burn", "Keep", timeout.Token))
-        Client.Post(BurnLetter);
-}
-catch (OperationCanceledException)
-{
-    // no answer in 30 seconds: the question is off the screen
-}
-catch (KilnUnavailableException e)
-{
-    AskInKilnsOwnWindow(e.Reason);  // another game build, a dedicated server, ...
-}
+#line 2229 "docs/kiln/ui.md"
+using var button = Ui.Inventory.AddChestButton("Count chest", screen =>
+    channel.SendToServer(new CountChestRequest(screen.Container.Value)));
 #line default
         }
     }
@@ -46,16 +34,20 @@ namespace DocSnippets.docs_ui_29
     {
         public async Task Run()
         {
-#line 2243 "docs/kiln/ui.md"
+#line 2248 "docs/kiln/ui.md"
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
-    var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
-    if (!result.Opened)
-        TellPlayer(result.Reason);  // TargetGone: not in this client's world; NoWorkshop: not a crafter; ...
+    if (await Ui.Confirm("Burn the letter?", "It is gone for good.", "Burn", "Keep", timeout.Token))
+        Client.Post(BurnLetter);
+}
+catch (OperationCanceledException)
+{
+    // no answer in 30 seconds: the question is off the screen
 }
 catch (KilnUnavailableException e)
 {
-    TellPlayer(e.Reason);  // a dedicated server, another game build, ...
+    AskInKilnsOwnWindow(e.Reason);  // another game build, a dedicated server, ...
 }
 #line default
         }

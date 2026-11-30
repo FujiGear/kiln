@@ -1,5 +1,20 @@
 # Ui (Kiln.Ui): part 2 of 3
 
+## SlotClick `0.2.12` — A click on a slot the game drew.
+- `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
+- `Button { get; init; } -> SlotButton` — The button that was pressed.
+- `Holder { get; } -> EntityId` — The entity whose inventory holds the slot (the player, a chest), when the game's models said.
+- `Item { get; } -> ItemId` — The item in the slot (`VisibleSlot.Item`); 0 for an empty slot.
+- `ItemEntity { get; } -> EntityId` — The item entity (weapons, tools, armour, cans).
+- `Level { get; } -> int` `0.2.14` — The item's level as the game drew the slot (`VisibleSlot.Level`).
+- `Modifiers { get; init; } -> SlotModifiers` — The modifier keys held with it.
+- `Pad { get; init; } -> KeyChord?` `0.2.14` — The controller chord pressed, for a `SlotClickOptions.Pad` click (`SlotButton.Pad`); null for a mouse click.
+- `Pointer { get; init; } -> Vector2?` `0.2.13` — Where the button went down, in the overlay's pixels: the space `UiDraw` draws in and `UiDraw.Pointer` reports, with...
+- `Rarity { get; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (`VisibleSlot.Rarity`).
+- `Screen { get; init; } -> GameScreen` — The game screen the click was on.
+- `Slot { get; init; } -> VisibleSlot` — The slot that was clicked, as the game drew it.
+- `Taken { get; init; } -> bool` — True when Kiln kept the press from the game (`SlotClickOptions.Take`).
+
 ## SlotClickOptions `0.2.12` — Which clicks a handler gets (`Inventory.OnClick`).
 - `Button { get; init; } -> SlotButton` — The mouse button.
 - `Modifiers { get; init; } -> SlotModifiers` — Held exactly (None: a plain click).
@@ -68,9 +83,14 @@ enum: End, AfterStats
 - `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
 - `static Available { get; } -> bool` — The overlay exists in this process (a game client with a supported renderer).
 - `static CanConfirm { get; } -> bool` `upcoming` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
+- `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `upcoming` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
+- `const CharacterPreviewCapability = "ui.character_preview" -> string` `upcoming` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
 - `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `upcoming` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
 - `const ConfirmCapability = "ui.confirm" -> string` `upcoming` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
 - `static ConfirmUnavailableReason { get; } -> string` `upcoming` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
+- `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `upcoming` — Creates a session/local-player-bound character preview (each dimension 1..4096).
+- `const EntityScreensCapability = "ui.entity_screens" -> string` `upcoming` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
+- `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `upcoming` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
 - `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
 - `static Frame -> Action<UiDraw>?` — Every overlay frame (render thread).
 - `static ItemIconsAvailable { get; } -> bool` `0.2.7` — Whether `Ui.ItemImage` draws the game's icons here (a game client whose overlay draws, with this Kiln's kiln.ui and...
@@ -81,6 +101,7 @@ enum: End, AfterStats
 - `static LoadImage(byte[] png) -> UiImage?` — A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or there is no...
 - `static LoadImage(string path) -> UiImage?` — A PNG file (absolute, or relative to the calling mod's folder).
 - `static MenuOpen { get; set; } -> bool` — The Kiln menu (mods, network, keys).
+- `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `upcoming` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
 - `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
 - `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
 - `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).
@@ -198,6 +219,20 @@ enum: End, AfterStats
 - `LabelOverride { get; init; } -> UiText?` — The label.
 - `Max { get; init; } -> uint` — The maximum number, in the units of the kind.
 
+## UiCharacterPreview `upcoming` — A disposable local-character preview for Kiln UI/render callbacks, bound to the current client session and local player.
+- `Detail { get; } -> string` — A non-null diagnostic; empty when nothing is wrong.
+- `Dispose() -> void` — Ends the handle immediately; backend resources retire only when their last use completes.
+- `Frame { get; } -> ulong` — The last completed backend frame; 0 before a frame exists.
+- `Height { get; } -> int` — The latest requested height in pixels, 1..4096.
+- `Reason { get; } -> uint` — Native reason code (0 none, 1 no backend, 2 released, 3 binding changed, 4 owner revoked, 5 backend failed).
+- `Resize(int width, int height) -> void` — Queues a size (each dimension 1..4096).
+- `Session { get; } -> ulong` — The client session this preview was created in; never rebinds.
+- `State { get; } -> UiCharacterPreviewState` — The current state, also after disposal.
+- `Width { get; } -> int` — The latest requested width in pixels, 1..4096.
+
+## UiCharacterPreviewState `upcoming` — A character preview's state.
+enum: Waiting, Ready, Ended, Failed, Unavailable
+
 ## UiChildFlags — Flags of `UiDraw.BeginChild`.
 enum: None, Border, Padding, AutoHeight, FrameStyle, NavFlattened
 
@@ -265,6 +300,7 @@ enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, Fr
 - `Height { get; } -> float` — Screen height in pixels (`UiDraw.Width` is the width).
 - `HeldMods { get; } -> KeyMods` — The modifier keys held now: Ctrl, Shift and Alt as Dear ImGui's io has them this frame (`KeyCtrl`, `KeyShift`...
 - `Id(string id) -> UiDraw.IdScope` — Scopes widget ids (needed when the same label appears twice).
+- `Image(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `upcoming` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
 - `Image(UiImage image, float width = 0, float height = 0) -> void` — Draws an image (`Ui.LoadImage`, or an item's icon from `Ui.ItemImage`); 0 = its own size (scaled by `UiDraw.Scale`).
 - `ImageButton(string id, UiImage image, float width = 0, float height = 0) -> bool` — An image as a button; true when clicked.
 - `ImageButtonTrimmed(string id, UiImage image, float width, float height) -> bool` `0.2.8` — An image as a button, like `UiDraw.ImageButton`, showing only its art, fitted inside the image's box (see...
@@ -357,21 +393,3 @@ enum: Default, Game, GameBold
 - `Height { get; } -> int` — The image's height in pixels.
 - `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
 - `Width { get; } -> int` — The image's width in pixels.
-
-## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
-- `UiItem()`
-- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
-- `Activated { get; init; } -> bool` — It became active this frame.
-- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
-- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
-- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
-- `Edited { get; init; } -> bool` — Its value changed this frame.
-- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
-- `Height { get; } -> float` — The widget's height in pixels.
-- `Hovered { get; init; } -> bool` — The mouse is over it.
-- `MaxX { get; init; } -> float` — The widget's right edge.
-- `MaxY { get; init; } -> float` — The widget's bottom edge.
-- `MinX { get; init; } -> float` — The widget's left edge.
-- `MinY { get; init; } -> float` — The widget's top edge.
-- `Visible { get; init; } -> bool` — It is not clipped away.
-- `Width { get; } -> float` — The widget's width in pixels.

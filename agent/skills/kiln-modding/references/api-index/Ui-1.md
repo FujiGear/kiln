@@ -91,6 +91,22 @@ enum: Right, Left, Bottom
 ## DockSide `0.2.23` — Which side of the other window a docked window sits on (`UiWindow.DockTo`).
 enum: Left, Right, Top, Bottom
 
+## EntityScreenKind `upcoming` — A game screen about an entity that `Ui.OpenEntityScreen` opens for the local player: the screen the game opens itself when the player talks to that NPC or uses that...
+enum: NpcCrafting, StationCrafting
+
+## EntityScreenOpenResult `upcoming` — What `Ui.OpenEntityScreen` did.
+- `EntityScreenOpenResult(EntityId Target, EntityScreenKind Screen, EntityScreenRefusal Refusal, string Message)`
+- `Message { get; init; } -> string` — kiln-core's words for the refusal; empty when it opened.
+- `Ok { get; } -> bool` — True when the game shows the screen (the same as `EntityScreenOpenResult.Opened`).
+- `Opened { get; } -> bool` — True when the game shows the screen about `EntityScreenOpenResult.Target`.
+- `Reason { get; } -> string?` — Why it did not open, in words; null when `EntityScreenOpenResult.Ok`.
+- `Refusal { get; init; } -> EntityScreenRefusal` — Why the game did not show it; `EntityScreenRefusal.None` when it did.
+- `Screen { get; init; } -> EntityScreenKind` — The screen asked for.
+- `Target { get; init; } -> EntityId` — The entity it was about.
+
+## EntityScreenRefusal `upcoming` — Why the game did not show the screen (`EntityScreenOpenResult.Refusal`).
+enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorkshop, Replaced, NotSeen, Busy
+
 ## GameLanguage — The game's text language (keen::LanguageId, from the game's reflection; docs/re/content.md 8.1).
 - `static Current { get; } -> string` — "de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).
 - `static KeyOf(uint languageId) -> string` — The key of a keen::LanguageId value.
@@ -382,6 +398,7 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `FillRect(float x0, float y0, float x1, float y1, Color color, float rounding = 0) -> void` — A filled rectangle from (x0, y0) to (x1, y1).
 - `FillTriangle(Vector2 a, Vector2 b, Vector2 c, Color color) -> void` — A filled triangle through three points.
 - `GameText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left) -> void` `upcoming` — Text at (x, y) in a named game style.
+- `Image(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `upcoming` — A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before a completed...
 - `Image(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` — An image (`Ui.LoadImage`, a PNG in your mod, or an item's icon from `Ui.ItemImage`) stretched over the rectangle.
 - `ImageCentered(UiImage image, float x, float y, float width = 0, float height = 0, Color? tint = null) -> void` — An image centred on (x, y), `width` x `height` pixels (0 = its own size).
 - `ImagePart(UiImage image, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color? tint = null) -> void` `0.2.8` — Part of an image over the rectangle (since 0.2.0-dev.29.16): (`u0`, `v0`) to (`u1`, `v1`) in texture coordinates...
@@ -434,18 +451,3 @@ enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Set
 
 ## SlotButton `0.2.12` — A mouse button on a slot.
 enum: Left, Right, Pad `0.2.14`
-
-## SlotClick `0.2.12` — A click on a slot the game drew.
-- `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
-- `Button { get; init; } -> SlotButton` — The button that was pressed.
-- `Holder { get; } -> EntityId` — The entity whose inventory holds the slot (the player, a chest), when the game's models said.
-- `Item { get; } -> ItemId` — The item in the slot (`VisibleSlot.Item`); 0 for an empty slot.
-- `ItemEntity { get; } -> EntityId` — The item entity (weapons, tools, armour, cans).
-- `Level { get; } -> int` `0.2.14` — The item's level as the game drew the slot (`VisibleSlot.Level`).
-- `Modifiers { get; init; } -> SlotModifiers` — The modifier keys held with it.
-- `Pad { get; init; } -> KeyChord?` `0.2.14` — The controller chord pressed, for a `SlotClickOptions.Pad` click (`SlotButton.Pad`); null for a mouse click.
-- `Pointer { get; init; } -> Vector2?` `0.2.13` — Where the button went down, in the overlay's pixels: the space `UiDraw` draws in and `UiDraw.Pointer` reports, with...
-- `Rarity { get; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (`VisibleSlot.Rarity`).
-- `Screen { get; init; } -> GameScreen` — The game screen the click was on.
-- `Slot { get; init; } -> VisibleSlot` — The slot that was clicked, as the game drew it.
-- `Taken { get; init; } -> bool` — True when Kiln kept the press from the game (`SlotClickOptions.Take`).

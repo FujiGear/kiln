@@ -4775,6 +4775,2211 @@
         }
       }
     },
+    "difficultyUi": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "enemyDamage",
+            "enemyHealth",
+            "enemyStamina",
+            "enemyPerceptionRange",
+            "enemyAttackFrequency",
+            "bossHealth",
+            "bossDamage",
+            "miningXp",
+            "questXp",
+            "combatXp",
+            "playerHealth",
+            "playerStamina",
+            "playerMana",
+            "playerDivingTime",
+            "shroudTime",
+            "durability",
+            "dayTime",
+            "nightTime",
+            "foodDuration",
+            "productionTime",
+            "plantGrowTime",
+            "weaponUpgradeCost",
+            "perkUpgradeRecyclingFactor",
+            "worldRefreshTime",
+            "miningDamage",
+            "dropAmount",
+            "starvingTime",
+            "bodyHeat",
+            "flameLevelFogRemoval"
+          ]
+        },
+        "fieldIndexed": {
+          "type": "string",
+          "pattern": "^(enemyDamage\\[([0-9]+|\\*)\\]|enemyHealth\\[([0-9]+|\\*)\\]|enemyStamina\\[([0-9]+|\\*)\\]|enemyPerceptionRange\\[([0-9]+|\\*)\\]|enemyAttackFrequency\\[([0-9]+|\\*)\\]|bossHealth\\[([0-9]+|\\*)\\]|bossDamage\\[([0-9]+|\\*)\\]|miningXp\\[([0-9]+|\\*)\\]|questXp\\[([0-9]+|\\*)\\]|combatXp\\[([0-9]+|\\*)\\]|playerHealth\\[([0-9]+|\\*)\\]|playerStamina\\[([0-9]+|\\*)\\]|playerMana\\[([0-9]+|\\*)\\]|playerDivingTime\\[([0-9]+|\\*)\\]|shroudTime\\[([0-9]+|\\*)\\]|durability\\[([0-9]+|\\*)\\]|dayTime\\[([0-9]+|\\*)\\]|nightTime\\[([0-9]+|\\*)\\]|foodDuration\\[([0-9]+|\\*)\\]|productionTime\\[([0-9]+|\\*)\\]|plantGrowTime\\[([0-9]+|\\*)\\]|weaponUpgradeCost\\[([0-9]+|\\*)\\]|perkUpgradeRecyclingFactor\\[([0-9]+|\\*)\\]|worldRefreshTime\\[([0-9]+|\\*)\\]|miningDamage\\[([0-9]+|\\*)\\]|dropAmount\\[([0-9]+|\\*)\\]|starvingTime\\[([0-9]+|\\*)\\]|bodyHeat\\[([0-9]+|\\*)\\]|flameLevelFogRemoval\\[([0-9]+|\\*)\\])$"
+        },
+        "list.enemyDamage": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.enemyHealth": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.enemyStamina": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.enemyPerceptionRange": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.enemyAttackFrequency": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.bossHealth": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.bossDamage": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.miningXp": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.questXp": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.combatXp": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.playerHealth": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.playerStamina": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.playerMana": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.playerDivingTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.shroudTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.durability": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.dayTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.nightTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.foodDuration": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.productionTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.plantGrowTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.weaponUpgradeCost": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.perkUpgradeRecyclingFactor": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.worldRefreshTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.miningDamage": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.dropAmount": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.starvingTime": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.bodyHeat": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.flameLevelFogRemoval": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -3.4028234663852886e+38,
+                    "maximum": 3.4028234663852886e+38
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the difficultyUi registry (docs/kiln/modding/registries/difficultyUi.md).",
+          "properties": {
+            "registry": {
+              "const": "difficultyUi"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/difficultyUi/$defs/field"
+                },
+                {
+                  "$ref": "#/$defs/difficultyUi/$defs/fieldIndexed"
+                }
+              ]
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "enemyDamage"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.enemyDamage"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "enemyHealth"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.enemyHealth"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "enemyStamina"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.enemyStamina"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "enemyPerceptionRange"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.enemyPerceptionRange"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "enemyAttackFrequency"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.enemyAttackFrequency"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "bossHealth"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.bossHealth"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "bossDamage"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.bossDamage"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "miningXp"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.miningXp"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "questXp"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.questXp"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "combatXp"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.combatXp"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "playerHealth"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.playerHealth"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "playerStamina"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.playerStamina"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "playerMana"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.playerMana"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "playerDivingTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.playerDivingTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "shroudTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.shroudTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "durability"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.durability"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "dayTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.dayTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "nightTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.nightTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "foodDuration"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.foodDuration"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "productionTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.productionTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "plantGrowTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.plantGrowTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "weaponUpgradeCost"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.weaponUpgradeCost"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "perkUpgradeRecyclingFactor"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.perkUpgradeRecyclingFactor"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "worldRefreshTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.worldRefreshTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "miningDamage"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.miningDamage"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "dropAmount"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.dropAmount"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "starvingTime"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.starvingTime"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "bodyHeat"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.bodyHeat"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "flameLevelFogRemoval"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/difficultyUi/$defs/list.flameLevelFogRemoval"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "fog": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "decorative.density",
+            "decorative.extinction",
+            "dangerous.density",
+            "dangerous.extinction",
+            "deadly.density",
+            "deadly.extinction",
+            "cloud.density",
+            "cloud.extinction",
+            "trees.density",
+            "trees.extinction",
+            "weather.rain",
+            "weather.snow",
+            "weather.blizzard",
+            "barrier.dangerous",
+            "barrier.deadly",
+            "height.density",
+            "height.extinction"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the fog registry (docs/kiln/modding/registries/fog.md).",
+          "properties": {
+            "registry": {
+              "const": "fog"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/fog/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
+    "mapZoom": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "levels",
+            "levels[].scale"
+          ]
+        },
+        "fieldIndexed": {
+          "type": "string",
+          "pattern": "^(levels\\[([0-9]+|\\*)\\]\\.scale|levels\\[([0-9]+|\\*)\\])$"
+        },
+        "list.levels": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "scale": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "scale": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "scale": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the mapZoom registry (docs/kiln/modding/registries/mapZoom.md).",
+          "properties": {
+            "registry": {
+              "const": "mapZoom"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/mapZoom/$defs/field"
+                },
+                {
+                  "$ref": "#/$defs/mapZoom/$defs/fieldIndexed"
+                }
+              ]
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "levels"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/mapZoom/$defs/list.levels"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "intro": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "logoFade",
+            "logoHold",
+            "afterLogos",
+            "menuFade"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the intro registry (docs/kiln/modding/registries/intro.md).",
+          "properties": {
+            "registry": {
+              "const": "intro"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/intro/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
+    "mapMarkerLooks": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "fastTravelAction"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the mapMarkerLooks registry (docs/kiln/modding/registries/mapMarkerLooks.md).",
+          "properties": {
+            "registry": {
+              "const": "mapMarkerLooks"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/mapMarkerLooks/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -4896,6 +7101,21 @@
         },
         {
           "$ref": "#/$defs/difficultyPresets/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/difficultyUi/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/fog/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/mapZoom/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/intro/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/mapMarkerLooks/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

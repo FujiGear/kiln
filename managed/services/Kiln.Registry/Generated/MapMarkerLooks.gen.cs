@@ -17,10 +17,10 @@ public sealed partial class MapMarkerLookEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "mapMarkerLooks";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the marker kind's name in the game's text where it has one, else a name made from its icon's name in the game's data, else one made from the id (Marker 1095684e). <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the marker kind's name in the game's text where it has one, else a name made from its icon's name in the game's data, else one made from the id (Marker 1095684e). <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
 
-    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.2.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
 
     /// <summary>Whether the map offers its fast-travel action and draws the marker as a fast-travel point on this player's game (true for six markers on this build). Presentation, not permission: it does not make a place a destination the server accepts. Since 0.2.0-dev.32.2.</summary>

@@ -2,15 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_screen.h — service `kiln.screen`
-### KilnScreenApi — 56 bytes
-- kiln_screen.h `KilnScreenApi.status` @8
-- kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
-- kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
-- kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
-- kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
-- kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.
-
 ## services/kiln_settings.h — service `kiln.settings`
 ### KilnSettingsApi — 96 bytes
 - kiln_settings.h `KilnSettingsApi.status` @8
@@ -384,6 +375,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_confirm.h `KilnUiConfirmApi.status` @8 `upcoming` — Schedules the hooks once for the next post-frame UI tick, never patches on the calling thread, and fills...
 - kiln_ui_confirm.h `KilnUiConfirmApi.request` @16 `upcoming` — Queues a question for the player.
 - kiln_ui_confirm.h `KilnUiConfirmApi.cancel` @24 `upcoming` — OK: the owner's question 'id' was waiting or showing; it is not drawn again and done() gets CANCELLED...
+
+## services/kiln_ui_entity_screens.h — service `kiln.ui.entityscreens`
+### KilnUiEntityScreensApi — 32 bytes
+- kiln_ui_entity_screens.h `KilnUiEntityScreensApi.status` @8 `upcoming` — Puts the hook in once when it is not in yet (a hook briefly stops the game's other threads) and fills *out...
+- kiln_ui_entity_screens.h `KilnUiEntityScreensApi.request` @16 `upcoming` — Asks the game to show 'screen' about 'target' to the local player.
+- kiln_ui_entity_screens.h `KilnUiEntityScreensApi.cancel` @24 `upcoming` — OK: the owner's request 'id' had not ended; done() gets CANCELLED after the next UI frame.
 
 ## services/kiln_ui_hudline.h — service `kiln.ui.hudline`
 ### KilnUiHudLineApi — 32 bytes

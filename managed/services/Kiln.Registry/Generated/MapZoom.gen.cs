@@ -17,10 +17,10 @@ public sealed partial class MapZoomEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "mapZoom";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("Map Zoom"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the registry's name as words ("Map Zoom"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
 
-    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.2.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
 
     /// <summary>The map's zoom levels in the game's order (five on this build), each with its scale. Written in place: the number of levels cannot change (an edit that adds or removes one is refused), and each level's other settings stay the game's. The map menu's zoom steps come from the first four; the map's drawing reads every level. Since 0.2.0-dev.32.2.</summary>

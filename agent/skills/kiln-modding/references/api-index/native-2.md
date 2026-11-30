@@ -384,6 +384,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.aim` @160 `0.2.9` — since 0.2.0-dev.27: check header.size ---- The player's camera (KilnPlayerAim).
 - kiln_playerstate.h `KilnPlayerStateApi.client_action_interest` @168 `0.2.9` — since 0.2.0-dev.29: check header.size ---- A selective hold (kiln.decisions' typed equipment verdict)...
 
+## services/kiln_preview.h — service `kiln.preview`
+### KilnPreviewApi — 56 bytes
+- kiln_preview.h `KilnPreviewApi.create` @8 `upcoming`
+- kiln_preview.h `KilnPreviewApi.resize` @16 `upcoming`
+- kiln_preview.h `KilnPreviewApi.info` @24 `upcoming`
+- kiln_preview.h `KilnPreviewApi.release` @32 `upcoming`
+- kiln_preview.h `KilnPreviewApi.image` @40 `upcoming`
+- kiln_preview.h `KilnPreviewApi.status` @48 `upcoming`
+
 ## services/kiln_profile.h — service `kiln.profile`
 ### KilnProfileApi — 88 bytes
 - kiln_profile.h `KilnProfileApi.mode` @8 — KILN_PROFILE_*
@@ -558,3 +567,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.set_pump_interval` @48 — Also call the pump every 'steps' server-world steps in Pre, with kind 0 (0 = only for events).
 - kiln_saves.h `KilnSavesApi.stage_progress` @56 `0.2.4` — Appended v1 (0.2.0-dev.29.3; check header.size, and KILN_SAVES_CAN_STAGE_BARRIER in status.features).
 - kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.33` — Appended (0.2.0-dev.32, the Gate; check header.size).
+
+## services/kiln_screen.h — service `kiln.screen`
+### KilnScreenApi — 56 bytes
+- kiln_screen.h `KilnScreenApi.status` @8
+- kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
+- kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
+- kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
+- kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
+- kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.

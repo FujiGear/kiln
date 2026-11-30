@@ -70,6 +70,7 @@ internal static class ServiceNames
         "kiln.playeranim",
         "kiln.players",
         "kiln.playerstate",
+        "kiln.preview",
         "kiln.profile",
         "kiln.progress",
         "kiln.progression",

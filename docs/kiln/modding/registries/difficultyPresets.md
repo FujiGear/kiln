@@ -153,10 +153,10 @@ joining, non-hosting client cannot change the host's settings.
 
 ## Known limits
 
-- The settings menu holds **its own copies** of the presets, separate from these authoritative definitions. Until the
-  separate `difficultyUi` registry is available (**not yet available**), the menu can show the old preset numbers and
-  comparisons even when the host uses the edited settings. Editing this registry does not update those menu copies or its
-  slider choices.
+- The settings menu holds **its own copies** of the presets, separate from these authoritative definitions, so it can show
+  the old preset numbers and comparisons even when the host uses the edited settings. Editing this registry does not update
+  those menu copies or its slider choices. The sliders' steps are the separate [`difficultyUi`](difficultyUi.md) registry
+  (since 0.2.0-dev.32.2, edited on each player's own game); the menu's preset descriptions and comparisons are in neither.
 - All writes need a host restart. Reloading a pack, changing worlds without restarting the process, or rejoining alone is
   not a live update of these definitions.
 - Editing a named preset does not edit Custom settings, the separate difficulty bounds, or an already-running world's

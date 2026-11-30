@@ -17,10 +17,10 @@ public sealed partial class DifficultyUiEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "difficultyUi";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name "Difficulty Sliders" (the menu's sliders, whose steps the one entry holds), not the registry's name made into words. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the name "Difficulty Sliders" (the menu's sliders, whose steps the one entry holds), not the registry's name made into words. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
 
-    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.2.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
 
     /// <summary>The steps the world settings menu's slider for enemy damage offers, in the menu's order (.25 to 2.5 on this build). Since 0.2.0-dev.32.2.</summary>

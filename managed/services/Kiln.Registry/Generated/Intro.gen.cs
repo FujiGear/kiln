@@ -17,10 +17,10 @@ public sealed partial class IntroEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "intro";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("Intro"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the registry's name as words ("Intro"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
 
-    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.2.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
 
     /// <summary>How long each start-up logo takes to fade in and out, in seconds (1.6 on this build). Since 0.2.0-dev.32.2.</summary>

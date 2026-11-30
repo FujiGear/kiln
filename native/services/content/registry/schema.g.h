@@ -81,6 +81,11 @@ inline constexpr Registry kRegistries[] = {
     {22, "spawns", "0.1.0", true, false, "", true, 411, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
     {45, "movement", "0.1.0", true, false, "", true, 421, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
     {46, "difficultyPresets", "0.1.0", true, false, "", true, 435, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
+    {47, "difficultyUi", "0.1.0", true, false, "", true, 474, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."},
+    {48, "fog", "0.1.0", true, false, "", true, 503, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
+    {49, "mapZoom", "0.1.0", true, false, "", true, 520, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
+    {50, "intro", "0.1.0", true, false, "", true, 522, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
+    {51, "mapMarkerLooks", "0.1.0", true, false, "", true, 526, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
 };
 
 inline constexpr Field kFields[] = {
@@ -558,6 +563,59 @@ inline constexpr Field kFields[] = {
     {0x002e0025u, "difficultyPresets", "nightTimeDuration", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x002e0026u, "difficultyPresets", "curseModifier", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "easy|normal|hard", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x002e0027u, "difficultyPresets", "flameLevelFogRemoval", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x002f0001u, "difficultyUi", "enemyDamage", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0002u, "difficultyUi", "enemyHealth", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0003u, "difficultyUi", "enemyStamina", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0004u, "difficultyUi", "enemyPerceptionRange", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0005u, "difficultyUi", "enemyAttackFrequency", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0006u, "difficultyUi", "bossHealth", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0007u, "difficultyUi", "bossDamage", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0008u, "difficultyUi", "miningXp", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0009u, "difficultyUi", "questXp", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f000au, "difficultyUi", "combatXp", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f000bu, "difficultyUi", "playerHealth", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f000cu, "difficultyUi", "playerStamina", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f000du, "difficultyUi", "playerMana", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f000eu, "difficultyUi", "playerDivingTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f000fu, "difficultyUi", "shroudTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0010u, "difficultyUi", "durability", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0011u, "difficultyUi", "dayTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "min", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0012u, "difficultyUi", "nightTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "min", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0013u, "difficultyUi", "foodDuration", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0014u, "difficultyUi", "productionTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0015u, "difficultyUi", "plantGrowTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0016u, "difficultyUi", "weaponUpgradeCost", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0017u, "difficultyUi", "perkUpgradeRecyclingFactor", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0018u, "difficultyUi", "worldRefreshTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f0019u, "difficultyUi", "miningDamage", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f001au, "difficultyUi", "dropAmount", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f001bu, "difficultyUi", "starvingTime", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "min", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f001cu, "difficultyUi", "bodyHeat", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x002f001du, "difficultyUi", "flameLevelFogRemoval", Kind::List, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300001u, "fog", "decorative.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300002u, "fog", "decorative.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300003u, "fog", "dangerous.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300004u, "fog", "dangerous.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300005u, "fog", "deadly.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300006u, "fog", "deadly.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300007u, "fog", "cloud.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300008u, "fog", "cloud.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300009u, "fog", "trees.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000au, "fog", "trees.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000bu, "fog", "weather.rain", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000cu, "fog", "weather.snow", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000du, "fog", "weather.blizzard", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000eu, "fog", "barrier.dangerous", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x0030000fu, "fog", "barrier.deadly", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300010u, "fog", "height.density", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00300011u, "fog", "height.extinction", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00310001u, "mapZoom", "levels", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::List, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00310002u, "mapZoom", "levels[].scale", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "levels", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320001u, "intro", "logoFade", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320002u, "intro", "logoHold", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320003u, "intro", "afterLogos", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00320004u, "intro", "menuFade", Kind::Time, Kind::Time, true, true, -9223372036.854776, 9223372036.854776, 0u, "", "", "", false, Applies::Restart, Ops::Number, "s", "", false, 0u, "", 0, Side::Client, "localOnly"},
+    {0x00330001u, "mapMarkerLooks", "fastTravelAction", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -1068,6 +1126,59 @@ inline constexpr uint32_t difficultyPresets_dayTimeDuration = 0x002e0024u;
 inline constexpr uint32_t difficultyPresets_nightTimeDuration = 0x002e0025u;
 inline constexpr uint32_t difficultyPresets_curseModifier = 0x002e0026u;
 inline constexpr uint32_t difficultyPresets_flameLevelFogRemoval = 0x002e0027u;
+inline constexpr uint32_t difficultyUi_enemyDamage = 0x002f0001u;
+inline constexpr uint32_t difficultyUi_enemyHealth = 0x002f0002u;
+inline constexpr uint32_t difficultyUi_enemyStamina = 0x002f0003u;
+inline constexpr uint32_t difficultyUi_enemyPerceptionRange = 0x002f0004u;
+inline constexpr uint32_t difficultyUi_enemyAttackFrequency = 0x002f0005u;
+inline constexpr uint32_t difficultyUi_bossHealth = 0x002f0006u;
+inline constexpr uint32_t difficultyUi_bossDamage = 0x002f0007u;
+inline constexpr uint32_t difficultyUi_miningXp = 0x002f0008u;
+inline constexpr uint32_t difficultyUi_questXp = 0x002f0009u;
+inline constexpr uint32_t difficultyUi_combatXp = 0x002f000au;
+inline constexpr uint32_t difficultyUi_playerHealth = 0x002f000bu;
+inline constexpr uint32_t difficultyUi_playerStamina = 0x002f000cu;
+inline constexpr uint32_t difficultyUi_playerMana = 0x002f000du;
+inline constexpr uint32_t difficultyUi_playerDivingTime = 0x002f000eu;
+inline constexpr uint32_t difficultyUi_shroudTime = 0x002f000fu;
+inline constexpr uint32_t difficultyUi_durability = 0x002f0010u;
+inline constexpr uint32_t difficultyUi_dayTime = 0x002f0011u;
+inline constexpr uint32_t difficultyUi_nightTime = 0x002f0012u;
+inline constexpr uint32_t difficultyUi_foodDuration = 0x002f0013u;
+inline constexpr uint32_t difficultyUi_productionTime = 0x002f0014u;
+inline constexpr uint32_t difficultyUi_plantGrowTime = 0x002f0015u;
+inline constexpr uint32_t difficultyUi_weaponUpgradeCost = 0x002f0016u;
+inline constexpr uint32_t difficultyUi_perkUpgradeRecyclingFactor = 0x002f0017u;
+inline constexpr uint32_t difficultyUi_worldRefreshTime = 0x002f0018u;
+inline constexpr uint32_t difficultyUi_miningDamage = 0x002f0019u;
+inline constexpr uint32_t difficultyUi_dropAmount = 0x002f001au;
+inline constexpr uint32_t difficultyUi_starvingTime = 0x002f001bu;
+inline constexpr uint32_t difficultyUi_bodyHeat = 0x002f001cu;
+inline constexpr uint32_t difficultyUi_flameLevelFogRemoval = 0x002f001du;
+inline constexpr uint32_t fog_decorative_density = 0x00300001u;
+inline constexpr uint32_t fog_decorative_extinction = 0x00300002u;
+inline constexpr uint32_t fog_dangerous_density = 0x00300003u;
+inline constexpr uint32_t fog_dangerous_extinction = 0x00300004u;
+inline constexpr uint32_t fog_deadly_density = 0x00300005u;
+inline constexpr uint32_t fog_deadly_extinction = 0x00300006u;
+inline constexpr uint32_t fog_cloud_density = 0x00300007u;
+inline constexpr uint32_t fog_cloud_extinction = 0x00300008u;
+inline constexpr uint32_t fog_trees_density = 0x00300009u;
+inline constexpr uint32_t fog_trees_extinction = 0x0030000au;
+inline constexpr uint32_t fog_weather_rain = 0x0030000bu;
+inline constexpr uint32_t fog_weather_snow = 0x0030000cu;
+inline constexpr uint32_t fog_weather_blizzard = 0x0030000du;
+inline constexpr uint32_t fog_barrier_dangerous = 0x0030000eu;
+inline constexpr uint32_t fog_barrier_deadly = 0x0030000fu;
+inline constexpr uint32_t fog_height_density = 0x00300010u;
+inline constexpr uint32_t fog_height_extinction = 0x00300011u;
+inline constexpr uint32_t mapZoom_levels = 0x00310001u;
+inline constexpr uint32_t mapZoom_levels_scale = 0x00310002u;
+inline constexpr uint32_t intro_logoFade = 0x00320001u;
+inline constexpr uint32_t intro_logoHold = 0x00320002u;
+inline constexpr uint32_t intro_afterLogos = 0x00320003u;
+inline constexpr uint32_t intro_menuFade = 0x00320004u;
+inline constexpr uint32_t mapMarkerLooks_fastTravelAction = 0x00330001u;
 }  // namespace field
 
 }  // namespace kc::registry::gen
