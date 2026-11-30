@@ -895,6 +895,97 @@ void balance_progression_notification_xp_rows() {
     check(balance_notifications == n, "rows the requirement and the cap do not read never notify");
 }
 
+// live-balance 4c: the seven durability rows notify kiln.items (kiln.internal.items v1), once per complete batch, restoration
+// and sync included; identical values, failed writes and every other row never do. Progression is not told about them.
+int items_notifications = 0, items_lookups = 0;
+KilnItemsInternalApi items_notify_table = {{sizeof(KilnItemsInternalApi), KILN_ITEMS_INTERNAL_VERSION}, [] { ++items_notifications; }};
+const void* balance_and_items_service(KilnStr name, uint32_t version) {
+    if (std::string_view(name.ptr, name.len) == KILN_ITEMS_INTERNAL_SERVICE) {
+        ++items_lookups;
+        return version == KILN_ITEMS_INTERNAL_VERSION ? &items_notify_table : nullptr;
+    }
+    return balance_service(name, version);
+}
+void balance_items_notification_durability_rows() {
+    balance_fresh();
+    KilnApi api{}; api.service = &balance_and_items_service;
+    const auto* previous = g_api;
+    struct Restore { const KilnApi* previous; ~Restore() { g_api = previous; } } restore{previous};
+    g_api = &api;
+    balance_notifications = balance_lookups = items_notifications = items_lookups = 0;
+    RegistryLiveReply reply;
+    int n = 0;
+    const char* rows[] = {"durability.start", "durability.growth", "rarityDurability.common", "rarityDurability.uncommon",
+                          "rarityDurability.rare", "rarityDurability.epic", "rarityDurability.legendary"};
+    for (const char* field : rows) {
+        const auto h = begin_change(81, "old", balance_edit(field, "2.5"));
+        registry_live_commit(81, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && items_notifications == ++n, std::string(field) + " notifies kiln.items once: " + reply.reason);
+        registry_live_revert(81, h, &reply);
+        check(items_notifications == ++n, std::string(field) + "'s restoration notifies kiln.items once");
+    }
+    check(balance_notifications == 0 && balance_lookups == 0, "durability rows never notify kiln.progression");
+    const auto same = begin_change(82, "old", balance_edit("rarityDurability.rare", "1"));  // the value it has
+    registry_live_commit(82, same, &reply);
+    registry_live_revert(82, same, &reply);
+    check(items_notifications == n && items_lookups == n, "an identical durability value does no notification or lookup work");
+    std::string all = "[";
+    for (const char* field : rows) all += std::string(all.size() > 1 ? "," : "") + "{" + balance + "\"field\":\"" + field + "\",\"op\":3}";
+    all += "]";
+    const auto batch = begin_change(83, "old", all);
+    registry_live_commit(83, batch, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && items_notifications == ++n, "all seven rows in one batch notify once: " + reply.reason);
+    registry_live_revert(83, batch, &reply);
+    check(items_notifications == ++n, "the batch's restoration notifies once");
+    const auto mixed = begin_change(84, "old", "[{" + balance + R"("field":"durability.growth","op":4},{)" + balance + R"("field":"levelCap","op":61}])");
+    registry_live_commit(84, mixed, &reply);
+    check(items_notifications == ++n && balance_notifications == 1, "a batch with a durability row and the cap tells each consumer once");
+    registry_live_revert(84, mixed, &reply);
+    check(items_notifications == ++n && balance_notifications == 2, "and its restoration once each");
+    for (const auto& [other, value] : {std::pair{"fogResistance.base", "7"}, std::pair{"socketChance.common", "0.5"}, std::pair{"unlockCost.seed", "7"},
+                                       std::pair{"levelCap", "7"}, std::pair{"xpCurve.seed", "7"}, std::pair{"skillPointsPerLevel", "7"}}) {
+        const auto h = begin_change(85, "old", balance_edit(other, value));
+        registry_live_commit(85, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied, std::string(other) + " applies: " + reply.reason);
+        registry_live_revert(85, h, &reply);
+    }
+    check(items_notifications == n, "rows the maximum-durability getter does not read never notify kiln.items");
+    // The sync owner's writes and removal take the same store flush.
+    auto& B = g_gd_sections[KILN_GD_BALANCE];
+    for (const char* path : {"durabilityStart", "rarityDurabilityMod.epic"}) {
+        const auto& slot = B.slots.at({BALANCE_ID, path});
+        const float value = 4.5f;
+        store_put(99, 1000, slot.kind, slot.id, slot.field, -1, slot.addr, 4, reinterpret_cast<const uint8_t*>(&value), "server sync");
+    }
+    store_flush(nullptr);
+    check(items_notifications == ++n, "one two-leaf sync flush notifies once");
+    store_flush(nullptr);
+    check(items_notifications == n, "an empty flush does no work");
+    store_drop_owner(99); store_flush(nullptr);
+    check(items_notifications == ++n, "the sync owner's removal notifies once");
+    const auto& s = B.slots.at({BALANCE_ID, "durabilityGrowth"});
+    const float value = 9.5f;
+    g_fail_addrs.insert(s.addr);
+    store_put(99, 1001, s.kind, s.id, s.field, -1, s.addr, 4, reinterpret_cast<const uint8_t*>(&value), "server sync");
+    store_flush(nullptr);
+    check(items_notifications == n, "a failed write does not notify");
+    g_fail_addrs.clear(); store_drop_owner(99); store_flush(nullptr);
+    // kiln-items' table: only this build's, complete; absent is a no-op
+    items_notify_table.header.version++;
+    check(!kitems::internal::notify_balance_changed(&api), "a wrong kiln.internal.items version is refused");
+    items_notify_table.header.version--;
+    items_notify_table.header.size = sizeof(KilnServiceHeader);
+    check(!kitems::internal::notify_balance_changed(&api), "a short kiln.internal.items table is refused");
+    items_notify_table.header.size = sizeof(KilnItemsInternalApi);
+    KilnApi without{}; without.service = &balance_service;
+    g_api = &without;
+    const auto absent = begin_change(86, "old", balance_edit("durability.start", "6"));
+    registry_live_commit(86, absent, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied, "without kiln-items' table the change still applies: " + reply.reason);
+    registry_live_revert(86, absent, &reply);
+    check(items_notifications == n, "and nothing is called");
+}
+
 void balance_all_scalar_rows_read_write_revert() {
     for (const auto& leaf : balance_scalars) {
         balance_fresh();
@@ -1124,6 +1215,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"balance_progression_notification", balance_progression_notification},
         {"balance_progression_notification_xp_rows", balance_progression_notification_xp_rows},
+        {"balance_items_notification_durability_rows", balance_items_notification_durability_rows},
         {"balance_all_scalar_rows_read_write_revert", balance_all_scalar_rows_read_write_revert},
         {"balance_scalar_set_add_mul", balance_scalar_set_add_mul},
         {"balance_scalar_storage_bounds", balance_scalar_storage_bounds},

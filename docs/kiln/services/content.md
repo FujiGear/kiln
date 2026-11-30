@@ -1314,7 +1314,7 @@ export (up to about 10 seconds), plus transport time and retries. This is eventu
 This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
 until the separate activation work. Effective cap/per-level-point changes (including restoration and sync) refresh Kiln's own
 progression cache pair immediately and make its next snapshot sample recompute the breakdown. Identical values do not trigger
-refresh work. Initialized-item durability still needs separate refresh work; this backend does not repair it.
+refresh work. Loaded characters and loaded items follow too (the two sections below).
 
 ### Level cap and XP changes reach the loaded characters (since 0.2.0-dev.32.2, server/host only)
 After an effective change of the level cap (`levelCap`) or of any row the game's XP requirement reads (`xpPerLevel[0..4]`,
@@ -1340,6 +1340,39 @@ player character. A whole batch notifies once; identical values do no work.
   server's values). Unloaded characters get the cap from the game's own load path when they join.
 - **Not yet seen in a real game**: the order is proven from the game's binaries and Kiln's code (docs/re/progression.md, 2a),
   the joined client's display and a save/rejoin are not.
+
+### Durability changes reach the loaded items (since 0.2.0-dev.32.2, server/host only)
+The game computes an item's maximum durability once, when the item is set up (`item_durability_init`), from `durability.start`,
+`durability.growth` and the rarity's `rarityDurability` factor, and keeps it on the item. After an effective change of any of those
+seven rows (`durability.start`, `durability.growth`, `rarityDurability.common`, `.uncommon`, `.rare`, `.epic`, `.legendary`),
+including a restoration, kiln.items has the game compute every loaded item's maximum again. A whole batch notifies once; identical
+values do no work.
+
+- **What refreshes.** Every loaded item entity the game computes durability for (it has `Durability` and `UsedItem`), wherever it
+  is: worn, in a backpack, in storage or dropped on the ground. Kiln clears the item's "durability initialized" flag through
+  kiln.items' gear queue (the `DURABILITY_REFRESH` gear write: a marked write, nothing else on the item changes, never a repair),
+  and the game computes the maximum again in the next step with the table as it is then. An item whose flag is already clear is
+  left to the game, which computes it anyway.
+- **Damaged gear keeps its percentage.** The game's own computation keeps current durability at the same share of the new
+  maximum: a sword at 37/120 becomes 46/150. A broken item stays broken (0), a full one stays full, and an item whose old maximum
+  was 0 comes out full. The game rounds to the nearest unit, so a very small share can become 0. An item that still carries its
+  creation percentage (`DurabilityPercentageInit`) is computed from that percentage, as the game does.
+- **When.** The refresh starts in kiln.items' next server step. At most 64 of its requests wait at once in the gear queue (32 run
+  per step, and mods' gear writes still fit), so a world with thousands of loaded items takes a few seconds; kiln.log has one
+  line when it starts and one when it is done (with counts), not one per item. A newer change while it runs starts it again from
+  the beginning; an item refreshed twice ends the same as once.
+- **Items that load later.** Items in unloaded areas or on characters not in the world are not touched: the game computes them
+  with the current table when they load (the flag is not saved). Once any durability row changed in the current world session,
+  kiln.items also looks at the loaded items every 64 steps and refreshes, once per change, an item it has not refreshed yet.
+- **Joined clients** get the server's values through the game's own network copy of an item's durability, which holds at most
+  **65,535**: a larger maximum or current durability shows as 65,535 there. A joined client's own prediction may use the old
+  coefficients for a moment, until content sync delivers the balance (eventual, up to about 10 seconds, see above); keeping the
+  two in step is separate work.
+- **Not covered.** Without kiln.items' gear writes (feature `items.gear`, kiln.world, the program) the refresh waits and kiln.log
+  says so once per world. A joined client never runs it.
+- **Not yet seen in a real game**: the flag and the game's recomputation are proven from the game's binaries and Kiln's own gear
+  writes (docs/re/items.md section 19); the sweep is tested against a model of the world. The joined client's display, and what
+  a client predicts in between, are not verified.
 
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content

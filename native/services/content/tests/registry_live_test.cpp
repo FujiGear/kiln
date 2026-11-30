@@ -18,6 +18,7 @@
 #include <string>
 #include "../content.h"
 #include "../../players/progression_internal.h"
+#include "../../items/items_internal.h"
 #include "services/kiln_gamedata.h"
 #include "../registry/formulas.h"
 #include "../registry/report.h"
@@ -237,6 +238,12 @@ bool gd_balance_progression_field(int32_t field) {
 void gd_section_written(uint32_t section) {
     if (section == KILN_GD_BALANCE) kiln::progression::notify_balance_changed(g_api);
 }
+bool gd_balance_items_field(int32_t field) {
+    for (const auto& [key, slot] : g_gd_sections[KILN_GD_BALANCE].slots)
+        if (slot.field == field) return kitems::internal::balance_durability_field(key.second);
+    return false;
+}
+void gd_balance_items_written() { kitems::internal::notify_balance_changed(g_api); }
 std::string gd_slot_what(const Slot& s, std::string* field) {
     *field = std::to_string(s.field);
     return "synthetic gamedata " + std::to_string(s.id) + "." + *field;

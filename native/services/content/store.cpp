@@ -902,7 +902,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     }
     // What is in memory now, whatever happened.
 #if KC_GAMEDATA
-    bool balance_changed = false;
+    bool balance_changed = false, durability_changed = false;  // kiln.progression's leaves, kiln.items' (live-balance 4c)
 #endif
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
@@ -911,8 +911,10 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         uint8_t now[kSlotBytes] = {};
         if (rd(it->first, now, s.n)) {
 #if KC_GAMEDATA
-            if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0 && gd_balance_progression_field(s.field))
-                balance_changed = true;
+            if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0) {
+                if (gd_balance_progression_field(s.field)) balance_changed = true;
+                if (gd_balance_items_field(s.field)) durability_changed = true;
+            }
 #endif
             std::memcpy(s.current, now, s.n);
         }
@@ -929,6 +931,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
 #if KC_GAMEDATA
     // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
     if (balance_changed) gd_section_written(KILN_GD_BALANCE);
+    if (durability_changed) gd_balance_items_written();  // once per batch, after all of it, as above
 #endif
     return done;
 }

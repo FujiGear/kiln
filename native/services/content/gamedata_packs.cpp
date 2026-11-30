@@ -28,6 +28,7 @@
 #include "gamedata.h"
 #include "registry_entries.h"
 #include "../players/progression_internal.h"
+#include "../items/items_internal.h"
 
 namespace kc {
 namespace gd {
@@ -1463,6 +1464,20 @@ void gd_section_written(uint32_t section) {
     if (!kiln::progression::notify_balance_changed(g_api)) {
         static bool warned = false;
         if (!warned) LOGW("gamedata: balance cache refresh unavailable: no matching kiln.internal.progression");
+        warned = true;
+    }
+}
+
+// live-balance 4c: the seven leaves the game's maximum-durability getter reads; kiln.items refreshes the loaded items' maximum.
+bool gd_balance_items_field(int32_t field) {
+    return kitems::internal::balance_durability_field(slot_path(field));
+}
+
+void gd_balance_items_written() {
+    // Once after the effective batch (owner removal and sync included); identical and failed writes never reach here.
+    if (!kitems::internal::notify_balance_changed(g_api)) {
+        static bool warned = false;
+        if (!warned) LOGW("gamedata: durability refresh unavailable: no matching kiln.internal.items");
         warned = true;
     }
 }
