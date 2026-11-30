@@ -185,7 +185,8 @@ public static class ModIcons
     }
 
     /// <summary>The icon file's bytes when it can be shown: a regular file inside the mod folder (links resolved), at most
-    /// <see cref="MaxBytes"/>, a PNG of at most <see cref="MaxEdge"/> px a side.</summary>
+    /// <see cref="MaxBytes"/>, a PNG of at most <see cref="MaxEdge"/> px a side whose image data unpacks to no more than
+    /// that size needs (<see cref="InflatesWithinSize"/>).</summary>
     private static byte[]? ReadIcon(string folder, string file, FileInfo info)
     {
         try
@@ -196,8 +197,14 @@ public static class ModIcons
             var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!real.StartsWith(root.EndsWith(sep, StringComparison.Ordinal) ? root : root + sep, cmp)) return null;
             if ((info.Attributes & FileAttributes.Directory) != 0 || info.Length > MaxBytes) return null;
-            var bytes = File.ReadAllBytes(real);
-            if (bytes.Length > MaxBytes || PngSize(bytes) is not var (w, h) || w > MaxEdge || h > MaxEdge) return null;
+            // the size is checked again on the handle that reads (on Windows a link's FileInfo says 0 bytes, and a file can
+            // be replaced or grow after the checks above): never more than MaxBytes is read
+            using var f = new FileStream(real, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
+            if (f.Length > MaxBytes) return null;
+            var bytes = new byte[f.Length];
+            f.ReadExactly(bytes);
+            if (f.ReadByte() != -1) return null;
+            if (PngSize(bytes) is not var (w, h) || w > MaxEdge || h > MaxEdge || !InflatesWithinSize(bytes, w, h)) return null;
             return bytes;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -206,14 +213,50 @@ public static class ModIcons
         }
     }
 
+    /// <summary>False when the PNG's image data (its IDAT chunks, inflated) comes to more than any PNG of
+    /// <paramref name="w"/> x <paramref name="h"/> px can hold (8 bytes a pixel, a filter byte a row, Adam7's extra rows):
+    /// a zlib bomb, a couple of MiB that the overlay's decoder (stb_image, whose output buffer grows as the data asks) would
+    /// unpack to up to 2 GiB on the render thread. Data that is broken or missing passes: the decoder refuses it and the
+    /// emblem shows (<see cref="Texture"/>). The launcher reads no pixels: its WebView decodes into the header's size.</summary>
+    internal static bool InflatesWithinSize(ReadOnlySpan<byte> png, int w, int h)
+    {
+        var limit = (long)h * (8L * w + 1) + 16L * h + 65536;
+        var idat = new MemoryStream();
+        for (var at = 8L; at + 12 <= png.Length;)
+        {
+            var len = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.Slice((int)at, 4));
+            if (at + 12 + len > png.Length) break;
+            var kind = png.Slice((int)at + 4, 4);
+            if (kind.SequenceEqual("IEND"u8)) break;
+            if (kind.SequenceEqual("IDAT"u8)) idat.Write(png.Slice((int)at + 8, (int)len));
+            at += 12 + len;
+        }
+        idat.Position = 0;
+        try
+        {
+            using var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress);
+            var buffer = new byte[64 * 1024];
+            long total = 0;
+            for (int n; (n = z.Read(buffer)) > 0;)
+                if ((total += n) > limit) return false;
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return true;
+        }
+    }
+
     // A path with every link on it followed (FileSystemInfo.ResolveLinkTarget follows one link; a folder on the way can be one).
+    // Fails (IOException) rather than give a path whose upper folders were never looked at.
     private static string Real(string path)
     {
         var full = System.IO.Path.GetFullPath(path);
         var parts = new List<string>();
         var cur = full;
-        for (var hops = 0; hops < 256; hops++)
+        for (var hops = 0; ; hops++)
         {
+            if (hops == 4096) throw new IOException($"{path}: too many folders or links to follow");
             var parent = System.IO.Path.GetDirectoryName(cur);
             if (parent is null) break;
             FileSystemInfo fi = Directory.Exists(cur) ? new DirectoryInfo(cur) : new FileInfo(cur);

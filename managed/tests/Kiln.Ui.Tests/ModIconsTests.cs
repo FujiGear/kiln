@@ -237,6 +237,75 @@ public sealed class ModIconsTests : IDisposable
         }
     }
 
+    /// <summary>A whole PNG: IHDR (<paramref name="depth"/> bits, RGBA, <paramref name="interlace"/>), one IDAT holding
+    /// <paramref name="raw"/> zero bytes zlib-compressed, IEND.</summary>
+    private static byte[] RealPng(int w, int h, int depth, bool interlace, long raw)
+    {
+        var b = new MemoryStream();
+        void Chunk(string kind, ReadOnlySpan<byte> body)
+        {
+            Span<byte> len = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(len, (uint)body.Length);
+            b.Write(len);
+            b.Write(System.Text.Encoding.ASCII.GetBytes(kind));
+            b.Write(body);
+            b.Write(new byte[4]);
+        }
+        b.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)w);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), (uint)h);
+        ihdr[8] = (byte)depth;
+        ihdr[9] = 6;
+        ihdr[12] = (byte)(interlace ? 1 : 0);
+        Chunk("IHDR", ihdr);
+        var z = new MemoryStream();
+        using (var zs = new System.IO.Compression.ZLibStream(z, System.IO.Compression.CompressionLevel.SmallestSize, leaveOpen: true))
+        {
+            var zeros = new byte[1 << 20];
+            for (var left = raw; left > 0; left -= zeros.Length) zs.Write(zeros, 0, (int)Math.Min(left, zeros.Length));
+        }
+        Chunk("IDAT", z.ToArray());
+        Chunk("IEND", []);
+        return b.ToArray();
+    }
+
+    /// <summary>A PNG's image data inflated, as an RGBA PNG of that size needs it: a filter byte and the pixels of each row,
+    /// per Adam7 pass when interlaced.</summary>
+    private static long RawSize(int w, int h, int depth, bool interlace)
+    {
+        long Rows(int pw, int ph) => pw == 0 || ph == 0 ? 0 : (long)ph * (1 + ((long)pw * depth * 4 + 7) / 8);
+        if (!interlace) return Rows(w, h);
+        (int x, int y, int dx, int dy)[] passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+        return passes.Sum(p => Rows((w - p.x + p.dx - 1) / p.dx, (h - p.y + p.dy - 1) / p.dy));
+    }
+
+    /// <summary>A zlib bomb (a valid 256 x 256 header over image data that inflates to far more than the picture needs, a few
+    /// KiB on disk) shows the emblem: the overlay's decoder would grow its buffer to hold all of it. Real pictures up to the
+    /// largest a 1024 px PNG can hold (16-bit RGBA, interlaced) are read.</summary>
+    [Fact]
+    public void A_png_whose_data_inflates_past_its_size_shows_the_emblem()
+    {
+        var bomb = RealPng(256, 256, 8, false, 64L << 20);
+        Assert.True(bomb.Length < ModIcons.MaxBytes);
+        Assert.False(ModIcons.InflatesWithinSize(bomb, 256, 256));
+        var dir = KilnMod("bomb", "icon.png", bomb);
+        Assert.True(ModIcons.For("kiln", dir).IsDefault);
+        // the same file holding what its size needs is the icon
+        foreach (var (w, depth, interlace) in new[] { (256, 8, false), (256, 8, true), (1024, 16, true), (1024, 16, false), (37, 8, true) })
+        {
+            var png = RealPng(w, w, depth, interlace, RawSize(w, w, depth, interlace));
+            Assert.True(ModIcons.InflatesWithinSize(png, w, w), $"{w} px, {depth} bits, interlaced {interlace}");
+            File.WriteAllBytes(Path.Combine(dir, "icon.png"), png);
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "icon.png"), DateTime.UtcNow.AddMinutes(w + depth + (interlace ? 1 : 0)));
+            Assert.False(ModIcons.For("kiln", dir).IsDefault, $"{w} px, {depth} bits, interlaced {interlace}");
+        }
+        // the emblems Kiln ships pass too, and data that is not zlib at all is the decoder's to refuse
+        foreach (var e in ModIcons.Emblems)
+            Assert.True(ModIcons.InflatesWithinSize(ModIcons.Default(e).Png.Span, ModIcons.Size, ModIcons.Size), e);
+        Assert.True(ModIcons.InflatesWithinSize(Png(256, 256), 256, 256));
+    }
+
     [Fact]
     public void A_png_header_gives_its_size_and_anything_else_none()
     {

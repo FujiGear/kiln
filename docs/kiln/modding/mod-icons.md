@@ -27,7 +27,8 @@ beside it. The launcher keeps the file when it adds the mod to its Library.
   corners. Kiln draws the slot, the selection and the focus outline around it.
 - Lists draw it at about 32 to 56 px, the detail pane larger, all from this one file: make it read at a small size.
 - Kiln reads an icon of at most 1024 px a side and 2 MiB. A missing file, one that is not a PNG, or one over those
-  limits shows the default emblem instead.
+  limits shows the default emblem instead. In the game, so does a PNG whose image data unpacks to more than a picture
+  of its size can hold (a broken or hostile file; every PNG an image editor saves is fine).
 
 ## Without an icon
 

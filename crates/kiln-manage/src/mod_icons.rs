@@ -18,6 +18,10 @@
 //! A named file counts when it is a regular file inside the mod folder (no link out of it), at most [`MAX_BYTES`], and
 //! starts with a PNG header of at most [`MAX_EDGE`] px a side. Anything else shows the emblem: a mod never loses its row
 //! or its loading for its icon. kiln lint checks the rest of the spec (256 x 256, sRGB, alpha: KL506).
+//!
+//! One rule is the game's alone: Kiln.Ui also refuses a PNG whose IDAT data inflates past what a picture of its size can
+//! hold (ModIcons.InflatesWithinSize), because the overlay decodes it with stb_image, whose zlib output grows as the data
+//! asks. The launcher reads no pixels here: its WebView decodes into a buffer the header's size bounds.
 
 use crate::jsonc::{self, Node};
 use std::path::{Path, PathBuf};
