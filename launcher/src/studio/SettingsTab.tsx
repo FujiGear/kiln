@@ -19,7 +19,18 @@ import { useMarkUnsaved } from "../shell/unsaved";
 
 const show = (v: Json | undefined) => (v === undefined ? "" : typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v));
 
-export default function SettingsTab({ studio: st, gameId }: { studio: Studio; gameId: GameId | null }) {
+type SettingsProps = { studio: Studio; gameId: GameId | null };
+
+export default function SettingsTab({ studio, gameId }: SettingsProps) {
+  return (
+    <section className="kst-section" data-testid="studio-settings">
+      <ProfileSettings key={JSON.stringify([studio.source.id, gameId])} studio={studio} gameId={gameId} />
+      <ServerSettings key={studio.source.id} studio={studio} />
+    </section>
+  );
+}
+
+function ProfileSettings({ studio: st, gameId }: SettingsProps) {
   const t = useT();
   const qc = useQueryClient();
   const id = st.source.id;
@@ -51,7 +62,13 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
     } catch (e) { toast.error(e, t("studio.settings.takeFailed")); } finally { setBusy(false); }
   };
   // what the pack carries now shows at once (without copying the game's settings back), and which profile the game has loaded
-  useEffect(() => { void api.studioCapture(id, gameId, false).then(showReport).catch(() => setFiles([])); }, [id, gameId]);
+  useEffect(() => {
+    let current = true;
+    void api.studioCapture(id, gameId, false).then((r) => {
+      if (current) showReport(r);
+    }).catch(() => { if (current) setFiles([]); });
+    return () => { current = false; };
+  }, [id, gameId]);
   const playing = report?.copies.find((c) => c.active);
   const edit = (path: string, f: (x: StudioCaptureFile) => StudioCaptureFile) => { setFiles((all) => all?.map((x) => (x.path === path ? f(x) : x)) ?? null); setDirty(true); };
   const apply = async () => {
@@ -71,7 +88,7 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
   };
   const chosen = files?.reduce((n, f) => n + (f.whole ? 1 : f.keys.filter((k) => k.chosen).length), 0) ?? 0;
   return (
-    <section className="kst-section" data-testid="studio-settings">
+    <>
       <p className="kst-p">{t("studio.settings.lead")}</p>
       <p className="kst-p kst-dim" data-testid="studio-settings-from">{t("studio.settings.from", { name })}</p>
       {playing && (
@@ -87,7 +104,7 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
         </div>
       ))}
       <div className="kst-row">
-        <Button variant="primary" loading={busy} onClick={() => void capture()} data-testid="studio-capture">{t("studio.settings.capture")}</Button>
+        <Button variant="primary" disabled={files === null} loading={busy} onClick={() => void capture()} data-testid="studio-capture">{t("studio.settings.capture")}</Button>
         <Button disabled={!dirty || busy} onClick={() => void apply()} data-testid="studio-capture-save">{t("studio.settings.save", { count: chosen })}</Button>
       </div>
       {!files ? <Spinner /> : files.length === 0 ? <p className="kst-p kst-dim">{t("studio.settings.none")}</p> : (
@@ -102,7 +119,7 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
                 </span>
                 {!f.refused && (
                   <span className="kst-row">
-                    <Select value={f.side} aria-label={t("studio.settings.sideAria", { file: f.path })} onChange={(v) => edit(f.path, (x) => ({ ...x, side: v as PackSide }))}
+                    <Select value={f.side} disabled={busy} aria-label={t("studio.settings.sideAria", { file: f.path })} onChange={(v) => edit(f.path, (x) => ({ ...x, side: v as PackSide }))}
                       options={[{ value: "both", label: t("studio.mods.both") }, { value: "client", label: t("studio.mods.client") }, { value: "server", label: t("studio.mods.server") }]} />
                     {(f.mode === "replace" || !f.defaults) && (
                       <label className="kst-tick"><input type="checkbox" className="k-check" checked={f.whole} data-testid={"studio-whole-" + f.path}
@@ -132,8 +149,7 @@ export default function SettingsTab({ studio: st, gameId }: { studio: Studio; ga
           ))}
         </ul>
       )}
-      <ServerSettings studio={st} />
-    </section>
+    </>
   );
 }
 
