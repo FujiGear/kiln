@@ -62,7 +62,7 @@ internal static unsafe class PlatesSystemPages
             ]);
         PageServer.FactsForTests = () => new ServerFacts
         {
-            NetworkOn = true, ServerRole = true, ClientRole = true, ServerName = "Embervale", Content = ContentSyncState.Hosting,
+            NetworkOn = true, ServerRole = true, ClientRole = true, ServerName = "Embervale", OwnKiln = "0.2.0-dev.32.2", Content = ContentSyncState.Hosting,
             Peers =
             [
                 new ServerPeerFact("Aster", NetPeerState.Ready, true, null, "0.2.0-dev.32.2", 12),
@@ -78,15 +78,12 @@ internal static unsafe class PlatesSystemPages
         ServerSection.DrawPicked = ui =>
         {
             if (_picked is null) return false;
-            // as Kiln.Blocks' ServerUiView draws a window's rows in the shell's dialog (its game look): the notice, a field
-            // under its label; the window's two button rows (Cancel, Save greeting) go to the foot
-            ui.TextWrapped("Choose the greeting shown when players join Embervale.");
-            ui.Spacing();
-            var c = ui.Cursor;  // the field's label as ServerUiView.Label draws it
-            var (_, lh) = ui.MeasureStyledText("Welcome message", GameTextStyle.UiSecondary, 19);
-            ui.StyledText(c.ScreenX, c.ScreenY, "Welcome message", GameTextStyle.UiSecondary, 19);
-            ui.SetCursor(c.X, c.Y + lh + 6 * UiGameLook.Scale.Scale);
-            ui.TextBox("###kiln.sui.r.greeting", ref _greeting, "", 80, new UiWidgetOptions { Width = -1 });
+            // as Kiln.Blocks' ServerUiView draws a window's rows in the shell's dialog (its game look, with the same
+            // ServerDialogLook calls): the notice, a field under its label; the window's two button rows (Cancel, Save
+            // greeting) go to the foot
+            ServerDialogLook.Notice(ui, "Choose the greeting shown when players join Embervale.");
+            ServerDialogLook.FieldLabel(ui, "Welcome message");
+            using (ServerDialogLook.FieldType(ui)) ui.TextBox("###kiln.sui.r.greeting", ref _greeting, "", 80, new UiWidgetOptions { Width = -1 });
             return true;
         };
         // the fixture's window has two button rows, as plate 14: Cancel (first: the safe choice, focused) and Save greeting
@@ -94,18 +91,8 @@ internal static unsafe class PlatesSystemPages
         ServerSection.DrawPickedFoot = (ui, right, cy, appearing) =>
         {
             if (_picked is null) return false;
-            var s = UiGameLook.Scale.Scale;
-            (string Label, string Shown, UiButtonKind Kind)[] b =
-                [("Cancel###kiln.sui.r.cancel", "Cancel", UiButtonKind.Secondary), ("Save greeting###kiln.sui.r.save", "Save greeting", UiButtonKind.Primary)];
-            var widths = b.Select(x => Math.Max(170 * s, ui.MeasureStyledText(x.Shown, GameTextStyle.UiButton, 21).Width + 38 * s)).ToArray();
-            var x = right - widths.Sum() - 12 * s * (b.Length - 1);
-            for (var i = 0; i < b.Length; i++)
-            {
-                ui.PlaceNextWidget(x, cy - 24.5f * s, x + widths[i], cy + 24.5f * s);
-                ui.ActionButton(b[i].Label, b[i].Kind, new UiWidgetOptions { DefaultFocus = i == 0 });
-                if (i == 0 && appearing) ui.FocusKeyboardHere(-1);
-                x += widths[i] + 12 * s;
-            }
+            ServerDialogLook.Foot(ui, right, cy, [("Cancel###kiln.sui.r.cancel", UiButtonKind.Secondary), ("Save greeting###kiln.sui.r.save", UiButtonKind.Primary)],
+                appearing, disabled: false);
             return true;
         };
     }
@@ -148,11 +135,19 @@ internal static unsafe class PlatesSystemPages
 
     public static void Server(PlateRun r) => Shell(r, ShellSection.Server, _ => _picked = null);
 
-    public static void ServerSetup(PlateRun r) => Shell(r, ShellSection.Server, _ =>
+    public static void ServerSetup(PlateRun r)
     {
-        _picked = null;
+        Shell(r, ShellSection.Server, _ => _picked = null);
+        // plate 14's input is the keyboard: the player came to the button with it, so the focus shows on the dialog's first
+        // button (Cancel) when it opens
+        Plates.Key(ImGuiKeyDown, 1); r.Frame(); Plates.Key(ImGuiKeyDown, 0);
+        Plates.Key(ImGuiKeyUp, 1); r.Frame(); Plates.Key(ImGuiKeyUp, 0);
+        r.Settle(2);  // the page's own moves are done before the dialog opens
         if (KilnShell.Provided(ShellSection.Server) is PageServer s) s.ShowDialog("setup");
-    });
+        r.Settle(4);
+    }
+
+    private const int ImGuiKeyUp = 515, ImGuiKeyDown = 516;
 
     // ---- 05 Conflicts ----
 

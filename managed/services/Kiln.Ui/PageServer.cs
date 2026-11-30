@@ -28,9 +28,13 @@ internal sealed class PageServer : IKilnPage
     private bool _dialog, _dialogAppearing;
     private bool _menus;              // the dialog shows the shroudlink server's own menus, not a server window
     private float _dialogRows, _titleH; // the open window's rows' and title's heights last frame (the dialog's size)
-    private const float TopUnits = 30 + 42;  // the dialog's kicker line over its title (plate 14)
-    private const float FootUnits = 24 + 49;  // its foot: the rule and the server's buttons
+    // plate 14 (style.css .dialog, .winhead, .dialog h2, .dialog .actions), in units: 635 wide, padded 24 / 38 / 32; the
+    // head row (the mark, the kicker, the close square) 34 high; the title 22 under it at 38 units, 12 over the rows; the
+    // foot 24 under the rows: a rule, 19, the buttons (49)
+    private const float DialogW = 635, PadTop = 24, PadSide = 38, PadBottom = 32, HeadH = 34, TitleTop = 22, TitleSize = 38, TitleUnder = 12;
+    private const float FootGap = 24, FootPad = 19, ButtonH = 49;
     private bool _hasFoot;                     // the open window's page had buttons last frame
+    private bool _typedBefore;                 // a field of the dialog had the keyboard last frame
     private ulong _lastFrame;
 
     public ShellSection Section => ShellSection.Server;
@@ -62,7 +66,7 @@ internal sealed class PageServer : IKilnPage
         var f = new ServerFacts
         {
             NetworkOn = st.Available, ServerRole = st.ServerRole, ClientRole = st.ClientRole, Link = srv?.State, ServerName = name,
-            ServerKiln = advert?.Kiln ?? srv?.KilnVersion, RoundTrip = srv?.RoundTrip, Warnings = srv?.Warnings ?? [],
+            ServerKiln = advert?.Kiln ?? srv?.KilnVersion, OwnKiln = Game.KilnVersion, RoundTrip = srv?.RoundTrip, Warnings = srv?.Warnings ?? [],
             ServerMods = srv?.Mods.Select(m => (m.Id, m.Version)).ToArray() ?? [], Peers = peers,
         };
         return WithSync(f);
@@ -152,7 +156,31 @@ internal sealed class PageServer : IKilnPage
         if (_dialog) DrawDialog(d, windows);
         // a plain ImGui field of the server's window or menus has the keyboard (a masked field, a shroudlink input: not
         // game-look widgets, whose Esc / B the shell already leaves to them): Escape, Q / E are the field's, not the shell's
-        if (ServerSection.Typing?.Invoke(ui.FrameNumber) == true || (_dialog && UiWidgets.Input.TextActive)) ctx.HoldKeys();
+        var typing = ServerSection.Typing?.Invoke(ui.FrameNumber) == true || (_dialog && UiWidgets.Input.TextActive);
+        if (_dialog) DialogKeys(ui, ctx, typing);
+        else if (typing) ctx.HoldKeys();
+        _typedBefore = typing;
+    }
+
+    // The dialog is over the page as the shell's confirmation is (ModalUp): the keys are its own. While it shows the page
+    // holds the shell's keys (Q / E, LB / RB, the letters and the shell's Back: the sections never change under it) and
+    // closes it on its own Back (Esc / B), unless that press was a field's, a drop-down's, the confirmation's or a link's
+    // question's. On a kiln.ui without the Back claim the shell's Back closes it (Back below), as before.
+    private void DialogKeys(UiDraw ui, ShellPageContext ctx, bool typing)
+    {
+        bool claim;
+        unsafe { claim = UiNative.ClaimBackSlot != null; }
+        if (!claim)
+        {
+            if (typing) ctx.HoldKeys();
+            return;
+        }
+        ctx.HoldKeys();
+        var escape = ui.KeyPressed(UiKey.Escape);
+        var padB = ui.KeyPressed(UiKey.GamepadB);
+        if ((escape || padB) && ServerDialogKeys.Closes(escape, padB, typing, _typedBefore, UiWidgets.HeldBack(ui.FrameNumber), ctx.ModalUp,
+                UrlPromptDialog.WaitingHosts().Count > 0))
+            CloseDialog(ui);
     }
 
     public bool Back(ShellPageContext ctx)
@@ -212,8 +240,9 @@ internal sealed class PageServer : IKilnPage
         var top = c.WindowY - c.ScrollY;
         float x0 = c.WindowX + d.U(31), x1 = c.WindowX + c.WindowWidth - d.U(31);
         var y = d.Divider(x0, x1, top, KilnText.T("serverpage.connected"));
-        y = Hero(d, v, x0, x1, y + d.U(8)) + d.U(20);
-        y = Stats(d, v, x0, x1, y) + d.U(24);
+        // style.css .serverhero (margin 22 over, 25 under), .stats (38 under, less the divider's own lead)
+        y = Hero(d, v, x0, x1, y + d.U(8)) + d.U(29);
+        y = Stats(d, v, x0, x1, y) + d.U(21);
         if (v.Warnings.Count > 0)
         {
             y = d.Divider(x0, x1, y, KilnText.T("serverpage.warnings")) + d.U(4);
@@ -228,7 +257,10 @@ internal sealed class PageServer : IKilnPage
         if (v.Mods.Count > 0)
         {
             y = d.Divider(x0, x1, y + d.U(14), KilnText.T("serverpage.mods"), v.Mods.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
-            foreach (var (name, version) in v.Mods) y = d.Pair(x0, x1, y, name, version, UiToken.Sub);
+            // the server says how many mods it has: only the rows in view are measured and drawn
+            float view0 = c.WindowY, view1 = c.WindowY + c.WindowHeight, row = d.U(42);
+            foreach (var (name, version) in v.Mods)
+                y = y + row > view0 && y < view1 ? d.Pair(x0, x1, y, name, version, UiToken.Sub) : y + row;
         }
         if (v.Sync.Count > 0)
         {
@@ -276,19 +308,21 @@ internal sealed class PageServer : IKilnPage
         var (_, sh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
         var block = ch + d.U(5) + th + (v.Sub is null ? 0 : d.U(5) + sh);
         var ty = y + (ph - block) / 2;
-        d.Text(tx, ty, v.Caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
+        // style.css .cap: the hero's caption in the secondary ink (the gold is the section heads' and the inspector's)
+        d.Text(tx, ty, v.Caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.Sub);
         ty += ch + d.U(5);
         d.Text(tx, ty, d.Fit(v.Title, GameTextStyle.UiWindowTitle, 43, room), GameTextStyle.UiWindowTitle, 43);
         ty += th + d.U(5);
-        if (v.Sub is not null) d.Text(tx, ty, d.Fit(v.Sub, GameTextStyle.UiBody, 24, room), GameTextStyle.UiBody, 24, UiToken.Sub);
+        if (v.Sub is not null) d.Text(tx, ty, d.Fit(v.Sub, GameTextStyle.UiBody, 24, room), GameTextStyle.UiBody, 24, UiToken.Muted);
         return y + ph;
     }
 
-    // style.css .stats: three columns on the sunken strip, each a caption over a value
+    // style.css .stats: three columns on the sunken strip (#242938 between two rules), each a caption over a value
+    // (17 units of padding, the caption at 14, the value at 26 five units under it)
     private static float Stats(SystemDraw d, ServerView v, float x0, float x1, float y)
     {
-        var h = d.U(96);
-        d.Rect(x0, y, x1, y + h, d.C(UiToken.PanelDark));
+        var h = d.U(104);
+        d.Rect(x0, y, x1, y + h, d.C(UiToken.ListBottom));
         d.Rule(x0, x1, y, UiToken.Rule, 0.9f);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.9f);
         var n = Math.Max(1, v.Stats.Count);
@@ -297,18 +331,18 @@ internal sealed class PageServer : IKilnPage
         {
             var (cap, value) = v.Stats[i];
             var cx = x0 + i * w + d.U(12);
-            d.Text(cx, y + d.U(24), cap.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Ink);
-            d.Text(cx, y + d.U(49), d.Fit(value, GameTextStyle.UiListName, 26, w - d.U(24)), GameTextStyle.UiListName, 26);
+            d.Text(cx, y + d.U(26), cap.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Sub);
+            d.Text(cx, y + d.U(52), d.Fit(value, GameTextStyle.UiListName, 26, w - d.U(24)), GameTextStyle.UiListName, 26);
         }
         return y + h;
     }
 
-    // style.css .player: 72 units, the shield, the name, the role, the round trip on the right
+    // style.css .player: 72 units, the shield (#cfc2a7), the name, the role, the round trip on the right
     private static float PlayerRow(SystemDraw d, ServerPlayerRow p, float x0, float x1, float y)
     {
         var h = d.U(72);
         var cy = y + h / 2;
-        d.IconOr("icons.genericIcons.protectionShield", x0, cy - d.U(12.5f), d.U(25), d.C(UiToken.Trim, 0.85f));
+        d.IconOr("icons.genericIcons.protectionShield", x0, cy - d.U(12.5f), d.U(25), d.C(UiToken.SelectedBar, 0.9f));
         var (lw, lh) = d.Measure(p.Latency, GameTextStyle.UiControl, 20);
         d.Text(x1, cy - lh / 2, p.Latency, GameTextStyle.UiControl, 20, UiToken.Sub, TextAlign.Right);
         var nx = x0 + d.U(40);
@@ -364,7 +398,7 @@ internal sealed class PageServer : IKilnPage
             text = KilnText.T(state.Value.Blocked ?? "server_windows.none_offered");
         }
         var y = d.InfoTop(r, "icons.genericIcons.dedicatedServer", KilnText.T("serverpage.windows.caption"), heading);
-        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12);
+        y += d.Paragraph(x0, y, x1 - x0, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
         if (state is { } s)
         {
             y = d.Divider(x0, x1, y, KilnText.T("serverpage.windows.permissions"));
@@ -383,7 +417,7 @@ internal sealed class PageServer : IKilnPage
             if (windows.Count > 1)
             {
                 y = d.Divider(x0, x1, y + d.U(6), KilnText.T("serverpage.windows.offered"));
-                var bottom = r.Bottom - d.U(30) - d.U(49 + 15);
+                var bottom = d.FootBottom(r) - d.U(49 + 15);
                 foreach (var w in windows)
                 {
                     if (y + d.U(52) > bottom) break;
@@ -393,8 +427,9 @@ internal sealed class PageServer : IKilnPage
         }
         // the main action: open the chosen window in the dialog
         var can = state is { Blocked: null } && chosen.Key is not null;
-        d.At(x0, r.Bottom - d.U(30) - d.U(49));
-        var label = (chosen.Key is not null ? KilnText.T("serverpage.windows.open_named", ("window", chosen.Title)) : KilnText.T("serverpage.windows.open")) +
+        d.At(x0, d.FootBottom(r) - d.U(49));
+        // the server's title in a widget's label: its "##" would cut the label there (TextFit.NoId)
+        var label = (chosen.Key is not null ? TextFit.NoId(KilnText.T("serverpage.windows.open_named", ("window", chosen.Title))) : KilnText.T("serverpage.windows.open")) +
                     "##kiln.server.open";
         if (ui.ActionButton(label, UiButtonKind.Primary, new UiWidgetOptions { Disabled = !can }) && can && chosen.Key is { } key)
             OpenDialog(ui, key);
@@ -537,40 +572,51 @@ internal sealed class PageServer : IKilnPage
     {
         var ui = d.Ui;
         d.Rect(0, 0, w, h, d.C(UiToken.Scrim));
-        // plate 14: 627 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units
-        var rows = _dialogRows > 0 ? _dialogRows : d.U(160);
-        var foot = _hasFoot ? d.U(FootUnits) : 0;
-        float pw = Math.Min(w - d.U(80), d.U(640)), ph = Math.Clamp(d.U(TopUnits + 30) + _titleH + rows + foot, d.U(240), h - d.U(160));
-        float x0 = (w - pw) / 2, y0 = (h - ph) / 2, x1 = x0 + pw, y1 = y0 + ph;
+        // plate 14: 635 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units; its rows
+        // scroll inside it beyond that
+        var rows = (_dialogRows > 0 ? _dialogRows : d.U(160)) + 2;  // 2 px over the rows: ImGui truncates a child's size
+        var foot = _hasFoot ? d.U(FootGap + 1 + FootPad + ButtonH) : 0;
+        var titleH = _titleH > 0 ? _titleH : d.U(TitleSize * 1.1f);
+        float pw = Math.Min(w - d.U(80), d.U(DialogW)),
+              ph = Math.Clamp(d.U(PadTop + HeadH + TitleTop) + titleH + d.U(TitleUnder) + rows + foot + d.U(PadBottom), d.U(240), h - d.U(160));
+        float x0 = MathF.Round((w - pw) / 2), y0 = MathF.Round((h - ph) / 2), x1 = x0 + pw, y1 = y0 + ph;
         ui.PlaceNextWidget(x0, y0, x1, y1);
         if (!ui.BeginGamePanel("##kiln.server.dialog", UiPanelStyle.Framed)) return true;
         var keep = true;
         try
         {
-            float ix0 = x0 + d.U(36), ix1 = x1 - d.U(36);
-            var y = y0 + d.U(30);
+            float ix0 = x0 + d.U(PadSide), ix1 = x1 - d.U(PadSide);
+            // the head row (style.css .winhead): Kiln's mark and the kicker, the close square on the right
+            float hy0 = y0 + d.U(PadTop), hy1 = hy0 + d.U(HeadH), hcy = (hy0 + hy1) / 2;
             var title = _menus ? KilnText.T("serverpage.menus.caption") : (state.Windows ?? []).FirstOrDefault(x => x.Key == state.Picked).Title ?? "";
             var server = _view.Kind == ServerKind.None ? "" : _view.Title;
             var kicker = string.IsNullOrEmpty(server) ? KilnText.T("serverpage.dialog.kicker_plain")
                 : KilnText.T("serverpage.dialog.kicker", ("server", server));
-            if (!KilnMark(ui, ix0, y - d.U(4), d.U(26))) d.Diamond(ix0 + d.U(6), y + d.U(10), d.U(9), d.C(UiToken.Ember));
-            d.Text(ix0 + d.U(37), y + d.U(2), d.Fit(kicker.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 15,
-                ix1 - ix0 - d.U(80)), GameTextStyle.UiCaption, 15, UiToken.CaptionGold);
+            if (!KilnMark(ui, ix0, hcy - d.U(13), d.U(26))) d.Diamond(ix0 + d.U(13), hcy, d.U(9), d.C(UiToken.Ember));
+            var cap = d.Fit(kicker.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, ix1 - ix0 - d.U(37 + 54));
+            var (_, kh) = d.Measure(cap, GameTextStyle.UiCaption, 14);
+            d.Text(ix0 + d.U(37), hcy - kh / 2, cap, GameTextStyle.UiCaption, 14, UiToken.CaptionGold);
             // the close button (style.css .close: a 34-unit square with its ×)
-            var (closed, ci) = d.Hit("##kiln.server.dialog.close", ix1 - d.U(34), y - d.U(6), ix1, y + d.U(28));
-            d.Rect(ix1 - d.U(34), y - d.U(6), ix1, y + d.U(28), d.C(ci.Hovered ? UiToken.HoverControl : UiToken.Field));
-            d.Rect(ix1 - d.U(34), y - d.U(6), ix1, y + d.U(28), d.C(UiToken.FieldEdge), d.U(1));
-            if (ci.Focused) d.Focus(ix1 - d.U(34), y - d.U(6), ix1, y + d.U(28));
+            var (closed, ci) = d.Hit("##kiln.server.dialog.close", ix1 - d.U(HeadH), hy0, ix1, hy1);
+            d.Rect(ix1 - d.U(HeadH), hy0, ix1, hy1, d.C(ci.Hovered ? UiToken.HoverControl : UiToken.Field));
+            d.Rect(ix1 - d.U(HeadH), hy0, ix1, hy1, d.C(UiToken.FieldEdge), d.U(1));
+            if (ci.Focused) d.Focus(ix1 - d.U(HeadH), hy0, ix1, hy1);
             var (_, xh) = d.Measure("×", GameTextStyle.UiControl, 24);
-            d.Text(ix1 - d.U(17), y + d.U(11) - xh / 2, "×", GameTextStyle.UiControl, 24, UiToken.Ink, TextAlign.Center);
+            d.Text(ix1 - d.U(HeadH / 2), hcy - xh / 2, "×", GameTextStyle.UiControl, 24, UiToken.Ink, TextAlign.Center);
             if (closed) keep = false;
-            y += d.U(TopUnits - 30);  // the title under the kicker line: the dialog's top is TopUnits
-            var titleH = d.Paragraph(ix0, y, ix1 - ix0, title, GameTextStyle.UiWindowTitle, 36, maxLines: 2, lineGap: 1.1f) + d.U(14);
-            _titleH = titleH;
-            y += titleH;
-            // Kiln.Blocks' rows (the notice, fields, the server's buttons, links) in the game's look; the X, Esc and B close
+            // the title (style.css .dialog h2: 38 units on a 1.1 line, 22 under the head, 12 over the rows)
+            var y = hy1 + d.U(TitleTop);
+            var step = d.U(TitleSize * 1.1f);
+            var lines = Math.Min(2, d.Wrap(title, GameTextStyle.UiWindowTitle, TitleSize, ix1 - ix0).Length);
+            var (_, tgh) = d.Measure("Ag", GameTextStyle.UiWindowTitle, TitleSize);
+            d.Paragraph(ix0, y + (step - tgh) / 2, ix1 - ix0, title, GameTextStyle.UiWindowTitle, TitleSize, maxLines: 2, lineGap: 1.1f);
+            _titleH = Math.Max(1, lines) * step;
+            y += _titleH + d.U(TitleUnder);
+            // Kiln.Blocks' rows (the notice, fields, links; the server's buttons go to the foot) in the game's look (ServerDialogLook);
+            // the region ends inside the panel's padding (else the panel scrolls)
             d.At(ix0, y);
-            var open = ui.BeginChild("##kiln.server.dialog.rows", ix1 - ix0, Math.Max(d.U(60), y1 - d.U(30) - foot - y), UiChildFlags.NavFlattened,
+            var bottom = y1 - d.U(PadBottom) - foot;
+            var open = ui.BeginChild("##kiln.server.dialog.rows", ix1 - ix0, Math.Max(d.U(60), bottom - y), UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground);
             try
             {
@@ -587,7 +633,8 @@ internal sealed class PageServer : IKilnPage
                         }
                         else if (ServerSection.DrawPicked?.Invoke(ui) != true) keep = false;
                     }
-                    _dialogRows = Math.Max(d.U(40), ui.Cursor.Y - top);
+                    // the last row's item spacing is no part of the rows (the foot's 24 units start at the last row)
+                    _dialogRows = Math.Max(d.U(40), ui.Cursor.Y - top - d.U(ServerDialogLook.ItemGap));
                 }
             }
             finally
@@ -597,9 +644,9 @@ internal sealed class PageServer : IKilnPage
             // the foot (plate 14): a rule and the server's own buttons, right-aligned, the main one in gold
             if (!_menus && keep && ServerSection.DrawPickedFoot is { } drawFoot)
             {
-                var fy = y1 - d.U(30) - foot;
-                if (_hasFoot) d.Rule(ix0, ix1, fy + d.U(8), UiToken.Rule, 0.8f);
-                _hasFoot = drawFoot(ui, ix1, y1 - d.U(30) - d.U(49) / 2, appearing);
+                var by1 = y1 - d.U(PadBottom);
+                if (_hasFoot) d.Rule(ix0, ix1, by1 - d.U(ButtonH + FootPad + 1), UiToken.Rule, 0.8f);
+                _hasFoot = drawFoot(ui, ix1, by1 - d.U(ButtonH) / 2, appearing);
             }
             else _hasFoot = false;
         }
@@ -608,5 +655,140 @@ internal sealed class PageServer : IKilnPage
             ui.EndGamePanel();
         }
         return keep;
+    }
+}
+
+/// <summary>When Esc / B closes the Server page's dialog (its own Back while it holds the shell's keys).</summary>
+internal static class ServerDialogKeys
+{
+    /// <summary>Escape or B went down and the press is the dialog's: not a field's (one has the keyboard now, or had it last
+    /// frame: that press left it), not a game-look widget's of the dialog (a drop-down it closed), not the shell's
+    /// confirmation's (it is up) and not a link's question's (Client.OpenUrl's window answers it Cancel).</summary>
+    public static bool Closes(bool escape, bool padB, bool typing, bool typedBefore, bool widgetHeld, bool modalUp, bool linkAsked) =>
+        (escape || padB) && !typing && !typedBefore && !widgetHeld && !modalUp && !linkAsked;
+}
+
+/// <summary>A server window's rows in the Server page's dialog as plate 14 draws them (style.css .dialog p, .fieldlabel,
+/// .dialog .actions): Kiln.Blocks' ServerUiView draws the window's notice, field labels and buttons with these, and the
+/// preview's plate 14 draws its fixture with them, so the gate measures Kiln's own drawing. Render thread, inside the
+/// dialog's rows (under its token look) or its foot.</summary>
+internal static class ServerDialogLook
+{
+    /// <summary>The rows' item spacing in units (the token look's ImGui ItemSpacing.y: the spacing scale's 8).</summary>
+    internal const float ItemGap = 8;
+
+    private const float NoticeSize = 23, NoticeLine = 1.36f, NoticeUnder = 12, LabelSize = 19, LabelUnder = 7, FieldSize = 19;
+    private const float ButtonGap = 12, ButtonPad = 19, ButtonMin = 170, ButtonLabel = 21;
+
+    private static float S => UiGameLook.Scale.Scale is > 0 and var s ? s : 1;
+
+    private static (string Text, float Width, uint Revision, string[] Lines) _wrapped = ("", -1, 0, []);
+    private static UiTokenOverride? _field;
+    private static uint _fieldRevision = uint.MaxValue;
+
+    /// <summary>A window's notice: 23 units in the secondary ink on 1.36 lines, wrapped to the rows' width, 12 units over
+    /// what follows. Without kiln.ui.theme: ImGui's wrapped text.</summary>
+    public static void Notice(UiDraw ui, string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var c = ui.Cursor;
+        var width = c.AvailWidth;
+        var (_, h) = ui.MeasureStyledText("Ag", GameTextStyle.UiBody, NoticeSize);
+        if (h <= 0 || width <= 0)
+        {
+            ui.TextWrapped(text);
+            return;
+        }
+        var t = UiGameLook.Tokens;
+        if (_wrapped.Text != text || _wrapped.Width != width || _wrapped.Revision != t.Revision)
+            _wrapped = (text, width, t.Revision, TextFit.Wrap(text, width, x => ui.MeasureStyledText(x, GameTextStyle.UiBody, NoticeSize).Width));
+        var lines = _wrapped.Lines;
+        var step = NoticeSize * NoticeLine * S;
+        using (ui.TokenOverride(SystemDraw.InkOf(t, GameTextStyle.UiBody, UiToken.Sub)))
+            for (var i = 0; i < lines.Length; i++)
+                ui.StyledText(c.ScreenX, c.ScreenY + i * step + (step - h) / 2, lines[i], GameTextStyle.UiBody, NoticeSize);
+        // the block as one item: its lines and the margin under it, less the spacing ImGui adds after an item
+        ui.Selectable("##kiln.sui.notice", false, width, Math.Max(1, lines.Length * step + (NoticeUnder - ItemGap) * S), UiSelectableFlags.Disabled);
+    }
+
+    /// <summary>A field's label over it: 19 units in the secondary ink, 7 units over the field. Without kiln.ui.theme: a
+    /// plain line.</summary>
+    public static void FieldLabel(UiDraw ui, string text)
+    {
+        var c = ui.Cursor;
+        var (_, h) = ui.MeasureStyledText(text, GameTextStyle.UiSecondary, LabelSize);
+        if (h <= 0)
+        {
+            ui.Text(text);
+            return;
+        }
+        using (ui.TokenOverride(SystemDraw.InkOf(UiGameLook.Tokens, GameTextStyle.UiSecondary, UiToken.Sub)))
+            ui.StyledText(c.ScreenX, c.ScreenY, text, GameTextStyle.UiSecondary, LabelSize);
+        ui.SetCursor(c.X, c.Y + h + LabelUnder * S);
+    }
+
+    /// <summary>The scope a dialog's text field draws in: its text at the label's 19 units (style.css: the field takes its
+    /// label's font).</summary>
+    public static UiTokenScope FieldType(UiDraw ui)
+    {
+        var t = UiGameLook.Tokens;
+        if (_field is null || _fieldRevision != t.Revision)
+        {
+            _fieldRevision = t.Revision;
+            _field = new UiTokenOverride().SetType(GameTextStyle.UiControl, t.TypeOf(GameTextStyle.UiControl) with { Size = FieldSize });
+        }
+        return ui.TokenOverride(_field);
+    }
+
+    /// <summary>A label's words without its ImGui id ("Save###kiln.sui.r.save" -> "Save").</summary>
+    public static string Shown(string label)
+    {
+        var i = label.IndexOf("##", StringComparison.Ordinal);
+        return i < 0 ? label : label[..i];
+    }
+
+    /// <summary>A foot button's width in pixels (kiln.ui.widgets' button: its label and 19 units each side, at least 170).</summary>
+    public static float ButtonWidth(UiDraw ui, string label) =>
+        Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton, ButtonLabel).Width + 2 * ButtonPad * S);
+
+    /// <summary>The buttons of <paramref name="widths"/> (pixels) fit on the foot's one line of <paramref name="room"/>
+    /// pixels, <paramref name="gap"/> apart. None: no foot.</summary>
+    public static bool FootFits(IReadOnlyList<float> widths, float gap, float room)
+    {
+        if (widths.Count == 0) return false;
+        var sum = gap * (widths.Count - 1);
+        foreach (var w in widths) sum += w;
+        return sum <= room;
+    }
+
+    /// <summary>Whether the buttons labelled <paramref name="labels"/> fit on the foot's line of <paramref name="room"/> pixels.</summary>
+    public static bool FootFits(UiDraw ui, IReadOnlyList<string> labels, float room)
+    {
+        if (labels.Count == 0) return false;
+        var widths = new float[labels.Count];
+        for (var i = 0; i < labels.Count; i++) widths[i] = ButtonWidth(ui, labels[i]);
+        return FootFits(widths, ButtonGap * S, room);
+    }
+
+    /// <summary>The foot's buttons on the line centred at <paramref name="cy"/>, right-aligned at <paramref name="right"/>
+    /// (screen pixels), 12 units apart, in their order (the last one the main action); the first takes the focus when the
+    /// dialog appears (the safe choice comes first). Answers the index of the one pressed, or -1.</summary>
+    public static int Foot(UiDraw ui, float right, float cy, IReadOnlyList<(string Label, UiButtonKind Kind)> buttons, bool appearing, bool disabled)
+    {
+        var s = S;
+        float sum = ButtonGap * s * Math.Max(0, buttons.Count - 1);
+        Span<float> widths = buttons.Count <= 8 ? stackalloc float[buttons.Count] : new float[buttons.Count];
+        for (var i = 0; i < buttons.Count; i++) sum += widths[i] = ButtonWidth(ui, buttons[i].Label);
+        var x = right - sum;
+        var h = 49 * s;
+        var pressed = -1;
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            if (i == 0 && appearing) ui.FocusKeyboardHere();  // the next control: the first button
+            ui.PlaceNextWidget(x, cy - h / 2, x + widths[i], cy + h / 2);
+            if (ui.ActionButton(buttons[i].Label, buttons[i].Kind, new UiWidgetOptions { Disabled = disabled, DefaultFocus = i == 0 })) pressed = i;
+            x += widths[i] + ButtonGap * s;
+        }
+        return pressed;
     }
 }

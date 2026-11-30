@@ -49,6 +49,15 @@ public sealed class SplitAndTextTests
         Assert.Equal("…", TextFit.Ellipsize("abcdef", 5, Width));
     }
 
+    [Fact]
+    public void TheInspectorsFootStaysInsideItsPanelsPadding()
+    {
+        // a framed panel (kiln.ui.widgets' panel_begin) is an ImGui child with the panel padding and no NoScrollbar: an item
+        // nearer its bottom edge than that padding makes the panel scroll (a scrollbar shows, and the focus scrolls the
+        // panel's items away from what the page draws at fixed places)
+        Assert.True(SystemDraw.InfoFoot > UiGameLook.Tokens.Metric(UiMetric.PanelPadding));
+    }
+
     [Theory]
     [InlineData("maxStack", "Max stack")]
     [InlineData("build_radius", "Build radius")]
@@ -254,8 +263,50 @@ public sealed class KeyCaptureTests
         c.Arm("x", KeyDevice.Controller);
         Take(c, "Pad:LB", out _);
         Take(c, "Pad:RT", out _);
+        Assert.False(c.Released(PadButtons.LB | PadButtons.RT, out _));
         Assert.True(c.Released(PadButtons.LB, out chord));
         Assert.Equal("Pad:LB+RT", chord.ToString());
+    }
+
+    [Fact]
+    public void AShoulderButtonTheRenderThreadHasNotSeenHeldYetIsNotLetGo()
+    {
+        // the press comes from the game's controller poll (the window thread's capture box), the render thread's view of the
+        // buttons is latched once a frame: a press that landed after this frame's latch is not in it yet. That is no release:
+        // LB held for LB + A must not bind LB alone
+        var now = 1000L;
+        var c = new KeyCapture { Clock = () => now };
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, Take(c, "Pad:LB", out _));
+        now += 5;
+        Assert.False(c.Released(PadButtons.None, out _));  // the view is older than the press
+        Assert.True(c.Armed);
+        now += 16;
+        Assert.False(c.Released(PadButtons.LB, out _));  // now it shows LB held
+        Assert.Equal(CaptureStep.Bind, c.Take(PadKeys.A, 0, KeyMods.PadLB, out var chord));
+        Assert.Equal("Pad:LB+A", chord.ToString());
+        // a tap too short for any view to see it held binds alone after a moment
+        c.Arm("x", KeyDevice.Controller);
+        Take(c, "Pad:RB", out _);
+        Assert.False(c.Released(PadButtons.None, out _));
+        now += KeyCapture.UnseenReleaseMs;
+        Assert.True(c.Released(PadButtons.None, out chord));
+        Assert.Equal("Pad:RB", chord.ToString());
+    }
+
+    [Fact]
+    public void ARefusedPressIsRememberedForAMoment()
+    {
+        // the refused Enter or A also reaches ImGui, which activates the listening cell: the page must not take that as the
+        // player's click that stops the capture
+        var now = 5000L;
+        var c = new KeyCapture { Clock = () => now };
+        c.Arm("x", KeyDevice.Controller);
+        Assert.False(c.RefusedJustNow);
+        Assert.Equal(CaptureStep.Refused, Take(c, "Enter", out _));
+        Assert.True(c.RefusedJustNow);
+        now += 400;
+        Assert.False(c.RefusedJustNow);
     }
 
     [Fact]
@@ -310,10 +361,12 @@ public sealed class KeysPageCaptureTests : IDisposable
         return consumed;
     }
 
-    // one shell frame of the page: the context reset, the page's tick (the capture's box, the keys it holds)
-    private bool Frame()
+    // one shell frame of the page: the context reset, the page's tick (the capture's box, the keys it holds); modal: the
+    // shell's confirmation is up over the page
+    private bool Frame(bool modal = false)
     {
         _ctx.BeginFrame(_nav.TakeEntry());
+        _ctx.ModalUp = modal;
         _page.Tick(_ctx);
         UiEngine.EndMenuFrame();
         return _ctx.HoldsKeys;
@@ -379,12 +432,64 @@ public sealed class KeysPageCaptureTests : IDisposable
     }
 
     [Fact]
+    public void AShellConfirmationEndsTheCapture()
+    {
+        // a confirmation (Ui.Confirm, the shell's modal) opens while the page listens: the next key is the confirmation's
+        // (Enter answers it), never the binding's new key
+        _page.StartCapture(Action(), KeyDevice.Keyboard);
+        Frame();
+        Frame(modal: true);
+        Assert.False(_page.Capture.Armed);
+        Assert.False(Press(0x0D));  // Enter is not taken
+        Assert.Equal("F2", _binding.Key.ToString());
+    }
+
+    [Fact]
+    public void ACaptureEndsWhenItsBindingGoes()
+    {
+        // the binding's mod unloads while the page listens: no key is saved for a binding nobody has (keybinds.json would
+        // keep it), and no "the menu's key" warning is shown for it
+        var gone = KeyBindings.Register("test.keyspage.gone." + Guid.NewGuid().ToString("N"), "F3", null, "Going", "Tests");
+        _page.RefreshForTests();
+        var action = _page.Action(gone.Id) ?? throw new InvalidOperationException("no action");
+        _page.StartCapture(action, KeyDevice.Keyboard);
+        Frame();
+        gone.Dispose();
+        Frame();
+        Assert.False(_page.Capture.Armed);
+        Assert.False(Press(0x4B));  // K is not taken
+    }
+
+    [Fact]
     public void BackCancelsACaptureAndThenLeavesItToTheShell()
     {
         _page.StartCapture(Action(), KeyDevice.Keyboard);
         Frame();
         Assert.False(UiWidgets.Available);  // no kiln.ui.widgets here: the page's Back is today's page's
         Assert.False(_page.Back(_ctx));
+    }
+}
+
+public sealed class KeybindsFileTests
+{
+    [Fact]
+    public void KeybindsJsonIsReplacedWholeNeverLeftHalfWritten()
+    {
+        // a game that crashes while keybinds.json is written must not lose every binding (Load falls back to the defaults
+        // on a file it cannot read): the new text goes to a file beside it, which then replaces it in one step
+        var dir = Directory.CreateTempSubdirectory("kiln-keybinds-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "keybinds.json");
+            File.WriteAllText(path, "{\"bindings\":{\"a\":\"F1\"}}");
+            KeyBindings.WriteAtomic(path, "{\"bindings\":{\"a\":\"F2\"}}");
+            Assert.Equal("{\"bindings\":{\"a\":\"F2\"}}", File.ReadAllText(path));
+            Assert.Equal(["keybinds.json"], dir.GetFiles().Select(f => f.Name));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
     }
 }
 
@@ -446,6 +551,33 @@ public sealed class ServerModelTests
     [InlineData(NetPeerState.Connecting, UiTone.Neutral)]
     public void TheHandshakesStateHasItsTone(NetPeerState link, UiTone tone) =>
         Assert.Equal(tone, ServerModel.Build(new ServerFacts { NetworkOn = true, Link = link }, NoName).StateTone);
+
+    [Theory]
+    // escape, pad B, a field has the keyboard now, it had it last frame, a widget of the dialog had the press, the shell's
+    // confirmation is up, a link's question is open -> the dialog closes
+    [InlineData(true, false, false, false, false, false, false, true)]
+    [InlineData(false, true, false, false, false, false, false, true)]
+    [InlineData(false, false, false, false, false, false, false, false)]
+    [InlineData(true, false, true, false, false, false, false, false)]   // Escape leaves the field first
+    [InlineData(true, false, false, true, false, false, false, false)]   // the Escape that left it
+    [InlineData(false, true, false, false, true, false, false, false)]   // B closed the dialog's drop-down
+    [InlineData(true, false, false, false, false, true, false, false)]   // the confirmation takes it
+    [InlineData(true, false, false, false, false, false, true, false)]   // the link's question takes it
+    public void TheServerDialogClosesOnItsOwnBack(bool escape, bool padB, bool typing, bool typedBefore, bool widgetHeld, bool modalUp,
+        bool linkAsked, bool closes) =>
+        Assert.Equal(closes, ServerDialogKeys.Closes(escape, padB, typing, typedBefore, widgetHeld, modalUp, linkAsked));
+
+    [Fact]
+    public void TheServerDialogsButtonsGoInItsFootOnlyWhenTheyFit()
+    {
+        // style.css .dialog .actions: one line, right-aligned, 12 units apart; a server's window may send up to 200 buttons
+        // with 64-character labels: what does not fit on the foot's line stays in the rows
+        Assert.True(ServerDialogLook.FootFits([170, 190], 12, 555));
+        Assert.True(ServerDialogLook.FootFits([170, 190, 170], 12, 555));  // 554: three short ones still fit
+        Assert.False(ServerDialogLook.FootFits([170, 190, 200], 12, 555));
+        Assert.False(ServerDialogLook.FootFits([600], 12, 555));
+        Assert.False(ServerDialogLook.FootFits([], 12, 555));
+    }
 
     [Fact]
     public void WithoutAServerThePageSaysSo()
@@ -575,6 +707,56 @@ public sealed class ToolsModelTests
         for (var i = 0; i < KilnLogTail.MaxRows + 10; i++) t.Append($"[I 10:00:02.000] [kiln] line {i}\n", Names);
         Assert.Equal(KilnLogTail.MaxRows, t.Rows.Length);
         Assert.Equal($"line {KilnLogTail.MaxRows + 9}", t.Rows[^1].Text);
+    }
+
+    [Fact]
+    public void ATailFarBehindJumpsToTheFilesEndInsteadOfReadingItAll()
+    {
+        // the Log tab comes back after a long time (or a mod floods the log): never megabytes of reads in 1 MiB steps, the
+        // rows are the file's last lines at once
+        var dir = Directory.CreateTempSubdirectory("kiln-tail-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "kiln.log");
+            File.WriteAllText(path, "[I 10:00:00.000] [kiln] first\n");
+            var t = new KilnLogTail();
+            t.Pass(path, Names);
+            Assert.Equal("first", Assert.Single(t.Rows).Text);
+            using (var w = new StreamWriter(path, append: true))
+            {
+                var pad = new string('x', 200);
+                for (var i = 0; i < 20000; i++) w.Write($"[I 10:00:01.000] [kiln] line {i} {pad}\n");  // about 4.5 MB
+                w.Write("[W 10:00:02.000] [kiln] the newest\n");
+            }
+            t.Pass(path, Names);
+            Assert.Equal("the newest", t.Rows[^1].Text);
+            Assert.True(t.Rows.Length > 1);
+            Assert.DoesNotContain(t.Rows, r => r.Text == "first");
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void ALineCutAtTheTailsStartIsSkipped()
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-tail-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "kiln.log");
+            using (var w = new StreamWriter(path))
+                for (var i = 0; i < 3000; i++) w.Write($"[I 10:00:00.000] [kiln] row {i:D5} ................................\n");
+            var t = new KilnLogTail();
+            t.Pass(path, Names);
+            Assert.All(t.Rows, r => Assert.StartsWith("row ", r.Text, StringComparison.Ordinal));
+            Assert.Equal("row 02999 ................................", t.Rows[^1].Text);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
     }
 
     [Fact]

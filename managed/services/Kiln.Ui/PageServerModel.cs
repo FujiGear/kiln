@@ -31,6 +31,8 @@ internal sealed record ServerFacts
     public NetPeerState? Link { get; init; }
     public string? ServerName { get; init; }
     public string? ServerKiln { get; init; }
+    /// <summary>This game's Kiln (a hosted world runs it).</summary>
+    public string? OwnKiln { get; init; }
     public TimeSpan? RoundTrip { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = [];
     /// <summary>The server's mods from the handshake (id, version).</summary>
@@ -120,6 +122,7 @@ internal static class ServerModel
             Caption = KilnText.T(kind == ServerKind.Hosting ? "serverpage.caption.hosting" : kind == ServerKind.Joined ? "serverpage.caption.joined" : "serverpage.caption.none"),
             Title = title,
             Sub = kind == ServerKind.Joined && f.ServerKiln is { Length: > 0 } sk ? KilnText.T("serverpage.sub.kiln", ("version", Short(sk)))
+                : kind == ServerKind.Hosting && f.OwnKiln is { Length: > 0 } ok ? KilnText.T("serverpage.sub.kiln", ("version", Short(ok)))
                 : kind == ServerKind.None ? KilnText.T(f.NetworkOn ? "serverpage.sub.none" : "serverpage.sub.network_off") : null,
             State = state,
             StateTone = tone,
