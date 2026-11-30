@@ -2706,6 +2706,15 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
                 data.decoded = model.decoded();
                 write_base_cache(d.env, family, *source, inventory, data.base, data.ids, data.nums, data.decoded);
             }
+            // review of jace-b1 (EMBER #10): a template's component traits ("component:<kind>") are read only for the kinds
+            // selectors name, and the whole base (its cache too) holds none: the kinds the inputs name are read here as the start
+            // read them, or the same edits would select otherwise over it (a hasNot every template, a has none)
+            if (const model::Need named = model::needs_of(d.schema, inputs); !named.components.empty()) {
+                model::Need comps;
+                comps.components = named.components;
+                for (const auto& [reg, kinds] : named.components) comps.traits.insert(reg), comps.registries.insert(reg);
+                top_up(model, comps, &data.base);
+            }
             {
                 std::lock_guard lock(d.mu);  // the archive journal and registry.json's base meta are the runner's
                 d.name_archive(&data.base, data.ids, &model);

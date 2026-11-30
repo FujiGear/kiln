@@ -54,9 +54,9 @@ or ammunition (`"where": {"equipSlot": "terrainMaterial"}`, `{"category": "ammun
 their station. `has` / `hasNot` name the registry's traits (each page's Traits) and, since 0.2.0-dev.32.1, in the registries whose
 entries are templates (`storage`, `creatures`, `impacts`, `spawns`), the components a template holds or lacks:
 `"has": ["component:inventoryCraftingStock"]`, the kind's name as the [template view](views.md#kinds-of-value-a-templates-components)
-lists it. So a pack selects what it needs without shipping lists of ids. A component selector works wherever an edit's
-`select` takes traits (a data pack, a native mod's batch); the stage's `select` read (kiln.registry `select`) answers it only
-for the components that start's edits name.
+lists it. So a pack selects what it needs without shipping lists of ids. A template's components are read for the kinds the
+start's data packs and batches submitted before the stage name; a stage callback's edit, a live change, a pack reload and the
+stage's `select` read (kiln.registry `select`) select by those kinds only: any other kind reads as held by no template.
 
 
 ## Every registry
