@@ -206,6 +206,21 @@ public sealed class ConfirmTests : IDisposable
     }
 
     [Fact]
+    public async Task ANativeAnswerWaitingForDeliveryWinsOverTokenCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var task = Ui.Confirm("t", "b", "y", "n", cts.Token);
+        // kiln-core has already drawn the answer and queued done() for its post-frame tick.
+        FakeConfirm.CancelRc = UiConfirm.NotFound;
+        await cts.CancelAsync();
+        Assert.False(task.IsCompleted);
+        FakeConfirm.Deliver(UiConfirm.Yes);
+        UiKeyDispatch.Drain();
+        Assert.True(await task);
+        Assert.Equal(0, UiConfirm.Open);
+    }
+
+    [Fact]
     public async Task UnloadCancelsTheModsQuestionsOnly()
     {
         var leaving = Mod("confirm-leaving", 501);

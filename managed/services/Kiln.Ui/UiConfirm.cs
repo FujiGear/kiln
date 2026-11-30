@@ -240,10 +240,16 @@ internal static unsafe class UiConfirm
         Pending? p;
         lock (Lock)
         {
-            if (!Pendings.Remove(key, out p)) return;  // answered first
+            if (!Pendings.TryGetValue(key, out p)) return;  // answered first
         }
         var t = T;
-        if (t != null && p.NativeId != 0) t->Cancel(p.Owner, p.NativeId);
+        // NOT_FOUND also means the native answer has arrived and done() is queued for the post-frame tick. Do not
+        // turn that answer into cancellation just because its managed callback has not run yet.
+        if (t != null && p.NativeId != 0 && t->Cancel(p.Owner, p.NativeId) == NotFound) return;
+        lock (Lock)
+        {
+            if (!Pendings.Remove(key)) return;  // done() won while native cancel was running
+        }
         p.Tcs.TrySetCanceled(ct);
     }
 
