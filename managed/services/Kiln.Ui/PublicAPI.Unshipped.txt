@@ -2,3 +2,8 @@
 Kiln.UiDraw.ItemIconAsShown(Kiln.ItemId item, float size = 0) -> void
 Kiln.UiDraw.ItemIconTrimmedAsShown(Kiln.ItemId item, float size) -> void
 static Kiln.Ui.ItemImageAsShown(Kiln.ItemId item) -> Kiln.UiImage?
+Kiln.GameScreen.CoversWorld.get -> bool
+Kiln.HudLine.PlayHudOnly.get -> bool
+Kiln.HudLine.PlayHudOnly.set -> void
+Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!
+Kiln.RenderFrameEvent.PlayHudShown.get -> bool

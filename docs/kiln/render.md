@@ -48,7 +48,9 @@ public sealed class Markers : Mod
 | `Width`, `Height`, `Scale` | screen size in pixels, UI scale (multiply your pixel sizes by it) |
 | `MenuOpen`, `Capturing`, `Screen` | the Kiln menu is open, a Kiln screen has the input, the game's screen (`GameScreen`) |
 | `Camera` | `RenderCamera` for this frame (below) |
-| `Draw` | `RenderDraw`: pixels |
+| `Draw` | `RenderDraw`: pixels, over everything, the game's menus included |
+| `PlayHud` | `RenderDraw`: pixels like `Draw`, but nothing while a game menu covers the world (since 0.2.0-dev.32.2, below) |
+| `PlayHudShown` | the play HUD shows this frame: `PlayHud` and `World` draw (since 0.2.0-dev.32.2) |
 | `World` | `WorldDraw`: world positions; draws nothing over the game's menus (since 0.2.0-dev.31, below) |
 | `WorldOverMenus` | `WorldDraw` that also draws over the game's menus (since 0.2.0-dev.31) |
 
@@ -73,6 +75,12 @@ left out for that frame; `Ready`, `ToScreen`, `ToScreenClamped`, `DistanceTo` an
 once per frame (`e.Screen` is that reading). On the HUD, in the text chat, on a screen Kiln does not know
 (`ScreenKind.Other`) and while the screen is not known (no game-UI integration on this build, `ScreenKind.None`) it draws as
 before. A mod that means to draw over a menu uses `e.WorldOverMenus` (the same calls); `e.Draw` (pixels) is never hidden.
+
+**A HUD of your own** (since 0.2.0-dev.32.2): `e.PlayHud` is `e.Draw` with `e.World`'s rule. Its lines, shapes, text and images
+are left out on the same screens, so a mod's HUD shows only while playing, not over the map or the inventory;
+`MeasureText` measures the same either way. `e.PlayHudShown` is true on the frames it draws (the negation of
+`e.Screen.CoversWorld`), for a mod that skips its own work when nothing would show. `HudLine.PlayHudOnly` does the same
+for `Hud.Show` lines ([ui.md](ui.md#hud-and-toasts)).
 
 ### `RenderCamera`
 `Valid`, `Position`, `Rotation` (quaternion, camera space to world), `Forward` / `Right` / `Up`, `Heading` (degrees: 0

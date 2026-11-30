@@ -818,6 +818,14 @@ public sealed class HudLine : IDisposable
     /// <summary>When set, called every frame for the text instead of <see cref="Text"/> (render thread).</summary>
     public Func<string>? Provider { get; set; }
 
+    /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world
+    /// (<see cref="GameScreen.CoversWorld"/>: map, inventory, crafting, storage, character, journal, skill tree, NPC dialog, pause
+    /// and settings, and the main menu, loading and cinematic screens); in the text chat, on a screen Kiln does not know and
+    /// while the game's screen is not known it shows. Its <see cref="Provider"/> is not called while it is left out. Default
+    /// false: the line shows over the menus too, as before. Any thread. Since 0.2.0-dev.32.2.</summary>
+    [AnyThread]
+    public bool PlayHudOnly { get; set; }
+
     internal ModContext? Owner { get; }
     internal bool Disposed;
 

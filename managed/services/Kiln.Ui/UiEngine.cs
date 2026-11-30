@@ -617,8 +617,21 @@ internal static unsafe class UiEngine
         }
     }
 
+    /// <summary>The lines shown on <paramref name="screen"/> (null: not known): a <see cref="HudLine.PlayHudOnly"/> line only
+    /// where no game menu covers the world.</summary>
+    internal static HudLine[] HudShown(HudLine[] hud, GameScreen? screen)
+    {
+        if (screen is not { CoversWorld: true }) return hud;
+        var any = false;
+        foreach (var h in hud) any |= h.PlayHudOnly;
+        return any ? hud.Where(h => !h.PlayHudOnly).ToArray() : hud;
+    }
+
     private static void DrawHud(UiDraw ui, HudLine[] hud)
     {
+        var playHudOnly = false;
+        foreach (var h in hud) playHudOnly |= h.PlayHudOnly;
+        if (playHudOnly) hud = HudShown(hud, Ui.Screens.TryRead(out var screen) ? screen : null);  // one read per frame
         if (hud.Length == 0) return;
         var pad = 10 * ui.Scale;
         var lineGap = 2 * ui.Scale;

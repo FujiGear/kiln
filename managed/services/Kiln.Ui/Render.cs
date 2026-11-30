@@ -17,7 +17,8 @@ namespace Kiln;
 /// projection (<see cref="WorldDraw.ToScreen"/>, <see cref="WorldDraw.Ready"/>) and return values stay as they were, so a mod's
 /// own logic does not change. On the HUD, in the text chat, on a screen Kiln does not know and while the game's screen is not
 /// known it draws as before. <see cref="WorldOverMenus"/> draws over the menus too, and <see cref="Draw"/> (pixels) is never
-/// hidden.</para>
+/// hidden. <see cref="PlayHud"/> (since 0.2.0-dev.32.2) is pixel drawing with <see cref="World"/>'s rule: drawn only on the
+/// play HUD, nothing while one of those menus is open; <see cref="PlayHudShown"/> says which this frame is.</para>
 /// </remarks>
 /// <remarks>
 /// <para><b>Thread:</b> the game's render thread (the thread presenting frames), not the tick thread. Read only what your
@@ -39,6 +40,7 @@ public sealed class RenderFrameEvent : KilnEvent
     internal RenderFrameEvent()
     {
         Draw = new RenderDraw();
+        PlayHud = new RenderDraw(this);
         World = new WorldDraw(this, overMenus: false);
         WorldOverMenus = new WorldDraw(this, overMenus: true);
     }
@@ -81,8 +83,22 @@ public sealed class RenderFrameEvent : KilnEvent
     /// <summary>A known game menu covers the world this frame: <see cref="World"/> submits nothing.</summary>
     internal bool OverGameMenu => ScreenSnapshot is { } s && WorldDraw.HiddenOn(s.Kind);
 
-    /// <summary>Drawing in pixels, under Kiln's windows and over the game's picture.</summary>
+    /// <summary>Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.</summary>
     public RenderDraw Draw { get; }
+
+    /// <summary>Drawing in pixels like <see cref="Draw"/>, but only on the game's play HUD: it draws nothing while one of the
+    /// game's menus covers the world (the screens <see cref="World"/> leaves out: map, inventory, crafting, storage, character,
+    /// journal, skill tree, NPC dialog, pause and settings, and the main menu, loading and cinematic screens), so a mod's HUD
+    /// does not sit over the game's menus. In the text chat, on a screen Kiln does not know and while the game's screen is
+    /// not known it draws as <see cref="Draw"/>. <see cref="RenderDraw.MeasureText"/> measures the same either way.
+    /// Since 0.2.0-dev.32.2.</summary>
+    public RenderDraw PlayHud { get; }
+
+    /// <summary>True when the game's play HUD shows this frame: no known game menu covers the world, so <see cref="PlayHud"/>
+    /// and <see cref="World"/> draw (also true in the text chat, on a screen Kiln does not know and while the game's screen is
+    /// not known). The same test as <see cref="GameScreen.CoversWorld"/> on <see cref="Screen"/>, negated. Since
+    /// 0.2.0-dev.32.2.</summary>
+    public bool PlayHudShown => !OverGameMenu;
 
     /// <summary>Drawing at world positions with <see cref="Camera"/>. Draws nothing while a game menu (map, inventory, crafting,
     /// ...) is open; see <see cref="WorldOverMenus"/>.</summary>
@@ -356,17 +372,24 @@ public enum MarkerShape
 }
 
 /// <summary>Immediate-mode drawing in pixels (origin top left, y down) for a <see cref="RenderFrameEvent"/> handler. Drawn
-/// under every Kiln window, screen, HUD line and toast, over the game's picture. Only valid during the handler.</summary>
+/// under every Kiln window, screen, HUD line and toast, over the game's picture (<see cref="RenderFrameEvent.Draw"/>), or only
+/// on the play HUD (<see cref="RenderFrameEvent.PlayHud"/>). Only valid during the handler.</summary>
 [ClientOnly]
 public sealed unsafe class RenderDraw
 {
     internal RenderDraw() { }
 
+    // RenderFrameEvent.PlayHud: valid when the frame's Draw is (the same handler), and draws nothing over a game menu
+    internal RenderDraw(RenderFrameEvent playHudOf) => _playHudOf = playHudOf;
+
+    private readonly RenderFrameEvent? _playHudOf;
     private int _thread;
-    internal bool Active => Volatile.Read(ref _thread) == Environment.CurrentManagedThreadId;
+    internal bool Active => _playHudOf is { } f ? f.Draw.Active : Volatile.Read(ref _thread) == Environment.CurrentManagedThreadId;
     internal void Begin() => Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);
     internal void End() => Volatile.Write(ref _thread, 0);
-    private RenderNative.Table* T => Active ? RenderNative.T : null;
+    // drawing: nothing over a game menu for PlayHud; measuring (M) is the same either way
+    private RenderNative.Table* T => Active && (_playHudOf is null || _playHudOf.PlayHudShown) ? RenderNative.T : null;
+    private RenderNative.Table* M => Active ? RenderNative.T : null;
 
     /// <summary>A line from (x0, y0) to (x1, y1) in pixels.</summary>
     public void Line(float x0, float y0, float x1, float y1, Color color, float thickness = 1)
@@ -452,9 +475,9 @@ public sealed unsafe class RenderDraw
     /// <summary>The size in pixels of <paramref name="text"/> at <paramref name="size"/> (0 = the overlay's font size); (0, 0) outside the handler.</summary>
     public (float Width, float Height) MeasureText(string text, float size = 0)
     {
-        if (T == null) return (0, 0);
+        if (M == null) return (0, 0);
         float w, h;
-        T->TextSize(Utf8.Of(text), size, &w, &h);
+        M->TextSize(Utf8.Of(text), size, &w, &h);
         return (w, h);
     }
 
