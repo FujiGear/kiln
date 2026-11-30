@@ -516,14 +516,21 @@ pub fn posed_locals(hierarchy: &Hierarchy, frame: &Frame, map: &[Option<usize>],
     (locals, moved)
 }
 
+/// The animation is for this hierarchy: its hierarchyHash is the hierarchy's, or 0 (some animations do not say, as
+/// 437 of build 1287369's do) with as many joints.
+pub fn animation_fits(animation: &Animation, hierarchy: &Hierarchy) -> bool {
+    animation.hierarchy_hash == hierarchy_hash(&hierarchy.names)
+        || (animation.hierarchy_hash == 0 && animation.joint_count == hierarchy.names.len())
+}
+
 /// How the model hierarchy's joints find the animation's: by number when the animation is for this hierarchy, else
 /// by name through the animation's own hierarchy. None when neither fits; the bool says rotations only.
 pub fn joint_map(model: &Hierarchy, animation: &Animation, other: Option<&Hierarchy>) -> Option<(Vec<Option<usize>>, bool)> {
-    if animation.hierarchy_hash == hierarchy_hash(&model.names) {
+    if animation_fits(animation, model) {
         let map = (0..model.names.len()).map(|i| (i < animation.joint_count).then_some(i)).collect();
         return Some((map, false));
     }
-    let other = other.filter(|o| hierarchy_hash(&o.names) == animation.hierarchy_hash)?;
+    let other = other.filter(|o| animation_fits(animation, o))?;
     let by_name: std::collections::HashMap<u32, usize> =
         other.names.iter().enumerate().filter(|(i, _)| *i < animation.joint_count).map(|(i, n)| (*n, i)).collect();
     let map: Vec<Option<usize>> = model.names.iter().map(|n| by_name.get(n).copied()).collect();
@@ -888,6 +895,13 @@ pub(crate) mod tests {
         let (map, rotations_only) = joint_map(&h, &a, Some(&other)).unwrap();
         assert!(rotations_only);
         assert_eq!(map, [Some(1), Some(0), Some(2), None]);
+        // An animation that names no hierarchy (hash 0) fits one of as many joints.
+        let mut unnamed = arm_animation(&h.names);
+        unnamed["hierarchyHash"] = serde_json::json!(0);
+        let unnamed = parse_animation(&unnamed).unwrap();
+        assert!(animation_fits(&unnamed, &h));
+        assert_eq!(joint_map(&h, &unnamed, None).map(|(m, r)| (m.len(), r)), Some((4, false)));
+        assert!(!animation_fits(&unnamed, &other), "three joints, not four");
     }
 
     #[test]

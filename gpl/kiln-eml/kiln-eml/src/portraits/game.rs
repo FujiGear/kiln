@@ -196,7 +196,10 @@ impl Archive {
         info: &RenderModelInfo,
         template: Option<&serde_json::Value>,
     ) -> Result<(Option<PoseRecords>, Option<String>, Vec<Vec<u8>>), String> {
-        let Some(hierarchy_guid) = info.hierarchy.clone() else { return Ok((None, None, Vec::new())) };
+        let Some(hierarchy_guid) = info.hierarchy.clone() else {
+            let note = Some("a static model (no skeleton): drawn as stored".to_string());
+            return Ok((Some(PoseRecords { hierarchy: None, animation: None, note }), None, Vec::new()));
+        };
         let read = self.record(HIERARCHY, &hierarchy_guid).and_then(|(record, bytes)| {
             pose::parse_hierarchy(&record).map(|h| (h, bytes)).map_err(|e| format!("hierarchy {hierarchy_guid}: {e}"))
         });
@@ -232,7 +235,7 @@ impl Archive {
             Err(e) => return bind(format!("animation {}: {e}: drawn in its bind pose", clip.animation), parts),
         };
         let mut other = None;
-        if animation.hierarchy_hash != pose::hierarchy_hash(&hierarchy.names) {
+        if !pose::animation_fits(&animation, &hierarchy) {
             if let Some(guid) = graph.get("hierarchy").and_then(serde_json::Value::as_str) {
                 if let Ok((record, bytes)) = self.record(HIERARCHY, guid) {
                     parts.push(bytes);
