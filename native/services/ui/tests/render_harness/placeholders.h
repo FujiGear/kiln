@@ -48,9 +48,144 @@ inline float box_sd(float x, float y, float cx, float cy, float hx, float hy, fl
     return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - rad;
 }
 
+// ---- the controller glyphs (inputAssets.gamepadButtons.<family>.<button>): recognisable stand-ins ----
+// Each button a light grey shape with its name in dark letters, as the game's pictures are shaped: face buttons a disc
+// with the family's letter (PlayStation: its symbol drawn), shoulders and triggers a wide pill (LB, R2, ZL...), the menu
+// buttons a smaller pill, the d-pad a plus (the pressed direction dark), the sticks a ring with L or R (arrows beside
+// the directional ones). Grey, like every placeholder: not the game's art, but a hint bar's layout reads true.
+
+// A 5x7 letter for the names (the ones the glyphs use): seven rows of five, top first, '#' ink; null for others.
+inline const char* pad_letter(char ch) {
+    switch (ch) {
+        case 'A': return ".###." "#...#" "#...#" "#####" "#...#" "#...#" "#...#";
+        case 'B': return "####." "#...#" "#...#" "####." "#...#" "#...#" "####.";
+        case 'L': return "#...." "#...." "#...." "#...." "#...." "#...." "#####";
+        case 'R': return "####." "#...#" "#...#" "####." "#.#.." "#..#." "#...#";
+        case 'T': return "#####" "..#.." "..#.." "..#.." "..#.." "..#.." "..#..";
+        case 'X': return "#...#" "#...#" ".#.#." "..#.." ".#.#." "#...#" "#...#";
+        case 'Y': return "#...#" "#...#" ".#.#." "..#.." "..#.." "..#.." "..#..";
+        case 'Z': return "#####" "....#" "...#." "..#.." ".#..." "#...." "#####";
+        case 'M': return "#...#" "##.##" "#.#.#" "#.#.#" "#...#" "#...#" "#...#";
+        case 'V': return "#...#" "#...#" "#...#" "#...#" "#...#" ".#.#." "..#..";
+        case '1': return "..#.." ".##.." "..#.." "..#.." "..#.." "..#.." ".###.";
+        case '2': return ".###." "#...#" "....#" "...#." "..#.." ".#..." "#####";
+        case '+': return "....." "..#.." "..#.." "#####" "..#.." "..#.." ".....";
+        case '-': return "....." "....." "....." "#####" "....." "....." ".....";
+        default: return nullptr;
+    }
+}
+// Ink coverage of `text` laid out centred at (cx, cy), `h` pixels tall (letters 5x7 with one column between), at (x, y).
+inline float pad_text_ink(const char* text, float cx, float cy, float h, float x, float y) {
+    const size_t n = std::char_traits<char>::length(text);
+    if (!n) return 0;
+    const float cell = h / 7, w = cell * (6 * static_cast<float>(n) - 1);
+    const float lx = (x - (cx - w * 0.5f)) / cell, ly = (y - (cy - h * 0.5f)) / cell;
+    if (lx < 0 || ly < 0 || ly >= 7) return 0;
+    const int col = static_cast<int>(lx), row = static_cast<int>(ly), k = col / 6, in = col % 6;
+    if (k >= static_cast<int>(n) || in == 5) return 0;
+    const char* g = pad_letter(text[k]);
+    return g && g[row * 5 + in] == '#' ? 1.0f : 0.0f;
+}
+
+inline Art pad_placeholder(const std::string& path) {
+    const size_t dot = path.rfind('.');
+    const std::string button = dot == std::string::npos ? path : path.substr(dot + 1);
+    const bool ps = path.find(".playstation.") != std::string::npos, nx = path.find(".nintendoSwitch.") != std::string::npos;
+    auto is = [&](const char* s) { return button == s; };
+    auto starts = [&](const char* s) { return button.rfind(s, 0) == 0; };
+    enum class Shape { disc, pill, small_pill, dpad, stick };
+    Shape shape = Shape::disc;
+    const char* name = "";
+    int symbol = -1;  // PlayStation's face symbols: 0 cross, 1 circle, 2 square, 3 triangle
+    int dir = -1;     // the d-pad's pressed direction (0 up, 1 down, 2 left, 3 right), the sticks' arrows (4 vertical, 5 horizontal)
+    bool press = false;
+    const char* face[4] = {"faceBottom", "faceRight", "faceLeft", "faceTop"};
+    for (int i = 0; i < 4; ++i)
+        if (is(face[i])) {
+            static const char* const kXbox[4] = {"A", "B", "X", "Y"};
+            static const char* const kSwitch[4] = {"B", "A", "Y", "X"};
+            if (ps) symbol = i;
+            else name = nx ? kSwitch[i] : kXbox[i];
+        }
+    if (starts("shoulder")) {
+        shape = Shape::pill;
+        const bool left = starts("shoulderLeft"), upper = button.find("Upper") != std::string::npos;
+        if (ps) name = left ? (upper ? "L1" : "L2") : (upper ? "R1" : "R2");
+        else if (nx) name = left ? (upper ? "L" : "ZL") : (upper ? "R" : "ZR");
+        else name = left ? (upper ? "LB" : "LT") : (upper ? "RB" : "RT");
+    }
+    if (starts("system")) shape = Shape::small_pill, name = is("systemLeft") ? (nx ? "-" : "V") : (nx ? "+" : "M");
+    if (starts("dpad")) {
+        shape = Shape::dpad;
+        dir = is("dpadUp") ? 0 : is("dpadDown") ? 1 : is("dpadLeft") ? 2 : is("dpadRight") ? 3 : -1;
+    }
+    if (starts("leftStick") || starts("rightStick")) {
+        shape = Shape::stick;
+        name = starts("leftStick") ? "L" : "R";
+        press = button.find("Press") != std::string::npos;
+        dir = button.find("Vertical") != std::string::npos ? 4 : button.find("Horizontal") != std::string::npos ? 5 : -1;
+    }
+    const bool arrows = shape == Shape::stick && dir >= 4;
+    const uint32_t W = shape == Shape::pill ? 128 : shape == Shape::small_pill ? 96 : arrows ? 88 : 64, H = 64;
+    Painter p(W, H);
+    constexpr float kBody = 0.82f, kInk = 0.16f;
+    p.fill([&](float, float, float px, float py, float* c) {
+        float body = 0, ink = 0;
+        for (int sy = 0; sy < 3; ++sy)  // 3x3 samples a pixel
+            for (int sx = 0; sx < 3; ++sx) {
+                const float x = px - 0.5f + (sx + 0.5f) / 3, y = py - 0.5f + (sy + 0.5f) / 3;
+                const float cx = arrows ? 32 : W * 0.5f, cy = 32;
+                bool b = false, k = false;
+                switch (shape) {
+                    case Shape::disc: b = std::hypot(x - cx, y - cy) < 27; break;
+                    case Shape::pill: b = box_sd(x, y, cx, cy, 58, 22, 22) < 0; break;
+                    case Shape::small_pill: b = box_sd(x, y, cx, cy, 40, 18, 18) < 0; break;
+                    case Shape::dpad: {
+                        const bool arm_v = std::fabs(x - cx) < 10 && std::fabs(y - cy) < 28, arm_h = std::fabs(y - cy) < 10 && std::fabs(x - cx) < 28;
+                        b = arm_v || arm_h;
+                        const bool rim = b && !((std::fabs(x - cx) < 6.5f && std::fabs(y - cy) < 24.5f) || (std::fabs(y - cy) < 6.5f && std::fabs(x - cx) < 24.5f));
+                        const bool lit = (dir == 0 && y < cy - 10) || (dir == 1 && y > cy + 10) || (dir == 2 && x < cx - 10) || (dir == 3 && x > cx + 10);
+                        k = b && (rim || lit);
+                        break;
+                    }
+                    case Shape::stick: {
+                        const float r = std::hypot(x - cx, y - cy);
+                        b = r < 28;
+                        k = press ? false : (r > 22 && r < 28);
+                        if (arrows) {  // two small triangles beside the ring
+                            const float u = x - 76, v = y - cy;
+                            const bool up = dir == 4 ? (v < -4 && v > -22 && std::fabs(u) < (v + 22) * 0.55f) : (u > -12 && u < 0 && std::fabs(v) < 10 + u * 0.8f);
+                            const bool dn = dir == 4 ? (v > 4 && v < 22 && std::fabs(u) < (22 - v) * 0.55f) : (u < 12 && u > 0 && std::fabs(v) < 10 - u * 0.8f);
+                            if (up || dn) b = k = true;
+                        }
+                        break;
+                    }
+                }
+                if (b && *name) k = k || pad_text_ink(name, cx, cy, shape == Shape::small_pill ? 20 : 26, x, y) > 0;
+                if (b && symbol >= 0) {  // PlayStation's symbols as strokes
+                    const float u = x - cx, v = y - cy;
+                    switch (symbol) {
+                        case 0: k = k || (std::fabs(std::fabs(u) - std::fabs(v)) < 3.5f && std::fabs(u) < 12); break;
+                        case 1: k = k || std::fabs(std::hypot(u, v) - 11) < 2.5f; break;
+                        case 2: k = k || (std::max(std::fabs(u), std::fabs(v)) < 12 && std::max(std::fabs(u), std::fabs(v)) > 7.5f); break;
+                        default: {
+                            const float d = std::max(v - 9, std::fabs(u) * 1.7f - v - 11);
+                            k = k || (d < 0 && d > -4.5f);
+                        }
+                    }
+                }
+                body += b ? 1.0f / 9 : 0, ink += k ? 1.0f / 9 : 0;
+            }
+        const float g = ink > 0 ? kBody + (kInk - kBody) * std::min(1.0f, ink / std::max(body, 1e-3f)) : kBody;
+        c[0] = c[1] = c[2] = g, c[3] = body;
+    });
+    return p.done(0, 0, 0, 0);
+}
+
 inline Art placeholder_art(const std::string& path) {
     auto has = [&](const char* s) { return path.find(s) != std::string::npos; };
     auto white = [](float alpha, float* c) { c[0] = c[1] = c[2] = 1, c[3] = alpha; };
+    if (has("gamepadButtons")) return pad_placeholder(path);
     if (has("fancyBox.frame")) {  // a double grey rule with corner studs, transparent middle
         const bool tb_only = path == "menu.fancyBox.frame" || has("frameTopMinimal");
         Painter p(256, tb_only ? 128 : 256);
@@ -117,14 +252,14 @@ inline Art placeholder_art(const std::string& path) {
         });
         return p.done(0, 0, 0, 0);
     }
-    if (has("sliderKnob") || has("circle") || has("holdProgress") || has("isNew") || has("gamepadButtons")) {
+    if (has("sliderKnob") || has("circle") || has("holdProgress") || has("isNew")) {
         const bool ring = has("Outline") || has("Range"), soft = has("SoftGlow");
         Painter p(64, 64);
         p.fill([&](float, float, float x, float y, float* c) {
             const float d = std::hypot(x - 32, y - 32) - 26;
             if (soft) return white(1 - smooth(-26, 6, d), c);
             white(ring ? 1 - smooth(1.5f, 3, std::fabs(d)) : 1 - smooth(-1, 1, d), c);
-            if (has("sliderKnob") || has("gamepad")) c[0] = c[1] = c[2] = 0.82f;
+            if (has("sliderKnob")) c[0] = c[1] = c[2] = 0.82f;
         });
         return p.done(0, 0, 0, 0);
     }

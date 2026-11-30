@@ -98,6 +98,8 @@ internal static unsafe class Plates
     public static delegate* unmanaged[Cdecl]<int, int, void> Key;
     public static delegate* unmanaged[Cdecl]<float, float, int, void> Mouse;
     public static delegate* unmanaged[Cdecl]<int, void> Page;
+    /// <summary>kiln_preview_widgets_specimen (state 0 none, 1 hover, 2 pressed, 3 focused; open); null on a shim without it.</summary>
+    public static delegate* unmanaged[Cdecl]<int, int, int> Specimen;
     private static delegate* unmanaged[Cdecl]<byte*, nint> _service;
     private static delegate* unmanaged[Cdecl]<int> _ready;
 
@@ -113,6 +115,8 @@ internal static unsafe class Plates
         Key = (delegate* unmanaged[Cdecl]<int, int, void>)Export("kiln_preview_key");
         Mouse = (delegate* unmanaged[Cdecl]<float, float, int, void>)Export("kiln_preview_mouse");
         Page = (delegate* unmanaged[Cdecl]<int, void>)Export("kiln_preview_page");
+        Specimen = NativeLibrary.TryGetExport(lib, "kiln_preview_widgets_specimen", out var specimen)
+            ? (delegate* unmanaged[Cdecl]<int, int, int>)specimen : null;
         var data = (delegate* unmanaged[Cdecl]<byte*, int>)Export("kiln_preview_theme_data");
         var b = System.Text.Encoding.UTF8.GetBytes((themeData ?? "") + "\0");
         int game;
