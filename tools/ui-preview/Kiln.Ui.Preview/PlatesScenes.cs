@@ -317,7 +317,11 @@ internal static unsafe class PlateScenes
                 for (var c = 0; c < 6; c++)
                 {
                     var (x0, y0, x1, y1) = Box(row, rect, c);
-                    if (state.Focus == (i, c)) ui.FocusKeyboardHere();
+                    if (state.Focus == (i, c))
+                    {
+                        ui.FocusKeyboardHere();  // once: the request is taken at the next frame's start
+                        state.Focus = null;
+                    }
                     t->Place(x0, y0, x1, y1);
                     row.Draw(c);
                 }

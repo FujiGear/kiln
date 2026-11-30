@@ -53,16 +53,19 @@ wait
 harness=$repo/native/services/ui/tests/render_harness
 inc=(-I"$repo/native/services/ui/tests/stubs" -I"$repo/native/services/ui" -I"$repo/native/core/abi" -I"$imgui" -I"$repo/native/third_party"
      -I"$repo/native/services" -I"$harness")
-g++ -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -c "$here/shim.cpp" "${inc[@]}" -o "$b/shim.o" &
-g++ -std=c++20 -O2 -fPIC -w -c "$here/theme_shim.cpp" "${inc[@]}" -o "$b/theme_shim.o" &
+pids=()
+g++ -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -c "$here/shim.cpp" "${inc[@]}" -o "$b/shim.o" & pids+=($!)
+g++ -std=c++20 -O2 -fPIC -w -c "$here/theme_shim.cpp" "${inc[@]}" -o "$b/theme_shim.o" & pids+=($!)
 # kiln.ui's own code: the looks and fonts, kiln.ui.theme (tokens, look, styled text, game art, scale) and the widget set
 # (kiln.ui.widgets: whatever widgets*.cpp this tree has; none yet is fine, the scenes say "not implemented")
 srcs=(style theme game_art ui_scale render)
 for f in "$repo"/native/services/ui/widgets*.cpp; do [[ -f $f ]] && srcs+=("$(basename "$f" .cpp)"); done
 for f in "${srcs[@]}"; do
-  g++ -std=c++20 -O2 -fPIC -w -c "$repo/native/services/ui/$f.cpp" "${inc[@]}" -o "$b/ui-$f.o" &
+  g++ -std=c++20 -O2 -fPIC -w -c "$repo/native/services/ui/$f.cpp" "${inc[@]}" -o "$b/ui-$f.o" & pids+=($!)
 done
-wait
+failed=0
+for p in "${pids[@]}"; do wait "$p" || failed=1; done
+((failed == 0)) || { echo "preview: the shim did not build (above)" >&2; exit 1; }
 rm -f "$b/style.o"  # (built as ui-style.o now)
 objs=()
 for f in "${srcs[@]}"; do objs+=("$b/ui-$f.o"); done
