@@ -132,15 +132,15 @@ public sealed class LibraryTests
     }
 
     [Theory]
-    [InlineData(ModsEngine.Kiln, new[] { "flame-altars", "carryon", "workshop-orders", "gone", "later" })]
-    [InlineData(ModsEngine.ShroudForge, new[] { "satchel" })]
-    [InlineData(ModsEngine.Eml, new[] { "lantern" })]
-    [InlineData(ModsEngine.Xhl, new[] { "orchard" })]
-    [InlineData(ModsEngine.Other, new[] { "beasts" })]
-    public void TheEngineSelectorGroupsByEmblemFamily(ModsEngine engine, string[] ids)
+    [InlineData((int)ModsEngine.Kiln, new[] { "flame-altars", "carryon", "workshop-orders", "gone", "later" })]
+    [InlineData((int)ModsEngine.ShroudForge, new[] { "satchel" })]
+    [InlineData((int)ModsEngine.Eml, new[] { "lantern" })]
+    [InlineData((int)ModsEngine.Xhl, new[] { "orchard" })]
+    [InlineData((int)ModsEngine.Other, new[] { "beasts" })]
+    public void TheEngineSelectorGroupsByEmblemFamily(int engine, string[] ids)
     {
         var (lib, facts, snap) = Make();
-        lib.SetFilters("", engine, ModsStateTab.All);
+        lib.SetFilters("", (ModsEngine)engine, ModsStateTab.All);
         lib.Update(snap, facts);
         Assert.Equal(ids, Ids(lib));
     }
