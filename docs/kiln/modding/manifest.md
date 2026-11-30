@@ -10,6 +10,7 @@ the same file). v1 manifests (id, name, version, apiVersion, entryAssembly, entr
   "name": "My Mod",                     // default: the id
   "version": "1.4.0",                   // required: semver (1 / 1.2 are read as 1.0.0 / 1.2.0)
   "description": "…", "authors": ["…"], "license": "MIT", "url": "https://…",
+  "icon": "icon.png",                   // the mod's icon: a 256 x 256 sRGB PNG in the mod folder (see "icon")
   "apiVersion": "0.2",                  // required: Kiln mod API (see below)
   "side": "server",                     // server (default) | client | both
   "clients": "none",                    // what joining players need: none | kiln | mod (default: server -> none,
@@ -110,6 +111,22 @@ Its one key is `replaces`: a list of up to 64 program names (letters, digits and
   naming the holder); the list lets a tool find two mods that replace one program before play. The launcher and
   `kiln lint` do not read it yet, and listing a program or not changes nothing at run time: Kiln.Host only accepts the key.
 - Leave it out when the mod replaces no program.
+
+<a id="icon"></a>
+## The mod's icon (`icon`, since 0.2.0-dev.32.2)
+A mod's icon is a `mod-icon.png` at the root of its folder, for mods of every framework ([mod-icons.md](mod-icons.md): the
+picture, the default emblems). `icon` names another PNG in the mod folder instead, written relative to the folder with
+`/` between folders: `icons/mod.png`. Each name starts with a letter, digit, `_` or `-` and holds only those and `.`; at
+most 200 characters; it ends in `.png`. So no `..`, no hidden file, no drive or root: the icon is always inside the mod
+folder. When the file it names cannot be shown (missing, not a PNG, over 1024 px a side or 2 MiB), `mod-icon.png` is
+used, else the Kiln emblem.
+
+`icon` is never a reason to refuse a mod: a value Kiln can't read is ignored with a warning
+(`"icon" is not read, so Kiln shows the default emblem for this mod (the mod loads): ...`) and `kiln lint` reports it as
+KL103; the file itself is [KL501](lint.md#kl501-file-missing), [KL503](lint.md#kl503-not-png) and
+[KL506](lint.md#kl506-mod-icon). A mod's code reads it as `ModInfo.Icon` (the full path; experimental, KILNX033), and
+Kiln.Ui's `ModIcons` gives the picture any mod shows, the default emblem included. A Kiln.Sdk project writes it with
+`KilnIcon`; a `mod-icon.png` beside the project file is copied into the mod without it.
 
 ## Where new versions are published (`updates`, since 0.2.0-dev.28)
 `updates` tells Kiln where to look for a newer version of the mod. The launcher and `kiln updates check`

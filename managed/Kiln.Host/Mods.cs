@@ -525,6 +525,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         Features = m.Features,
         Advanced = m.Advanced,
         SteamMessages = m.SteamMessages,
+        Icon = m.Icon is { } icon ? Path.GetFullPath(Path.Combine(directory, icon)) : null,
     };
 
     // LoadCore's last split, for the "loaded in" line: Kiln's checks before any of the mod's code loads (boot refusal,
