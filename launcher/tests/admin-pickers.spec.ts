@@ -352,6 +352,42 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(drop.locator(".ka-pick-name")).toHaveClass(/ka-name-guess/);
   });
 
+  test("Content > New content: what a mod's item is based on reads as a name; its debug name only the hover title", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/content");
+    await page.getByRole("tab", { name: /New content/ }).click(LOAD);
+    const table = page.getByRole("table", { name: "Definitions" });
+    const shard = table.getByRole("row", { name: /Test Shard/ });
+    await expect(shard).toBeVisible(LOAD);
+    // a game item nobody named here: a marked guess, the debug name after the guess note
+    await expect(shard.locator('[data-raw-id="Test_Material_Resin_T1"]')).toHaveText("Test Material Resin (T1)", LOAD);
+    await expect(shard.locator('[data-raw-id="Test_Material_Resin_T1"]')).toHaveAttribute("title", /\nTest_Material_Resin_T1$/);
+    await expect(table).not.toContainText("Test_Material_Resin_T1");
+    // the open definition's card says the same
+    await shard.click();
+    const card = page.locator(".k-card", { has: page.locator(".ka-entry-name", { hasText: "Test Shard" }) });
+    await expect(card.locator('[data-raw-id="Test_Material_Resin_T1"]')).toBeVisible(LOAD);
+    await expect(card).not.toContainText("Test_Material_Resin_T1");
+  });
+
+  test("Content on an older Kiln.Admin (one field at a time): the card and its toast name the entry, never by its debug name", async ({ page }) => {
+    await kapServer(page, (world) => { world.ops = world.ops.filter((op) => op !== "content_entry"); });
+    await page.goto(HARNESS("content"));
+    const box = page.getByRole("combobox", { name: "Look up" });
+    await box.fill("Test_Weapon_Sword_T1", LOAD);
+    await optionByRef(page.getByRole("listbox").getByRole("group", { name: "Items" }), "Test_Weapon_Sword_T1 ").click(LOAD);
+    const card = page.locator(".k-card", { hasText: "one field at a time" });
+    await expect(card).toBeVisible(LOAD);
+    await expect(card.locator('[data-raw-id="Test_Weapon_Sword_T1"]')).toHaveAttribute("title", /Test_Weapon_Sword_T1$/);
+    await expect(card).not.toContainText("Test_Weapon_Sword_T1");
+    await card.getByRole("textbox", { name: "Field" }).fill("rarity");
+    await card.getByRole("button", { name: "Read" }).click();
+    await card.getByRole("textbox", { name: "New value" }).fill("Epic", LOAD);
+    await card.getByRole("button", { name: "Set", exact: true }).click();
+    const done = page.getByText(/\.rarity = Epic \(temporary\)/);
+    await expect(done).toBeVisible(LOAD);
+    await expect(done).not.toContainText("Test_Weapon_Sword_T1");
+  });
+
   test("a drop stack edit addresses the selected stack's native field", async ({ page }) => {
     await page.goto("/#/servers/lab/admin/content");
     await page.getByRole("combobox", { name: "Look up" }).fill("Drop_Test_Creature_A", LOAD);

@@ -253,12 +253,15 @@ function SingleField({ kind, entry }: { kind: ContentKind; entry: string }) {
   const [cur, setCur] = useState<ContentValue | null>(null);
   const [val, setVal] = useState("");
   const get = useAdminCall<ContentValue>("content_get", { onSuccess: setCur, onError: (e) => toastError(e) });
-  const set = useAdminCall<ContentValue>("content_set", { onSuccess: (r) => { setCur(r); toastOk(t("admin.content.setTemporary", { entry, field, value: r.value })); }, onError: (e) => toastError(e) });
+  // the entry as players call it (a guess where nobody has a name for it): the card's title and the toast; its debug
+  // name only the title's hover title
+  const shown = entryLabel({ kind, name: entry });
+  const set = useAdminCall<ContentValue>("content_set", { onSuccess: (r) => { setCur(r); toastOk(t("admin.content.setTemporary", { entry: shown.name, field, value: r.value })); }, onError: (e) => toastError(e) });
   const reset = useAdminCall<ContentValue>("content_reset", { onSuccess: setCur, onError: (e) => toastError(e) });
   const ok = () => (FIELD.test(field.trim()) ? true : (toastError({ message: t("admin.content.fieldRule") }), false));
   const parsed = (): Json => (val === "true" ? true : val === "false" ? false : val.trim() !== "" && Number.isFinite(Number(val)) ? Number(val) : val);
   return (
-    <Card title={<Name label={entryLabel({ kind, name: entry })} />} sub={<><span className="k-mono">{entry}</span> · {t("admin.content.singleSub")}</>}>
+    <Card title={<Name label={shown} rawId={entry} />} sub={t("admin.content.singleSub")}>
       <div className="k-stack">
         <div className="ka-inline">
           <TextInput aria-label={t("admin.creatures.field")} placeholder={t("admin.content.fieldPlaceholder")} value={field} onChange={(e) => setField(e.target.value)} mono style={{ width: 260 }} />
@@ -344,6 +347,13 @@ function Definitions() {
     return new Map((defs.data ?? []).flatMap((d) => { const n = definitionName(d, items); return n ? [[d.guid, n] as [string, string]] : []; }));
   }, [defs.data]);
   const sel = defs.data?.find((d) => d.guid === open) ?? null;
+  // what a definition is based on (a game item's or another definition's debug name), as players would call it: a
+  // mod's name for its own, else a marked guess; the debug name only the hover title
+  const based = (base?: string) => {
+    if (!base) return "-";
+    const own = defs.data?.find((x) => x.name === base);
+    return <Name label={itemLabel({ debug: base, name: own ? shown.get(own.guid) : null })} rawId={base} />;
+  };
   return (
     <div className="k-stack" style={{ gap: 16 }}>
       {sync.data ? (
@@ -361,7 +371,7 @@ function Definitions() {
           columns={[
             { key: "n", header: t("admin.spawn.colName"), sort: (a, b) => (shown.get(a.guid) ?? a.name).localeCompare(shown.get(b.guid) ?? b.name), render: (d) => <NameId name={<Name label={itemLabel({ debug: d.name, name: shown.get(d.guid) })} rawId={d.name} />} /> },
             { key: "k", header: t("admin.items.colKind"), width: "80px", render: (d) => d.kind },
-            { key: "b", header: t("admin.content.basedOn"), render: (d) => <span className="k-mono">{d.base ?? "-"}</span> },
+            { key: "b", header: t("admin.content.basedOn"), render: (d) => based(d.base) },
             { key: "m", header: t("admin.content.mod"), width: "120px", render: (d) => d.mod ?? d.owner ?? "" },
             { key: "s", header: t("admin.players.colState"), width: "110px", render: (d) => <Badge tone={d.state === "registered" ? "ok" : "warn"}>{d.state ?? "?"}</Badge> },
           ]}
@@ -373,7 +383,7 @@ function Definitions() {
           <div className="k-stack">
             <KeyValue rows={[
               [t("admin.items.colKind"), sel.kind],
-              [t("admin.content.basedOn"), <span key="b" className="k-mono">{sel.base ?? "-"}</span>],
+              [t("admin.content.basedOn"), <span key="b">{based(sel.base)}</span>],
               [t("admin.content.mod"), sel.mod ?? sel.owner ?? "-"],
               [t("admin.players.colState"), sel.state ?? "?"],
               ...(sel.languages?.length ? [[t("admin.content.languages"), sel.languages.join(", ")] as [ReactNode, ReactNode]] : []),
