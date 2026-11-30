@@ -149,6 +149,13 @@ public enum BuildFlags
     /// (<see cref="BuildException"/>) when the transient journal is full or cannot be written (a full disk), or
     /// the world's identity is unknown (no kiln.saves).</summary>
     Transient = 1 << 5,
+    /// <summary>Write and shape: the game's own save rule, no save region of Kiln's. The game saves the cells inside player
+    /// bases' build zones (and in a chunk another Kiln edit keeps); elsewhere they grow back at the next restart, as for
+    /// the game's own tools and ShroudForge's voxel writes. Cells of the transient journal it sets leave the journal as a
+    /// kept write's do. Not with <see cref="Transient"/> (<see cref="ArgumentException"/>). Native
+    /// <c>KILN_BUILD_F_GAME_SAVE</c>; kiln.build has the bit since 0.2.0-dev.31.18 (an older one ignores it and keeps the
+    /// chunks), the managed member since 0.2.0-dev.32.</summary>
+    GameSave = 1 << 6,
 }
 
 /// <summary>Optional settings of an edit.</summary>
