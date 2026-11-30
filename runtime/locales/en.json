@@ -601,6 +601,7 @@
     },
     "when": {
       "now": "Immediately",
+      "world": "When a world runs",
       "next_launch": "Next launch"
     },
     "inspector": {
@@ -636,9 +637,9 @@
       "size": "Size",
       "size_about": "The size of Kiln's UI, on top of the game's own UI scale. Applies when you let go of the slider.",
       "text_scale": "Text size",
-      "text_scale_about": "The size of the text in Kiln's menus and windows: rows grow with it, and the lists keep scrolling.",
+      "text_scale_about": "The size of the text in Kiln's menu and in windows drawn in the game's look. Applies when you let go of the slider.",
       "blur": "Blur behind menus",
-      "blur_about": "What happens to the world behind Kiln's menu and its windows: blurred and dimmed like behind the game's own menus, only dimmed, or a plain dark layer.",
+      "blur_about": "What is drawn behind Kiln's menu and its windows. On: the world is blurred and dimmed, as behind the game's own menus. Dim only: Kiln's plain dim behind its menu and full-screen pages, nothing behind ordinary windows. Off: nothing behind its menu, pages and windows (only the older-style pages keep their dim, so their text stays readable).",
       "blur_on": "On",
       "blur_dim": "Dim only",
       "blur_off": "Off",
@@ -646,11 +647,11 @@
       "sounds": "Interface sounds",
       "sounds_about": "The game's own menu sounds when you move between Kiln's controls and change them.",
       "reduced_motion": "Reduced motion",
-      "reduced_motion_about": "Panels open and notices show at once, without sliding or fading.",
+      "reduced_motion_about": "Kiln's menu, its panels and controls, and the notices drawn in the game's look appear and change at once, without sliding or fading.",
       "glyphs": "Controller glyphs",
-      "glyphs_about": "The button symbols hints show for a controller. Automatic follows the controller in use; choose one when a generic adapter shows the wrong ones.",
+      "glyphs_about": "The button symbols the hints show for a controller. Automatic shows the Xbox style for now: Kiln does not tell controllers apart yet. On a PlayStation or Nintendo Switch controller, choose its style here.",
       "glyph": {
-        "auto": "Automatic",
+        "auto": "Automatic (Xbox style for now)",
         "xbox": "Xbox",
         "playstation": "PlayStation",
         "switch": "Nintendo Switch"

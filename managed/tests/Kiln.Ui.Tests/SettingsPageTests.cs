@@ -510,6 +510,17 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
+    public void A_config_entry_takes_effect_when_a_world_runs_while_no_tick_does()
+    {
+        // no world (the main menu, these tests): the tick that applies and saves config edits does not run
+        Assert.False(ConfigScreens.Ticking);
+        Assert.Equal(("Takes effect", "When a world runs"), SettingsFacts.Scope(Field("glowStrength"))[1]);
+        Assert.Equal(("Takes effect", "Next launch"), SettingsFacts.Scope(Field("mapAndCompass.trackingRadius"))[1]);
+        var kiln = SettingsOwners.Source("kiln")!.Owner();
+        Assert.Equal(("Takes effect", "Immediately"), SettingsFacts.Scope(kiln.Fields.Single(f => f.Key == "look.sounds"))[1]);  // kiln.json
+    }
+
+    [Fact]
     public void A_launch_time_value_is_saved_and_waits_for_the_next_launch()
     {
         var src = SettingsOwners.Source(Mod)!;
@@ -598,7 +609,7 @@ public sealed class SourceTests : IDisposable
         var text = kiln.Fields.Single(f => f.Key == "look.text_scale");
         Assert.Equal((80.0, 140.0, 20.0, 100.0, "%"), (text.Min, text.Max, text.Step, text.Value, text.Unit));
         var glyphs = kiln.Fields.Single(f => f.Key == "look.glyphs");
-        Assert.Equal(["Automatic", "Xbox", "PlayStation", "Nintendo Switch"], glyphs.Choices.Select(c => c.Label));
+        Assert.Equal(["Automatic (Xbox style for now)", "Xbox", "PlayStation", "Nintendo Switch"], glyphs.Choices.Select(c => c.Label));
         Assert.Equal(SettingsMarker.None, kiln.Marker);
 
         var src = SettingsOwners.Source("kiln")!;

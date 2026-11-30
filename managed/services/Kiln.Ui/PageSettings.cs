@@ -448,6 +448,7 @@ internal sealed partial class PageSettings : IKilnPage
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
         var wanted = ctx.Nav.FocusWanted;
         float bandY0 = clipY0 - (clipY1 - clipY0), bandY1 = clipY1 + (clipY1 - clipY0);
+        var g = Grow(t);  // the player's text scale above 1: rows and captions grow with their text
         var y = b.ScreenY;
         foreach (var f in owner.Fields)
         {
@@ -455,12 +456,12 @@ internal sealed partial class PageSettings : IKilnPage
             {
                 // plate 16: the first caption's middle 14 units under the region's top, a later one 25 under the row before
                 section = sec;
-                var cy = y + (first ? 14 : 25) * s;
+                var cy = y + (first ? 14 : 25) * s * g;
                 if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, sec, s);
-                y = cy + CaptionToField * s;
+                y = cy + CaptionToField * s * g;
             }
             first = false;
-            var rowH = FieldRow * s + (f.Error is not null ? 22 * s : 0);
+            var rowH = (FieldRow * s + (f.Error is not null ? 22 * s : 0)) * g;
             var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || f.Key == _focusField || defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
                        w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
@@ -475,7 +476,7 @@ internal sealed partial class PageSettings : IKilnPage
                 ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
             }
             ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-            var (focused, hovered) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, FieldRow * s, defaultFocus && f.Key == firstEditable);
+            var (focused, hovered) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, FieldRow * s * g, defaultFocus && f.Key == firstEditable);
             if (focused) focusedNow = f.Key;
             if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
             y += rowH;
@@ -515,17 +516,18 @@ internal sealed partial class PageSettings : IKilnPage
         string? note = f.Locked ?? (f.Error is null && f.RequiresRestart && !f.RestartPending ? KilnText.T("settingspage.applies_next") : null);
         var labelSize = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody);
         var hasSecond = note is not null || f.RestartPending;
-        var ly = hasSecond ? y + 10 * s : y + (h - labelSize.Height) / 2;
+        var g = Grow(t);
+        var ly = hasSecond ? y + 10 * s * g : y + (h - labelSize.Height) / 2;
         var cw = ControlWidth(ui, f, x1 - x0, s);
         SettingsDraw.Text(ui, t, x0, ly, SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, x1 - x0 - cw - 24 * s), GameTextStyle.UiBody);
         if (f.RestartPending)
         {
             // plate 16: the badge under the name, 42 to 66 units down the row
             var bw = ui.MeasureStyledText(KilnText.T("settingspage.marker.restart"), GameTextStyle.UiMark).Width + 36 * s;
-            ui.PlaceNextWidget(x0, y + 42 * s, x0 + bw, y + 66 * s);
+            ui.PlaceNextWidget(x0, y + 42 * s * g, x0 + bw, y + 66 * s * g);
             ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn, new UiWidgetOptions { Compact = true });
         }
-        else if (note is not null) SettingsDraw.Text(ui, t, x0, y + 44 * s, note, GameTextStyle.UiSecondary, UiToken.Sub);
+        else if (note is not null) SettingsDraw.Text(ui, t, x0, y + 44 * s * g, note, GameTextStyle.UiSecondary, UiToken.Sub);
         if (f.Error is { } err) SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
         var key = FieldKey(f.Key);
@@ -604,7 +606,13 @@ internal sealed partial class PageSettings : IKilnPage
     {
         switch (f.Kind)
         {
-            case SettingControl.Toggle: return 84 * s;
+            case SettingControl.Toggle:
+            {
+                // kiln.ui.widgets' toggle: its 58-unit switch, a 6-unit gap and its On / Off word (wider with the text scale)
+                var word = Math.Max(ui.MeasureStyledText(KilnText.T("widgets.on"), GameTextStyle.UiControl).Width,
+                    ui.MeasureStyledText(KilnText.T("widgets.off"), GameTextStyle.UiControl).Width);
+                return Math.Max(84 * s, 64 * s + word + 2 * s);
+            }
             case SettingControl.Slider: return 218 * s;
             case SettingControl.Choice:
             {
@@ -615,6 +623,10 @@ internal sealed partial class PageSettings : IKilnPage
             default: return Math.Min(320 * s, rowPx * 0.5f);
         }
     }
+
+    /// <summary>How much a row's height and its lines' places grow: the player's text scale above 1 (Settings > Kiln, Text
+    /// size), so larger text never runs into the line under it; 1 at 100 % and below (the plates' places).</summary>
+    internal static float Grow(UiTokens t) => Math.Max(1f, t.TextScale > 0 ? t.TextScale : 1f);
 
     private static float ControlHeight(SettingField f) => f.Kind switch
     {

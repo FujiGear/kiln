@@ -113,6 +113,9 @@ internal static class ConfigScreens
 
     private static bool TickRunning => _ticking && (DateTime.UtcNow - _lastTick).TotalSeconds < 2;
 
+    /// <summary>The tick that applies and saves edits runs now (a world runs, not paused): the Settings page's "Takes effect".</summary>
+    internal static bool Ticking => TickRunning;
+
     /// <summary>Changes are applied and wait for a tick to save them (the main menu, a paused game): the Settings page says so.</summary>
     internal static bool Waiting
     {

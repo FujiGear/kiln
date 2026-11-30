@@ -44,7 +44,10 @@ internal static class SettingsFacts
             SettingWho.Game => "settingspage.who.game",
             _ => "settingspage.who.player",
         })),
-        (KilnText.T("settingspage.inspector.takes_effect"), KilnText.T(f.RequiresRestart ? "settingspage.when.next_launch" : "settingspage.when.now")),
+        (KilnText.T("settingspage.inspector.takes_effect"), KilnText.T(f.RequiresRestart ? "settingspage.when.next_launch"
+            // a config's entry ("<config id>/<path>") is applied and saved on the world's tick: in the main menu or a paused game
+            // it waits for a world to run (the form's bar says so too)
+            : f.Key.Contains('/') && !ConfigScreens.Ticking ? "settingspage.when.world" : "settingspage.when.now")),
     ];
 
     /// <summary>"Active this session · 160 m" while a restart is pending; else null.</summary>
@@ -114,8 +117,12 @@ internal sealed class SettingsInspector
         }
         Centred(ui, t, x0, top + 155 * s, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption, null, s);
         // the raw id on demand (DESIGN.md: ids only in a raw "#" view), at the caption line's end
-        ui.PlaceNextWidget(x1 - Math.Min(w * 0.45f, 190 * s), top + 141 * s, x1, top + 169 * s);
-        ui.CheckOption(KilnText.T("settingspage.inspector.raw") + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        // (as wide as its words need with the player's text scale, a little more than 40 units for its box)
+        var raw = KilnText.T("settingspage.inspector.raw");
+        var rawW = Math.Max(Math.Min(w * 0.45f, 190 * s), Math.Min(w * 0.6f, ui.MeasureStyledText(raw, GameTextStyle.UiControl).Width + 40 * s));
+        var g = PageSettings.Grow(t);
+        ui.PlaceNextWidget(x1 - rawW, top + 155 * s - 14 * s * g, x1, top + 155 * s + 14 * s * g);
+        ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
         if (ui.LastWidget.Focused) HasFocus = true;
         var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
         y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s - titleLh / 2, w, s);
