@@ -13,6 +13,7 @@
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_input.h"
+#include "services/kiln_ui_widgets.h"
 
 namespace kui {
 
@@ -200,6 +201,11 @@ void own_world_poll();                          // the game's UI thread, each fr
 const KilnUiInputApi* input_table();
 // input.cpp: the pad view for kiln.ui.input pad_state (any thread)
 KilnResult input_pad_state(uint32_t controller, KilnUiPadState* out);
+// input.cpp (input_device.h, 0.2.0-dev.32.2): kiln.ui.widgets' input (this overlay frame's snapshot: the device used last,
+// the glyph family, triggers, right stick, held buttons; INVALID_ARGUMENT: NULL or size too small) and set_glyphs (the
+// player's KILN_UI_GLYPHS_*; INVALID_ARGUMENT: not one). Any thread; the table's caller rules are widgets_core.cpp's.
+KilnResult input_widgets_input(KilnUiWidgetsInput* out);
+KilnResult input_set_glyphs(uint32_t family);
 // input.cpp: one controller button's transition from the XInput hook (pad_keys.h Tracker's callback): owned presses,
 // then the key subscribers. true = keep this press from the game until its release. Polling thread.
 bool pad_key(uint32_t controller, uint32_t vk, bool down, uint32_t mods, bool captured);

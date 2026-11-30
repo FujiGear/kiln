@@ -200,6 +200,15 @@ public enum UiKey : uint
     GamepadStart,
     /// <summary>The gamepad's Back button.</summary>
     GamepadBack,
+    /// <summary>The gamepad's left trigger, pulled (from 30 of 255, as key bindings count it). Experimental (KILNX033).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    GamepadLT,
+    /// <summary>The gamepad's right trigger, pulled. Experimental (KILNX033).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    GamepadRT,
+    /// <summary>The right face button (Xbox B, PlayStation Circle): Back. Experimental (KILNX033).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    GamepadB,
 }
 
 /// <summary>Where the next widget goes (<see cref="UiDraw.Cursor"/>). X/Y are window-local (for
