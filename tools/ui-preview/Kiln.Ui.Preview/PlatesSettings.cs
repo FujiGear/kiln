@@ -50,7 +50,7 @@ internal static unsafe class PlatesSettings
         public Offering TrackedOffering { get; set; } = Offering.Spark;
 
         [Comment("The host sets how many Flame Altars the world can hold. Embervale currently allows six.")]
-        [Range(1, 12)]
+        [Range(1, 12), Synced]
         public int WorldAltarLimit { get; set; } = 6;
     }
 
@@ -141,6 +141,9 @@ internal static unsafe class PlatesSettings
         var lanterns = Register<LanternConfig>("lantern-keeper", "Lantern Keeper", root);
         // the review profile opens mid-session: one radius saved for the next launch, one personal preference
         altars.TrySet("mapAndCompass.trackingRadius", 180, out _);
+        // plates 16 and 08: the world's altar limit is the server's (config sync, as on a Kiln server): a locked row
+        using (var held = System.Text.Json.JsonDocument.Parse("""{ "appearanceAndOfferings": { "worldAltarLimit": 6 } }"""))
+            altars.ApplyServerValues(held.RootElement, initial: true);
         hearth.TrySet("settlementLedger.sortSettlements", "ByRegion", out _);
         lanterns.TrySet("waylights.lanternLight", r.Spec.Scene == "mod-actions" ? "MoonWhite" : "WarmAmber", out _);
         _actions ??= Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
