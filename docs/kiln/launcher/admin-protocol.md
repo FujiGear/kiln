@@ -489,12 +489,16 @@ docs/re/admin-protect.md 4).
   change or cancel it). Where heal zones overlap the highest rate
   counts, not the sum. It never revives. **Calm**: in the PvP pass (every 10 steps, and at once after a zone change, PvP
   on or off) each player inside a calm zone is sheltered with `Combat.Shelter` (capability `combat.shelter`): no hit from
-  a creature that is not on the players' side lands on them (melee, projectiles, area), and enemies neither pick them as
-  a target nor keep them. Players stepping out, leaving the game, a zone's calm turned off or removed, and a Kiln.Admin
+  a creature that is not on the players' side lands on them (melee, projectiles, area), enemies neither pick them as
+  a target nor keep them, and such a creature's buffs and debuffs (poison, burning, acid, frost, its Shroud) are not
+  applied to them; traps and hazards still hurt, and docs/kiln/services/combat.md "Shelter" says what else is left (a
+  debuff from before, the fog zones' drain of the Shroud timer). Players stepping out, leaving the game, a zone's calm turned off or removed, and a Kiln.Admin
   reload or unload let go of them (Kiln also ends a mod's shelters when it unloads). Bosses are covered; spawners are not
   (deny `spawn` covers them); pets, mounts and Living Legends villagers, player hits on creatures, PvP, falls, drowning
   and the Shroud are unchanged. Without `combat.shelter` (a Kiln without `Combat.Shelter`, or a game build where it is
-  off) calm does nothing: `calmActive: false` and `calmReason` says why. `zones.json` keeps `Heal` and `Calm`; an older file loads (no heal, not
+  off) calm does nothing: `calmActive: false` and `calmReason` says why. Where the row is on but its text says
+  `aggro: false (why)` or `buffs: false (why)`, calm works in part (hits still drop) and `calmActive` stays true; the
+  row's text (`kiln/state/capabilities.json`, and the `shelter:` lines in kiln.log) says which part is off. `zones.json` keeps `Heal` and `Calm`; an older file loads (no heal, not
   calm), and an older Kiln.Admin reads a newer file, skipping the two fields. It also drops them when it next writes
   zones.json (any zone change, or a base zone following its base): back on this Kiln.Admin those zones keep their
   denies, PvP and base, but no longer heal or calm until they are set again.
