@@ -77,6 +77,19 @@ constexpr uint32_t kMaxMessagesPerDrain = 512;  // the game's own per-socket per
 int drain_messages(const SessionCalls& c, uintptr_t session, uintptr_t socket, FrameSink sink, void* user,
                    uint32_t max = kMaxMessagesPerDrain);
 
+// The game's machine loops (the client's ClientReceive, the server's and a host's ServerReceive) read every game channel of
+// a machine until it is empty and free what they have no handler for, Kiln's channel 12 included: the client silently,
+// the server with "[server] Received invalid machine message on channel 'Debug'" (12 is the game's Debug channel). Kiln
+// drains channel 12 before the loop, but the session's receive thread keeps queueing while the loop runs (SessionRead
+// takes the socket's spin lock), so a frame queued after that drain was read and freed by the game, counted nowhere
+// (docs/re/network.md "The game's loops read channel 12 too").
+// Called at the loop's read call with its arguments. For Kiln's channel: drains the socket into the sink (the frames the
+// game's read would have freed, in order, after those the earlier drain took) and returns 0, the socket the game's read
+// gets then (no socket: it reads nothing there and goes on). Any other channel: returns the socket and reads nothing.
+// *taken = the messages read (-1 when a game call or the sink faulted).
+uintptr_t take_at_game_read(const SessionCalls& c, uintptr_t session, uintptr_t socket, bool kiln_channel, FrameSink sink,
+                            void* user, int* taken);
+
 // Sends one message. Returns the game's allocation status (0 = sent), 0xFE = too big for the socket (capacity in
 // *capacity), 0xFF = a fault.
 uint32_t send_message(const SessionCalls& c, uintptr_t session, uintptr_t socket, const uint8_t* data, uint32_t len,

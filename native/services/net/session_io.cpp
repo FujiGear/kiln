@@ -18,6 +18,17 @@ int drain_messages(const SessionCalls& c, uintptr_t session, uintptr_t socket, F
     return n;
 }
 
+uintptr_t take_at_game_read(const SessionCalls& c, uintptr_t session, uintptr_t socket, bool kiln_channel, FrameSink sink,
+                            void* user, int* taken) {
+    if (taken) *taken = 0;
+    if (!kiln_channel) return socket;  // the game's own channel: untouched
+    // Kiln's channel: what waits now is Kiln's, read here in the game's place (the same calls, the same thread, the same
+    // moment); the game's read gets no socket. What arrives after this waits on the socket for Kiln's next drain.
+    const int n = socket ? drain_messages(c, session, socket, sink, user) : 0;
+    if (taken) *taken = n;
+    return 0;
+}
+
 uint32_t send_message(const SessionCalls& c, uintptr_t session, uintptr_t socket, const uint8_t* data, uint32_t len,
                       uint64_t* capacity) {
     AllocRes r{};
