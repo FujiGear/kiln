@@ -799,9 +799,9 @@ void deliver_sets(std::vector<SetFinished>& done) {
                           KILN_SLOT_INVENTORY(c.cell), KILN_SLOT_INDEX(c.cell), c.before.item, c.before.pide, c.before.count, c.after.item, c.after.pide,
                           c.after.count);
             layout_gate_notes(f, r);
-            static KilnLayoutResultV1 lr;  // tick thread only; large (4.4 KiB)
-            fill_layout_result(f, r, &lr);
-            if (f.req.layout_done && !guarded_layout_done(f.req.layout_done, &lr, f.req.user, &code))
+            auto lr = std::make_unique<KilnLayoutResultV1>();  // 6.4 KiB: on the heap, once per layout
+            fill_layout_result(f, r, lr.get());
+            if (f.req.layout_done && !guarded_layout_done(f.req.layout_done, lr.get(), f.req.user, &code))
                 LOGE("an equipment layout callback (submitter %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(f.req.submitter), code);
             continue;
         }

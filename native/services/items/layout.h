@@ -567,7 +567,11 @@ inline SetOutcome execute_layout(LayoutEngine& g, const SetJob& job, const Layou
         Stack a{}, b{};
         const uint64_t from = s.from, to = s.op == LayoutOp::Fill ? 0 : s.to;
         if (!g.peek(from, &a) || (to && !g.peek(to, &b))) return fault("reading a cell in the transaction", true, false);
-        if (is_empty(a) || pide_of(a) != s.pide || a.item != s.item || (to && !is_empty(b))) {
+        // a fill into a slot that names its cell: that cell must be empty now (the game's equip would swap otherwise)
+        Stack eqc{};
+        const uint64_t named = s.op == LayoutOp::Fill ? now.equipment[selection_index(s.game_slot)] : 0;
+        if (named && !g.peek(named, &eqc)) return fault("reading a cell in the transaction", true, false);
+        if (is_empty(a) || pide_of(a) != s.pide || a.item != s.item || (to && !is_empty(b)) || (named && !is_empty(eqc))) {
             refused = true;
             o.failed_operation = i;
             o.refusal = KILN_SET_REFUSAL_NOT_HERE;
