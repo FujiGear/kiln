@@ -151,9 +151,10 @@ internal enum SettingsOwnerKind
 }
 
 /// <summary>A row of the directory and the page it opens. <paramref name="HasPage"/>: the mod draws a page of its own too
-/// (Ui.AddConfigPage); <paramref name="HasActions"/>: it added action buttons (Ui.AddSettingsActions).</summary>
+/// (Ui.AddConfigPage); <paramref name="HasActions"/>: it added action buttons (Ui.AddSettingsActions); <paramref name="Order"/>:
+/// the mod's place in the load order (the directory's order, as the Mods page lists them), <see cref="int.MaxValue"/> unknown.</summary>
 internal sealed record SettingsOwner(string Id, string Name, SettingsOwnerKind Kind, IReadOnlyList<SettingField> Fields,
-    string? ModId = null, bool HasPage = false, bool HasActions = false)
+    string? ModId = null, bool HasPage = false, bool HasActions = false, int Order = int.MaxValue)
 {
     public SettingsMarker Marker => SettingsMarkers.Of(Fields);
 }
@@ -198,13 +199,14 @@ internal static class SettingsDirectory
                o.ModId is { } id && id.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The matches in the directory's two groups: Kiln's own (Kiln, then Graphics) and the mods' (by name).</summary>
+    /// <summary>The matches in the directory's two groups: Kiln's own (Kiln, then Graphics) and the mods' (in load order as the
+    /// Mods page lists them, then by name).</summary>
     public static (IReadOnlyList<SettingsOwner> Kiln, IReadOnlyList<SettingsOwner> Mods) Filter(IEnumerable<SettingsOwner> owners, string? query)
     {
         var all = owners.Where(o => Matches(o, query)).ToList();
         var kiln = all.Where(o => o.Kind != SettingsOwnerKind.Mod).OrderBy(o => o.Kind).ToArray();
-        var mods = all.Where(o => o.Kind == SettingsOwnerKind.Mod)
-            .OrderBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.Id, StringComparer.Ordinal).ToArray();
+        var mods = all.Where(o => o.Kind == SettingsOwnerKind.Mod).OrderBy(o => o.Order)
+            .ThenBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(o => o.Id, StringComparer.Ordinal).ToArray();
         return (kiln, mods);
     }
 }

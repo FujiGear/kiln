@@ -146,22 +146,26 @@ public sealed class ModelTests
         Assert.Equal(SettingsMarker.Modified, SettingsMarkers.Of([F("r", 180.0, 160.0, restart: true, active: 180.0)]));
     }
 
-    private static SettingsOwner O(string id, string name, SettingsOwnerKind kind, string? mod = null) => new(id, name, kind, [], mod);
+    private static SettingsOwner O(string id, string name, SettingsOwnerKind kind, string? mod = null, int order = int.MaxValue) =>
+        new(id, name, kind, [], mod, Order: order);
 
     [Fact]
-    public void The_directory_lists_Kiln_then_Graphics_then_the_mods_by_name_and_searches_names_and_ids()
+    public void The_directory_lists_Kiln_then_Graphics_then_the_mods_in_load_order_and_searches_names_and_ids()
     {
         SettingsOwner[] owners =
         [
             O("lantern-keeper", "Lantern Keeper", SettingsOwnerKind.Mod, "lantern-keeper"),
             O("graphics", "Graphics", SettingsOwnerKind.Graphics),
-            O("flame-altars", "Flame Altars", SettingsOwnerKind.Mod, "flame-altars"),
+            O("journal", "Cartographer’s Journal", SettingsOwnerKind.Mod, "journal", 3),
+            O("flame-altars", "Flame Altars", SettingsOwnerKind.Mod, "flame-altars", 0),
             O("kiln", "Kiln", SettingsOwnerKind.Kiln, "kiln"),
-            O("hearth", "Hearth & Home", SettingsOwnerKind.Mod, "hearth"),
+            O("hearth", "Hearth & Home", SettingsOwnerKind.Mod, "hearth", 2),
+            O("ashen", "Ashen Routes", SettingsOwnerKind.Mod, "ashen"),
         ];
         var (kiln, mods) = SettingsDirectory.Filter(owners, "");
         Assert.Equal(["kiln", "graphics"], kiln.Select(o => o.Id));
-        Assert.Equal(["flame-altars", "hearth", "lantern-keeper"], mods.Select(o => o.Id));
+        // load order (plate 02), then the ones no load order knows by name
+        Assert.Equal(["flame-altars", "hearth", "journal", "ashen", "lantern-keeper"], mods.Select(o => o.Id));
         (kiln, mods) = SettingsDirectory.Filter(owners, "  LANTERN ");
         Assert.Empty(kiln);
         Assert.Equal(["lantern-keeper"], mods.Select(o => o.Id));

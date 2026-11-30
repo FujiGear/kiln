@@ -230,8 +230,12 @@ internal static unsafe class PlayerLook
     private static void ApplyGameLook(LookSettings s)
     {
         UiGameLook.SetPlayer(s.TextScale, s.Sounds, s.ReducedMotion);
-        UiWidgets.SetGlyphs(s.GlyphFamily);
+        // kiln.ui.widgets starts at Automatic: told only when the setting differs from what it has (again if it could not be told)
+        var g = s.GlyphFamily;
+        if (g != _glyphsTold && UiWidgets.SetGlyphs(g)) _glyphsTold = g;
     }
+
+    private static UiGlyphFamily _glyphsTold = UiGlyphFamily.Auto;
 
     /// <summary>Tests and the preview: this setting in use at once (kiln.ui is told), not saved.</summary>
     internal static void Use(LookSettings s)
@@ -384,6 +388,7 @@ internal static unsafe class PlayerLook
     internal static void ResetForTests()
     {
         _current = LookSettings.Default;
+        _glyphsTold = UiGlyphFamily.Auto;
         _started = 0;
         _watch?.Dispose();
         _watch = null;

@@ -126,6 +126,19 @@ internal static class SettingsOwners
         return modId;
     }
 
+    /// <summary>A mod's place in the load order: Kiln's mod list, else the Mods page's catalog (a mod of another engine);
+    /// <see cref="int.MaxValue"/> when neither knows it.</summary>
+    internal static int LoadOrder(string modId)
+    {
+        try
+        {
+            if (Mods.Get(modId) is { LoadIndex: >= 0 } m) return m.LoadIndex;
+        }
+        catch (Exception) { }
+        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).Mods.FirstOrDefault(r => r.Id == modId);
+        return row is { LoadIndex: >= 0 } ? row.LoadIndex : int.MaxValue;
+    }
+
     internal static void ResetForTests()
     {
         lock (ModSources) ModSources.Clear();
@@ -140,7 +153,7 @@ internal static class SettingsOwners
         {
             var files = ConfigFields.FilesOf(modId);
             return new SettingsOwner(IdOf(modId), ModName(modId), SettingsOwnerKind.Mod, ConfigFields.Of(files), modId,
-                UiEngine.ConfigPageMods().Contains(modId), SettingsActions.Of(modId).Count > 0);
+                UiEngine.ConfigPageMods().Contains(modId), SettingsActions.Of(modId).Count > 0, LoadOrder(modId));
         }
 
         public bool Set(string key, object value) => ConfigFields.Apply(ConfigFields.FilesOf(modId), key, value);
