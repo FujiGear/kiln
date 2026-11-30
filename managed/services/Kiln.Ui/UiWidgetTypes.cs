@@ -260,7 +260,8 @@ public enum UiInputDevice
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiGlyphFamily
 {
-    /// <summary>The player's setting only: detected (the game's own choice, Steam Input), else Xbox.</summary>
+    /// <summary>The player's setting only, "Automatic": Xbox style for now (no controller family is detected yet); pick
+    /// PlayStation or Switch to match your controller.</summary>
     Auto = 0,
     /// <summary>Xbox: A, B, X, Y, LB, RB.</summary>
     Xbox = 1,
