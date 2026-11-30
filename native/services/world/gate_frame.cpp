@@ -16,6 +16,7 @@ namespace kw {
 namespace {
 
 std::unique_ptr<gateframe::Binder> g_binder;
+gateframe::AiTargetDeclaration g_ai_target_declaration;
 
 const uint8_t* f_transform(void*, uint32_t entity, uint32_t* size) {
     return static_cast<const uint8_t*>(component(entity, kCurrentTransformHash, size));
@@ -128,6 +129,16 @@ void gate_frame_count_write(KilnOwner owner, uint32_t component) {
     if (!owner || owner == g_owner) return;
     std::lock_guard l(g_tracked_mu);
     if (g_tracked.size() < 4096 || g_tracked.count({owner, component})) ++g_tracked[{owner, component}];
+}
+
+void gate_frame_declare_ai_target() {
+    if (g_ai_target_declaration.run(g_owner, &write_declare) && g_ai_target_declaration.result != KILN_OK)
+        KW_W("%s", g_ai_target_declaration.reason.c_str());
+}
+
+KilnResult gate_frame_ai_target_declaration(std::string* why) {
+    if (why) *why = g_ai_target_declaration.reason;
+    return g_ai_target_declaration.result;
 }
 
 void gate_frame_init() {

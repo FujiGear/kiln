@@ -14,6 +14,157 @@ using namespace gfx;
 
 namespace {
 
+uint64_t put_extra(Fixture& f, KilnOwner owner, uint32_t entity, int64_t value) {
+    auto w = wr(f.b->field(FakeExtraField::kField), Creatures::key(entity), vi(value));
+    w.source = ks("synthetic source");
+    uint64_t ticket = 0;
+    f.g->write(owner, &w, &ticket);
+    return ticket;
+}
+
+void test_extra_frame_field_dispatch() {
+    FakeExtraField extra;
+    Fixture f({}, &extra);
+    const auto owner = f.mod("integer");
+    const auto key = Creatures::key(11);
+    const int64_t exact = (1ll << 60) + 123;
+    extra.values[11] = exact;
+    KilnContentValue read{};
+    check(f.g->read(owner, f.b->field(FakeExtraField::kField), &key, &read) == KILN_OK &&
+          read.type == KILN_CV_INT && read.i == exact && f.world.transform_reads == 0,
+          "test_extra_frame_field_dispatch: typed integer read never accesses transform");
+    f.world.writable = false;  // transform mapping is independent of the extra backend
+    const auto ticket = put_extra(f, owner, 11, exact + 2);
+    f.tick();
+    check(res(*f.g, ticket).outcome == KILN_GATE_PENDING && extra.values[11] == exact + 2 &&
+          extra.prepared == 1 && extra.destroyed == 0 && f.world.writable_checks == 0,
+          "test_extra_frame_field_dispatch: prepare and submit without transform writable or numeric conversion");
+    f.tick();
+    const auto result = res(*f.g, ticket);
+    check(result.outcome == KILN_GATE_APPLIED && result.before.type == KILN_CV_INT && result.before.i == exact &&
+          result.after.type == KILN_CV_INT && result.after.i == exact + 2 && extra.destroyed == 1,
+          "test_extra_frame_field_dispatch: actual typed completion reaches the core and destroys work once");
+    const auto before_reads = extra.reads;
+    const auto stale = Creatures::key(11, 2);
+    check(f.b->desc().read(f.b->desc().user, &stale, FakeExtraField::kField, &read) == KILN_ERR_NOT_FOUND &&
+          extra.reads == before_reads, "test_extra_frame_field_dispatch: stale key refused before extra read");
+    extra.immediate = true;
+    const auto now = put_extra(f, owner, 11, exact + 4);
+    f.tick();
+    check(res(*f.g, now).outcome == KILN_GATE_APPLIED && extra.values[11] == exact + 4 &&
+          extra.prepared == 2 && extra.destroyed == 2 && f.world.queued.empty(),
+          "test_extra_frame_field_dispatch: immediate typed write with a ticket finishes synchronously");
+    extra.immediate = false;
+    extra.refuse_prepare = true;
+    const auto refused = put_extra(f, owner, 11, exact + 6);
+    f.tick();
+    check(res(*f.g, refused).outcome == KILN_GATE_REFUSED && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_dispatch: prepare refusal allocates and queues nothing");
+    extra.refuse_prepare = false;
+    extra.submit_result = KILN_ERR_UNAVAILABLE;
+    const auto not_submitted = put_extra(f, owner, 11, exact + 6);
+    f.tick();
+    check(res(*f.g, not_submitted).outcome == KILN_GATE_REFUSED && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_dispatch: submit refusal destroys prepared work");
+    extra.submit_result = KILN_OK;
+    extra.submit_inline = true;
+    const auto inline_ticket = put_extra(f, owner, 11, exact + 8);
+    f.tick();
+    const auto inline_result = res(*f.g, inline_ticket);
+    check(inline_result.outcome == KILN_GATE_APPLIED && inline_result.after.i == exact + 8 &&
+          f.b->inflight() == 0 && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_dispatch: inline typed completion keeps share and work lifetime correct");
+    extra.submit_inline = false;
+    const auto& desc = f.b->desc();
+    check(desc.owned_effect != nullptr && desc.journal_json != nullptr,
+          "test_extra_frame_field_dispatch: owned and journal callbacks route to extra ops");
+    if (desc.owned_effect) {
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_HOLD, w.field = FakeExtraField::kField, w.source = ks("causal source");
+        w.value = vi(exact + 6);
+        KilnGateEffectHold hold{};
+        hold.mod = ks("claim owner");
+        KilnGateBindEffect e{};
+        e.size = sizeof e, e.event = KILN_GATE_EFFECT_KEY_GONE, e.flags = KILN_GATE_EFFECT_F_NO_MEMORY;
+        e.session = 77, e.mod = ks("causal mod"), e.holds = &hold, e.hold_count = 1;
+        KilnGateResult out{};
+        out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+        const auto prepared = extra.prepared;
+        desc.owned_effect(desc.user, &stale, &w, &e, &out);
+        check(out.outcome == KILN_GATE_APPLIED && extra.prepared == prepared && !extra.seen.empty() &&
+              extra.seen.back().event == KILN_GATE_EFFECT_KEY_GONE && extra.seen.back().session == 77 &&
+              extra.seen.back().mod == "causal mod" && extra.seen.back().source == "causal source" &&
+              extra.seen.back().mods == std::vector<std::string>{"claim owner"},
+              "test_extra_frame_field_dispatch: metadata-only owned work passes full borrowed effect without touching a stale key");
+    } else check(false, "test_extra_frame_field_dispatch: metadata-only owned work passes full borrowed effect without touching a stale key");
+    char json[80] = {};
+    size_t length = 0;
+    check(desc.journal_json && desc.journal_json(desc.user, &key, FakeExtraField::kField, json, sizeof json, &length) == KILN_OK &&
+          std::string(json) == R"({"synthetic":true})", "test_extra_frame_field_dispatch: backend journal evidence is forwarded");
+    check(desc.field_count == 9 && GF::kTeleport == 8 && !GF::is_value_field(FakeExtraField::kField),
+          "test_extra_frame_field_dispatch: production descriptors and transform codec remain unchanged");
+}
+
+void test_extra_frame_field_shared_backlog() {
+    FakeExtraField extra;
+    Fixture f({}, &extra);
+    f.world.max_open = 4096;
+    f.world.per_step = 512;
+    const auto owner = f.mod("mixed");
+    std::vector<uint64_t> tickets;
+    for (uint32_t entity = 1000; entity < 1600; ++entity) {
+        f.world.spawn(entity);
+        extra.values[entity] = 1;
+        tickets.push_back(entity % 2 ? put_extra(f, owner, entity, 17) : f.put(owner, GF::kScaleX, entity, 2));
+    }
+    f.tick();
+    check(f.b->inflight() == 512 && f.b->waiting() == 88 && f.world.submitted_entities.size() == 512 && extra.prepared == 300,
+          "test_extra_frame_field_shared_backlog: mixed fields share one 512 inflight allowance and one backlog");
+    f.tick();
+    bool fifo = f.world.submitted_entities.size() == 600;
+    for (size_t i = 0; i < f.world.submitted_entities.size(); ++i) fifo &= f.world.submitted_entities[i] == 1000 + i;
+    check(fifo && f.b->inflight() == 88 && f.b->waiting() == 0,
+          "test_extra_frame_field_shared_backlog: mixed field submission preserves shared FIFO");
+    f.tick();
+    bool all = true;
+    for (auto t : tickets) all &= res(*f.g, t).outcome == KILN_GATE_APPLIED;
+    check(all && f.b->inflight() == 0 && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_shared_backlog: both field kinds complete and release the same share");
+    // A second burst leaves both queued and backlogged owned work when an any-thread world invalidation arrives.
+    for (uint32_t entity = 1000; entity < 1600; ++entity)
+        if (entity % 2) put_extra(f, owner, entity, 19); else f.put(owner, GF::kScaleX, entity, 3);
+    ++f.steps;
+    f.g->turn(KILN_WORLD_SERVER, f.steps);
+    const auto applied = extra.applied, destroyed = extra.destroyed;
+    bool metadata_done = false;
+    std::thread invalidate([&] {
+        f.b->world_changing();
+        const auto& desc = f.b->desc();
+        if (!desc.owned_effect) return;
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_HOLD, w.field = FakeExtraField::kField, w.source = ks("stop");
+        KilnGateBindEffect e{};
+        e.size = sizeof e, e.event = KILN_GATE_EFFECT_WORLD_END, e.flags = KILN_GATE_EFFECT_F_NO_MEMORY;
+        e.mod = ks("stopping");
+        const auto key = Creatures::key(11);
+        KilnGateResult out{};
+        out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+        desc.owned_effect(desc.user, &key, &w, &e, &out);
+        metadata_done = out.outcome == KILN_GATE_APPLIED;
+    });
+    invalidate.join();
+    check(extra.invalidations == 1 && extra.applied == applied && extra.destroyed == destroyed,
+          "test_extra_frame_field_shared_backlog: any-thread and NO_MEMORY invalidation leave work deferred");
+    check(metadata_done && f.b->waiting() == 88,
+          "test_extra_frame_field_shared_backlog: metadata-only invalidation cannot drain the world-thread backlog");
+    f.b->pre(++f.steps);
+    check(f.b->waiting() == 0 && extra.destroyed > destroyed,
+          "test_extra_frame_field_shared_backlog: stale backlog destroyed on the world thread");
+    f.world.stop();
+    check(f.b->inflight() == 0 && extra.prepared == extra.destroyed && extra.applied == applied,
+          "test_extra_frame_field_shared_backlog: stale inflight and backlog work destroyed exactly once without application");
+}
+
 void test_reads_and_budget() {
     kiln::gate::Config cfg;
     cfg.frame_reads = 5;
@@ -387,6 +538,8 @@ void test_gen0_burst_beside_the_gate() {
 }  // namespace
 
 int main() {
+    test_extra_frame_field_dispatch();
+    test_extra_frame_field_shared_backlog();
     test_reads_and_budget();
     test_writes_once_per_step();
     test_entity_ref_keys();

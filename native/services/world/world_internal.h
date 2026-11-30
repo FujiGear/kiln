@@ -283,7 +283,9 @@ bool writes_now_pair(uint32_t entity, uint32_t component_a, uint32_t component_b
 // The Gate's frame writes into their own tracked-write queue, run after the old paths' requests (writes.cpp)
 KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out);
 KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
-                                  void* user, uint64_t* ticket);
+                                  KilnWorldWriteFn done, void* user, uint64_t* ticket);
+void gate_frame_declare_ai_target();       // boot, immediately after programs_init: before first-world access freezes
+KilnResult gate_frame_ai_target_declaration(std::string* why);  // retained result for the later target backend
 void gate_frame_init();                    // on_ready: the frame kind, the frame back-end, the teleport action
 void gate_frame_pre(uint64_t step);        // server Pre: the frame writes waiting for room; holds when the write program runs off the world's thread
 void gate_frame_world_changing();          // a new server world: the frame writes still waiting are DROPPED

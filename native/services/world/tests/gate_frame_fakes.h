@@ -22,6 +22,8 @@ struct FakeWorld {
         uint8_t t[GF::kTransformSize] = {};
     };
     int stamp_calls = 0;
+    unsigned transform_reads = 0, writable_checks = 0;
+    std::vector<uint32_t> submitted_entities;
     std::map<uint32_t, Ent> ents;
     struct Job {
         uint32_t entity;
@@ -198,6 +200,7 @@ struct FakeWorld {
         w.user = this;
         w.transform = [](void* u, uint32_t e, uint32_t* size) -> const uint8_t* {
             auto* f = static_cast<FakeWorld*>(u);
+            ++f->transform_reads;
             auto it = f->ents.find(e);
             if (it == f->ents.end()) return nullptr;
             *size = GF::kTransformSize;
@@ -219,6 +222,7 @@ struct FakeWorld {
         };
         w.generation_known = [](void*) { return true; };
         w.writable = [](void* u, std::string* why) {
+            ++static_cast<FakeWorld*>(u)->writable_checks;
             if (static_cast<FakeWorld*>(u)->writable) return true;
             *why = "no loaded mod lists CurrentTransform in its kiln.mod.json \"writes\"";
             return false;
@@ -227,6 +231,7 @@ struct FakeWorld {
             auto* f = static_cast<FakeWorld*>(u);
             if (f->max_open && f->open >= f->max_open) return KILN_ERR_BUFFER_TOO_SMALL;  // kWriteMaxPending
             ++f->open;
+            f->submitted_entities.push_back(e);
             f->queued.push_back({e, c, d, ctx});
             return KILN_OK;
         };
@@ -272,6 +277,136 @@ struct FakeWorld {
     }
 };
 
+// A synthetic integer field, not ai.target. Its queued work shares the fake world's actual tracked queue.
+struct FakeExtraField {
+    static constexpr uint32_t kField = 9;
+    FakeWorld* world = nullptr;
+    std::map<uint32_t, int64_t> values;
+    std::atomic<uint64_t> epoch{1};
+    unsigned reads = 0, prepared = 0, destroyed = 0, applied = 0;
+    std::atomic<unsigned> invalidations{0};
+    bool immediate = false, refuse_prepare = false, submit_inline = false;
+    KilnResult submit_result = KILN_OK;
+    struct Seen {
+        uint32_t event;
+        uint64_t session;
+        std::string mod, source;
+        std::vector<std::string> mods;
+    };
+    std::vector<Seen> seen;
+    struct Work {
+        FakeExtraField* self;
+        KilnGateKey key;
+        KilnContentValue value, before{}, after{};
+        uint64_t epoch;
+        bool scalar;
+        std::string source, mod;
+        std::vector<std::string> mods;
+        GF::FrameFieldDoneFn done = nullptr;
+        void* ctx = nullptr;
+    };
+    KilnGateFieldDesc descriptor() const {
+        return Creatures::fd("test.integer", KILN_REGISTRY_TYPE_INT, 1u << KILN_GATE_PIN,
+                             KILN_GATE_CADENCE_STEP, 0);
+    }
+    static bool change(KilnEntity, void*, uint32_t, void* u) {
+        auto& w = *static_cast<Work*>(u);
+        if (w.epoch != w.self->epoch.load()) return false;
+        w.before = vi(w.self->values[static_cast<uint32_t>(w.key.a)]);
+        if (w.scalar) w.self->values[static_cast<uint32_t>(w.key.a)] = w.value.i;
+        w.after = vi(w.self->values[static_cast<uint32_t>(w.key.a)]);
+        ++w.self->applied;
+        return true;
+    }
+    static void KILN_CALL done(const KilnWorldWriteResult* r, void* u) {
+        auto& w = *static_cast<Work*>(u);
+        KilnGateResult out{};
+        out.size = sizeof out;
+        out.before = w.before, out.after = w.after;
+        out.outcome = r && r->status == KILN_WORLD_WRITE_DONE && w.epoch == w.self->epoch.load()
+                          ? KILN_GATE_APPLIED : KILN_GATE_DROPPED;
+        w.done(&out, w.ctx);
+    }
+    GF::FrameFieldOps ops() {
+        GF::FrameFieldOps o{};
+        o.field = kField, o.user = this;
+        o.read = [](void* u, const KilnGateKey* k, KilnContentValue* out) -> KilnResult {
+            auto& f = *static_cast<FakeExtraField*>(u);
+            ++f.reads;
+            auto it = f.values.find(static_cast<uint32_t>(k->a));
+            if (it == f.values.end()) return KILN_ERR_NOT_FOUND;
+            *out = vi(it->second);
+            return KILN_OK;
+        };
+        o.prepare = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, const KilnGateBindEffect* e,
+                       void** work, KilnGateResult* out) -> KilnResult {
+            auto& f = *static_cast<FakeExtraField*>(u);
+            Seen seen{e ? e->event : 0, e ? e->session : 0,
+                      e ? std::string(e->mod.ptr, e->mod.len) : std::string(),
+                      std::string(w->source.ptr ? w->source.ptr : "", w->source.len), {}};
+            if (e) for (uint32_t i = 0; i < e->hold_count; ++i)
+                seen.mods.emplace_back(e->holds[i].mod.ptr, e->holds[i].mod.len);
+            f.seen.push_back(seen);
+            *work = nullptr;
+            if (f.refuse_prepare) {
+                out->outcome = KILN_GATE_REFUSED;
+                std::snprintf(out->reason, sizeof out->reason, "gate:refused: synthetic prepare");
+                return KILN_OK;
+            }
+            if (e && (e->flags & KILN_GATE_EFFECT_F_NO_MEMORY)) return KILN_OK;
+            auto* p = new Work{&f, *k, w->value, {}, {}, f.epoch.load(),
+                               !e || (e->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) != 0,
+                               seen.source, seen.mod, seen.mods};
+            ++f.prepared;
+            *work = p;
+            return KILN_OK;
+        };
+        o.submit = [](void* u, void* work, GF::FrameFieldDoneFn cb, void* ctx) -> KilnResult {
+            auto& f = *static_cast<FakeExtraField*>(u);
+            if (f.submit_result != KILN_OK) return f.submit_result;
+            auto& w = *static_cast<Work*>(work);
+            w.done = cb, w.ctx = ctx;
+            if (f.submit_inline) {
+                change(static_cast<uint32_t>(w.key.a), nullptr, 0, work);
+                KilnWorldWriteResult r{};
+                r.size = sizeof r, r.status = KILN_WORLD_WRITE_DONE;
+                done(&r, work);
+                return KILN_OK;
+            }
+            auto api = f.world->api();
+            return api.submit(api.user, static_cast<uint32_t>(w.key.a), &change, &done, work);
+        };
+        o.write_now = [](void* u, void* work, KilnGateResult* out) {
+            auto& f = *static_cast<FakeExtraField*>(u);
+            if (!f.immediate) return false;
+            auto& w = *static_cast<Work*>(work);
+            const bool ok = change(static_cast<uint32_t>(w.key.a), nullptr, 0, work);
+            out->before = w.before, out->after = w.after;
+            out->outcome = ok ? KILN_GATE_APPLIED : KILN_GATE_DROPPED;
+            return true;
+        };
+        o.destroy = [](void* u, void* work) {
+            ++static_cast<FakeExtraField*>(u)->destroyed;
+            delete static_cast<Work*>(work);
+        };
+        o.world_changing = [](void* u) {
+            auto& f = *static_cast<FakeExtraField*>(u);
+            ++f.epoch;
+            ++f.invalidations;
+        };
+        o.journal_json = [](void*, const KilnGateKey*, char* buf, size_t cap, size_t* len) -> KilnResult {
+            const std::string j = R"({"synthetic":true})";
+            *len = j.size();
+            if (cap) std::snprintf(buf, cap, "%s", j.c_str());
+            return cap > j.size() ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+        };
+        return o;
+    }
+};
+
+// Only host fixtures append the synthetic descriptor. Production still registers the original nine frame fields.
+FakeExtraField* g_extra_field = nullptr;
+
 kiln::gate::ActionStore* g_store = nullptr;
 const KilnGateActionsInternalApi kActionsInternal = {
     {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
@@ -290,7 +425,14 @@ KilnGateInternalApi internal_of() {
     t.header = {sizeof t, KILN_GATE_INTERNAL_VERSION};
     t.kind_desc_size = sizeof(KilnGateKindDesc);
     t.bind_write_size = sizeof(KilnGateBindWrite);
-    t.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) { return g_gate->register_kind(s, d, k, f); };
+    t.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) {
+        if (!g_extra_field) return g_gate->register_kind(s, d, k, f);
+        std::vector<KilnGateFieldDesc> fields(d->fields, d->fields + d->field_count);
+        fields.push_back(g_extra_field->descriptor());
+        auto copy = *d;
+        copy.fields = fields.data(), copy.field_count = static_cast<uint32_t>(fields.size());
+        return g_gate->register_kind(s, &copy, k, f);
+    };
     t.note = [](KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a, uint32_t kind, KilnStr s) {
         return g_gate->note(o, f, k, b, a, kind, s);
     };
@@ -309,7 +451,8 @@ struct Fixture {
     KilnGateInternalApi gi{};
     KilnOwner svc = 0;
     uint64_t steps = 0;
-    explicit Fixture(kiln::gate::Config cfg = kiln::gate::Config()) {
+    explicit Fixture(kiln::gate::Config cfg = kiln::gate::Config(), FakeExtraField* extra = nullptr) {
+        g_extra_field = extra;
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), cfg);
         core.gate = g.get();
@@ -327,7 +470,13 @@ struct Fixture {
         g_store = store.get();
         gi = internal_of();
         svc = core.make("service:kiln-world");
-        b = std::make_unique<GF::Binder>(world.api());
+        auto api = world.api();
+        if (extra) {
+            extra->world = &world;
+            extra->values[11] = 1;
+            api.value_fields.push_back(extra->ops());
+        }
+        b = std::make_unique<GF::Binder>(api);
         world.binder = b.get();
         std::string why;
         check(b->attach(&gi, &kActionsInternal, svc, &why), "the frame binder attaches (kind, frame back-end, actions) " + why);

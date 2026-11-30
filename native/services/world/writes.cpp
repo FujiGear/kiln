@@ -713,19 +713,13 @@ KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out) { re
 
 // Internal pair jobs share the Gate queue's existing bounds, ordering, lifetime rules and ticket accounting.
 KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
-                                  void* user, uint64_t* ticket) {
+                                  KilnWorldWriteFn done, void* user, uint64_t* ticket) {
     if (ticket) *ticket = 0;
     if (!entity || !component_a || !component_b || !change) return KILN_ERR_INVALID_ARGUMENT;
     if (!writes_available()) return KILN_ERR_UNAVAILABLE;
     if (t_in_writes || t_in_program || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_changes_asked.exchange(true)) g_changes.store(kiln_component_changes_find(g_api), std::memory_order_release);
-    WriteJob job;
-    job.owner = g_owner;
-    job.entity = entity;
-    job.component = component_a;
-    job.component_b = component_b;
-    job.pair_change = change;
-    job.user = user;
+    WriteJob job = write_pair_job(g_owner, entity, component_a, component_b, change, done, user);
     const uint64_t step = g_internal_runs.load(std::memory_order_relaxed);
     job.epoch = g_epoch.load();
     if (g_generations.load()) {

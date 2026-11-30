@@ -277,6 +277,20 @@ struct WriteJob {
     std::string reason;
 };
 
+// Shared construction of the Gate's internal queued pair (the public world ABI is unchanged).
+inline WriteJob write_pair_job(KilnOwner owner, uint32_t entity, uint32_t component_a, uint32_t component_b,
+                               WritePairChangeFn change, KilnWorldWriteFn done, void* user) {
+    WriteJob job;
+    job.owner = owner;
+    job.entity = entity;
+    job.component = component_a;
+    job.component_b = component_b;
+    job.pair_change = change;
+    job.callback = done;
+    job.user = user;
+    return job;
+}
+
 struct WritePairJob {
     KilnOwner owner = 0;
     uint32_t entity = 0;

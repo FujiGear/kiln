@@ -6,6 +6,7 @@
 #include "../boot_programs.h"
 #include "../transform_layout.h"
 #include "../write_queue.h"
+#include "../gate_frame.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -582,6 +583,123 @@ void pair_writes() {
               "pair only one changes: both snapshots and live blocks right");
     }
     report("only one component changes");
+}
+
+void test_gate_pair_submit_installs_done() {
+    const int before_checks = checks, before_failures = failures;
+    WriteType a, b;
+    a.name = "SelectedTargets", a.hash = write_hash(a.name), a.state = KILN_WORLD_WRITES_READY;
+    b.name = "DynamicAggro", b.hash = write_hash(b.name), b.state = KILN_WORLD_WRITES_READY;
+    for (int mode = 0; mode < 5; ++mode) {
+        struct State { int changes = 0, callbacks = 0, applied = 0; uint32_t status = 99; } state;
+        auto change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void* u) {
+            ++static_cast<State*>(u)->changes;
+            a[0] = 9, b[1] = 8;
+            return true;
+        };
+        auto callback = [](const KilnWorldWriteResult* r, void* u) {
+            auto& s = *static_cast<State*>(u);
+            ++s.callbacks;
+            s.status = r->status;
+            if (r->status == KILN_WORLD_WRITE_DONE) ++s.applied;
+        };
+        auto job = write_pair_job(91, 7, a.hash, b.hash, change, callback, &state);
+        check(job.callback == callback && job.user == &state && job.pair_change == change,
+              "test_gate_pair_submit_installs_done: shared production constructor installs callback and context");
+        job.epoch = 1, job.has_generation = true, job.generation = 7;
+        FakeStore store;
+        store.blocks[{7, a.hash}] = {1, 2};
+        store.blocks[{7, b.hash}] = {3, 4};
+        WriteQueue q;
+        uint64_t ticket = 0;
+        if (mode == 1) {
+            job.status = KILN_WORLD_WRITE_NOT_DECLARED;
+            q.reject(std::move(job), 10, &ticket);
+        } else {
+            q.submit(std::move(job), 10, &ticket);
+            if (mode == 4) q.drop_stale(2, 11);
+            else {
+                auto batch = q.take(1);
+                if (mode == 2) store.fault_mark_component = b.hash;
+                if (mode == 3) store.blocks.erase({7, b.hash});
+                write_run_pair(batch[0], &a, a.state, &b, b.state, store);
+                q.complete(std::move(batch[0]), 11);
+                q.end_update();
+            }
+        }
+        auto done = q.drain();
+        check(done.size() == 1 && done[0].callback == callback && done[0].ticket == ticket,
+              "test_gate_pair_submit_installs_done: callback survives submit, rejection and application");
+        const auto delivered = write_deliver(q, done, [](KilnOwner) { return true; }, [&](WriteJob& j) {
+            KilnWorldWriteResult r{};
+            r.size = sizeof r, r.status = j.status, r.ticket = j.ticket;
+            r.before = j.read ? j.before.data() : nullptr, r.after = j.read ? j.after.data() : nullptr;
+            j.callback(&r, j.user);
+        });
+        check(delivered == 1 && state.callbacks == 1 && q.outstanding() == 0,
+              "test_gate_pair_submit_installs_done: exactly one callback delivered and its place released");
+        check(state.applied == (mode == 0 ? 1 : 0) &&
+              (mode == 0 || store.blocks.at({7, a.hash}) == std::vector<uint8_t>({1, 2})),
+              "test_gate_pair_submit_installs_done: failed pair commits never create a successful receipt");
+    }
+    const std::string here = std::string(__FILE__).substr(0, std::string(__FILE__).find_last_of('/') + 1);
+    std::ifstream in(here + "../writes.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), {});
+    check(source.find("write_pair_job(g_owner, entity, component_a, component_b, change, done, user)") != std::string::npos,
+          "test_gate_pair_submit_installs_done: production pair submission uses the tested constructor");
+    std::printf("test_gate_pair_submit_installs_done: %d checks, %d failures\n", checks - before_checks, failures - before_failures);
+}
+
+struct DeclarationHost {
+    WriteDeclarations types;
+    KilnOwner owner = 0;
+    std::string who;
+    bool frozen = false;
+    unsigned calls = 0;
+};
+DeclarationHost* g_declaration_host = nullptr;
+
+void test_ai_target_early_declaration() {
+    const int before_checks = checks, before_failures = failures;
+    DeclarationHost host;
+    g_declaration_host = &host;
+    auto declare = [](KilnOwner owner, KilnStr who, const KilnStr* names, uint32_t count) -> KilnResult {
+        auto& h = *g_declaration_host;
+        ++h.calls;
+        if (h.frozen) return KILN_ERR_UNAVAILABLE;
+        h.owner = owner, h.who.assign(who.ptr, who.len);
+        std::vector<std::string> list;
+        for (uint32_t i = 0; i < count; ++i) list.emplace_back(names[i].ptr, names[i].len);
+        return h.types.add(h.who, list).empty() ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    };
+    gateframe::AiTargetDeclaration state;
+    check(state.run(91, declare) && state.attempted && state.result == KILN_OK && state.reason.empty(),
+          "test_ai_target_early_declaration: boot declaration stores success before names freeze");
+    check(host.owner == 91 && host.who == "kiln.world" &&
+          host.types.program_names() == std::vector<std::string>({"DynamicAggro", "SelectedTargets"}),
+          "test_ai_target_early_declaration: exact owner, service and two names, without CurrentTransform");
+    host.frozen = true;
+    check(!state.run(91, declare) && host.calls == 1 && state.result == KILN_OK,
+          "test_ai_target_early_declaration: no late redeclaration after program access freezes");
+    gateframe::AiTargetDeclaration refused;
+    check(refused.run(91, declare) && refused.result == KILN_ERR_UNAVAILABLE &&
+          refused.reason == "gate:unmapped: ai.target: kiln.world could not declare DynamicAggro and SelectedTargets for tracked writes (rc " +
+                            std::to_string(KILN_ERR_UNAVAILABLE) + ")",
+          "test_ai_target_early_declaration: refusal result and exact reason retained for later backend");
+    const auto calls = host.calls;
+    check(!refused.run(91, declare) && host.calls == calls && refused.result == KILN_ERR_UNAVAILABLE,
+          "test_ai_target_early_declaration: failure is attempted and logged only once");
+    const std::string here = std::string(__FILE__).substr(0, std::string(__FILE__).find_last_of('/') + 1);
+    std::ifstream in(here + "../world.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), {});
+    const auto init = source.find("const bool hooked = programs_init();");
+    const auto declaration = source.find("gate_frame_declare_ai_target();", init);
+    const auto first_registration = source.find("register_program(owner,", init);
+    const auto defines = source.find("wraps_define_row(F.programs);", init);
+    check(init != std::string::npos && declaration != std::string::npos && declaration < defines && declaration < first_registration,
+          "test_ai_target_early_declaration: production boot declares after programs_init and before registration");
+    g_declaration_host = nullptr;
+    std::printf("test_ai_target_early_declaration: %d checks, %d failures\n", checks - before_checks, failures - before_failures);
 }
 
 // A queued pair is still one WriteJob: the queue owns its ticket, bounds, lifetime watch and completion.
@@ -1533,6 +1651,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     const nlohmann::json abi_fx = nlohmann::json::parse(abi_in);
+    test_gate_pair_submit_installs_done();
+    test_ai_target_early_declaration();
     declarations();
     one_write();
     pair_writes();
