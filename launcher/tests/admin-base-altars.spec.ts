@@ -26,6 +26,8 @@ test.describe("the Bases page", () => {
     await kilnwarden(page, "bases", (w) => installProtect(w));
     const hall = page.getByRole("row", { name: /Brannoc's hall/ });
     await expect(hall).toBeVisible(LOAD);
+    // every row is in the page: no aria-rowcount (it said 2 for a head row and two bases)
+    await expect(page.getByRole("table", { name: "Bases" })).not.toHaveAttribute("aria-rowcount", /.*/);
     const expand = page.getByTestId(`base-expand-${HALL}`), altars = page.getByTestId(`base-altars-${HALL}`);
     await expect(expand).toHaveText("2 altars");
     await expect(expand).toHaveAttribute("aria-expanded", "false");

@@ -117,7 +117,7 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
   return (
     <Card title={t("admin.bases.listTitle")} sub={t("admin.bases.listSub")}>
       {error ? <div className="k-error-text">{error}</div> : null}
-      <div className={cx("ka-bases", canSet && "can-edit")} role="table" aria-label={t("admin.bases.listTitle")} aria-rowcount={rows.length}>
+      <div className={cx("ka-bases", canSet && "can-edit")} role="table" aria-label={t("admin.bases.listTitle")}>
         <div className="ka-bases-head" role="row">
           <div role="columnheader" aria-sort={sort === 1 ? "ascending" : sort === -1 ? "descending" : undefined}>
             <button type="button" title={t("admin.bases.sortByName")} onClick={() => setSort(sort === 0 ? 1 : sort === 1 ? -1 : 0)}>{t("admin.bases.name")}{sort ? <i className="k-dia" aria-hidden /> : null}</button>
