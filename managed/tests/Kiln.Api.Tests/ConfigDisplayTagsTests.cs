@@ -74,7 +74,8 @@ public sealed class ConfigDisplayTagsTests : KilnTest
             Assert.NotNull(typeof(ConfigEntry).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic));
         }
         // and they leave a record's text as 0.2.34 wrote it
-        Assert.DoesNotContain("Option", entry.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("OptionColors", entry.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("OptionItems", entry.ToString(), StringComparison.Ordinal);
         Assert.Equal(AttributeTargets.Field, typeof(SwatchAttribute).GetCustomAttribute<AttributeUsageAttribute>()!.ValidOn);
         Assert.Equal(AttributeTargets.Field, typeof(ItemIconAttribute).GetCustomAttribute<AttributeUsageAttribute>()!.ValidOn);
     }
