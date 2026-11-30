@@ -59,7 +59,7 @@
       "severity": "error"
     },
     {
-      "code": "KL109",
+      "code": "KL105",
       "col": 99,
       "file": "content/recipes.json",
       "line": 14,
