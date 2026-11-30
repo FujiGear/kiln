@@ -120,3 +120,6 @@ static Kiln.ItemSelection.operator !=(Kiln.ItemSelection? left, Kiln.ItemSelecti
 static Kiln.ItemSelection.operator ==(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
 Kiln.ItemsResult.Ok.get -> bool
 Kiln.ItemsResult.Reason.get -> string?
+Kiln.ItemInfo.ShownAs.get -> Kiln.ItemId
+Kiln.InventorySlot.ShownItem.get -> Kiln.ItemId
+static Kiln.Items.ShownAs(Kiln.ItemId item) -> Kiln.ItemId

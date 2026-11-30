@@ -122,13 +122,15 @@ public static unsafe partial class Items
     /// <param name="item">The item's id.</param>
     /// <returns>The name, or null for an id Kiln knows no name of.</returns>
     /// <remarks>Any thread, also a draw callback: it never waits for a read. Keep the answer per frame, not per call site,
-    /// if you draw many names.</remarks>
+    /// if you draw many names. Since 0.2.0-dev.32 it names the item the game shows (<see cref="ShownAs"/>): a building
+    /// tool's shape or brush, which its slot holds, is named as its tool.</remarks>
     [AnyThread]
     public static string? DisplayName(ItemId item)
     {
         if (item.Value == 0) return null;
         try
         {
+            item = ShownAs(item);
             // a game item never asks kiln.content (its listing is read again on a miss); a new item is no game item
             if (GameNames.ItemGuid(item) is not null) return GameNames.ItemName(item) ?? ItemCatalog.ShippedName(item.Value);
             if (DefinedNames.Of(item.Value, GameNames.Language) is { Length: > 0 } defined) return defined;
@@ -139,6 +141,24 @@ public static unsafe partial class Items
         }
         return ItemCatalog.ShippedName(item.Value);
     }
+
+    /// <summary>
+    /// The item the game shows for <paramref name="item"/> in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32):
+    /// the item itself, except for the items the game shows as a building tool. A building tool's slot holds the shape or
+    /// brush last picked with it (the Construction Hammer's slot holds e.g. "Single Terrain Block"), and the game names and
+    /// draws that slot as the tool, by the item's flags (<see cref="ItemInfo.ShownAs"/>): a blueprint as the Construction
+    /// Hammer, an Overgrowth brush as the Overgrowth Tool, a Decay shape as the Decay Tool, a Sparkworks item as the Sparkworks
+    /// Tool, a villager as the Summoning Staff. <see cref="DisplayName(ItemId)"/>, <see cref="ItemInfo.DisplayName"/>,
+    /// <see cref="InventorySlot.DisplayName"/> and the registries' entry names all name this item; draw its icon with
+    /// <c>ui.ItemIconAsShown(item)</c>. Give, take and move the item itself.
+    /// </summary>
+    /// <param name="item">The item, as a slot holds it.</param>
+    /// <returns>The item shown; <paramref name="item"/> when it is shown as itself or its flags are not known here.</returns>
+    /// <remarks>Any thread, also a draw callback; never waits. On the host from the world's item registry; on a client that
+    /// joined another's world (and in the main menu) from the item's own game data, as the game's item view reads it, so
+    /// every player gets the same answer.</remarks>
+    [AnyThread]
+    public static ItemId ShownAs(ItemId item) => new(ShownItems.Of(item.Value));
 
     // ------------------------------------------------------------------------------------------- reading -------
 

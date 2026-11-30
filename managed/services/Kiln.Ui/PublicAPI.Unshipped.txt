@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.UiDraw.ItemIconAsShown(Kiln.ItemId item, float size = 0) -> void
+Kiln.UiDraw.ItemIconTrimmedAsShown(Kiln.ItemId item, float size) -> void
+static Kiln.Ui.ItemImageAsShown(Kiln.ItemId item) -> Kiln.UiImage?

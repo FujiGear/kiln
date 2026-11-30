@@ -87,6 +87,15 @@ its cursor. `placementColliders` are boxes over the solid parts: one for a slab,
 **In an inventory.** The client shows an `IsBlueprint` item (flag bit 3, `ItemInfo +0x5d8`) as the Construction Hammer (`Tool_Quickbuilder_Hammer`,
 `0x2950da8d`): the item view helper `0xd3e130`, the tooltip `0xb21000` (`0xb211cd`), the inventory panel `0xb1a230` (`0xb1a48b`), and two more readers of the
 hammer's id at `0x152cb30` / `0x152d148` (`0x3ff670`, `0x418660`). The game's own shapes are never in an inventory: no recipe makes one.
+The item view helper's full table (**[dis]**, 0.2.0-dev.32, `0xd3e146`: `mov eax,[rdx+0x5d8]`, then the first flag that is set wins):
+bit 3 `IsBlueprint` → `0x2950da8d` Construction Hammer, bit 4 `IsBuildingOvergrowthTool` → `0xbe8b0750` Overgrowth Tool, bit 5
+`IsBuildingDecayTool` → `0xc3dd790f` Decay Tool, bit 6 `IsBuildingScrewdriverTool` → `0x8501d2a1` Sparkworks Tool, bit 8 `IsNpc` →
+`0x46783e00` Summoning Staff; none of them: no swap (`present` 0). It writes `{shown id, its name tag (0xe946e0), its description tag
+(0xe93620), 1}` even when the shown item is not in the registry. Callers `0xbfaa77`, `0xc10287`, `0xc235c4`, `0xd1a85c`. So the
+improved tools (flags 0x8, 0x90, 0xa0 like their tools) and the hammer's picked shapes, a Decay shape (0xa0), an Overgrowth brush
+(0x90), the Sparkworks logic props (0x80040) and the villagers (0x100) show as those five items. A tool's slot holds its pick (below),
+so this is what a player sees in it. Kiln: `Items.ShownAs` (ShownItems.cs); `tools/sigport/tests/test_items_shownas.py` matches the
+table once and compares it.
 
 **A pool lists 64 items at most** (client, **[dec] [data]**, and a crash on a client). The client program `player_ui` (`0x2b8430`, from the program table at
 `0x1e25a90`) calls `0x3cca80` on every update of the local player. It builds a cache at `player_ui + 0x1f50`, keyed by item id, of entries of `0x610` bytes:

@@ -36,6 +36,29 @@ The names are worked out each time they are read, from tables Kiln reads in the 
 read of a game client's texts or of the game's buff and skill lists starts the read and answers with the next source
 meanwhile (a fraction of a second). Keep a name per frame, not per call, when you draw many.
 
+## The item the game shows
+
+Since 0.2.0-dev.32 an item is named as the game shows it in an inventory, a tooltip and the hotbar: a building tool's slot
+holds the shape or brush last picked with it, and the game names and draws that slot as the tool (client 26430625's item
+view, `docs/re/building.md` "In an inventory"). `Items.ShownAs(item)`, `ItemInfo.ShownAs` and `InventorySlot.ShownItem` give
+that item, and every name of the chain is its name: `ItemInfo.DisplayName`, `InventorySlot.DisplayName`, `Items.DisplayName`,
+`Items.DisplayNameIn`, `Items.Description`, the items, loot, stations and itemInfo registries' entries, `PlayerItem.DisplayName`.
+By the item's flags, the first that matches:
+
+| Flag | Shown as |
+|---|---|
+| IsBlueprint (building and terrain shapes, the hammers) | Construction Hammer (`Tool_Quickbuilder_Hammer`) |
+| IsBuildingOvergrowthTool (Overgrowth brushes, the tools) | Overgrowth Tool (`Tool_Building_Overgrowth`) |
+| IsBuildingDecayTool (Decay shapes, the tools) | Decay Tool (`Tool_Building_Decay`) |
+| IsBuildingScrewdriverTool (Sparkworks logic items) | Sparkworks Tool (`Tool_Building_Screwdriver`) |
+| IsNpc (villagers) | Summoning Staff (`NpcSummoner_Intro`) |
+
+The improved tools and a mod's clones of a shape are shown as the tool too, as the game shows them. Give, take and move the
+item itself (`InventorySlot.Item`); draw the icon with `ui.ItemIconAsShown(item)` ([ui.md](../ui.md)). The item's own name
+(a shape's, for a building menu of a mod's own) is its text: `Content.TextIn(Items.TextTags(item)?.Name ?? 0, language)`.
+The flags come from the world's item registry on the host and from the item's own game data on a client that joined another's
+world, so every player sees the same answer.
+
 ## Made from the debug name
 
 `DisplayNames.FromDebugName(debugName)` turns a game debug name into words:

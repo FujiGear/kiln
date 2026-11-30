@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+// The item the game shows for an item (since 0.2.0-dev.32, Flamebound Ledger, reported by Oryx593): Items.ShownAs,
+// ItemInfo.ShownAs, InventorySlot.ShownItem, and the display-name chain (ItemNames) that names every item by it. A building
+// tool's slot stores the shape or brush last picked with it (docs/re/building.md "The pick"): the Construction Hammer's slot
+// holds e.g. Blueprint_Terrain_05m, the Decay Tool's Building_Decay_Shape_Big. The game's item view helper (client 26430625
+// 0xd3e130, docs/re/building.md "In an inventory") names and draws such an item as its tool, by the item's ItemFlag bits:
+// the first of these it finds, in this order, picks the item shown, whatever item holds the flag (the tool itself, its
+// improved form, a mod's clone); an item with none of them is shown as itself. tools/sigport/tests/test_items_shownas.py
+// checks the table against the client exe.
+//
+// Where the flags come from: the world's item registry (Items.Get: the game's items, new items, runtime clones) on the host;
+// without one (a client that joined another's world, the main menu) the item's own ItemInfo resource, `flags` at its
+// reflected offset, which every game client has: the client's item view reads the same flags from the same data, so a
+// remote client derives the same answer without the host sending anything. Any thread; never waits.
+namespace Kiln;
+
+internal static class ShownItems
+{
+    /// <summary>The item view's table (client 26430625 0xd3e130): an ItemFlag bit and the item shown for an item that has
+    /// it; the first match wins.</summary>
+    internal static readonly (uint Flag, uint Shown)[] Table =
+    [
+        (1u << 3, 0x2950da8d),  // IsBlueprint: Tool_Quickbuilder_Hammer (Construction Hammer)
+        (1u << 4, 0xbe8b0750),  // IsBuildingOvergrowthTool: Tool_Building_Overgrowth (Overgrowth Tool)
+        (1u << 5, 0xc3dd790f),  // IsBuildingDecayTool: Tool_Building_Decay (Decay Tool)
+        (1u << 6, 0x8501d2a1),  // IsBuildingScrewdriverTool: Tool_Building_Screwdriver (Sparkworks Tool)
+        (1u << 8, 0x46783e00),  // IsNpc: NpcSummoner_Intro (Summoning Staff)
+    ];
+
+    private const uint ItemInfoType = 0xb5ce8765;
+    /// <summary>keen::ItemInfo.flags on client 26430625 and server 26430253 (the reflected offset wins).</summary>
+    internal const int MeasuredFlagsOffset = 0x5d8;
+
+    /// <summary>Tests: an item's flags (null: the item's flags are not known).</summary>
+    internal static Func<uint, uint?>? FlagsOverride;
+
+    private static readonly object Gate = new();
+    private static readonly Dictionary<uint, uint> ResourceFlags = new();  // flags read from ItemInfo resources (never change)
+    private static int _flagsOffset = -2;                                  // -2: not looked up yet
+
+    /// <summary>The item shown for an item of <paramref name="id"/> with <paramref name="flags"/> (pure; host-tested).</summary>
+    internal static uint ShownOf(uint id, uint flags)
+    {
+        if (id == 0) return 0;
+        foreach (var (flag, shown) in Table)
+            if ((flags & flag) != 0) return shown;
+        return id;
+    }
+
+    /// <summary>The item shown for <paramref name="id"/>; the id itself when its flags are not known.</summary>
+    internal static uint Of(uint id) => id == 0 || Flags(id) is not { } flags ? id : ShownOf(id, flags);
+
+    /// <summary>The item's ItemFlag bits: the world's registry, else its ItemInfo resource; null when neither has it.</summary>
+    internal static uint? Flags(uint id)
+    {
+        if (id == 0) return null;
+        if (FlagsOverride is { } o) return o(id);
+        try
+        {
+            if (Items.Get(new ItemId(id)) is { } info) return info.Flags;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            // the resource below
+        }
+        return FromResource(id);
+    }
+
+    private static uint? FromResource(uint id)
+    {
+        lock (Gate)
+            if (ResourceFlags.TryGetValue(id, out var have)) return have;
+        try
+        {
+            if (!ResourceStore.Available || GameNames.AnyItemGuid(new ItemId(id)) is not { } guid || FlagsOffset() is not { } at) return null;
+            if (ResourceStore.Read(new ResourceId(guid, ItemInfoType, 0)) is not { } bytes || FlagsIn(bytes, at) is not { } flags) return null;
+            lock (Gate) ResourceFlags[id] = flags;
+            return flags;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The flags of an ItemInfo's bytes at <paramref name="offset"/> (pure; host-tested); null outside them.</summary>
+    internal static uint? FlagsIn(ReadOnlySpan<byte> itemInfo, int offset) =>
+        offset >= 0 && offset <= itemInfo.Length - 4 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(itemInfo[offset..]) : null;
+
+    private static int? FlagsOffset()
+    {
+        lock (Gate)
+        {
+            if (_flagsOffset == -2)
+            {
+                if (!GameTypes.Available) return null;  // asked again once the types are read
+                _flagsOffset = GameTypes.Find("keen::ItemInfo")?.Field("flags")?.Offset ?? MeasuredFlagsOffset;
+            }
+            return _flagsOffset >= 0 ? _flagsOffset : null;
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Gate)
+        {
+            FlagsOverride = null;
+            ResourceFlags.Clear();
+            _flagsOffset = -2;
+        }
+    }
+}
