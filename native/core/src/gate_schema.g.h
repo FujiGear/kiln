@@ -1531,4 +1531,29 @@ inline constexpr KilnGateFieldDesc kLocalTextsFields[] = {
 };
 inline constexpr uint32_t kLocalTextsFieldCount = sizeof(kLocalTextsFields) / sizeof(kLocalTextsFields[0]);
 
+// personalPins 0.1.0: key world, side client
+inline constexpr const char kPersonalPinsRegistry[] = "personalPins";
+inline constexpr uint32_t kPersonalPinsKey = KILN_GATE_KEY_WORLD;
+inline constexpr uint32_t kPersonalPinsSide = KILN_SIDE_CLIENT;
+inline constexpr KilnGateFieldDesc kPersonalPinsFields[] = {
+    {{"count", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 3014657u,
+     0.0, 1024.0, {"", 0}},
+    {{"remove", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
+};
+inline constexpr uint32_t kPersonalPinsFieldCount = sizeof(kPersonalPinsFields) / sizeof(kPersonalPinsFields[0]);
+// personalPins's actions (kiln::gate::actions::Table; field kPersonalPinsField<Name>, table index kPersonalPinsAct<Name>)
+inline constexpr uint32_t kPersonalPinsFieldRemove = 1;
+inline constexpr uint32_t kPersonalPinsActRemove = 0;
+inline constexpr KilnGateActionArg kPersonalPinsRemoveArgs[] = {
+    {{"id", 2}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The pin's id (Pin.Id): a nonzero 64-bit number, decimal or 0x hexadecimal; never a native slot.", 95}},
+};
+inline constexpr KilnGateActionDesc kPersonalPinsActions[] = {
+    {sizeof(KilnGateActionDesc), 1, {"remove", 6}, {"Queues the removal of one of the player's pins by its Kiln pin id, through kiln.pins' own remove (Markers.Pins.RemoveAsync's path): it runs at a later client step, after Kiln has checked the id still names that pin. The receipt says it was queued, with its ticket; the pin's Removed event follows. A stale or unknown id, a full queue or a client without the capability is refused at once.", 388}, {"{\"queued\":\"bool\",\"ticket\":\"int\"}", 32}, kPersonalPinsRemoveArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+};
+inline constexpr uint32_t kPersonalPinsActionCount = sizeof(kPersonalPinsActions) / sizeof(kPersonalPinsActions[0]);
+
 }  // namespace kiln::gate::schema

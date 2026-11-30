@@ -10,7 +10,7 @@ Sharing pins is a mod's choice, not automatic framework replication.
 
 The native contract is [kiln_pins.h](../../../native/core/abi/services/kiln_pins.h). This build implements all six
 members: `status`, `snapshot`, `subscribe`, `unsubscribe`, `create` and `remove`. C# mods use `Markers.Pins` in
-Kiln.Markers ([From a mod](#from-a-mod)).
+Kiln.Markers ([From a mod](#from-a-mod)); the Gate has the kind `personalPins` ([The Gate kind](#the-gate-kind-personalpins)).
 
 Status exposes separate read, events, create and remove capability bits. Read requires the client executable guards,
 checked layout, lifecycle/tick support and a safely copied current registry. Events require owner validation and the
@@ -59,6 +59,25 @@ or an existing pin's `Type`.
 - **Unload.** kiln.pins drops a revoked owner's work and never calls it back, so Kiln.Markers completes that mod's
   waiting tasks `Cancelled` when it unloads (a request already running at that moment may still have applied: read the
   snapshot). No callback handle stays behind, and an unload never removes a pin.
+
+## The Gate kind (personalPins)
+
+Kiln.Gate's client-owned kind `personalPins` (experimental KILNX032, since 0.2.0-dev.32.2; reference page
+[personalPins.md](../modding/registries/personalPins.md)) answers through this service's own table, never the game's
+list. It is client only like the service: a dedicated server knows the kind only to refuse it (`gate:client_owned`).
+
+- **`count`** (read-only, any thread): the published copy's count. With no copy (a menu, no character yet, a game
+  build Kiln has not checked) the read is unavailable, never a made-up 0.
+- **`remove`** takes `id`, the `Pin.Id` as text: decimal or `0x` hexadecimal (`PinId.ToString()` gives the hex form).
+  It queues through kiln.pins' own `remove` under the calling mod's owner, at the client world's turn, exactly as
+  `Markers.Pins.RemoveAsync` does. Its receipt `{"queued": true, "ticket": n}` is the admission, not the removal: the
+  removal runs at a later client Pre and shows as the pin's `Removed` event and in `count`. Refused before anything is
+  queued: a text that is not a nonzero 64-bit id (`gate:range`), a stale or unknown id (`gate:refused: NotFound`), a
+  full queue (`gate:queue_full`), an unloading mod (`gate:revoked`), a client without the capability
+  (`gate:unavailable` with kiln.pins' detail).
+- **No `create`** (a pin spec is more than one JSON line: use `Markers.Pins.CreateAsync`) and **no `clear`**.
+  `NO_SAVE`: the game saves the pins with the character; Kiln keeps no copy, and a Gate journal has nothing of them to
+  replay. Calls made through `Markers.Pins` are not recorded with the Gate.
 
 ## Creating and removing pins
 
@@ -147,5 +166,17 @@ On client build 26430625, instructions at RVA `0x3af173` load the registry from 
 `pins/Generation` and `pins/ListHeader` are independently guarded qualified getters. Reads/calls and every node copy
 use structured-exception guards on Windows. No game executable is launched by the static qualification tests.
 
-Host tests verify the walker/diff, queue/drain, safe slot resolution and service on fake lists/owners. Cross-building proves compilation, not a
-real client's save/reload behavior. Real-client behavior remains unverified for this step.
+## Not verified in a real game
+
+Host tests check the walker and diff, the queue and drain, safe slot resolution and the service on fake lists and
+owners; Kiln.Markers.Tests check `Markers.Pins` on a fake table; the markers host runner checks the `personalPins` kind
+on a fake Gate. Cross-building proves compilation. No real client has shown yet:
+
+- that `Snapshot` and `count` match the pins the map shows, with the map closed and open;
+- that a created pin appears on the map with its type, colour and name, and that a removed one goes, also while the map
+  is open (the UI's borrowed name views are rebuilt);
+- that created and removed pins survive the game's save, quit and reload (and what a crash before the next save loses);
+- that the player's own edits on the map arrive as events (an edit as `Removed` then `Added`);
+- that another character or another world starts a new epoch (`Reset`) and cancels waiting requests;
+- that a `personalPins` remove through the Gate removes the pin in the game;
+- a hosting client's own pins.

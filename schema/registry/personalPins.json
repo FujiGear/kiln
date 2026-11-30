@@ -1,0 +1,40 @@
+{
+  "registrySchema": 1,
+  "registry": "personalPins",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The current player's own map pins (kiln.pins: the pins the game saves with the character, not kiln.markers' session markers). Client-owned: it lives only in the game client's own Gate, an action applies there and is never sent; a server refuses it (gate:client_owned). Kiln keeps no copy: the game saves the pins. Creating one takes a whole pin spec, so it stays Kiln.Markers' Markers.Pins.CreateAsync.",
+  "kind": "instance",
+  "key": "world",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "count": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 1024,
+      "doc": "Pins in kiln.pins' copy of the current character's pins (the last client step's); unavailable while it has none: a menu, no character yet, a game build Kiln has not checked.",
+      "state": "proven",
+      "save": "session",
+      "joinedClient": "localOnly"
+    }
+  },
+  "actions": {
+    "remove": {
+      "doc": "Queues the removal of one of the player's pins by its Kiln pin id, through kiln.pins' own remove (Markers.Pins.RemoveAsync's path): it runs at a later client step, after Kiln has checked the id still names that pin. The receipt says it was queued, with its ticket; the pin's Removed event follows. A stale or unknown id, a full queue or a client without the capability is refused at once.",
+      "arguments": {
+        "id": {
+          "type": "string",
+          "doc": "The pin's id (Pin.Id): a nonzero 64-bit number, decimal or 0x hexadecimal; never a native slot."
+        }
+      },
+      "receipt": {
+        "queued": "bool",
+        "ticket": "int"
+      },
+      "state": "proven"
+    }
+  }
+}

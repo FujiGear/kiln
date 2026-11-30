@@ -37,7 +37,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [knowledge.md](knowledge.md) | kiln.knowledge: the game's knowledge, the vanilla journal, dialogue events, the client veto |
 | [client-building-input.md](client-building-input.md) | kiln.client / BuildingInput: the local player's building input (select, place, remove, undo, dismantle) on game client 26430625, hooked at the first request (since 0.2.0-dev.30.3) |
 | [markers.md](markers.md) | kiln.markers / Kiln.Markers: markers on the game's map, Kiln's compass strip and world labels, following an entity, server markers to players with Kiln |
-| [pins.md](pins.md) | kiln.pins v1: read/create/remove the current player's own character map pins, copied snapshots and sampled per-tick events; client only, writes at Pre |
+| [pins.md](pins.md) | kiln.pins v1: read/create/remove the current player's own character map pins, copied snapshots and sampled per-tick events; client only, writes at Pre; C# `Markers.Pins` (Kiln.Markers) and the Gate kind `personalPins` |
 | [map.md](map.md) | kiln.map / Kiln.Map: the world map's view (centre, zoom, screen and world), clicks on it with the marker under the cursor, Kiln's right-click menu entries, map actions (an entry's server half with its permission check) |
 | [net-steam-messages.md](net-steam-messages.md) | kiln.net / SteamMessages: Steam peer-to-peer messages on leased Steam channels, each lease its owner's (since 0.2.0-dev.30.3; C# mods opt in with `"steamMessages": true`) |
 | [npcs.md](npcs.md) | Friendly NPCs and quests in the game's own UI |

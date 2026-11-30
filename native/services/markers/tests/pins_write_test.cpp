@@ -5,7 +5,10 @@
 #include <map>
 #include <thread>
 #include <set>
+#include <string>
+#include <vector>
 #include "check.h"
+#include "pins_gate.h"
 #include "pins_watch.h"
 using namespace kmk::pins;
 namespace {
@@ -64,6 +67,45 @@ void start(Watch& w) { w.writes_enabled(true); w.poll(1); }
 uint64_t create(Watch& w, Sink& s, KilnPin p = spec()) { uint64_t ticket = 0;
     CHECK_EQ(w.create(7, &p, &Sink::result, &s, &ticket), KILN_OK); CHECK(ticket != 0); return ticket; }
 uint64_t make(Watch& w, Sink& s) { create(w, s); w.drain(1); CHECK_EQ(s.done.back().status, KILN_PIN_ACCEPTED); return s.done.back().pin.id; }
+
+// The Gate's personalPins kind (pins_gate.h) over a Watch: kiln.pins' table forwards to it, and a fake kiln.internal.gate
+// (and .actions) keeps the kind's descriptor and the calls' records, so a case reads and acts as the Gate's turn would.
+Watch* g_watch = nullptr;
+KilnResult KILN_CALL p_status(KilnPinsStatus* out) { return g_watch->status(out); }
+KilnResult KILN_CALL p_snapshot(KilnPin* out, uint32_t cap, uint32_t* count) { return g_watch->snapshot(out, cap, count); }
+KilnResult KILN_CALL p_remove(KilnOwner o, uint64_t id, KilnPinDoneFn d, void* u, uint64_t* t) { return g_watch->remove(o, id, d, u, t); }
+const KilnPinsApi kPins = {{sizeof(KilnPinsApi), KILN_PINS_VERSION}, &p_status, &p_snapshot, nullptr, nullptr, nullptr, &p_remove};
+KilnGateKindDesc g_desc{};
+std::vector<std::string> g_receipts;
+KilnResult KILN_CALL g_register(KilnOwner, const KilnGateKindDesc* d, uint32_t* kind, uint32_t* first) { g_desc = *d; *kind = 1; *first = 100; return KILN_OK; }
+KilnResult KILN_CALL g_actions(KilnOwner, const KilnGateKindDesc*, uint32_t, const KilnGateActionDesc*, uint32_t) { return KILN_OK; }
+KilnResult KILN_CALL g_record(const KilnGateActionRecord* r) { g_receipts.emplace_back(r->receipt.ptr ? r->receipt.ptr : "", r->receipt.len); return KILN_OK; }
+// the kind's action table keeps the actions table for its records: both live as long as the process, as the core's do
+const KilnGateInternalApi kGate = [] {
+    KilnGateInternalApi t{}; t.header = {sizeof t, KILN_GATE_INTERNAL_VERSION}; t.kind_desc_size = sizeof(KilnGateKindDesc);
+    t.bind_write_size = sizeof(KilnGateBindWrite); t.register_kind = &g_register; return t;
+}();
+const KilnGateActionsInternalApi kGateActions = {{sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
+                                                 sizeof(KilnGateActionDesc), sizeof(KilnGateActionRecord), &g_actions, &g_record};
+struct Gate {
+    GateKind kind{&kPins};
+    explicit Gate(Watch& w) {
+        g_watch = &w; g_desc = {}; g_receipts.clear();
+        std::string why; CHECK(kind.kind.attach(&kGate, &kGateActions, 99, &why));
+    }
+    KilnResult count(int64_t* out) {
+        const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0}; KilnContentValue v{};
+        const KilnResult rc = g_desc.read(g_desc.user, &key, 0, &v); *out = v.i; return rc;
+    }
+    KilnGateResult remove(const std::string& json, KilnOwner owner = 7) {
+        const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+        KilnGateBindWrite w{}; w.size = sizeof w; w.bind = KILN_GATE_BIND_ACTION; w.field = kiln::gate::schema::kPersonalPinsFieldRemove;
+        w.owner = owner; w.json = {json.data(), json.size()};
+        KilnGateResult r{}; r.size = sizeof r; CHECK_EQ(g_desc.action(g_desc.user, &key, &w, &r), KILN_OK); return r;
+    }
+};
+std::string hex(uint64_t id) { char t[24]; std::snprintf(t, sizeof t, "0x%llx", static_cast<unsigned long long>(id)); return t; }
+bool starts(const char* text, const char* prefix) { return std::strncmp(text, prefix, std::strlen(prefix)) == 0; }
 }
 int main() {
     kmk_test::begin();
@@ -205,5 +247,55 @@ int main() {
         w.lost("world stopped"); s.size = sizeof s; CHECK_EQ(w.status(&s), KILN_ERR_UNAVAILABLE); CHECK_EQ(s.capabilities, 0u);
     }
     kmk_test::end("pins writes: capability bits require the reachable registry and qualified write support");
+    kmk_test::begin();
+    {
+        Fake f; Watch w(true, true, true, f.access(), f.ownership()); w.writes_enabled(true); Gate g(w); Sink s; int64_t n = -1;
+        CHECK(std::string(g_desc.registry.ptr, g_desc.registry.len) == "personalPins");
+        CHECK_EQ(g_desc.flags, KILN_GATE_KIND_NO_SAVE | KILN_GATE_KIND_READ_ANY_THREAD);
+        CHECK_EQ(g_desc.world_kind, KILN_WORLD_CLIENT); CHECK_EQ(g_desc.side, KILN_SIDE_CLIENT); CHECK_EQ(g_desc.field_count, 2u);
+        CHECK_EQ(g.count(&n), KILN_ERR_UNAVAILABLE);  // no copy yet: never a made-up 0
+        w.poll(1); CHECK_EQ(g.count(&n), KILN_OK); CHECK_EQ(n, 0);
+        make(w, s); make(w, s); CHECK_EQ(g.count(&n), KILN_OK); CHECK_EQ(n, 2);
+        int64_t other = -1; KilnResult rc = KILN_ERR_INTERNAL;
+        std::thread([&] { rc = g.count(&other); }).join();  // READ_ANY_THREAD: kiln.pins' copy under its lock
+        CHECK_EQ(rc, KILN_OK); CHECK_EQ(other, 2); CHECK_EQ(f.header.count, 2u);
+        w.lost("world stopped"); CHECK_EQ(g.count(&n), KILN_ERR_UNAVAILABLE);
+    }
+    kmk_test::end("pins gate: personalPins.count reads kiln.pins' published copy (any thread), unavailable without one");
+    kmk_test::begin();
+    {
+        Fake f; Watch w(true, true, true, f.access(), f.ownership()); start(w); Gate g(w); Sink s; int64_t n = 0;
+        const auto a = make(w, s), b = make(w, s); const auto before = f.removes;
+        auto r = g.remove("{\"id\": \"" + hex(a) + "\"}");
+        CHECK_EQ(r.outcome, KILN_GATE_APPLIED); CHECK_EQ(f.removes, before);  // queued: nothing runs until the client Pre
+        CHECK_EQ(g_receipts.size(), 1u); CHECK(!g_receipts.empty() && starts(g_receipts[0].c_str(), "{\"queued\":true,\"ticket\":"));
+        r = g.remove("{\"id\": \"" + std::to_string(b) + "\"}"); CHECK_EQ(r.outcome, KILN_GATE_APPLIED);  // decimal too
+        w.drain(1); CHECK_EQ(f.removes, before + 2); CHECK_EQ(f.header.count, 0u); CHECK_EQ(g.count(&n), KILN_OK); CHECK_EQ(n, 0);
+        CHECK_EQ(s.done.size(), 2u);  // the two creates' receipts only: a Gate call's outcome is the pin event, no mod callback
+        r = g.remove("{\"id\": \"" + hex(a) + "\"}");  // gone now: refused at admission with kiln.pins' words
+        CHECK_EQ(r.outcome, KILN_GATE_REFUSED); CHECK(starts(r.reason, "gate:refused: NotFound: no live pin 0x"));
+    }
+    kmk_test::end("pins gate: remove queues through kiln.pins' own remove under the calling mod, receipt queued + ticket");
+    kmk_test::begin();
+    {
+        Fake f; Watch w(true, true, true, f.access(), f.ownership()); start(w); Gate g(w); Sink s;
+        const auto id = make(w, s); const auto removes = f.removes;
+        for (const char* bad : {"\"0\"", "\"\"", "\"0x\"", "\"-1\"", "\" 5\"", "\"18446744073709551616\"", "\"0x1ffffffffffffffff\"",
+                                "\"0xg1\"", "\"1.5\"", "\"12a\"", "7"}) {
+            const auto r = g.remove(std::string("{\"id\": ") + bad + "}");
+            CHECK_EQ(r.outcome, KILN_GATE_REFUSED); CHECK(starts(r.reason, "gate:range: remove"));
+        }
+        CHECK_EQ(g.remove("{}").outcome, KILN_GATE_REFUSED);
+        uint64_t v = 0; CHECK(parse_id("18446744073709551615", &v)); CHECK_EQ(v, UINT64_MAX); CHECK(parse_id("0XfF", &v)); CHECK_EQ(v, 255u);
+        auto r = g.remove("{\"id\": \"0x999\"}"); CHECK_EQ(r.outcome, KILN_GATE_REFUSED); CHECK(starts(r.reason, "gate:refused: NotFound"));
+        r = g.remove("{\"id\": \"" + hex(id) + "\"}", 8); CHECK_EQ(r.outcome, KILN_GATE_REFUSED); CHECK(starts(r.reason, "gate:revoked"));
+        for (int i = 0; i < 1024; ++i) { uint64_t t = 0; auto p = spec(); CHECK_EQ(w.create(7, &p, &Sink::result, &s, &t), KILN_OK); }
+        r = g.remove("{\"id\": \"" + hex(id) + "\"}"); CHECK_EQ(r.outcome, KILN_GATE_REFUSED); CHECK(starts(r.reason, "gate:queue_full"));
+        CHECK_EQ(f.removes, removes); CHECK_EQ(f.bitmap_reads, 0);  // nothing reached the game, not even the slot check
+        Fake sf; Watch server(false, false, false, sf.access(), sf.ownership()); Gate sg(server); int64_t n = 0;
+        r = sg.remove("{\"id\": \"" + hex(id) + "\"}"); CHECK_EQ(r.outcome, KILN_GATE_REFUSED);
+        CHECK(starts(r.reason, "gate:unavailable: personal pins are client only")); CHECK_EQ(sg.count(&n), KILN_ERR_UNAVAILABLE);
+    }
+    kmk_test::end("pins gate: a bad id is refused before kiln.pins; stale id, revoked owner, full queue and a server by their words");
     return kmk_test::finish("pins_write_test");
 }

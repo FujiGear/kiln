@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder personalMapPins (kiln.pins' read/write backend; the Gate adapter follows in EMBER #15 step 4)
+// gate: binder personalPins (kiln.pins' read/write backend; the Gate kind is pins_gate.h, answering through kiln.pins' table)
 #include "pins_watch.h"
 #include "events.h"
 #include <cstdio>

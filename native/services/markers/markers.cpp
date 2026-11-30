@@ -6,11 +6,13 @@
 // and the parts (anchors, surfaces, link) the world lifecycle and each world's Post, and delivers the queued notifications
 // at each step (and on the stopping thread when a world stops).
 //
-// The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of two kinds (client_gate.h):
+// The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of three kinds (client_gate.h):
 //  - localMarkers (client-owned, the client world): the local store's records as a view, remove and clear as actions for
 //    Kiln.Gate under the calling mod's owner at the client turn (set stays Kiln.Markers': a spec is more than a JSON line);
 //  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player;
-//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers').
+//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers');
+//  - personalPins (client-owned, the client world; EMBER #15 step 4, pins_gate.h): the player's own map pins through
+//    kiln.pins' table: count as a view, remove queued under the calling mod's owner (create stays Kiln.Markers' Pins).
 // The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
 #include <windows.h>
 
@@ -36,6 +38,7 @@
 #include "events.h"
 #include "glue.h"
 #include "map_hits.h"
+#include "pins_gate.h"
 #include "pins_watch.h"
 #include "store.h"
 
@@ -382,6 +385,11 @@ cg::Kind& player_kind() {
     }();
     return k;
 }
+// personalPins: the player's own map pins, answered through kiln.pins' own table (pins_gate.h)
+kmk::pins::GateKind& pins_kind() {
+    static kmk::pins::GateKind k(&kmk::kPinsTable);
+    return k;
+}
 // one old call, recorded under its caller: refusals carry the store's words
 void record(cg::Kind& k, KilnOwner owner, uint32_t act, const KilnGateKey& key, const char* source, KilnResult rc, const KilnMarkerResult* r) {
     const bool ok = rc == KILN_OK && r && r->status == KILN_MARKER_ACCEPTED;
@@ -427,10 +435,16 @@ void attach_gate() {
     const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
-    std::string a, b;
-    const bool l = local_kind().attach(gate, acts, g.owner, &a), p = player_kind().attach(gate, acts, g.owner, &b);
-    if (l && p) logf(KILN_LOG_INFO, "markers: localMarkers (client-owned) and playerMarkers are kinds of the Gate");
-    else logf(KILN_LOG_INFO, "markers: not on the Gate (%s%s%s)", a.c_str(), a.empty() || b.empty() ? "" : "; ", b.c_str());
+    std::string a, b, c;
+    const bool l = local_kind().attach(gate, acts, g.owner, &a), p = player_kind().attach(gate, acts, g.owner, &b),
+               n = pins_kind().kind.attach(gate, acts, g.owner, &c);
+    if (l && p && n) logf(KILN_LOG_INFO, "markers: localMarkers and personalPins (client-owned) and playerMarkers are kinds of the Gate");
+    else {
+        std::string why;
+        for (const std::string* w : {&a, &b, &c})
+            if (!w->empty() && why.find(*w) == std::string::npos) why += (why.empty() ? "" : "; ") + *w;
+        logf(KILN_LOG_INFO, "markers: not on the Gate (%s)", why.c_str());
+    }
 }
 
 KilnResult KILN_CALL t_set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r) {

@@ -1,1 +1,5 @@
 #nullable enable
+[KILNX032]Kiln.PersonalPins
+[KILNX032]const Kiln.PersonalPins.Name = "personalPins" -> string!
+[KILNX032]static Kiln.PersonalPins.Remove(Kiln.GateKey key, string! id) -> Kiln.GateAction!
+[KILNX032]static readonly Kiln.PersonalPins.Count -> Kiln.GateField<int>!
