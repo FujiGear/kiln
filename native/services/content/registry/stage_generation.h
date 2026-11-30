@@ -23,7 +23,7 @@
 
 #include "nlohmann/json.hpp"
 // JSON with comments and trailing commas, at most 64 nested containers: what System.Text.Json reads for Manifest.cs
-#include "../../../core/abi/kiln_blocks_json.hpp"
+#include "../../../core/abi/kiln_manifest_json.hpp"
 // Kiln.Host's SemVersion.TryParse (managed/Kiln.Host/SemVer.cs), ported with its parity fixtures; header only, no Kiln state
 #include "../../../core/src/native_mods_semver.h"
 
@@ -33,11 +33,8 @@ namespace kc::registry::gate {
 // manifest.rs GATE_SWITCH_API and gate_generation_cases.json in one change).
 inline constexpr const char* kSwitchApi = "0.2.33";
 
-// A manifest's JSON as Kiln.Host reads it (Manifest.cs: System.Text.Json with comments skipped and trailing commas allowed, at most 64
-// nested containers) and kiln-manage (jsonc.rs): anything else is a discarded value (no manifest). Folder discovery reads with it
-// too (packs.cpp discover_packs, the stage's version_of, kiln::boot::mod_id_of), so a mod is found by the id the Host loads it by.
 template <class Json = nlohmann::json>
-inline Json parse_manifest(const std::string& text) { return ::kiln::blocks_json::parse_relaxed<Json>(text); }
+inline Json parse_manifest(const std::string& text) { return ::kiln::manifest_json::parse<Json>(text); }
 
 // The whitespace C#'s string.Trim (char.IsWhiteSpace) and Rust's str::trim (White_Space) take off, in UTF-8: the byte length of
 // such a character starting at s[i], 0 when none. U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028, U+2029,
