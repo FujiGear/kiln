@@ -94,6 +94,42 @@ int main() {
         const auto text = line(classify("{not json", kStart), 10);
         check(text.find("cannot tell") != std::string::npos, "unknown: line", text);
     }
+    {
+        // The record before the call against the record after it: ShroudForge rewrites "assets" in a pass ("preparing",
+        // then "applied" or "failed" with that moment's completedAt) and leaves it as it is when it reuses one. That
+        // holds when the PC's clock does not: the clock set back between two starts (a dual boot that keeps local time
+        // in the hardware clock, a hand-set clock fixed later) puts an earlier pass "after" this start
+        const std::string earlier = record("applied", std::to_string(kStart + 3600));
+        const auto p = classify(earlier, earlier, kStart);
+        check(p.kind == Kind::Reused, "clock set back between starts: the same record is reused", word(p.kind));
+        check(p.completed_at == kStart + 3600, "clock set back: the record's time is still said");
+        // and the clock set back during a pass (a time sync while it ran) puts this start's pass before the start
+        const auto q = classify(record("applied", std::to_string(kPass)), record("applied", std::to_string(kStart - 30)), kStart);
+        check(q.kind == Kind::Ran, "clock set back during the pass: a new record ran", word(q.kind));
+    }
+    {
+        // the usual starts, by the records
+        const std::string old = record("applied", std::to_string(kPass));
+        check(classify(old, old, kStart).kind == Kind::Reused, "same record: reused");
+        check(classify(old, record("applied", std::to_string(kStart + 41)), kStart).kind == Kind::Ran, "new record: ran");
+        check(classify(old, record("failed", std::to_string(kStart + 3)), kStart).kind == Kind::Ran, "new failed record: ran");
+        check(classify(std::nullopt, old, kPass - 41).kind == Kind::Ran, "first pass (no file before): ran");
+        check(classify(std::string_view(R"({"schemaVersion":1})"), old, kPass - 41).kind == Kind::Ran,
+              "first pass (no assets before): ran");
+        // ShroudForge's other sections of the file (its helpers write them) do not count
+        std::string other = old;
+        other.replace(other.find(R"("other":{})"), 10, R"("other":{"windows":[1,2]})");
+        check(classify(other, old, kStart).kind == Kind::Reused, "another section changed: still reused");
+        // the record before cannot be read: the times decide, as without it
+        check(classify(std::string_view(""), old, kStart).kind == Kind::Reused, "unreadable before, old record: reused");
+        check(classify(std::string_view("{not json"), record("applied", std::to_string(kStart + 41)), kStart).kind == Kind::Ran,
+              "bad JSON before, new record: ran");
+        // what the record after says still decides none and unknown
+        check(classify(old, std::nullopt, kStart).kind == Kind::None, "no file after: none");
+        check(classify(old, std::string_view(""), kStart).kind == Kind::Unknown, "unreadable after: unknown");
+        const std::string preparing = record("preparing", std::to_string(kStart + 1));
+        check(classify(preparing, preparing, kStart).kind == Kind::Unknown, "preparing: unknown");
+    }
     if (failures) return 1;
     std::printf("sf startup pass: all records as expected\n");
     return 0;

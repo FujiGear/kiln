@@ -11,11 +11,13 @@
 // on "the first start after something changed" (HadToRegister, 2026-11-30: Workshop Speed's craft speed) needs kiln.log
 // to say which of the two each start was.
 //
-// How: ShroudForge's own record of its pass (state.json "assets", the fork's apply_asset_mods.rs) has the pass's end in
-// unix seconds ("completedAt"). A pass that ran in this start ends at or after the second this start called
-// shroudforge_prepare_startup; a reused pass keeps the record of the start that ran it, so it ended before. A start with
-// no startup asset mod and no earlier pass has no "assets" at all. Anything else (a pass still "preparing", a record
-// without its time) is not guessed at.
+// How: ShroudForge's own record of its pass (state.json "assets", the fork's apply_asset_mods.rs) is rewritten by a pass
+// ("preparing", then "applied" or "failed" with the pass's end in unix seconds, "completedAt") and left as it is by a
+// reuse, so the record after shroudforge_prepare_startup against the record before it says which. Only when the record
+// before cannot be read do the times decide: a pass that ran in this start ends at or after the second this start
+// called it, a reused pass ended before (wrong when the PC's clock was set back, the reason the records come first). A
+// start with no startup asset mod and no earlier pass has no "assets" at all. Anything else (a pass still "preparing", a
+// record without its time, a file that cannot be read) is not guessed at.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -71,6 +73,29 @@ inline Pass classify(std::optional<std::string_view> state_json, int64_t started
     if (completed <= 0) return pass;
     pass.completed_at = completed;
     pass.kind = completed >= started ? Kind::Ran : Kind::Reused;
+    return pass;
+}
+
+// The "assets" record of a state.json text: null when the file or the record is not there; std::nullopt when the text
+// cannot be read (empty, bad JSON, not an object).
+inline std::optional<nlohmann::json> assets_of(std::optional<std::string_view> state_json) {
+    if (!state_json) return nlohmann::json();
+    auto doc = nlohmann::json::parse(state_json->begin(), state_json->end(), nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) return std::nullopt;
+    const auto assets = doc.find("assets");
+    return assets == doc.end() ? nlohmann::json() : std::move(*assets);
+}
+
+// `before`: the same file's text just before this start called shroudforge_prepare_startup (same meanings). A pass
+// rewrites the record ("preparing", then "applied" or "failed" with that moment's completedAt) and a reuse leaves it as
+// it is, so the record after against the record before says which, whatever the PC's clock did (set back between two
+// starts by a dual boot or a fixed hand-set clock, or during the pass by a time sync). Only when the record before
+// cannot be read do the times decide (`completedAt` against `started`, as the one-file classify).
+inline Pass classify(std::optional<std::string_view> before, std::optional<std::string_view> after, int64_t started) {
+    Pass pass = classify(after, started);
+    if (pass.kind != Kind::Ran && pass.kind != Kind::Reused) return pass;
+    const auto was = assets_of(before), now = assets_of(after);
+    if (was && now) pass.kind = *was == *now ? Kind::Reused : Kind::Ran;
     return pass;
 }
 

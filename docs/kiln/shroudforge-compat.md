@@ -509,8 +509,12 @@ startup asset mods applied` (before this, `ShroudForge startup preparation done`
 
 **Did the pass run in this start, or does the start reuse an earlier one?** (0.2.0-dev.32, `src/startup_pass.h`.)
 ShroudForge says it only in a debug line; its info line `Early startup asset pass completed in N ms` reads the same
-either way. After a successful preparation kiln-shroudforge reads the record's `completedAt` (unix seconds, written
-at the end of a pass) against the second it called `shroudforge_prepare_startup`, and kiln.log says one of:
+either way. kiln-shroudforge reads the record (`shroudforge/state.json` `assets`) just before it calls
+`shroudforge_prepare_startup` and again after a successful preparation: a pass rewrites it (`preparing`, then `applied`
+or `failed` with `completedAt`, the pass's end in unix seconds), a reuse leaves it as it is, so a changed record is a
+pass of this start whatever the PC's clock did (set back between starts by a dual boot or a fixed clock, or during the
+pass by a time sync). Only when the record before cannot be read does `completedAt` against the second of the call
+decide. kiln.log says one of:
 - `ShroudForge's startup asset pass ran in this start (41 s, finished ...)`: this start's startup mods and their
   settings wrote the game data now (`... ran in this start and failed ...` when the record says `failed`);
 - `ShroudForge's startup asset pass did not run in this start (487 ms): no startup mod, none of their files
