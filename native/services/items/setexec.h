@@ -32,6 +32,7 @@
 #include <cstring>
 #include <vector>
 
+#include "services/kiln_items_layout.h"
 #include "setplan.h"
 #include "setsnap.h"
 
@@ -55,6 +56,11 @@ struct SlotChange {
     uint8_t game_slot = 0;
     SlotValue before, after;
 };
+// One inventory cell a layout changed (layout.h): its stack before and after.
+struct CellChange {
+    uint64_t cell = 0;
+    SlotValue before, after;
+};
 
 struct SetOutcome {
     SetStatus status = SetStatus::Unavailable;
@@ -67,6 +73,7 @@ struct SetOutcome {
     uint32_t steps = 0;                      // steps staged
     char reason[256] = "";
     std::vector<SlotChange> changes;
+    std::vector<CellChange> cells;           // a layout's: the cells a commit changed (empty for a set)
 };
 
 // Lab only (kiln/data/kiln.items/sets-lab at start; never on a player's server): faults injected into a real run.
@@ -88,6 +95,12 @@ struct SetJob {
     SnapPrefix prefix;
     std::vector<uint8_t> baseline;  // the snapshot's canonical bytes
     SetLabFaults lab;
+    // a layout (kiln.items.layout, layout.h): its slots and explicit empties as sent, and the storages' roots its model
+    // reads (sorted). Empty for an equipment set, whose `entries` the layout fills too (for the decision).
+    std::vector<KilnLayoutSlotV1> layout;
+    std::vector<uint64_t> empties;
+    std::vector<uint32_t> roots;
+    bool is_layout() const { return !layout.empty(); }
 };
 
 // The game, for one program update of the player. false: the call faulted (nothing about the state is known after it).

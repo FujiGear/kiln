@@ -28,9 +28,10 @@ struct Walk {
     std::vector<uint32_t> path;       // nodes on the current path (cycle check)
     std::vector<uint32_t> seen_nodes;  // every node read (a node reached twice is read once)
     std::vector<uint32_t> leaf_ids;    // leaf inventories, in the order found
+    uint32_t max_nodes = kMaxNodes, max_leaves = kMaxLeaves;
 
     SnapStatus node(uint32_t entity, uint8_t depth) {
-        if (m->nodes.size() >= kMaxNodes) return SnapStatus::TooManyNodes;
+        if (m->nodes.size() >= max_nodes) return SnapStatus::TooManyNodes;
         const uint8_t* s = r.get(Part::Setup, entity);
         if (!s) return depth == 0 ? SnapStatus::NoSetup : SnapStatus::MissingNode;
         NodeRec n{};
@@ -60,7 +61,7 @@ struct Walk {
                 continue;
             }
             if (std::find(leaf_ids.begin(), leaf_ids.end(), link) != leaf_ids.end()) continue;
-            if (leaf_ids.size() >= kMaxLeaves) return SnapStatus::TooManyLeaves;
+            if (leaf_ids.size() >= max_leaves) return SnapStatus::TooManyLeaves;
             leaf_ids.push_back(link);
         }
         path.pop_back();
@@ -119,12 +120,24 @@ const Stack* SetModel::stack_of(uint32_t pide) const {
     return nullptr;
 }
 
-SnapStatus read_model(SnapReader& r, const SetLayout& L, uint32_t player, SetModel* m) {
+SnapStatus read_model(SnapReader& r, const SetLayout& L, uint32_t player, SetModel* m) { return read_model_roots(r, L, player, {}, m); }
+
+SnapStatus read_model_roots(SnapReader& r, const SetLayout& L, uint32_t player, const std::vector<uint32_t>& roots, SetModel* m) {
     *m = SetModel{};
     m->player = player;
     Walk w{r, L, m, {}, {}, {}};
+    if (!roots.empty()) w.max_nodes = kMaxNodesWithRoots, w.max_leaves = kMaxLeavesWithRoots;
     if (SnapStatus st = w.node(player, 0); st != SnapStatus::Ok) return st;
     if (m->nodes[0].initialized == 0) return SnapStatus::NotInitialized;
+    if (roots.size() > kMaxRoots) return SnapStatus::TooManyNodes;
+    for (size_t i = 0; i < roots.size(); ++i) {
+        const uint32_t root = roots[i];
+        if (root == 0 || root == player || (i && roots[i - 1] >= root)) return SnapStatus::MissingNode;  // sorted, distinct
+        if (std::find(w.seen_nodes.begin(), w.seen_nodes.end(), root) != w.seen_nodes.end()) return SnapStatus::Cycle;  // inside the tree
+        w.path.clear();
+        if (SnapStatus st = w.node(root, 0); st != SnapStatus::Ok) return st == SnapStatus::NoSetup ? SnapStatus::MissingNode : st;
+        m->roots.push_back(root);
+    }
     const uint8_t* sel = r.get(Part::Selection, player);
     if (!sel) return SnapStatus::NoSelection;
     for (uint32_t i = 0; i < kSelectionSlots; ++i) m->equipment[i] = slot_id(sel + L.sel_equipment + i * L.slot_size, L);
@@ -228,6 +241,11 @@ void encode(const SnapPrefix& p, const SetModel& m, std::vector<uint8_t>* o) {
         put32(o, it.state_item);
         put8(o, it.has_owner);
         put32(o, it.owner);
+    }
+    // 6. a layout's other roots (none for a set: nothing is written, the bytes stay what they were)
+    if (!m.roots.empty()) {
+        put32(o, static_cast<uint32_t>(m.roots.size()));
+        for (uint32_t root : m.roots) put32(o, root);
     }
 }
 

@@ -35,6 +35,11 @@ constexpr uint32_t kSchema = 1;
 constexpr uint32_t kMaxNodes = 64;   // InventorySetup nodes (the root and the Virtual ones it reaches)
 constexpr uint32_t kMaxDepth = 3;    // a Virtual link inside a node of depth 3 is refused
 constexpr uint32_t kMaxLeaves = 32;  // leaf inventories (KILN_ITEMS_MAX_INVENTORIES)
+// A layout's model (kiln_items_layout.h) also holds the storages its cells name: their holders are more roots, each
+// with its pages, so its bounds are wider (a player's tree and up to four storages of eight pages).
+constexpr uint32_t kMaxNodesWithRoots = 96;
+constexpr uint32_t kMaxLeavesWithRoots = 64;
+constexpr uint32_t kMaxRoots = 8;
 constexpr uint32_t kSelectionSlots = 20; // SlotSelection.equipment
 constexpr uint8_t kCatGeneric = 4, kCatVirtual = 5, kCatEquipment = 2;
 
@@ -92,6 +97,9 @@ struct SetModel {
     uint64_t equipment[kSelectionSlots] = {};
     uint32_t actionbar[2] = {};
     std::vector<ItemRec> items;    // ascending pide
+    // a layout's model only: the other inventory holders it reads (the player's storages the layout names), ascending.
+    // Their setup nodes follow the player's in `nodes` (each a depth-0 node), their pages are leaves like the player's.
+    std::vector<uint32_t> roots;
 
     const LeafRec* leaf(uint32_t entity) const;
     const Stack* stack_at(uint64_t slot) const;  // null: not a slot of these inventories
@@ -117,6 +125,10 @@ const char* snap_status_text(SnapStatus s);
 
 // Reads a player's tree into `m` (cleared first). Not Ok: `m` is partial and must not be used.
 SnapStatus read_model(SnapReader& r, const SetLayout& layout, uint32_t player, SetModel* m);
+// As read_model, plus the trees of `roots` (other holders: a layout's storages; sorted, distinct, at most kMaxRoots, none
+// the player), within kMaxNodesWithRoots / kMaxLeavesWithRoots. A root without an InventorySetup is MissingNode. With no
+// roots it is read_model.
+SnapStatus read_model_roots(SnapReader& r, const SetLayout& layout, uint32_t player, const std::vector<uint32_t>& roots, SetModel* m);
 
 // The prefix (part 5).
 struct SnapPrefix {
@@ -126,7 +138,8 @@ struct SnapPrefix {
     KilnEventEntityKey identity{};
 };
 
-// The canonical bytes of a model under a prefix (out is replaced).
+// The canonical bytes of a model under a prefix (out is replaced). A model with roots appends them as a sixth part (the
+// bytes of a model without roots are what they always were).
 void encode(const SnapPrefix& prefix, const SetModel& m, std::vector<uint8_t>* out);
 
 // ---- the store ----

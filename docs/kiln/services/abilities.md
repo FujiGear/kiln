@@ -425,6 +425,56 @@ without paying its mana, as before; kiln.log says so once.
   native that Kiln's `ApplyBuff` program calls carries an item config into the buff entity was not traced, so a
   `usedItem` parameter could not be promised to give the item's values, effect lines or time.
 
+## Spell combat preview (since 0.2.0-dev.32.1)
+
+`CombatPreview.PreviewSpell` says what a cast of a spell with a given **owned staff** would deal, the staff substituted
+into one snapshot of the caster's gear, talents and effects, without casting, equipping, paying, spawning an impact or
+advancing anything (GitHub issue 166, thanks **Enhok**). A context revision keeps a stale preview from being shown as
+current. Kiln gives a number only for what it has mapped from the game's own code; every other metric is a **gap** with
+its reason, never an estimate.
+
+```csharp
+var ctx = CombatPreview.Context(player)!;                  // the revision of the worn gear, held item, talents, effects
+var p = CombatPreview.PreviewSpell(player, staffRef, fireball, 0, SpellTargetProfile.Neutral, ctx.Revision);
+if (p.Status == SpellPreviewStatus.StaleContext) ctx = CombatPreview.Context(player)!;   // p.ContextRevision is the new one
+else if (p.Ok)
+{
+    label.Text = $"{p.BaseHitDamage.Value:0} {p.BaseHitDamage.Unit}";                  // "108 damage points per hit"
+    critLabel.Text = p.CritProbability.Known ? $"{p.CritProbability.Value:P0}" : "-";  // a gap: NotMapped, Why says why
+}
+```
+
+| Member | Side, thread | What |
+|---|---|---|
+| `CombatPreview.Context(actor)` → `CombatPreviewContext?` | `[ServerOnly][TickThreadOnly]` | `Revision` (64-bit) of: each worn item (its entity, stamp, level, unlocked enhancements, gem), the held item, the unlocked talents (node and level: talents re-spent with the same points are another revision), the effects on the caster (buff and level). Null for an entity that is not a player character |
+| `CombatPreview.PreviewSpell(actor, staff, spell, spellRank, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly]` | the preview; a refusal is a result: `StaleContext` (with the current revision), `StaleStaff` (the ref names no item or another one now), `NotOwned` (not in the caster's inventories or storages), `NotAStaff`, `NotASpell`, `NotAPlayer` |
+| `SpellCombatPreview` (`IKilnResult`) | value | `HitDamage` (per kind), `BaseHitDamage`, `CritProbability`, `CritFactor`, `CritDamage`, `ExpectedDamagePerCycle`, `CastInterval` (each a `PreviewValue`: `Value`, `Unit`, `Gap`, `Why`), the staff's and spell's levels and powers, their names (`DisplayName`, `DisplayNameSource`), `Effects` (every input: `Included` or named as left out, with `DisplayName`) |
+
+What is mapped in this release:
+- **The hit's damage per kind**, as the game writes a cast's `Damage` config (docs/re/abilities.md section 2): the staff's
+  power at the staff instance's level plus the spell's power at its level (`spellRank`, 0: the spell item's own), each
+  `int(int(10 x 0.15 x level + 10) x dmgMod x speedMod)` (Kiln.Content's damage solver, `GearStats.PowerAt`), times the
+  spell's shares plus the staff's plus those of the staff's **unlocked** simple damage perks (docs/re/creatures.md section
+  16: the game adds cut to poison from each unlocked perk of the weapon used, never healing or the whole-number kinds).
+  Two instances of one staff model with different unlocked perks give different numbers; a staff with a gem lists the gem
+  as left out (its effect is a program).
+- **A healing spell** (no hit kind, healing only): the damage metrics are `NotApplicable`.
+
+Not mapped yet (each a `NotMapped` gap with its reason): what the game's damage code (`ApplyDamage`) does after the config:
+the caster's attributes (magic damage, the attribute a spell scales with, from gear, talents and effects), critical hits
+(chance, factor, damage), armour and susceptibility; how many hits one cast makes (projectiles, areas, periodic and summoned
+damage) and so the damage per cycle; when the next cast can start (a sequence's length is not that interval). These need
+a reading of the game's damage and sequence code that Kiln has not done; they would come as numbers in a later release,
+with the same members.
+
+Where this differs from the issue's sketch: the class is `CombatPreview` in Kiln.Abilities (Kiln.Combat sits below
+Kiln.Items and the registries it reads); `spellRank` is the spell's level; the target is `SpellTargetProfile.Neutral`
+only; the revision is a hash of the context's canonical bytes (a collision could only let a stale preview through, nothing
+is written). Host only: a joined client has no route (`[ServerOnly]`); a server-authoritative request is a later step.
+
+Cost: one call reads the caster's 20 equipment slots, the held item, the talents and the effects, the staff's instance and
+two item and up to five perk entries of the content registries; nothing per tick when nobody asks.
+
 ## Kiln natives and new programs
 - **Managed natives**: `Abilities.Natives.Register(name, argc, handler)` → `"<modid>.<name>"`. The handler runs on the
   tick thread in the Pre after the ECALL (`NativeInvocation`: `Raw(i)`, `GetInt/GetFloat/GetEntity/GetBytes(i)`,

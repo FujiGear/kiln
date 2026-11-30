@@ -1115,3 +1115,58 @@ clamps health the way taking gear off does), so no saves check.
 **Multiplayer.** The effects run on the server (gem programs, buffs, attributes); the tooltip rows are the client's own copy:
 a Kiln client gets the registry's values through kiln.gamedata's content sync, a vanilla client shows the game's numbers
 (`joinedClient` now, as the costs).
+
+## 24. Removing gear into a named cell, and why a swap breaks a later step (dev.32, GitHub issue 168; server 26430253 `f0d824be…`) **[dis]**
+
+Static reading with capstone of a read-only copy of the server exe (no game, server or save was run). What
+`kiln.items.layout` (native/services/items/layout.h) rests on.
+
+**The game's unequip of gear** (UnequipItem `0x1b9b80`, the branch for an item whose EquipLocationKind is not 4, i.e. not
+selected in place): `0x1b5a50(out, ..., category 4)` finds the first free cell of a Generic link (a pure search: it queues
+nothing; none: 0x11 and, with tx flag 0x04, an InventoryFull event), then at `0x1b9dc0` SelectEquipment
+`0x1b28f0(out, tx, remove 1, player, SlotSelection*, slot, cell, ItemInfo*, pide)` with the cell the qword at
+`.rdata 0xbe6218` holds, which is 0 (the "none" slot id; the in-place branch at `0x1b9d0b` passes the same constant), then
+at `0x1b9de3` the slot transfer `0x1b4550(out, tx, dst = the free cell, src = the equipment cell, mode 0)`; for an item with
+its own inventory (flag 4: the backpack) a move all follows. So "unequip into cell X" is the same two calls in the same
+order with X as the destination; kiln.items' layouts make exactly those (`setexec.cpp` `g_remove`).
+
+**The game's equip of gear** (EquipItem `0x1b4e70`, kind 2): the destination is the cell the slot's selection names now
+(`0x936d80(slot, SlotSelection)`), or, when it names none, the first free cell of an Equipment link (`0x1b5a50` with the
+link category); then the slot transfer (`0x1b53de`, dst = that cell, src = the source) and SelectEquipment with remove 0,
+that cell and the stack's pide (`0x1b5422`). A slot whose selection still names its cell (an unequip queued in the same
+transaction is written only at the commit) is filled into that cell; an occupied cell makes the transfer a swap.
+
+**The commit's "selection follows the stack" pass** (InventoryCommit `0x1af860`, first loop over the ops, jump table at
+`0x1b09c0`: op 0 create, 1 and 6 `0x1af9c4`, 2 and 3 `0x1afdf3`, 4 `0x1b022e`, 5 `0x1b0110`, 7 `0x1b030b`):
+- op 4 (a stack leaves a cell): when the cell is the one the player's SlotSelection names **now** for the item type's own
+  slot (`0x936290(ItemInfo+0x104)`, then `0x936d80`), it records {slot, cell} in a local list (`rbp+0x70`, count `rbp+0x78`);
+- op 5 (a stack arrives: ItemState.containedInSlotId and OwnerRelationship written) then walks **every** remap pair of
+  the transaction (`tx+0x6918`, 16-byte entries, count `tx+0x6920`) against every recorded {slot, cell} and re-points that
+  slot along the pair (`0x95ac20`), at every op 5;
+- op 7 sets the selection to op.cell (`0x95ac20(op+0x27, SlotSelection, op+0)`) and the pide's IsEquipped bit (cleared when
+  op.cell is 0).
+So a swap (equip into an occupied slot: the worn item leaves the selected cell, recorded) is right only while no later op 5
+runs: any later transfer re-points the swapped slot to the cell the old item went to. That is the rollback matrix of
+equipment sets (section above: "a swap followed by another equip, by a second swap or by a removal left the swapped slot's
+selection pointing at the backpack slot the old item went to"), and why sets refuse `UnsupportedSwaps`. The game's own
+unequip queues its op 7 (remove) **before** its transfer, so when the item's op 4 runs the selection is already 0 and
+nothing is recorded: removals never re-point anything, before or after other steps.
+
+**What a layout therefore does:** removals in the game's own order into named cells; fills only into slots that are empty at
+that moment (never a swap); slots empty at the start filled first (so the free equipment cell EquipItem picks is never one
+a later fill still needs); an item that must return into the cell its replacement leaves passes through a free named cell
+by the slot transfer, after its own op 7. No op 4 of a layout leaves a cell that a selection names at that point, so the
+pass records nothing. The executor still compares the terminal state (a slot pointing at the wrong cell is
+`Indeterminate` / InvariantFailure), so a game update that changed this pass is caught, never silently kept.
+
+**Slots and cells a layout leaves out (review).** EquipItem asks `EquipLocationKind` first (`0x1b4fbd`): for kind 4 (the
+EquipmentSlotTypes 1-12 and 36, section 22: the ranged weapon's RangeWeapon 5, arrows 6, spells 7, bait 8) with
+`EquipInPlaceOwned(cell)` true (`0x1b4fdb`: a cell of the player's own inventories) it only queues SelectEquipment with that
+cell (`0x1b5011`) and moves nothing; otherwise (`0x1b501b`) it moves the stack into the cell the slot's selection names, or
+the first free cell of a link of category 4 (Generic, `0x1b5059` with `bl` = the kind). Neither is a fill into the slot's
+own cell, so the ranged weapon slot (12) is left out of layouts with 14-16. And a cell a selection names (an item selected
+where it lies, also an empty one a spent stack left) is never a layout cell: an item moved there would be what that slot
+holds after the commit (the terminal check failed on it: `Indeterminate`). Read from the lane's listing of `0x1b4e70`
+(out/next-enhok/scratch/equip_1b4e70.asm of the dev.32 wave); not run.
+
+**Not shown:** a run in the game (no lab); the second commit loop (`0x1afd1c..`) was not read in full; the client's view.
