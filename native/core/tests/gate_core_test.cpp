@@ -8,6 +8,7 @@
 #include "gate_test_support.h"
 
 #include <future>
+#include <optional>
 
 using namespace gt;
 using kiln::gate::Gate;
@@ -518,6 +519,166 @@ void test_review_owned_effect_failed_revisions() {
             check(f.owned.get(1).health == 123,
                   "review-ai3a: removal after an overlapping failure restores the actual base");
         }
+    }
+}
+
+// ai.target 3d: the frame's queued pairs. A pair runs in a step's tracked writes, after the game's programs; that step's
+// AFTER_PROGRAMS check queues the next reassertion before the pair's receipt reaches the Gate (at the next Pre). A check
+// therefore reads the hold's own reassertion: only the receipts carry the game's value beneath the hold.
+struct QueuedPairs {
+    EffectFixture& f;
+    size_t next = 0;  // the oldest queued application that has not run
+    explicit QueuedPairs(EffectFixture& fixture) : f(fixture) { f.owned.pending = true; }
+    // The pair's physical application: a hold application reasserts the winning claim, other work writes the scalar it
+    // asked (if any). A failed pair changes nothing; `claimed` >= 0 makes its receipt carry that value anyway.
+    KilnGateResult run(uint32_t outcome = KILN_GATE_APPLIED, int64_t claimed = -1) {
+        const auto e = f.owned.effects.at(next);
+        const int64_t before = f.owned.get(1).health;
+        int64_t after = before;
+        if (outcome == KILN_GATE_APPLIED) {
+            if (e.event == KILN_GATE_EFFECT_APPLY && !e.holds.empty()) after = e.holds.back().lo.i;
+            else if (e.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) after = e.value.i;
+            f.owned.set_health(1, after);
+        }
+        return f.owned.receipt(next++, outcome, claimed < 0 ? before : claimed, claimed < 0 ? after : claimed);
+    }
+    void deliver(size_t i, const KilnGateResult& r) { f.g->complete(f.owned.effects.at(i).ticket, &r); }
+    // One world step: the Gate's turn (Pre), the game's programs (game >= 0: they set the field), the oldest queued pair,
+    // the AFTER_PROGRAMS check (queues the next reassertion), and that pair's receipt at the next Pre.
+    void step(int64_t game = -1, uint32_t outcome = KILN_GATE_APPLIED, int64_t claimed = -1) {
+        f.turn();
+        if (game >= 0) f.owned.set_health(1, game);
+        const size_t i = next;
+        const auto r = run(outcome, claimed);
+        f.g->run_holds(f.owned.kind_id, f.step);
+        deliver(i, r);
+    }
+    // A release before the next turn: its END_HOLD is queued behind the last reassertion, which the backend drops as
+    // superseded (values in its receipt are no evidence), then the END_HOLD's pair runs. The END_HOLD as dispatched.
+    std::optional<OwnedEffects::Effect> release(KilnOwner owner, KilnHandle h) {
+        f.g->release(owner, h, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        const size_t superseded = next;
+        const auto dropped = run(KILN_GATE_DROPPED, 999);
+        deliver(superseded, dropped);
+        if (f.owned.effects.size() != next + 1 || f.owned.effects.back().event != KILN_GATE_EFFECT_END_HOLD) return std::nullopt;
+        const auto end = f.owned.effects.back();
+        const auto r = run();
+        deliver(next - 1, r);
+        return end;
+    }
+    // What the hold's removal would put back now (the value beneath the holds), as the records report it.
+    int64_t beneath() {
+        int64_t base = -1;
+        f.g->for_each_record(KILN_WORLD_SERVER, false, [&](const kiln::gate::Record& r) {
+            if (r.hold) base = r.base.i;
+        });
+        return base;
+    }
+};
+
+void test_owned_effect_hold_base_follows_game() {
+    const std::string name = "test_owned_effect_hold_base_follows_game: ";
+    {
+        // The game sets 300 under the hold before every tracked write; every check reads the reasserted 200.
+        EffectFixture f;
+        QueuedPairs q(f);
+        const auto m = f.mod("under");
+        const auto h = f.pin(m, 200);
+        for (int i = 0; i < 3; ++i) q.step();
+        for (int i = 0; i < 4; ++i) q.step(300);
+        check(f.owned.get(1).health == 200 && has(journal(*f.g, "owned[e:1.1].ai.target"), R"("last":200)"),
+              name + "queued reassertions hold 200 over the game's 300");
+        check(q.beneath() == 300, name + "older receipts reconcile the value beneath the hold while newer work is queued");
+        const auto end = q.release(m, h);
+        check(end && end->value.i == 300 && (end->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && f.owned.get(1).health == 300 &&
+                  has(report(*f.g), R"("outcome":"released: reverted")"),
+              name + "REVERT restores the game's value beneath queued reassertions (hold 200, game 300 -> 300)");
+    }
+    {
+        // The game's most recent value stays the value beneath after the game stops writing.
+        EffectFixture f;
+        QueuedPairs q(f);
+        const auto m = f.mod("once");
+        const auto h = f.pin(m, 200);
+        for (int i = 0; i < 3; ++i) q.step();
+        q.step(300);
+        for (int i = 0; i < 3; ++i) q.step();
+        const auto end = q.release(m, h);
+        check(end && end->value.i == 300 && f.owned.get(1).health == 300,
+              name + "unchanged receipts after one game change keep the game's value beneath");
+    }
+    {
+        // 200->200 receipts are the hold's own reassertions: the value captured at hold start stays.
+        EffectFixture f;
+        QueuedPairs q(f);
+        const auto m = f.mod("unchanged");
+        const auto h = f.pin(m, 200);
+        for (int i = 0; i < 6; ++i) q.step();
+        check(q.beneath() == 100, name + "unchanged receipts keep the base captured at hold start");
+        const auto end = q.release(m, h);
+        check(end && end->value.i == 100 && f.owned.get(1).health == 100,
+              name + "REVERT after unchanged receipts restores the value from before the hold");
+    }
+    {
+        // A dropped pair (and the superseded one at release) changes nothing, whatever its receipt claims.
+        EffectFixture f;
+        QueuedPairs q(f);
+        const auto m = f.mod("dropped");
+        const auto h = f.pin(m, 200);
+        for (int i = 0; i < 2; ++i) q.step();
+        q.step(-1, KILN_GATE_DROPPED, 999);
+        check(q.beneath() == 100 && has(journal(*f.g, "owned[e:1.1].ai.target"), R"("last":200)"),
+              name + "a dropped pair is no evidence of a game change");
+        for (int i = 0; i < 2; ++i) q.step(300);
+        q.step(-1, KILN_GATE_DROPPED, 999);
+        q.step();
+        const auto end = q.release(m, h);
+        check(end && end->value.i == 300 && f.owned.get(1).health == 300,
+              name + "dropped and cancelled pairs change neither the base nor the restore");
+    }
+    {
+        // An older pair that failed (the game's 300 stayed): no rollback over the newer check that saw the 300.
+        EffectFixture f;
+        QueuedPairs q(f);
+        const auto m = f.mod("failed");
+        const auto h = f.pin(m, 200);
+        for (int i = 0; i < 2; ++i) q.step();
+        q.step(300, KILN_GATE_REFUSED);
+        check(has(journal(*f.g, "owned[e:1.1].ai.target"), R"("last":200)") && q.beneath() == 300,
+              name + "a failed older application does not restore its speculative state over a newer check");
+        for (int i = 0; i < 2; ++i) q.step();
+        const auto end = q.release(m, h);
+        check(end && end->value.i == 300 && f.owned.get(1).health == 300,
+              name + "after a failed older application the actual game value is restored");
+    }
+    {
+        // Receipts reconcile in revision order: one older than a receipt already reconciled is superseded.
+        EffectFixture f;
+        QueuedPairs q(f);
+        const auto m = f.mod("order");
+        const auto h = f.pin(m, 200);
+        for (int i = 0; i < 2; ++i) q.step();
+        f.turn();
+        f.g->run_holds(f.owned.kind_id, f.step);  // a second reassertion queued behind the first
+        const size_t older = q.next, newer = older + 1;
+        check(f.owned.effects.size() == newer + 1, name + "two reassertions are outstanding");
+        // the newer one's receipt arrives first (a synchronous application while the older one still waited)
+        f.owned.set_health(1, 300);
+        const auto later = f.owned.receipt(newer, KILN_GATE_APPLIED, 300, 200);
+        f.owned.set_health(1, 200);
+        q.deliver(newer, later);
+        f.owned.set_health(1, 400);
+        const auto earlier = f.owned.receipt(older, KILN_GATE_APPLIED, 400, 200);
+        f.owned.set_health(1, 200);
+        q.deliver(older, earlier);
+        check(q.beneath() == 300, name + "an older receipt delivered after a newer one cannot replace its base");
+        q.next = newer + 1;
+        f.g->run_holds(f.owned.kind_id, f.step);  // the steady state again: one reassertion queued
+        q.step();
+        const auto end = q.release(m, h);
+        check(end && end->value.i == 300 && f.owned.get(1).health == 300,
+              name + "the restore follows the newest revision's receipt");
     }
 }
 
@@ -2637,6 +2798,7 @@ int main() {
     test_owned_effect_completion_receipts();
     test_review_owned_effect_transaction_pending();
     test_review_owned_effect_failed_revisions();
+    test_owned_effect_hold_base_follows_game();
     test_owned_effect_world_end();
     test_review_int3a_kept_bound_rises();
     test_review_int3a_kept_pending_retry();

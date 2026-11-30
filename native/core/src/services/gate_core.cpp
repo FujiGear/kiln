@@ -725,6 +725,15 @@ struct Gate::Impl {
         std::string before_json, after_json;
     };
     struct EffectPending;
+    // Opted-in fields only: what the receipts say about the value beneath the holds (ai.target 3d). Queued applications
+    // are checked before their receipts arrive, so a check can read the holds' own reassertion; only a receipt's before
+    // shows a game change beneath them. Receipts reconcile in application-revision order.
+    struct EffectTruth {
+        uint64_t revision = 0;         // the newest application whose receipt reconciled the value beneath
+        uint64_t unheld_revision = 0;  // unheld was last set, other than carried over, by this revision (or just before it)
+        Value after{}, base{};         // what that application left in the field; the value beneath after it
+        bool known = false;
+    };
     struct Ev {
         uint64_t step = 0, effect_revision = 0;
         uint32_t kind = 0;
@@ -737,6 +746,7 @@ struct Gate::Impl {
         bool journal = false;
         uint64_t effect_revision = 0;  // opted-in applications only (never a scalar equality test)
         std::weak_ptr<EffectPending> pending_effect;  // only outstanding owned applications retain rollback context
+        EffectTruth truth;
         Value base{}, last{};
         bool has_last = false;
         uint64_t since = 0, touched = 0;
@@ -778,6 +788,7 @@ struct Gate::Impl {
     // Keep the approximate journal charge at its pre-owned-effects value. Application revisions are bookkeeping,
     // not additional journal data; charging them would evict unflagged fields earlier under the same byte budget.
     static constexpr size_t kCellJournalBytes = sizeof(Cell) - sizeof(Cell::effect_revision) - sizeof(Cell::pending_effect) -
+                                                sizeof(Cell::truth) -
                                                 std::tuple_size_v<decltype(Cell::ring)> * sizeof(Ev::effect_revision);
     struct RawRow {
         uintptr_t address = 0;
@@ -919,6 +930,12 @@ struct Gate::Impl {
         // Failed applications undo only their own optimistic scalar publication, never a newer revision.
         Value prior_last{}, prior_left{}, prior_unheld{}, prior_published{};
         bool had_last = false, had_left = false, had_unheld = false, had_published = false, prior_held = false;
+        // ai.target 3d: a hold-composed application (no ONCE write in it): its base is the game's value beneath the
+        // holds, which only its receipt shows; `base` is what the dispatch assumed. prior_mark: truth.unheld_revision
+        // before this dispatch (the value beneath it carried over). Its receipt's result is kept for a rollback's replay.
+        bool reconcile = false, folded = false, fold_changed = false;
+        uint64_t prior_mark = 0;
+        Value fold_base{};
     };
 
     // ---- results ----
@@ -2418,6 +2435,7 @@ struct Gate::Impl {
                 dst->gkey = KilnGateKey{sizeof(KilnGateKey), to.kind, to.a, to.b};
                 for (HoldRec* h : dst->holds) h->key = dst->gkey;
                 dst->has_left = dst->has_unheld = dst->held_made = dst->has_published = dst->has_kept = false;
+                dst->truth = EffectTruth{};
                 dst->inline_armed = false;
                 dst->checked_step = 0;
                 dst->recompose = true;
@@ -2619,6 +2637,7 @@ struct Gate::Impl {
             p->prior_last = c.last, p->prior_left = c.left, p->prior_unheld = c.unheld, p->prior_published = c.published;
             p->had_last = c.has_last, p->had_left = c.has_left, p->had_unheld = c.has_unheld;
             p->had_published = c.has_published, p->prior_held = c.held_made;
+            p->prior_mark = c.truth.unheld_revision;
             for (const auto& h : claims) p->holds.push_back(h.handle);
             if (!w.ticket) w.ticket = new_ticket(w.owner, c.key.field, W.kind, 0, &c.gkey);
             pend(W, w.ticket, expected, w.value, 0);
@@ -2667,6 +2686,37 @@ struct Gate::Impl {
         }
     }
 
+    // ai.target 3d: the value beneath the holds from a successful receipt, reconciled in application-revision order (false:
+    // a later revision's receipt already reconciled it; this one is superseded). For a hold-composed application the game
+    // changed the value beneath the holds exactly when the receipt's before differs from what Kiln's previous application
+    // left: that before is the value beneath now. Otherwise it carries over from the receipts, never from what a queued
+    // check assumed. Other applications establish their own base, as their dispatch decided.
+    bool effect_base(Cell& c, EffectPending& p, const KilnGateResult& r) {
+        if (p.folded) return true;  // a rollback replays a receipt already reconciled
+        if (p.revision <= c.truth.revision) return false;
+        const bool scalar = (p.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) != 0;
+        Value base = scalar && same(p.base, p.asked) ? r.after : p.base;
+        bool changed = false;
+        if (p.reconcile && r.before.type != KILN_CV_NONE) {
+            // without an earlier receipt: the dispatch's own view (it saw the game's value, or a hold's first application)
+            changed = c.truth.known ? !same(r.before, c.truth.after) : p.base_from_receipt;
+            if (changed) base = r.before;
+            else if (c.truth.known) {
+                base = c.truth.revision >= p.prior_mark ? c.truth.base : p.had_unheld ? p.prior_unheld : p.base;
+                if (scalar && same(base, p.asked)) base = r.after;
+            }
+        }
+        p.folded = true, p.fold_changed = changed, p.fold_base = base;
+        c.truth.revision = p.revision, c.truth.after = r.after, c.truth.base = base, c.truth.known = true;
+        return true;
+    }
+    // the holds this application carried keep the game's value beneath them as their before
+    static void effect_holds_before(Cell& c, const EffectPending& p, const KilnGateResult& r) {
+        for (HoldRec* h : c.holds)
+            if (std::find(p.holds.begin(), p.holds.end(), h->handle) != p.holds.end())
+                h->before = r.before, h->has_before = true;
+    }
+
     void effect_receipt(World& W, Cell& c, EffectPending& p, const KilnGateResult& r) {
         p.receipt = r;
         const bool applied = r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED;
@@ -2681,6 +2731,7 @@ struct Gate::Impl {
                 p.prior_left = prior->prior_left, p.had_left = prior->had_left;
                 p.prior_unheld = prior->prior_unheld, p.had_unheld = prior->had_unheld, p.prior_held = prior->prior_held;
                 p.prior_published = prior->prior_published, p.had_published = prior->had_published;
+                p.prior_mark = prior->prior_mark;
                 p.journal_base |= prior->journal_base;
                 auto merge_failed = [&](const EffectPending::Row& row) {
                     auto it = std::find_if(p.rows.begin(), p.rows.end(), [&](const EffectPending::Row& x) {
@@ -2702,7 +2753,21 @@ struct Gate::Impl {
             }
         }
         if (applied) p.previous.reset();  // a committed application is its own rollback boundary
-        if (p.session != W.session || p.revision != c.effect_revision) return;
+        if (p.session != W.session) return;
+        if (p.revision != c.effect_revision) {
+            // A superseded application's receipt never touches the newest revision's published value, last, asked or
+            // pending state. What it shows of the value beneath the holds still counts, in revision order: the base a
+            // newer queued application carried over was only assumed (ai.target 3d).
+            if (applied && p.has_base && r.after.type != KILN_CV_NONE && effect_base(c, p, r)) {
+                if (p.fold_changed) effect_holds_before(c, p, r);
+                if (c.truth.unheld_revision <= p.revision) {  // nothing newer set the value beneath since
+                    c.unheld = p.fold_base, c.has_unheld = true;
+                    c.held_made = c.has_left && !same(c.left, c.unheld);
+                    W.serial.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            return;
+        }
         c.pending_effect.reset();
         effect_undo_rows(W, c, p.failed_rows);
         if (!applied) {
@@ -2711,6 +2776,7 @@ struct Gate::Impl {
             c.last = p.prior_last, c.has_last = p.had_last;
             c.left = p.prior_left, c.has_left = p.had_left;
             c.unheld = p.prior_unheld, c.has_unheld = p.had_unheld, c.held_made = p.prior_held;
+            c.truth.unheld_revision = p.prior_mark;
             c.published = p.prior_published, c.has_published = p.had_published;
             effect_undo_rows(W, c, p.rows);
             if (c.has_published) publish(W, c, c.published);
@@ -2743,14 +2809,14 @@ struct Gate::Impl {
         if (first && r.before.type != KILN_CV_NONE) first->before = r.before;
         if (last) last->after = r.after;
         if (p.has_base) {
-            c.unheld = p.base_from_receipt && r.before.type != KILN_CV_NONE ? r.before
-                       : (p.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && same(p.base, p.asked) ? r.after : p.base;
+            if (effect_base(c, p, r)) {
+                c.unheld = p.fold_base;
+                if (p.fold_changed) effect_holds_before(c, p, r);
+            } else {  // (not reached: no receipt of a later revision precedes the newest one)
+                c.unheld = (p.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) && same(p.base, p.asked) ? r.after : p.base;
+            }
             c.has_unheld = true;
         }
-        if (p.base_from_receipt && r.before.type != KILN_CV_NONE)
-            for (HoldRec* h : c.holds)
-                if (std::find(p.holds.begin(), p.holds.end(), h->handle) != p.holds.end())
-                    h->before = r.before, h->has_before = true;
         c.last = r.after, c.has_last = true, c.left = r.after, c.has_left = true;
         c.held_made = c.has_unheld && !same(r.after, c.unheld);
         c.published = r.after, c.has_published = true;
@@ -2805,6 +2871,7 @@ struct Gate::Impl {
         w.bind = KILN_GATE_BIND_HOLD;
         KilnGateResult r{};
         beffect(W, c, b, w, &r, Value{}, event, KILN_GATE_EFFECT_F_NO_MEMORY);
+        c.truth = EffectTruth{};
     }
 
     // the value a binder's write left: the one asked, or the one the game kept (CLAMPED with its after)
@@ -3106,6 +3173,7 @@ struct Gate::Impl {
                 bind_ticket = bw.ticket;
                 effect->has_base = true, effect->base = v;
                 effect->base_from_receipt = !last_write && !beneath;
+                effect->reconcile = !last_write && !effect->holds.empty();
             } else {
                 W.binding_ticket.store(txn_undo ? 0 : bind_ticket, std::memory_order_release);
                 bwrite(W, b, key, bw, &br, current);
@@ -3179,6 +3247,9 @@ struct Gate::Impl {
         c.left = out, c.has_left = true;
         // beneath the holds: the ONCE writes' value, or, when no hold changed it and the game clamped it, what the game kept
         c.unheld = bclamped && same(hv, v) ? out : v, c.has_unheld = true, c.held_made = !same(hv, v);
+        // ai.target 3d: only holds composed over the value beneath them carry it over; anything else set it here
+        if (owned && !(beneath && !last_write && (!effect || effect->reconcile)))
+            c.truth.unheld_revision = effect ? effect->revision : W.effect_revision + 1;
         checked(W, c, W.step);
         // same-turn lines: two or more absolute writes of different owners
         if (absolutes.size() >= 2) {
@@ -3445,10 +3516,15 @@ struct Gate::Impl {
     void effect_cleanup(World& W, Cell& c, const Bind& b, KilnGateBindWrite& w, const Value& cur,
                         const Value& base, bool has_base, uint32_t event, uint32_t flags, KilnHandle claim,
                         const std::string& mod, const std::string& ref, const std::string& terminal,
-                        const std::string& who = {}) {
+                        const std::string& who = {}, bool hold_base = false, bool carried = false) {
         KilnGateResult r{};
         auto p = beffect(W, c, b, w, &r, cur, event, flags, claim, mod);
-        if (p) p->terminal = terminal, p->has_base = has_base, p->base = base;
+        if (p) {
+            p->terminal = terminal, p->has_base = has_base, p->base = base;
+            // ai.target 3d: the value beneath holds that stay is the game's (its receipt shows it); other cleanups decide it
+            p->reconcile = hold_base && has_base && !p->holds.empty();
+            if (has_base && !(p->reconcile && carried)) c.truth.unheld_revision = p->revision;
+        }
         if (r.outcome == KILN_GATE_PENDING) removed_row(W, mod, ref, "pending", who, w.ticket);
         else if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED)
             removed_row(W, mod, ref, terminal, who);
@@ -3487,7 +3563,8 @@ struct Gate::Impl {
                                     : !same(target, cur) ? KILN_GATE_EFFECT_F_WRITE_SCALAR : 0;
         if (!live) invalidate_effects(W, c);
         effect_cleanup(W, c, b, w, cur, base, live, KILN_GATE_EFFECT_END_HOLD, flags, h.handle,
-                       h.mod, ref, std::string(why) + ": " + outcome, outcome == "drifted" ? c.game_who : std::string());
+                       h.mod, ref, std::string(why) + ": " + outcome, outcome == "drifted" ? c.game_who : std::string(),
+                       how != KILN_GATE_REMOVAL_KEEP, beneath);
     }
 
     // a hold goes (release or removal): the value beneath the holds comes back (compare-before-write: only while the field
@@ -3661,6 +3738,7 @@ struct Gate::Impl {
             auto p = beffect(W, c, b, w, &r, cur, KILN_GATE_EFFECT_APPLY,
                             scalar ? KILN_GATE_EFFECT_F_WRITE_SCALAR : 0, 0, snap_mod(w.owner));
             p->has_base = true, p->base = base, p->base_from_receipt = !beneath;
+            p->reconcile = !p->holds.empty();
             if (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED || r.outcome == KILN_GATE_PENDING) {
                 if (scalar) ++W.stats.hold_writes;
                 now = r.outcome == KILN_GATE_PENDING ? (scalar ? hv : cur) : r.after;
@@ -3668,6 +3746,7 @@ struct Gate::Impl {
             } else now = cur;
             c.left = now, c.has_left = true;
             c.unheld = base, c.has_unheld = true, c.held_made = !same(now, base);
+            if (!beneath || !p->reconcile) c.truth.unheld_revision = p->revision;  // it saw the game's value: assumed until the receipt
             c.published = now, c.has_published = true;
             publish(W, c, now);
             effect_ready(W, c, w, r, p);
@@ -3798,6 +3877,7 @@ struct Gate::Impl {
         ring_push(c, W.step, e.kind, o.label, e.value, e.hi);
         c.last = e.hi, c.has_last = true, c.touched = W.step, c.left = e.hi, c.has_left = true;
         c.unheld = e.hi, c.has_unheld = true, c.held_made = false;  // a plain write: beneath any hold
+        c.truth.unheld_revision = W.effect_revision + 1;
         c.published = e.hi, c.has_published = true;
         publish(W, c, e.hi);
     }
