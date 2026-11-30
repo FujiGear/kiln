@@ -215,6 +215,14 @@ public sealed class PlacesTests : IDisposable
     }
 
     [Fact]
+    public void DungeonBoxesCannotMaskAnUnreadableChunk()
+    {
+        var (chunk, scene, _) = Bytes();
+        Assert.False(PlaceTable.Parse(chunk, scene, _ => [0], out _, out var why));
+        Assert.Contains("no named place", why);
+    }
+
+    [Fact]
     public void ATurnedBoxIsTestedInItsOwnFrameWithItsOffset()
     {
         var m = World().All.Single(p => p.Category == "area");

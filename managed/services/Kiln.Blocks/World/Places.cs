@@ -483,6 +483,7 @@ internal sealed class PlaceTable
         }
         // none of the templates there: not loaded yet (never a table of the big dungeons' boxes alone)
         if (!found) return Fail(TemplatesNotLoaded, out problem);
+        if (places.Count == 0) return Fail("no named place in the world's global chunk", out problem);
         // the big dungeons' boxes (along the world's axes)
         if (scene.Length > 0 && BlobArray(scene, PlayableAreas, AreaSize, out var aAt, out var aN))
             for (var i = 0; i < aN; i++)
@@ -496,7 +497,6 @@ internal sealed class PlaceTable
                 places.Add(new Place(PlaceKind.Dungeon, "hollow-halls", "BigDungeon", tag, mid, mid, Place.Shape.Box,
                     (hi.X - lo.X) / 2, (hi.Y - lo.Y) / 2, (hi.Z - lo.Z) / 2, (0, 0, 0, 1), axis: true));
             }
-        if (places.Count == 0) return Fail("no named place in the world's global chunk", out problem);
         table = new PlaceTable { All = places.AsReadOnly() };  // shared by every mod: never a list one could change
         return true;
     }
