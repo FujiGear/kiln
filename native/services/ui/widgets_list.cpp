@@ -559,10 +559,14 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
         c.same_line = win->DC.IsSameLine, c.set_pos = win->DC.IsSetPos;
     }
     win->DC.CursorPos = view.Min;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool open = ImGui::BeginChild(lid, view.GetSize(), ImGuiChildFlags_NavFlattened,
-                                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::PopStyleVar();
+    bool open = false;
+    {
+        const w::ContainerStyle container(e);  // the viewport child's style: the tokens', in any look (widgets.h)
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        open = ImGui::BeginChild(lid, view.GetSize(), ImGuiChildFlags_NavFlattened,
+                                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PopStyleVar();
+    }
     ImGuiWindow* child = g.CurrentWindow;
     const float shown = child->Scroll.y;
     if (native) {

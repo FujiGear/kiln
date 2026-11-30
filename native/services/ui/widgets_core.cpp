@@ -559,16 +559,21 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
         const ImRect vb(ImVec2(vx0 - 4 * s, it.y0 + pad * 0.5f), ImVec2(vx1 + 4 * s, it.y1 - pad * 0.5f));
         const float fpx = type_px(e, KILN_TEXT_STYLE_UI_CONTROL);
         const bool font = push_font_em(style_font(KILN_UI_FONT_GAME), fpx);
+        // every style value ImGui's text edit reads, from the tokens (not the look the slider is drawn in)
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6 * s, std::max(0.0f, (vb.GetHeight() - ImGui::GetFontSize()) * 0.5f)));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD), 1)));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD), 1)));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD), 1)));
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_INK), 1)));
         ImGui::PushStyleColor(ImGuiCol_InputTextCursor, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_GOLD), 1)));
+        ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImGui::ColorConvertU32ToFloat4(im(ws::alpha_times(w::color(e, KILN_UI_TOKEN_GOLD), 0.35f), 1)));
         ImGui::PushClipRect(vb.Min, vb.Max, true);  // the label part of the id is not drawn
         ImGui::TempInputText(vb, it.id, idz.c_str(), g_edit_buf, sizeof g_edit_buf, ImGuiInputTextFlags_CharsScientific | ImGuiInputTextFlags_CharsNoBlank);
         ImGui::PopClipRect();
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(6);
+        ImGui::PopStyleVar(3);
         if (font) ImGui::PopFont();
         w::rect(d, vb.Min.x, vb.Min.y, vb.Max.x, vb.Max.y, w::color(e, KILN_UI_TOKEN_GOLD), it.alpha, e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s);
         const bool still = g.ActiveId == it.id && g.TempInputId == it.id;
@@ -690,6 +695,7 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
         const bool cut = lh < full;
         ImGui::SetNextWindowPos(ImVec2(x0, up ? y0 - lh : y1));
         ImGui::SetNextWindowSize(ImVec2(x1 - x0, lh));
+        const w::ContainerStyle container(e);  // its scrollbar, rounding and borders: the tokens', in any look
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(hl, hl));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
         ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, hl);
@@ -1153,6 +1159,7 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
     float ew = 0, eh = 0;
     if (err && error.len) w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, error.ptr, error.len, geo::kErrorText, &ew, &eh);
     ImGui::SetNextWindowPos(ImVec2(last.Min.x, last.Min.y - geo::kTipGap * s - geo::kTipTail * s), ImGuiCond_Always, ImVec2(0, 1));
+    const w::ContainerStyle container(e);  // the tooltip window's style: the tokens', in any look
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(geo::kTipPadX * s, geo::kTipPadY * s));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s);
@@ -1256,11 +1263,17 @@ bool KILN_CALL t_panel_begin(KilnStr id, uint32_t style, float width_units, floa
             w::rect(d, x0, y0, x1, y1, w::color(e, KILN_UI_TOKEN_EDGE), e.alpha, hl);
             break;
     }
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-    const bool open = ImGui::BeginChild(idz.c_str(), sz, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_None);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
+    bool open = false;
+    {
+        // the child window's scrollbar, rounding and colours are the tokens' (taken at its Begin), not those of the look the
+        // panel is drawn in: the same panel in an older mod's classic window, the token look or a mod's theme
+        const w::ContainerStyle container(e);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+        open = ImGui::BeginChild(idz.c_str(), sz, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_None);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+    }
     if (!open) {
         ImGui::EndChild();
         return false;
@@ -1388,6 +1401,74 @@ Env env() {
 float px(const Env& e, float units) { return units * e.s; }
 uint32_t color(const Env& e, int token) {
     return token >= 0 && token < KILN_UI_TOKEN_COLOR_COUNT ? e.t.colors[token] : e.t.colors[KILN_UI_TOKEN_INK];
+}
+
+namespace {
+// The token look's style at this scale and these tokens (theme_make_style), built once per change: what a container takes
+struct TokenStyle {
+    ImGuiStyle st;
+    uint32_t revision = 0;
+    float s = 0;
+    bool done = false;
+    uint32_t colors_hash = 0;
+};
+TokenStyle g_token_style;
+
+uint32_t colors_hash(const KilnUiTokens& t) {  // a mod's push_tokens changes colours and metrics without a new revision
+    uint32_t h = 2166136261u;
+    auto mix = [&](const void* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+    };
+    mix(t.colors, sizeof t.colors);
+    mix(t.metrics, sizeof t.metrics);
+    return h;
+}
+
+const ImGuiStyle& token_style(const Env& e) {
+    TokenStyle& c = g_token_style;
+    const uint32_t h = colors_hash(e.t);
+    if (!c.done || c.revision != e.t.revision || c.s != e.s || c.colors_hash != h) {
+        theme_make_style(e.t, e.s, 1.0f, c.st);  // the em only sizes frame padding, which no container uses
+        c.revision = e.t.revision, c.s = e.s, c.colors_hash = h, c.done = true;
+    }
+    return c.st;
+}
+}  // namespace
+
+ContainerStyle::ContainerStyle(const Env& e) {
+    const ImGuiStyle& t = token_style(e);
+    auto var = [&](ImGuiStyleVar v, float f) {
+        ImGui::PushStyleVar(v, f);
+        ++vars_;
+    };
+    auto var2 = [&](ImGuiStyleVar v, ImVec2 f) {
+        ImGui::PushStyleVar(v, f);
+        ++vars_;
+    };
+    auto col = [&](ImGuiCol c) {
+        ImGui::PushStyleColor(c, t.Colors[c]);
+        ++cols_;
+    };
+    var2(ImGuiStyleVar_WindowPadding, t.WindowPadding);
+    var(ImGuiStyleVar_WindowRounding, t.WindowRounding);
+    var(ImGuiStyleVar_WindowBorderSize, t.WindowBorderSize);
+    var2(ImGuiStyleVar_WindowMinSize, t.WindowMinSize);
+    var(ImGuiStyleVar_ChildRounding, t.ChildRounding);
+    var(ImGuiStyleVar_ChildBorderSize, t.ChildBorderSize);
+    var(ImGuiStyleVar_PopupRounding, t.PopupRounding);
+    var(ImGuiStyleVar_PopupBorderSize, t.PopupBorderSize);
+    var(ImGuiStyleVar_ScrollbarSize, t.ScrollbarSize);
+    var(ImGuiStyleVar_ScrollbarRounding, t.ScrollbarRounding);
+    var(ImGuiStyleVar_ScrollbarPadding, t.ScrollbarPadding);
+    var(ImGuiStyleVar_GrabMinSize, t.GrabMinSize);
+    for (ImGuiCol c : {ImGuiCol_WindowBg, ImGuiCol_ChildBg, ImGuiCol_PopupBg, ImGuiCol_Border, ImGuiCol_BorderShadow, ImGuiCol_ScrollbarBg,
+                       ImGuiCol_ScrollbarGrab, ImGuiCol_ScrollbarGrabHovered, ImGuiCol_ScrollbarGrabActive, ImGuiCol_NavCursor})
+        col(c);
+}
+
+ContainerStyle::~ContainerStyle() {
+    if (cols_) ImGui::PopStyleColor(cols_);
+    if (vars_) ImGui::PopStyleVar(vars_);
 }
 
 bool take_place(float* x0, float* y0, float* x1, float* y1) {
