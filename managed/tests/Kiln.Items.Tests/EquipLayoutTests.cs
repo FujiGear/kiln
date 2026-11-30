@@ -23,78 +23,78 @@ public sealed unsafe class EquipLayoutTests
     private static readonly ItemInstanceRef Crown = Ref(5011, 0x10000002), Ring2 = Ref(5012, 0x20000001);
 
     // the issue's A -> B: two occupied replacements (each worn item returns into its replacement's cell) and one clear
-    private static EquipmentLayout ToB() => new(Scope, [
-        EquipmentLayoutSlot.Replace(EquipmentSlot.ArmourHead, Helm, Cell(Storage1, 0), Crown, Cell(Storage1, 0)),
-        EquipmentLayoutSlot.Replace(EquipmentSlot.Ring0, Ring, Cell(Storage1, 1), Ring2, Cell(Storage1, 1)),
-        EquipmentLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0)),
+    private static GearLayout ToB() => new(Scope, [
+        GearLayoutSlot.Replace(EquipmentSlot.ArmourHead, Helm, Cell(Storage1, 0), Crown, Cell(Storage1, 0)),
+        GearLayoutSlot.Replace(EquipmentSlot.Ring0, Ring, Cell(Storage1, 1), Ring2, Cell(Storage1, 1)),
+        GearLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0)),
     ]);
 
-    private static void Bad(EquipmentLayout? layout, string contains)
+    private static void Bad(GearLayout? layout, string contains)
     {
-        var e = Assert.Throws<ArgumentException>(() => EquipmentLayoutRules.Check(layout, "layout"));
+        var e = Assert.Throws<ArgumentException>(() => GearLayoutRules.Check(layout, "layout"));
         Assert.Contains(contains, e.Message);
     }
 
     [Fact]
     public void TheIssuesLayoutsAreValidAndCopied()
     {
-        var slots = new List<EquipmentLayoutSlot>(ToB().Slots);
-        var layout = new EquipmentLayout(Scope, slots, [Cell(Storage2, 5)]);
+        var slots = new List<GearLayoutSlot>(ToB().Slots);
+        var layout = new GearLayout(Scope, slots, [Cell(Storage2, 5)]);
         slots.Clear();
         Assert.Equal(3, layout.Slots.Count);
         Assert.Single(layout.ExpectEmpty);
-        var (wire, empties) = EquipmentLayoutRules.Check(layout, "layout");
+        var (wire, empties) = GearLayoutRules.Check(layout, "layout");
         Assert.Equal(3, wire.Length);
         Assert.Single(empties);
-        Assert.Empty(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Empty(EquipmentSlot.Glider)]).ExpectEmpty);
+        Assert.Empty(new GearLayout(Scope, [GearLayoutSlot.Empty(EquipmentSlot.Glider)]).ExpectEmpty);
     }
 
     [Fact]
     public void TheFactoriesSayWhatASlotHoldsAndGets()
     {
-        var r = EquipmentLayoutSlot.Replace(EquipmentSlot.Ring1, Ring, Cell(Storage2, 1), Ring2, Cell(Storage1, 1));
+        var r = GearLayoutSlot.Replace(EquipmentSlot.Ring1, Ring, Cell(Storage2, 1), Ring2, Cell(Storage1, 1));
         Assert.Equal((Ring, Cell(Storage2, 1), Ring2, Cell(Storage1, 1)), (r.Worn, r.ReturnTo, r.Incoming, r.Source));
-        var f = EquipmentLayoutSlot.Fill(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0));
+        var f = GearLayoutSlot.Fill(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0));
         Assert.True(f.Worn.IsNone && f.ReturnTo.IsNone && f.Incoming == Buckler);
-        var c = EquipmentLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0));
+        var c = GearLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0));
         Assert.True(c.Incoming.IsNone && c.Source.IsNone && c.Worn == Buckler);
-        var e = EquipmentLayoutSlot.Empty(EquipmentSlot.Glider);
+        var e = GearLayoutSlot.Empty(EquipmentSlot.Glider);
         Assert.True(e.Worn.IsNone && e.Incoming.IsNone);
     }
 
     [Fact]
     public void TheArgumentMatrixThrows()
     {
-        Assert.Throws<ArgumentNullException>(() => EquipmentLayoutRules.Check(null, "layout"));
-        Bad(new EquipmentLayout(Scope with { WorldEpoch = 0 }, [EquipmentLayoutSlot.Empty(EquipmentSlot.Glider)]), "epoch 0");
-        Bad(new EquipmentLayout(Scope, []), "1 to 20 slots");
-        Bad(new EquipmentLayout(Scope, [null!]), "slot 0 is null");
+        Assert.Throws<ArgumentNullException>(() => GearLayoutRules.Check(null, "layout"));
+        Bad(new GearLayout(Scope with { WorldEpoch = 0 }, [GearLayoutSlot.Empty(EquipmentSlot.Glider)]), "epoch 0");
+        Bad(new GearLayout(Scope, []), "1 to 20 slots");
+        Bad(new GearLayout(Scope, [null!]), "slot 0 is null");
         foreach (var s in new[] { EquipmentSlot.Arrow, EquipmentSlot.Spell, EquipmentSlot.FishingBait, EquipmentSlot.Backpack })
-            Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Empty(s)]), "not a gear slot");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Empty(EquipmentSlot.Ring0), EquipmentLayoutSlot.Empty(EquipmentSlot.Ring0)]), "named twice");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, default(SlotId))]), "return cell");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Fill(EquipmentSlot.Shield, Buckler, default(SlotId))]), "source cell");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Fill(EquipmentSlot.Shield, new ItemInstanceRef(new EntityRef(new EntityId(5003), 0), new ItemId(1)), Cell(Storage2, 0))]),
+            Bad(new GearLayout(Scope, [GearLayoutSlot.Empty(s)]), "not a gear slot");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Empty(EquipmentSlot.Ring0), GearLayoutSlot.Empty(EquipmentSlot.Ring0)]), "named twice");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, default(SlotId))]), "return cell");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Fill(EquipmentSlot.Shield, Buckler, default(SlotId))]), "source cell");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Fill(EquipmentSlot.Shield, new ItemInstanceRef(new EntityRef(new EntityId(5003), 0), new ItemId(1)), Cell(Storage2, 0))]),
             "no kiln.items stamp");
-        Bad(new EquipmentLayout(Scope, [new EquipmentLayoutSlot(EquipmentSlot.Shield, ItemInstanceRef.None, Cell(Storage2, 0), ItemInstanceRef.None, default(SlotId))]),
+        Bad(new GearLayout(Scope, [new GearLayoutSlot(EquipmentSlot.Shield, ItemInstanceRef.None, Cell(Storage2, 0), ItemInstanceRef.None, default(SlotId))]),
             "an empty slot has no return cell");
-        Bad(new EquipmentLayout(Scope, [
-            EquipmentLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0)),
-            EquipmentLayoutSlot.Clear(EquipmentSlot.ArmourHead, Helm, Cell(Storage2, 0))]), "share a return cell");
-        Bad(new EquipmentLayout(Scope, [
-            EquipmentLayoutSlot.Fill(EquipmentSlot.Ring0, Ring2, Cell(Storage1, 1)),
-            EquipmentLayoutSlot.Fill(EquipmentSlot.Ring1, Ring2, Cell(Storage1, 2))]), "comes in twice");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Replace(EquipmentSlot.Ring0, Ring, Cell(Storage2, 0), Ring, Cell(Storage1, 1))]), "worn and comes in");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Fill(EquipmentSlot.Ring0, Ring2, Cell(Storage1, 1))], [Cell(Storage1, 1)]), "source cell");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Empty(EquipmentSlot.Glider)], [Cell(Storage1, 1), Cell(Storage1, 1)]), "named twice");
-        Bad(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Empty(EquipmentSlot.Glider)], Enumerable.Range(0, 33).Select(i => Cell(new EntityId(3000 + (uint)i), 0)).ToArray()),
+        Bad(new GearLayout(Scope, [
+            GearLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, Cell(Storage2, 0)),
+            GearLayoutSlot.Clear(EquipmentSlot.ArmourHead, Helm, Cell(Storage2, 0))]), "share a return cell");
+        Bad(new GearLayout(Scope, [
+            GearLayoutSlot.Fill(EquipmentSlot.Ring0, Ring2, Cell(Storage1, 1)),
+            GearLayoutSlot.Fill(EquipmentSlot.Ring1, Ring2, Cell(Storage1, 2))]), "comes in twice");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Replace(EquipmentSlot.Ring0, Ring, Cell(Storage2, 0), Ring, Cell(Storage1, 1))]), "worn and comes in");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Fill(EquipmentSlot.Ring0, Ring2, Cell(Storage1, 1))], [Cell(Storage1, 1)]), "source cell");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Empty(EquipmentSlot.Glider)], [Cell(Storage1, 1), Cell(Storage1, 1)]), "named twice");
+        Bad(new GearLayout(Scope, [GearLayoutSlot.Empty(EquipmentSlot.Glider)], Enumerable.Range(0, 33).Select(i => Cell(new EntityId(3000 + (uint)i), 0)).ToArray()),
             "at most 32");
     }
 
     [Fact]
     public void TheWireFormCarriesTheStampsAndCells()
     {
-        var (wire, empties) = EquipmentLayoutRules.Check(new EquipmentLayout(Scope, ToB().Slots, [Cell(Storage2, 4)]), "layout");
+        var (wire, empties) = GearLayoutRules.Check(new GearLayout(Scope, ToB().Slots, [Cell(Storage2, 4)]), "layout");
         Assert.Equal(56u, wire[0].Size);
         Assert.Equal((byte)5, wire[0].EquipmentSlot);  // ArmourHead
         Assert.Equal((byte)1, wire[0].WornKind);
@@ -106,7 +106,7 @@ public sealed unsafe class EquipLayoutTests
         Assert.Equal((byte)0, wire[2].IncomingKind);
         Assert.Equal(0ul, wire[2].SourceCell);
         Assert.Equal(Cell(Storage2, 4).Value, empties[0]);
-        var glider = EquipmentLayoutRules.Check(new EquipmentLayout(Scope, [EquipmentLayoutSlot.Empty(EquipmentSlot.Glider)]), "layout").Slots[0];
+        var glider = GearLayoutRules.Check(new GearLayout(Scope, [GearLayoutSlot.Empty(EquipmentSlot.Glider)]), "layout").Slots[0];
         Assert.Equal((byte)22, glider.EquipmentSlot);
     }
 
@@ -144,27 +144,27 @@ public sealed unsafe class EquipLayoutTests
     [Fact]
     public void TheResultSaysWhichStatusChangedNothingAndWhichIsIndeterminate()
     {
-        Assert.Equal(EquipmentLayoutStatus.Done, Items.ToLayoutResult(Native(0, 2)).Status);
+        Assert.Equal(GearLayoutStatus.Done, Items.ToLayoutResult(Native(0, 2)).Status);
         Assert.True(Items.ToLayoutResult(Native(0, 2)).Ok);
         Assert.True(Items.ToLayoutResult(Native(1)).Ok);
         Assert.True(Items.ToLayoutResult(Native(2, 1)).Ok && Items.ToLayoutResult(Native(2, 1)).DryRun);
         var stale = Items.ToLayoutResult(Native(4, 0, "source cell 2101:0 does not hold item entity 5011", 5));
-        Assert.Equal(EquipmentLayoutStatus.Stale, stale.Status);
+        Assert.Equal(GearLayoutStatus.Stale, stale.Status);
         Assert.False(stale.Ok || stale.Indeterminate);
         Assert.StartsWith("Stale: source cell", stale.Reason);
         var room = Items.ToLayoutResult(Native(5, 0, "an exchange needs a cell", 8));
-        Assert.Equal(EquipmentLayoutStatus.Refused, room.Status);
+        Assert.Equal(GearLayoutStatus.Refused, room.Status);
         Assert.StartsWith("NoRoom:", room.Reason);
         Assert.StartsWith("Filtered:", Items.ToLayoutResult(Native(5, 0, "the filter", 15)).Reason);
         var lost = Items.ToLayoutResult(Native(8, 4 | 2, "after the commit the worn gear and the storages are neither as asked nor as they were"));
-        Assert.Equal(EquipmentLayoutStatus.Indeterminate, lost.Status);
+        Assert.Equal(GearLayoutStatus.Indeterminate, lost.Status);
         Assert.True(lost.Indeterminate && lost.Committed && !lost.Ok);
         var before = Items.ToLayoutResult(Native(8, 0, "the game faulted reading the inventory before the transaction opened: nothing was changed"));
-        Assert.Equal(EquipmentLayoutStatus.Unavailable, before.Status);  // nothing changed; sets and layouts went off
+        Assert.Equal(GearLayoutStatus.Unavailable, before.Status);  // nothing changed; sets and layouts went off
         Assert.False(before.Indeterminate);
-        Assert.Equal(EquipmentLayoutStatus.Dropped, Items.ToLayoutResult(Native(7)).Status);
-        Assert.Equal(EquipmentLayoutStatus.CommitRolledBack, Items.ToLayoutResult(Native(6)).Status);
-        Assert.Equal(EquipmentLayoutStatus.Canceled, Items.ToLayoutResult(Native(3)).Status);
+        Assert.Equal(GearLayoutStatus.Dropped, Items.ToLayoutResult(Native(7)).Status);
+        Assert.Equal(GearLayoutStatus.CommitRolledBack, Items.ToLayoutResult(Native(6)).Status);
+        Assert.Equal(GearLayoutStatus.Canceled, Items.ToLayoutResult(Native(3)).Status);
     }
 
     [Fact]
@@ -189,6 +189,6 @@ public sealed unsafe class EquipLayoutTests
         Assert.Equal(Cell(Storage2, 0), r.Cells[0].Cell);
         Assert.True(r.Cells[0].Before.Item.IsNone);
         Assert.Equal(Buckler, r.Cells[0].After.Instance);
-        Assert.Throws<NotSupportedException>(() => ((IList<EquipmentLayoutCellChange>)r.Cells).Add(r.Cells[0]));
+        Assert.Throws<NotSupportedException>(() => ((IList<GearLayoutCellChange>)r.Cells).Add(r.Cells[0]));
     }
 }

@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>
-/// One gear slot of an <see cref="EquipmentLayout"/>: what it holds now and what it holds afterwards. <see cref="Worn"/>
+/// One gear slot of an <see cref="GearLayout"/>: what it holds now and what it holds afterwards. <see cref="Worn"/>
 /// is the item the slot must hold when the layout runs (<see cref="ItemInstanceRef.None"/>: the slot must be empty); it
 /// goes to <see cref="ReturnTo"/>. <see cref="Incoming"/> is the item the slot gets, taken from <see cref="Source"/>
 /// (<see cref="ItemInstanceRef.None"/>: the slot is left empty, an explicit clear). Build one with
@@ -24,28 +24,28 @@ namespace Kiln;
 /// this layout equips (its replacement's own cell, say). None when nothing is worn.</param>
 /// <param name="Incoming">The item the slot holds afterwards (with its kiln.items stamp), or none.</param>
 /// <param name="Source">Where <paramref name="Incoming"/> is now. None when nothing comes in.</param>
-public sealed record EquipmentLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)
+public sealed record GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)
 {
     /// <summary>The slot holds <paramref name="worn"/>, which goes to <paramref name="returnTo"/>; it gets
     /// <paramref name="incoming"/> from <paramref name="source"/>.</summary>
-    public static EquipmentLayoutSlot Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) =>
+    public static GearLayoutSlot Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) =>
         new(slot, worn, returnTo, incoming, source);
 
     /// <summary>The slot is empty now and gets <paramref name="incoming"/> from <paramref name="source"/>.</summary>
-    public static EquipmentLayoutSlot Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) => new(slot, ItemInstanceRef.None, default, incoming, source);
+    public static GearLayoutSlot Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) => new(slot, ItemInstanceRef.None, default, incoming, source);
 
     /// <summary>The slot holds <paramref name="worn"/>, which goes to <paramref name="returnTo"/>; the slot is left empty.</summary>
-    public static EquipmentLayoutSlot Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) => new(slot, worn, returnTo, ItemInstanceRef.None, default);
+    public static GearLayoutSlot Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) => new(slot, worn, returnTo, ItemInstanceRef.None, default);
 
     /// <summary>The slot must be empty now and stays empty (an expectation only).</summary>
-    public static EquipmentLayoutSlot Empty(EquipmentSlot slot) => new(slot, ItemInstanceRef.None, default, ItemInstanceRef.None, default);
+    public static GearLayoutSlot Empty(EquipmentSlot slot) => new(slot, ItemInstanceRef.None, default, ItemInstanceRef.None, default);
 }
 
 /// <summary>
 /// A player's gear and the player's own backpack and storage cells, changed together: up to 20 gear slots
-/// (<see cref="EquipmentLayoutSlot"/>) and up to 32 cells that must be empty now (<see cref="ExpectEmpty"/>). Applied
+/// (<see cref="GearLayoutSlot"/>) and up to 32 cells that must be empty now (<see cref="ExpectEmpty"/>). Applied
 /// with <see cref="Items.EquipLayout"/> in one inventory transaction: either every slot and cell is as the layout says,
-/// or nothing changed (see <see cref="EquipmentLayoutStatus.Indeterminate"/> for the one exception). Scoped to one
+/// or nothing changed (see <see cref="GearLayoutStatus.Indeterminate"/> for the one exception). Scoped to one
 /// session of the player (<see cref="Scope"/>: <see cref="Items.ScopeOf"/>, or a captured set's). An item that returns
 /// into the cell its replacement comes from passes through a free cell the layout names (one of
 /// <see cref="ExpectEmpty"/>, or a return cell that is empty until its own item arrives). Since 0.2.0-dev.32.
@@ -53,17 +53,17 @@ public sealed record EquipmentLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Wor
 /// <param name="Scope">This process, this server world and this session of the player.</param>
 /// <param name="Slots">The gear slots (a copy is kept).</param>
 /// <param name="ExpectEmpty">Cells that must be empty now (a copy is kept; null: none).</param>
-public sealed record EquipmentLayout(EquipmentSetScope Scope, IReadOnlyList<EquipmentLayoutSlot> Slots, IReadOnlyList<SlotId>? ExpectEmpty = null)
+public sealed record GearLayout(EquipmentSetScope Scope, IReadOnlyList<GearLayoutSlot> Slots, IReadOnlyList<SlotId>? ExpectEmpty = null)
 {
     /// <summary>The gear slots (a copy of the list it was made with).</summary>
-    public IReadOnlyList<EquipmentLayoutSlot> Slots { get; init; } = EquipmentLists.Freeze(Slots);
+    public IReadOnlyList<GearLayoutSlot> Slots { get; init; } = EquipmentLists.Freeze(Slots);
 
     /// <summary>The cells that must be empty now (a copy; empty when none were given).</summary>
     public IReadOnlyList<SlotId> ExpectEmpty { get; init; } = EquipmentLists.Freeze(ExpectEmpty ?? []);
 }
 
 /// <summary>How an <see cref="Items.EquipLayout"/> ended. Since 0.2.0-dev.32.</summary>
-public enum EquipmentLayoutStatus
+public enum GearLayoutStatus
 {
     /// <summary>Every slot and cell is as the layout says, in one committed transaction.</summary>
     Done = 0,
@@ -96,11 +96,11 @@ public enum EquipmentLayoutStatus
 /// <param name="Cell">The cell.</param>
 /// <param name="Before">What it held before (none: empty).</param>
 /// <param name="After">What it holds after the commit.</param>
-public sealed record EquipmentLayoutCellChange(SlotId Cell, EquipmentSlotValue Before, EquipmentSlotValue After);
+public sealed record GearLayoutCellChange(SlotId Cell, EquipmentSlotValue Before, EquipmentSlotValue After);
 
 /// <summary>
 /// What <see cref="Items.EquipLayout"/> did. <see cref="Ok"/> for Done, NoChange and Simulated; every other status
-/// changed nothing, except <see cref="EquipmentLayoutStatus.Indeterminate"/> (<see cref="Indeterminate"/>). The changes
+/// changed nothing, except <see cref="GearLayoutStatus.Indeterminate"/> (<see cref="Indeterminate"/>). The changes
 /// are the slots and cells a commit really changed (empty otherwise). Since 0.2.0-dev.32.
 /// </summary>
 /// <param name="Status">The outcome.</param>
@@ -115,28 +115,28 @@ public sealed record EquipmentLayoutCellChange(SlotId Cell, EquipmentSlotValue B
 /// <param name="GameError">The game's error code of that step; 0 none.</param>
 /// <param name="Slots">The equipment slots a commit changed (a copy).</param>
 /// <param name="Cells">The backpack and storage cells a commit changed (a copy).</param>
-public sealed record EquipmentLayoutResult(EquipmentLayoutStatus Status, string? Reason, EntityId Player, ulong Ticket, DecisionId? Decision, bool DryRun,
-    bool Committed, int? FailedStep, int GameError, IReadOnlyList<EquipmentSlotChange> Slots, IReadOnlyList<EquipmentLayoutCellChange> Cells) : IKilnResult
+public sealed record GearLayoutResult(GearLayoutStatus Status, string? Reason, EntityId Player, ulong Ticket, DecisionId? Decision, bool DryRun,
+    bool Committed, int? FailedStep, int GameError, IReadOnlyList<EquipmentSlotChange> Slots, IReadOnlyList<GearLayoutCellChange> Cells) : IKilnResult
 {
     /// <summary>The equipment slots a commit changed (a copy).</summary>
     public IReadOnlyList<EquipmentSlotChange> Slots { get; init; } = EquipmentLists.Freeze(Slots);
 
     /// <summary>The backpack and storage cells a commit changed (a copy).</summary>
-    public IReadOnlyList<EquipmentLayoutCellChange> Cells { get; init; } = EquipmentLists.Freeze(Cells);
+    public IReadOnlyList<GearLayoutCellChange> Cells { get; init; } = EquipmentLists.Freeze(Cells);
 
     /// <summary>True for Done, NoChange and Simulated.</summary>
-    public bool Ok => Status is EquipmentLayoutStatus.Done or EquipmentLayoutStatus.NoChange or EquipmentLayoutStatus.Simulated;
+    public bool Ok => Status is GearLayoutStatus.Done or GearLayoutStatus.NoChange or GearLayoutStatus.Simulated;
 
-    /// <summary>True for <see cref="EquipmentLayoutStatus.Indeterminate"/>: something may have changed; read the gear and
+    /// <summary>True for <see cref="GearLayoutStatus.Indeterminate"/>: something may have changed; read the gear and
     /// the storages back before retrying.</summary>
-    public bool Indeterminate => Status == EquipmentLayoutStatus.Indeterminate;
+    public bool Indeterminate => Status == GearLayoutStatus.Indeterminate;
 
-    internal static EquipmentLayoutResult NotRun(EquipmentLayoutStatus status, string reason, EntityId player, bool dryRun) =>
+    internal static GearLayoutResult NotRun(GearLayoutStatus status, string reason, EntityId player, bool dryRun) =>
         new(status, reason, player, 0, null, dryRun, false, null, 0, [], []);
 }
 
 /// <summary>The argument rules of a layout (kiln_items_layout.h): a bad argument throws, a state that differs is a result.</summary>
-internal static class EquipmentLayoutRules
+internal static class GearLayoutRules
 {
     internal const int MaxSlots = 20, MaxEmpties = 32;
 
@@ -148,7 +148,7 @@ internal static class EquipmentLayoutRules
     /// ref without a kiln.items stamp, a worn item without a return cell, an incoming item without a source cell, a cell on
     /// an empty side, two worn items with one return cell, an item that comes in twice or is both worn and incoming, more
     /// than 32 empty cells, an empty cell named twice or that is a source cell.</summary>
-    internal static (LayoutNative.Slot[] Slots, ulong[] Empties) Check(EquipmentLayout? layout, string param)
+    internal static (LayoutNative.Slot[] Slots, ulong[] Empties) Check(GearLayout? layout, string param)
     {
         if (layout is null) throw new ArgumentNullException(param);
         EquipmentSetRules.CheckScope(layout.Scope, param);
@@ -317,7 +317,7 @@ public static unsafe partial class Items
 {
     /// <summary>
     /// The scope of <paramref name="player"/>'s session now (this process, this server world, this life of the player),
-    /// for an <see cref="EquipmentLayout"/> or an <see cref="EquipmentSet"/> built by hand. Null when the entity is not a
+    /// for an <see cref="GearLayout"/> or an <see cref="EquipmentSet"/> built by hand. Null when the entity is not a
     /// player kiln.decisions can tell apart. Since 0.2.0-dev.32.
     /// </summary>
     /// <param name="player">The player character.</param>
@@ -343,7 +343,7 @@ public static unsafe partial class Items
     /// its return cell and its incoming item into the slot, the same item entities (gems, durability, level) moving, or
     /// nothing changes. Every expectation (what each slot holds, what each source cell holds, that each return and
     /// explicit empty cell is empty) is checked now and again inside the transaction's program; any difference is
-    /// <see cref="EquipmentLayoutStatus.Stale"/>. The transaction runs a step or two later in the server's equip program,
+    /// <see cref="GearLayoutStatus.Stale"/>. The transaction runs a step or two later in the server's equip program,
     /// FIFO with the player's equips and sets, after one <c>PlayerEquippingEvent</c> (<see cref="SetEquipmentChange"/>:
     /// what each slot gets) a handler can cancel. Slots the layout leaves out, and cells it does not name, stay as they are.
     /// </summary>
@@ -351,7 +351,7 @@ public static unsafe partial class Items
     /// <param name="layout">The layout.</param>
     /// <param name="options"><see cref="EquipOptions.DryRun"/>: run the transaction and roll it back.</param>
     /// <returns>Completes on the tick thread, once. Ok for Done, NoChange and Simulated; anything else changed nothing,
-    /// except <see cref="EquipmentLayoutStatus.Indeterminate"/>: the gear and the storages may differ from both the layout
+    /// except <see cref="GearLayoutStatus.Indeterminate"/>: the gear and the storages may differ from both the layout
     /// and the state before (read them back; sets, layouts and equips go off until the server restarts). A committed
     /// layout posts <see cref="EquipmentSetChangedEvent"/> with the slots it changed; an indeterminate one
     /// <see cref="EquipmentSetFaultedEvent"/>.</returns>
@@ -359,28 +359,28 @@ public static unsafe partial class Items
     /// of the character's inventory captured in the same save, so both halves of a layout are captured at the next save from
     /// the same state; after a rejoin <see cref="PlayerStorageStatus.Paired"/> says whether the storage copy matched the
     /// character (docs/kiln/services/items.md "Equipment layouts"). Layouts are for the current session: a layout of
-    /// another session is <see cref="EquipmentLayoutStatus.Stale"/>.</remarks>
+    /// another session is <see cref="GearLayoutStatus.Stale"/>.</remarks>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none or not the layout's player, unknown options, or
-    /// the layout breaks its rules (<see cref="EquipmentLayoutSlot"/>).</exception>
+    /// the layout breaks its rules (<see cref="GearLayoutSlot"/>).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, inside the server world's step, or the calling
     /// mod is unloading.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>items.equip_layouts</c> is off.</exception>
     /// <example><code>
     /// var scope = Items.ScopeOf(player)!;
-    /// var r = await Items.EquipLayout(player, new EquipmentLayout(scope, [
-    ///     EquipmentLayoutSlot.Replace(EquipmentSlot.ArmourHead, helm, book.Slot(player, 0), crown, book.Slot(player, 0)),
-    ///     EquipmentLayoutSlot.Clear(EquipmentSlot.Shield, shield, book.Slot(player, 5)),
+    /// var r = await Items.EquipLayout(player, new GearLayout(scope, [
+    ///     GearLayoutSlot.Replace(EquipmentSlot.ArmourHead, helm, book.Slot(player, 0), crown, book.Slot(player, 0)),
+    ///     GearLayoutSlot.Clear(EquipmentSlot.Shield, shield, book.Slot(player, 5)),
     /// ]));
     /// if (r.Indeterminate) Log.Warn("read the gear back before trying again");
     /// </code></example>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(Caps.EquipLayouts)]
-    public static Task<EquipmentLayoutResult> EquipLayout(EntityId player, EquipmentLayout layout, EquipOptions options = EquipOptions.None)
+    public static Task<GearLayoutResult> EquipLayout(EntityId player, GearLayout layout, EquipOptions options = EquipOptions.None)
     {
         Services.RequireTickThread("Items.EquipLayout");
         if (player.IsNone) throw new ArgumentException("no player", nameof(player));
-        var (wire, empties) = EquipmentLayoutRules.Check(layout, nameof(layout));
+        var (wire, empties) = GearLayoutRules.Check(layout, nameof(layout));
         if (layout.Scope.Player.Entity != player.Value) throw new ArgumentException($"the layout is player {layout.Scope.Player.Entity}'s, not {player}'s", nameof(layout));
         CheckOptions(options);
         var dry = options.HasFlag(EquipOptions.DryRun);
@@ -389,9 +389,9 @@ public static unsafe partial class Items
         var mod = ModContext.CurrentMod;
         if (mod is { Alive: false }) throw new InvalidOperationException("the mod is unloading");
         if (EquipmentSetRules.Stale(layout.Scope, w.ProcessSession, w.WorldEpoch, layout.Scope.Player) is { } stale)
-            return Task.FromResult(EquipmentLayoutResult.NotRun(EquipmentLayoutStatus.Stale, "Stale: " + stale, player, dry));
+            return Task.FromResult(GearLayoutResult.NotRun(GearLayoutStatus.Stale, "Stale: " + stale, player, dry));
         EnsureSetDecisions();
-        var tcs = new TaskCompletionSource<EquipmentLayoutResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<GearLayoutResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         long key;
         lock (LayoutGate)
         {
@@ -429,9 +429,9 @@ public static unsafe partial class Items
         lock (LayoutGate) LayoutsInFlight.Remove(key);
         return rc switch
         {
-            ItemsNative.NotFound => Task.FromResult(EquipmentLayoutResult.NotRun(EquipmentLayoutStatus.Stale,
+            ItemsNative.NotFound => Task.FromResult(GearLayoutResult.NotRun(GearLayoutStatus.Stale,
                 "Stale: the layout is another session's (the player left or rejoined, another world or process), or no such player", player, dry)),
-            ItemsNative.BufferTooSmall => Task.FromResult(EquipmentLayoutResult.NotRun(EquipmentLayoutStatus.Refused, "Refused: 256 sets and layouts are waiting: try again in a step", player, dry)),
+            ItemsNative.BufferTooSmall => Task.FromResult(GearLayoutResult.NotRun(GearLayoutStatus.Refused, "Refused: 256 sets and layouts are waiting: try again in a step", player, dry)),
             ItemsNative.WrongThread => throw new InvalidOperationException("Items.EquipLayout: the server world is inside its step (call it in Pre or Post)"),
             ItemsNative.InvalidArgument => throw new ArgumentException("Items.EquipLayout: kiln.items refused the layout's arguments", nameof(layout)),
             _ => throw new KilnUnavailableException(Caps.EquipLayouts, LayoutStatusOf(t)?.Detail is { Length: > 0 } d ? d : $"kiln.items refused the layout (error {rc})"),
@@ -440,9 +440,9 @@ public static unsafe partial class Items
 
     // ---- the bridge ----
 
-    private sealed class PendingLayout(TaskCompletionSource<EquipmentLayoutResult> tcs, ModContext? mod, EntityId player, bool dry, ulong step)
+    private sealed class PendingLayout(TaskCompletionSource<GearLayoutResult> tcs, ModContext? mod, EntityId player, bool dry, ulong step)
     {
-        public readonly TaskCompletionSource<EquipmentLayoutResult> Tcs = tcs;
+        public readonly TaskCompletionSource<GearLayoutResult> Tcs = tcs;
         public readonly ModContext? Mod = mod;
         public readonly EntityId Player = player;
         public readonly bool DryRun = dry;
@@ -475,11 +475,11 @@ public static unsafe partial class Items
         foreach (var ticket in tickets) t->SetCancel(ticket);  // a layout is in the sets' queue: set_cancel ends it Dropped
     }
 
-    internal static void CompleteLayout(long key, EquipmentLayoutResult result)
+    internal static void CompleteLayout(long key, GearLayoutResult result)
     {
         PendingLayout? p;
         lock (LayoutGate) LayoutsInFlight.Remove(key, out p);
-        if (result.Status is EquipmentLayoutStatus.Indeterminate or EquipmentLayoutStatus.Unavailable && NativeSetsBroken()) SetsFaulted(result.Reason);
+        if (result.Status is GearLayoutStatus.Indeterminate or GearLayoutStatus.Unavailable && NativeSetsBroken()) SetsFaulted(result.Reason);
         try
         {
             var tick = Game.IsTickThread;
@@ -490,7 +490,7 @@ public static unsafe partial class Items
             }
             if (result.Slots.Count > 0 && Events.HasSubscribers<EquipmentSetChangedEvent>())
                 Send(new EquipmentSetChangedEvent(result.Player, result.Ticket,
-                    result.Status == EquipmentLayoutStatus.Done ? EquipmentSetStatus.Done : EquipmentSetStatus.InvariantFailure, result.Slots));
+                    result.Status == GearLayoutStatus.Done ? EquipmentSetStatus.Done : EquipmentSetStatus.InvariantFailure, result.Slots));
             if (result.Indeterminate && Events.HasSubscribers<EquipmentSetFaultedEvent>())
                 Send(new EquipmentSetFaultedEvent(new EquipmentSetResult(EquipmentSetStatus.InvariantFailure, result.Reason, result.Player, result.Ticket, result.Decision,
                     result.DryRun, result.Committed, true, result.FailedStep, result.GameError, result.Slots)));
@@ -503,41 +503,41 @@ public static unsafe partial class Items
     }
 
     /// <summary>The managed result of a native one (pure: the unit tests build native results by hand).</summary>
-    internal static EquipmentLayoutResult ToLayoutResult(in LayoutNative.Result n)
+    internal static GearLayoutResult ToLayoutResult(in LayoutNative.Result n)
     {
         var set = ToSetResult(n.Set);
         var mayHaveMutated = (n.Set.Flags & ItemsNative.SetResultMayHaveMutated) != 0;
         var status = n.Set.Status switch
         {
-            0 => EquipmentLayoutStatus.Done,
-            1 => EquipmentLayoutStatus.NoChange,
-            2 => EquipmentLayoutStatus.Simulated,
-            3 => EquipmentLayoutStatus.Canceled,
-            4 => EquipmentLayoutStatus.Stale,
-            5 => EquipmentLayoutStatus.Refused,
-            6 => EquipmentLayoutStatus.CommitRolledBack,
-            7 => EquipmentLayoutStatus.Dropped,
-            8 when mayHaveMutated => EquipmentLayoutStatus.Indeterminate,
-            9 or 8 => EquipmentLayoutStatus.Unavailable,
-            _ => EquipmentLayoutStatus.Indeterminate,
+            0 => GearLayoutStatus.Done,
+            1 => GearLayoutStatus.NoChange,
+            2 => GearLayoutStatus.Simulated,
+            3 => GearLayoutStatus.Canceled,
+            4 => GearLayoutStatus.Stale,
+            5 => GearLayoutStatus.Refused,
+            6 => GearLayoutStatus.CommitRolledBack,
+            7 => GearLayoutStatus.Dropped,
+            8 when mayHaveMutated => GearLayoutStatus.Indeterminate,
+            9 or 8 => GearLayoutStatus.Unavailable,
+            _ => GearLayoutStatus.Indeterminate,
         };
         string text;
         fixed (byte* r = n.Set.Reason) text = ItemsNative.Text(r, 256);
         string? reason = status switch
         {
-            EquipmentLayoutStatus.Done or EquipmentLayoutStatus.NoChange or EquipmentLayoutStatus.Simulated => null,
-            EquipmentLayoutStatus.Stale => text.Length > 0 ? $"Stale: {text}" : "Stale",
-            EquipmentLayoutStatus.Refused => LayoutReasonOf(n.Set.Refusal, text),
+            GearLayoutStatus.Done or GearLayoutStatus.NoChange or GearLayoutStatus.Simulated => null,
+            GearLayoutStatus.Stale => text.Length > 0 ? $"Stale: {text}" : "Stale",
+            GearLayoutStatus.Refused => LayoutReasonOf(n.Set.Refusal, text),
             _ => text.Length > 0 ? $"{status}: {text}" : status.ToString(),
         };
-        var cells = new EquipmentLayoutCellChange[Math.Min(n.CellCount, (uint)LayoutNative.MaxCells)];
+        var cells = new GearLayoutCellChange[Math.Min(n.CellCount, (uint)LayoutNative.MaxCells)];
         fixed (byte* c = n.Cells)
             for (var i = 0; i < cells.Length; i++)
             {
                 var raw = ((LayoutNative.CellChange*)c)[i];
-                cells[i] = new EquipmentLayoutCellChange(new SlotId(raw.Cell), ValueOf(raw.Before), ValueOf(raw.After));
+                cells[i] = new GearLayoutCellChange(new SlotId(raw.Cell), ValueOf(raw.Before), ValueOf(raw.After));
             }
-        return new EquipmentLayoutResult(status, reason, set.Player, set.Ticket, set.Decision, set.DryRun, set.Committed, set.FailedOperation, set.GameError,
+        return new GearLayoutResult(status, reason, set.Player, set.Ticket, set.Decision, set.DryRun, set.Committed, set.FailedOperation, set.GameError,
             set.Changes, cells);
     }
 
@@ -576,7 +576,7 @@ public static unsafe partial class Items
         if (lost.Count == 0) return;
         SetsFaulted($"kiln.items never reported {lost.Count} equipment layout(s) within {SetHeartbeatSteps} steps");
         foreach (var (k, p) in lost)
-            CompleteLayout(k, EquipmentLayoutResult.NotRun(EquipmentLayoutStatus.Dropped, $"Dropped: kiln.items never reported the layout within {SetHeartbeatSteps} steps",
+            CompleteLayout(k, GearLayoutResult.NotRun(GearLayoutStatus.Dropped, $"Dropped: kiln.items never reported the layout within {SetHeartbeatSteps} steps",
                 p.Player, p.DryRun) with { Ticket = p.Ticket });
     }
 

@@ -830,11 +830,11 @@ cell is as the layout says, or nothing changed; the one exception is `Indetermin
 ```csharp
 var book = spellbook;                                     // a PlayerStorage of this mod
 var scope = Items.ScopeOf(player)!;                       // this session of the player
-var r = await Items.EquipLayout(player, new EquipmentLayout(scope, [
+var r = await Items.EquipLayout(player, new GearLayout(scope, [
     // the worn helmet returns into the cell the crown comes from (an exchange), the second ring likewise
-    EquipmentLayoutSlot.Replace(EquipmentSlot.ArmourHead, helm, book.Slot(player, 0), crown, book.Slot(player, 0)),
-    EquipmentLayoutSlot.Replace(EquipmentSlot.Ring0, ringA, book.Slot(player, 1), ringB, book.Slot(player, 1)),
-    EquipmentLayoutSlot.Clear(EquipmentSlot.Shield, shield, book.Slot(player, 7)),   // an explicit clear into a free cell
+    GearLayoutSlot.Replace(EquipmentSlot.ArmourHead, helm, book.Slot(player, 0), crown, book.Slot(player, 0)),
+    GearLayoutSlot.Replace(EquipmentSlot.Ring0, ringA, book.Slot(player, 1), ringB, book.Slot(player, 1)),
+    GearLayoutSlot.Clear(EquipmentSlot.Shield, shield, book.Slot(player, 7)),   // an explicit clear into a free cell
 ]));
 if (r.Indeterminate) Log.Warn($"read the gear back first: {r.Reason}");
 else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
@@ -842,13 +842,13 @@ else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
 
 | Member | Side, thread | What |
 |---|---|---|
-| `Items.EquipLayout(player, layout, options)` → `Task<EquipmentLayoutResult>` | `[ServerOnly][TickThreadOnly]` | checks the layout now, queues it; the transaction runs a step or two later (`EquipOptions.DryRun`: run and roll back) |
+| `Items.EquipLayout(player, layout, options)` → `Task<GearLayoutResult>` | `[ServerOnly][TickThreadOnly]` | checks the layout now, queues it; the transaction runs a step or two later (`EquipOptions.DryRun`: run and roll back) |
 | `Items.ScopeOf(player)` → `EquipmentSetScope?` | `[ServerOnly][TickThreadOnly]` | this process, server world and session of the player (also for a set built by hand) |
-| `EquipmentLayoutSlot.Replace / Fill / Clear / Empty` | value | a gear slot: what it holds now (`Worn`, none: empty) and where that goes (`ReturnTo`), what it gets (`Incoming`, none: left empty) and from where (`Source`); `Empty` is an expectation only |
-| `EquipmentLayout(scope, slots, expectEmpty)` | value | up to 20 gear slots and up to 32 cells that must be empty now |
-| `EquipmentLayoutResult` (`IKilnResult`) | value | `Status`, `Reason` (it starts with its code: `Stale: ...`, `NoRoom: ...`, `Filtered: ...`, `NotHere: ...`), `Ticket`, `Decision`, `DryRun`, `Committed`, `FailedStep`, `GameError`, `Slots` (one `EquipmentSlotChange` per slot a commit changed), `Cells` (one `EquipmentLayoutCellChange` per backpack or storage cell), `Ok`, `Indeterminate` |
+| `GearLayoutSlot.Replace / Fill / Clear / Empty` | value | a gear slot: what it holds now (`Worn`, none: empty) and where that goes (`ReturnTo`), what it gets (`Incoming`, none: left empty) and from where (`Source`); `Empty` is an expectation only |
+| `GearLayout(scope, slots, expectEmpty)` | value | up to 20 gear slots and up to 32 cells that must be empty now |
+| `GearLayoutResult` (`IKilnResult`) | value | `Status`, `Reason` (it starts with its code: `Stale: ...`, `NoRoom: ...`, `Filtered: ...`, `NotHere: ...`), `Ticket`, `Decision`, `DryRun`, `Committed`, `FailedStep`, `GameError`, `Slots` (one `EquipmentSlotChange` per slot a commit changed), `Cells` (one `GearLayoutCellChange` per backpack or storage cell), `Ok`, `Indeterminate` |
 
-| `EquipmentLayoutStatus` | Ok | Means |
+| `GearLayoutStatus` | Ok | Means |
 |---|---|---|
 | `Done` | yes | every slot and cell as asked, in one committed transaction |
 | `NoChange` | yes | every entry is an expectation only, and holds |
