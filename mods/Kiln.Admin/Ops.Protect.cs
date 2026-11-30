@@ -555,10 +555,12 @@ internal static partial class Ops
         });
     }
 
-    /// <summary>Lane B4's step: PvP groups (every 10 steps), bases and object rebinding (every 125).</summary>
+    /// <summary>Lane B4's step: PvP groups and calm zones (every 10 steps), heal zones (every 49), bases and object
+    /// rebinding (every 125).</summary>
     internal static void ProtectStep(ulong step)
     {
         PvpStep(step);
+        ZoneHealStep(step);  // heal zones every 49 steps (Ops.ZoneEffects.cs)
         if (_protectLog is not { } log) return;
         BasesStep(step, log);
         if (Locks is { } locks)

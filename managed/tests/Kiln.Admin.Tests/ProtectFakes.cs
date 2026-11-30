@@ -76,6 +76,9 @@ internal sealed class BaseWorldFake : IBaseWorld
     public IReadOnlyList<BaseInfo>? All() => Bases;
     public WorldPosition? PositionOf(EntityId entity) => Positions.TryGetValue(entity, out var p) ? p : null;
     public string? NameOf(BaseInfo b) => Names.GetValueOrDefault(b.Id);
+    /// <summary>altars_list's rows by entity (null: not readable here).</summary>
+    public Dictionary<uint, JsonObject>? Altars;
+    public IReadOnlyDictionary<uint, JsonObject>? AltarFacts() => Altars;
 
     public static BaseInfo Base(Guid altar, uint entity, WorldPosition min, WorldPosition max, params (Guid Id, uint Entity)[] more) =>
         new(new BaseId(new[] { altar }.Concat(more.Select(m => m.Id)).Min()), 0,

@@ -268,12 +268,14 @@ internal static partial class Ops
         return [.. Players.All.Where(p => p.InGame).Select(p => new PvpPlayer(p.Entity, PlayerKey(p), p.Name, Pos(p)))];
     }
 
-    /// <summary>The PvP groups, every <see cref="PvpEngine.EverySteps"/> steps or at once after a change.</summary>
+    /// <summary>The PvP groups, every <see cref="PvpEngine.EverySteps"/> steps or at once after a change; then the calm
+    /// zones' shelters from the same players (Ops.ZoneEffects.cs), whether PvP is on or not.</summary>
     internal static void PvpStep(ulong step)
     {
-        if (Pvp is not { } engine) return;
         if (!PvpDirty && step % PvpEngine.EverySteps != 0) return;
         PvpDirty = false;
-        engine.Step(GamePvpPlayers());
+        IReadOnlyList<PvpPlayer>? players = null;
+        if (Pvp is { } engine) engine.Step(players = GamePvpPlayers());
+        CalmStep(players);
     }
 }
