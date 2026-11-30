@@ -373,11 +373,13 @@ internal static unsafe class UiEngine
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
+        var host = MenuHosts.Choose(f.MenuOpen != 0, page);
+        UiBackdrop.Frame(WantsBackdrop(host));  // the world behind Kiln's menu and windows, before anything is drawn
         ShroudlinkMenu.BeginFrame();
         var menuCompleted = false;
         try
         {
-            switch (MenuHosts.Choose(f.MenuOpen != 0, page))
+            switch (host)
             {
                 case MenuHost.GamePage:
                     GamePageHost.Draw(ui, page);
@@ -556,13 +558,21 @@ internal static unsafe class UiEngine
         if (!open) w.SetOpenFromUi(false);
     }
 
+    /// <summary>Kiln's menu over the game, a screen that dims its background or a window that takes input is open: the world behind
+    /// is calmed (UiBackdrop).</summary>
+    internal static bool WantsBackdrop(MenuHost host)
+    {
+        if (host == MenuHost.Standalone) return true;
+        lock (Lock) return UiBackdrop.Wanted(_windows, _screens);
+    }
+
     internal static void DrawScreens(UiDraw ui)
     {
         UiScreen[] ss;
         lock (Lock) ss = _screens;
         var open = ss.Where(s => s.IsOpen && !s.Disposed).OrderBy(s => s.OpenedAt).ToArray();
         if (open.Length == 0) return;
-        if (open.Any(s => s.Options.DimBackground))
+        if (UiBackdrop.FlatDim && open.Any(s => s.Options.DimBackground))  // else kiln.screen's backdrop is under them
         {
             // a full-screen, input-less window behind the screens, in the player's look (lighter when it is translucent)
             ui.NextWindowPos(0, 0, 1);

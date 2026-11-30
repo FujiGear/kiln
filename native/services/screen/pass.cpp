@@ -8,6 +8,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include "chain.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -38,6 +40,10 @@ constexpr uint64_t kGoneWaitNs = 1'000'000'000;
 constexpr uint32_t kMaxSkipsInARow = 600;          // that many frames with the GPU not done: it is not coming back
 constexpr uint32_t kMaxImages = 16;
 constexpr uint32_t kMaxWaits = 16;
+// Low end: the backdrop's fastest frame of a window of 31 (copy and steps, no effects in the frame) over this, and the blur is drawn dimmed
+// only; dimmed frames over it too, and the backdrop steps aside (Kiln's menus dim the game themselves). An AMD Raphael iGPU (2 CUs) needs
+// about 1.3 ms at 1920x1080 and 4.2 ms at 3840x2160 (docs/kiln/services/screen.md "The backdrop"), a discrete GPU a tenth of that or less.
+constexpr float kBackdropBudgetMs = 3.0f;
 
 #define KSCREEN_DEVICE_FNS(X)                                                                                                       \
     X(vkGetSwapchainImagesKHR) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateImage) X(vkDestroyImage)                        \
@@ -88,6 +94,20 @@ struct Pass::Impl {
     PassStatus stats;
     bool logged_first = false;
     uint32_t skips_in_a_row = 0;
+    // the backdrop's chain (chain.cpp): built on a thread of its own once the rest is Ready and a backdrop is asked for. While cstate is
+    // Building the chain belongs to its builder; Ready: to the callers of present and gone. A chain that cannot be built turns the backdrop
+    // off for the session (bd_off), not the effects.
+    Chain chain;
+    std::thread chain_builder;
+    std::atomic<int> cstate{Idle};
+    std::atomic<bool> bd_off{false};
+    bool logged_backdrop[3] = {false, false, false};
+    uint32_t drawn_mode = 0;
+    // the low-end rule (kBackdropBudgetMs): what the window of timed frames holds, and what was found too slow on this swapchain
+    std::atomic<float> budget_ms{kBackdropBudgetMs};
+    uint32_t measuring = 0;
+    std::atomic<bool> blur_slow{false}, dim_slow{false};
+    std::string slow_reason;  // status_mu
 
     // Everything below belongs to whoever holds the state: the builder while Building, otherwise the callers of present and gone, which never
     // overlap (kiln.ui runs both under its lock).
@@ -126,7 +146,7 @@ struct Pass::Impl {
     VkDeviceMemory copy_memory = VK_NULL_HANDLE;
     VkImageView copy_view = VK_NULL_HANDLE;
 
-    explicit Impl(LogFn l) : log_fn(l) {}
+    explicit Impl(LogFn l) : log_fn(l), chain(l) {}
 
     void logf(int level, const char* fmt, ...) {
         char text[512];
@@ -449,8 +469,17 @@ struct Pass::Impl {
         if (builder.joinable()) builder.join();
     }
 
+    void join_chain() {
+        if (chain_builder.joinable()) chain_builder.join();
+    }
+
+    // Callers join the chain's builder first: its sets read the frame's copy.
     void destroy_swapchain_objects() {
         if (!device) return;
+        chain.destroy_swapchain();
+        chain.forget_times();
+        if (cstate.load(std::memory_order_acquire) == Ready) cstate.store(Idle, std::memory_order_release);
+        measuring = 0;
         for (auto x : framebuffers)
             if (x) fn.vkDestroyFramebuffer(device, x, nullptr);
         for (auto x : views)
@@ -487,6 +516,7 @@ struct Pass::Impl {
 
     void destroy_device_objects() {
         if (!device) return;
+        chain.destroy_device();
         if (pipeline) fn.vkDestroyPipeline(device, pipeline, nullptr);
         if (render_pass) fn.vkDestroyRenderPass(device, render_pass, nullptr);
         if (layout) fn.vkDestroyPipelineLayout(device, layout, nullptr);
@@ -516,12 +546,16 @@ struct Pass::Impl {
         return true;
     }
 
-    void record(uint32_t i, VkImage image) {
+    // effects: the effects' pass (frame in uniforms slot i). backdrop: KILN_SCREEN_BACKDROP_BLUR or DIM over what is in the image then.
+    void record(uint32_t i, VkImage image, bool effects, uint32_t backdrop, const BackdropFrame& bd) {
         VkCommandBuffer cb = commands[i];
         fn.vkResetCommandBuffer(cb, 0);
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         fn.vkBeginCommandBuffer(cb, &begin);
+        // the backdrop's own cost is timed on frames without effects
+        const bool timed = backdrop && !effects;
+        if (timed) chain.stamp_begin(cb, i);
 
         VkImageMemoryBarrier b[2]{};
         b[0].sType = b[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -552,20 +586,122 @@ struct Pass::Impl {
         b[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         fn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, b);
 
-        VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-        rp.renderPass = render_pass;
-        rp.framebuffer = framebuffers[i];
-        rp.renderArea.extent = extent;
-        fn.vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
-        fn.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        fn.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &sets[i], 0, nullptr);
-        VkViewport viewport{0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height), 0, 1};
-        VkRect2D scissor{{0, 0}, extent};
-        fn.vkCmdSetViewport(cb, 0, 1, &viewport);
-        fn.vkCmdSetScissor(cb, 0, 1, &scissor);
-        fn.vkCmdDraw(cb, 3, 1, 0, 0);
-        fn.vkCmdEndRenderPass(cb);
+        if (effects) {
+            VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            rp.renderPass = render_pass;
+            rp.framebuffer = framebuffers[i];
+            rp.renderArea.extent = extent;
+            fn.vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
+            fn.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            fn.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &sets[i], 0, nullptr);
+            VkViewport viewport{0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height), 0, 1};
+            VkRect2D scissor{{0, 0}, extent};
+            fn.vkCmdSetViewport(cb, 0, 1, &viewport);
+            fn.vkCmdSetScissor(cb, 0, 1, &scissor);
+            fn.vkCmdDraw(cb, 3, 1, 0, 0);
+            fn.vkCmdEndRenderPass(cb);
+            if (backdrop) {
+                // the backdrop calms the picture with the effects in it: copy it again
+                b[0].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                b[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                b[0].srcAccessMask = 0;
+                b[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                b[1].oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+                b[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                b[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                b[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                fn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, b);
+                fn.vkCmdCopyImage(cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                b[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                b[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                b[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                b[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                fn.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, b);
+            }
+        }
+        if (backdrop) {
+            chain.record(cb, i, framebuffers[i], backdrop, bd);
+            if (timed) chain.stamp_end(cb, i);
+        }
         fn.vkEndCommandBuffer(cb);
+    }
+
+    // Once the rest is Ready: the chain for this swapchain, on its own thread. Never waits.
+    void start_chain(const KilnUiPreOverlay& p) {
+        if (bd_off.load(std::memory_order_acquire) || cstate.load(std::memory_order_acquire) != Idle) return;
+        join_chain();
+        ChainTarget t;
+        t.instance = static_cast<VkInstance>(p.instance);
+        t.physical = physical;
+        t.device = device;
+        t.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(p.get_instance_proc_addr);
+        t.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(p.get_device_proc_addr);
+        t.queue_family = family;
+        t.format = format;
+        t.extent = extent;
+        t.transfer = transfer;
+        t.images = static_cast<uint32_t>(images.size());
+        t.copy_view = copy_view;
+        t.render_pass = render_pass;
+        t.views = views;
+        cstate.store(Building, std::memory_order_release);
+        try {
+            chain_builder = std::thread([this, t] {
+                bool ok = false;
+                try {
+                    ok = chain.build(t);
+                } catch (const std::exception& e) {
+                    logf(KILN_LOG_ERROR, "screen: building the backdrop threw: %s", e.what());
+                }
+                if (!ok) backdrop_turn_off(chain.reason().c_str());
+                cstate.store(ok ? Ready : Idle, std::memory_order_release);
+            });
+        } catch (const std::exception& e) {
+            cstate.store(Idle, std::memory_order_release);
+            backdrop_turn_off(e.what());
+        }
+    }
+
+    // A new swapchain (another size, another format) is measured again; one freed while idle keeps what was found.
+    void forget_slowness() {
+        blur_slow.store(false, std::memory_order_release);
+        dim_slow.store(false, std::memory_order_release);
+    }
+
+    // After a slot's frame is done: its time joins the window; a whole window over the budget steps the backdrop down (blur to dim) or aside.
+    void judge_cost() {
+        float least = 0;
+        if (!measuring || !chain.window(&least)) return;
+        const float budget = budget_ms.load(std::memory_order_relaxed);
+        if (least <= budget) return;
+        char why[200];
+        if (measuring == KILN_SCREEN_BACKDROP_BLUR) {
+            std::snprintf(why, sizeof why, "the blur takes %.2f ms a frame on this GPU at %ux%u (budget %.1f ms): dimmed only", least, extent.width,
+                          extent.height, budget);
+            blur_slow.store(true, std::memory_order_release);
+        } else {
+            std::snprintf(why, sizeof why, "the backdrop takes %.2f ms a frame on this GPU at %ux%u even dimmed (budget %.1f ms): Kiln's menus dim the "
+                          "game themselves", least, extent.width, extent.height, budget);
+            dim_slow.store(true, std::memory_order_release);
+        }
+        {
+            std::lock_guard<std::mutex> lk(status_mu);
+            slow_reason = why;
+        }
+        logf(KILN_LOG_WARN, "screen: %s", why);
+        chain.forget_times();
+        measuring = 0;
+    }
+
+    void backdrop_turn_off(const char* why) {
+        if (bd_off.exchange(true)) return;
+        {
+            std::lock_guard<std::mutex> lk(status_mu);
+            stats.backdrop_off = true;
+            stats.backdrop_reason = why;
+        }
+        logf(KILN_LOG_ERROR, "screen: the backdrop is off, Kiln's menus dim the game themselves: %s", why);
     }
 };
 
@@ -573,12 +709,14 @@ Pass::Pass(LogFn log) : d_(std::make_unique<Impl>(log)) {}
 
 Pass::~Pass() {
     d_->join_builder();
+    d_->join_chain();
 }
 
-bool Pass::prepare(const KilnUiPreOverlay& p) {
+bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
     Impl& d = *d_;
     if (d.is_off.load(std::memory_order_acquire)) {
         if (d.state.load(std::memory_order_acquire) != Impl::Building) d.join_builder();
+        if (d.cstate.load(std::memory_order_acquire) != Impl::Building) d.join_chain();
         return false;
     }
     int st = d.state.load(std::memory_order_acquire);
@@ -590,11 +728,17 @@ bool Pass::prepare(const KilnUiPreOverlay& p) {
     const auto format = static_cast<VkFormat>(p.format);
     if (st == Impl::Ready) {
         if (device == d.device && p.swapchain == static_cast<void*>(d.swapchain) && format == d.format && p.width == d.extent.width &&
-            p.height == d.extent.height && p.queue_family == d.family)
+            p.height == d.extent.height && p.queue_family == d.family) {
+            if (backdrop) d.start_chain(p);
             return true;
-        // a change nobody told us about: nothing is built for this frame, and nothing waits for the old one
+        }
+        // a change nobody told us about: nothing is built for this frame, and nothing waits for the old one (nor for the backdrop's builder,
+        // which reads the old copy)
+        if (d.cstate.load(std::memory_order_acquire) == Impl::Building) return false;
+        d.join_chain();
         if (!d.wait_for_flight(0)) return false;
         d.destroy_swapchain_objects();
+        d.forget_slowness();
     }
     const int transfer = transfer_for(format, static_cast<VkColorSpaceKHR>(p.color_space));
     if (transfer < 0) {
@@ -663,9 +807,22 @@ bool Pass::prepare(const KilnUiPreOverlay& p) {
     return false;
 }
 
-bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, void** out_semaphore) {
+bool Pass::backdrop_ready() const {
+    const Impl& d = *d_;
+    return d.state.load(std::memory_order_acquire) == Impl::Ready && d.cstate.load(std::memory_order_acquire) == Impl::Ready && d.chain.dim() &&
+           !d.bd_off.load(std::memory_order_acquire) && !d.is_off.load(std::memory_order_acquire);
+}
+
+bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFrame& bd, void** out_semaphore) {
     Impl& d = *d_;
     if (d.state.load(std::memory_order_acquire) != Impl::Ready || d.is_off.load(std::memory_order_acquire)) return false;
+    const bool effects = frame.count > 0;
+    uint32_t backdrop = KILN_SCREEN_BACKDROP_NONE;
+    if (bd.weight > 0 && backdrop_ready() && !d.dim_slow.load(std::memory_order_acquire))
+        backdrop = bd.mode == KILN_SCREEN_BACKDROP_BLUR && d.chain.blur() && !d.blur_slow.load(std::memory_order_acquire) ? KILN_SCREEN_BACKDROP_BLUR
+                                                                                                                       : KILN_SCREEN_BACKDROP_DIM;
+    d.drawn_mode = KILN_SCREEN_BACKDROP_NONE;
+    if (!effects && !backdrop) return false;
 
     const uint32_t i = p.image_index;
     if (p.wait_count > kMaxWaits) {
@@ -692,6 +849,10 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, void** out_semaph
             return false;
         }
         d.in_flight[i] = 0;
+        if (d.cstate.load(std::memory_order_acquire) == Impl::Ready) {
+            d.chain.collect(i);
+            d.judge_cost();
+        }
     }
     d.skips_in_a_row = 0;
     VkResult r = d.fn.vkResetFences(d.device, 1, &d.fences[i]);
@@ -702,8 +863,13 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, void** out_semaph
     frame.resolution[0] = static_cast<float>(p.width);
     frame.resolution[1] = static_cast<float>(p.height);
     frame.transfer = static_cast<uint32_t>(d.transfer);
-    std::memcpy(d.uniforms_map + d.uniform_stride * i, &frame, sizeof frame);
-    d.record(i, d.images[i]);
+    if (effects) std::memcpy(d.uniforms_map + d.uniform_stride * i, &frame, sizeof frame);
+    if (backdrop && !effects && backdrop != d.measuring) {
+        // the window holds the frames of one way of drawing
+        d.chain.forget_times();
+        d.measuring = backdrop;
+    }
+    d.record(i, d.images[i], effects, backdrop, bd);
 
     VkPipelineStageFlags stages[kMaxWaits];
     for (uint32_t k = 0; k < p.wait_count; ++k) stages[k] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -723,20 +889,38 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, void** out_semaph
     }
     d.in_flight[i] = 1;
     *out_semaphore = static_cast<void*>(d.done[i]);
+    d.drawn_mode = backdrop;
     {
         std::lock_guard<std::mutex> lk(d.status_mu);
         ++d.stats.frames;
+        if (backdrop) {
+            ++d.stats.backdrop_frames;
+            d.stats.backdrop_width = p.width;
+            d.stats.backdrop_height = p.height;
+        }
     }
     if (!d.logged_first) {
         d.logged_first = true;
         d.logf(KILN_LOG_INFO, "screen: first frame drawn over the game's picture (%ux%u, format %u)", p.width, p.height, p.format);
     }
+    if (backdrop && !d.logged_backdrop[backdrop]) {
+        d.logged_backdrop[backdrop] = true;
+        d.logf(KILN_LOG_INFO, "screen: first backdrop drawn (%s, %ux%u, format %u)", backdrop == KILN_SCREEN_BACKDROP_BLUR ? "blurred and dimmed" : "dimmed",
+               p.width, p.height, p.format);
+    }
     return true;
 }
+
+uint32_t Pass::drawn_mode() const { return d_->drawn_mode; }
+
+bool Pass::backdrop_stepped_aside() const { return d_->dim_slow.load(std::memory_order_acquire); }
+
+void Pass::set_backdrop_budget(float ms) { d_->budget_ms.store(ms, std::memory_order_relaxed); }
 
 void Pass::gone(void* device, void* swapchain) {
     Impl& d = *d_;
     d.join_builder();  // it may be fetching this swapchain's images right now
+    d.join_chain();    // its sets read this swapchain's copy
     if (!d.device || device != static_cast<void*>(d.device)) return;
     if (swapchain && swapchain != static_cast<void*>(d.swapchain)) return;
     if (!d.wait_for_flight(kGoneWaitNs)) {
@@ -745,6 +929,7 @@ void Pass::gone(void* device, void* swapchain) {
     }
     const bool had = d.swapchain != VK_NULL_HANDLE;
     d.destroy_swapchain_objects();
+    d.forget_slowness();
     {
         std::lock_guard<std::mutex> lk(d.status_mu);
         d.stats.ready = false;
@@ -759,8 +944,9 @@ void Pass::gone(void* device, void* swapchain) {
 
 bool Pass::release_when_idle() {
     Impl& d = *d_;
-    if (d.state.load(std::memory_order_acquire) == Impl::Building) return false;
+    if (d.state.load(std::memory_order_acquire) == Impl::Building || d.cstate.load(std::memory_order_acquire) == Impl::Building) return false;
     d.join_builder();
+    d.join_chain();
     if (!d.device || d.images.empty()) return true;
     for (size_t i = 0; i < d.fences.size(); ++i) {
         if (!d.in_flight[i]) continue;
@@ -778,9 +964,30 @@ bool Pass::release_when_idle() {
 
 bool Pass::off() const { return d_->is_off.load(std::memory_order_acquire); }
 
+bool Pass::backdrop_off() const { return d_->bd_off.load(std::memory_order_acquire); }
+
 PassStatus Pass::status() const {
-    std::lock_guard<std::mutex> lk(d_->status_mu);
-    return d_->stats;
+    PassStatus s;
+    {
+        std::lock_guard<std::mutex> lk(d_->status_mu);
+        s = d_->stats;
+    }
+    const Impl& d = *d_;
+    std::string slow;
+    {
+        std::lock_guard<std::mutex> lk(d_->status_mu);
+        slow = d.slow_reason;
+    }
+    if (!s.backdrop_off) {
+        const bool built = d.cstate.load(std::memory_order_acquire) == Impl::Ready;
+        const bool blur_slow = d.blur_slow.load(std::memory_order_acquire);
+        s.stepped_aside = d.dim_slow.load(std::memory_order_acquire);
+        s.blur = !(built && !d.chain.blur()) && !blur_slow && !s.stepped_aside;
+        if (built && !d.chain.blur()) s.backdrop_reason = d.chain.reason();
+        else if (blur_slow || s.stepped_aside) s.backdrop_reason = slow;
+    }
+    s.backdrop_gpu_ms = d.chain.gpu_ms();
+    return s;
 }
 
 }  // namespace kscreen

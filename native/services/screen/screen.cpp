@@ -9,6 +9,9 @@
 //
 // Nothing playing means no demand on kiln.ui, which then doesn't call here at all: its present costs one relaxed load. A few seconds after the
 // last effect the copy of the frame is freed as well.
+//
+// The backdrop (since 0.2.0-dev.32.2): Kiln.Ui asks for it while Kiln's menu or a window that takes input is open (kiln_screen.h "the
+// backdrop"); backdrop.cpp keeps who asks and the fade, chain.cpp draws it. While it is asked for or fading out it is demand like an effect.
 #include <windows.h>
 
 #include <algorithm>
@@ -24,6 +27,7 @@
 
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
+#include "backdrop.h"
 #include "core.h"
 #include "gate_kind.h"
 #include "kiln_api.h"
@@ -35,7 +39,9 @@ namespace {
 
 constexpr uint32_t kTransferSrcUsage = 0x1;  // VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 // Kiln.Vfx's mirror (ScreenNative.cs) checks the same sizes.
-static_assert(sizeof(KilnScreenEffect) == 100 && sizeof(KilnScreenStatus) == 192 && sizeof(KilnScreenApi) == 56);
+static_assert(sizeof(KilnScreenEffect) == 100 && sizeof(KilnScreenStatus) == 192 && sizeof(KilnScreenApi) == 72);
+// Kiln.Ui's mirror (UiBackdrop.cs) checks these.
+static_assert(sizeof(KilnScreenBackdrop) == 80 && sizeof(KilnScreenBackdropStatus) == 176 && offsetof(KilnScreenApi, backdrop) == 56);
 constexpr double kLingerSeconds = 3.0;       // so that a run of flashes doesn't rebuild the copy each time
 
 const KilnApi* g_api = nullptr;
@@ -43,7 +49,9 @@ KilnOwner g_owner = 0;
 const KilnUiApi* g_ui = nullptr;
 KilnHandle g_subscription = 0;
 kscreen::Mixer g_mixer;
-std::mutex g_demand_mu;  // play against "nothing is playing, so no more calls": one or the other wins
+kscreen::Backdrop g_backdrop;
+std::atomic<uint32_t> g_shown{KILN_SCREEN_BACKDROP_NONE};  // the backdrop the last present drew
+std::mutex g_demand_mu;  // play or a backdrop asked against "nothing is playing, so no more calls": one or the other wins
 bool g_enabled = false;
 const char* g_reason = "kiln.ui is not ready yet";  // why it is off before the pass says anything
 std::atomic<uint64_t> g_plays{0}, g_refused{0};
@@ -82,26 +90,36 @@ void set_demand(uint32_t n) {
 }
 
 // Render thread: the game's frame, inside its present. False leaves the present exactly as the game asked for it.
+bool backdrop_active() { return g_backdrop.active() && !pass().backdrop_off() && !pass().backdrop_stepped_aside(); }
+
 bool KILN_CALL on_present(const KilnUiPreOverlay* p, void** out, void*) {
     const double now = now_seconds();
+    g_shown.store(KILN_SCREEN_BACKDROP_NONE, std::memory_order_relaxed);
     if (pass().off()) {
         std::lock_guard<std::mutex> lk(g_demand_mu);
         g_mixer.clear();
+        g_backdrop.clear();
         set_demand(0);
         return false;
     }
-    if (g_mixer.count() == 0) {
+    const bool backdrop = backdrop_active();
+    if (g_mixer.count() == 0 && !backdrop) {
         if (now - g_last_active > kLingerSeconds && pass().release_when_idle()) {
             std::lock_guard<std::mutex> lk(g_demand_mu);
-            if (g_mixer.count() == 0) set_demand(0);
+            if (g_mixer.count() == 0 && !backdrop_active()) set_demand(0);
         }
         return false;
     }
     g_last_active = now;
-    if (!pass().prepare(*p)) return false;
-    kscreen::GpuFrame frame;
-    if (g_mixer.compose(now, frame) == 0) return false;
-    return pass().present(*p, frame, out);
+    if (!pass().prepare(*p, backdrop)) return false;
+    kscreen::GpuFrame frame{};
+    if (g_mixer.count() > 0) g_mixer.compose(now, frame);
+    kscreen::BackdropFrame bd;
+    if (backdrop) g_backdrop.compose(now, pass().backdrop_ready(), bd);
+    if (frame.count == 0 && bd.weight <= 0) return false;
+    const bool took = pass().present(*p, frame, bd, out);
+    if (took) g_shown.store(pass().drawn_mode(), std::memory_order_relaxed);
+    return took;
 }
 
 void KILN_CALL on_gone(void* device, void* swapchain, void*) { pass().gone(device, swapchain); }
@@ -173,9 +191,45 @@ KilnResult KILN_CALL t_set_strength(uint32_t handle, float strength) {
 }
 int32_t KILN_CALL t_is_playing(uint32_t handle) { return g_mixer.playing(handle) ? 1 : 0; }
 uint32_t KILN_CALL t_stop_owner(KilnOwner owner, int32_t immediate) {
+    g_backdrop.let_go(owner, immediate != 0);
     const uint32_t n = g_mixer.stop_owner(owner, immediate != 0);
     if (n) gate_kind().noted(owner, gs::kLocalScreenActStop, cg::world_key(), "kiln.screen stop_owner", {}, cg::receipt("stopped", static_cast<int64_t>(n)));
     return n;
+}
+
+// ---- the backdrop ----
+KilnResult KILN_CALL t_backdrop(KilnOwner owner, const KilnScreenBackdrop* b) {
+    if (!b) {
+        g_backdrop.let_go(owner, false);  // the fade runs on in on_present while there is demand
+        return KILN_OK;
+    }
+    if (b->size < sizeof(KilnScreenBackdrop) || (b->mode != KILN_SCREEN_BACKDROP_BLUR && b->mode != KILN_SCREEN_BACKDROP_DIM)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_enabled || !g_ui || pass().off() || pass().backdrop_off() || pass().backdrop_stepped_aside()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard<std::mutex> lk(g_demand_mu);
+    if (!g_backdrop.ask(owner, *b)) return KILN_ERR_INVALID_ARGUMENT;
+    set_demand(1);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_backdrop_status(KilnScreenBackdropStatus* out) {
+    if (!out || out->size < sizeof(KilnScreenBackdropStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    const kscreen::PassStatus s = pass().status();
+    const uint32_t size = out->size;
+    *out = KilnScreenBackdropStatus{};
+    out->size = size;
+    out->asked = g_backdrop.asked_mode();
+    out->shown = g_shown.load(std::memory_order_relaxed);
+    out->owners = g_backdrop.owners();
+    out->available = g_enabled && !s.off && !s.backdrop_off && !s.stepped_aside ? 1 : 0;
+    out->blur = out->available && s.blur ? 1 : 0;
+    out->level = g_backdrop.level();
+    out->frames = s.backdrop_frames;
+    out->width = s.backdrop_width;
+    out->height = s.backdrop_height;
+    out->gpu_ms = s.backdrop_gpu_ms;
+    const char* why = !g_enabled ? g_reason : s.off ? s.reason.c_str() : (s.backdrop_off || s.stepped_aside || !s.blur) ? s.backdrop_reason.c_str() : "";
+    std::snprintf(out->reason, sizeof out->reason, "%s", why);
+    return KILN_OK;
 }
 
 // ---- the Gate's localScreen kind ----
@@ -214,7 +268,8 @@ cg::Kind& gate_kind() {
     return k;
 }
 
-const KilnScreenApi kTable = {{sizeof(KilnScreenApi), KILN_SCREEN_VERSION}, &t_status, &t_play, &t_stop, &t_set_strength, &t_is_playing, &t_stop_owner};
+const KilnScreenApi kTable = {{sizeof(KilnScreenApi), KILN_SCREEN_VERSION}, &t_status, &t_play, &t_stop, &t_set_strength, &t_is_playing, &t_stop_owner,
+                               &t_backdrop, &t_backdrop_status};
 
 std::string config_dir() {
     char b[1024];
@@ -269,7 +324,8 @@ void on_ready(void*) {
     g_ui = ui;
     g_enabled = true;
     attach_gate();
-    logf(KILN_LOG_INFO, "screen: ready (it draws over the game's UI at this level); kiln/config/screen.json {\"enabled\": false} turns it off");
+    logf(KILN_LOG_INFO, "screen: ready (it draws over the game's UI at this level, the backdrop behind Kiln's menus too); kiln/config/screen.json "
+                        "{\"enabled\": false} turns it off");
 }
 
 }  // namespace

@@ -1593,6 +1593,15 @@ How the game side works, and what still has to be checked on a real client: [doc
 
 `tools/ui-preview/` renders the page to PNGs on Linux without the game (its README).
 
+### The world behind (since 0.2.0-dev.32.2)
+While the stand-alone Kiln menu, a Kiln screen with `DimBackground` (the default) or a Kiln window with `Interactive` (the default) is
+open, the world behind is blurred and dimmed like behind the game's own tabbed menus: kiln.screen's backdrop, drawn under Kiln's overlay
+([services/screen.md](services/screen.md#the-backdrop-since-020-dev322)). The page inside the game's main menu, HUD lines, toasts and
+windows that take no input leave the world as it is. The player's setting `blurBehindMenus` (Kiln's config
+`kiln/config/backdrop-client.json`, Mods page > **Kiln settings**): `On` (blurred and dimmed), `DimOnly` (dimmed, sharp), `Off` (Kiln's
+plain dark layer, as before). Where kiln.screen cannot draw it (switched off, failed, too slow even dimmed on this GPU, an older Kiln),
+the menu and the screens draw their plain dark layer instead (`UiBackdrop.FlatDim`).
+
 ## C (native plugins)
 Key callbacks: `subscribe_key` gets keyboard keys only, as it always did, so a plugin built against an older `kiln_ui.h`
 gets exactly what it got before (no mouse press, no new code, and it can never take a mouse press). Version 7
