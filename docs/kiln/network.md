@@ -173,8 +173,11 @@ detail. A client that has a personal patch in a mod the server runs, and whose W
 than 0.2.0-dev.32.2, or a HELLO that could not carry the offer), logs one warning: that server counts its personal
 patches. A `kiln.boot.shared` value other than `selected` in a WELCOME is taken as not selected, with one warning.
 
-Personal patches that the registry stage takes over for a mod built for the Gate can still count in
-`kiln.registry.boot` (below) until a later Kiln step.
+The registry part (`kiln.registry.boot`, below) leaves personal patches out the same way, whatever the HELLO offered:
+what the registry composes from a personal document (the rows of an older mod's patch below the registry's edits, or
+the registry edits a mod built for the Gate's patch becomes) applies on this game and stays in its `registry.json`, and
+each value, field digest and order digest of the part is the field composed without it, as a dedicated server (which
+skips the document) composes it. A refusal of such an edit does not stop the part either.
 
 ### Registry boot values and order
 

@@ -67,9 +67,10 @@ the server's `modSync` policy. With an older Kiln on either side, the join compa
 counted. A server of 0.2.0-dev.32.2 or newer then names the reason when the mod's content differs and either side's copy
 has a personal patch: its warning (or, under `refuse`, its refusal) says `personal resource patches need Kiln
 0.2.0-dev.32.2 or newer on both sides`. A client whose server does not leave them out says so once in its `kiln.log`. A mod that uses the marker should ask for
-`"kiln": ">=0.2.0-dev.32.2"` in its manifest, so an older Kiln does not load it at all. For a mod built for the Gate,
-a personal patch that the registry stage takes over can still count in the registry part of the join
-(`kiln.registry.boot`) until a later Kiln step.
+`"kiln": ">=0.2.0-dev.32.2"` in its manifest, so an older Kiln does not load it at all. The registry part of the join
+(`kiln.registry.boot`) leaves personal patches out too: what the registry composes from one (an older mod's patch below
+a registry edit, or a mod built for the Gate's patch as its registry edits) still applies on the player's game, but no
+registry value, field digest or order digest of the join counts it.
 
 ## Paths
 

@@ -109,6 +109,9 @@ struct DocPatch {
     std::vector<StructOp> ops;  // its order; applied by kPhases (every document's), before the sets
     std::vector<Set> sets;      // its order
     size_t seq = 0;             // its place among the generation's documents (the check against the base view names the first)
+    // EMBER #11: "personal": true. Only a client's plan holds one (a dedicated server skipped it in prepare_boot); the registry
+    // stage takes it as a personal contribution (old_docs below, registry/boot_hooks.h OldDoc::personal)
+    bool personal = false;
 };
 struct ResPatch {
     KilnAssetKey res{};
@@ -1061,6 +1064,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         const std::string res_key = guid_text(rp.res.guid) + "/" + rp.type + "/" + std::to_string(rp.res.part);
         rp.tmpl = rp.type == "keen::ecs::TemplateResource";
         DocPatch dp{d.owner, d.key, {}, {}};
+        dp.personal = doc.contains("personal") && doc["personal"].get<bool>();  // a boolean (checked above)
         dp.seq = seq++;
         // every change counts against the limit: a field write, a list's append, a component added or removed
         const std::string too_many =
@@ -1673,6 +1677,7 @@ std::vector<registry::boothook::OldDoc> old_docs(const BootPlan* plan) {
         for (const DocPatch& d : rp.docs) {
             registry::boothook::OldDoc o;
             o.mod = d.mod, o.key = d.key, o.res = rp.res, o.type = rp.type;
+            o.personal = d.personal;
             for (const Set& s : d.sets) o.sets.emplace_back(s.path, s.value);
             for (const StructOp& op : d.ops) {
                 if (op.op == '+' || op.op == 'c' || op.op == '-')

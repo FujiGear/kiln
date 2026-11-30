@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include "../gamedata.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -379,8 +380,23 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
     const map::RegMap& rm = m.regmap();
     const Schema& schema = m.schema();
     std::map<FieldRef, Value> lists;  // a list's value as the old documents leave it so far
+    // EMBER #11: the same without the personal documents' element writes (what a dedicated server, which skips them, composes), and
+    // the last personal document that wrote each list (its mod, "<mod>/<key>")
+    std::map<FieldRef, Value> shared_lists;
+    std::map<FieldRef, std::pair<std::string, std::string>> personal_writer;
     for (const OldDoc& d : docs) {
         const std::string doc_id = d.mod + "/" + d.key;
+        // EMBER #11: every row a personal document gives (its old-path rows and entry marks, or the batch and marks of a mod built for
+        // the Gate) is a personal contribution (OldWrite::personal), whichever way below takes it
+        struct PersonalRows {
+            std::vector<OldWrite>& out;
+            size_t from;
+            bool on;
+            ~PersonalRows() {
+                if (on)
+                    for (size_t k = from; k < out.size(); ++k) out[k].personal = true;
+            }
+        } personal_rows{out, out.size(), d.personal};
         // G4: a mod built for the Gate: its registry edits, or (no registry form) a resource patch below every registry edit, as
         // for an older mod; registry.json's frontEnds names it with the reason (its entry mark's front_why)
         std::string gate_why;
@@ -472,6 +488,34 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                     w.list_values = std::move(vals);
                     out.push_back(std::move(w));
                 };
+                // An element or leaf write of a list as its whole value after it (below). EMBER #11: over a list a personal document
+                // changed before, a shared document's row is the list without that change (what a server composes; the join reads it),
+                // and the personal document's row follows with the value here, so this game's list is the same as before.
+                auto list_rows = [&](const FieldRef& ref, Value& cur, const std::function<Value(Value)>& step) {
+                    const Value next = step(cur);
+                    cur = next;
+                    Value& shared = shared_lists.at(ref);
+                    Op whole;
+                    whole.set = true;
+                    if (d.personal) {
+                        personal_writer[ref] = {d.mod, doc_id};
+                        whole.value = next;
+                        return push(ref, std::move(whole), ListOp::None, {});
+                    }
+                    shared = step(shared);
+                    whole.value = shared;
+                    push(ref, std::move(whole), ListOp::None, {});
+                    if (shared == next) return;
+                    if (candidate) not_front("a personal document changes " + ref.registry + "." + ref.field + " before it");
+                    OldWrite again;
+                    again.kind = WriterKind::OldPatch;
+                    std::tie(again.mod, again.who) = personal_writer.at(ref);
+                    again.field = ref;
+                    again.op.set = true;
+                    again.op.value = next;
+                    again.personal = true;
+                    out.push_back(std::move(again));
+                };
                 // the entries this document writes, whatever their paths map to (an entry mark, kind OldPatch with no field):
                 // the live back-end's drift probe (drift.h) takes a change there for Kiln's own patch, never for another
                 // loader's, since many paths (formula inputs, lists of structs, "[*]" over a registry's elements) have no
@@ -528,6 +572,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                                 auto base = m.value(regname, i, fname, &why);
                                 if (!base || base->kind != Value::List) continue;
                                 cur = lists.emplace(ref, *base).first;
+                                shared_lists[ref] = *base;
                             }
                             Op op;
                             FieldSpec el = *f;
@@ -538,16 +583,13 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                             }
                             ++scalars;
                             front_field(fname, *f, row, &op);
-                            Value next = cur->second;
-                            for (size_t k = 0; k < next.list.size(); ++k) {
-                                if (ix != "*" && ix != std::to_string(k)) continue;
-                                next.list[k] = apply_op(op, next.list[k], el);
-                            }
-                            cur->second = next;
-                            Op whole;
-                            whole.set = true;
-                            whole.value = next;
-                            push(ref, std::move(whole), ListOp::None, {});
+                            list_rows(ref, cur->second, [&](Value next) {
+                                for (size_t k = 0; k < next.list.size(); ++k) {
+                                    if (ix != "*" && ix != std::to_string(k)) continue;
+                                    next.list[k] = apply_op(op, next.list[k], el);
+                                }
+                                return next;
+                            });
                         } else if (row.conv == "list" && f->element == FieldType::Struct && rest.rfind(p0 + "[", 0) == 0) {
                             // G4: a leaf of a list's elements ("buildzoneSizesPerAltarLevel[*].x", More Flame Altars' build area):
                             // the list's whole value after it, as for a plain list's element
@@ -568,6 +610,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                                 auto base = m.value(regname, i, fname, &why);
                                 if (!base || base->kind != Value::List) continue;
                                 cur = lists.emplace(ref, *base).first;
+                                shared_lists[ref] = *base;
                             }
                             Op op;
                             if (!op_for(*leaf_row, *lf, lf->type, svalue, &op)) {
@@ -577,18 +620,15 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                             ++scalars;
                             front_field(fname, *f, row, &op);
                             front_field(fname + "[]." + leaf, *lf, *leaf_row, nullptr);
-                            Value next = cur->second;
-                            for (size_t k = 0; k < next.list.size(); ++k) {
-                                if (ix != "*" && ix != std::to_string(k)) continue;
-                                Value& e = next.list[k];
-                                for (size_t q = 0; q < e.keys.size(); ++q)
-                                    if (e.keys[q] == leaf) e.list[q] = apply_op(op, e.list[q], *lf);
-                            }
-                            cur->second = next;
-                            Op whole;
-                            whole.set = true;
-                            whole.value = next;
-                            push(ref, std::move(whole), ListOp::None, {});
+                            list_rows(ref, cur->second, [&](Value next) {
+                                for (size_t k = 0; k < next.list.size(); ++k) {
+                                    if (ix != "*" && ix != std::to_string(k)) continue;
+                                    Value& e = next.list[k];
+                                    for (size_t q = 0; q < e.keys.size(); ++q)
+                                        if (e.keys[q] == leaf) e.list[q] = apply_op(op, e.list[q], *lf);
+                                }
+                                return next;
+                            });
                         }
                     }
                     if (candidate && scalars != 1) not_front(scalars ? "a value it sets is more than one registry field" : "a value it sets has no registry field on this game build");
@@ -641,6 +681,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                         front_field(fname, *f, row, nullptr);
                         listed = true;
                         lists.erase(FieldRef{regname, (*es)[i].id, fname});
+                        shared_lists.erase(FieldRef{regname, (*es)[i].id, fname});
                         push({regname, (*es)[i].id, fname}, Op{}, o.op == 'x' ? ListOp::Clear : o.op == 'r' ? ListOp::Replace : ListOp::Append, std::move(vals));
                     }
                     unlisted();
@@ -668,7 +709,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
         if (!any_field) not_front("it sets no value a registry field holds");
         if (front_why.empty()) {
             for (size_t k = first; k < out.size(); ++k)
-                if (!out[k].field.field.empty()) out[k].front = true;
+                if (!out[k].field.field.empty() && out[k].who == doc_id) out[k].front = true;
             continue;
         }
         // the verdict rides on the document's entry mark (the stage reads it for the report); a document no registry entry
@@ -832,6 +873,7 @@ std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string
             for (const OldDoc::List& l : d.lists) lists.push_back({std::string(1, l.op), l.path, l.values});
             json one = {d.mod, d.key, guid + key, d.type, sets, lists};
             if (d.generation) one.push_back({{"gate", d.generation}});  // G4: a mod built for the Gate's document composes otherwise
+            if (d.personal) one.push_back({{"personal", true}});  // EMBER #11: so is a personal one (left out when false: keys as before)
             a.push_back(std::move(one));
         }
         return kiln::boot_gd::hex_of(kiln::boot_gd::sha256("kiln-old-docs 1\n" + a.dump() + "\n" + json(fronts).dump()));

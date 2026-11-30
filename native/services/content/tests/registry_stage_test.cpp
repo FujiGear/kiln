@@ -423,6 +423,131 @@ void client_only_list_join(const std::string& dir) {
     check(run("client", 4, false, false, true)["bootSync"] == server["bootSync"], "an unwritten personal leaf does not suppress shared joins");
 }
 
+// EMBER #11 (step 2b): what a personal resource patch document becomes in the registry (a mod built before the Gate: old-path rows
+// below every registry edit; a mod built for the Gate: its registry edits, source boot:<key>) applies here as before and stays in
+// the local report and plan and keys the plan cache, but counts in no join output (kiln.registry.boot's values, field and order
+// hashes, refusal checks): a dedicated server skips the document, so the join takes the chain composed without it.
+void personal_docs_join(const std::string& dir) {
+    struct Opt {
+        std::string side = "client";
+        bool docs = true;           // the personal documents are here (a dedicated server skips them: false)
+        bool personal = true;       // ...and marked personal (false: the same documents, shared)
+        int old_cap = 55;           // generation 0 looks/cap: playerLevelCap, below mod a's levelCap x2
+        int gate_points = 1;        // generation 1 looks/points: skillPointsPerLevel +gate_points, above mod a's x3...
+        double gate_x = 2;          // ...and buildzoneSizesPerAltarLevel[*].x x gate_x
+        double old_z = 3;           // generation 0 looks/zones: buildzoneSizesPerAltarLevel[*].z x old_z, before walls/zones
+        int shared_points = 3;      // mod a: skillPointsPerLevel x shared_points
+        double shared_y = 45;       // mod a: buildzoneSizesPerAltarLevel[0].y
+        double wall_z = 70;         // generation 0 walls/zones (shared): buildzoneSizesPerAltarLevel[1].z
+        Files* files = nullptr;     // a data folder kept across starts (the plan cache); null: a fresh one
+        bool* hit = nullptr;        // this start took its composition from a kept plan
+    };
+    auto docs_of = [](const Opt& o) {
+        auto doc = [&](const std::string& mod, const std::string& key, json sets, uint8_t generation, bool personal) {
+            boothook::OldDoc d;
+            d.mod = mod, d.key = key, d.res = key_of(kBalance, "keen::BalancingTable"), d.type = "keen::BalancingTable";
+            for (auto& [path, value] : sets.items()) d.sets.emplace_back(path, value);
+            d.generation = generation;
+            d.personal = personal;
+            return d;
+        };
+        std::vector<boothook::OldDoc> docs;
+        if (o.docs) {
+            docs.push_back(doc("looks", "cap", {{"playerLevelCap", o.old_cap}}, 0, o.personal));
+            docs.push_back(doc("looks", "zones", {{"buildzoneSizesPerAltarLevel[*].z", {{"mul", o.old_z}}}}, 0, o.personal));
+        }
+        docs.push_back(doc("walls", "zones", {{"buildzoneSizesPerAltarLevel[1].z", o.wall_z}}, 0, false));
+        if (o.docs)
+            docs.push_back(doc("looks", "points", {{"skillPointsPerLevel", {{"add", o.gate_points}}}, {"buildzoneSizesPerAltarLevel[*].x", {{"mul", o.gate_x}}}}, 1,
+                               o.personal));
+        return docs;
+    };
+    auto run = [&](const Opt& o) {
+        Files fresh;
+        Files& files = o.files ? *o.files : fresh;
+        files.log.clear();
+        TreeView view = world();
+        files.data["ids-" + o.side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = o.side;
+        e.prepare_live = true;
+        e.data = [o](const Schema& schema) {
+            const json edits = json::array({{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", {{"mul", 2}}}},
+                                            {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"mul", o.shared_points}}}},
+                                            {{"registry", "balance"}, {"select", "game:balance"}, {"field", "buildzoneSizesPerAltarLevel[0].y"}, {"op", o.shared_y}}});
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+        };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"walls","version":"1"},{"mod":"a","version":"1","registry":true},{"mod":"looks","version":"1","gate":1}])");
+        const auto docs = docs_of(o);
+        const auto boot = r.run([docs](model::Model& m) { return boothook::old_writes(docs, m); }, {}, {}, boothook::docs_key(docs, {}));
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        r.finish(outcomes);
+        if (o.hit) {
+            *o.hit = false;
+            for (const auto& l : files.log) *o.hit = *o.hit || l.find("registry: plan cache: this start's inputs have a kept plan") != std::string::npos;
+        }
+        const json report = json::parse(files.report);
+        check(report["counts"]["refused"] == 0, "nothing refused: " + report["refused"].dump());
+        check(report.contains("bootSync") && report["bootSync"].is_object(), "the registry part is published: " + report.dump().substr(0, 400));
+        return report;
+    };
+    auto with = [](std::function<void(Opt&)> f) { Opt o; f(o); return o; };
+    const json server = run(with([](Opt& o) { o.side = "server"; o.docs = false; }));
+    const json client = run({});
+    check(server["bootSync"]["fields"].contains("balance.levelCap") && server["bootSync"]["fields"].contains("balance.skillPointsPerLevel") &&
+              server["bootSync"]["fields"].contains("balance.buildzoneSizesPerAltarLevel"),
+          "the shared edits' fields are compared: " + server["bootSync"].dump());
+    // a field with shared and personal contributions joins on its shared-only composition (generation 0 below, generation 1 above;
+    // a scalar and a list; a personal old document before a shared one on the same list)
+    check(client["bootSync"] == server["bootSync"], "personal documents change no join output: " + client["bootSync"].dump() + " vs " + server["bootSync"].dump());
+    check(client["fields"] != server["fields"], "they apply here: the local report has their values");
+    // add, change, remove: the local values follow, the join does not
+    const json changed = run(with([](Opt& o) { o.old_cap = 56; o.gate_points = 2; o.gate_x = 3; o.old_z = 4; }));
+    check(changed["fields"] != client["fields"], "a changed personal document changes the local values");
+    check(changed["bootSync"] == client["bootSync"], "a changed personal document changes no values, field or order hash");
+    const json removed = run(with([](Opt& o) { o.docs = false; }));
+    check(removed["bootSync"] == client["bootSync"] && removed["fields"] != client["fields"], "a removed personal document: the same join, other local values");
+    // the marker is what keeps them out: the same documents shared count, and a shared change still changes the join
+    const json shared_docs = run(with([](Opt& o) { o.personal = false; }));
+    check(shared_docs["bootSync"]["values"] != server["bootSync"]["values"], "the same documents unmarked count in the join");
+    for (const auto& [what, opt] : std::vector<std::pair<std::string, Opt>>{{"a shared registry edit", with([](Opt& o) { o.shared_points = 4; })},
+                                                                          {"a shared list leaf", with([](Opt& o) { o.shared_y = 46; })},
+                                                                          {"a shared old document", with([](Opt& o) { o.wall_z = 71; })}}) {
+        const json s = run(opt);
+        check(s["bootSync"]["values"] != client["bootSync"]["values"], what + " changes the join values");
+        Opt on_server = opt;
+        on_server.side = "server", on_server.docs = false;
+        check(s["bootSync"] == run(on_server)["bootSync"], what + ": client and server still agree");
+    }
+    check(client["bootSync"]["fields"]["balance.levelCap"] == run(with([](Opt& o) { o.wall_z = 71; }))["bootSync"]["fields"]["balance.levelCap"],
+          "a shared change of one field leaves another field's digest");
+    // the cache identity: the marker keys the old documents, so a start that turns it on or off composes again; a kept plan's
+    // start (cold, then cached) gives the same join and the same local report
+    {
+        Opt o;
+        const auto docs = docs_of(o);
+        Opt off = o;
+        off.personal = false;
+        check(boothook::docs_key(docs, {}) != boothook::docs_key(docs_of(off), {}), "docs_key: the personal marker is part of a document's identity");
+        Files kept;
+        bool hit = true;
+        o.files = &kept, o.hit = &hit;
+        const json cold = run(o);
+        check(!hit, "the first start composes");
+        const json cached = run(o);
+        check(hit, "the second start takes the kept plan");
+        check(cached["bootSync"] == cold["bootSync"] && cached["bootSync"] == server["bootSync"], "cold and cached starts give the same join");
+        check(cached["fields"] == cold["fields"], "cold and cached starts give the same local values");
+        off.files = &kept, off.hit = &hit;
+        const json flipped = run(off);
+        check(!hit, "turning the marker off composes again (another plan key)");
+        check(flipped["bootSync"] == shared_docs["bootSync"], "...and the documents count again");
+    }
+}
+
 void client_only_report_is_additive() {
     const Schema schema = generated_schema(); Result result; ReportMeta meta;
     Refusal bad{"bad", "content/bad.json", Stage::Alter, 7, "existing refusal", "", "balance", "game:balance", "levelCap"};
@@ -4042,7 +4167,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

@@ -568,8 +568,23 @@ void personal_patches() {
     issue = {}; issue.size = sizeof(issue);
     auto plan = prepare(docs_of({{"a", "many-local", many}, {"a", "shared", shared}}), &issue);
     check(plan.ok && static_cast<const BootPlan*>(plan.plan)->sets == 1, "personal changes consume no server budget");
-    if (plan.ok) plan.destroy(plan.plan);
+    // step 2b: the registry stage's old documents come from the plan, so a dedicated server hands it no personal one
+    if (plan.ok) {
+        const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+        check(below.size() == 1 && below[0].key == "shared" && !below[0].personal, "a server's registry stage sees no personal old document");
+        plan.destroy(plan.plan);
+    }
+    // a client hands both over, each with its own marker
     process_side = KILN_SIDE_CLIENT;
+    issue = {}; issue.size = sizeof(issue);
+    plan = prepare(docs_of({{"a", "local-look", personal}, {"a", "shared", shared}}), &issue);
+    check(plan.ok, "a client prepares both");
+    if (plan.ok) {
+        const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+        check(below.size() == 2 && below[0].key == "local-look" && below[0].personal && below[1].key == "shared" && !below[1].personal,
+              "a client's old documents carry each document's personal marker");
+        plan.destroy(plan.plan);
+    }
 }
 
 void personal_file_shadowing() {
@@ -591,6 +606,18 @@ void personal_file_shadowing() {
         run(docs_of({{"a", "same-key", shared}}));
         check(faults.empty() && (side == KILN_SIDE_SERVER ? put_count == 0 : put_count == 1 && patched.value == 21),
               "a winning personal file shadows shared staged work on both sides (no resurrection on a server)");
+        // step 2b: nor in the registry stage's old documents: the file's personal document alone (a client), or nothing (a server)
+        issue = {}; issue.size = sizeof(issue);
+        auto plan = prepare(docs_of({{"a", "same-key", shared}}), &issue);
+        check(plan.ok, "the shadowing plan prepares");
+        if (plan.ok) {
+            const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+            check(side == KILN_SIDE_SERVER ? below.empty()
+                                           : below.size() == 1 && below[0].key == "same-key" && below[0].personal && below[0].sets.size() == 1 &&
+                                                 below[0].sets[0].second == 21,
+                  "the shadowed staged document is no old document of the registry stage either");
+            plan.destroy(plan.plan);
+        }
         // The shadowed marker is not validated: only the winning document decides locality.
         auto bad = personal;
         bad["personal"] = "not a boolean";

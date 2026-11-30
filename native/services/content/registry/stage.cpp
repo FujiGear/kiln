@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: the stage runner (stage.h).
 #include "stage.h"
+#include "boot_hooks.h"
 #include "saves.h"
 #include "archive_journal.h"
 #include "replay.h"
@@ -697,6 +698,11 @@ struct Runner::Impl {
     // front-ends (compose.h OldWrite::front): this start's candidates ("<mod>/<key>", the resource's type) and what became of each
     std::vector<std::pair<std::string, std::string>> front_candidates;
     std::vector<FrontEnd> fronts;
+    // EMBER #11: this start's personal resource patch documents as their contributions are named: an old path's rows by
+    // "<mod>/<key>" (ChainRow::who), a mod built for the Gate's registry edits by their mod and source boot:<key> (ChainRow, Refusal).
+    // Taken from the old rows (OldWrite::personal), so a start on a kept plan has the same.
+    std::set<std::string> personal_docs;
+    std::set<std::pair<std::string, std::string>> personal_edits;
     std::map<std::string, uint64_t> edits_by_mod;
     // plans (registry-rollback): plans/index.json as this start read it (the last good plan, the plan the last world ran on),
     // and the plan this start runs on when a rollback applied (its hash and its own "previous")
@@ -2144,6 +2150,14 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.log_notes(*m);
     }
     if (!m) lap(&d.times.base);
+    d.personal_docs.clear();
+    d.personal_edits.clear();
+    for (const OldWrite& w : old)
+        if (w.personal && !w.who.empty()) {
+            d.personal_docs.insert(w.who);
+            if (w.who.size() > w.mod.size() && w.who.compare(0, w.mod.size() + 1, w.mod + "/") == 0)
+                d.personal_edits.insert({w.mod, boothook::edits_source(w.who.substr(w.mod.size() + 1))});
+        }
     d.decl().base_into(&base);  // G13: the declared registries' entries (the declarations', their binders')
     // compose, then the saves check of restart fields (saves.h; the live back-end checks every live write over the value under
     // it): an edit the saves refuse is taken out before the boot back-end writes anything. A plan a rollback starts on is
@@ -2818,8 +2832,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 d.log(0, "registry: " + x.mod + "'s " + x.key + " stays a resource patch: " + x.why);
         }
         d.meta.front_ends = front_rows.empty() ? json(nullptr) : std::move(front_rows);
-        // One eligibility rule for refusal checks, values, per-field hashes and contribution/order hashes.
-        auto joins = [&](const std::string& registry, const std::string& field) {
+        // One eligibility rule for refusal checks, values, per-field hashes and contribution/order hashes: a field (or a list's leaf)
+        // whose client needs its own copy, written by a contribution that is not local. EMBER #11: local is a personal resource patch
+        // document's contribution (personal below): it applies here, a dedicated server skips the document.
+        auto joins = [&](const std::string& registry, const std::string& field, bool local = false) {
+            if (local) return false;
             auto reg = d.rm.registries.find(registry);
             if (reg == d.rm.registries.end()) return false;
             std::string g = generic_path(field);
@@ -2833,6 +2850,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         auto row_field = [](const FieldRef& ref, const ChainRow& c) {
             return c.element.on && !c.element.leaf.empty() ? c.element.list + "[]." + c.element.leaf : ref.field;
         };
+        // EMBER #11: a personal document's contribution: an old path's row of it, or a registry edit it became (a refused one too)
+        auto personal = [&](const std::string& mod, const std::string& who, const std::string& source) {
+            return d.personal_docs.count(who) != 0 || d.personal_edits.count({mod, source}) != 0;
+        };
+        auto personal_row = [&](const ChainRow& c) { return personal(c.mod, c.who, c.source); };
         for (const BootOutcome& o : outcomes) {
             auto fo = d.result.fields.find(o.field);
             if (fo == d.result.fields.end()) continue;
@@ -2906,12 +2928,14 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         for (const Refusal& x : d.result.refused) {
             if (!not_compared.empty()) break;
             if (client_only_skip(x) || x.mod.empty() || one_side(x.mod) || !ran.count(x.mod) || x.source == "kiln.settings") continue;
-            if (x.registry.empty()) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
-            else if (!x.raw && !x.field.empty() && joins(x.registry, x.field))
+            const bool local = personal(x.mod, std::string(), x.source);
+            if (x.registry.empty()) {
+                if (!local) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
+            } else if (!x.raw && !x.field.empty() && joins(x.registry, x.field, local))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
         }
         for (const auto& [ref, fo] : d.boot_fields) {
-            auto joined_row = [&](const ChainRow& c) { return joins(ref.registry, row_field(ref, c)); };
+            auto joined_row = [&](const ChainRow& c) { return joins(ref.registry, row_field(ref, c), personal_row(c)); };
             auto shared_edit = [&](const ChainRow& c) { return joined_row(c) && side_both_edit(c); };
             if (!written.count(ref)) {
                 // a refused write left d.result (the refusal scan above names it); this one no write reached at all
@@ -2933,16 +2957,40 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                                        : ref.text() + " is written by mod " + foreign->mod + " (side " + d.sides[foreign->mod] + ") and edited by a side-both mod";
                 continue;
             }
+            // EMBER #11: a field with a personal contribution joins on its chain composed without it, row by row as compose did it
+            // (what a dedicated server, which skips the document, composes); any other keeps the values this start wrote
+            Value joined = fo.result;
+            std::vector<Value> after(fo.chain.size());
+            if (std::any_of(fo.chain.begin(), fo.chain.end(), personal_row)) {
+                const FieldSpec& spec = *d.schema.registry(ref.registry)->field(ref.field);  // joins() found it
+                Value v = fo.base, game = fo.base;  // game: compose.cpp game_value, the base and the rows below every edit
+                bool below = true;
+                for (size_t i = 0; i < fo.chain.size(); ++i) {
+                    const ChainRow& c = fo.chain[i];
+                    if (!personal_row(c)) {
+                        below = below && (c.kind == WriterKind::ArchiveWriter || c.kind == WriterKind::OldPatch || (c.kind == WriterKind::Registry && c.stand_in));
+                        ChainRow r = c;
+                        if (r.op.base_game) r.game_base = game;
+                        v = evaluate({r}, v, spec);
+                        if (below) game = v;
+                    }
+                    after[i] = v;
+                }
+                joined = v;
+            } else {
+                for (size_t i = 0; i < fo.chain.size(); ++i) after[i] = fo.chain[i].after;
+            }
             bool edited = false;
-            for (const auto& c : fo.chain) {
+            for (size_t i = 0; i < fo.chain.size(); ++i) {
+                const ChainRow& c = fo.chain[i];
                 if (c.kind != WriterKind::Registry || !joined_row(c)) continue;
                 edited = true;
                 auto& edits = contributions[c.mod];
                 if (edits.is_null()) edits = json::array();
-                edits.push_back({ref.registry, ref.id, ref.field, stage_name(c.stage), join_value(ref, c.after)});
+                edits.push_back({ref.registry, ref.id, ref.field, stage_name(c.stage), join_value(ref, after[i])});
             }
             if (edited) {
-                const json value = join_value(ref, fo.result);
+                const json value = join_value(ref, joined);
                 values.push_back({ref.registry, ref.id, ref.field, value});
                 json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
                 if (rows.is_null()) rows = json::array();
