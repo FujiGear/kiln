@@ -361,8 +361,8 @@ public sealed class LibraryTests
     }
 
     /// <summary>Back on the Mods page, before the shell's own steps: a search box that has the focus and a term clears the
-    /// term (the box only holds the shell's keys while it is typed in); the detail pane goes back to the list; else the
-    /// shell's (the directory's route, the rail, close).</summary>
+    /// term (typed in, the box has Esc / B itself and the shell waits: UiWidgets.HeldBack); the detail pane goes back to the
+    /// list; else the shell's (the directory's route, the rail, close).</summary>
     [Fact]
     public void BackClearsAFocusedSearchThenLeavesTheDetail()
     {

@@ -62,7 +62,7 @@ internal sealed partial class PageMods : IKilnPage
 
     // focus and keys this frame
     private bool _focusRow, _focusEngine, _focusTabs, _focusEntries;
-    private bool _searchFocused, _searchTyping, _detailFocused;
+    private bool _searchFocused, _searchTyping, _engineOpen, _detailFocused;
 
     /// <summary>The library's model (tests, the preview).</summary>
     internal ModsLibrary Library => _lib;
@@ -227,9 +227,10 @@ internal sealed partial class PageMods : IKilnPage
     // X clears it there)
     private void Shortcuts(UiDraw ui, ShellPageContext ctx)
     {
-        // nothing while the shell's confirmation is up (it has the input; Letter already says no then), nor while the page
-        // holds the keys (the engine selector's list is open, a field is typed in)
-        if (ctx.ModalUp || ctx.HoldsKeys || _searchFocused || ctx.Route == EntriesRoute || SettingsOf(_lib.Selected) is not { } owner) return;
+        // nothing while the shell's confirmation is up (it has the input; Letter already says no then), the engine selector's
+        // list is open, or the page holds the keys (a ShroudForge field typed in)
+        if (ctx.ModalUp || ctx.HoldsKeys || _searchFocused || _engineOpen || ctx.Route == EntriesRoute ||
+            SettingsOf(_lib.Selected) is not { } owner) return;
         if (ctx.Letter('S') || ui.KeyPressed(UiKey.GamepadX)) OpenSettings(ctx, owner);
     }
 
@@ -337,13 +338,12 @@ internal sealed partial class PageMods : IKilnPage
         ui.PlaceNextWidget(r.X + U(LineX), y, x1 - selectW - U(SelectGap), y + U(ControlH));
         ui.SearchField("##kiln.mods.search", ref search, KilnText.T("modspage.search"));
         var st = ui.LastWidget;
+        // (typed in, the box has Esc / B and the shell waits by itself: UiWidgets.HeldBack; only focused with a term, Back
+        // clears it: Back)
         if (st.Focused || st.Active)
         {
             _searchFocused = true;
             Reported(ctx, FocusList, false);
-            // typing (Esc clears the term, then leaves: the box's own): the shell's keys wait. Only focused, with a term,
-            // Back clears it (Back) and LB / RB, Q / E stay the shell's.
-            if (st.Active) ctx.HoldKeys();
         }
         _searchTyping = st.Active;
 
@@ -356,7 +356,7 @@ internal sealed partial class PageMods : IKilnPage
         }
         ui.Dropdown("##kiln.mods.engine", ref engine, _engines);
         st = ui.LastWidget;
-        if (st.Active) ctx.HoldKeys();  // the list is open: Esc / B closes it, not the page
+        _engineOpen = st.Active;  // its list is open: Esc / B close it (the shell waits by itself), X / S wait (Shortcuts)
         if (st.Focused) Reported(ctx, FocusEngine, false);
 
         var tab = (int)_lib.Tab;
