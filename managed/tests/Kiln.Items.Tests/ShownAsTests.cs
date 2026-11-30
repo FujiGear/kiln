@@ -206,6 +206,23 @@ public sealed class ShownAsTests : IDisposable
     }
 
     [Fact]
+    public void A_client_finds_the_data_of_a_mod_s_item_defined_after_the_game_s_list_was_read()
+    {
+        // a client that joined another's world reads the flags from the item's ItemInfo resource: a game item's GUID from
+        // the game's list, a kiln.content item's from kiln.content's own listing when it came after that list was read
+        var block = Guid.NewGuid();
+        var clone = new ItemId(0xdeadbeef);
+        var cloneGuid = Guid.NewGuid();
+        DefinedNames.GuidOverride = id => id == clone.Value ? cloneGuid : null;
+        Assert.False(GameNames.DataReady(wait: true));                                    // no resources in a host test: no list
+        Assert.Null(ShownItems.ResourceGuid(clone.Value));                                // without the game's list: asked again later
+        GameNames.UseForTests(GameNameLayout.Measured, new() { [TerrainBlock.Value] = block }, new(), new(), "en-us", texts: null);
+        Assert.Equal(block, ShownItems.ResourceGuid(TerrainBlock.Value));
+        Assert.Equal(cloneGuid, ShownItems.ResourceGuid(clone.Value));
+        Assert.Null(ShownItems.ResourceGuid(0x1234));                                     // neither: no data to read
+    }
+
+    [Fact]
     public void A_client_reads_the_flags_from_the_item_s_own_data()
     {
         // what a client that joined another's world reads: keen::ItemInfo.flags (+0x5d8 on 26430625) of the item's resource
