@@ -4,7 +4,8 @@
 // queue keeps order and stops at the first refusal; 2 age and gone peers drop; 3 the frame bound holds also behind a
 // peer's earlier frames; 4 the shutdown line drops what waits and closes both roles for good; 5 the shutdown begins
 // while a flush is sending: nothing more goes out; 6 the server world's stop closes the server role until the next
-// start; 7 threads: queue, flush and the shutdown line at once.
+// start; 7 threads: queue, flush and the shutdown line at once; 9 a peer the game has refused for longer than the stuck
+// bound (a frozen client) holds back only its own frames, not the other peers' (jace-net).
 #include <atomic>
 #include <cstdio>
 #include <map>
@@ -34,12 +35,13 @@ struct Wire {
     std::map<uint32_t, int> dropped;
     int refuse_after = 1 << 30;                       // the game refuses from this send on
     std::map<uint32_t, bool> gone;
+    std::map<uint32_t, bool> frozen;                  // the game refuses this peer's frames (its budget never frees)
     int calls = 0;
     Outbound::SendFn send() {
         return [this](uint32_t peer, const uint8_t* d, size_t) {
             ++calls;
             if (gone[peer]) return Outbound::Sent::Never;
-            if (static_cast<int>(sent.size()) >= refuse_after) return Outbound::Sent::Later;
+            if (frozen[peer] || static_cast<int>(sent.size()) >= refuse_after) return Outbound::Sent::Later;
             sent.push_back({peer, d[0]});
             return Outbound::Sent::Ok;
         };
@@ -168,6 +170,47 @@ void t7_threads() {
     }
 }
 
+void t9_stuck_peer() {
+    Outbound o(100, 2000);  // the stuck bound kiln.net runs with (250 ms)
+    q(o, 0x81, 0, 0);  // the frozen client's frame
+    q(o, 0x82, 1, 10);
+    q(o, 0x81, 2, 20);
+    q(o, 0x83, 3, 30);
+    Wire w;
+    w.frozen[0x81] = true;
+    auto f = o.flush(100, w.send(), w.drop());
+    CHECK(w.calls == 1 && f.sent == 0 && o.pending() == 4, "a fresh refusal still stops the rest (%d calls, %zu sent)", w.calls, f.sent);
+    f = o.flush(300, w.send(), w.drop());
+    CHECK(f.sent == 2 && w.sent.size() == 2 && w.sent[0] == std::make_pair(0x82u, uint8_t{1}) && w.sent[1] == std::make_pair(0x83u, uint8_t{3}),
+          "refused for 300 ms: the other peers' frames go past it (%zu sent)", f.sent);
+    CHECK(w.calls == 4 && f.kept == 2 && o.pending() == 2, "its own later frame waits untried behind it (%d calls, %zu kept)", w.calls, f.kept);
+    q(o, 0x82, 4, 310);
+    f = o.flush(320, w.send(), w.drop());
+    CHECK(f.sent == 1 && w.sent.back() == std::make_pair(0x82u, uint8_t{4}) && o.pending() == 2, "a frame queued behind it later goes too");
+    // a young frame of another peer refused behind the stuck one: the game's budget for this step, the rest waits
+    q(o, 0x82, 5, 390);
+    q(o, 0x83, 6, 390);
+    w.refuse_after = static_cast<int>(w.sent.size());
+    const int calls = w.calls;
+    f = o.flush(400, w.send(), w.drop());
+    CHECK(f.sent == 0 && w.calls == calls + 2 && o.pending() == 4, "after the stuck peer a fresh refusal stops the rest (%d calls)", w.calls - calls);
+    // the client thaws: its frames go in their order, then the others'
+    w.frozen[0x81] = false;
+    w.refuse_after = 1 << 30;
+    f = o.flush(500, w.send(), w.drop());
+    const size_t n = w.sent.size();
+    CHECK(f.sent == 4 && o.pending() == 0 && n == 7 && w.sent[3] == std::make_pair(0x81u, uint8_t{0}) && w.sent[4] == std::make_pair(0x81u, uint8_t{2}),
+          "its frames in order, then the rest (%zu sent)", f.sent);
+    // still frozen past the age bound: its frames drop, nobody else's
+    w.frozen[0x81] = true;
+    q(o, 0x81, 7, 1000);
+    q(o, 0x81, 8, 1040);
+    q(o, 0x82, 9, 2900);
+    f = o.flush(3050, w.send(), w.drop());
+    CHECK(f.dropped == 2 && w.dropped[0x81] == 2 && f.sent == 1 && w.sent.back() == std::make_pair(0x82u, uint8_t{9}) && o.pending() == 0,
+          "older than 2 s: the frozen peer's frames drop, the other's goes (%zu dropped, %zu sent)", f.dropped, f.sent);
+}
+
 }  // namespace
 
 int main() {
@@ -178,6 +221,7 @@ int main() {
     t5_shutdown_during_flush();
     t6_world_stop();
     t7_threads();
+    t9_stuck_peer();
     std::printf("outbound host: %s %d checks\n", g_failures ? "FAIL" : "PASS", g_checks);
     return g_failures ? 1 : 0;
 }

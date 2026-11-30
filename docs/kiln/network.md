@@ -587,7 +587,10 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   loop ran: Kiln read them there` in kiln.log (the first, then every 1000th). A build without the sites logs `no hold on
   channel 12` and behaves as before (docs/re/network.md "The game's loops read channel 12 too").
 - A frame the game refuses for now (its bandwidth budget) waits in the server's retry queue, in order behind that
-  peer's earlier frames, for at most 2 s; at most 8192 frames wait in all. `SendTo` has already returned true for a frame
+  peer's earlier frames, for at most 2 s; at most 8192 frames wait in all. A fresh refusal holds the frames queued
+  after it for every peer until the next retry; a frame still refused 250 ms after it was queued (a frozen client)
+  holds back only that peer's frames, and the other peers' go past it (before 0.2.0-dev.32's next patch it held them
+  all until they expired too). `SendTo` has already returned true for a frame
   that waits. If the game still refuses it after 2 s, or the peer is gone, the frame is dropped and the sender is not
   told: it only counts in `NetworkStatus.SendFailures` and in the peer's "refused by the game" in kiln.log's traffic
   line. `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192

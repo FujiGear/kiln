@@ -4,7 +4,8 @@
 //    either role, and drops what waits; from the server world's stop until the next one starts, the server role sends
 //    nothing (the GameServer and its sockets are going away);
 //  - the retry queue: frames the game refused for now (its bandwidth budget, a full session allocator), in order,
-//    bounded in frames and in age, retried on the server thread.
+//    bounded in frames and in age, retried on the server thread; a peer refused for longer than the stuck bound (a
+//    frozen client) holds back only its own frames.
 // Thread rule: any thread; the send callback of flush is called without Outbound's lock held.
 #pragma once
 #include <atomic>
@@ -19,7 +20,11 @@ namespace knet {
 
 class Outbound {
 public:
-    Outbound(size_t max_frames, uint64_t max_age_ms) : max_frames_(max_frames), max_age_ms_(max_age_ms) {}
+    // A frame the game still refuses this long after it was queued is its peer's own trouble (a frozen client), not the
+    // game's budget for this step: see flush.
+    static constexpr uint64_t kStuckMs = 250;
+    Outbound(size_t max_frames, uint64_t max_age_ms, uint64_t stuck_ms = kStuckMs)
+        : max_frames_(max_frames), max_age_ms_(max_age_ms), stuck_ms_(stuck_ms) {}
 
     // The game's shutdown began: from now on nothing is sent and every queued frame is dropped. True the first time;
     // *dropped = the frames that were waiting then.
@@ -45,7 +50,9 @@ public:
     struct Flush {
         size_t sent = 0, dropped = 0, kept = 0;
     };
-    // Sends what waits, in order: the first frame refused for now stops the rest (they keep their order); a frame that
+    // Sends what waits, in order: the first frame refused for now stops the rest (they keep their order), unless it was
+    // queued at least the stuck bound ago: then only that peer's later frames wait behind it (untried, in their order)
+    // and the other peers' go on, so one frozen client does not hold everyone's frames until they expire; a frame that
     // waited longer than the age bound, or whose peer is gone, is dropped (dropped(peer) once per frame); once the gate
     // is closed nothing more is sent and what waits is dropped.
     Flush flush(uint64_t now_ms, const SendFn& send, const DropFn& dropped);
@@ -59,7 +66,7 @@ private:
     size_t drop_all_locked(const DropFn* dropped);
 
     const size_t max_frames_;
-    const uint64_t max_age_ms_;
+    const uint64_t max_age_ms_, stuck_ms_;
     mutable std::mutex mu_;
     std::deque<Pending> q_;
     std::atomic<bool> shutdown_{false}, server_down_{false};
