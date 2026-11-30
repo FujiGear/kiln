@@ -54,23 +54,23 @@ inline float box_sd(float x, float y, float cx, float cy, float hx, float hy, fl
 // buttons a smaller pill, the d-pad a plus (the pressed direction dark), the sticks a ring with L or R (arrows beside
 // the directional ones). Grey, like every placeholder: not the game's art, but a hint bar's layout reads true.
 
-// A 5x7 letter for the names (the ones the glyphs use), rows top first, '#' ink; null for others.
+// A 5x7 letter for the names (the ones the glyphs use): seven rows of five, top first, '#' ink; null for others.
 inline const char* pad_letter(char ch) {
     switch (ch) {
-        case 'A': return ".###.#...##...######...##...##...#";
-        case 'B': return "####.#...##...#####.#...##...#####.";
-        case 'L': return "#....#....#....#....#....#....#####";
-        case 'R': return "####.#...##...#####.#.#..#..#.#...#";
-        case 'T': return "#####..#....#....#....#....#....#..";
-        case 'X': return "#...##...#.#.#..#...#.#.#...##...#";
-        case 'Y': return "#...##...#.#.#..#....#....#....#..";
-        case 'Z': return "#####....#...#...#...#...#....#####";
-        case 'M': return "#...###.###.#.##.#.##...##...##...#";
-        case 'V': return "#...##...##...##...##...#.#.#...#..";
-        case '1': return "..#...##....#....#....#....#...###.";
-        case '2': return ".###.#...#....#...#...#...#...#####";
-        case '+': return ".......#....#..#####..#....#.......";
-        case '-': return "...............#####...............";
+        case 'A': return ".###." "#...#" "#...#" "#####" "#...#" "#...#" "#...#";
+        case 'B': return "####." "#...#" "#...#" "####." "#...#" "#...#" "####.";
+        case 'L': return "#...." "#...." "#...." "#...." "#...." "#...." "#####";
+        case 'R': return "####." "#...#" "#...#" "####." "#.#.." "#..#." "#...#";
+        case 'T': return "#####" "..#.." "..#.." "..#.." "..#.." "..#.." "..#..";
+        case 'X': return "#...#" "#...#" ".#.#." "..#.." ".#.#." "#...#" "#...#";
+        case 'Y': return "#...#" "#...#" ".#.#." "..#.." "..#.." "..#.." "..#..";
+        case 'Z': return "#####" "....#" "...#." "..#.." ".#..." "#...." "#####";
+        case 'M': return "#...#" "##.##" "#.#.#" "#.#.#" "#...#" "#...#" "#...#";
+        case 'V': return "#...#" "#...#" "#...#" "#...#" "#...#" ".#.#." "..#..";
+        case '1': return "..#.." ".##.." "..#.." "..#.." "..#.." "..#.." ".###.";
+        case '2': return ".###." "#...#" "....#" "...#." "..#.." ".#..." "#####";
+        case '+': return "....." "..#.." "..#.." "#####" "..#.." "..#.." ".....";
+        case '-': return "....." "....." "....." "#####" "....." "....." ".....";
         default: return nullptr;
     }
 }
