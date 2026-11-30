@@ -586,6 +586,57 @@
           "pattern": "48 8B 4D {preview/frame.context.disp8:d8} E8 {preview/FrameFinalize:rel32} 0F 28 B4 24 C0 11 00 00"
         }
       ]
+    },
+    "preview/PredicateResult": {
+      "comment": "Step 2b: LocalProducer+0x97 (0x140388ef7), immediately after its predicate call and before test al,al / je at +0x99. The local-player match precedes this site. This is the ONLY forced result site: never hook the shared predicate 0x1412219f0, another caller, HUD-screen state, stock options or target. Zero demand leaves every register unchanged. With demand, only AL becomes true. Static differential store proof is golden in character_preview_sigdb_test.py; common iterator bookkeeping occurs on both paths.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "48 8B 4C 24 78 0F B6 89 {preview/producer.hud_screen:d32} E8 ?? ?? ?? ?? 84 C0 0F 84 BB 02 00 00",
+          "offset": 17
+        }
+      ]
+    },
+    "@preview/LocalProducer.inputs": {
+      "comment": "Step 2b: prefix destination and the complete UI play-data publication. Only preview inputs change on the gated body; the iterator advance at +0x368 is common to both gate paths.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "48 8B 4C 24 78 48 8D 95 B8 04 00 00 4C 8B 44 24 38 48 81 C1 {preview/play.prefix:d32} 48 89 44 24 28 48 8B 44 24 70 48 89 44 24 20"
+        },
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "8B 8D B8 04 00 00 48 8B 44 24 78 89 88 {preview/play.prefix_mask:d32} 48 8B 44 24 78 8B 8D C0 04 00 00 89 88 {preview/play.selection_mask:d32} 48 8B 44 24 38 48 8B 4C 24 78 0F 10 00 0F 11 81 {preview/play.setup:d32} 0F 10 48 10 0F 11 89 10 11 00 00 F2 0F 10 40 20 F2 0F 11 81 20 11 00 00 8B 40 28 89 81 28 11 00 00"
+        }
+      ]
+    },
+    "@preview/Description.inputs": {
+      "comment": "Step 2b: stock description copies exactly 0x840 from P+0x8c0; hair/beard source offsets agree with the producer CharacterSetup copy. Read-only layout qualification.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "48 8D 8D F0 02 00 00 88 85 B4 0B 00 00 49 8D 97 {preview/play.prefix:d32} 41 B8 {preview/play.prefix_bytes:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Description",
+            "size": 5409
+          },
+          "pattern": "41 8B 87 {preview/play.beard_color:d32} 89 85 A4 0B 00 00 41 8B 87 {preview/play.hair_color:d32} 89 85 A0 0B 00 00"
+        }
+      ]
     }
   },
   "constants": {
@@ -688,6 +739,31 @@
     },
     "preview/image_desc.bytes": {
       "value": 48
+    },
+    "preview/play.prefix": {
+      "value": 2240
+    },
+    "preview/play.prefix_mask": {
+      "value": 4396
+    },
+    "preview/play.selection_mask": {
+      "value": 4400
+    },
+    "preview/play.setup": {
+      "value": 4352
+    },
+    "preview/play.hair_color": {
+      "value": 4372
+    },
+    "preview/play.beard_color": {
+      "value": 4376
+    },
+    "preview/play.prefix_bytes": {
+      "value": 2112
+    },
+    "preview/play.readable_bytes": {
+      "value": 4404,
+      "comment": "Minimum readable prefix through selection_mask+4; not sizeof(G38UiPlayData). All native snapshot reads are range-checked and SEH-guarded."
     }
   },
   "features": {
@@ -696,6 +772,7 @@
         "@preview/AppearancePrefix.contract",
         "@preview/AppearancePrefix.pin",
         "@preview/Description.contract",
+        "@preview/Description.inputs",
         "@preview/Description.pin",
         "@preview/Destroy.contract",
         "@preview/Destroy.pin",
@@ -711,6 +788,7 @@
         "@preview/ImageRelease.contract",
         "@preview/ImageRelease.pin",
         "@preview/LocalProducer.contract",
+        "@preview/LocalProducer.inputs",
         "@preview/LocalProducer.pin",
         "@preview/RecordFrame.contract",
         "@preview/RecordFrame.pin",
@@ -738,6 +816,7 @@
         "preview/ImageFormat",
         "preview/ImageRelease",
         "preview/LocalProducer",
+        "preview/PredicateResult",
         "preview/RecordFrame",
         "preview/RecordHook",
         "preview/Render",
@@ -767,6 +846,14 @@
         "preview/instance.bytes",
         "preview/options.snapshot_bytes",
         "preview/options.valid",
+        "preview/play.beard_color",
+        "preview/play.hair_color",
+        "preview/play.prefix",
+        "preview/play.prefix_bytes",
+        "preview/play.prefix_mask",
+        "preview/play.readable_bytes",
+        "preview/play.selection_mask",
+        "preview/play.setup",
         "preview/prefix.stride",
         "preview/producer.hud_screen",
         "preview/render.final_use",

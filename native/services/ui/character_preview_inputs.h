@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+// Pure input-copy/force rules for kiln.preview. No engine calls or borrowed pointers in Inputs.
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace kpreview {
+inline constexpr size_t kPrefixBytes = 0x840;
+struct InputLayout {
+    uint32_t prefix = 0x8c0;
+    uint32_t prefix_mask = 0x112c, selection_mask = 0x1130;
+    uint32_t hair_color = 0x1114, beard_color = 0x1118;
+    uint32_t bytes = 0x1134; // minimum readable prefix of G38UiPlayData, NOT its complete object size
+};
+struct Inputs {
+    std::array<uint8_t, kPrefixBytes> prefix{};
+    uint32_t prefix_mask = 0, selection_mask = 0, hair_color = 0, beard_color = 0;
+    uint64_t sequence = 0; // successful COPY sequence, not a produced frame or animation revision
+};
+using InputCopy = bool (*)(void* to, const void* from, size_t bytes);
+
+inline uintptr_t force_result(uint32_t demand, uintptr_t result) {
+    return demand ? (result & ~uintptr_t{0xff}) | uintptr_t{1} : result;
+}
+inline bool input_range(size_t bytes, size_t offset, size_t count) {
+    return count <= bytes && offset <= bytes - count;
+}
+inline bool valid_input_layout(const InputLayout& l) {
+    return input_range(l.bytes, l.prefix, kPrefixBytes) && input_range(l.bytes, l.prefix_mask, 4) &&
+           input_range(l.bytes, l.selection_mask, 4) && input_range(l.bytes, l.hair_color, 4) && input_range(l.bytes, l.beard_color, 4);
+}
+
+// The production caller encloses this complete operation in SEH. Build in local owned storage and publish only after
+// every read succeeds. The injectable copier lets host tests model a fault after a partial read without dereferencing
+// invalid host memory. On failure the caller gets no snapshot (sequence and owned bytes zero), never stale old output.
+inline bool copy_inputs(const void* play, size_t readable, const InputLayout& l, uint64_t sequence, Inputs* out, InputCopy copy) {
+    if (!out) return false;
+    *out = {};
+    if (!play || !copy || readable < l.bytes || !valid_input_layout(l)) return false;
+    const auto* p = static_cast<const uint8_t*>(play);
+    Inputs fresh;
+    if (!copy(fresh.prefix.data(), p + l.prefix, fresh.prefix.size()) ||
+        !copy(&fresh.prefix_mask, p + l.prefix_mask, 4) || !copy(&fresh.selection_mask, p + l.selection_mask, 4) ||
+        !copy(&fresh.hair_color, p + l.hair_color, 4) || !copy(&fresh.beard_color, p + l.beard_color, 4)) return false;
+    fresh.sequence = sequence;
+    *out = fresh;
+    return true;
+}
+} // namespace kpreview

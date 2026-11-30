@@ -20,6 +20,41 @@ void image_free(KilnHandle h) { images.erase(h); }
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 
+static void inputs_contract() {
+    const kpreview::InputLayout layout;
+    std::vector<uint8_t> play(layout.bytes + 16, 0xa5);
+    for (size_t n = 0; n != kpreview::kPrefixBytes; ++n) play[layout.prefix + n] = static_cast<uint8_t>(n);
+    const auto put = [&](size_t at, uint32_t value) { std::memcpy(play.data() + at, &value, sizeof value); };
+    put(layout.hair_color, 17); put(layout.beard_color, 23);
+    put(layout.prefix_mask, 0x1234); put(layout.selection_mask, 0x5678);
+    kpreview::Inputs inputs;
+    const auto copy = +[](void* to, const void* from, size_t count) -> bool { std::memcpy(to, from, count); return true; };
+    CHECK(kpreview::copy_inputs(play.data(), layout.bytes, layout, 1, &inputs, copy));
+    CHECK(inputs.sequence == 1 && inputs.hair_color == 17 && inputs.beard_color == 23);
+    CHECK(inputs.prefix_mask == 0x1234 && inputs.selection_mask == 0x5678);
+    CHECK(inputs.prefix.front() == 0 && inputs.prefix.back() == 0x3f);
+    play[layout.prefix] = 99;
+    CHECK(inputs.prefix.front() == 0); // owned bytes, never a borrowed game buffer
+    CHECK(!kpreview::copy_inputs(play.data(), layout.bytes - 1, layout, 2, &inputs, copy));
+    CHECK(inputs.sequence == 0);
+    CHECK(!kpreview::copy_inputs(nullptr, layout.bytes, layout, 2, &inputs, copy));
+    CHECK(!kpreview::copy_inputs(play.data(), layout.bytes, layout, 2, nullptr, copy));
+    auto bad = layout; bad.prefix = UINT32_MAX;
+    CHECK(!kpreview::copy_inputs(play.data(), layout.bytes, bad, 2, &inputs, copy));
+    bad = layout; bad.selection_mask = layout.bytes - 3;
+    CHECK(!kpreview::copy_inputs(play.data(), layout.bytes, bad, 2, &inputs, copy));
+    const auto fault = +[](void* to, const void* from, size_t count) -> bool {
+        if (count == 4) return false; // prefix copied, then a scalar read faults: no partial snapshot may escape
+        std::memcpy(to, from, count); return true;
+    };
+    CHECK(!kpreview::copy_inputs(play.data(), layout.bytes, layout, 2, &inputs, fault));
+    CHECK(inputs.sequence == 0 && inputs.prefix.front() == 0 && inputs.prefix.back() == 0);
+    CHECK(kpreview::force_result(0, 0xfedcba9876543200ull) == 0xfedcba9876543200ull);
+    CHECK(kpreview::force_result(0, 0xfedcba9876543201ull) == 0xfedcba9876543201ull);
+    CHECK(kpreview::force_result(1, 0xfedcba9876543200ull) == 0xfedcba9876543201ull);
+    CHECK(kpreview::force_result(20, 0xfedcba98765432ffull) == 0xfedcba9876543201ull);
+}
+
 struct FakeBackend final : kpreview::PreviewBackend {
     unsigned creates = 0, destroys = 0, sizes = 0, produces = 0, polls = 0;
     uint32_t width = 0, height = 0;
@@ -50,6 +85,7 @@ static KilnPreviewInfo info(kpreview::Core& core, KilnHandle h) {
 }
 
 int main() {
+    inputs_contract();
     FakeBackend b;
     kpreview::Core core(&b);
     core.bind(10, 7, 1);
@@ -189,13 +225,46 @@ int main() {
     static KilnHooksApi hooks{};
     static KilnOwnerRetiringFn revoked = nullptr;
     static KilnWorldEventFn world_event = nullptr;
+    static bool feature_enabled = false, on_client = true, world_live = true, lookup_fault = false;
+    static uintptr_t installed_site = 0;
+    static KilnMidFn mid_callback = nullptr;
+    static void* mid_user = nullptr;
+    static unsigned installs = 0, lookups = 0;
+    static std::vector<uint8_t> play(0x1134, 0);
+    static uint8_t* current_play = play.data();
+    static uint32_t readable_bytes = 0x1134;
     client.header = {sizeof client, 1};
     client.state = [](KilnClientState* out) -> KilnResult { *out = client_state; return KILN_OK; };
     hooks.header = {sizeof hooks, 2};
     hooks.subscribe_owner_retiring = [](KilnOwner, KilnOwnerRetiringFn fn, void*, KilnHandle* out) -> KilnResult {
         revoked = fn; *out = 91; return KILN_OK;
     };
+    hooks.mid2 = [](KilnOwner, uintptr_t site, const KilnHookOrder*, KilnMidFn fn, void* user, KilnHandle* out) -> KilnResult {
+        installed_site = site; mid_callback = fn; mid_user = user; ++installs; *out = 93; return KILN_OK;
+    };
     KilnApi host{}; host.size = sizeof host;
+    host.feature = [](KilnStr name) -> bool {
+        return feature_enabled && std::strcmp(name.ptr, "ui.character_preview_backend") == 0;
+    };
+    host.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
+        *out = std::strcmp(name.ptr, "preview/PredicateResult") == 0 ? 0x140388ef7ull : 0;
+        return *out ? KILN_OK : KILN_ERR_NOT_FOUND;
+    };
+    host.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        const std::pair<const char*, uint32_t> values[] = {
+            {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
+            {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118},
+            {"preview/play.readable_bytes", readable_bytes}, {"preview/play.prefix_bytes", 0x840}};
+        for (const auto& [key, value] : values) if (std::strcmp(name.ptr, key) == 0) { *out = value; return KILN_OK; }
+        return KILN_ERR_NOT_FOUND;
+    };
+    host.on_world_thread = [](uint32_t kind) -> bool { return kind == KILN_WORLD_CLIENT && on_client; };
+    host.world = [](uint32_t kind) -> uintptr_t { return world_live && kind == KILN_WORLD_CLIENT ? 1 : 0; };
+    host.singleton = [](uintptr_t world, KilnStr name) -> uintptr_t {
+        ++lookups;
+        if (lookup_fault) throw 1; // the host Windows shim models the production SEH catch
+        return world == 1 && std::strcmp(name.ptr, "G38UiPlayData") == 0 ? reinterpret_cast<uintptr_t>(current_play) : 0;
+    };
     host.service = [](KilnStr name, uint32_t) -> const void* {
         if (std::strcmp(name.ptr, KILN_CLIENT_SERVICE) == 0) return &client;
         if (std::strcmp(name.ptr, KILN_HOOKS_SERVICE) == 0) return &hooks;
@@ -206,6 +275,7 @@ int main() {
     };
     kui::preview_ready(&host, 99);
     CHECK(revoked && world_event);
+    CHECK(installs == 0); // unresolved/disabled backend-site feature must never patch even the result site
     client_state.session = KILN_SESSION_REMOTE; client_state.client_session = 3;
     client_state.local_player = 17; client_state.generation = 6;
     CHECK(api->create(7, 20, 30, &h) == KILN_OK);
@@ -225,6 +295,71 @@ int main() {
     CHECK(api->image(other, &image) == KILN_OK && image == 0);
     CHECK(api->release(other) == KILN_OK && kui::images.empty());
     CHECK(api->status(&status) == KILN_OK && status.live_handles == 0);
+
+    // No rendering backend: the ONLY installed hook is the producer-local result at +0x97, never the predicate.
+    feature_enabled = true;
+    readable_bytes = 1;
+    kui::preview_ready(&host, 99);
+    CHECK(installs == 0); // a qualified feature without a safe layout still cannot install
+    readable_bytes = 0x1134;
+    kui::preview_ready(&host, 99);
+    CHECK(installs == 1 && installed_site == 0x140388ef7ull && installed_site != 0x1412219f0ull);
+    CHECK(mid_callback && mid_user);
+    KilnRegisters regs{};
+    std::memset(&regs, 0x5a, sizeof regs);
+    regs.rax = 0xfedcba9876543200ull;
+    const KilnRegisters untouched = regs;
+    mid_callback(&regs, mid_user);
+    CHECK(std::memcmp(&regs, &untouched, sizeof regs) == 0);
+    CHECK(api->create(20, 20, 30, &h) == KILN_OK);
+    mid_callback(&regs, mid_user);
+    auto forced = untouched; forced.rax = 0xfedcba9876543201ull;
+    CHECK(std::memcmp(&regs, &forced, sizeof regs) == 0); // only AL, including preserving flags and every other register
+    CHECK(api->status(&status) == KILN_OK && status.installed == 0); // capability remains false
+    for (size_t n = 0; n != 0x840; ++n) play[0x8c0 + n] = static_cast<uint8_t>(n);
+    const auto set_play = [&](size_t offset, uint32_t value) { std::memcpy(play.data() + offset, &value, 4); };
+    set_play(0x112c, 0x1234); set_play(0x1130, 0x5678); set_play(0x1114, 17); set_play(0x1118, 23);
+    kpreview::Inputs captured;
+    CHECK(!kui::preview_snapshot(nullptr));
+    CHECK(kui::preview_snapshot(&captured));
+    CHECK(captured.sequence == 1 && captured.prefix.front() == 0 && captured.prefix.back() == 0x3f);
+    CHECK(captured.prefix_mask == 0x1234 && captured.selection_mask == 0x5678 && captured.hair_color == 17 && captured.beard_color == 23);
+    CHECK(lookups == 1);
+    std::vector<uint8_t> other_play = play;
+    other_play[0x8c0] = 73; current_play = other_play.data();
+    CHECK(captured.prefix.front() == 0); // old snapshot is owned
+    CHECK(kui::preview_snapshot(&captured) && captured.prefix.front() == 73 && captured.sequence == 2 && lookups == 2);
+    current_play = nullptr;
+    CHECK(!kui::preview_snapshot(&captured) && captured.sequence == 0);
+    current_play = play.data(); on_client = false;
+    const auto before_wrong_thread = lookups;
+    CHECK(!kui::preview_snapshot(&captured) && lookups == before_wrong_thread);
+    on_client = true; world_live = false;
+    CHECK(!kui::preview_snapshot(&captured) && captured.sequence == 0 && lookups == before_wrong_thread);
+    world_live = true; lookup_fault = true;
+    CHECK(!kui::preview_snapshot(&captured) && captured.sequence == 0 && captured.prefix.back() == 0);
+    lookup_fault = false;
+    CHECK(kui::preview_snapshot(&captured) && captured.sequence == 3); // fault never advances sequence or publishes output
+    CHECK(api->release(h) == KILN_OK);
+    regs = untouched; mid_callback(&regs, mid_user);
+    CHECK(std::memcmp(&regs, &untouched, sizeof regs) == 0);
+    const auto before_zero = lookups;
+    CHECK(!kui::preview_snapshot(&captured) && lookups == before_zero && captured.sequence == 0);
+    CHECK(api->create(21, 20, 30, &h) == KILN_OK);
+    revoked(21, nullptr);
+    regs = untouched; mid_callback(&regs, mid_user);
+    CHECK(std::memcmp(&regs, &untouched, sizeof regs) == 0);
+    CHECK(api->create(22, 20, 30, &h) == KILN_OK);
+    world_event(&stopping, nullptr);
+    regs = untouched; mid_callback(&regs, mid_user);
+    CHECK(std::memcmp(&regs, &untouched, sizeof regs) == 0);
+    CHECK(api->release(h) == KILN_OK);
+    CHECK(api->create(23, 20, 30, &h) == KILN_OK);
+    ++client_state.local_player;
+    CHECK(!kui::preview_snapshot(&captured)); // refresh the binding before reading a replacement player's fields
+    regs = untouched; mid_callback(&regs, mid_user);
+    CHECK(std::memcmp(&regs, &untouched, sizeof regs) == 0);
+    CHECK(api->release(h) == KILN_OK && kui::images.empty());
     std::printf("character_preview_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

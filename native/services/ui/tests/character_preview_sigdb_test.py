@@ -19,8 +19,8 @@ import uuid
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
-from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
-from capstone.x86_const import X86_OP_IMM  # noqa: E402
+from capstone import CS_ARCH_X86, CS_MODE_64, CS_AC_WRITE, Cs  # noqa: E402
+from capstone.x86_const import X86_OP_IMM, X86_OP_MEM  # noqa: E402
 from defs import Tree  # noqa: E402
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
@@ -37,7 +37,7 @@ ENTRIES = {
     "ImageAllocate": 0x102CC50, "ImageRelease": 0x102ED30,
     "RenderGraphOwner": 0x907C20, "ImageFormat": 0x904920,
     "RecordFrame": 0x861990, "RecordHook": 0x861F7F, "FrameFinalize": 0x10A310, "LocalProducer": 0x388E60,
-    "StockTarget": 0x858710, "Description": 0xBACD80, "ViewConfig": 0xB70E60,
+    "StockTarget": 0x858710, "Description": 0xBACD80, "ViewConfig": 0xB70E60, "PredicateResult": 0x388EF7,
 }
 CAPTURED = {
     "SelectionTarget": 0x384420, "DegreesToRadians": 0x13D6498, "UiContext": 0x283F4A8,
@@ -94,6 +94,81 @@ CALLS = {
 }
 
 
+# Step 2b's COMPLETE direct-store inventory after the gate (+0x99) through ret (+0x38e).
+# Addresses are 0x140388e60 + key. All 83 instructions are gate-true-only; the false edge joins at +0x35a.
+# Stack writes below are scratch/arguments, not game components. Vector destinations are listed explicitly because
+# Capstone omits CS_AC_WRITE on some movups/movsd instructions. No direct store is silently dropped for that reason.
+SELECTION_ZERO_ROWS = [
+    (0x0DC, 0x0E3, 0x0EA, 0x0F0, 0x0F7), (0x0FD, 0x104, 0x10B, 0x111, 0x118),
+    (0x11E, 0x125, 0x12C, 0x132, 0x139), (0x13F, 0x146, 0x14D, 0x153, 0x15A),
+    (0x160, 0x167, 0x16E, 0x174, 0x17B), (0x181, 0x188, 0x18F, 0x195, 0x19C),
+    (0x1A2, 0x1A9, 0x1B0, 0x1B6, 0x1BD), (0x1C3, 0x1CA, 0x1D1, 0x1D7, 0x1DE),
+    (0x1E4, 0x1EB, 0x1F2, 0x1F8, 0x1FF), (0x205, 0x209, 0x20D, 0x210, 0x217),
+    (0x21A, 0x21E, 0x222, 0x225, 0x229), (0x22C, 0x230, 0x234, 0x237, 0x23B),
+]
+PRODUCER_STORE_GOLDEN = {
+    0x0A1: ("mov", "dword ptr [rbp + 0x4c0], esi", "stack mask"),
+    0x0AD: ("mov", "dword ptr [rbp + 0x4b8], esi", "stack mask"),
+    0x251: ("mov", "qword ptr [rbp - 0x48], rax", "stack input"),
+    0x268: ("mov", "qword ptr [rbp - 0x40], rax", "stack input"),
+    0x275: ("mov", "qword ptr [rbp - 0x38], rax", "stack input"),
+    0x27E: ("mov", "qword ptr [rbp - 0x30], rax", "stack input"),
+    0x286: ("mov", "qword ptr [rbp - 0x28], rax", "stack input"),
+    0x28E: ("mov", "qword ptr [rbp - 0x20], rax", "stack input"),
+    0x296: ("mov", "qword ptr [rbp - 0x18], rax", "stack input"),
+    0x29F: ("mov", "qword ptr [rbp - 0x10], rax", "stack input"),
+    0x2A8: ("mov", "qword ptr [rbp - 8], rax", "stack input"),
+    0x2B1: ("mov", "qword ptr [rbp], rax", "stack input"),
+    0x2B9: ("mov", "qword ptr [rbp - 0x60], rax", "stack input"),
+    0x2BD: ("mov", "qword ptr [rbp - 0x50], rdi", "stack input"),
+    0x2C1: ("mov", "qword ptr [rbp - 0x58], 0x18", "stack input"),
+    0x2EF: ("mov", "qword ptr [rsp + 0x28], rax", "stack call argument"),
+    0x2F9: ("mov", "qword ptr [rsp + 0x20], rax", "stack call argument"),
+    0x30E: ("mov", "dword ptr [rax + 0x112c], ecx", "P+0x112c prefix mask"),
+    0x31F: ("mov", "dword ptr [rax + 0x1130], ecx", "P+0x1130 selection mask"),
+    0x332: ("movups", "xmmword ptr [rcx + 0x1100], xmm0", "P+0x1100..0x110f CharacterSetup"),
+    0x33D: ("movups", "xmmword ptr [rcx + 0x1110], xmm1", "P+0x1110..0x111f CharacterSetup"),
+    0x349: ("movsd", "qword ptr [rcx + 0x1120], xmm0", "P+0x1120..0x1127 CharacterSetup"),
+    0x354: ("mov", "dword ptr [rcx + 0x1128], eax", "P+0x1128..0x112b CharacterSetup"),
+}
+for record, row in enumerate(SELECTION_ZERO_ROWS):
+    for at, mnemonic, size, displacement, value in zip(row, ("movups", "mov", "mov", "movups", "mov"),
+            ("xmmword", "qword", "dword", "xmmword", "dword"),
+            (-0x22C, -0x21C, -0x214, -0x240, -0x230), ("xmm0", "rdx", "edx", "xmm0", "esi")):
+        disp = displacement + record * 0x30
+        number = hex(-disp) if -disp >= 10 else str(-disp)
+        PRODUCER_STORE_GOLDEN[at] = (mnemonic, f"{size} ptr [rax - {number}], {value}", "stack selection array")
+# RAX starts at RBP+0x10 and advances 0x240 before each of TWO loop turns: the 60 store instructions above fill only
+# [RBP+0x10, RBP+0x490), the producer's 24x0x30 local array. Other gate-only callees: +0xb7 memset of that local array;
+# +0x2c9 selection outputs that array and local masks; +0x2fe writes the prefix at P+0x8c0..P+0x10ff and a local mask.
+# BOTH PATHS: +0x368 -> 0x1409c2780 advances the query; its +0x2c9 (0x1409c2a49) increments [r9+8], the caller's ECS
+# iteration context. R9=RCX on entry. Other iterator writes populate/advance the caller's STACK accessor buffer.
+# Coordinator clarification: these both-path writes are NOT effects added by forcing the preview predicate result.
+# Complete explicit memory-store inventory of that common iterator, address = 0x1409c2780 + key. The first eight save
+# registers/locals on its own stack; the next seventeen update the producer's output accessor buffer at producer
+# RSP+0x30; only +0x2c9 advances the caller-owned iteration context. None is introduced by forcing the gate true.
+ITERATOR_STORE_GOLDEN = {
+    0x032: ("mov", "qword ptr [rsp + 0x38], rbx"), 0x042: ("mov", "qword ptr [rsp + 0x40], rbp"),
+    0x047: ("mov", "qword ptr [rsp + 0x48], rsi"), 0x04C: ("mov", "qword ptr [rsp + 0x18], r12"),
+    0x059: ("mov", "qword ptr [rsp + 0x10], r13"), 0x061: ("mov", "qword ptr [rsp + 8], r14"),
+    0x06E: ("mov", "qword ptr [rsp], r15"), 0x072: ("mov", "dword ptr [rsp + 0x30], ebx"),
+    0x099: ("mov", "qword ptr [rbx + rcx + 8], r10"), 0x0F7: ("mov", "qword ptr [r8], rax"),
+    0x162: ("mov", "qword ptr [rax - 0x10], rcx"), 0x169: ("mov", "qword ptr [rax - 8], r11"),
+    0x183: ("mov", "qword ptr [rax - 0x10], rcx"), 0x19B: ("mov", "qword ptr [rax], r10"),
+    0x1AC: ("mov", "qword ptr [rax + 8], rdx"), 0x1B5: ("mov", "word ptr [rax + 0x10], cx"),
+    0x1B9: ("mov", "byte ptr [rax + 0x12], r15b"), 0x1CC: ("mov", "qword ptr [rax + 8], 0"),
+    0x1DB: ("mov", "word ptr [rax + 0x10], cx"), 0x1DF: ("mov", "byte ptr [rax + 0x12], r15b"),
+    0x1E3: ("mov", "qword ptr [rax + 0x18], rdx"), 0x218: ("add", "qword ptr [rcx], rax"),
+    0x289: ("add", "qword ptr [r10 - 0x18], rax"), 0x28D: ("add", "qword ptr [r10], r8"),
+    0x2B6: ("movdqu", "xmmword ptr [r10 - 0x10], xmm1"), 0x2C9: ("inc", "dword ptr [r9 + 8]"),
+}
+
+
+def memory_store(ins):
+    return bool(ins.operands and ins.operands[0].type == X86_OP_MEM and
+                (ins.operands[0].access & CS_AC_WRITE or ins.mnemonic in ("mov", "movups", "movsd", "movdqu")))
+
+
 def changed(image, at, data):
     raw = bytearray(image.img)
     raw[at:at + len(data)] = data
@@ -121,6 +196,62 @@ def cases(client, server):
             start = ENTRIES[name]
             return {i.address - self.client.base - start: i for i in
                     self.decoder.disasm(self.client.img[start:start + 0x1600], self.client.base + start)}
+
+        def test_producer_store_golden_and_gate_path_partition(self):
+            code = self.decode("LocalProducer")
+            actual = {off: (ins.mnemonic, ins.op_str) for off, ins in code.items() if 0x99 <= off <= 0x38E and memory_store(ins)}
+            expected = {off: fact[:2] for off, fact in PRODUCER_STORE_GOLDEN.items()}
+            self.assertEqual(len(expected), 83)
+            self.assertEqual(actual, expected)
+            self.assertEqual((code[0x99].mnemonic, code[0x99].operands[0].imm), ("je", self.client.base + 0x3891BA))
+            self.assertTrue(all(0x9F <= off < 0x35A for off in actual))
+            self.assertEqual([off for off, fact in PRODUCER_STORE_GOLDEN.items() if fact[2].startswith("P+")],
+                             [0x30E, 0x31F, 0x332, 0x33D, 0x349, 0x354])
+            self.assertEqual((code[0xBC].mnemonic, code[0xBC].op_str), ("lea", "rax, [rbp + 0x10]"))
+            self.assertEqual((code[0xC0].mnemonic, code[0xC0].op_str), ("mov", "ecx, 2"))
+            self.assertEqual((code[0xD2].mnemonic, code[0xD2].op_str), ("lea", "rax, [rax + 0x240]"))
+            calls = {off: ins.operands[0].imm - self.client.base for off, ins in code.items()
+                     if 0x99 <= off <= 0x38E and ins.mnemonic == "call"}
+            self.assertEqual(calls, {0xB7: 0x13CAD40, 0x2C9: 0x384420, 0x2FE: 0x12210C0, 0x368: 0x9C2780})
+            # The false edge and successful refresh both join at +0x35a BEFORE the same iterator-advance call.
+            iterator = list(self.decoder.disasm(self.client.img[0x9C2780:0x9C2A77], self.client.base + 0x9C2780))
+            self.assertEqual({ins.address - self.client.base - 0x9C2780: (ins.mnemonic, ins.op_str)
+                              for ins in iterator if memory_store(ins)}, ITERATOR_STORE_GOLDEN)
+            self.assertEqual((code[0x360].mnemonic, code[0x360].op_str), ("lea", "rdx, [rsp + 0x30]"))
+            by_address = {ins.address: ins for ins in iterator}
+            self.assertEqual(by_address[self.client.base + 0x9C278F].op_str, "r9, rcx")
+            inc = by_address[self.client.base + 0x9C2A49]
+            self.assertEqual((inc.mnemonic, inc.op_str), ("inc", "dword ptr [r9 + 8]"))
+
+        def test_prefix_copy_source_and_initializer_stay_in_preview_fields(self):
+            producer, screen = self.decode("LocalProducer"), self.decode("Description")
+            self.assertEqual((producer[0x2D7].mnemonic, producer[0x2D7].op_str), ("mov", "rcx, qword ptr [rsp + 0x78]"))
+            self.assertEqual((producer[0x2E8].mnemonic, producer[0x2E8].op_str), ("add", "rcx, 0x8c0"))
+            self.assertEqual((screen[0xB9F].mnemonic, screen[0xB9F].op_str), ("lea", "rdx, [r15 + 0x8c0]"))
+            self.assertEqual((screen[0xBA6].mnemonic, screen[0xBA6].op_str), ("mov", "r8d, 0x840"))
+            initializer = list(self.decoder.disasm(self.client.img[0x45ACF0:0x45B31D], self.client.base + 0x45ACF0))
+            stores = [ins.operands[0] for ins in initializer if ins.mnemonic in ("movups", "movsd") and
+                      ins.operands[0].type == X86_OP_MEM]
+            self.assertEqual(len(stores), 144)
+            self.assertTrue(all(self.decoder.reg_name(op.mem.base) == "rcx" and op.mem.index == 0 for op in stores))
+            self.assertEqual([(op.mem.disp, op.size) for op in stores],
+                             [(record * 0x58 + offset, size) for record in range(24)
+                              for offset, size in ((0, 16), (0x10, 16), (0x20, 16), (0x30, 16), (0x40, 16), (0x50, 8))])
+            self.assertEqual(max(op.mem.disp + op.size for op in stores), 0x840)
+            self.assertFalse([ins for ins in initializer if ins.mnemonic == "call"])
+            self.assertEqual(initializer[-1].mnemonic, "ret")
+
+        def test_predicate_result_site_is_this_producer_only(self):
+            definition = self.doc["symbols"].get("preview/PredicateResult")
+            self.assertIsNotNone(definition, "new predicate-result site missing")
+            spec = definition["find"][0]
+            self.assertEqual(spec["scope"]["symbol"], "preview/LocalProducer")
+            result = self.symbols["preview/PredicateResult"]
+            self.assertEqual(result["rva"], ENTRIES["LocalProducer"] + 0x97)
+            code = self.decode("LocalProducer")
+            self.assertEqual(code[0x92].address + code[0x92].size, self.client.base + result["rva"])
+            self.assertEqual((code[0x97].mnemonic, code[0x97].op_str), ("test", "al, al"))
+            self.assertNotEqual(result["rva"], 0x12219F0)  # never hook the shared predicate itself
 
         def test_pinned_images(self):
             for side, path in (("client", client), ("server", server)):
@@ -240,7 +371,10 @@ def cases(client, server):
             self.assert_guid_data(self.client)
             for name, value in {"bundle.full": 0xD168, "resources.scene": 0x8D0, "resources.post": 0x910,
                                 "frame.context.disp8": 0xC8, "target.usage": 0x4C,
-                                "render.layout": 7, "options.valid": 0x8D0}.items():
+                                "render.layout": 7, "options.valid": 0x8D0,
+                                "play.prefix": 0x8C0, "play.prefix_bytes": 0x840, "play.prefix_mask": 0x112C,
+                                "play.selection_mask": 0x1130, "play.setup": 0x1100, "play.hair_color": 0x1114,
+                                "play.beard_color": 0x1118, "play.readable_bytes": 0x1134}.items():
                 self.assertEqual(self.constants[PREFIX + name]["value"], value)
 
         def test_entry_and_guard_mutations_disable_the_gate(self):
