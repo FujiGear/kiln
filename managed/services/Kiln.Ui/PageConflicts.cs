@@ -290,7 +290,7 @@ internal sealed class PageConflicts : IKilnPage
             ry += d.Paragraph(x0, ry, x1 - x0, rec.Raw, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: 1) + d.U(4);
             if (detail is not null) d.Paragraph(x0, ry, x1 - x0, detail, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: 3);
         }
-        y = Timeline(d, rec, x0, x1, y + d.U(8), rawTop - d.U(60));
+        y = Timeline(d, rec, x0, x1, y + d.U(20), rawTop - d.U(60));
         d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
         d.At(x0, buttonTop);
         if (ui.ActionButton((_raw ? KilnText.T("conflictspage.hide_raw") : KilnText.T("conflictspage.show_raw")) + "##kiln.conflicts.raw",
@@ -314,7 +314,7 @@ internal sealed class PageConflicts : IKilnPage
         for (var i = 0; i < rec.Changes.Count; i++)
         {
             var c = rec.Changes[i];
-            var itemH = d.U(8) + ch + d.U(8) + nh + (c.Value.Length > 0 ? d.U(4) + vh : 0) + d.U(24);
+            var itemH = d.U(8) + ch + d.U(8) + nh + (c.Value.Length > 0 ? d.U(4) + vh : 0) + d.U(34);
             if (y + itemH > bottom && i < rec.Changes.Count - 1)
             {
                 var more = KilnText.Plural("conflictspage.more", rec.Changes.Count - i);
@@ -329,7 +329,7 @@ internal sealed class PageConflicts : IKilnPage
             else
                 d.Text(tx, iy, KilnText.T(rec.Live ? "conflictspage.holds" : i == rec.Changes.Count - 1 && rec.Winner is null ? "conflictspage.last" : "conflictspage.earlier")
                     .ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-            iy += ch + d.U(c.Effective ? 14 : 8);
+            iy += ch + d.U(c.Effective ? 11 : 8);
             d.Text(tx, iy, d.Fit(c.Who, GameTextStyle.UiListName, 27, x1 - tx), GameTextStyle.UiListName, 27);
             iy += nh;
             if (c.Value.Length > 0)
@@ -338,7 +338,7 @@ internal sealed class PageConflicts : IKilnPage
                 d.Text(tx, iy, d.Fit(c.Value, GameTextStyle.UiBody, 24, x1 - tx), GameTextStyle.UiBody, 24, UiToken.Sub);
                 iy += vh;
             }
-            y = iy + d.U(24);
+            y = iy + d.U(34);
         }
         if (marks.Count > 0) d.Rect(lineX - d.U(0.5f), start, lineX + d.U(0.5f), y - d.U(16), d.C(UiToken.Trim, 0.55f));
         foreach (var my in marks) d.Diamond(lineX, my, d.U(9), d.C(UiToken.Trim, 0.85f));
