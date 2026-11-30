@@ -1706,6 +1706,10 @@
           "members": 1
         },
         {
+          "name": "ui.confirm",
+          "members": 1
+        },
+        {
           "name": "ui.gemforge.inspect",
           "members": 2
         },

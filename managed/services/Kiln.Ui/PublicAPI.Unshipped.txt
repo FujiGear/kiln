@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.GameScreen.CoversWorld.get -> bool
 Kiln.GameTextStyle
 Kiln.GameTextStyle.BossName = 5 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.Hint = 8 -> Kiln.GameTextStyle
@@ -9,9 +10,12 @@ Kiln.GameTextStyle.Notice = 7 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.PlaceName = 4 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.PlayerName = 1 -> Kiln.GameTextStyle
 Kiln.GameTextStyle.Title = 6 -> Kiln.GameTextStyle
-Kiln.RenderDraw.GameText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left) -> void
-Kiln.GameScreen.CoversWorld.get -> bool
 Kiln.HudLine.PlayHudOnly.get -> bool
 Kiln.HudLine.PlayHudOnly.set -> void
+Kiln.RenderDraw.GameText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left) -> void
 Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!
 Kiln.RenderFrameEvent.PlayHudShown.get -> bool
+const Kiln.Ui.ConfirmCapability = "ui.confirm" -> string!
+static Kiln.Ui.CanConfirm.get -> bool
+static Kiln.Ui.Confirm(string! title, string! body, string! yes, string! no, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+static Kiln.Ui.ConfirmUnavailableReason.get -> string!
