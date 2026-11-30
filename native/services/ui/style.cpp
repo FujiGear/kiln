@@ -1215,7 +1215,7 @@ void style_apply_base(float scale) {
     g_scale = scale;
     stale();
     rebuild_if_stale();
-    ImGui::GetStyle() = g_player.st;
+    ImGui::GetStyle() = g_player_classic.st;  // the frame's base look (style_frame_begin)
 }
 
 void style_push(uint32_t style) {
@@ -1415,7 +1415,7 @@ KilnResult look_info(KilnUiLookInfo* out) {
     uint32_t lk = 0;
     KilnHandle th = 0;
     look::Palette p = palette_of(r, gp, &lk, &th);
-    if (in_frame() && g_styles) p = g_stack.empty() ? g_player.pal : g_stack.back().pal;  // the look pushed now
+    if (in_frame() && g_styles) p = g_stack.empty() ? g_player_classic.pal : g_stack.back().pal;  // the look pushed now
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->look = lk;
@@ -1509,7 +1509,10 @@ void style_frame_begin() {
     if (update_group_fonts()) stale();
     if (skin_look_stale(g_scale)) stale();  // the game look's scale or tokens changed (window_skin.cpp)
     rebuild_if_stale();
-    ImGui::GetStyle() = g_player.st;  // windows that push nothing: the player's look
+    // the frame's base look, for windows that push nothing (a native plugin's) and drawing outside windows (Ui.Frame, a mod's
+    // Ui.Scale there): the player's look as it was before 0.2.0-dev.32.2, at the display's DPI scale. The game look's token
+    // style and scale only where it is pushed (Kiln.Ui does for its own windows and those of mods made for mod API 0.2.35+).
+    ImGui::GetStyle() = g_player_classic.st;
     ImGui::GetStyle().FontSizeBase = 0.0f;  // ... at the default font's size; a look with its own size pushes it (push_look)
     // images: textures for new ones (at most img::kUploadsPerFrame a frame: the backend submits and waits for each), a
     // texture the backend uploaded without a descriptor set marked failed (never drawn), freed ones dropped

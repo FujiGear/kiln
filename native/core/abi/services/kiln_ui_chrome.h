@@ -14,7 +14,8 @@
  * - The scale switch (set_options, scale_here): the game look's windows follow the game's UI scale (kiln.ui.theme's scale)
  *   or the display's DPI rule, as the player chose.
  * - The classic look (push_classic): the game look as it was before 0.2.0-dev.32.2 (the game's palette as ImGui's style at
- *   the DPI scale, no frame), which Kiln.Ui keeps for the windows of mods made for an older mod API.
+ *   the DPI scale, no frame), which Kiln.Ui keeps for the windows of mods made for an older mod API. It is also the frame's
+ *   base look (what a window that pushes nothing and drawing outside windows get), as before 0.2.0-dev.32.2.
  *
  * Positions follow the game's canvas (1920 x 1080 UI units, grown along the longer side) at kiln.ui.theme's scale. Every
  * function is safe to call when the overlay does not draw: it does nothing. Check header.size >= offsetof(KilnUiChromeApi,
@@ -128,8 +129,10 @@ typedef struct KilnUiChromeOptions {
 typedef struct KilnUiChromeApi {
     KilnServiceHeader header; /* { sizeof(KilnUiChromeApi), KILN_UI_CHROME_VERSION } */
 
-    /* begin: begins ImGui window `name` (ImGui's id rules: "###id" keeps a window's place when its caption changes) in the
-     *   game look's frame at the scale of the look in effect, and draws the title row. Answers KILN_UI_CHROME_* bits.
+    /* begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push KILN_UI_STYLE_PLAYER or
+     *   GAME first for the game look's; the frame's base look is the classic one), and draws the title row. ImGui gets only
+     *   the id of `name`: its "###" part, or "###" + name ("Ledger###x" and "###x" are one window; the caption is the
+     *   title row's). Answers KILN_UI_CHROME_* bits.
      *   Call end after every begin, also when it was not VISIBLE, as ImGui's Begin and End. Inside a frame callback (0
      *   elsewhere). */
     uint32_t(KILN_CALL* begin)(KilnStr name, const KilnUiChromeWindow* window);
@@ -147,7 +150,8 @@ typedef struct KilnUiChromeApi {
      *   Any thread. */
     KilnResult(KILN_CALL* set_options)(const KilnUiChromeOptions* options);
     /* scale_here: pixels per UI unit of the look in effect here (inside a frame callback: the look pushed now, else the
-     *   player's), which is what a window in that look is sized at; 0 outside a frame. */
+     *   frame's base look: the classic one at the display's DPI scale), which is what a window in that look is sized at; 0
+     *   outside a frame. */
     float(KILN_CALL* scale_here)(void);
     /* push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before 0.2.0-dev.32.2 and
      *   KILN_UI_STYLE_PLAYER the player's look with it (the player's own theme or Kiln's look stay theirs). Popped with
