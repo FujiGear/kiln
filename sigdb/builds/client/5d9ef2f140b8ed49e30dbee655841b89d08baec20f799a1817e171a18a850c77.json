@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1281,
-    "constants": 1332,
-    "features": 334
+    "symbols": 1289,
+    "constants": 1340,
+    "features": 337
   },
   "features": {
     "abilities.attributes": true,
@@ -67,10 +67,12 @@
     "combat.shelter.buffs": true,
     "content.drops": true,
     "content.items": true,
+    "content.level_guard": true,
     "content.loca": true,
     "content.loca_language": true,
     "content.loot": true,
     "content.loot_new": true,
+    "content.loot_roll": true,
     "content.new": true,
     "content.recipe_menu": true,
     "content.recipe_ui": true,
@@ -191,6 +193,7 @@
     "players.action_cancel": true,
     "players.admin": true,
     "players.client_action_hold": true,
+    "players.jump_type": true,
     "players.progression": true,
     "players.progression_events": true,
     "players.records": true,
@@ -504,10 +507,14 @@
     "content/DefaultInventoryAcquire": "0x3fc6d0",
     "content/ItemRegistryFind": "0xe94470",
     "content/ItemRegistryUpdate": "0xec2d10",
+    "content/LevelClamp": "0x40bb64",
     "content/LocaLookup": "0x12169b0",
     "content/LocaRecord": "0x12166c0",
+    "content/LootContainerGenerate": "0x3c9170",
+    "content/LootContextBuilt": "0x3c924b",
     "content/LootFind": "0xe887a0",
     "content/LootItems": "0xe96190",
+    "content/LootStackBuilder": "0x3c7ab0",
     "content/RecipeAll": "0xe9a190",
     "content/RecipeFind": "0xe997e0",
     "content/RecipeFinishLoading": "0xec6060",
@@ -763,6 +770,8 @@
     "players/IsAdmin": "0x3baaf0",
     "players/JobEventBuffer": "0x9c5360",
     "players/JobProgramId": "0x9c3760",
+    "players/JumpTypeChooser": "0x425570",
+    "players/JumpTypeChosen": "0x4258d0",
     "players/KnowledgeIndex": "0x121a6f0",
     "players/KnowledgePlayerContext": "0x1219ad0",
     "players/KnowledgePoints": "0x1218ab0",
@@ -1410,7 +1419,9 @@
     "combat/shelter.ctx_iter": "0x30",
     "combat/shelter.target_arg": "0x4",
     "combat/shelter.var_offset": "0xe",
+    "content/clamp.max_level": "0x678",
     "content/clamp.max_stack": "0x14",
+    "content/clamp.min_level": "0x674",
     "content/enum.stride": "0x28",
     "content/enum.value": "0x10",
     "content/field.offset": "0x18",
@@ -1427,7 +1438,13 @@
     "content/items.started": "0x321",
     "content/loca.language": "0xd8",
     "content/loca.special": "0x18",
+    "content/loot.accepted_host.rsp": "0x3508",
+    "content/loot.context.rbp_disp8": "0x80",
     "content/loot.items": "0x14",
+    "content/loot.level.base": "0x3c0",
+    "content/loot.level.offset": "0x3c4",
+    "content/loot.level.range_max": "0x3cc",
+    "content/loot.level.range_min": "0x3c8",
     "content/lootgen.lootreg": "0x18",
     "content/lootreg.bits": "0x48",
     "content/lootreg.cap": "0x50",
@@ -3245,6 +3262,7 @@
         "content/DefaultInventoryAcquire": "lab",
         "content/ItemRegistryFind": "lab",
         "content/ItemRegistryUpdate": "lab",
+        "content/LevelClamp": "static",
         "content/LocaLookup": "lab",
         "content/LocaRecord": "lab",
         "content/LootFind": "lab",
@@ -3258,7 +3276,9 @@
         "content/UiTextureGet": "lab"
       },
       "constants": {
+        "content/clamp.max_level": "static",
         "content/clamp.max_stack": "lab",
+        "content/clamp.min_level": "static",
         "content/enum.stride": "lab",
         "content/enum.value": "lab",
         "content/field.offset": "lab",
@@ -3317,6 +3337,7 @@
       "features": {
         "content.drops": "lab",
         "content.items": "lab",
+        "content.level_guard": "static",
         "content.loca": "lab",
         "content.loca_language": "lab",
         "content.loot": "lab",
@@ -4787,6 +4808,29 @@
         "items.lock_sources": "static"
       }
     },
+    "loot": {
+      "level": "static",
+      "date": "2026-11-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@content/LootContextBuilt.call": "static",
+        "@content/LootContextBuilt.levels": "static",
+        "content/LootContainerGenerate": "static",
+        "content/LootContextBuilt": "static",
+        "content/LootStackBuilder": "static"
+      },
+      "constants": {
+        "content/loot.accepted_host.rsp": "static",
+        "content/loot.context.rbp_disp8": "static",
+        "content/loot.level.base": "static",
+        "content/loot.level.offset": "static",
+        "content/loot.level.range_max": "static",
+        "content/loot.level.range_min": "static"
+      },
+      "features": {
+        "content.loot_roll": "static"
+      }
+    },
     "map-view": {
       "level": "static",
       "date": "2026-11-28",
@@ -5011,6 +5055,19 @@
         "pacing.message_wait": "static",
         "pacing.server_wait": "static",
         "pacing.task_workers": "static"
+      }
+    },
+    "player-jump": {
+      "level": "static",
+      "date": "2026-11-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "players/JumpTypeChooser": "static",
+        "players/JumpTypeChosen": "static"
+      },
+      "constants": {},
+      "features": {
+        "players.jump_type": "static"
       }
     },
     "player-storage": {

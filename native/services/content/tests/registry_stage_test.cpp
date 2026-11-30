@@ -1223,6 +1223,8 @@ struct PlanStart {
 // The stack guard (stage::Env::stack_guard): available unless a test says not, counting its calls.
 bool g_guard_available = true;
 int g_guard_calls = 0;
+int g_level_calls = 0;
+bool g_level_available = true;
 PlanStart plan_start(const std::string& dir, Files* files, TreeView* view, const std::string& order = R"([{"mod":"bigmod","version":"2.0.0"}])",
                      bool world_refusal = false, bool with_callback = false) {
     PlanStart out;
@@ -1231,6 +1233,11 @@ PlanStart plan_start(const std::string& dir, Files* files, TreeView* view, const
         ++g_guard_calls;
         if (!g_guard_available) *why = "not on this build";
         return g_guard_available;
+    };
+    env.level_guard = [](std::string* why) {
+        ++g_level_calls;
+        if (!g_level_available) *why = "level protection unavailable on this build";
+        return g_level_available;
     };
     stage::Runner r(std::move(env));
     if (!order.empty()) check(r.set_order(order) == KILN_OK, "set_order");
@@ -1633,11 +1640,13 @@ void rollback_judged_against_the_plan_rolled_away_from(const std::string& dir) {
     check(!ha.empty() && !hb.empty() && ha != hb, "two plans");
     files.data["rollback.json"] = json{{"format", 1}, {"plan", ha}, {"from", hb}}.dump();
     TreeView v3 = world();
+    g_level_available = false;
     PlanStart s = plan_start(dir, &files, &v3);
+    g_level_available = true;
     check(s.report["rollback"].is_object() && s.report["rollback"]["state"] == "refused" &&
-              reason_of(s).find("items[game:plank].levels.max narrows the level range (levels.max 20 -> 10)") != std::string::npos &&
-              reason_of(s).find(hb.substr(0, 12)) != std::string::npos,
-          "rolling levels.max back from 20 to 10 would clamp copies a world on plan B saved: refused whole, naming that plan: " + s.report["rollback"].dump());
+              reason_of(s).find("level protection unavailable") != std::string::npos &&
+              reason_of(s).find("stack") == std::string::npos,
+          "rolling levels.max back from 20 to 10 without level protection: refused whole with the level reason: " + s.report["rollback"].dump());
     check(field_row(s.report, "game:plank", "levels.max")["result"] == 20 && s.rollback.empty(), "the mods' current edits run (20), not the plan's 10");
     // the other way round widens the range: applied
     g_stacks = levels(10);
@@ -1650,7 +1659,7 @@ void rollback_judged_against_the_plan_rolled_away_from(const std::string& dir) {
     files.data["rollback.json"] = json{{"format", 1}, {"plan", ha}}.dump();
     TreeView v5 = world();
     PlanStart nf = plan_start(dir, &files, &v5);
-    check(nf.report["rollback"]["state"] == "refused" && reason_of(nf).find("levels.max 20 -> 10") != std::string::npos,
+    check(nf.report["rollback"]["state"] == "applied" && field_row(nf.report, "game:plank", "levels.max")["result"] == 10 && g_level_calls > 0,
           "no from: the last world's plan (B, 20) is the reference: " + nf.report["rollback"].dump());
     // the build-zone list: plan D gives a fourth altar level, plan C none (the game's three)
     files.data.erase("rollback.json");
@@ -1699,6 +1708,27 @@ void a_start_below_the_last_worlds_range_warns(const std::string& dir) {
     g_stacks = levels(20);
     TreeView v1 = world();
     const std::string ha = plan_hash(plan_start(dir, &files, &v1));
+    {  // review-lg: an upgrade from an index written before level history existed, with the raising mod removed.
+        Files legacy = files;
+        json idx = json::parse(legacy.data["plans/index.json"]);
+        idx.erase("levels");
+        legacy.data["plans/index.json"] = idx.dump();
+        TreeView view = world();
+        stage::Env e = env_of(&view, &legacy, dir, &no_sections);
+        g_guard_calls = g_level_calls = 0;
+        e.stack_guard = [](std::string*) { ++g_guard_calls; return true; };
+        e.level_guard = [](std::string*) { ++g_level_calls; return true; };
+        stage::Runner migrated(std::move(e));
+        std::function<void(const Result&, bool)> report_world;
+        const Result* live_result = nullptr;
+        migrated.set_live([&](const stage::LiveHandoff& h) { report_world = h.report; live_result = h.result; });
+        migrated.run({}); migrated.finish({});
+        if (report_world && live_result) report_world(*live_result, true);
+        check(g_level_calls > 0 && g_guard_calls == 0,
+              "a legacy index without levels protects the last world's raised level after mod removal");
+        check(json::parse(legacy.data["plans/index.json"])["levels"]["items[game:plank].levels.max"] == 20,
+              "the last world's level maximum seeds persistent history when upgrading a legacy index");
+    }
     g_stacks = levels(15);
     TreeView v2 = world();
     PlanStart s = plan_start(dir, &files, &v2);
@@ -1706,10 +1736,27 @@ void a_start_below_the_last_worlds_range_warns(const std::string& dir) {
     for (const auto& n : s.report.value("saves", json::array()))
         if (n["field"] == "items[game:plank].levels.max") note = n["class"].get<std::string>() + "/" + n["decision"].get<std::string>() + ": " + n["text"].get<std::string>();
     check(field_row(s.report, "game:plank", "levels.max")["result"] == 15 && s.report["refused"].empty(), "15 is applied (the game's 1 would be narrower still)");
-    check(note.rfind("levelRange/warn: narrows the level range (levels.max 20 -> 15)", 0) == 0 && note.find("against plan " + ha.substr(0, 12)) != std::string::npos &&
+    check(note.rfind("levelRange/guard: a world already started with the highest item level 20, this start gives 15:", 0) == 0 &&
               note.find("not applied") == std::string::npos,
-          "registry.json saves warns against the plan the last world ran on: " + note);
-    check(logged(s.log, "1 registry: saves: items[game:plank].levels.max narrows the level range"), "a kiln.log warning");
+          "registry.json saves reports level protection against the recorded high-water mark: " + note);
+    check(logged(s.log, "1 registry: saves: items[game:plank].levels.max") && g_level_calls > 0, "a kiln.log guard note");
+    check(json::parse(files.data["plans/index.json"])["levels"]["items[game:plank].levels.max"] == 20, "level high-water is never lowered");
+    TreeView v3 = world();
+    stage::Env env = env_of(&v3, &files, dir, &no_sections);
+    g_guard_calls = g_level_calls = 0;
+    env.stack_guard = [](std::string*) { ++g_guard_calls; return true; };
+    env.level_guard = [](std::string*) { ++g_level_calls; return true; };
+    stage::Runner r(std::move(env));
+    r.run({}); r.finish({});
+    check(g_level_calls > 0 && g_guard_calls == 0, "removal of the last level-raising mod enables only the level guard with no registry content");
+    TreeView v4 = world();
+    g_level_available = false;
+    PlanStart absent = plan_start(dir, &files, &v4);
+    g_level_available = true;
+    bool warned = false;
+    for (const auto& n : absent.report.value("saves", json::array()))
+        warned = warned || (n["field"] == "items[game:plank].levels.max" && n["decision"] == "warn" && n["text"].get<std::string>().find("level protection unavailable") != std::string::npos);
+    check(warned, "unavailable level guard warns using its own reason after a removed raise");
 }
 
 // review-registry-r3a: a skill node's cost against the plan the last world ran on. Characters spend their points at the cost their
@@ -2342,7 +2389,7 @@ void effect_replay(const std::string& dir) {
         bool any = false;
         for (const json& f : s.rep["fields"])
             for (const json& w : f["writers"]) any = any || w.value("mod", "") == "replay.sf.betterstacks";
-        check(row0(s.rep).value("state", "") == "refused" && row0(s.rep).value("text", "").find("narrows the level range") != std::string::npos && !any,
+        check(row0(s.rep).value("state", "") == "refused" && row0(s.rep).value("text", "").find("the game makes no item with a level range whose minimum is above its maximum") != std::string::npos && !any,
               "a live field's saves check (a narrower level range) refuses the replayed package whole, its stacks too: " + s.rep.value("replay", json()).dump());
         // the same package without that field replays
         Start ok = start(later, other, journal(false, "1.0.0"), &no_sections);

@@ -43,6 +43,7 @@ uint64_t steady_ms() {
 }
 uint64_t (*g_registry_now_ms)() = &steady_ms;
 bool (*g_registry_stack_guard)(std::string* why) = [](std::string* why) { return guard_set(true, why); };
+bool (*g_registry_level_guard)(std::string* why) = [](std::string* why) { return level_guard_set(true, why); };
 
 namespace {
 
@@ -173,6 +174,7 @@ struct LiveState {
     std::map<uintptr_t, LayerEval> read_stack_evals;  // the same for the stack band (generation-1 rows, the Gate)
     const Entry* initializing_entry = nullptr; // unpublished, private clone; store_mutex protects this scoped override
     const Schema* initializing_schema = nullptr;
+    const registry::json* initializing_values = nullptr;  // all requested first values, before any scalar is written
     registry::EntryRef initializing_ref;
     std::map<uintptr_t, std::pair<uint8_t, LayerEval>> initialize_evals;
     // dev.32 LOOT-2: a turn prepared off the world thread (registry_live_prepare) binds and evaluates into its own containers.
@@ -198,7 +200,7 @@ struct LiveState {
             SlotBytes below{}, want{};
         };
         std::vector<Put> puts;
-        bool guard = false;      // an evaluation would switch the stack guard on (a lowered max stack): the turn lands the classic way
+        bool guard = false;      // an evaluation would switch a save guard on (a lowered maximum): the turn lands the classic way
         bool dependent = false;  // an evaluation reads other slots' values (a formula's inputs, a tooltip's value): the same
         bool drop_appends = false;  // G6b: a drop table's appended stacks are still to be made by kiln.content: the same
     };
@@ -591,13 +593,38 @@ void track_scalar(const std::shared_ptr<Binding>& b, uintptr_t addr, const Field
 }
 
 // ---- saves (registry/saves.h): a write that would change what existing saves hold ----
-// Refuse: the layer is not written (the value under it stays), the edit refused for this entry with why. Guard: the stack
-// guard goes on before the lowered max stack is written; where it cannot, the edit is refused for this entry. A read (no
+// Refuse: the layer is not written (the value under it stays), the edit refused for this entry with why. Guard: the matching
+// stack or level guard goes on before the lowered maximum is written; where it cannot, the edit is refused for this entry. A read (no
 // write) only evaluates.
 bool save_check(const std::shared_ptr<Binding>& b, const Value& under, const Value& v, std::string* why) {
     if (!b->row) return true;  // a raw member (Advanced tier): composed with its field or refused at composition
     // review: a new entry's first values (its add's "fields", over the bytes of the entry it is like) are not an edit of
     // anything a save holds; a refusal here would refuse the whole entry. Its later edits are checked like any other.
+    const bool level_bound = b->ref.registry == "items" && (b->ref.field == "levels.min" || b->ref.field == "levels.max");
+    // Preparation still has the old g.in->result. Check sibling bounds only after the turn's composition is installed.
+    if (level_bound && g.planning) g.planning->dependent = true;
+    if (level_bound && !g.planning) {
+        const bool is_min = b->ref.field == "levels.min";
+        const std::string sibling = is_min ? "levels.max" : "levels.min";
+        const Field* other = reg(b->kind).schema.find(is_min ? "itemLevelRange.maxLevel" : "itemLevelRange.minLevel");
+        uint8_t bytes[kSlotBytes] = {};
+        if (other && below_band(b->band, b->entry.addr + other->offset, other->bytes, bytes)) {
+            Value bound = Value::number(as_double(decode(*other, bytes)));
+            const registry::FieldRef ref{b->ref.registry, b->ref.id, sibling};
+            if (g.initializing_values) {
+                if (const auto it = g.initializing_values->find(sibling); it != g.initializing_values->end())
+                    bound = registry::saves::of_json(*it);
+            } else if (const auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) {
+                std::vector<ChainRow> rows;
+                for (const auto& row : it->second.chain)
+                    if (row.kind == registry::WriterKind::Registry && row.generation == b->band) rows.push_back(row);
+                if (const auto* rs = registry_schema().registry("items"))
+                    if (const auto* fs = rs->field(sibling)) bound = registry::evaluate(rows, bound, *fs);
+            }
+            if (const auto invalid = registry::saves::level_range(is_min ? v : bound, is_min ? bound : v))
+                return *why = "saves: " + b->ref.text() + " " + invalid->text, false;
+        }
+    }
     if (g.initializing_entry) return true;
     const auto verdict = registry::saves::judge(b->ref.registry, b->ref.field, under, v);
     if (!verdict) return true;
@@ -605,7 +632,8 @@ bool save_check(const std::shared_ptr<Binding>& b, const Value& under, const Val
     if (verdict->decision != registry::saves::Decision::Guard || g.reading) return true;
     if (g.planning) return g.planning->guard = true;  // the turn lands the classic way, which switches the guard on first
     std::string w;
-    if (g_registry_stack_guard && g_registry_stack_guard(&w)) return true;
+    const auto guard = verdict->guard == registry::saves::GuardKind::Level ? g_registry_level_guard : g_registry_stack_guard;
+    if (guard && guard(&w)) return true;
     return *why = "saves: " + b->ref.text() + " " + verdict->unguarded + (w.empty() ? "" : " (" + w + ")"), false;
 }
 
@@ -2496,7 +2524,8 @@ bool withdrawal_safe(const std::string& mod, const std::vector<registry::FieldRe
         if (v->decision == registry::saves::Decision::Refuse) return *why = ref.text() + " " + v->text, false;
         if (v->decision != registry::saves::Decision::Guard) continue;
         std::string w;
-        if (g_registry_stack_guard && g_registry_stack_guard(&w)) continue;
+        const auto guard = v->guard == registry::saves::GuardKind::Level ? g_registry_level_guard : g_registry_stack_guard;
+        if (guard && guard(&w)) continue;
         std::string text = v->unguarded;
         if (const size_t at = text.rfind("; this edit was not applied"); at != std::string::npos) text.erase(at);
         return *why = ref.text() + " " + text + (w.empty() ? "" : " (" + w + ")"), false;
@@ -3761,11 +3790,13 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
         std::string reason = std::move(g.read_reason);
         std::map<registry::FieldRef, LiveField> fields = std::move(g.read_fields);
         ~Restore() {
-            g.initializing_entry = nullptr; g.initializing_schema = nullptr; g.initializing_ref = {}; g.initialize_evals.clear();
+            g.initializing_entry = nullptr; g.initializing_schema = nullptr; g.initializing_values = nullptr;
+            g.initializing_ref = {}; g.initialize_evals.clear();
             g.reading = false; g.read_reason = std::move(reason); g.read_fields = std::move(fields);
         }
     } restore;
-    g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_ref = {registry, id};
+    g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_values = &fields;
+    g.initializing_ref = {registry, id};
     const auto* rs = g.in->schema->registry(registry);
     if (!rs) return *why = "no stable registry " + registry, false;
     std::vector<std::pair<std::string, Value>> values;
@@ -4878,7 +4909,7 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
     }
     // what only the classic way covers
     if (p->classic.empty() && p->result.removed != p->removed) p->classic = "the composition's removals changed";
-    if (p->classic.empty() && p->out.guard) p->classic = "a write needs the stack guard switched on first";
+    if (p->classic.empty() && p->out.guard) p->classic = "a write needs its save guard switched on first";
     if (p->classic.empty() && p->out.dependent) p->classic = "a field's evaluation reads other fields' values";
     if (p->classic.empty() && p->out.drop_appends) p->classic = "a drop table's appended stacks are made by kiln.content first";
     if (p->classic.empty())

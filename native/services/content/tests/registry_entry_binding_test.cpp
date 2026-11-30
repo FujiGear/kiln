@@ -34,6 +34,14 @@ int main() {
     why.clear();
     entry_check(registry_live_initialize_entry(KILN_CONTENT_ITEMS, sword_clone, "a:sword", {{"levels.max", 12}}, &why) && at<uint32_t>(0x42000 + 0x14) == 12,
                 ("a new sword like Sword_T2 (levels 10..15) with levels.max 12 is initialized, not refused as a narrower range: " + why).c_str());
+    why.clear();
+    entry_check(registry_live_initialize_entry(KILN_CONTENT_ITEMS, sword_clone, "a:sword", {{"levels.min", 8}, {"levels.max", 8}}, &why) &&
+                    at<uint32_t>(0x42000 + 0x10) == 8 && at<uint32_t>(0x42000 + 0x14) == 8,
+                ("review-lg: a new sword's valid 8..8 range is checked as a pair, not against its clone source's minimum: " + why).c_str());
+    why.clear();
+    entry_check(!registry_live_initialize_entry(KILN_CONTENT_ITEMS, sword_clone, "a:sword", {{"levels.min", 9}, {"levels.max", 8}}, &why) &&
+                    why.find("the game makes no item with a level range whose minimum is above its maximum") != std::string::npos,
+                "review-lg: a new sword's genuinely inverted range is still refused with the technical reason");
     RegistryLive in = *g.in;
     in.added_guid = [](const auto&, const auto&) { return "12345678-1234-5678-9123-123456789abc"; };
     registry::EntryDefinition d;

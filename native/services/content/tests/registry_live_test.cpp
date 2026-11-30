@@ -2046,7 +2046,16 @@ bool fake_guard(std::string* why) {
     if (!g_guard_ok) *why = "not on this build";
     return g_guard_ok;
 }
+int g_level_calls = 0;
+bool g_level_ok = true;
+bool fake_level_guard(std::string* why) {
+    ++g_level_calls;
+    if (!g_level_ok) *why = "level protection unavailable on this build";
+    return g_level_ok;
+}
 void save_checks_at_world_load() {
+    g_registry_level_guard = &fake_level_guard;
+    g_level_calls = 0, g_level_ok = true;
     world();
     g_registry_stack_guard = &fake_guard;
     g_guard_calls = 0, g_guard_ok = true;
@@ -2073,19 +2082,101 @@ void save_checks_at_world_load() {
     stage(files);
     apply_registry_files(files);
     check(at<uint32_t>(WOOD_AT) == 40 && g_guard_calls == 0 && !reported("saves:"), "a raise is written without asking the guard");
-    // a narrower level range: refused (a load would clamp saved copies and the save keep it); a wider one is written
+    // a lower level maximum uses its own guard; a wider range needs no registry guard
     world();
     g_guard_ok = true;
     g_files["m/content/a.json"] = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:sword_t2"}, "field": "levels.max", "op": 12}]}})";
     stage(files);
     apply_registry_files(files);
-    check(at<uint32_t>(SWORD_AT + 0x14) == 15 && reported("narrows the level range"), "levels.max 15 -> 12: refused, the range stays 15");
+    check(at<uint32_t>(SWORD_AT + 0x14) == 12 && g_level_calls > 0 && !reported("saves:"), "levels.max 15 -> 12: level guard on, lowering applies");
+    world();
+    g_level_ok = false, g_level_calls = 0, g_guard_calls = 0;
+    stage(files);
+    apply_registry_files(files);
+    check(at<uint32_t>(SWORD_AT + 0x14) == 15 && g_level_calls > 0 && g_guard_calls == 0 &&
+          reported("level protection unavailable on this build") && !reported("stack guard"), "level lowering without protection is refused with its own reason");
+    world();
+    g_level_ok = true, g_level_calls = 0;
+    mem<uint32_t>(SWORD_AT + 0x10, 15);
+    stage(files);
+    apply_registry_files(files);
+    check(at<uint32_t>(SWORD_AT + 0x14) == 15 && reported("the game makes no item with a level range whose minimum is above its maximum"),
+          "fixed range 15..15 cannot become 15..12");
+    world();
+    mem<uint32_t>(SWORD_AT + 0x10, 15);
+    g_files["m/content/a.json"] = R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:sword_t2"}, "field": "levels.min", "op": 12},
+        {"registry": "items", "select": {"id": "game:sword_t2"}, "field": "levels.max", "op": 12}]}})";
+    stage(files);
+    apply_registry_files(files);
+    check(at<uint32_t>(SWORD_AT + 0x10) == 12 && at<uint32_t>(SWORD_AT + 0x14) == 12 && !reported("saves:"),
+          "lowering both bounds of a fixed range together is valid");
+    world();
+    g_files["m/content/a.json"] = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:sword_t2"}, "field": "levels.min", "op": 12}]}})";
+    stage(files);
+    apply_registry_files(files);
+    check(reported("narrows the level range"), "raising the minimum remains refused");
+    g_level_calls = 0;
     world();
     g_files["m/content/a.json"] = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:sword_t2"}, "field": "levels.max", "op": 20}]}})";
     stage(files);
     apply_registry_files(files);
-    check(at<uint32_t>(SWORD_AT + 0x14) == 20 && !reported("saves:"), "levels.max 15 -> 20: written");
+    check(at<uint32_t>(SWORD_AT + 0x14) == 20 && g_level_calls == 0 && !reported("saves:"), "levels.max 15 -> 20: written without asking the level guard");
     g_registry_stack_guard = &fake_guard, g_guard_ok = true;
+}
+
+// review-lg: a prepared turn checks a pair of bounds against its own composition, not the live composition it replaces.
+void prepared_level_bounds() {
+    struct Case { bool lower_min, guard; };
+    for (const auto c : {Case{true, true}, Case{true, false}, Case{false, true}}) {
+        world();
+        g_files.clear();
+        mem<uint32_t>(SWORD_AT + 0x10, 15);
+        g_stage_extra = [](RegistryLive& in) {
+            for (auto& entry : in.base.registries["items"])
+                if (entry.id == "game:sword_t2") {
+                    entry.fields["levels.min"] = registry::Value::integer(15);
+                    entry.fields["levels.max"] = registry::Value::integer(15);
+                }
+            in.decoded.insert({"items.levels.min", "items.levels.max"});
+        };
+        stage({});
+        registry_live_world_begin();
+        apply_registry_files({});
+        g_registry_level_guard = &fake_level_guard;
+        g_level_ok = c.guard, g_level_calls = 0, g_guard_calls = 0;
+        g_log_lines.clear();
+        registry::json edits = {{{"registry", "items"}, {"select", "game:sword_t2"}, {"field", "levels.max"}, {"op", 12}}};
+        if (c.lower_min) edits.push_back({{"registry", "items"}, {"select", "game:sword_t2"}, {"field", "levels.min"}, {"op", 12}});
+        const std::string ir = registry::json{{"ir", 1}, {"mod", "change"}, {"stage", "alter"}, {"edits", edits}}.dump();
+        uint64_t ticket = 0;
+        uint32_t stale = 0;
+        check(registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, ir}}, {}, registry_live_epoch(), &ticket, &stale) == KILN_OK,
+              "prepare a fixed-range lowering");
+        check(g_level_calls == 0 && at<uint32_t>(SWORD_AT + 0x10) == 15 && at<uint32_t>(SWORD_AT + 0x14) == 15,
+              "preparation neither patches the guard nor writes the level bounds");
+        std::vector<RegistryLiveReply> replies;
+        std::vector<uint64_t> handles;
+        check(registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && replies.size() == 1,
+              "land the prepared fixed-range lowering");
+        if (c.lower_min && c.guard) {
+            check(replies[0].outcome == RegistryLiveOutcome::Applied && replies[0].accepted == 2 && replies[0].refused == 0 &&
+                  at<uint32_t>(SWORD_AT + 0x10) == 12 && at<uint32_t>(SWORD_AT + 0x14) == 12 && g_level_calls > 0 && g_guard_calls == 0,
+                  "prepared fixed range 15..15 -> 12..12 applies both bounds with only the level guard: " + replies[0].reason);
+        } else if (c.lower_min) {
+            check(at<uint32_t>(SWORD_AT + 0x14) == 15 && g_level_calls > 0 && g_guard_calls == 0 &&
+                  replies[0].reason.find("level protection unavailable") != std::string::npos,
+                  "a prepared lowering without protection keeps the maximum and reports the level reason: " + replies[0].reason);
+        } else {
+            check(at<uint32_t>(SWORD_AT + 0x14) == 15 && g_level_calls == 0 &&
+                  replies[0].reason.find("the game makes no item with a level range whose minimum is above its maximum") != std::string::npos,
+                  "a prepared inverted range is still refused with the technical reason: " + replies[0].reason);
+        }
+        check(std::none_of(g_log_lines.begin(), g_log_lines.end(), [](const std::string& line) {
+                  return line.find("stack guard") != std::string::npos;
+              }), "a prepared level edit's diagnostic never names the stack guard");
+    }
+    g_level_ok = true;
 }
 
 // J3c 2: a replayed package's live saves check at the world's load refuses the package whole, never one field of it: its
@@ -2119,28 +2210,33 @@ void stand_in_saves_whole() {
     const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, levels{"items", "game:sword_t2", "levels.max"};
     const std::string mod = "replay.sf.betterstacks";
     g_registry_stack_guard = &fake_guard;
+    g_registry_level_guard = &fake_level_guard;
     auto run = [&](const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
         world();
         stage({}, {stand_in_batch(mod, fields)});
         registry_live_world_begin(KILN_WORLD_SERVER);
         apply_registry_files({});
     };
-    // a raise of the stacks (no verdict) and a narrower level range (refuse): neither is written
-    g_guard_ok = true;
+    // a stack raise and a level lowering without level protection: neither is written
+    g_guard_ok = true, g_level_ok = false;
     run({{wood, 25}, {levels, 12}});
     check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15,
           "one field's saves check refuses the package whole: the stacks stay the game's 10 (" + std::to_string(at<uint32_t>(WOOD_AT)) + "), the range 15 (" +
               std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
     size_t rows = 0;
     for (const registry::Refusal& r : g_last_report.refused)
-        rows += r.mod == mod && r.reason.find("narrows the level range") != std::string::npos && r.reason.find("nothing of the package is replayed") != std::string::npos;
+        rows += r.mod == mod && r.reason.find("level protection unavailable") != std::string::npos && r.reason.find("nothing of the package is replayed") != std::string::npos;
     check(rows == 1, "one refusal row names the package, the field and why");
-    check(g_last_report.stand_ins_out.count(mod) && g_last_report.stand_ins_out.at(mod).find("narrows the level range") != std::string::npos,
+    check(g_last_report.stand_ins_out.count(mod) && g_last_report.stand_ins_out.at(mod).find("level protection unavailable") != std::string::npos,
           "the report knows the package is out of this world (registry.json replay)");
     bool kept = false;
     for (const auto& [ref, fo] : g_last_report.fields)
         for (const registry::ChainRow& c : fo.chain) kept = kept || (c.stand_in && c.mod == mod);
     check(!kept, "and lists none of its rows");
+    g_level_ok = true, g_level_calls = 0, g_guard_calls = 0;
+    run({{wood, 25}, {levels, 12}});
+    check(at<uint32_t>(WOOD_AT) == 25 && at<uint32_t>(SWORD_AT + 0x14) == 12 && g_level_calls > 0 && g_guard_calls == 0,
+          "replayed level lowering uses only the level guard and applies the whole package");
     // a lowered max stack without the stack guard: refused whole too
     g_guard_ok = false;
     run({{wood, 5}, {levels, 20}});
@@ -2958,6 +3054,7 @@ int main() {
         {"live_transaction_foreign_revert", live_transaction_foreign_revert},
         {"live_transaction_points_and_revoke", live_transaction_points_and_revoke},
         {"save_checks_at_world_load", save_checks_at_world_load},
+        {"review-lg prepared_level_bounds", prepared_level_bounds},
         {"stand_in_saves_whole", stand_in_saves_whole},
         {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
         {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},

@@ -101,6 +101,8 @@ struct Env {
     // world already started with (plans/index.json "stacks"), so the game keeps the bigger stacks a save holds whole
     // (registry/saves.h). false + *why: not available here. Unset: not available.
     std::function<bool(std::string* why)> stack_guard;
+    // Item levels.max has its own protection; never falls back to the stack guard.
+    std::function<bool(std::string* why)> level_guard;
     // The registries' schema (tests: a fixture's, with id migrations); unset: the generated one (schema_ir.h).
     std::optional<Schema> schema;
     // G13: the declared registries (declared.h): their specs and entries join the stage's; unset: the process's declared::host().
