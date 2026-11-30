@@ -810,7 +810,8 @@ of any state but Start, so **Follow wakes a sleeper**. While following, a villag
 **Walking after the target** (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45). A follower sets off once the
 target is farther than `distance` + 2 m. While he walks, Kiln looks every half second and aims his GoTo again at where
 the target is now, when it has gone 2 m on from his last aim, or when he has reached his aim (within 3 m, where the
-game's walk ends) while the target is still farther than `distance`; at most every half second, until he is within
+game's walk ends) while the target is still farther than `distance` and has moved at least half a metre from that aim
+(a target that stands, its position drifting a little, gets no new walk); at most every half second, until he is within
 `distance`. Before, a GoTo went once a second and only while the target was beyond `distance` + 2 m: at a walking
 pace he reached the old point, stood up to a second, and set off again (Roam and Idle every 2 to 5 s). Each GoTo is a
 new path for the game, so a follower costs at most two path requests a second (one a second before, while far).

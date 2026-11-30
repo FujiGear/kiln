@@ -38,6 +38,7 @@
 #include "services/kiln_boot.h"
 #include "services/kiln_caps.h"
 #include "boot_archive_view.h"
+#include "kiln_manifest_json.hpp"
 #include "boot_gamedata.h"
 #include "service.h"
 // the kiln backend's base, kiln-eml's committed archive generation
@@ -401,7 +402,8 @@ int manifest_boot(const std::filesystem::path& dir, uint32_t side, std::string* 
     if (ec || size > kManifestMax) return 0;
     std::string text;
     if (!read_file(file, &text)) return 0;
-    const json doc = json::parse(jsonc_to_json(text), nullptr, false);
+    // as Kiln.Host reads it: a BOM's UTF-16/UTF-32 too (kiln_manifest_json.hpp; review of Codex R5-06)
+    const json doc = json::parse(jsonc_to_json(::kiln::manifest_json::utf8_text(text)), nullptr, false);
     if (!doc.is_object() || !doc.contains("boot")) return 0;
     if (doc.contains("id") && doc["id"].is_string()) *id = doc["id"].get<std::string>();
     // A server process runs no client-only mod; a client process authors for every role it may take (§4.2).

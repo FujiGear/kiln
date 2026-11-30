@@ -268,7 +268,10 @@ internal sealed class VillagerHolds
         Reach(spot);
         if (spot.Moving is null && !spot.ReturnDue &&
             !(spot.Landing is { } landing && at is { } current && On(current, landing)))
+        {
             SendGoTo(v.NpcId, target);
+            spot.ResendAtMs = now + ResendMs;  // a GoTo sent here starts the resend pace again, as a first hold's does
+        }
     }
 
     private int _stopHooked;

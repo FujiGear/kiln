@@ -480,6 +480,20 @@ void decision_cases() {
     server_rows(true);
     kiln::boot_svc::decide(true, "");
     CHECK(kiln::boot_svc::g_deferred && kiln::boot_svc::g_boot_mods == std::vector<std::string>{"r (required)"});
+    // review of Codex R5-06: a kiln.mod.json saved as UTF-16 LE with its BOM (PowerShell 5's `>`) is the boot mod Kiln.Host
+    // loads (File.ReadAllText), as kiln::boot::mod_id_of and the registry read it (plain JSON: this test's jsonc_to_json is
+    // the identity)
+    reset_boot();
+    profile_with({{"w", true}});
+    {
+        const std::string text = "{\"id\": \"w\", \"name\": \"w\", \"version\": \"1.0.0\", \"boot\": true}";
+        std::string bytes = "\xff\xfe";
+        for (char c : text) bytes += c, bytes += '\0';
+        std::ofstream(fs::path(t_profile.mods[KILN_PROFILE_KIND_KILN][0].path) / "kiln.mod.json", std::ios::binary) << bytes;
+    }
+    server_rows(true);
+    kiln::boot_svc::decide(true, "");
+    CHECK(kiln::boot_svc::g_deferred && kiln::boot_svc::g_boot_mods == std::vector<std::string>{"w"});
     // other values are not a boot mod
     reset_boot();
     profile_with({{"x", "yes"}, {"y", 1}});
