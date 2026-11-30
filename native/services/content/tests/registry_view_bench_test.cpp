@@ -393,7 +393,7 @@ views::ServiceEnv bench_env(World& w) {
     };
     e.count = [](uint32_t type) -> size_t { return type == kTemplate ? kTemplates : type == kChunk ? kParts : 0; };
     e.generation = [] { return uint64_t{1}; };
-    e.member = [&w](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why) {
+    e.member = [&w](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why, views::Budget*) {
         ++w.member_calls;
         if (k.type == kTemplate) {
             const int i = template_of(k);
@@ -407,7 +407,8 @@ views::ServiceEnv bench_env(World& w) {
         }
         return *why = "no such resource", false;
     };
-    e.column = [&w](const KilnAssetKey& k, const std::string&, const std::string& list, const std::string& rest, json* out, std::string* why) {
+    e.column = [&w](const KilnAssetKey& k, const std::string&, const std::string& list, const std::string& rest, json* out, std::string* why,
+                    views::Budget*) {
         ++w.member_calls;
         if (k.type == kTemplate) {
             const int i = template_of(k);

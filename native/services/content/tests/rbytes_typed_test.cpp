@@ -13,7 +13,9 @@
 
 namespace kc {
 void logf(int, const char*, ...) {}
+size_t g_reads = 0;  // guarded reads of the game's bytes (Codex R3-03: a read over its budget stops reading)
 bool rd(uintptr_t address, void* out, size_t n) {
+    ++g_reads;
     std::memcpy(out, reinterpret_cast<const void*>(address), n);
     return true;
 }
@@ -105,6 +107,16 @@ void types() {
     for (const TType* t : {&component, &life, &level, &tmpl}) g_types[t->hash] = t;
 }
 
+// A template whose levels are n Levels (current i, max 1000 + i), its components none, its shape empty.
+std::vector<uint8_t> long_levels(uint32_t n) {
+    std::vector<uint8_t> b(64 + static_cast<size_t>(n) * 8, 0);
+    const auto u = [&](size_t at, uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    const int32_t rel = 64 - 20;
+    std::memcpy(b.data() + 20, &rel, 4), u(24, n);
+    for (uint32_t i = 0; i < n; ++i) u(64 + i * 8, i), u(68 + i * 8, 1000 + i);
+    return b;
+}
+
 // A template's bytes: three components (LifeTime 5, Level 7/9, an empty variant), its shape a LifeTime 1.5.
 std::vector<uint8_t> bytes() {
     std::vector<uint8_t> b(256, 0);
@@ -177,6 +189,40 @@ int main() {
         CHECK(kc::rbytes::column(root, "levels", "nope", &j, &why) && j == json::parse("[null, null]"), "no such member: " + j.dump());
         CHECK(!kc::rbytes::column(root, "shape", "lifeTime", &j, &why) && why.find("is not a list") != std::string::npos, "not a list: " + why);
         CHECK(!kc::rbytes::column(root, "nope", "", &j, &why) && !why.empty(), "no such list: " + why);
+
+        // Codex R3-03: a read given a budget (what a batch's answer has left) charges each value's compact text as it is made, a list's
+        // commas before its first element, and stops at the value that goes over: false, over, nothing given, the rest never read
+        std::vector<uint8_t> lb = long_levels(2000);
+        kc::rbytes::Node lr;
+        CHECK(kc::rbytes::root(lb.data(), lb.size(), "keen::ecs::TemplateResource", &lr, &why), "the long root: " + why);
+        json kept = json::parse("[1]");
+        kc::g_reads = 0;
+        kc::rbytes::Budget small{2100};  // the commas fit (2,001 bytes), a hundred values do not
+        CHECK(!kc::rbytes::column(lr, "levels", "max", &kept, &why, &small) && small.over && small.left == 0 && kept == json::parse("[1]") &&
+                  why.find("more than the answer may still take") != std::string::npos,
+              "a column over its budget: refused, nothing given: " + why);
+        const size_t stopped = kc::g_reads;
+        CHECK(stopped > 25 && stopped < 40, "and its read stopped at the value that went over (the 25th): " + std::to_string(stopped) + " reads for 2000 values");
+        kc::g_reads = 0;
+        kc::rbytes::Budget tiny{100};
+        CHECK(!kc::rbytes::column(lr, "levels", "max", &kept, &why, &tiny) && tiny.over && kc::g_reads + 25 == stopped,
+              "a column whose commas alone go over: no element read, only the list's place: " + std::to_string(kc::g_reads) + " reads");
+        kc::g_reads = 0;
+        kc::rbytes::Budget whole{3000};
+        CHECK(!kc::rbytes::member_typed(lr, "levels", &kept, &why, false, &whole) && whole.over && kc::g_reads < 300 && kept == json::parse("[1]"),
+              "a list read whole over its budget: stopped early: " + std::to_string(kc::g_reads) + " reads");
+        kc::rbytes::Budget room;
+        CHECK(kc::rbytes::column(lr, "levels", "max", &j, &why, &room) && j.size() == 2000 && room.left == SIZE_MAX - j.dump().size() && !room.over,
+              "a column within its budget: charged its text exactly: " + std::to_string(SIZE_MAX - room.left) + " for " + std::to_string(j.dump().size()));
+        room = {};
+        CHECK(kc::rbytes::member_typed(lr, "levels", &j, &why, false, &room) && j.size() == 2000 && room.left == SIZE_MAX - j.dump().size(),
+              "a list of structs read whole, charged exactly: " + std::to_string(SIZE_MAX - room.left) + " for " + std::to_string(j.dump().size()));
+        room = {};
+        CHECK(kc::rbytes::member_typed(root, "components", &list, &why, false, &room) && SIZE_MAX - room.left <= list.dump().size() &&
+                  SIZE_MAX - room.left >= list.dump().size() - 4,
+              "variants and floats: at most their text (a float's shortest digits): " + std::to_string(SIZE_MAX - room.left) + " for " + list.dump());
+        kc::rbytes::Budget res{50};
+        CHECK(!kc::rbytes::member(lr, "", &kept, &why, &res) && res.over && kept == json::parse("[1]"), "the whole resource over its budget: " + why);
     } catch (const std::exception& e) {
         std::printf("rbytes-typed-test: FAIL %s (after %d checks)\n", e.what(), checks);
         return 1;
