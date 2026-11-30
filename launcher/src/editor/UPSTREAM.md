@@ -56,7 +56,9 @@ appears only as item and skill icons. Two rules differ: an amount may go above t
 at the vanilla stack). Level edits use `kiln/levels.js`, the game's own rule (docs/re/items.md "Levels the game
 keeps"; report KR-G6JR): every item the game makes from a save is re-levelled to upgrades + its type's level range,
 so a crafted piece or an eternal spell (one level) keeps exactly that level plus its upgrades and loot keeps levels in
-its range plus its upgrades. `data/items.json`'s `minLevel`/`maxLevel` are that range (equal to the game's own for all
+its range plus its upgrades. The upgrades count only for a type with perks: a type without (the Wooden Shield,
+starter armour, the stone tools, torches, gems; no `p` in `data/item-stats.json`) keeps exactly its range, whatever
+upgrades the save holds. `data/items.json`'s `minLevel`/`maxLevel` are that range (equal to the game's own for all
 4,261 items of build 26430625). A one-level item shows its level with the rule instead of a field; other items take
 levels in the kept range; a saved level the game resets is shown as saved, with a warning and the kept level on offer
 ("Use N"), and Save names those items instead of a silent "Saved". New catalog items get a kept level (the character's

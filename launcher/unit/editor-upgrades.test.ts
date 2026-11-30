@@ -211,6 +211,40 @@ test("Save says which saved levels the game will reset: worn, inventory and back
   expect(session.levelResetNote({ ...model, equipment: [], main: model.main.slice(1) })).toBe(null);
 });
 
+// Review of fix-save-levels: rebalance_perks_and_level counts the upgrades only for a type with perks (perkIds[0] set;
+// docs/re/items.md "Levels the game keeps"). A type without perks (the Wooden Shield, starter armour, the stone tools,
+// torches, gems) keeps exactly its range, whatever upgrades the save holds. The editor's own new items of such a type
+// carry an upgrade slot (newEntry), so an upgrade edit used to be saved as a level the game resets, then warned about
+// the level the game had kept.
+const woodenShield = byName("Wooden Shield"); // no perks, one level: 3
+const shield = (changes: Partial<Entry> = {}): Entry => ({ slot: 0, itemId: woodenShield, count: 1, level: 3, upgrades: 0, maxUpgrades: 1, ...changes });
+
+test("a type without perks keeps exactly its range: upgrades in the save do not count", () => {
+  expect(levels.keptRange(shield({ upgrades: 1 }))).toMatchObject({ min: 3, max: 3, lo: 3, hi: 3 });
+  expect(levels.keptLevel(shield({ upgrades: 1 }))).toBe(3);
+  expect(levels.keptLevel(shield({ level: 4, upgrades: 1 }))).toBe(3);
+  expect(levels.keptLevel(shield({ level: 0, upgrades: 1 }))).toBe(3); // no unsigned wrap without upgrades
+  // a type with perks still counts them (the Brazen Bull Helmet: 30 plus the upgrade)
+  expect(levels.keptLevel({ ...shield({ upgrades: 1 }), itemId: bullHelmet })).toBe(31);
+  // the editor's new shield, then an upgrade: the level stays the one the game keeps
+  const made = newEntry(woodenShield, 0, 1, undefined, 20);
+  expect(made).toMatchObject({ level: 3, upgrades: 0, maxUpgrades: 1 });
+  let edited: Entry = made;
+  control(form(edited, (e) => { edited = e; }), UpgradePick).props.onChange(1);
+  expect(edited).toMatchObject({ level: 3, upgrades: 1 });
+  expect(levels.clampItemLevel(edited, 4)).toBe(3);
+  // what the game keeps is not flagged, and the rule promises no upgrades
+  for (const deck of [false, true]) {
+    const controls = form(shield({ upgrades: 1 }), () => {}, { deck });
+    expect(text(controls)).toContain("Fixed by the game: this item has one level (3). Any other level is reset when the world loads.");
+    expect(text(controls)).not.toContain("plus its upgrades");
+    expect(text(controls)).not.toContain("is reset to");
+    expect(text(controls)).not.toMatch(/= base \d/); // no "base 2 + 1 upgrade" split: the game counts none
+  }
+  expect(levels.levelResets({ equipment: [shield({ upgrades: 1 })], main: [shield({ level: 4, upgrades: 1 })] })
+    .map((r: { entry: Entry; kept: number }) => [r.entry.level, r.kept])).toEqual([[4, 3]]);
+});
+
 test("upgrades and rarity preserve the base level, within the instance upgrade capacity", () => {
   let edited = hat();
   let controls = form(edited, (e) => { edited = e; });

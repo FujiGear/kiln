@@ -58,6 +58,8 @@ function ItemForm({ entry, onChange, onRemove, onDuplicate, disabled }) {
   const kept = keptRange(entry);
   const keep = keptLevel(entry);
   const fixed = kept !== null && kept.min === kept.max;
+  // the upgrades count in the level only where the item has them and its type has perks (a gem, a Wooden Shield: no)
+  const counted = entry.upgrades !== undefined && (kept === null || kept.perks);
   const tier = tierOf(entry.itemId);
   const stack = it?.maxStack > 1;
   const gem = entry.socket !== undefined ? readSocket(entry.socket) : null;
@@ -99,11 +101,11 @@ function ItemForm({ entry, onChange, onRemove, onDuplicate, disabled }) {
         {entry.level !== undefined && (
           <Row label={t('editor.common.level')} note={(
             <>
-              {entry.upgrades !== undefined && <span className="ke-note">{t('editor.inspector.levelSplit', { base: baseLevel, count: entry.upgrades })}</span>}
-              {/* the rule: one level or a range, plus the upgrades where the item has them (a gem in the bag has none) */}
+              {counted && <span className="ke-note">{t('editor.inspector.levelSplit', { base: baseLevel, count: entry.upgrades })}</span>}
+              {/* the rule: one level or a range, plus the upgrades where they count (a gem in the bag has none) */}
               {kept && <span className="ke-note">{fixed
-                ? (entry.upgrades === undefined ? t('editor.inspector.levelFixedPlain', { min: kept.min }) : t('editor.inspector.levelFixed', { min: kept.min }))
-                : (entry.upgrades === undefined ? t('editor.inspector.levelKeptPlain', { lo: kept.lo, hi: kept.hi })
+                ? (!counted ? t('editor.inspector.levelFixedPlain', { min: kept.min }) : t('editor.inspector.levelFixed', { min: kept.min }))
+                : (!counted ? t('editor.inspector.levelKeptPlain', { lo: kept.lo, hi: kept.hi })
                   : t('editor.inspector.levelKept', { lo: kept.lo, hi: kept.hi, min: kept.min, max: kept.max }))}</span>}
               {kept && keep !== entry.level && (
                 <span className="ke-note warn">

@@ -258,6 +258,17 @@ of the exes only; listings in `dev32/out/fix-save-levels/re/` (`srv_rebalance.as
   (`0x1acee8`) and Level's second slot (`0x638a979a`) = availablePerks + the unclamped base (`0x1acf6b`): that is why the lab
   above saw the second slot stay. Then it adds `PideRebalanced` (`0xD0E95C4A`, a 1-byte tag, `0x1acfb4`). A level below
   the upgrades wraps (unsigned) and ends at maxLevel + upgrades.
+- **The upgrades count only for a type with perks** (review of this section, 2026-11-30): `unlocked` (`sil`) is zeroed at
+  `0x1accbf` [`0x40b9bf`] and only set from the perk containers after `cmp dword [ItemInfo+0x658], 0; je 0x1acdfc`
+  (`perkIds[0]`, `0x1acccb`..`0x1accdb` [`0x40b9cb`..`0x40b9db`]); with `perkIds[0]` empty it stays 0, so **level =
+  clamp(current, minLevel, maxLevel)** whatever `PerkContainerNew` holds. 70 HasPIDE types with a level have no perks
+  (Equipment 29: starter armour, the Wooden Shield; WeaponGem 29; Weapons 7: the torches, the `_Craft` T0 weapons;
+  BuildTools 4, Tools 1: the stone tools, rakes, the water pump). The game's own saves hold no upgrades for them as far as
+  seen (the editor's `data/item-extras.json`, read from real saves: torches and the wooden rake without them; createPide
+  adds `PerkContainerNew` only for a set `perkReferences[rarity]`, section 10); the Save Editor's new items do (`newEntry`
+  gives shields, armour, weapons and tools an upgrade slot). The editor reads a type's perks from its `data/item-stats.json`
+  (`p`): of the catalog's HasPIDE types with a level, the 1,231 with `perkIds[0]` all have `p[0]`, the 69 without have
+  no `p` and the water pump has no entry (counted as without perks: no `p`).
 - **When:** for every item entity with `ItemState` and without `PideRebalanced`. A character's gear is a new entity at every
   join: the character file's item record (Record56, docs/re/player-storage.md: count, level, slot, upgrades max/applied,
   item, durability, liquid, appearance, socket) has no `PideRebalanced`, so the saved level is re-levelled as the character
