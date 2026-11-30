@@ -62,11 +62,13 @@ internal static class ShellLegacyPages
     /// <summary>The fallback page of a section.</summary>
     public static IKilnPage For(ShellSection s) => Pages[(int)s];
 
-    // The old Mods section's columns, each on a panel (Backed), at the shell's scale.
+    // The old Mods section's columns, each on a panel (Backed), at the shell's scale. The shroudlink menus the old page
+    // showed in their place have their button on the Server page here (DrawServer): never here, where nothing leads back.
     private static void DrawMods(UiDraw ui, ShellPageContext ctx)
     {
         var page = ModManagerHost.Page;
         page.Backed = true;
+        ShroudlinkMenu.Open = false;
         page.DrawSection(ui, ctx.Content, ctx.Scale, ModManagerSection.Mods);
     }
 
@@ -80,6 +82,17 @@ internal static class ShellLegacyPages
 
     private static void DrawServer(UiDraw ui)
     {
+        // the server-advertised shroudlink menus: the old Mods page had their button in its tab row, which the shell has not
+        if (ShroudlinkMenu.Available || ShroudlinkMenu.Open)  // an open page keeps its way back when the bridge goes
+        {
+            if (ui.SmallButton(ShroudlinkMenu.Open ? KilnText.T("menu.shroudlink.back") : KilnText.T("menu.shroudlink.open")))
+                ShroudlinkMenu.Open = !ShroudlinkMenu.Open;
+            if (ShroudlinkMenu.Open)
+            {
+                ShroudlinkMenu.Draw(ui);
+                return;
+            }
+        }
         (ServerSection.Draw ?? ServerSection.Empty)(ui);
         ui.Separator(KilnText.T("menu.sections.network"));
         UiEngine.NetworkTab(ui);
@@ -88,7 +101,7 @@ internal static class ShellLegacyPages
     // An opaque reading surface over the work area, the old tab's content inside with the design's padding.
     private static void Panel(UiDraw ui, ShellPageContext ctx, string id, Action<UiDraw> draw)
     {
-        var t = UiGameLook.Tokens;
+        var t = KilnShell.TokensNow;
         var r = ctx.Content;
         var s = ctx.Scale;
         ui.DrawRect(UiLayer.Window, r.X, r.Y, r.Right, r.Bottom, t[UiToken.Panel]);
@@ -99,11 +112,17 @@ internal static class ShellLegacyPages
         using (ui.PushColor(UiColorSlot.ChildBg, Color.Black.WithAlpha(0)))
         using (ui.PushVar(UiStyleVar.WindowPadding, pad, pad))
         {
-            if (ui.BeginChild(id, r.Width, r.Height, UiChildFlags.NavFlattened | UiChildFlags.Padding))
+            try
             {
-                using (ui.FontSize(17 * s / (ui.Scale > 0 ? ui.Scale : 1))) draw(ui);
+                if (ui.BeginChild(id, r.Width, r.Height, UiChildFlags.NavFlattened | UiChildFlags.Padding))
+                {
+                    using (ui.FontSize(17 * s / (ui.Scale > 0 ? ui.Scale : 1))) draw(ui);
+                }
             }
-            ui.EndChild();
+            finally
+            {
+                ui.EndChild();  // also when the old tab threw (ShellLegacyPage logs it): the shell's window stays whole
+            }
         }
     }
 }
