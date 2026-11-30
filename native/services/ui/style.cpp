@@ -30,6 +30,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "font_budget.h"
+#include "font_metrics.h"
 #include "font_group.h"
 #include "text_glyphs.h"
 #include "text_style.h"
@@ -928,11 +929,18 @@ void merge_into(const std::vector<std::shared_ptr<GroupFont>>& layer, std::vecto
     for (ImFont* f : into)
         if (f == target) return;
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    // the target's height in ems: a merged face is scaled to the same em (the game's glyph sets have scale 1 and the game
+    // sizes by the em; ImGui would size each face by its own height: Noto Serif is 1.36 ems tall, Harmonique 1.2)
+    const ImFontConfig* tsrc = target->Sources.Size ? target->Sources[0] : nullptr;
+    const float target_em = tsrc && tsrc->FontData ? fontmetrics::em_height(static_cast<const uint8_t*>(tsrc->FontData),
+                                                                            static_cast<size_t>(tsrc->FontDataSize)) : 0.0f;
     for (const auto& g : layer) {
         ImFontConfig cfg;
         cfg.MergeMode = true;
         cfg.DstFont = target;
         cfg.FontDataOwnedByAtlas = false;
+        const float em = fontmetrics::em_height(g->bytes.data(), g->bytes.size());
+        if (em > 0 && target_em > 0) cfg.ExtraSizeScale = em / target_em;
         cfg.GlyphExcludeRanges = g->exclude.empty() ? nullptr : g->exclude.data();
         std::snprintf(cfg.Name, sizeof cfg.Name, "game font %u (%s)", g->index, what);
         atlas->AddFontFromMemoryTTF(g->bytes.data(), static_cast<int>(g->bytes.size()), 0.0f, &cfg);  // 0: the target's size
