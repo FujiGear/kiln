@@ -261,6 +261,10 @@ public sealed class GateField<T>
 }
 
 /// <summary>A value as the Gate reports it (a write's value before and after its turn).</summary>
+/// <param name="Type">The value's type: which of <paramref name="Integer"/> and <paramref name="Number"/> holds it.</param>
+/// <param name="Integer">The value as a whole number, for <see cref="GateValueType.Bool"/> (0 or 1) and
+/// <see cref="GateValueType.Int"/>.</param>
+/// <param name="Number">The value as a number, for <see cref="GateValueType.Float"/> and <see cref="GateValueType.Time"/>.</param>
 [Experimental("KILNX032")]
 public readonly record struct GateValue(GateValueType Type, long Integer, double Number)
 {
@@ -293,6 +297,12 @@ public enum GateValueType
 }
 
 /// <summary>What became of one write, hold or transaction.</summary>
+/// <param name="Outcome">What happened to it.</param>
+/// <param name="Ticket">The ticket it was queued under.</param>
+/// <param name="Step">The world step it was applied in; 0 while queued or when it was refused at once.</param>
+/// <param name="Before">The field's value before the turn.</param>
+/// <param name="After">The field's value after the turn.</param>
+/// <param name="Reason">Why, starting with a stable <c>gate:</c> token; empty when applied as asked.</param>
 [Experimental("KILNX032")]
 public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, GateValue Before, GateValue After, string Reason) : IKilnResult
 {
@@ -373,8 +383,9 @@ public sealed class GateHold : IDisposable, IKilnResult
 }
 
 /// <summary>An action: a call into the game's own code (give, take, damage, spawn, teleport, ...) at the Gate's next turn,
-/// recorded with the mod that asked. <paramref name="Ref"/>: the action's field with its key
-/// (<c>inventoryState[h:...].give</c>); <paramref name="Arguments"/>: its arguments as JSON (each registry's docs).</summary>
+/// recorded with the mod that asked. The arguments each action takes are in its registry's docs.</summary>
+/// <param name="Ref">The action's field with its key: <c>inventoryState[h:...].give</c>.</param>
+/// <param name="Arguments">Its arguments as one JSON object (<c>{"amount":25}</c>; <see cref="GateArgs"/> builds it).</param>
 [Experimental("KILNX032")]
 public sealed record GateAction(string Ref, string Arguments);
 
@@ -421,11 +432,13 @@ public sealed class GateTransaction : IDisposable
 
 /// <summary>The Gate's report: owners, holds, journals, refusals and the turn's cost, as JSON (registry.json's Gate sections
 /// are made from it).</summary>
+/// <param name="Json">The report as JSON; <c>{}</c> when the Gate is not available.</param>
 [Experimental("KILNX032")]
 public sealed record GateReport(string Json);
 
 /// <summary>A place of the raw tier (Advanced, the Native tier): <c>sym:&lt;name&gt;+0x18:4</c>, <c>addr:0x7ff6...:4</c>, or
 /// <c>game:&lt;view&gt;/&lt;id&gt;/&lt;member path&gt;</c>.</summary>
+/// <param name="Text">The place as text, without <c>raw[...]</c>: <c>sym:&lt;name&gt;+0x18:4</c>.</param>
 [Experimental("KILNX032")]
 public readonly record struct GateRawRef(string Text)
 {
