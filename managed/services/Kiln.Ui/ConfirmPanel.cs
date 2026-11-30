@@ -170,8 +170,7 @@ internal static class ConfirmPanel
                 while (Waiting.TryDequeue(out var r)) (gone ??= []).Add(r);
             }
         }
-        _showing = false;
-        _backKey = false;
+        if (host == ConfirmHost.None) _showing = _backKey = false;
         if (gone is null) return;
         foreach (var r in gone) r.Answer(false);
     }
@@ -181,7 +180,11 @@ internal static class ConfirmPanel
     {
         get
         {
-            if (_current is { Done: false } c) return c;
+            if (_current is { Done: false } c)
+            {
+                _showing = true;
+                return c;
+            }
             lock (Lock)
             {
                 _current = null;
@@ -217,6 +220,14 @@ internal static class ConfirmPanel
         if (_host != ConfirmHost.Screens || !_showing) return false;
         _backKey = true;
         return true;
+    }
+
+    /// <summary>The Escape <see cref="KeyBack"/> took since the last frame, once (render thread).</summary>
+    internal static bool TakeBack()
+    {
+        var b = _backKey;
+        _backKey = false;
+        return b;
     }
 
     /// <summary>The buttons of a question, left to right: the safe choice first, focused when it appears; the action in its
@@ -273,8 +284,7 @@ internal static class ConfirmPanel
             {
                 using var pad = ui.PushVar(UiStyleVar.WindowPadding, 0, 0);
                 using var border = ui.PushVar(UiStyleVar.WindowBorderSize, 0);
-                var back = _backKey || ui.KeyPressed(UiKey.GamepadB);
-                _backKey = false;
+                var back = TakeBack() | ui.KeyPressed(UiKey.GamepadB);
                 if (back)
                 {
                     UiGameLook.PlaySound(UiSound.Back);

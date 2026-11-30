@@ -196,6 +196,12 @@ public sealed class ConfirmPanelTests : IDisposable
         ConfirmPanel.TryPresent(Req().Request);
         Assert.NotNull(ConfirmPanel.Current);
         Assert.True(ConfirmPanel.KeyBack());
+        ConfirmPanel.Observe(ConfirmHost.Screens);  // the next frame: the press survives the frame's surface check
+        Assert.True(ConfirmPanel.TakeBack());
+        Assert.False(ConfirmPanel.TakeBack());     // once
+        Assert.NotNull(ConfirmPanel.Current);
+        ConfirmPanel.Observe(ConfirmHost.Screens);
+        Assert.True(ConfirmPanel.KeyBack());       // still shown frames later: Escape is still the confirmation's
         ConfirmPanel.ResetForTests();
         ConfirmPanel.Observe(ConfirmHost.Shell);
         ConfirmPanel.TryPresent(Req().Request);
@@ -204,27 +210,27 @@ public sealed class ConfirmPanelTests : IDisposable
     }
 
     [Fact]
-    public void RequestsRacingTheShellClosingAreEachAnsweredOnceOrLeftToTheOtherPresenter()
+    public async Task RequestsRacingTheShellClosingAreEachAnsweredOnceOrLeftToTheOtherPresenter()
     {
         for (var round = 0; round < 50; round++)
         {
             ConfirmPanel.ResetForTests();
             ConfirmPanel.Observe(ConfirmHost.Shell);
             var made = new List<(ConfirmRequest R, List<bool> A, bool Taken)>();
-            var gate = new ManualResetEventSlim();
+            using var gate = new ManualResetEventSlim();
             var askers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
             {
-                gate.Wait();
+                gate.Wait(TestContext.Current.CancellationToken);
                 for (var i = 0; i < 25; i++)
                 {
                     var (r, a) = Req();
                     var taken = ConfirmPanel.TryPresent(r);
                     lock (made) made.Add((r, a, taken));
                 }
-            })).ToArray();
+            }, TestContext.Current.CancellationToken)).ToArray();
             gate.Set();
             ConfirmPanel.Observe(ConfirmHost.None);  // the shell closes meanwhile
-            Task.WaitAll(askers, TestContext.Current.CancellationToken);
+            await Task.WhenAll(askers);
             ConfirmPanel.Observe(ConfirmHost.None);
             foreach (var (r, a, taken) in made)
             {
