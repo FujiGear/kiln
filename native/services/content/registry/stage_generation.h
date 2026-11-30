@@ -5,7 +5,8 @@
 //
 // The first signal that answers decides:
 //   1. kiln.mod.json "gate": 0 | 1, as written (Kiln.Sdk writes 1 for every build with the Gate's SDK; authors may write it);
-//   2. "kilnBuild": {"api": "<mod API>"} >= kSwitchApi (Kiln.Sdk writes it beside "version");
+//   2. "kilnBuild": {"api": "<mod API>"} >= kSwitchApi (Kiln.Sdk writes it beside "version"), read only in a stamp Kiln.Host and
+//      kiln-manage read too: a semantic "version" (its "+build" aside) and a semantic "api" (kiln_build_api);
 //   3. no entryAssembly (a mod of data only) and apiVersion's lower bound >= kSwitchApi;
 //   4. else 0.
 // native.json: "gate": 0 | 1 as written, else 0 (its "kiln" member is a Kiln version range, and every dev build is 0.2.0-dev).
@@ -16,9 +17,12 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "nlohmann/json.hpp"
+// Kiln.Host's SemVersion.TryParse (managed/Kiln.Host/SemVer.cs), ported with its parity fixtures; header only, no Kiln state
+#include "../../../core/src/native_mods_semver.h"
 
 namespace kc::registry::gate {
 
@@ -151,16 +155,32 @@ inline std::optional<int> gate_member(const nlohmann::json& root) {
     return std::nullopt;
 }
 
+// "kilnBuild"'s api (trimmed) as Kiln.Host (Manifest.cs, KilnBuild.From) and kiln-manage (manifest.rs, KilnBuild::from_parts)
+// take it: only in a stamp they read, an object whose "version" is a string with a semantic version before any "+build", and
+// only when it is a semantic version itself. Else nullopt: they ignore it (a warning), so it is no answer here either (Codex
+// R3-07: {"api": "0.2.33"} without a version made a pack generation 1 in the folder fallback, 0 for the Host and the launcher).
+inline std::optional<std::string> kiln_build_api(const nlohmann::json& root) {
+    const auto kb = root.find("kilnBuild");
+    if (kb == root.end() || !kb->is_object()) return std::nullopt;
+    const auto version = kb->find("version");
+    if (version == kb->end() || !version->is_string()) return std::nullopt;
+    const std::string_view v = ::kiln::semver::detail::trim(version->get_ref<const std::string&>());
+    ::kiln::semver::Version parsed;
+    if (v.empty() || !::kiln::semver::parse(v.substr(0, v.find('+')), &parsed)) return std::nullopt;
+    const auto api = kb->find("api");
+    if (api == kb->end() || !api->is_string()) return std::nullopt;
+    const std::string a(::kiln::semver::detail::trim(api->get_ref<const std::string&>()));
+    if (!::kiln::semver::parse(a, &parsed)) return std::nullopt;
+    return a;
+}
+
 // A kiln.mod.json's generation (text: the file; unreadable: 0).
 inline int manifest_generation(const std::string& text) {
     const nlohmann::json root = nlohmann::json::parse(text, nullptr, false, true);
     if (!root.is_object()) return 0;
     if (const auto g = gate_member(root)) return *g;
-    if (const auto kb = root.find("kilnBuild"); kb != root.end() && kb->is_object()) {
-        const auto api = kb->find("api");
-        if (api != kb->end() && api->is_string())
-            if (const auto v = parse_ver(trim(api->get<std::string>())); v && at_least_switch(*v)) return 1;
-    }
+    if (const auto api = kiln_build_api(root))
+        if (const auto v = parse_ver(*api); v && at_least_switch(*v)) return 1;
     const auto entry = root.find("entryAssembly");
     const bool code = entry != root.end() && entry->is_string() && !entry->get<std::string>().empty();
     if (!code)
