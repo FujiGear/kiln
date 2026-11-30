@@ -18,11 +18,11 @@ internal static unsafe class PlatesSystemPages
     [ModuleInitializer]
     internal static void Register()
     {
-        PlateScenes.All["keys"] = Keys;
-        PlateScenes.All["server"] = Server;
-        PlateScenes.All["conflicts"] = Conflicts;
-        PlateScenes.All["tools"] = Tools;
-        PlateScenes.All["server-setup"] = ServerSetup;
+        PlateScenes.Use("keys", "C4", Keys);
+        PlateScenes.Use("server", "C4", Server);
+        PlateScenes.Use("conflicts", "C4", Conflicts);
+        PlateScenes.Use("tools", "C4", Tools);
+        PlateScenes.Use("server-setup", "C4", ServerSetup);
     }
 
     /// <summary>The shell open on <paramref name="section"/> with the fixture, <paramref name="setup"/> run first.</summary>
@@ -112,9 +112,10 @@ internal static unsafe class PlatesSystemPages
             // KILN_C4_LONG=1 (a check render, not the plate): a long owner, a long action and a three-key chord
             if (Environment.GetEnvironmentVariable("KILN_C4_LONG") == "1")
             {
+                // its owner's name sorts first, so its rows show without scrolling
                 KeyBindings.Register("long.planner", "Ctrl+Shift+Alt+F12", null,
-                    "Open the expedition planner's waypoint and supply overview for this world", "The Long Expedition Planner And Waystone Companion");
-                KeyBindings.Register("long.pad", "Pad:LB+RB+Y", null, "Mark every chest", "The Long Expedition Planner And Waystone Companion");
+                    "Open the expedition planner's waypoint and supply overview for this world", "A Long Expedition Planner And Waystone Companion Of The Springlands");
+                KeyBindings.Register("long.pad", "Pad:LB+RB+Y", null, "Mark every chest", "A Long Expedition Planner And Waystone Companion Of The Springlands");
             }
         }
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
