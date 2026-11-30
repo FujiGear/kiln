@@ -299,6 +299,8 @@
       "eml_press_play": "Press Play in the Kiln launcher (or activate the profile again): Kiln switches it on in ShroudForge's settings. Then start the game again.",
       "eml_other_side": "ShroudForge runs it on the {sides} only.",
       "and": " and ",
+      "side_client": "client",
+      "side_server": "server",
       "eml_unconfirmed": "Its ShroudForge switch is on, but ShroudForge's record of this start's startup pass does not list it at this version, so Kiln cannot confirm it was applied.",
       "startup_failed": "ShroudForge's startup game-data pass failed in this game start.",
       "startup_failed_why": "ShroudForge's startup game-data pass failed in this game start: {error}",

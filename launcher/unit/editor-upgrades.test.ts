@@ -297,6 +297,22 @@ test("a keyboard step and the Deck number pad use the same byte limit for a mod'
   expect(edited.level).toBe(2);
 }));
 
+// Owner rule (no id line under names, 11-29): the inspector names the item and gives its facts; the game's internal
+// name (Armor_T5_..._Helmet) is no line of its own, only on a hover over the name.
+test("the inspector shows the item's name, its internal game name only on a hover, desktop and Deck", () => {
+  const debug: string = (items as Record<string, any>)[bullHelmet].debug;
+  expect(debug).toMatch(/^Armor_/);
+  for (const deck of [false, true]) {
+    const html = renderToStaticMarkup(createElement(EditorEnv.Provider, { value: { deck } },
+      createElement(Inspector, { entry: { slot: 5, itemId: bullHelmet, count: 1, level: 31, upgrades: 1, maxUpgrades: 3 }, onChange: () => {} })));
+    expect(html).toContain(">Brazen Bull Helmet</h2>");
+    // no text shows it (the hover and the icon's file name aside)
+    expect(html.replace(/ (title|src)="[^"]*"/g, "")).not.toContain(debug);
+    expect(html).toContain(`title="${debug}"`);
+    expect(html).not.toContain("ke-debug");
+  }
+});
+
 test("socketed gems fit the byte (the socket's level is not re-levelled by the item rule)", () => {
   const bytes = Buffer.alloc(5);
   bytes.writeUInt32LE(gemId);

@@ -624,10 +624,13 @@ pub async fn app_locales() -> Result<LocaleFiles, Error> {
 }
 
 /// Opens a folder, or shows a file selected in its folder. `path` relative (a found mod's game-relative path) is under
-/// `base` (the game folder); a path that is gone opens its nearest existing parent folder (reveal.rs).
+/// `base` (the game folder); a path that is gone opens its nearest existing parent folder (reveal.rs). On Linux it
+/// answers when the desktop's opener has ended (a few seconds at most), with its error when none showed it (kiln#164).
 #[tauri::command]
 pub async fn app_open_path(path: String, base: Option<String>) -> Result<(), Error> {
-    crate::reveal::open(base.as_deref(), &path)
+    tauri::async_runtime::spawn_blocking(move || crate::reveal::open(base.as_deref(), &path))
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("worker failed: {e}")))?
 }
 
 #[tauri::command]
@@ -711,7 +714,7 @@ fn discord_scheme_registered() -> bool {
 fn open_checked(target: &std::ffi::OsStr) -> Result<(), Error> {
     #[cfg(not(windows))]
     {
-        let mut child = kiln_manage::hostenv::command("xdg-open").arg(target)
+        let mut child = kiln_manage::hostenv::desktop_command("xdg-open").arg(target)
             .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
             .spawn().map_err(|e| Error::new(ErrorCode::Unsupported, format!("could not open it: {e}")))?;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);

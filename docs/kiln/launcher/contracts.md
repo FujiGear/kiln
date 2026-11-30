@@ -1401,7 +1401,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | app | `app_settings_get` | - | `LauncherSettings` |
 | app | `app_settings_set` | settings: LauncherSettings | `LauncherSettings` |
 | app | `app_locales` | - | `LocaleFiles` {dir, files: {tag, text}[], errors: {file, message}[]} (translation files in `<data>/locales/<tag>.json`, as text; at most 64, 1 MB each; [translating.md](../translating.md)) |
-| app | `app_open_path` | path: string | null |
+| app | `app_open_path` | path: string, base?: string | null (a folder opened, a file shown selected in its folder; reveal.rs. Linux, 0.2.0-dev.32, kiln#164: answers when the desktop's opener ended, a few seconds at most each: ShowItems for a file, then xdg-open, kde-open/kde-open5 on KDE, gio open, the next after one that failed; one `open:` line in launcher.log with each and how it ended; `unsupported` with each one's exit and stderr when none opened it) |
 | app | `app_open_url` | url: string (https) | null |
 | app | `task_list` | - | `Task[]` |
 | app | `task_get` | taskId | `Task` |
@@ -1463,9 +1463,9 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | launch | `launch_begin` | gameId, mode: LaunchMode | null: Play was pressed (before the cook); the launcher times the start's own steps from now (`kiln_manage::start_progress`). (0.2.0-dev.31.13) Every mode, `vanilla` too (its record goes once its game is seen); `busy` with `detail.kind` `already_starting` while another start is pending (`launch_play` step 1; a game that runs already is `game_running` first; checked again as the start is recorded), and the pending start is kept: the window does not call `launch_end` for that refusal |
 | launch | `launch_progress` | gameId | `StartTimeline` or null: the start as one timeline (the launcher's steps, then `kiln/state/progress.json`'s), the running step and the time left from `<data>/state/start-times.json`; app.md "What a start is doing". (0.2.0-dev.31.13) `mode?: LaunchMode`: how the launcher's start was started (absent: not said); a Vanilla start's timeline exists until its game is there |
 | launch | `launch_end` | gameId | null: Play ended before the game existed (refused before Steam was asked, or Stop waiting while Steam had not started the game: app.md "What a start is doing"); the start the launcher was timing is over |
-| logs | `logs_list` | target: LogTarget | `LogFile[]` |
-| logs | `logs_read` | target, file: string, offset: number \| null, maxBytes: number \| null | `LogChunk` |
-| logs | `logs_follow` | target, file: string | string (subscription; lines in `kiln://log`) |
+| logs | `logs_list` | target: LogTarget | `LogFile[]` (0.2.0-dev.32, kiln#164: also the launcher's own `<data>/logs/launcher.log` when it is there, `name` "launcher.log", `kind` "launcher": the Logs page's Launcher tab) |
+| logs | `logs_read` | target, file: string, offset: number \| null, maxBytes: number \| null | `LogChunk` (`file` "launcher.log": the launcher's own, whatever the target) |
+| logs | `logs_follow` | target, file: string | string (subscription; lines in `kiln://log`; "launcher.log" as in `logs_read`) |
 | logs | `logs_unfollow` | subscription: string | null |
 | logs | `logs_crash_reports` | target | `CrashReport[]` |
 | logs | `report_preview` | target: LogTarget \| null, exclude?: string[] | `ReportContents` {files: [{path, group: 'kiln'\|'mods'\|'settings'\|'listings', about, size, excludable, excluded, replaced: {home?: n, player?: n, ...}}], size, summary, never: [{id, text}]} (dev.29.22: "What's in this report"; the report built as `report_save` would write it, nothing written; [support-report.md](support-report.md)) |

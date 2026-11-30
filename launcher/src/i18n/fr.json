@@ -4703,6 +4703,7 @@
     "tab": {
       "game": "Jeu",
       "proxy": "Proxy",
+      "launcher": "Lanceur",
       "mods": "Mods Kiln",
       "crash": "Plantages",
       "ticks": "Stats de ticks",

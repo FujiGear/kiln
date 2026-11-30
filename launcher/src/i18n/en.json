@@ -5821,6 +5821,7 @@
     "tab": {
       "game": "Game",
       "proxy": "Proxy",
+      "launcher": "Launcher",
       "mods": "Kiln mods",
       "crash": "Crashes",
       "ticks": "Tick stats",
