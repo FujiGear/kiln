@@ -56,7 +56,7 @@ test("editing an existing entry shows the stored id's name; the template name is
   expect(h.match(/<input[^>]*>/)![0]).toContain('value="Fell Wispwyvern"');
   expect(h).toContain('role="combobox"');
   expect(h.match(/<input[^>]*>/)![0]).toContain('title="Enemy_Fell_Wispwyvern"');
-  expect(h).toContain('<span id="what-ref" hidden="">Enemy_Fell_Wispwyvern</span>');
+  expect(h).not.toContain(' hidden=""');
   expect(h).not.toContain("ka-pick-id");
   expect(h).toContain("level 25");
   expect(h).toContain("boss");
@@ -69,7 +69,7 @@ test("a stored creature without a display name is drawn as a guess, its template
   expect(open.match(/<input[^>]*>/)![0]).toContain('value="Scavenger Melee (T1)"');
   expect(open.match(/<input[^>]*>/)![0]).toContain("ka-name-guess");
   expect(open.match(/<input[^>]*>/)![0]).toMatch(/title="[^"]*\nEnemy_Scavenger_Melee_T1"/);
-  expect(open).toContain('<span id="what-ref" hidden="">Enemy_Scavenger_Melee_T1</span>');
+  expect(open).not.toContain(' hidden=""');
   expect(open).not.toContain("ka-pick-id");
 });
 

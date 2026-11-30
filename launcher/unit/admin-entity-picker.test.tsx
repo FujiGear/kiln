@@ -18,15 +18,16 @@ const html = (p: Partial<EntityPickerProps>) =>
 const input = (h: string) => h.match(/<input[^>]*>/)![0];
 const count = (h: string, re: RegExp) => (h.match(re) ?? []).length;
 
-test("an existing entry shows its name and facts; the stored id is only the box's hover title and description", () => {
+test("an existing entry shows its name and facts; the stored id is only the box's hover title (its description)", () => {
   const h = html({ value: "Enemy_Fell_Wispwyvern", selected: OPTIONS[1] });
   expect(input(h)).toContain('value="Fell Wispwyvern"');
   expect(input(h)).toContain('title="Enemy_Fell_Wispwyvern"');
-  expect(input(h)).toContain('aria-describedby="what-ref"');
-  expect(h).toContain('<span id="what-ref" hidden="">Enemy_Fell_Wispwyvern</span>');
-  // never a line of its own: the id is in the page only as the title and the hidden description
+  // never a line of its own, nor hidden text (getByText and Ctrl+F would find it, a screen reader would read it beside
+  // the title): the id is in the page only as the box's title, which is its accessible description
   expect(h).not.toContain("ka-pick-id");
-  expect(count(h, /Enemy_Fell_Wispwyvern/g)).toBe(2);
+  expect(h).not.toContain(' hidden=""');
+  expect(input(h)).not.toContain("aria-describedby");
+  expect(count(h, /Enemy_Fell_Wispwyvern/g)).toBe(1);
   // its facts ride along (level, boss)
   expect(h).toContain("level 25–30");
   expect(h).toContain("boss");
@@ -136,9 +137,11 @@ test("a row is two lines: the name first and whole, then its facts, muted (no id
   // the name's own line comes before the facts' line, inside one text column; the facts line holds no id
   expect(h).toMatch(/<span class="ka-pick-text"><span class="ka-pick-name">Wolf<\/span><span class="ka-pick-meta"><span class="ka-pick-tags"><span class="k-badge k-tone-idle">level 5–30<\/span><\/span><\/span><\/span>/);
   expect(h).not.toMatch(/<small[^>]*>Enemy_/);
-  // the id: the row's hover title and its description (hidden text the row points at, outside the row's name)
-  expect(h).toMatch(/<button[^>]*title="Enemy_Wildlife_Wolf_T2" aria-describedby="what-opt-[0-9]+-ref"/);
-  expect(h).toMatch(/<div hidden="">(<span id="what-opt-[0-9]+-ref">Enemy_[A-Za-z_0-9]+<\/span>){3}<\/div>/);
+  // the id: the row's hover title, which is its accessible description (its name is its own text); no hidden copy
+  expect(h).toMatch(/<button[^>]*role="option"[^>]*title="Enemy_Wildlife_Wolf_T2"/);
+  expect(count(h, /Enemy_Wildlife_Wolf_T2/g)).toBe(1);
+  expect(h).not.toContain(' hidden=""');
+  expect(h).not.toContain("aria-describedby");
   // a row with no facts and an id that is its name has no second line and no title
   const plain = html({ defaultOpen: true, options: [{ id: "Wolf", name: "Wolf" }] });
   expect(plain).not.toContain("ka-pick-meta");
@@ -160,7 +163,7 @@ test("a name that is only a guess is drawn as one, in the list and in the box", 
   expect(input(h)).toContain('value="Copper Ore (T2)"');
   // the guess note and the debug name share the hover title; the debug name is never drawn
   expect(input(h)).toMatch(/title="[^"]*internal name[^"]*\nMaterial_T2_Ore_Copper"/);
-  expect(h).toContain('<span id="what-ref" hidden="">Material_T2_Ore_Copper</span>');
+  expect(h).not.toContain(' hidden=""');
   expect(h).not.toContain("ka-pick-id");
 });
 

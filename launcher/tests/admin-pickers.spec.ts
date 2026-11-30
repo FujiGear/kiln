@@ -300,12 +300,13 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(recipe.locator(".ka-pick-name")).toHaveText("Test Sword T1");
     await expect(recipe.locator(".ka-tile")).toBeVisible();
     await hit.click();
-    // the entry's card too: the name players see, then its kind; its debug name and ids only the name's hover title (and
-    // visually hidden text for screen readers)
+    // the entry's card too: the name players see, then its kind; its debug name and ids only the name's hover title,
+    // which is its accessible description (no hidden copy: Ctrl+F, getByText and a heading's name never see it)
     const entryName = page.locator(".ka-entry .ka-entry-name");
-    await expect(entryName).toContainText("Test Sword T1", LOAD);
+    await expect(entryName).toHaveText("Test Sword T1", LOAD);
     await expect(entryName.locator("[title]")).toHaveAttribute("title", /^Test_Weapon_Sword_T1 · 0x/);
-    await expect(entryName.locator(".k-sr-only")).toHaveText(/Test_Weapon_Sword_T1 · 0x/);
+    await expect(entryName.locator("[title]")).toHaveAccessibleDescription(/^Test_Weapon_Sword_T1 · 0x/);
+    await expect(page.getByText("Test_Weapon_Sword_T1")).toHaveCount(0);
     await expect(page.locator(".ka-entry .ka-entry-sub")).not.toContainText("Test_Weapon_Sword_T1");
     await expect(page.locator(".ka-entry .ka-entry-sub .k-mono")).toHaveCount(0);
     // an enum is a segmented choice: one click changes it, and the row then shows the game's value and Reset
@@ -324,17 +325,15 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await box.fill("Recipe_Test_Weapon_Sword_T1");
     await optionByRef(list.getByRole("group", { name: "Recipes" }), "Recipe_Test_Weapon_Sword_T1").click(LOAD);
     const needs = page.getByRole("group", { name: "Needs" });
-    await expect(needs).toContainText("Test_Material_Logs_T1", LOAD);
+    await expect(needs).toContainText("Test Logs T1", LOAD);
     await expect(needs).toContainText("× 6");
     await expect(needs.getByRole("button")).toHaveCount(0);
-    // an ingredient row: its tile, the name players see; the debug name only its hover title and hidden text
+    // an ingredient row: its tile, the name players see; the debug name only its hover title (its description)
     const logs = needs.locator(".ka-ingredient").first();
-    await expect(logs.locator(".ka-ingredient-shown")).toContainText("Test Logs T1");
+    await expect(logs.locator(".ka-ingredient-shown")).toHaveText("Test Logs T1");
     await expect(logs.locator("small")).toHaveCount(0);
     await expect(logs.locator(".ka-ingredient-shown [title]")).toHaveAttribute("title", "Test_Material_Logs_T1");
-    await expect(logs.locator(".ka-ingredient-shown .k-sr-only")).toHaveText(/Test_Material_Logs_T1/);
-    // what is drawn: the name alone (the hidden text left out)
-    expect(await logs.locator(".ka-ingredient-shown").evaluate((el) => { const c = el.cloneNode(true) as HTMLElement; c.querySelectorAll(".k-sr-only").forEach((x) => x.remove()); return c.textContent; })).toBe("Test Logs T1");
+    await expect(page.getByText("Test_Material_Logs_T1")).toHaveCount(0);
     await expect(logs.locator(".ka-tile")).toBeVisible();
     // an entry is found by the name players see, not only by its debug name
     await box.fill("test axe");

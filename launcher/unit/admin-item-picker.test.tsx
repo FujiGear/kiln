@@ -62,13 +62,14 @@ test("in the list a row carries its icon, its facts and its colour", () => {
   expect(h).toMatch(/class="ka-pick-name ka-rarity-rare">Iron Sword</);
   expect(h).toContain("Weapons");
   // the debug name and number: the row's hover title and its screen-reader description, never a line of text
-  expect(h).toMatch(/<button[^>]*title="Weapon_Sword_T2 · #328060575"[^>]*aria-describedby="give-opt-0-ref"/);
-  expect(h).toMatch(/<div hidden=""><span id="give-opt-0-ref">Weapon_Sword_T2 · #328060575<\/span>/);
+  expect(h).toMatch(/<button[^>]*title="Weapon_Sword_T2 · #328060575"/);
+  expect(h).not.toContain(' hidden=""');
   expect(h).not.toMatch(/<small[^>]*>[^<]*Weapon_Sword_T2/);
   // the chosen item's box: the same as its title and description
   expect(h.match(/<input[^>]*>/)![0]).toContain('title="Weapon_Sword_T2 · #328060575"');
-  expect(h.match(/<input[^>]*>/)![0]).toContain('aria-describedby="give-ref"');
-  expect(h).toMatch(/<span id="give-ref" hidden="">Weapon_Sword_T2 · #328060575<\/span>/);
+  expect(h.match(/<input[^>]*>/)![0]).not.toContain("aria-describedby");
+  // in the page twice: the row's title and the box's, never as text
+  expect((h.match(/Weapon_Sword_T2 · #328060575/g) ?? []).length).toBe(2);
   expect(h).not.toContain("ka-pick-id");
 });
 

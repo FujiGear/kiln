@@ -79,9 +79,9 @@ test("the list shows the groups by kind; a guessed name is drawn as a guess, a r
   expect(h).toMatch(/class="ka-pick-name ka-rarity-rare">Iron Sword</);
   expect(h).toMatch(/class="ka-pick-name ka-name-guess" title="[^"]*internal name[^"]*">Test Weapon Sword \(T1\)</);
   // the debug name is there, but only as the row's hover title (after the guess note) and its description, never drawn
-  expect(h).toMatch(/<button[^>]*title="Test_Weapon_Sword_T1 · 0x5eaece38"[^>]*aria-describedby="entry-opt-1-ref"/);
+  expect(h).toMatch(/<button[^>]*title="Test_Weapon_Sword_T1 · 0x5eaece38"/);
   expect(h).toMatch(/class="ka-pick-name ka-name-guess" title="[^"]*internal name[^"]*\nTest_Weapon_Sword_T1 · 0x5eaece38"/);
-  expect(h).toContain('<span id="entry-opt-1-ref">Test_Weapon_Sword_T1 · 0x5eaece38</span>');
+  expect(h).not.toContain(' hidden=""');
   expect(h).not.toMatch(/<small[^>]*>[^<]*Test_Weapon_Sword_T1/);
   expect(h).not.toMatch(/class="ka-pick-name[^"]*"[^>]*>Test_Weapon_Sword_T1</);
 });

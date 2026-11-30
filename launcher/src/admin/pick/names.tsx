@@ -1,6 +1,6 @@
 // What the admin pages call an item, a creature or a registry entry. The name players see leads everywhere (owner
 // 2026-11-29: never "Material_T2_Ore_Copper" as a name, nor as a line under it); a debug name is only a hover title
-// and screen-reader text (<Name rawId>, EntityPicker), a search key and the raw-id box. Where a name comes from, best first:
+// (the accessible description: <Name rawId>, EntityPicker), a search key and the raw-id box. Where a name comes from, best first:
 //   1. the host's game names in the UI language (AdminHost.gameNames: the Kiln Launcher gives its own game art's
 //      names/names.json, made from the user's installed game, by item number; Kilnwarden its asset API);
 //   2. what the server says (item_search's `name`, content_search's `display`, creature_catalog's `display`: the
@@ -127,9 +127,10 @@ export function entryLabel(h: NamedEntry, src: NameSources = {}): Label {
 }
 
 /** A label as text in a row, a cell or a title: a real name as it is; a guess in its subtle style, with a tooltip that
- *  says what it is. */
-/** A name as players see it; a guess in its own style. `rawId`: what it is inside the game (its debug name, its
- *  number), never drawn as text: the name's hover title, and visually hidden text for screen readers. */
+ *  says what it is. `rawId`: what it is inside the game (its debug name, its number), never drawn as text: only the
+ *  name's hover title, which is also its accessible description. No hidden copy of it: a visually hidden one was read
+ *  twice by screen readers (the text, then the title), was found by Ctrl+F and getByText as an invisible match, went
+ *  into the names of the headings and rows around it, and was copied with the name. */
 export function Name({ label, rawId }: { label: Label; rawId?: string | null }): ReactNode {
   const t = useT();
   const id = rawId?.trim() && rawId.trim() !== label.name ? rawId.trim() : null;
@@ -137,7 +138,7 @@ export function Name({ label, rawId }: { label: Label; rawId?: string | null }):
   const guess = t("admin.pick.name.guess");
   return (
     <span className={label.guess ? "ka-name-guess" : undefined} title={label.guess ? (id ? `${guess}\n${id}` : guess) : id!} data-raw-id={id ?? undefined}>
-      {label.name}{id ? <span className="k-sr-only"> ({id})</span> : null}
+      {label.name}
     </span>
   );
 }
