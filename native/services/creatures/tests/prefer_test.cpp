@@ -31,6 +31,7 @@ KilnResult ready_rc = KILN_OK, prefer_rc = KILN_OK;
 KilnWorldAiTargetInternalApi target_table{};
 KilnHooksApi hooks{};
 KilnWorldEventFn world_event = nullptr;
+std::vector<std::string> logs;
 }  // namespace
 
 extern "C" const char* __lsan_default_suppressions() { return "leak:kiln::RawHook::install\n"; }
@@ -43,7 +44,14 @@ Layout L;
 Fns fn;
 Features F;
 ArsenalLayout AL;
-void logf(int, const char*, ...) {}
+void logf(int, const char* fmt, ...) {
+    char text[1024];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(text, sizeof text, fmt, args);
+    va_end(args);
+    logs.emplace_back(text);
+}
 bool on_tick() { return true; }
 uintptr_t world() { return the_world; }
 bool entity_exists(KilnEntity e) { return e < 8 && exists[e]; }
@@ -88,6 +96,9 @@ void test_prefer_through_the_binder() {
     calls.clear();
     check(target_prefer_api(502, 4, 3, 5.f) == KILN_ERR_UNAVAILABLE && calls.empty() && !g_prefer.count(4),
           "test_prefer_through_the_binder: without the binder it is unavailable, no raw fallback");
+    check(!logs.empty() && logs.back().find("PreferTarget") != std::string::npos &&
+              logs.back().find("test: both target components must be READY") != std::string::npos,
+          "test_prefer_through_the_binder: an unavailable binder reports its actual reason, not only a result code");
     ready_rc = KILN_OK;
     prefer_rc = KILN_ERR_NOT_FOUND;
     check(target_prefer_api(502, 4, 3, 5.f) == KILN_ERR_NOT_FOUND && !g_prefer.count(4),
@@ -203,7 +214,10 @@ int main() {
     };
     hooks.revoke = [](KilnHandle) -> KilnResult { return KILN_OK; };
     target_table.header = {sizeof target_table, KILN_WORLD_AITARGET_INTERNAL_VERSION};
-    target_table.ready = [](char*, size_t) { return ready_rc; };
+    target_table.ready = [](char* why, size_t cap) {
+        if (why && cap) std::snprintf(why, cap, "%s", ready_rc == KILN_OK ? "" : "test: both target components must be READY");
+        return ready_rc;
+    };
     target_table.prefer = [](KilnOwner o, KilnEntity e, KilnEntity t, KilnStr s) -> KilnResult {
         calls.push_back({'p', o, e, t, std::string(s.ptr, s.len)});
         return prefer_rc;

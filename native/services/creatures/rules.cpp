@@ -684,12 +684,31 @@ const KilnWorldAiTargetInternalApi* target_api() {
     return g_target_api;
 }
 
+// The public call can return only a result code. Preserve the binder's actionable reason in kiln.log (once per
+// changed reason, also for a preference reasserted from Pre); never fall back to direct target writes.
+bool target_ready() {
+    static std::string last_why;
+    const auto* t = target_api();
+    char why[256] = {};
+    if (t && t->ready(why, sizeof why) == KILN_OK) {
+        last_why.clear();
+        return true;
+    }
+    const std::string reason = !t ? "kiln.internal.world.aitarget v1 is missing or incompatible (kiln-world.dll)"
+                                : why[0] ? why : "kiln.world's ai.target binder is not ready";
+    if (reason != last_why) {
+        KC_W("PreferTarget unavailable: %s", reason.c_str());
+        last_why = reason;
+    }
+    return false;
+}
+
 // enemy_combat_targets switches to its best candidate only once now passes DynamicAggro.nextAllowedTargetChangeTime: with
 // that at "never" it keeps what SelectedTargets holds, and post_enemy_combat_targets fills in where that entity is. The
 // binder selects the target (as the game does on a change) and arms that timer in the coming step, under `owner`.
 KilnResult hold_target(KilnOwner owner, KilnEntity e, KilnEntity target) {
-    const auto* t = target_api();
-    return t ? t->prefer(owner, e, target, kstr(kPreferSource)) : KILN_ERR_UNAVAILABLE;
+    if (!target_ready()) return KILN_ERR_UNAVAILABLE;
+    return target_api()->prefer(owner, e, target, kstr(kPreferSource));
 }
 
 // The preference ends: the binder lets the timer go when no other claim holds it; the selection stays as it is.
@@ -1297,8 +1316,7 @@ KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity
         return KILN_OK;
     }
     // the binder writes every byte of it (no raw fallback): without it, or while it cannot apply, unavailable
-    const auto* t = target_api();
-    if (!t || t->ready(nullptr, 0) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    if (!target_ready()) return KILN_ERR_UNAVAILABLE;
     if (!entity_exists(e) || !entity_exists(target)) return KILN_ERR_NOT_FOUND;
     if (!component(e, kAggroDyn) || !component(e, H::Targets)) return KILN_ERR_UNAVAILABLE;
     const auto held = g_prefer.find(e);
