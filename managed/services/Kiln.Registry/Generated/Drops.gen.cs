@@ -17,6 +17,12 @@ public sealed partial class DropTableEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "drops";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the template the table is named after (as for creatures); a table no template uses has a name made from its id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended. Index i in a field path (entries[3].chance) is that order. The game's stacks stay (their items and order); an append adds stacks at the end.</summary>
     [RegistryField("drops.entries", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryEntryList<DropEntry> Entries => new(_c, DropTableFields.Entries, static (c, i) => new DropEntry(c, i), static (c, i) => RegistryCells.Snapshot(c, i, DropTableFields.EntriesElement));

@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<the station's item>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A station has the id of the item that builds or offers it (the workbench is game:craftingstation_workbench, the forge game:prop_production_t1_forge, the blacksmith game:npc_crafter_blacksmith01). A station without an item is game:station_<its 32-bit station id as 8 hex digits>. When two stations would get the same id, the one that held it first keeps it and the other is <id>~<first 8 hex digits of its GUID>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the name of the item that builds the station, as the items registry's entry of that id has it; a station without an item (station_<id>) has the game's text of its workshop's name, else one made from its id.
 
 ## Fields
 

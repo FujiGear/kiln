@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<the impact's stable name>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - An impact has the id of its template: the template's debug name in lower case (Projectile_Player_Staff_Fireball_1 is game:projectile_player_staff_fireball_1). A template without a name is game:template_<first 8 hex digits of its GUID>. When two templates would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. The entries are the templates that run an impact program; the same id names the template in every registry (a spell item's launch, creatures).
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the name of the impact's template, as for creatures: Kiln's catalog, else one made from the template's debug name.
 
 ## Fields
 

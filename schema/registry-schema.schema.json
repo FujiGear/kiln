@@ -71,6 +71,11 @@
         "rule": {
           "type": "string",
           "minLength": 1
+        },
+        "names": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where an entry's DisplayName comes from (Kiln.Registry's entries and views, since 0.2.0-dev.32; docs/kiln/modding/display-names.md). Required where entries are named by a rule; a registry of one entry is named after itself."
         }
       }
     },

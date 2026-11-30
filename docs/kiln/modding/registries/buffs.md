@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:buff_<its 32-bit buff id as 8 hex digits>`. Mod entries: `<mod id>:<name>`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A game buff has no debug name: its stable name is buff_ and its 32-bit buff id in lower-case hex (the id kiln.gamedata shows, and the one saves and the network carry), so the buff kiln.gamedata calls buff_cdbe9c80 is game:buff_cdbe9c80. A buff a mod adds is <mod id>:<name>; a kiln.gamedata clone or status block of a mod is <mod id>:<its name without the "<mod id>." in front>.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the game's text of the buff's name, else the name the mod that added a buff clone gives it, else one made from its id (game:buff_1a2b3c4d is "Buff 1a2b3c4d").
 
 ## Fields
 

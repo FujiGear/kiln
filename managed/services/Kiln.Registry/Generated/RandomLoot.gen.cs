@@ -17,6 +17,12 @@ public sealed partial class RandomLootEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "randomLoot";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): a name made from its id: the game has no names for its loot tables. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The level the table's random loot rolls at. Without a mode the level of the place decides (the area level).</summary>
     public RandomLootLevel Level => new(_c, _i);
 

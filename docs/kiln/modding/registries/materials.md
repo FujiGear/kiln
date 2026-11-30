@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:building_<n>`. Mod entries: `(none: a mod adds materials with blocks)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A building material has no name of its own: it is game:building_<its building id as 8 hex digits> (the cell id less 128: Rough Wood, cell 143, is game:building_0000000f). kiln.worldtables' names (WoodRough, Cell143) name the same materials.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the material's name as kiln.worldtables labels it (VoxelMaterial.DisplayName: the name of the item that places it or that digging it gives), else one made from its name ("Cell 143").
 
 ## Fields
 

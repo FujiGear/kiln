@@ -17,6 +17,12 @@ public sealed partial class WorldEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "world";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("World"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
+
     /// <summary>The world's no-build zones: boxes in which nothing may be built. Clear the list to build anywhere the other rules allow (a base's build zone, the Shroud, enemies nearby). The game's no-build zones of furniture and creatures are not in this list.</summary>
     [RegistryField("world.noBuildZones", RegistryApplies.Restart, JoinedClient = "restart")]
     public RegistryEntryList<WorldNoBuildZone> NoBuildZones => new(_c, WorldFields.NoBuildZones, static (c, i) => new WorldNoBuildZone(c, i), static (c, i) => RegistryCells.Snapshot(c, i, WorldFields.NoBuildZonesElement));

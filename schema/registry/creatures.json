@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:<the creature's stable name>",
     "mod": "<mod id>:<name>",
-    "rule": "A creature has the id of its template: the template's debug name in lower case (Enemy_Vukah_Melee is game:enemy_vukah_melee). A template without a name is game:template_<first 8 hex digits of its GUID>. When two templates would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. The entries are the templates with an enemy's, a wild animal's, a farm animal's or a villager's behaviour; the same id names the template in every registry."
+    "rule": "A creature has the id of its template: the template's debug name in lower case (Enemy_Vukah_Melee is game:enemy_vukah_melee). A template without a name is game:template_<first 8 hex digits of its GUID>. When two templates would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. The entries are the templates with an enemy's, a wild animal's, a farm animal's or a villager's behaviour; the same id names the template in every registry.",
+    "names": "The name of the creature's template as TemplateInfo.DisplayName gives it: Kiln's creature catalog, else one made from the template's debug name. An id no template has is made readable from the id."
   },
   "traits": {
     "enemy": "an enemy (kind enemy)",

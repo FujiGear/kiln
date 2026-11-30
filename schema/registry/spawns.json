@@ -10,7 +10,8 @@
   "ids": {
     "game": "game:<the spawner's stable name>",
     "mod": "(none: a mod adds spawners as templates)",
-    "rule": "A spawner has the id of its template, as creatures have (Spawnpoints_Enemy_Scattering_Wildbeast_Wolf_Above_1-3_Enemies is game:spawnpoints_enemy_scattering_wildbeast_wolf_above_1-3_enemies); the same id names the template in every registry. The entries are the templates with a natural spawner."
+    "rule": "A spawner has the id of its template, as creatures have (Spawnpoints_Enemy_Scattering_Wildbeast_Wolf_Above_1-3_Enemies is game:spawnpoints_enemy_scattering_wildbeast_wolf_above_1-3_enemies); the same id names the template in every registry. The entries are the templates with a natural spawner.",
+    "names": "The name of the spawner's template, as for creatures: Kiln's catalog, else one made from the template's debug name."
   },
   "traits": {},
   "fields": {

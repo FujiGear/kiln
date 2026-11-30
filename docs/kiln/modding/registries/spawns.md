@@ -12,6 +12,7 @@ Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) 
 
 - Game entries: `game:<the spawner's stable name>`. Mod entries: `(none: a mod adds spawners as templates)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
 - A spawner has the id of its template, as creatures have (Spawnpoints_Enemy_Scattering_Wildbeast_Wolf_Above_1-3_Enemies is game:spawnpoints_enemy_scattering_wildbeast_wolf_above_1-3_enemies); the same id names the template in every registry. The entries are the templates with a natural spawner.
+- Names: `DisplayName` (never empty; [display names](../display-names.md)) is the name of the spawner's template, as for creatures: Kiln's catalog, else one made from the template's debug name.
 
 ## Fields
 

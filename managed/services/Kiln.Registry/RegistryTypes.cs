@@ -64,6 +64,31 @@ public interface IRegistryEntry
 
     /// <summary>The registry's name (items, recipes, ...).</summary>
     string Registry { get; }
+
+    /// <summary>The name players see for the entry, never null or empty (since 0.2.0-dev.32): the first of the game's
+    /// text, Kiln's catalog and the name of the mod that added the thing the entry is (an item's, a creature's, a buff's), else
+    /// a name made from its debug name or its Kiln id (<c>game:material_t1_wood_logs</c> is "Wood Logs (T1)").
+    /// <see cref="DisplayNameSource"/> says which; each registry's page says where its entries' names come from
+    /// (docs/kiln/modding/display-names.md). Show it instead of the id; the id stays the entry's identity.</summary>
+    /// <remarks>Any thread; never waits and never throws. The first read of an id asks the service that knows the thing
+    /// (a dictionary read after it), so read it once per entry, not per frame.</remarks>
+    string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="Kiln.DisplayNameSource.Derived"/>: nothing names the
+    /// thing; the name is made from its debug name or its id). Since 0.2.0-dev.32.</summary>
+    DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+}
+
+/// <summary>The names of registry entries and view entries (since 0.2.0-dev.32): Kiln.Api's resolver table
+/// (<see cref="DisplayNames.Entry"/>), which the services that know the things fill at their start.</summary>
+internal static class RegistryDisplayNames
+{
+    /// <summary>The name of entry <paramref name="id"/> of <paramref name="registry"/> (a registry's or a view's name).</summary>
+    internal static (string Name, DisplayNameSource Source) Of(string registry, RegistryId id) =>
+        RegistrySchema.IsSingleton(registry) ? DisplayNames.Singleton(registry) : DisplayNames.Entry(registry, id.Value);
+
+    /// <summary>The name of a registry's one entry (balance, world, difficulty, limits, lootRules).</summary>
+    internal static (string Name, DisplayNameSource Source) Singleton(string registry) => DisplayNames.Singleton(registry);
 }
 
 /// <summary>Marks a generated property with its qualified Kiln field and when an edit of it takes effect.</summary>

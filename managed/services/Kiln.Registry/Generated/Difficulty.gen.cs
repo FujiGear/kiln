@@ -17,6 +17,12 @@ public sealed partial class DifficultyEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "difficulty";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("Difficulty"): its one entry is no game thing with a name of its own. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Singleton(Registry).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Singleton(Registry).Source;
+
     /// <summary>The setting for players' health (playerHealthFactor).</summary>
     public DifficultyPlayerHealthFactor PlayerHealthFactor => new(_c, _i);
 

@@ -363,6 +363,9 @@ public static partial class RegistrySchema
         new(0x0016000a, "spawns.despawnRange", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
     };
 
+    /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
+    internal static bool IsSingleton(string registry) => registry is "balance" or "difficulty" or "world" or "limits" or "lootRules";
+
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
         ["items"] = "0.1.7",

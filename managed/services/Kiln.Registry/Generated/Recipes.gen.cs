@@ -17,6 +17,12 @@ public sealed partial class RecipeEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "recipes";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the recipe's first result (an item's name), else the game's text of the recipe's name, else one made from its debug name. Kiln reads kiln.content's recipe list on the game's thread when a name is first asked for: until then, and for an id the list does not have, the name is made from the id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>What one craft takes: an item or an input category, and a count.</summary>
     [RegistryField("recipes.inputs", RegistryApplies.Now, JoinedClient = "now")]
     public RegistryEntryList<RecipeInput> Inputs => new(_c, RecipeFields.Inputs, static (c, i) => new RecipeInput(c, i), static (c, i) => RegistryCells.Snapshot(c, i, RecipeFields.InputsElement));

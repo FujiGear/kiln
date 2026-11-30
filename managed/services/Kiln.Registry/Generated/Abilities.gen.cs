@@ -17,6 +17,12 @@ public sealed partial class AbilityEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "abilities";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): a name made from the ability's id (the name of its first part): the game has no name for players for an ability. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
     public AbilityTiming Timing => new(_c, _i);
 

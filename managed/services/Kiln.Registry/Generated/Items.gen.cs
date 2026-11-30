@@ -17,6 +17,12 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "items";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the item's name as ItemInfo.DisplayName gives it: the game's text, Kiln's shipped name, the name of the mod that added the item, else one made from its debug name. An id the game's item list does not have is made readable from the id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>The largest stack. In place before the world's save is read: a lower value cuts stacks in that save.</summary>
     [RegistryField("items.maxStack", RegistryApplies.WorldLoad, JoinedClient = "worldLoad")]
     public int MaxStack { get => RegistryCells.Int(_c, ItemFields.MaxStack, _i); set => RegistryCells.Set(_c, ItemFields.MaxStack, _i, value); }

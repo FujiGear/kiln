@@ -17,6 +17,12 @@ public sealed partial class ImpactEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "impacts";
 
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the impact's template, as for creatures: Kiln's catalog, else one made from the template's debug name. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
+
     /// <summary>This entry's template in the registry views (<see cref="RegistryViews.EntryOf"/>): every component of
     /// it, read-only, through its kinds (<c>Template.Get&lt;TimeSpan&gt;("components[lifeTime].lifeTime")</c>); edit one
     /// through the registry field that covers it, or <see cref="RegistryStage.View"/>. Nothing is read until a field is;
