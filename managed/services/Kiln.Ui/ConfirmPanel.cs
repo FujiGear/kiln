@@ -335,6 +335,7 @@ internal static class ConfirmPanel
         _showing = _scrolls = _fresh = false;
         _shown = _backFor = 0;
         _laid = null;
+        _ringOff = false;
         PresentingForTests = null;
     }
 
@@ -393,7 +394,7 @@ internal static class ConfirmPanel
             if (_host != ConfirmHost.Shell || Current is not { } r) return;  // over a full-screen screen: Frame draws it
             // the scrim and the panel cover everything but the hint bar (its Back hint answers through the shell's Back)
             var footer = ShellLayout.Compute(ui.Width, ui.Height, UiGameLook.Scale.Scale, UiGameLook.Tokens).Footer;
-            ConfirmPanel.Draw(ui, r, ctx.Scale, footer.Y, hintBar: false);
+            ConfirmPanel.Draw(ui, r, ctx.Scale, footer.Y, hintBar: false);  // centred on the display, as the plate's
         }
 
         public bool Back()
@@ -410,17 +411,22 @@ internal static class ConfirmPanel
         }
     }
 
-    // ---- drawing (UI units at s pixels each; DESIGN.md / the mock's .dialog: 635 wide, 24 / 38 / 32 padding) ----
+    // ---- drawing (UI units at s pixels each; plate 11 and the mock's style.css: .dialog 635 wide, padding 24 / 38 / 32;
+    // .winhead 34 (the close box), .dialogcrest 14 + 64 (icon 53), h2 22 above, 38 at 1.1, 12 below; p 23 at 1.36 in the
+    // secondary ink; .actions 24 above, a 1-unit rule, 19, the .action buttons 49 tall with 19 each side, 12 apart;
+    // .framed:after: the frame 4 outside the panel with 35-unit edges; centred on the display) ----
 
     private const float PanelW = 635, PadX = 38, PadTop = 24, PadBottom = 32, HeadH = 34, CrestGap = 14, CrestH = 64, CrestIcon = 53;
-    private const float TitleGap = 22, TitleSize = 38, BodyGap = 12, BodySize = 23, ActionsGap = 24, ActionsPad = 19, ButtonH = 52;
-    private const float ButtonMinW = 170, ButtonPadX = 30, ButtonGap = 12, Margin = 40;
+    private const float TitleGap = 22, TitleSize = 38, TitleLeading = 1.1f, BodyGap = 12, BodySize = 23, BodyLeading = 1.36f;
+    private const float ActionsGap = 24, ActionsPad = 19, ButtonH = 49, ButtonMinW = 120, ButtonPadX = 19, ButtonGap = 12, Margin = 40;
+    private const float MarkSize = 26, MarkGap = 11, CaptionSize = 14, PatternW = 660, PatternY = 0.57f, BodyEdge = 30, FrameOut = 4;
 
     private const uint WindowFlags = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar |
         ImGuiFlags.NoScrollWithMouse | ImGuiFlags.NoCollapse | ImGuiFlags.NoBackground | ImGuiFlags.NoSavedSettings;
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
     private static readonly List<UiHint> HintsBuffer = [];
 
+    // The scrim over [0, areaH) (the shell's hint bar below stays live) and the panel centred on the display.
     private static void Draw(UiDraw ui, ConfirmRequest r, float s, float areaH, bool hintBar)
     {
         var t = UiGameLook.Tokens;
@@ -448,13 +454,9 @@ internal static class ConfirmPanel
         var innerW = (pw - 2 * PadX) * s;
         var crest = q.Tone == ConfirmTone.Destructive;
         // the words, wrapped to the panel (once per question and size: a 4096-byte text is hundreds of measurements)
-        var titleLh = LineHeight(ui, GameTextStyle.UiWindowTitle, TitleSize, 1.1f);
-        var bodyLh = LineHeight(ui, GameTextStyle.UiBody, BodySize, 1.39f);
-        var laid = LayOut(ui, q, innerW, s, titleLh, bodyLh);
+        var laid = LayOut(ui, q, innerW, s);
         var (titleLines, bodyLines) = (laid.Title, laid.Body);
-        var titleH = titleLines.Count * titleLh;
-        var bodyH = bodyLines.Count * bodyLh;
-        var wordsH = titleH + (bodyLines.Count > 0 ? BodyGap * s + bodyH : 0);
+        var wordsH = WordsHeight(laid, s);
         // the buttons: side by side when they fit, else one under the other
         var buttons = Buttons(q);
         var bw = laid.ButtonWidths;
@@ -466,16 +468,15 @@ internal static class ConfirmPanel
         var (view, scrolls) = WordsView(wordsH, fixedH + wordsH, maxH, 80 * s);
         _scrolls = scrolls;
         var ph = fixedH + view;
-        float x0 = MathF.Round((w - pw * s) / 2), y0 = MathF.Round(Math.Max(Margin * s, (areaH - ph) / 2));
+        var (x0, y0) = Place(w, ui.Height, areaH, pw * s, ph, Margin * s);
         float x1 = x0 + pw * s, y1 = y0 + ph;
         PanelBack(ui, x0, y0, x1, y1, s, t);
         var lx = x0 + PadX * s;
         var y = y0 + PadTop * s;
         // the head: Kiln's mark, the caption (cut to the room before the close box), the close box
-        Mark(ui, lx, y + 4 * s, 26 * s);
-        var kicker = laid.Kicker;
-        var (_, kh) = ui.MeasureStyledText(kicker, GameTextStyle.UiCaption, 14);
-        ui.StyledText(lx + 37 * s, y + (HeadH * s - kh) / 2, kicker, GameTextStyle.UiCaption, 14);
+        Mark(ui, lx, y + (HeadH - MarkSize) * s / 2, MarkSize * s);
+        var (_, kh) = ui.MeasureStyledText(laid.Kicker, GameTextStyle.UiMark, CaptionSize);
+        ui.StyledText(lx + (MarkSize + MarkGap) * s, y + (HeadH * s - kh) / 2, laid.Kicker, GameTextStyle.UiMark, CaptionSize);
         if (CloseBox(ui, x1 - PadX * s - HeadH * s, y, HeadH * s, s, t))
         {
             UiGameLook.PlaySound(UiSound.Back);
@@ -499,23 +500,25 @@ internal static class ConfirmPanel
             {
                 if (_fresh) ui.ScrollHere(0);  // a new question's words start at the top (the window may be reused)
                 var cc = ui.Cursor;
-                Words(ui, cc.ScreenX, cc.ScreenY, titleLines, titleLh, bodyLines, bodyLh, s);
+                Words(ui, cc.ScreenX, cc.ScreenY, laid, s, t);
                 ui.Space(innerW, wordsH);
             }
             ui.EndChild();
         }
-        else Words(ui, lx, y, titleLines, titleLh, bodyLines, bodyLh, s);
+        else Words(ui, lx, y, laid, s, t);
+        var fresh = _fresh;
         _fresh = false;
         y += view + ActionsGap * s;
         ui.DrawRect(UiLayer.Window, lx, y, x1 - PadX * s, y + 1 * s, t[UiToken.Rule]);
         y += (1 + ActionsPad) * s;
         // the choices, right-aligned (the safe one first, focused when the question appears)
+        _ringOff = RingOff(fresh, !fresh && NavInput(ui), _ringOff);
         var bx = x1 - PadX * s - (stacked ? innerW : rowW);
         for (var i = 0; i < buttons.Length; i++)
         {
             var (label, kind, act, focus) = buttons[i];
             var width = stacked ? innerW : bw[i];
-            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s))
+            if (Button(ui, act ? "kiln.confirm.act" : "kiln.confirm.safe", label, kind, focus, bx, y, width, ButtonH * s, s, !_ringOff))
             {
                 Choose(act);
                 return;
@@ -525,20 +528,44 @@ internal static class ConfirmPanel
         }
     }
 
-    private static void Words(UiDraw ui, float x, float y, List<string> title, float titleLh, List<string> body, float bodyLh, float s)
+    /// <summary>Where a panel <paramref name="pw"/> x <paramref name="ph"/> pixels goes: centred on the display
+    /// (<paramref name="w"/> x <paramref name="h"/>, as the plate's), moved up when it would reach into the last
+    /// <paramref name="margin"/> above <paramref name="areaH"/> (the shell's hint bar), never above the top margin.</summary>
+    internal static (float X, float Y) Place(float w, float h, float areaH, float pw, float ph, float margin)
     {
-        foreach (var line in title)
+        var y = (h - ph) / 2;
+        y = Math.Min(y, areaH - margin - ph);
+        return (MathF.Round((w - pw) / 2), MathF.Round(Math.Max(margin, y)));
+    }
+
+    // the title's and the words' lines (each centred in its line box, as CSS does), with the gap between them
+    private static float WordsHeight(Laid l, float s) =>
+        l.Title.Count * l.TitleLh + (l.Body.Count > 0 ? BodyGap * s + l.Body.Count * l.BodyLh : 0);
+
+    private static UiTokenOverride? _bodyInk;
+    private static uint _bodyInkRevision = uint.MaxValue;
+
+    private static void Words(UiDraw ui, float x, float y, Laid l, float s, UiTokens t)
+    {
+        foreach (var line in l.Title)
         {
-            ui.StyledText(x, y, line, GameTextStyle.UiWindowTitle, TitleSize);
-            y += titleLh;
+            ui.StyledText(x, y + (l.TitleLh - l.TitleGlyphH) / 2, line, GameTextStyle.UiWindowTitle, TitleSize);
+            y += l.TitleLh;
         }
-        if (body.Count == 0) return;
+        if (l.Body.Count == 0) return;
         y += BodyGap * s;
-        foreach (var line in body)
+        // the words in the secondary ink (.dialog p: var(--sub))
+        if (_bodyInk is null || _bodyInkRevision != t.Revision)
         {
-            ui.StyledText(x, y, line, GameTextStyle.UiBody, BodySize);
-            y += bodyLh;
+            _bodyInk = new UiTokenOverride().SetType(GameTextStyle.UiBody, t.TypeOf(GameTextStyle.UiBody) with { Color = UiToken.Sub });
+            _bodyInkRevision = t.Revision;
         }
+        using (ui.TokenOverride(_bodyInk))
+            foreach (var line in l.Body)
+            {
+                ui.StyledText(x, y + (l.BodyLh - l.BodyGlyphH) / 2, line, GameTextStyle.UiBody, BodySize);
+                y += l.BodyLh;
+            }
     }
 
     private static List<string> Wrap(UiDraw ui, string text, GameTextStyle style, float size, float width)
@@ -548,26 +575,43 @@ internal static class ConfirmPanel
         return UiTooltipWrap.Wrap(lines, width, x => ui.MeasureStyledText(x, style, size).Width);
     }
 
-    private sealed record Laid(ConfirmQuestion Question, float Width, float Scale, float TitleLh, float BodyLh, List<string> Title,
-        List<string> Body, string Kicker, float[] ButtonWidths);
+    private sealed record Laid(ConfirmQuestion Question, float Width, float Scale, float TitleGlyphH, float BodyGlyphH, float TitleLh,
+        float BodyLh, List<string> Title, List<string> Body, string Kicker, float[] ButtonWidths);
 
     private static Laid? _laid;  // render thread
 
-    // The question's measured words for a panel innerW pixels wide at s pixels per unit (the line heights stand for the
-    // player's text scale): made again only when one of them changes.
-    private static Laid LayOut(UiDraw ui, ConfirmQuestion q, float innerW, float s, float titleLh, float bodyLh)
+    // The question's measured words for a panel innerW pixels wide at s pixels per unit: made again only when the question,
+    // the width, the scale or the text's measured height (the player's text scale, the font) changes.
+    private static Laid LayOut(UiDraw ui, ConfirmQuestion q, float innerW, float s)
     {
-        if (_laid is { } l && ReferenceEquals(l.Question, q) && l.Width == innerW && l.Scale == s && l.TitleLh == titleLh && l.BodyLh == bodyLh)
+        var titleGlyph = GlyphHeight(ui, GameTextStyle.UiWindowTitle, TitleSize, s);
+        var bodyGlyph = GlyphHeight(ui, GameTextStyle.UiBody, BodySize, s);
+        if (_laid is { } l && ReferenceEquals(l.Question, q) && l.Width == innerW && l.Scale == s && l.TitleGlyphH == titleGlyph &&
+            l.BodyGlyphH == bodyGlyph)
             return l;
         var buttons = Buttons(q);
         var bw = new float[buttons.Length];
         for (var i = 0; i < buttons.Length; i++)
-            bw[i] = Math.Max(ButtonMinW * s, ui.MeasureStyledText(buttons[i].Label, GameTextStyle.UiButton).Width + 2 * ButtonPadX * s);
-        // the caption: right of the mark (37 units), left of the close box with a gap
-        var kicker = Fit(q.Kicker ?? KilnText.T("shell.confirm.kicker"), innerW - (37 + HeadH + 12) * s,
-            x => ui.MeasureStyledText(x, GameTextStyle.UiCaption, 14).Width);
-        return _laid = new Laid(q, innerW, s, titleLh, bodyLh, Wrap(ui, q.Title, GameTextStyle.UiWindowTitle, TitleSize, innerW),
+            bw[i] = ButtonWidth(ui.MeasureStyledText(buttons[i].Label, GameTextStyle.UiButton).Width, s);
+        // the caption: right of the mark, left of the close box with a gap
+        var kicker = Fit(q.Kicker ?? KilnText.T("shell.confirm.kicker"), innerW - (MarkSize + MarkGap + HeadH + 12) * s,
+            x => ui.MeasureStyledText(x, GameTextStyle.UiMark, CaptionSize).Width);
+        return _laid = new Laid(q, innerW, s, titleGlyph, bodyGlyph, LineBox(TitleSize, TitleLeading, s, titleGlyph),
+            LineBox(BodySize, BodyLeading, s, bodyGlyph), Wrap(ui, q.Title, GameTextStyle.UiWindowTitle, TitleSize, innerW),
             Wrap(ui, q.Body, GameTextStyle.UiBody, BodySize, innerW), kicker, bw);
+    }
+
+    /// <summary>A choice's width in pixels for a label <paramref name="labelW"/> pixels wide (.action: 19 units each side;
+    /// at least <see cref="ButtonMinW"/> units, a target for a short word).</summary>
+    internal static float ButtonWidth(float labelW, float s) => Math.Max(ButtonMinW * s, labelW + 2 * ButtonPadX * s);
+
+    /// <summary>A line's box in pixels: CSS line-height, <paramref name="size"/> x <paramref name="leading"/> units (the text,
+    /// <paramref name="glyphH"/> tall as Dear ImGui draws it, is centred in it and may reach a little past it, as CSS lets a
+    /// font's content area); the text's own height when it is far taller (another font).</summary>
+    internal static float LineBox(float size, float leading, float s, float glyphH)
+    {
+        var box = size * leading * s;
+        return glyphH > box * 1.5f ? glyphH : box;
     }
 
     /// <summary><paramref name="text"/> as it fits in <paramref name="width"/> by <paramref name="measure"/>: whole, or cut
@@ -587,10 +631,11 @@ internal static class ConfirmPanel
         return text[..starts[lo]].TrimEnd() + More;
     }
 
-    private static float LineHeight(UiDraw ui, GameTextStyle style, float size, float leading)
+    // the height of the text as drawn (the font's line at that size), or the size itself without a measurement
+    private static float GlyphHeight(UiDraw ui, GameTextStyle style, float size, float s)
     {
         var (_, h) = ui.MeasureStyledText("Ag", style, size);
-        return h > 0 ? h * leading : size * leading * UiGameLook.Scale.Scale;
+        return h > 0 ? h : size * s;
     }
 
     /// <summary>A label for Dear ImGui's own button (an older kiln.ui without the widget set), whose "##" starts the hidden id
@@ -601,13 +646,18 @@ internal static class ConfirmPanel
         return label;
     }
 
-    // One choice: `id` names it (stable for focus), `label` is the question's own words, shown exactly as written.
-    private static bool Button(UiDraw ui, string id, string label, UiButtonKind kind, bool focus, float x, float y, float w, float h, float s)
+    // One choice: `id` names it (stable for focus), `label` is the question's own words, shown exactly as written. `ring`:
+    // the panel draws the focus outline on it while it has the focus (Dear ImGui shows its own only after a navigation key,
+    // and the safe choice must show it from the question's first frame, as the plate and DESIGN.md "Buttons" say).
+    private static bool Button(UiDraw ui, string id, string label, UiButtonKind kind, bool focus, float x, float y, float w, float h, float s,
+        bool ring)
     {
         if (UiWidgets.Available)
         {
             ui.PlaceNextWidget(x, y, x + w, y + h);
-            return ActionButton(id, label, kind, new UiWidgetOptions { DefaultFocus = focus, Width = w / s });
+            var result = ButtonResult(id, label, kind, new UiWidgetOptions { DefaultFocus = focus, Width = w / s });
+            if (ring && (result & WidgetsNative.Focused) != 0 && (result & WidgetsNative.Clicked) == 0) ui.FocusRing(x, y, x + w, y + h);
+            return (result & WidgetsNative.Clicked) != 0;
         }
         // an older kiln.ui without the widget set: Dear ImGui's button
         var c = ui.Cursor;
@@ -619,13 +669,28 @@ internal static class ConfirmPanel
 
     /// <summary>The widget set's button with its id and its words apart (UiDraw.ActionButton takes both from one label, where a
     /// mod's "##" would cut the words): true when clicked.</summary>
-    internal static unsafe bool ActionButton(string id, string label, UiButtonKind kind, in UiWidgetOptions options)
+    internal static bool ActionButton(string id, string label, UiButtonKind kind, in UiWidgetOptions options) =>
+        (ButtonResult(id, label, kind, options) & WidgetsNative.Clicked) != 0;
+
+    // the widget set's result bits (WidgetsNative.Clicked, Focused, ...); 0 without the widget set
+    private static unsafe uint ButtonResult(string id, string label, UiButtonKind kind, in UiWidgetOptions options)
     {
         var w = WidgetsNative.T;
-        if (w == null) return false;
-        var r = w->Button(Utf8.Of(id), Utf8.Of(label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
-        return (r & WidgetsNative.Clicked) != 0;
+        if (w == null) return 0;
+        return w->Button(Utf8.Of(id), Utf8.Of(label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
     }
+
+    private static bool _ringOff;  // render thread: a navigation key since the question appeared (Dear ImGui draws the outline)
+
+    /// <summary>Whether the panel leaves the focus outline to Dear ImGui this frame: never on a question's first frame (the
+    /// safe choice shows it at once, also when the pointer or a held key opened the question), from the first navigation key
+    /// on (Dear ImGui then shows its own: never two outlines).</summary>
+    internal static bool RingOff(bool fresh, bool navKey, bool wasOff) => !fresh && (wasOff || navKey);
+
+    // A key or pad direction that moves Dear ImGui's focus (it then shows its own outline, which the panel must not double).
+    private static bool NavInput(UiDraw ui) =>
+        ui.KeyPressed(UiKey.Up) || ui.KeyPressed(UiKey.Down) || ui.KeyPressed(UiKey.Left) || ui.KeyPressed(UiKey.Right) ||
+        ui.KeyPressed(UiKey.Tab) || (UiWidgets.Input.PadHeld & (PadButtons.Up | PadButtons.Down | PadButtons.Left | PadButtons.Right)) != 0;
 
     private static bool CloseBox(UiDraw ui, float x, float y, float size, float s, UiTokens t)
     {
@@ -649,22 +714,30 @@ internal static class ConfirmPanel
     }
 
     // The framed reading surface (the game's dialog body and its ornamented frame), or a flat one while the art loads.
+    // The edges are the widget set's framed panel's (kiln.ui.widgets panel_begin FRAMED): the body's 30 units, the frame 4
+    // outside with the theme's frame edge (the mock's 35-unit border-image), no centre.
     private static void PanelBack(UiDraw ui, float x0, float y0, float x1, float y1, float s, UiTokens t)
     {
         var body = UiGameLook.Art(UiArt.PanelShapeFull);
-        if (body is not { State: UiArtState.Ready } || !ui.NineSlice(body, x0, y0, x1, y1, t[UiToken.Panel]))
+        var be = BodyEdge * s;
+        if (body is not { State: UiArtState.Ready } ||
+            !ui.NineSlice(body, x0, y0, x1, y1, t[UiToken.Panel], UiLayer.Window, new UiNineSliceOptions { Edge = (be, be, be, be) }))
             ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, t[UiToken.Panel]);
         var frame = UiGameLook.Art(UiArt.FrameFull);
-        if (frame is not { State: UiArtState.Ready } || !ui.NineSlice(frame, x0 - 4 * s, y0 - 4 * s, x1 + 4 * s, y1 + 4 * s))
-            ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, t[UiToken.Gold], 0, 2 * s);
+        var fe = t.Metric(UiMetric.FrameEdge) * s;
+        float o = FrameOut * s;
+        if (frame is not { State: UiArtState.Ready } || !ui.NineSlice(frame, x0 - o, y0 - o, x1 + o, y1 + o, Color.White, UiLayer.Window,
+                new UiNineSliceOptions { Edge = (fe, fe, fe, fe), NoCenter = true }))
+            ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, t[UiToken.Trim], 0, t.Metric(UiMetric.Hairline) * s);
     }
 
     // The crest: the panels' ring pattern faintly behind the game's flame altar emblem in the trim colour.
     private static void Crest(UiDraw ui, float x0, float y, float x1, float h, float s, UiTokens t)
     {
         var pattern = UiGameLook.Art(UiArt.PanelPattern);
-        if (pattern is { State: UiArtState.Ready })
-            ui.NineSlice(pattern, x0, y, x1, y + h, t[UiToken.Pattern], UiLayer.Window, Stretched);
+        if (pattern is { State: UiArtState.Ready, Width: > 0, Height: > 0 })
+            ui.NineSlice(pattern, x0, y, x1, y + h, t[UiToken.Pattern], UiLayer.Window,
+                new UiNineSliceOptions { Stretch = true, Source = PatternCrop(x1 - x0, h, PatternW * s, pattern.Width, pattern.Height) });
         var size = CrestIcon * s;
         float cx = (x0 + x1) / 2, cy = y + h / 2;
         var art = UiGameLook.ArtAt("icons.baseInfo.iconFlameAltar");
@@ -672,6 +745,18 @@ internal static class ConfirmPanel
             ui.NineSlice(art, cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2, t[UiToken.Trim], UiLayer.Window, Stretched)) return;
         var q = size * 0.18f;  // flat fallback: a small diamond-ish square
         ui.DrawRect(UiLayer.Window, cx - q, cy - q, cx + q, cy + q, t[UiToken.Trim]);
+    }
+
+    /// <summary>The part of the pattern texture (UV) a box <paramref name="boxW"/> x <paramref name="boxH"/> pixels shows of it
+    /// drawn <paramref name="drawW"/> pixels wide at its own aspect, centred across and at 57 % down (.dialogcrest:before:
+    /// background center 57% / 660px).</summary>
+    internal static (float U0, float V0, float U1, float V1) PatternCrop(float boxW, float boxH, float drawW, int texW, int texH)
+    {
+        if (drawW <= 0 || texW <= 0 || texH <= 0) return (0, 0, 1, 1);
+        var drawH = drawW * texH / texW;
+        float ox = (drawW - boxW) / 2, oy = (drawH - boxH) * PatternY;  // the box's offset into the drawn pattern
+        return (Math.Clamp(ox / drawW, 0, 1), Math.Clamp(oy / drawH, 0, 1), Math.Clamp((ox + boxW) / drawW, 0, 1),
+            Math.Clamp((oy + boxH) / drawH, 0, 1));
     }
 
     private static UiImage? _mark;
