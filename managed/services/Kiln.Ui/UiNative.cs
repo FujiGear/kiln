@@ -935,6 +935,43 @@ internal static unsafe class UiNative
     /// <summary>Tests: a window_state slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<NativeStr, WindowState*, byte> WindowStateOverride;
 
+    /// <summary>The tail after window_state (0.2.0-dev.32.2): claim_back at 1096 (the table is 1104 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableBack
+    {
+        public TableWindowState Base;
+        public delegate* unmanaged[Cdecl]<int> ClaimBackFn;
+    }
+
+    /// <summary>kiln.ui's claim_back slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.32.2). Tests:
+    /// <see cref="ClaimBackOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<int> ClaimBackSlot
+    {
+        get
+        {
+            if (ClaimBackOverride != null) return ClaimBackOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableBack)) return null;
+            return ((TableBack*)t)->ClaimBackFn;
+        }
+    }
+
+    /// <summary>Tests: a claim_back slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<int> ClaimBackOverride;
+
+    /// <summary>The Kiln shell handles Back itself (its Back stack): for 500 ms after this call, while the Kiln menu shows
+    /// (the overlay menu, or the Kiln page in the game's main menu), kiln.ui does not take Escape or a controller's B to
+    /// close the menu or leave the page. They reach the key subscribers and <see cref="UiDraw.KeyPressed"/>
+    /// (<see cref="UiKey.Escape"/>, <see cref="UiKey.GamepadB"/>); the shell closes the menu (<see cref="Ui.MenuOpen"/>
+    /// = false) or leaves the page (<see cref="GamePageHost.Leave"/>) itself. Call it in every frame the shell owns Back: the claim
+    /// lapses by itself, so a shell that stops drawing never leaves Escape dead. False: kiln.ui has no claim_back (an
+    /// older kiln-ui.dll; it then takes Escape as before).</summary>
+    internal static bool ClaimBack()
+    {
+        var f = ClaimBackSlot;
+        return f != null && f() == Ok;
+    }
+
     /// <summary>The window <paramref name="name"/> (its ImGui name; empty: the window being drawn) as ImGui has it now; null
     /// when kiln.ui has no window_state slot, outside a frame, or when ImGui does not know the window.</summary>
     internal static WindowState? ReadWindowState(string name)
@@ -1135,6 +1172,7 @@ internal static unsafe class UiNative
         LooksOverride = null;
         ImageExOverride = null;
         WindowStateOverride = null;
+        ClaimBackOverride = null;
 
         SetTextsOverride = null;
         GraphicsOverride = null;
