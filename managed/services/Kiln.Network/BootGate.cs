@@ -6,6 +6,11 @@
 // and WELCOME carry the fingerprints as one handshake property, and the server's mod check treats a difference of a mod both have in the
 // same version as it treats a version difference (NetEngine.HandleHello). A side that sends no fingerprint for a mod (an older Kiln, a mod
 // that is not a boot mod there, one left out of its generation) compares nothing.
+//
+// Personal resource patches (EMBER #11, 0.2.0-dev.32.2): a HELLO also offers each mod's fingerprint without its personal resource patches
+// (kiln.boot.personal, kiln.boot.shared; Kiln.Host's SharedCurrent and PersonalCurrent). A server that can compares those instead of
+// kiln.boot (never both) and says so in WELCOME. Otherwise kiln.boot decides as before, personal patches counted, and a compared mod that
+// differs while either side's copy has one is named for that reason, under the same modSync policy.
 using System.Reflection;
 using System.Text;
 
@@ -15,6 +20,24 @@ internal static class BootGate
 {
     /// <summary>The handshake property: <c>id=&lt;16 hex&gt;</c> or <c>id=out</c>, comma-separated, ids in ordinal order.</summary>
     public const string Key = "kiln.boot";
+
+    /// <summary>EMBER #11 (0.2.0-dev.32.2), HELLO only: this client compares boot content without personal resource patches. Its value is
+    /// the version of that comparison, <c>1</c>; sent together with <see cref="SharedKey"/> or not at all.</summary>
+    internal const string PersonalKey = "kiln.boot.personal";
+
+    /// <summary>EMBER #11. In a HELLO: each mod's fingerprint without its personal resource patches, for exactly the mods of
+    /// <see cref="Key"/>, encoded as <see cref="Key"/> is, with <c>+p</c> after the digest of a mod whose copy has a personal patch
+    /// (<c>id=&lt;16 hex&gt;</c>, <c>id=&lt;16 hex&gt;+p</c> or <c>id=out</c>). In a WELCOME: <see cref="Selected"/> when the server
+    /// compared those instead of <see cref="Key"/>.</summary>
+    internal const string SharedKey = "kiln.boot.shared";
+
+    /// <summary>WELCOME's <see cref="SharedKey"/> value: the server compared the fingerprints without personal resource patches.</summary>
+    internal const string Selected = "selected";
+
+    private const string PersonalFlag = "+p";
+
+    /// <summary>Why a compared mod with personal resource patches differs when its personal patches could not be left out.</summary>
+    internal const string PersonalNeeds = "personal resource patches need Kiln 0.2.0-dev.32.2 or newer on both sides";
     internal const string RegistryKey = "kiln.registry.boot";
     /// <summary>0.2.0-dev.32: the registry part's fields, <c>1:&lt;count&gt;:&lt;registry&gt;.&lt;field&gt;=&lt;16 hex&gt;,...</c> in
     /// ordinal order within <see cref="MaxValueBytes"/> (count: every field, also those that did not fit), so a values difference
@@ -247,6 +270,11 @@ internal static class BootGate
             NetEngine.Log(LogLevel.Warn, $"boot content: {left} boot mod(s) do not fit the handshake ({MaxValueBytes} bytes): their boot content is not compared at the join");
         var properties = new Dictionary<string, string>(StringComparer.Ordinal);
         if (value.Length != 0) properties[Key] = value;
+        if (hello && value.Length != 0 && Offer(own, left) is { } offer)
+        {
+            properties[PersonalKey] = "1";
+            properties[SharedKey] = offer;
+        }
         if (RegistryOwn() is { } registry)
         {
             properties[RegistryKey] = registry;
@@ -255,6 +283,163 @@ internal static class BootGate
         if (ReplayGate.Own() is { } replay) properties[ReplayGate.Key] = replay;  // effect replay at the join (0.2.0-dev.32)
         if (NetEngine.ReplaySyncOn) properties[ReplayGate.SyncKey] = "1";          // read by a client from WELCOME only
         return properties;
+    }
+
+    // ------------------------------------------------------------------------------------------------ personal resource patches (EMBER #11)
+
+    /// <summary>Tests: this process's shared fingerprints (id -> 64 hex digits or <see cref="Out"/>) and personal use, instead of Kiln.Host's
+    /// SharedCurrent and PersonalCurrent. With <see cref="TestSource"/> set and this one not, the process has none (an older Kiln.Host).</summary>
+    internal static Func<(IReadOnlyDictionary<string, string> Shared, IReadOnlyDictionary<string, bool> Personal)>? TestSharedSource;
+
+    /// <summary>Whether the warning that the offer does not fit <see cref="MaxValueBytes"/> was logged (once per process; tests reset it).</summary>
+    internal static int OfferCutLogged;
+
+    private static volatile Func<IReadOnlyDictionary<string, string>>? _sharedHost;
+    private static volatile Func<IReadOnlyDictionary<string, bool>>? _personalHost;
+
+    private static (IReadOnlyDictionary<string, string> Shared, IReadOnlyDictionary<string, bool> Personal)? SharedRaw()
+    {
+        if (TestSharedSource is { } test) return test();
+        if (TestSource is not null) return null;
+        var shared = _sharedHost;
+        var personal = _personalHost;
+        if (shared is null || personal is null)
+        {
+            var type = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Kiln.Host")?.GetType("Kiln.Host.BootFingerprint");
+            var s = type?.GetMethod("SharedCurrent", BindingFlags.Static | BindingFlags.NonPublic, Type.EmptyTypes);
+            var p = type?.GetMethod("PersonalCurrent", BindingFlags.Static | BindingFlags.NonPublic, Type.EmptyTypes);
+            if (s?.ReturnType != typeof(IReadOnlyDictionary<string, string>) || p?.ReturnType != typeof(IReadOnlyDictionary<string, bool>)) return null;
+            _sharedHost = shared = s.CreateDelegate<Func<IReadOnlyDictionary<string, string>>>();
+            _personalHost = personal = p.CreateDelegate<Func<IReadOnlyDictionary<string, bool>>>();
+        }
+        return (shared(), personal());
+    }
+
+    /// <summary>This process's fingerprints without personal resource patches, for exactly the mods of <paramref name="own"/>
+    /// (<see cref="Own"/>): id -> (16 hex digits or <see cref="Out"/>, whether its copy has a personal patch). Null when this Kiln.Host has
+    /// none, or when they do not cover every mod of <paramref name="own"/> with the same out state: never a partial map.</summary>
+    internal static Dictionary<string, (string Fp, bool Personal)>? SharedOwn(IReadOnlyDictionary<string, string> own)
+    {
+        (IReadOnlyDictionary<string, string> Shared, IReadOnlyDictionary<string, bool> Personal)? raw;
+        try { raw = SharedRaw(); }
+        catch (Exception) { raw = null; }
+        if (raw is not { Shared: { } shared, Personal: { } personal }) return null;
+        var d = new Dictionary<string, (string, bool)>(StringComparer.Ordinal);
+        foreach (var (id, legacy) in own)
+        {
+            if (!shared.TryGetValue(id, out var fp)) return null;
+            if (fp == Out && legacy == Out) d[id] = (Out, false);
+            else if (fp != Out && legacy != Out && Hex(fp)) d[id] = (fp[..HashChars], personal.TryGetValue(id, out var p) && p);
+            else return null;
+        }
+        return d;
+    }
+
+    private static bool Hex(string? fp) => fp is { Length: >= HashChars } && fp.AsSpan(0, HashChars).IndexOfAnyExcept("0123456789abcdef") < 0;
+
+    /// <summary>The HELLO's <see cref="SharedKey"/> value: <see cref="Encode"/>'s pairs, <c>+p</c> after a digest whose mod has a personal
+    /// patch; <paramref name="left"/>: how many did not fit.</summary>
+    internal static string EncodeShared(IReadOnlyDictionary<string, (string Fp, bool Personal)> shared, out int left) =>
+        Encode(shared.ToDictionary(kv => kv.Key, kv => kv.Value.Personal && kv.Value.Fp != Out ? kv.Value.Fp + PersonalFlag : kv.Value.Fp, StringComparer.Ordinal), out left);
+
+    // The offer: every mod kiln.boot sends, whole, or nothing (an older Kiln.Host, a mod kiln.boot itself could not send, an offer over
+    // MaxValueBytes). The server then compares kiln.boot, personal patches counted.
+    private static string? Offer(IReadOnlyDictionary<string, string> own, int legacyLeft)
+    {
+        if (SharedOwn(own) is not { } shared) return null;
+        var offer = EncodeShared(shared, out var left);
+        if (legacyLeft == 0 && left == 0) return offer;
+        if (Interlocked.Exchange(ref OfferCutLogged, 1) == 0)
+            NetEngine.Log(LogLevel.Warn, $"boot content: the fingerprints without personal resource patches of {own.Count} boot mod(s) do not fit the handshake " +
+                                         $"({MaxValueBytes} bytes): that comparison is not offered, so the server compares boot content with personal resource patches counted");
+        return null;
+    }
+
+    /// <summary>A HELLO's <see cref="SharedKey"/> back, checked against the same HELLO's <paramref name="legacy"/> (<see cref="Decode"/>):
+    /// every entry well-formed, no id twice, exactly the mods of <paramref name="legacy"/>, each out in both or neither. Null otherwise:
+    /// the offer is not understood, never read in part.</summary>
+    internal static Dictionary<string, (string Fp, bool Personal)>? DecodeShared(string? value, IReadOnlyDictionary<string, string> legacy)
+    {
+        if (value is null) return null;
+        var d = new Dictionary<string, (string Fp, bool Personal)>(StringComparer.Ordinal);
+        if (value.Length > 0)
+            foreach (var part in value.Split(','))
+            {
+                var eq = part.IndexOf('=');
+                if (eq <= 0) return null;
+                var id = part[..eq];
+                var fp = part[(eq + 1)..];
+                var personal = fp.EndsWith(PersonalFlag, StringComparison.Ordinal);
+                if (personal) fp = fp[..^PersonalFlag.Length];
+                if (!BootGeneration.IdPattern.IsMatch(id) || d.ContainsKey(id)) return null;
+                if (fp == Out && !personal) d[id] = (Out, false);
+                else if (fp.Length == HashChars && Hex(fp)) d[id] = (fp, personal);
+                else return null;
+            }
+        if (d.Count != legacy.Count) return null;
+        foreach (var (id, fp) in legacy)
+            if (!d.TryGetValue(id, out var s) || (s.Fp == Out) != (fp == Out)) return null;
+        return d;
+    }
+
+    /// <summary>What the server compares for one HELLO (NetEngine.HandleHello): <see cref="Shared"/>, the fingerprints without personal
+    /// resource patches, or else <see cref="Key"/>'s, never both. <see cref="Personal"/>: when <see cref="Key"/>'s are compared, the mods
+    /// whose copy has a personal patch on either side, as known (this server's own, a client's offer this server could not select).
+    /// <see cref="Problem"/>: a client's offer that is not understood.</summary>
+    internal sealed record Comparison(IReadOnlyDictionary<string, string> Server, IReadOnlyDictionary<string, string> Client, bool Shared,
+        IReadOnlySet<string> Personal, string? Problem);
+
+    /// <summary>The server's choice for a HELLO with <paramref name="hello"/>'s properties. <paramref name="allowShared"/> is false
+    /// when its WELCOME cannot carry the confirmation within the handshake limits.</summary>
+    internal static Comparison Compare(IReadOnlyDictionary<string, string> hello, bool allowShared = true)
+    {
+        var server = Own();
+        var client = Decode(hello.GetValueOrDefault(Key));
+        var capability = hello.GetValueOrDefault(PersonalKey);
+        var offer = hello.GetValueOrDefault(SharedKey);
+        Dictionary<string, (string Fp, bool Personal)>? theirs = null;
+        string? problem = null;
+        if (capability is null && offer is null) { }  // a client of 0.2.0-dev.32.1 or older, or one that could not offer
+        else if (capability != "1") problem = capability is null ? $"{SharedKey} without {PersonalKey}" : $"{PersonalKey}=\"{Clip(capability)}\"";
+        else if ((theirs = DecodeShared(offer, client)) is null) problem = offer is null ? $"{PersonalKey} without {SharedKey}" : $"{SharedKey}=\"{Clip(offer)}\"";
+        var own = SharedOwn(server);
+        if (allowShared && own is not null && theirs is not null)
+            return new Comparison(Digests(own), Digests(theirs), true, new HashSet<string>(), null);
+        var personal = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var map in new[] { own, theirs })
+            if (map is not null)
+                foreach (var (id, s) in map)
+                    if (s.Personal) personal.Add(id);
+        return new Comparison(server, client, false, personal, problem);
+    }
+
+    private static Dictionary<string, string> Digests(Dictionary<string, (string Fp, bool Personal)> shared) =>
+        shared.ToDictionary(kv => kv.Key, kv => kv.Value.Fp, StringComparer.Ordinal);
+
+    private static string Clip(string s) => s.Length <= 64 ? s : s[..64] + "...";
+
+    /// <summary>Client role, at a server's first WELCOME: log lines when the server did not select the comparison without personal resource
+    /// patches while this game's copy of a mod the server also runs has one (an older server counts them), and when its selection is not
+    /// understood (taken as not selected).</summary>
+    internal static List<string> AfterWelcome(IReadOnlyDictionary<string, string> properties, IEnumerable<Wire.ModEntry> serverMods)
+    {
+        var lines = new List<string>();
+        var value = properties.GetValueOrDefault(SharedKey);
+        if (value == Selected) return lines;
+        if (value is not null) lines.Add($"boot content: the server's {SharedKey}=\"{Clip(value)}\" is not understood: taken as not selected");
+        if (SharedOwn(Own()) is not { } own) return lines;
+        var theirs = serverMods.Where(m => m.Side == ModSide.Both).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var personal = own.Where(kv => kv.Value.Personal && theirs.Contains(kv.Key)).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
+        if (personal.Count > 0)
+        {
+            var fallback = "this server does not compare boot content without personal resource patches (Kiln older than 0.2.0-dev.32.2 " +
+                           $"there, or the handshake could not carry that comparison): it counts those of {string.Join(", ", personal.Take(8))}" +
+                           (personal.Count > 8 ? $" and {personal.Count - 8} more" : "") +
+                           ", so a personal patch that differs from the server's copy is a boot content difference there";
+            if (lines.Count == 0) lines.Add("boot content: " + fallback);
+            else lines[0] += "; " + fallback; // a malformed selection and its personal fallback are one warning
+        }
+        return lines;
     }
 
     /// <summary>The property's value: <c>id=fp</c> pairs in ordinal id order, within <see cref="MaxValueBytes"/>; <paramref name="left"/>:
@@ -328,11 +513,32 @@ internal static class BootGate
     /// <summary>The REJECT reason for mismatches the policy refuses, by the mods' names.</summary>
     internal static string Reason(IReadOnlyList<string> names)
     {
-        var shown = names.Take(4).ToList();
-        var list = shown.Count == 1 ? shown[0] : string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[^1];
-        if (names.Count > shown.Count) list += $" (and {names.Count - shown.Count} more)";
+        var list = Names(names);
         var its = names.Count == 1 ? "its" : "their";
         return $"The boot content of {list} on your game differs from this server's: {its} settings (or {its} files) differ. " +
                $"Use this server's settings of {list} and restart the game.";
     }
+
+    // "A", "A and B", "A, B, C and D (and 2 more)"
+    private static string Names(IReadOnlyList<string> names)
+    {
+        var shown = names.Take(4).ToList();
+        var list = shown.Count == 1 ? shown[0] : string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[^1];
+        if (names.Count > shown.Count) list += $" (and {names.Count - shown.Count} more)";
+        return list;
+    }
+
+    /// <summary><see cref="Detail"/> for a compared mod that differs while either side's copy has personal resource patches that could not
+    /// be left out (<see cref="Comparison.Personal"/>). Not a mod to install either.</summary>
+    internal static string PersonalDetail(string id, string version) => $"{id} {version} (boot content differs: {PersonalNeeds})";
+
+    /// <summary><see cref="Warning"/> for <see cref="PersonalDetail"/>.</summary>
+    internal static string PersonalWarning(string name, string id, string version) =>
+        $"boot content of {name} ({id} {version}) differs from the server's: {PersonalNeeds}. " +
+        "Update Kiln on this game (or ask the server's operator to update it there) and restart the game";
+
+    /// <summary><see cref="Reason"/> for <see cref="PersonalDetail"/>, by the mods' names.</summary>
+    internal static string PersonalReason(IReadOnlyList<string> names) =>
+        $"The boot content of {Names(names)} on your game differs from this server's: {PersonalNeeds}. " +
+        "Update Kiln on your game (or ask this server's operator to update it) and restart the game.";
 }

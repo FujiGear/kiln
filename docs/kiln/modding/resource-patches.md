@@ -38,6 +38,47 @@ A start in which the game's resource service was already up before the boot gene
   `copyComponents` (below). A member the patch does not know (`"sett"`) is refused.
 - The file is read as every blocks file is: comments (`//`, `/* */`) and trailing commas are fine.
 
+## Personal patches
+
+For 0.2.0-dev.32.2, a resource patch document can declare `"personal": true` (in C#, set
+`Personal = true` on the `ResourcePatchBlock`). The marker covers **every effect of that document**, not the whole mod or blocks
+file. Split shared changes and personal changes into different `resourcePatches` keys. An absent marker or `false` keeps
+the existing shared behavior; any value other than a JSON boolean is refused.
+
+A dedicated server skips its own winning personal documents, with one INFO line in `kiln.log` naming the mod and patch
+key. It does not look up their resources or types, claim their fields or count their operations against the boot budget.
+Unmarked documents in the same mod still apply normally. A blocks-file document still wins over a staged document with
+the same key, even when the winning file document is personal: skipping it does not bring the staged one back.
+
+A client process applies personal documents with all the usual checks, **including when that client hosts a world**.
+The host's client and hosted server use the same process's resource overrides; the marker does not give those roles
+separate copies. Like other boot patches, changes take effect on the next game start, not when joining a server.
+
+**The marker is the author's claim that every effect is client-local, not proof from Kiln.** A resource being readable
+by the client does not mean it is unused by the server. A personal patch that changes something the server also uses
+will desync the player. Do not mark shared simulation changes personal. This marker is only for `resourcePatches`;
+`baseRules`, `villagerCombat`, `gearRules` and other collectors remain shared and unchanged.
+
+**At the join, personal patches are left out when both sides run Kiln 0.2.0-dev.32.2 or newer.** Such a client offers
+the server its boot content fingerprint without personal patches, and the server compares that one instead
+([network.md](../network.md#personal-resource-patches-at-the-join)). Two players with the same shared patches and
+different personal ones join without a boot-content warning; a different shared patch is still a difference, handled by
+the server's `modSync` policy. With an older Kiln on either side, the join compares boot content with personal patches
+counted. A server of 0.2.0-dev.32.2 or newer then names the reason when the mod's content differs and either side's copy
+has a personal patch: its warning (or, under `refuse`, its refusal) says `personal resource patches need Kiln
+0.2.0-dev.32.2 or newer on both sides`. A client whose server does not leave them out says so once in its `kiln.log`. A mod that uses the marker should ask for
+`"kiln": ">=0.2.0-dev.32.2"` in its manifest, so an older Kiln does not load it at all. The registry part of the join
+(`kiln.registry.boot`) leaves personal patches out too: what the registry composes from one (an older mod's patch below
+a registry edit, or a mod built for the Gate's patch as its registry edits) still applies on the player's game, but no
+registry value, field digest or order digest of the join counts it.
+
+**Known limit — conflict-dependent shared edits.** The registry join projection removes personal contributions from
+an already-composed chain; it does not rerun `exclusive` or `yield` decisions. If a personal write caused a shared edit
+to be refused or yielded, leaving that personal contribution out does not restore the shared edit that the server may
+apply. A shared refusal can make the registry part unavailable; a different shared chain can still produce a join
+difference under the existing policy. The marker does not guarantee equivalent joins for these conflict-dependent
+compositions.
+
 ## Paths
 
 | Form | Means |

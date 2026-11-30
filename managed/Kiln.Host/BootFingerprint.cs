@@ -11,6 +11,12 @@
 // requires list), object key order, file-system order (entries are sorted by collector and key, except patches keep application order; files by name), number spelling (1500,
 // 1500.0, 1.5e3), and the mod's own folder inside a string (an item icon's full path counts as "$mod/<path>"). Other
 // files of the mod (its assets, VFX, quests) are not in it: the mod's version stands for them.
+//
+// The shared fingerprint (SharedOf, EMBER #11 step 2a): the same rows, after the same file-over-staged precedence, minus each winning
+// resource patch document marked "personal": true (the whole row; a personal blocks-file document still shadows the staged document of
+// its key), hashed the same way under its own scheme line. Base rules, villager combat blocks and their bodies, gear rules and every other
+// collector always count. It is published beside the legacy fingerprint (SharedCurrent, PersonalCurrent). Kiln.Network offers it in
+// HELLO and compares it when selected by the server; older peers keep using the unchanged legacy fingerprint, personal documents counted.
 using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -28,14 +34,24 @@ internal static class BootFingerprint
     /// <summary>The scheme: a change of what is hashed gives every mod another fingerprint, so the line names it.</summary>
     private const string Scheme = "kiln-boot-fingerprint 1";
 
+    /// <summary>The shared fingerprint's scheme (<see cref="SharedOf"/>): a line of its own, so a shared digest and a legacy one never match.</summary>
+    private const string SharedScheme = "kiln-boot-shared 1";
+
+    /// <summary>A mod's <see cref="SharedOf"/>: the digest of its shared rows (64 hex digits, also when every row was personal), and whether
+    /// a winning resource patch document of it is personal.</summary>
+    internal readonly record struct SharedFingerprint(string Hash, bool UsesPersonal);
+
     private static readonly object Gate = new();
-    private static (ulong Generation, IReadOnlyDictionary<string, string?> Mods) _published = (0, new Dictionary<string, string?>());
+    private static (ulong Generation, IReadOnlyDictionary<string, string?> Mods, IReadOnlyDictionary<string, SharedFingerprint?> Shared) _published =
+        (0, new Dictionary<string, string?>(), new Dictionary<string, SharedFingerprint?>());
 
     /// <summary>What generation <paramref name="generation"/> committed, by mod id (side both only): the fingerprint, or null for a mod
-    /// that was left out of it. Set once, when the generation is published.</summary>
-    internal static void Publish(ulong generation, IReadOnlyDictionary<string, string?> mods)
+    /// that was left out of it; and in <paramref name="shared"/> the same mods' <see cref="SharedOf"/> (null for a mod left out). Set once,
+    /// when the generation is published; a publication without <paramref name="shared"/> publishes no shared values.</summary>
+    internal static void Publish(ulong generation, IReadOnlyDictionary<string, string?> mods, IReadOnlyDictionary<string, SharedFingerprint?>? shared = null)
     {
-        lock (Gate) _published = (generation, new Dictionary<string, string?>(mods, StringComparer.Ordinal));
+        var s = shared is null ? new Dictionary<string, SharedFingerprint?>() : new Dictionary<string, SharedFingerprint?>(shared, StringComparer.Ordinal);
+        lock (Gate) _published = (generation, new Dictionary<string, string?>(mods, StringComparer.Ordinal), s);
     }
 
     /// <summary>Kiln.Network's view, by reflection (BootGate.cs): each side-both boot mod of this process's generation, id -> 64 hex
@@ -43,12 +59,35 @@ internal static class BootFingerprint
     /// generation.</summary>
     internal static IReadOnlyDictionary<string, string> Current()
     {
-        (ulong Generation, IReadOnlyDictionary<string, string?> Mods) p;
+        (ulong Generation, IReadOnlyDictionary<string, string?> Mods, IReadOnlyDictionary<string, SharedFingerprint?> Shared) p;
         lock (Gate) p = _published;
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
         if (p.Generation == 0 || p.Generation != BootGeneration.Number) return d;
         foreach (var (id, fp) in p.Mods)
             d[id] = fp != null && BootGeneration.Report(id) is { State: BootModState.Committed } ? fp : Out;
+        return d;
+    }
+
+    /// <summary><see cref="Current"/> for the shared fingerprint (<see cref="SharedOf"/>), on the same publication and the same rule: each
+    /// side-both boot mod of this process's generation, id -> 64 hex digits, or <see cref="Out"/>. Empty without a published generation or
+    /// shared values. Kiln.Network offers these in HELLO for the server to select.</summary>
+    internal static IReadOnlyDictionary<string, string> SharedCurrent() =>
+        SharedLive().ToDictionary(e => e.Key, e => e.Value?.Hash ?? Out, StringComparer.Ordinal);
+
+    /// <summary>The same mods as <see cref="SharedCurrent"/>: true for a mod whose winning documents include a personal resource patch;
+    /// false for one with none, and for one that is <see cref="Out"/> (its content is not compared).</summary>
+    internal static IReadOnlyDictionary<string, bool> PersonalCurrent() =>
+        SharedLive().ToDictionary(e => e.Key, e => e.Value is { UsesPersonal: true }, StringComparer.Ordinal);
+
+    // The published shared values of this process's generation, as Current() reads the legacy ones: null for a mod left out or faulted since.
+    private static Dictionary<string, SharedFingerprint?> SharedLive()
+    {
+        (ulong Generation, IReadOnlyDictionary<string, string?> Mods, IReadOnlyDictionary<string, SharedFingerprint?> Shared) p;
+        lock (Gate) p = _published;
+        var d = new Dictionary<string, SharedFingerprint?>(StringComparer.Ordinal);
+        if (p.Generation == 0 || p.Generation != BootGeneration.Number) return d;
+        foreach (var (id, s) in p.Shared)
+            d[id] = s != null && BootGeneration.Report(id) is { State: BootModState.Committed } ? s : null;
         return d;
     }
 
@@ -109,18 +148,43 @@ internal static class BootFingerprint
     internal static string Of(string modId, string directory, JsonObject collectors, string? bodies = null)
     {
         var entries = Entries(modId, directory, collectors);
-        // villager combat bodies (since 0.2.0-dev.31.33): what kiln.content made of them in this process counts too, for a mod with a
-        // villagerCombat block: a process whose villager death guard was off made none (fail closed) from the same block, and its
-        // villagers' templates differ from those of a process that made them
-        if (bodies != null && entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
-            entries.Add(("outcome", VillagerBodyRow, JsonValue.Create(bodies)));
+        WithBodies(entries, bodies);
         var text = CanonicalText(entries, Roots(directory));
         LabDump(modId, text);
         return Sha(text);
     }
 
+    /// <summary>The shared fingerprint of mod <paramref name="modId"/> (EMBER #11): <see cref="Of"/>'s rows after the file-over-staged
+    /// precedence, minus each resource patch row whose document is <see cref="Personal"/>, under <see cref="SharedScheme"/>. A mod whose
+    /// rows are all personal gets the digest of no rows. Nothing else is left out: villager bodies, base rules and other collectors count.</summary>
+    internal static SharedFingerprint SharedOf(string modId, string directory, JsonObject collectors, string? bodies = null)
+    {
+        var rows = Rows(modId, directory, collectors);
+        var personal = rows.Any(r => r.ResourcePatch && Personal(r.Document));
+        var entries = rows.Where(r => !(r.ResourcePatch && Personal(r.Document))).Select(r => (r.Collector, r.Key, r.Document)).ToList();
+        WithBodies(entries, bodies);
+        return new SharedFingerprint(Sha(CanonicalText(entries, Roots(directory), SharedScheme)), personal);
+    }
+
+    /// <summary>A resource patch document marked personal (EMBER #11 step 1): an object whose <c>"personal"</c> is the JSON boolean true.
+    /// Any other value is not a marker (kiln.content refuses it), so that document counts as shared.</summary>
+    internal static bool Personal(JsonNode? document) =>
+        document is JsonObject o && o.TryGetPropertyValue("personal", out var marker) && marker is JsonValue v && v.GetValueKind() == JsonValueKind.True;
+
+    // villager combat bodies (since 0.2.0-dev.31.33): what kiln.content made of them in this process counts too, for a mod with a
+    // villagerCombat block: a process whose villager death guard was off made none (fail closed) from the same block, and its
+    // villagers' templates differ from those of a process that made them
+    private static void WithBodies(List<(string Collector, string Key, JsonNode? Document)> entries, string? bodies)
+    {
+        if (bodies != null && entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
+            entries.Add(("outcome", VillagerBodyRow, JsonValue.Create(bodies)));
+    }
+
     /// <summary>kiln.content's row of this start's villager combat bodies, and their documents' key prefix.</summary>
     internal const string VillagerBodyRow = "villagers.combat.body", VillagerCombatPrefix = "villagerCombat@";
+
+    /// <summary>A base rule's document key prefix in the patches collector (as kiln.content and Kiln.Blocks key it).</summary>
+    private const string BaseRulesPrefix = "baseRules@";
 
     /// <summary>This process's villager combat bodies as <see cref="Of"/> counts them; null without the row (no block in this start).</summary>
     internal static string? VillagerBodies()
@@ -189,13 +253,20 @@ internal static class BootFingerprint
     }
 
     /// <summary>The documents counted, as (collector, key, document), not yet sorted.</summary>
-    internal static List<(string Collector, string Key, JsonNode? Document)> Entries(string modId, string directory, JsonObject collectors)
+    internal static List<(string Collector, string Key, JsonNode? Document)> Entries(string modId, string directory, JsonObject collectors) =>
+        Rows(modId, directory, collectors).Select(r => (r.Collector, r.Key, r.Document)).ToList();
+
+    // Entries' rows, after the file-over-staged precedence, each with whether kiln.content's prepare reads it as a resource patch (the
+    // only document a "personal" marker covers): an entry of a blocks file's "resourcePatches", or a staged patches document that is
+    // neither a base rule nor a villager combat block (gamedata_bootpatch.cpp routes a staged document by those key prefixes). A data
+    // pack's gearRules are lowered to a patch without the marker, so they are not one.
+    private static List<(string Collector, string Key, JsonNode? Document, bool ResourcePatch)> Rows(string modId, string directory, JsonObject collectors)
     {
-        var list = new List<(string, string, JsonNode?)>();
+        var list = new List<(string, string, JsonNode?, bool)>();
         var fileKeys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (key, doc) in FilePatches(directory))
+        foreach (var (key, doc, patch) in FileRows(directory))
         {
-            list.Add(("patches", key, doc));
+            list.Add(("patches", key, doc, patch));
             fileKeys.Add(key);
         }
         foreach (var (collector, docs) in collectors)
@@ -205,8 +276,10 @@ internal static class BootFingerprint
             {
                 if (d is not JsonObject o || o["owner"] is not JsonValue owner || !owner.TryGetValue<string>(out var id) || id != modId) continue;
                 var key = o["key"] is JsonValue k && k.TryGetValue<string>(out var ks) ? ks : "";
-                if (collector == "patches" && fileKeys.Contains(key)) continue;  // kiln.content keeps the file's
-                list.Add((collector, key, o["document"]));
+                if (collector == "patches" && fileKeys.Contains(key)) continue;  // kiln.content keeps the file's (also a personal one)
+                var patch = collector == "patches" && !key.StartsWith(BaseRulesPrefix, StringComparison.Ordinal) &&
+                            !key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal);
+                list.Add((collector, key, o["document"], patch));
             }
         }
         return list;
@@ -220,9 +293,12 @@ internal static class BootFingerprint
     private static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     /// <summary>What <see cref="Hash"/> hashes: the scheme line, then one line per document (collector, key, canonical JSON).</summary>
-    internal static string CanonicalText(IEnumerable<(string Collector, string Key, JsonNode? Document)> entries, IReadOnlyList<string> roots)
+    internal static string CanonicalText(IEnumerable<(string Collector, string Key, JsonNode? Document)> entries, IReadOnlyList<string> roots) =>
+        CanonicalText(entries, roots, Scheme);
+
+    private static string CanonicalText(IEnumerable<(string Collector, string Key, JsonNode? Document)> entries, IReadOnlyList<string> roots, string scheme)
     {
-        var sb = new StringBuilder(Scheme).Append('\n');
+        var sb = new StringBuilder(scheme).Append('\n');
         foreach (var (collector, key, doc) in entries.OrderBy(e => e.Collector, StringComparer.Ordinal)
                      .ThenBy(e => e.Collector == "patches" ? "" : e.Key, StringComparer.Ordinal))
         {
@@ -240,9 +316,13 @@ internal static class BootFingerprint
     /// (a base rule keyed "baseRules@&lt;name&gt;", a villager combat block "villagerCombat@&lt;name&gt;"): a file that does not name a section, or is not JSON with comments and trailing commas, gives none. Then the "gearRules" of its data packs
     /// (content/*.json, any case of .json, comments but no trailing commas), one entry "gearRules@&lt;file&gt;" each: kiln.content lowers
     /// them to a BalancingTable patch at the boot (gamedata_bootpatch.cpp gear_rule_docs); the section as written is what is hashed.</summary>
-    internal static List<(string Key, JsonNode? Document)> FilePatches(string directory)
+    internal static List<(string Key, JsonNode? Document)> FilePatches(string directory) =>
+        FileRows(directory).Select(r => (r.Key, r.Document)).ToList();
+
+    // FilePatches, each row with whether it is an entry of a blocks file's "resourcePatches".
+    private static List<(string Key, JsonNode? Document, bool ResourcePatch)> FileRows(string directory)
     {
-        var list = new List<(string, JsonNode?)>();
+        var list = new List<(string, JsonNode?, bool)>();
         var blocks = Path.Combine(directory, "blocks");
         var relaxed = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, MaxDepth = 64 };
         foreach (var (_, text) in Files(blocks, f => Path.GetExtension(f) == ".json"))
@@ -255,12 +335,12 @@ internal static class BootFingerprint
                 if (LastValues(parsed.RootElement) is not JsonObject root) continue;
                 // base rules (since 0.2.0-dev.31): keyed "baseRules@<name>", as kiln.content keys them and a staged rule
                 if (root["baseRules"] is JsonObject rules)
-                    foreach (var (key, doc) in rules.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("baseRules@" + key, doc));
+                    foreach (var (key, doc) in rules.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((BaseRulesPrefix + key, doc, false));
                 // villager combat bodies (since 0.2.0-dev.31.33): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
                 if (root["villagerCombat"] is JsonObject bodies)
-                    foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("villagerCombat@" + key, doc));
+                    foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((VillagerCombatPrefix + key, doc, false));
                 if (root["resourcePatches"] is not JsonObject section) continue;
-                foreach (var (key, doc) in section.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((key, doc));
+                foreach (var (key, doc) in section.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((key, doc, true));
             }
             catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
             {
@@ -274,7 +354,7 @@ internal static class BootFingerprint
             {
                 if (!text.Contains("gearRules", StringComparison.Ordinal)) continue;
                 using var parsed = JsonDocument.Parse(text, packs);
-                if (LastValues(parsed.RootElement) is JsonObject root && root["gearRules"] is { } rules) list.Add(("gearRules@" + name, rules.DeepClone()));
+                if (LastValues(parsed.RootElement) is JsonObject root && root["gearRules"] is { } rules) list.Add(("gearRules@" + name, rules.DeepClone(), false));
             }
             catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
             {

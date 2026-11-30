@@ -8,7 +8,15 @@
 namespace kc {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 7;
-void logf(int, const char*, ...) {}
+std::vector<std::pair<int, std::string>> logs;
+void logf(int level, const char* fmt, ...) {
+    char text[4096];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(text, sizeof text, fmt, args);
+    va_end(args);
+    logs.emplace_back(level, text);
+}
 std::vector<std::filesystem::path> g_mod_dirs;  // gear_rule_files() gives one
 std::vector<std::filesystem::path> mod_folder_list() { return g_mod_dirs; }
 // "fixture" is the patched resource; any other text a GUID of its own (by its length), "bad" none
@@ -135,6 +143,7 @@ KilnBootApiV1 boot{};
 KilnAssetsApi asset{};
 KilnCapsApi caps{};
 KilnApi api{};
+uint32_t process_side = KILN_SIDE_CLIENT;
 std::string issue_reason();
 void check(bool ok, const char* why) { if (!ok) throw std::runtime_error(std::string(why) + " [" + issue_reason() + "]"); ++checks; }
 std::string str(KilnStr s) { return std::string(s.ptr, s.len); }
@@ -501,6 +510,129 @@ void gear_rule_files() {
     fs::remove_all(root);
 }
 
+// EMBER #11 step 1: locality belongs to a document, and follows the physical process, not an owner's roles.
+void personal_patches() {
+    using nlohmann::json;
+    const auto personal = plain({{"personal", true}, {"set", {{"value", 21}}}});
+    const auto shared = plain({{"set", {{"value", 42}}}});
+    run(docs_of({{"a", "local-look", personal}}));
+    check(put_count == 1 && patched.value == 21 && faults.empty(), "a client (including a host) applies a personal document");
+    auto skips = []() {
+        return std::count_if(logs.begin(), logs.end(), [](const auto& line) {
+            return line.first == KILN_LOG_INFO && has(line.second, "personal resource patch");
+        });
+    };
+    check(skips() == 0, "a client never logs a dedicated-server skip");
+    // Absent and false stay shared; only a JSON boolean is accepted on either process side.
+    for (uint32_t side : {KILN_SIDE_CLIENT, KILN_SIDE_SERVER}) {
+        process_side = side;
+        auto unmarked = shared;
+        unmarked["personal"] = false;
+        run(docs_of({{"a", "shared", unmarked}}));
+        check(put_count == 1 && patched.value == 42 && faults.empty(), "false applies like an absent marker");
+        for (const auto& marker : {json(nullptr), json(0), json(1), json("true"), json::array(), json::object()}) {
+            auto bad = personal;
+            bad["personal"] = marker;
+            check(refused(docs_of({{"a", "bad-marker", bad}}), "a", "\"personal\": a boolean"), "a non-boolean personal marker is refused");
+            check(std::string(issue.key) == "bad-marker", "a marker refusal names its document");
+        }
+    }
+    // A skipped document claims no field; a shared document of this mod still prepares and applies.
+    logs.clear();
+    run(docs_of({{"a", "local-look", personal}, {"a", "shared", shared}, {"b", "same-shared", shared}}));
+    check(put_count == 1 && patched.value == 42 && faults.empty(), "a server skips personal work without claims and applies the shared half");
+    check(skips() == 1, "one INFO skip per personal document");
+    check(std::any_of(logs.begin(), logs.end(), [](const auto& line) {
+        return line.first == KILN_LOG_INFO && has(line.second, "personal resource patch a/local-look");
+    }), "the INFO skip names the mod and key");
+    // Missing client-only types/resources and changes beyond the budget never reach server preparation.
+    gd::g_types = true;
+    auto missing = personal;
+    missing["type"] = "client::MissingType";
+    logs.clear();
+    run(docs_of({{"a", "client-only-type", missing}}));
+    check(put_count == 0 && faults.empty() && skips() == 1, "a missing client-only type is skipped with no resource write or error");
+    check(std::none_of(logs.begin(), logs.end(), [](const auto& line) { return line.first == KILN_LOG_WARN || line.first == KILN_LOG_ERROR; }),
+          "skipping a client-only type logs no warning or error");
+    static int base_requests = 0;
+    static const bootview::Source source{[](std::string*) -> bootview::BaseView* { ++base_requests; return nullptr; }};
+    bootview::set_source(&source);
+    check(accepted(docs_of({{"a", "local-look", personal}})) && base_requests == 0, "a server never asks the base view for a personal-only plan");
+    bootview::set_source(nullptr);
+    process_side = KILN_SIDE_CLIENT;
+    check(refused(docs_of({{"a", "client-only-type", missing}}), "a", "UnknownType"), "a client still validates a personal patch's type");
+    gd::g_types = false;
+    process_side = KILN_SIDE_SERVER;
+    auto many = personal;
+    for (size_t i = 0; i <= kMaxSets; ++i) many["set"]["v" + std::to_string(i)] = 1;
+    issue = {}; issue.size = sizeof(issue);
+    auto plan = prepare(docs_of({{"a", "many-local", many}, {"a", "shared", shared}}), &issue);
+    check(plan.ok && static_cast<const BootPlan*>(plan.plan)->sets == 1, "personal changes consume no server budget");
+    // step 2b: the registry stage's old documents come from the plan, so a dedicated server hands it no personal one
+    if (plan.ok) {
+        const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+        check(below.size() == 1 && below[0].key == "shared" && !below[0].personal, "a server's registry stage sees no personal old document");
+        plan.destroy(plan.plan);
+    }
+    // a client hands both over, each with its own marker
+    process_side = KILN_SIDE_CLIENT;
+    issue = {}; issue.size = sizeof(issue);
+    plan = prepare(docs_of({{"a", "local-look", personal}, {"a", "shared", shared}}), &issue);
+    check(plan.ok, "a client prepares both");
+    if (plan.ok) {
+        const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+        check(below.size() == 2 && below[0].key == "local-look" && below[0].personal && below[1].key == "shared" && !below[1].personal,
+              "a client's old documents carry each document's personal marker");
+        plan.destroy(plan.plan);
+    }
+}
+
+void personal_file_shadowing() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::path(std::getenv("KILN_OUT")) / "content-tests" / ("personal-mods-" + std::to_string(::getpid()));
+    fs::create_directories(root / "a" / "blocks");
+    std::ofstream(root / "a" / "kiln.mod.json") << R"({"id":"a","boot":true,"side":"both"})";
+    auto write = [&](const nlohmann::json& doc) {
+        std::ofstream(root / "a" / "blocks" / "looks.json") << nlohmann::json{{"resourcePatches", {{"same-key", doc}}}}.dump();
+    };
+    const auto shared = plain({{"set", {{"value", 42}}}});
+    auto personal = shared;
+    personal["personal"] = true;
+    personal["set"]["value"] = 21;
+    g_mod_dirs = {root / "a"};
+    write(personal);
+    for (uint32_t side : {KILN_SIDE_SERVER, KILN_SIDE_CLIENT}) {
+        process_side = side;
+        run(docs_of({{"a", "same-key", shared}}));
+        check(faults.empty() && (side == KILN_SIDE_SERVER ? put_count == 0 : put_count == 1 && patched.value == 21),
+              "a winning personal file shadows shared staged work on both sides (no resurrection on a server)");
+        // step 2b: nor in the registry stage's old documents: the file's personal document alone (a client), or nothing (a server)
+        issue = {}; issue.size = sizeof(issue);
+        auto plan = prepare(docs_of({{"a", "same-key", shared}}), &issue);
+        check(plan.ok, "the shadowing plan prepares");
+        if (plan.ok) {
+            const auto below = old_docs(static_cast<const BootPlan*>(plan.plan));
+            check(side == KILN_SIDE_SERVER ? below.empty()
+                                           : below.size() == 1 && below[0].key == "same-key" && below[0].personal && below[0].sets.size() == 1 &&
+                                                 below[0].sets[0].second == 21,
+                  "the shadowed staged document is no old document of the registry stage either");
+            plan.destroy(plan.plan);
+        }
+        // The shadowed marker is not validated: only the winning document decides locality.
+        auto bad = personal;
+        bad["personal"] = "not a boolean";
+        run(docs_of({{"a", "same-key", bad}}));
+        check(faults.empty(), "a shadowed staged marker is not parsed");
+    }
+    write(shared);
+    process_side = KILN_SIDE_SERVER;
+    run(docs_of({{"a", "same-key", personal}}));
+    check(put_count == 1 && patched.value == 42 && faults.empty(), "a shared file shadows a personal staged document");
+    g_mod_dirs.clear();
+    fs::remove_all(root);
+    process_side = KILN_SIDE_CLIENT;
+}
+
 void typed_prepare() {
     gd::g_types = true;
     check(refused(docs_of({{"a", "k1", templ({{"addComponents", {"Component"}}})}}), "a", "not a component type"), "the base type Component is refused");
@@ -554,6 +686,7 @@ int main() {
             ++put_count; return KILN_OK;
         };
         caps.report = [](KilnOwner, KilnStr, uint32_t, uint32_t, KilnStr text) -> KilnResult { row_text = str(text); return KILN_OK; };
+        api.build_info = [](KilnBuildInfo* out) -> KilnResult { out->side = process_side; return KILN_OK; };
         api.service = &service; g_api = &api;
         auto ir = envelope();
         auto plan = prepare(ir, &issue);
@@ -584,6 +717,8 @@ int main() {
         limit();
         typed_prepare();
         gear_rule_files();
+        personal_patches();
+        personal_file_shadowing();
         // Readiness without a published plan (also the immediate callback at a late bind).
         put_count = 0;
         apply(nullptr);

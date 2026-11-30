@@ -121,6 +121,10 @@ struct OldWrite {
     // document out (stage.h BootResource::edits), the drift probe takes the entry for Kiln's own write.
     std::shared_ptr<const Batch> batch;
     bool edits = false;
+    // EMBER #11: a row of a personal resource patch document (boot_hooks.h OldDoc::personal; only a client's plan holds one). It
+    // composes and applies as any row here; the stage's join part (kiln.registry.boot) counts none of what the document gives, its
+    // rows or the registry edits its batch becomes (stage.cpp finish). boot_bridge.cpp old_writes sets it; the plan cache keeps it.
+    bool personal = false;
 };
 
 struct ChainRow {

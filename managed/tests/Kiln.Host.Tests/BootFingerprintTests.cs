@@ -421,6 +421,201 @@ public sealed class BootFingerprintTests : ModsFixture
         finally { KilnPaths.Root = root; }
     }
 
+    // ------------------------------------------------------------------------------------------------ the shared fingerprint (EMBER #11)
+    // SharedOf: the legacy rows after the file-over-staged precedence, minus each winning resource patch document marked "personal": true,
+    // under its own scheme line. The legacy fingerprint (Of) keeps counting personal documents: old peers keep matching.
+
+    // A blocks file whose one resource patch "local-look" carries marker (JSON text; null: no "personal" member).
+    private static string Looks(string value, string? marker = "true") =>
+        "{\"resourcePatches\":{\"local-look\":{" + (marker is null ? "" : "\"personal\":" + marker + ",") +
+        "\"resource\":\"82706b40-61b1-4b8f-8b23-dcec6971bda1\",\"type\":\"keen::BalancingTable\",\"set\":{\"glow\":" + value + "}}}}";
+
+    // A staged resource patch document (Kiln.Blocks' lowering of a ResourcePatchBlock), with marker as in Looks.
+    private static string PatchDoc(string field, string value, string? marker = null) =>
+        "{" + (marker is null ? "" : "\"personal\":" + marker + ",") + "\"part\":0,\"resource\":\"82706b40-61b1-4b8f-8b23-dcec6971bda1\"," +
+        "\"set\":{\"" + field + "\":" + value + "},\"type\":\"keen::BalancingTable\"}";
+
+    private static string Sha(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+
+    // Every kind of row in one mod: shared and personal patches in a blocks file and staged, a staged patch the file shadows, a base rule,
+    // a villager combat block with its bodies, a content document.
+    private const string PinnedBlocks = """
+        {
+          "resourcePatches": {
+            "more-altars": { "resource": "82706b40-61b1-4b8f-8b23-dcec6971bda1", "type": "keen::BalancingTable", "set": { "altarsPerFlameLevel[*]": { "min": 16 } } },
+            "local-look": { "personal": true, "resource": "82706b40-61b1-4b8f-8b23-dcec6971bda1", "type": "keen::BalancingTable", "set": { "glow": 2.5 } },
+          },
+          "baseRules": { "roomy": { "minimumAltars": 6 } },
+          "villagerCombat": { "sidekicks": { "villagers": ["game:townsfolk_male_villager_01_gunthergaleforth"] } },
+        }
+        """;
+
+    private static JsonObject PinnedEnvelope() => Envelope(
+        ("content", "m", "token#1", """{"op":"define","kind":"items","definition":{"name":"Token"}}"""),
+        ("patches", "m", "altars", PatchDoc("experienceNeedPerLevel[0]", "1500")),
+        ("patches", "m", "staged-look", PatchDoc("tint", "1", "true")),
+        ("patches", "m", "local-look", PatchDoc("glow", "1")));
+
+    [Fact]
+    public void The_legacy_fingerprint_is_pinned_and_still_counts_personal_patches()
+    {
+        // kiln-boot-fingerprint 1 is what every older peer sends: these bytes never change, personal documents included
+        Assert.Equal("33ecd632c800f3831edee3399acc3594fe5f2feabf7446863080ae7ba5981152",
+            BootFingerprint.Of("more-altars", Mod("pin-altars", ("blocks/patches.json", Patch)), new JsonObject()));
+        var dir = Mod("pin-all", ("blocks/looks.json", PinnedBlocks));
+        Assert.Equal("09ec6a2fd270a71e8ca9bedc3cf7832f267eb2f7214ae8fbb62ba74366dfb476",
+            BootFingerprint.Of("m", dir, PinnedEnvelope(), BootFingerprint.BodyOutcome(true, "1 villager template(s) get a combat body: game:a")));
+        Assert.NotEqual(BootFingerprint.Of("m", dir, PinnedEnvelope()),
+            BootFingerprint.Of("m", Mod("pin-personal-changed", ("blocks/looks.json", PinnedBlocks.Replace("\"glow\": 2.5", "\"glow\": 3"))), PinnedEnvelope()));
+        // its shared fingerprint: the same mod without the personal documents and without the staged patch the personal file one shadows
+        var withoutPersonal = Mod("pin-without-personal", ("blocks/looks.json", string.Join('\n', PinnedBlocks.Split('\n').Where(l => !l.Contains("\"local-look\"")))));
+        var bodies = BootFingerprint.BodyOutcome(true, "1 villager template(s) get a combat body: game:a");
+        var shared = BootFingerprint.SharedOf("m", dir, PinnedEnvelope(), bodies);
+        Assert.True(shared.UsesPersonal);
+        var sharedOnly = Envelope(
+            ("content", "m", "token#1", """{"op":"define","kind":"items","definition":{"name":"Token"}}"""),
+            ("patches", "m", "altars", PatchDoc("experienceNeedPerLevel[0]", "1500")));
+        Assert.Equal(BootFingerprint.SharedOf("m", withoutPersonal, sharedOnly, bodies).Hash, shared.Hash);
+    }
+
+    [Fact]
+    public void The_shared_fingerprint_has_its_own_scheme_line()
+    {
+        var empty = Mod("nothing");
+        var shared = BootFingerprint.SharedOf("m", empty, new JsonObject());
+        Assert.Equal(Sha("kiln-boot-shared 1\n"), shared.Hash);
+        Assert.Equal(Sha("kiln-boot-fingerprint 1\n"), BootFingerprint.Of("m", empty, new JsonObject()));
+        Assert.False(shared.UsesPersonal);
+        // the same rows, no personal document: still never the legacy digest
+        var plain = Mod("plain", ("blocks/p.json", Patch));
+        Assert.NotEqual(BootFingerprint.Of("m", plain, new JsonObject()), BootFingerprint.SharedOf("m", plain, new JsonObject()).Hash);
+        Assert.False(BootFingerprint.SharedOf("m", plain, new JsonObject()).UsesPersonal);
+    }
+
+    [Fact]
+    public void A_personal_patch_added_changed_or_removed_changes_the_legacy_fingerprint_and_not_the_shared_one()
+    {
+        // in a file of its own, in the shared patches' file, and staged by OnBoot
+        var none = Mod("none", ("blocks/p.json", Patch));
+        var mixed = Patch.Replace("\"more-altars\":", """
+            "local-look": { "personal": true, "resource": "82706b40-61b1-4b8f-8b23-dcec6971bda1", "type": "keen::BalancingTable", "set": { "glow": 4 } },
+            "more-altars":
+            """);
+        var mods = new[]
+        {
+            (Dir: Mod("own-file", ("blocks/p.json", Patch), ("blocks/q.json", Looks("2.5"))), Staged: new JsonObject()),
+            (Dir: Mod("own-file-changed", ("blocks/p.json", Patch), ("blocks/q.json", Looks("3"))), Staged: new JsonObject()),
+            (Dir: Mod("same-file", ("blocks/p.json", mixed)), Staged: new JsonObject()),
+            (Dir: Mod("staged", ("blocks/p.json", Patch)), Staged: Envelope(("patches", "m", "glow", PatchDoc("glow", "2", "true")))),
+            (Dir: Mod("staged-changed", ("blocks/p.json", Patch)), Staged: Envelope(("patches", "m", "glow", PatchDoc("glow", "5", "true")))),
+        };
+        Assert.Equal(2, BootFingerprint.FilePatches(mods[2].Dir).Count);
+        var legacy = BootFingerprint.Of("m", none, new JsonObject());
+        var shared = BootFingerprint.SharedOf("m", none, new JsonObject());
+        Assert.False(shared.UsesPersonal);
+        var seen = new HashSet<string> { legacy };
+        foreach (var (dir, staged) in mods)
+        {
+            Assert.True(seen.Add(BootFingerprint.Of("m", dir, staged)), dir);  // each addition and change is another legacy hash
+            var s = BootFingerprint.SharedOf("m", dir, staged);
+            Assert.Equal(shared.Hash, s.Hash);
+            Assert.True(s.UsesPersonal, dir);
+        }
+    }
+
+    [Fact]
+    public void A_shared_patch_change_changes_both_fingerprints()
+    {
+        var a = Mod("a", ("blocks/p.json", Patch), ("blocks/q.json", Looks("2.5")));
+        var b = Mod("b", ("blocks/p.json", Patch.Replace("\"min\": 16", "\"min\": 12")), ("blocks/q.json", Looks("2.5")));
+        Assert.NotEqual(BootFingerprint.Of("m", a, new JsonObject()), BootFingerprint.Of("m", b, new JsonObject()));
+        Assert.NotEqual(BootFingerprint.SharedOf("m", a, new JsonObject()).Hash, BootFingerprint.SharedOf("m", b, new JsonObject()).Hash);
+        var c = Mod("c", ("blocks/q.json", Looks("2.5")));
+        var four = Envelope(("patches", "m", "altars", PatchDoc("x", "4")), ("patches", "m", "glow", PatchDoc("glow", "1", "true")));
+        var five = Envelope(("patches", "m", "altars", PatchDoc("x", "5")), ("patches", "m", "glow", PatchDoc("glow", "1", "true")));
+        Assert.NotEqual(BootFingerprint.Of("m", c, four), BootFingerprint.Of("m", c, five));
+        Assert.NotEqual(BootFingerprint.SharedOf("m", c, four).Hash, BootFingerprint.SharedOf("m", c, five).Hash);
+        // a shared patch is not personal because a personal one of the mod has the same resource: only its own marker counts
+        Assert.NotEqual(BootFingerprint.SharedOf("m", c, new JsonObject()).Hash, BootFingerprint.SharedOf("m", c, four).Hash);
+    }
+
+    [Fact]
+    public void A_personal_file_patch_still_shadows_the_staged_shared_patch_of_its_key_so_the_shared_fingerprint_has_neither()
+    {
+        var empty = Mod("empty");
+        var file = Mod("file-personal", ("blocks/q.json", Looks("2.5")));
+        var staged = Envelope(("patches", "m", "local-look", PatchDoc("glow", "1")));  // shared, the same key
+        var r = BootFingerprint.SharedOf("m", file, staged);
+        Assert.Equal(BootFingerprint.SharedOf("m", empty, new JsonObject()).Hash, r.Hash);  // no resurrection of the staged one
+        Assert.True(r.UsesPersonal);
+        Assert.Equal(BootFingerprint.Of("m", file, new JsonObject()), BootFingerprint.Of("m", file, staged));  // legacy: the file's, as before
+        // the other way round: a shared file document shadows a staged personal one, and nothing personal wins
+        var sharedFile = Mod("file-shared", ("blocks/q.json", Looks("2.5", null)));
+        var stagedPersonal = Envelope(("patches", "m", "local-look", PatchDoc("glow", "1", "true")));
+        var s = BootFingerprint.SharedOf("m", sharedFile, stagedPersonal);
+        Assert.False(s.UsesPersonal);
+        Assert.Equal(BootFingerprint.SharedOf("m", sharedFile, new JsonObject()).Hash, s.Hash);
+        Assert.NotEqual(BootFingerprint.SharedOf("m", empty, new JsonObject()).Hash, s.Hash);
+    }
+
+    [Theory]
+    [InlineData("false")]
+    [InlineData("\"true\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public void Only_the_JSON_boolean_true_makes_a_patch_personal(string marker)
+    {
+        // false is shared work; any other value is no marker (kiln.content refuses it) and is never left out of the shared content
+        var empty = Mod("empty");
+        var file = Mod("file", ("blocks/q.json", Looks("2.5", marker)));
+        var changed = Mod("file-changed", ("blocks/q.json", Looks("3", marker)));
+        var a = BootFingerprint.SharedOf("m", file, new JsonObject());
+        Assert.False(a.UsesPersonal);
+        Assert.NotEqual(BootFingerprint.SharedOf("m", empty, new JsonObject()).Hash, a.Hash);
+        Assert.NotEqual(a.Hash, BootFingerprint.SharedOf("m", changed, new JsonObject()).Hash);
+        var staged = BootFingerprint.SharedOf("m", empty, Envelope(("patches", "m", "glow", PatchDoc("glow", "1", marker))));
+        Assert.False(staged.UsesPersonal);
+        Assert.NotEqual(BootFingerprint.SharedOf("m", empty, new JsonObject()).Hash, staged.Hash);
+    }
+
+    [Fact]
+    public void A_mod_whose_patches_are_all_personal_has_the_empty_shared_digest_and_uses_personal()
+    {
+        var dir = Mod("only-looks", ("blocks/q.json", Looks("2.5")));
+        var r = BootFingerprint.SharedOf("only-looks", dir, Envelope(("patches", "only-looks", "tint", PatchDoc("tint", "1", "true"))));
+        Assert.Equal(Sha("kiln-boot-shared 1\n"), r.Hash);  // a digest, compared as any other: never "out"
+        Assert.NotEqual(BootFingerprint.Out, r.Hash);
+        Assert.True(r.UsesPersonal);
+        Assert.NotEqual(BootFingerprint.Of("only-looks", dir, new JsonObject()), BootFingerprint.Of("only-looks", Mod("no-looks"), new JsonObject()));
+    }
+
+    [Fact]
+    public void A_personal_member_outside_the_resource_patches_is_not_left_out()
+    {
+        // other collectors, base rules, villager combat blocks (staged or in a blocks file) and a data pack's gearRules stay shared:
+        // a "personal" member there is not a marker, so the row counts
+        var empty = Mod("empty");
+        var cases = new (string Name, (string File, string Text)[] Files, JsonObject Staged)[]
+        {
+            ("content", [], Envelope(("content", "m", "token#1", """{"personal":true,"op":"define","kind":"items","definition":{"name":"Token"}}"""))),
+            ("assets", [], Envelope(("assets", "m", "chill#1", """{"personal":true,"entries":[]}"""))),
+            ("skills", [], Envelope(("skills", "m", "talent#1", """{"personal":true,"iconFile":"a.png"}"""))),
+            ("staged-base-rule", [], Envelope(("patches", "m", "baseRules@roomy", """{"personal":true,"minimumAltars":2}"""))),
+            ("staged-villager-combat", [], Envelope(("patches", "m", "villagerCombat@sidekicks", """{"personal":true,"villagers":["game:a"]}"""))),
+            ("file-base-rule", [("blocks/b.json", """{ "baseRules": { "roomy": { "personal": true, "minimumAltars": 6 } } }""")], new JsonObject()),
+            ("file-villager-combat", [("blocks/v.json", """{ "villagerCombat": { "sidekicks": { "personal": true, "villagers": ["game:a"] } } }""")], new JsonObject()),
+            ("gear-rules", [("content/gear.json", """{ "gearRules": { "personal": true, "rarityDurability": [1, 1, 1, 1.25, 1.5] } }""")], new JsonObject()),
+        };
+        var nothing = BootFingerprint.SharedOf("m", empty, new JsonObject()).Hash;
+        foreach (var (name, files, staged) in cases)
+        {
+            var r = BootFingerprint.SharedOf("m", Mod("case-" + name, files), staged);
+            Assert.False(r.UsesPersonal, name);
+            Assert.True(nothing != r.Hash, name);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ the publication
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -585,6 +780,65 @@ public sealed class BootFingerprintTests : ModsFixture
 
             BootGeneration.Record(0, [], new Dictionary<string, IReadOnlyList<BootStaged>>());  // another generation: these are not its
             Assert.Empty(BootFingerprint.Current());
+        }
+        finally { Capabilities.Reset(); }
+    }
+
+    [Fact]
+    public void The_shared_fingerprint_and_personal_use_are_published_with_the_legacy_one_and_follow_its_generation()
+    {
+        // EMBER #11 step 2a: computed and published beside the legacy fingerprint; nothing sends them yet
+        WriteManifest("looks", """{ "id": "looks", "name": "l", "version": "1.0.0", "apiVersion": "0.2", "side": "both", "boot": true }""");
+        WriteManifest("plain-boot", """{ "id": "plain-boot", "name": "p", "version": "1.0.0", "apiVersion": "0.2", "side": "both", "boot": true }""");
+        WriteManifest("client-looks", """{ "id": "client-looks", "name": "c", "version": "1.0.0", "apiVersion": "0.2", "side": "client", "boot": true }""");
+        WriteManifest("lonely", """{ "id": "lonely", "name": "l", "version": "1.0.0", "apiVersion": "0.2", "side": "both", "boot": true, "dependencies": { "helper": ">=1.0.0" } }""");
+        var looks = Mod("looks", ("blocks/patches.json", Patch), ("blocks/looks.json", Looks("2.5")));
+        var plain = Mod("plain-boot", ("blocks/patches.json", Patch));
+        Mod("client-looks", ("blocks/looks.json", Looks("2.5")));
+        _states = new(StringComparer.Ordinal) { ["lonely"] = BootModState.ExcludedDependency };
+        Capabilities.Report("mods.boot", CapabilityState.Available, CapabilityReason.None);
+        try
+        {
+            var host = new FakeHost();
+            var current = Start(host);
+            var shared = BootFingerprint.SharedCurrent();
+            var personal = BootFingerprint.PersonalCurrent();
+            Assert.Equal(["lonely", "looks", "plain-boot"], current.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(current.Keys.Order(StringComparer.Ordinal), shared.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(current.Keys.Order(StringComparer.Ordinal), personal.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(BootFingerprint.Of("looks", looks, new JsonObject()), current["looks"]);  // the legacy one still counts the personal patch
+            Assert.Equal(BootFingerprint.SharedOf("looks", looks, new JsonObject()).Hash, shared["looks"]);
+            Assert.Equal(BootFingerprint.SharedOf("plain-boot", plain, new JsonObject()).Hash, shared["plain-boot"]);
+            Assert.Equal(shared["plain-boot"], shared["looks"]);  // the same shared content
+            Assert.NotEqual(current["plain-boot"], current["looks"]);
+            Assert.True(personal["looks"]);
+            Assert.False(personal["plain-boot"]);
+            Assert.Equal(BootFingerprint.Out, current["lonely"]);
+            Assert.Equal(BootFingerprint.Out, shared["lonely"]);
+            Assert.False(personal["lonely"]);
+            Assert.True(host.Has("boot: looks: boot content " + current["looks"][..16]), host.Dump());
+            Assert.True(host.Has(shared["looks"][..16]), host.Dump());
+
+            _states["looks"] = BootModState.ActivationFault;  // faulted after the publication: out in every view
+            Assert.Equal(BootFingerprint.Out, BootFingerprint.Current()["looks"]);
+            Assert.Equal(BootFingerprint.Out, BootFingerprint.SharedCurrent()["looks"]);
+            Assert.False(BootFingerprint.PersonalCurrent()["looks"]);
+            Assert.Equal(shared["plain-boot"], BootFingerprint.SharedCurrent()["plain-boot"]);
+
+            // a publication without shared values (an older caller) replaces the shared map too: no value of another publication stays
+            BootFingerprint.Publish(1, new Dictionary<string, string?> { ["x"] = new string('a', 64) });
+            Assert.Equal(["x"], BootFingerprint.Current().Keys);
+            Assert.Empty(BootFingerprint.SharedCurrent());
+            Assert.Empty(BootFingerprint.PersonalCurrent());
+
+            BootFingerprint.Publish(1, new Dictionary<string, string?> { ["looks"] = current["looks"] },
+                new Dictionary<string, BootFingerprint.SharedFingerprint?> { ["looks"] = new(shared["plain-boot"], true) });
+            _states["looks"] = BootModState.Committed;
+            Assert.True(BootFingerprint.PersonalCurrent()["looks"]);
+            BootGeneration.Record(0, [], new Dictionary<string, IReadOnlyList<BootStaged>>());  // another generation: these are not its
+            Assert.Empty(BootFingerprint.Current());
+            Assert.Empty(BootFingerprint.SharedCurrent());
+            Assert.Empty(BootFingerprint.PersonalCurrent());
         }
         finally { Capabilities.Reset(); }
     }

@@ -452,6 +452,7 @@ json old_json(const OldWrite& w) {
     if (!w.list_values.empty()) j["lv"] = values_json(w.list_values);
     put(j, "f", w.front), put(j, "frontWhy", w.front_why);
     put(j, "edits", w.edits);  // G4: a mod built for the Gate's document's entry mark (left out when false: the text as before)
+    put(j, "p", w.personal);    // EMBER #11: a personal document's row (left out when false)
     return j;
 }
 OldWrite old_from(const json& j) {
@@ -464,6 +465,7 @@ OldWrite old_from(const json& j) {
     if (const json* lv = opt(j, "lv")) w.list_values = values_from(*lv);
     w.front = oflag(j, "f"), w.front_why = ostr(j, "frontWhy");
     w.edits = oflag(j, "edits");
+    w.personal = oflag(j, "p");
     return w;
 }
 

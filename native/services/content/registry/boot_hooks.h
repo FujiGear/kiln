@@ -39,6 +39,10 @@ struct OldDoc {
     // before the Gate, an old path below every registry edit (a front-end candidate); 1: built for the Gate, its values are its
     // mod's registry edits (old_writes gives them as one batch, stage.cpp takes them into the mod's input).
     uint8_t generation = 0;
+    // EMBER #11: the document says "personal": true (gamedata_bootpatch.cpp DocPatch::personal; a dedicated server skips such a
+    // document before this, so only a client's plan hands one over). Everything the stage makes of it applies here as before and
+    // counts in no join output (compose.h OldWrite::personal).
+    bool personal = false;
 };
 
 struct Hooks {
@@ -73,7 +77,7 @@ inline bool front_end(const OldDoc& d) { return d.generation == 0 && front_end_k
 inline std::string edits_source(const std::string& key) { return "boot:" + key; }
 
 // The old documents' identity for the plan cache (plan_cache.h; stage.h Runner::run old_key): a SHA-256 over every document's mod,
-// key, resource, type, sets and list ops, and the front-end candidates. Empty: a value Kiln cannot write as JSON (then the start
+// key, resource, type, sets and list ops, its generation and personal marker, and the front-end candidates. Empty: a value Kiln cannot write as JSON (then the start
 // composes its edits every time).
 std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string>& fronts);
 

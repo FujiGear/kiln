@@ -141,6 +141,50 @@ and the server compares.
   operator or modpack) and restart the game. The boot content is made at the start, so a config sync or a reload of the
   mod cannot change it.
 
+### Personal resource patches at the join
+Since 0.2.0-dev.32.2. A resource patch marked `"personal": true` ([modding/resource-patches.md](modding/resource-patches.md#personal-patches))
+is the player's own: the join can leave it out when both sides can. `kiln.boot` keeps its fingerprints exactly as
+before (personal patches counted), so older peers compare what they always compared. Two more properties carry the rest:
+
+- **`kiln.boot.personal`** (HELLO): `1`, this client compares boot content without personal resource patches (version 1
+  of that comparison).
+- **`kiln.boot.shared`** (HELLO): each mod's fingerprint without its winning personal resource patch documents, for
+  exactly the mods of the same HELLO's `kiln.boot` and in its encoding, with `+p` after the digest of a mod whose copy has
+  a personal patch: `<id>=<16 hex digits>`, `<id>=<16 hex digits>+p` or `<id>=out`, comma-separated in id order. Example:
+  `lanterns=3f9a0c4be1d27756,more-looks=1dbe4ac66a60fec1+p`. Base rules, villager combat, gear rules and every other
+  document still count.
+- **`kiln.boot.shared`** (WELCOME): `selected` when the server compared those fingerprints for this client.
+
+A client sends both HELLO properties or neither. It sends neither without a boot generation, when its Kiln.Host has no
+such fingerprint for every mod of `kiln.boot`, when they do not fit the property's 2048 bytes, or when the HELLO would
+exceed its frame or 256-property limit with them (after the registry fields are cut). A budget-limited offer is omitted
+whole, with one warning in its kiln.log. The server, for a HELLO with
+`kiln.boot.personal` `1` and a `kiln.boot.shared` that is whole and well-formed, compares those fingerprints **instead of**
+`kiln.boot` for every mod of the decision above (never both), and answers `selected`. A difference there is a boot content
+difference as before, under the same `modSync` policy and handshake handlers. Before making its admission decision, the
+server checks that its complete WELCOME (including warnings and `selected`) fits the frame and 256-property limit. If
+not, it logs one warning and instead uses the legacy comparison and existing policy; admission handlers still run once.
+It sends the same frozen properties it checked, never a truncated confirmation or digest map.
+
+Otherwise the server compares `kiln.boot`, personal patches counted. A `kiln.boot.shared` or `kiln.boot.personal` it does
+not understand (an entry that is not one of the three forms, an id twice, another set of mods than `kiln.boot`'s, `out`
+in one property and not in the other, another version, one of the two keys alone) is read as no offer at all, with one
+warning in its log. When a compared mod's fingerprints differ there and either side's copy has a personal patch (this
+server's own, or a client's offer it cannot select), the detail is `<id> <version> (boot content differs: personal
+resource patches need Kiln 0.2.0-dev.32.2 or newer on both sides)`: the same `modSync` policy decides (REJECT under
+`refuse`, a WELCOME warning under `warn` or not set, nothing under `off`), and `NetClientHandshakeEvent.Missing` has the
+detail. A client that has a personal patch in a mod the server runs, and whose WELCOME has no `selected` (a server older
+than 0.2.0-dev.32.2, or a HELLO/WELCOME that could not carry the negotiation), logs one warning: that server counts its personal
+patches. A `kiln.boot.shared` value other than `selected` in a WELCOME is taken as not selected, with one warning.
+
+The registry part (`kiln.registry.boot`, below) leaves personal patches out the same way, whatever the HELLO offered:
+what the registry composes from a personal document (the rows of an older mod's patch below the registry's edits, or
+the registry edits a mod built for the Gate's patch becomes) applies on this game and stays in its `registry.json`, and
+each value, field digest and order digest of the part is the field composed without it, as a dedicated server (which
+skips the document) composes it. A refusal of such an edit does not stop the part either. This projection does not rerun
+`exclusive` or `yield` decisions: a shared edit refused or yielded because of a personal write is not restored. See the
+[conflict-dependent shared-edit limit](modding/resource-patches.md#personal-patches).
+
 ### Registry boot values and order
 
 Registry edits have a separate additive property, `kiln.registry.boot`, in HELLO and WELCOME:

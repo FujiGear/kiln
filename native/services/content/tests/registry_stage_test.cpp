@@ -557,6 +557,268 @@ void map_marker_looks_stage(const std::string& dir) {
     });
 }
 
+// EMBER #11 (step 2b): what a personal resource patch document becomes in the registry (a mod built before the Gate: old-path rows
+// below every registry edit; a mod built for the Gate: its registry edits, source boot:<key>) applies here as before and stays in
+// the local report and plan and keys the plan cache, but counts in no join output (kiln.registry.boot's values, field and order
+// hashes, refusal checks): a dedicated server skips the document, so the join takes the chain composed without it.
+void personal_docs_join(const std::string& dir) {
+    struct Opt {
+        std::string side = "client";
+        bool docs = true;           // the personal documents are here (a dedicated server skips them: false)
+        bool personal = true;       // ...and marked personal (false: the same documents, shared)
+        int old_cap = 55;           // generation 0 looks/cap: playerLevelCap, below mod a's levelCap x2
+        int gate_points = 1;        // generation 1 looks/points: skillPointsPerLevel +gate_points, above mod a's x3...
+        double gate_x = 2;          // ...and buildzoneSizesPerAltarLevel[*].x x gate_x
+        double old_z = 3;           // generation 0 looks/zones: buildzoneSizesPerAltarLevel[*].z x old_z, before walls/zones
+        int shared_points = 3;      // mod a: skillPointsPerLevel x shared_points
+        double shared_y = 45;       // mod a: buildzoneSizesPerAltarLevel[0].y
+        double wall_z = 70;         // generation 0 walls/zones (shared): buildzoneSizesPerAltarLevel[1].z
+        bool old_packs = false;    // two legacy pack/code multipliers each use the same below-packs value, not each other's result
+        Files* files = nullptr;     // a data folder kept across starts (the plan cache); null: a fresh one
+        bool* hit = nullptr;        // this start took its composition from a kept plan
+    };
+    auto docs_of = [](const Opt& o) {
+        auto doc = [&](const std::string& mod, const std::string& key, json sets, uint8_t generation, bool personal) {
+            boothook::OldDoc d;
+            d.mod = mod, d.key = key, d.res = key_of(kBalance, "keen::BalancingTable"), d.type = "keen::BalancingTable";
+            for (auto& [path, value] : sets.items()) d.sets.emplace_back(path, value);
+            d.generation = generation;
+            d.personal = personal;
+            return d;
+        };
+        std::vector<boothook::OldDoc> docs;
+        if (o.docs) {
+            docs.push_back(doc("looks", "cap", {{"playerLevelCap", o.old_cap}}, 0, o.personal));
+            docs.push_back(doc("looks", "zones", {{"buildzoneSizesPerAltarLevel[*].z", {{"mul", o.old_z}}}}, 0, o.personal));
+        }
+        docs.push_back(doc("walls", "zones", {{"buildzoneSizesPerAltarLevel[1].z", o.wall_z}}, 0, false));
+        if (o.docs)
+            docs.push_back(doc("looks", "points", {{"skillPointsPerLevel", {{"add", o.gate_points}}}, {"buildzoneSizesPerAltarLevel[*].x", {{"mul", o.gate_x}}}}, 1,
+                               o.personal));
+        return docs;
+    };
+    auto run = [&](const Opt& o) {
+        Files fresh;
+        Files& files = o.files ? *o.files : fresh;
+        files.log.clear();
+        TreeView view = world();
+        files.data["ids-" + o.side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = o.side;
+        e.prepare_live = true;
+        e.data = [o](const Schema& schema) {
+            const json edits = json::array({{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", {{"mul", 2}}}},
+                                            {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"mul", o.shared_points}}}},
+                                            {{"registry", "balance"}, {"select", "game:balance"}, {"field", "buildzoneSizesPerAltarLevel[0].y"}, {"op", o.shared_y}}});
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+        };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"walls","version":"1"},{"mod":"a","version":"1","registry":true},{"mod":"looks","version":"1","gate":1}])");
+        const auto docs = docs_of(o);
+        const auto boot = r.run([docs, o](model::Model& m) {
+            auto rows = boothook::old_writes(docs, m);
+            if (o.old_packs)
+                for (int mul : {2, 3}) {
+                    OldWrite w;
+                    w.kind = mul == 2 ? WriterKind::OldPack : WriterKind::Code;
+                    w.mod = "walls", w.who = "walls/pack" + std::to_string(mul);
+                    w.field = {"balance", "game:balance", "levelCap"};
+                    w.op.mul = mul;
+                    rows.push_back(std::move(w));
+                }
+            return rows;
+        }, {}, {}, boothook::docs_key(docs, {}));
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        r.finish(outcomes);
+        if (o.hit) {
+            *o.hit = false;
+            for (const auto& l : files.log) *o.hit = *o.hit || l.find("registry: plan cache: this start's inputs have a kept plan") != std::string::npos;
+        }
+        const json report = json::parse(files.report);
+        check(report["counts"]["refused"] == 0, "nothing refused: " + report["refused"].dump());
+        check(report.contains("bootSync") && report["bootSync"].is_object(), "the registry part is published: " + report.dump().substr(0, 400));
+        return report;
+    };
+    auto with = [](std::function<void(Opt&)> f) { Opt o; f(o); return o; };
+    const json server = run(with([](Opt& o) { o.side = "server"; o.docs = false; }));
+    const json client = run({});
+    check(server["bootSync"]["fields"].contains("balance.levelCap") && server["bootSync"]["fields"].contains("balance.skillPointsPerLevel") &&
+              server["bootSync"]["fields"].contains("balance.buildzoneSizesPerAltarLevel"),
+          "the shared edits' fields are compared: " + server["bootSync"].dump());
+    // a field with shared and personal contributions joins on its shared-only composition (generation 0 below, generation 1 above;
+    // a scalar and a list; a personal old document before a shared one on the same list)
+    check(client["bootSync"] == server["bootSync"], "personal documents change no join output: " + client["bootSync"].dump() + " vs " + server["bootSync"].dump());
+    check(client["fields"] != server["fields"], "they apply here: the local report has their values");
+    const json packs_server = run(with([](Opt& o) { o.side = "server"; o.docs = false; o.old_packs = true; }));
+    const json packs_client = run(with([](Opt& o) { o.old_packs = true; }));
+    check(packs_client["bootSync"] == packs_server["bootSync"],
+          "personal projection preserves legacy pack/code base semantics: " + packs_client["bootSync"].dump() + " vs " + packs_server["bootSync"].dump());
+    // add, change, remove: the local values follow, the join does not
+    const json changed = run(with([](Opt& o) { o.old_cap = 56; o.gate_points = 2; o.gate_x = 3; o.old_z = 4; }));
+    check(changed["fields"] != client["fields"], "a changed personal document changes the local values");
+    check(changed["bootSync"] == client["bootSync"], "a changed personal document changes no values, field or order hash");
+    const json removed = run(with([](Opt& o) { o.docs = false; }));
+    check(removed["bootSync"] == client["bootSync"] && removed["fields"] != client["fields"], "a removed personal document: the same join, other local values");
+    // the marker is what keeps them out: the same documents shared count, and a shared change still changes the join
+    const json shared_docs = run(with([](Opt& o) { o.personal = false; }));
+    check(shared_docs["bootSync"]["values"] != server["bootSync"]["values"], "the same documents unmarked count in the join");
+    for (const auto& [what, opt] : std::vector<std::pair<std::string, Opt>>{{"a shared registry edit", with([](Opt& o) { o.shared_points = 4; })},
+                                                                          {"a shared list leaf", with([](Opt& o) { o.shared_y = 46; })},
+                                                                          {"a shared old document", with([](Opt& o) { o.wall_z = 71; })}}) {
+        const json s = run(opt);
+        check(s["bootSync"]["values"] != client["bootSync"]["values"], what + " changes the join values");
+        Opt on_server = opt;
+        on_server.side = "server", on_server.docs = false;
+        check(s["bootSync"] == run(on_server)["bootSync"], what + ": client and server still agree");
+    }
+    check(client["bootSync"]["fields"]["balance.levelCap"] == run(with([](Opt& o) { o.wall_z = 71; }))["bootSync"]["fields"]["balance.levelCap"],
+          "a shared change of one field leaves another field's digest");
+    // the cache identity: the marker keys the old documents, so a start that turns it on or off composes again; a kept plan's
+    // start (cold, then cached) gives the same join and the same local report
+    {
+        Opt o;
+        const auto docs = docs_of(o);
+        Opt off = o;
+        off.personal = false;
+        check(boothook::docs_key(docs, {}) != boothook::docs_key(docs_of(off), {}), "docs_key: the personal marker is part of a document's identity");
+        Files kept;
+        bool hit = true;
+        o.files = &kept, o.hit = &hit;
+        const json cold = run(o);
+        check(!hit, "the first start composes");
+        const json cached = run(o);
+        check(hit, "the second start takes the kept plan");
+        check(cached["bootSync"] == cold["bootSync"] && cached["bootSync"] == server["bootSync"], "cold and cached starts give the same join");
+        check(cached["fields"] == cold["fields"], "cold and cached starts give the same local values");
+        off.files = &kept, off.hit = &hit;
+        const json flipped = run(off);
+        check(!hit, "turning the marker off composes again (another plan key)");
+        check(flipped["bootSync"] == shared_docs["bootSync"], "...and the documents count again");
+    }
+}
+
+// A shared scalar edit can apply over a personal zero yet overflow in the join-only chain. That projection keeps its
+// input, continues with the next row, and must never warn that an operation the game did apply was not applied.
+void personal_join_projection_overflow(const std::string& dir) {
+    static std::vector<std::string> warnings;
+    struct Reset {
+        ~Reset() { set_op_warning_log(nullptr); }
+    } reset;
+    auto run = [&](bool local) {
+        warnings.clear();
+        set_op_warning_log([](const std::string& why) { warnings.push_back(why); });
+        TreeView view = world();
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [local](const Schema& schema) {
+            const double mul = local ? 1e19 : 1;
+            const json edits = json::array({
+                {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"mul", mul}}}},
+                {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"mul", mul}}}},
+                {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"add", 1}}}},
+            });
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+        };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"a","version":"1","registry":true},{"mod":"looks","version":"1"}])");
+        boothook::OldDoc doc;
+        doc.mod = "looks", doc.key = "cap", doc.res = key_of(kBalance, "keen::BalancingTable"), doc.type = "keen::BalancingTable";
+        doc.sets.emplace_back("skillPointsPerLevel", 0);
+        doc.personal = true;
+        const std::vector<boothook::OldDoc> docs = local ? std::vector<boothook::OldDoc>{doc} : std::vector<boothook::OldDoc>{};
+        const auto boot = r.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
+        std::vector<stage::BootOutcome> outcomes;
+        bool wrote = false;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) {
+                if (f.field.registry == "balance" && f.field.field == "skillPointsPerLevel") {
+                    wrote = true;
+                    if (local) check(f.rows.back().after == Value::integer(1), "the shared edits apply over the personal zero, then add one");
+                }
+                outcomes.push_back({f.field, true, f.rows.back().after, ""});
+            }
+        check(wrote, "the boot writer receives the projected field");
+        r.finish(outcomes);
+        std::string all;
+        for (const std::string& w : warnings) all += "\n  " + w;
+        check(warnings.empty(), "join-only overflow emits no apply warning:" + all);
+        for (const std::string& line : files.log)
+            check(line.find("this operation was not applied") == std::string::npos, "no false apply warning in the stage log: " + line);
+        const json report = json::parse(files.report);
+        check(report["counts"]["refused"] == 0, "the real edits were not refused: " + report["refused"].dump());
+        check(report.contains("bootSync") && report["bootSync"].is_object(), "the join projection is published");
+        return report["bootSync"];
+    };
+    const json base = run(false);
+    check(run(true) == base, "projection overflow keeps the input for each row and continues with the later addition");
+}
+
+// An old document's list element or leaf edit whose result overflows (registry: an edit whose result overflows is reported) leaves
+// the element as it was and is logged once, naming its registry field, inside EMBER #11's list_rows too: a shared document's step
+// runs over this game's list and over the shared one (an overflow only the shared list has is reported as well), a personal one's
+// over this game's list only.
+void old_list_overflow_names_its_field(const std::string& dir) {
+    static std::vector<std::string> warnings;
+    struct Reset {
+        ~Reset() { set_op_warning_log(nullptr); }
+    } reset;
+    auto doc = [](const std::string& mod, json sets, bool personal) {
+        boothook::OldDoc d;
+        d.mod = mod, d.key = "zones", d.res = key_of(kBalance, "keen::BalancingTable"), d.type = "keen::BalancingTable";
+        for (auto& [path, value] : sets.items()) d.sets.emplace_back(path, value);
+        d.personal = personal;
+        return d;
+    };
+    const json overflow = {{"buildzoneSizesPerAltarLevel[*].x", {{"mul", 1e308}}}, {"altarsPerFlameLevel[1]", {{"mul", 1e19}}}};
+    struct Case {
+        std::string what;
+        std::vector<boothook::OldDoc> docs;
+        double x0;    // this game's buildzoneSizesPerAltarLevel[0].x after the documents
+        int64_t a1;   // this game's altarsPerFlameLevel[1]
+    };
+    const std::vector<Case> cases = {
+        {"a shared document", {doc("big", overflow, false)}, 40, 2},
+        {"a personal document", {doc("big", overflow, true)}, 40, 2},
+        {"a shared document over a personal one's lists",
+         {doc("looks", {{"buildzoneSizesPerAltarLevel[*].x", {{"mul", 2}}}, {"altarsPerFlameLevel[1]", {{"add", 1}}}}, true), doc("big", overflow, false)}, 80, 3},
+        {"a shared document whose overflow only the shared list has",
+         {doc("looks", {{"buildzoneSizesPerAltarLevel[*].x", {{"mul", 0}}}, {"altarsPerFlameLevel[1]", {{"mul", 0}}}}, true), doc("big", overflow, false)}, 0, 0},
+    };
+    for (const Case& c : cases) {
+        warnings.clear();
+        set_op_warning_log([](const std::string& why) { warnings.push_back(why); });  // also forgets the fields warned about before
+        TreeView view = world();
+        view.values[kBalance]["altarsPerFlameLevel"] = json::array({1, 2, 3});
+        Files files;
+        stage::Runner r(env_of(&view, &files, dir, &sections));  // registry content: the stage reads the base and runs the old documents
+        std::vector<OldWrite> got;
+        r.run([&](model::Model& m) { return got = boothook::old_writes(c.docs, m); });
+        check(!got.empty(), c.what + ": the old documents ran");
+        std::string all;
+        for (const std::string& w : warnings) all += "\n  " + w;
+        auto warned = [&](const std::string& text) {
+            return std::count_if(warnings.begin(), warnings.end(), [&](const std::string& w) { return w.rfind(text, 0) == 0; });
+        };
+        check(warnings.size() == 2, c.what + ": one warning per overflowing field:" + all);
+        check(warned("balance.buildzoneSizesPerAltarLevel[].x: the result is not a finite number") == 1,
+              c.what + ": a list leaf's overflow names its registry field:" + all);
+        check(warned("balance.altarsPerFlameLevel: the result ") == 1, c.what + ": a list element's overflow names its registry field:" + all);
+        const Value* zones = nullptr;
+        const Value* altars = nullptr;
+        for (const OldWrite& w : got) {
+            if (w.field.registry != "balance" || !w.op.set) continue;
+            if (w.field.field == "buildzoneSizesPerAltarLevel") zones = &w.op.value;
+            if (w.field.field == "altarsPerFlameLevel") altars = &w.op.value;
+        }
+        const Value* x0 = zones && zones->kind == Value::List && zones->list.size() == 3 ? zones->list[0].leaf("x") : nullptr;
+        check(x0 && x0->as_double() == c.x0, c.what + ": the overflowing leaf keeps its value: " + (zones ? zones->text_of() : "no row"));
+        check(altars && altars->kind == Value::List && altars->list.size() == 3 && altars->list[1] == Value::integer(c.a1),
+              c.what + ": the overflowing element keeps its value: " + (altars ? altars->text_of() : "no row"));
+    }
+}
+
 void client_only_report_is_additive() {
     const Schema schema = generated_schema(); Result result; ReportMeta meta;
     Refusal bad{"bad", "content/bad.json", Stage::Alter, 7, "existing refusal", "", "balance", "game:balance", "levelCap"};
@@ -4299,7 +4561,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"map_zoom_stage", [&] { map_zoom_stage(dir); }}, {"intro_stage", [&] { intro_stage(dir); }}, {"map_marker_looks_stage", [&] { map_marker_looks_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"difficulty_ui_stage", [&] { difficulty_ui_stage(dir); }}, {"fog_stage", [&] { fog_stage(dir); }}, {"map_zoom_stage", [&] { map_zoom_stage(dir); }}, {"intro_stage", [&] { intro_stage(dir); }}, {"map_marker_looks_stage", [&] { map_marker_looks_stage(dir); }}, {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"personal_join_projection_overflow", [&] { personal_join_projection_overflow(dir); }}, {"old_list_overflow_names_its_field", [&] { old_list_overflow_names_its_field(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},

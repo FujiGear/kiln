@@ -34,6 +34,12 @@ public sealed record ResourcePatchBlock : IBlock
     /// <summary>The part index; 0 for nearly every type.</summary>
     public int Part { get; init; }
 
+    /// <summary>Declares every effect of this document client-local. Dedicated server processes skip it; clients,
+    /// including hosts, apply it normally. This is the author's claim, not proof: changing a value the server also uses
+    /// will desync the player. False (the default) keeps shared behavior and is omitted from the document.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Personal { get; init; }
+
     /// <summary>Member path to value. A path: members by name (<c>a.b</c>), <c>[i]</c> an element of a list that exists,
     /// <c>[*]</c> every element. On a template (<c>keen::ecs::TemplateResource</c>) a path starts with a component's
     /// type name: <c>"PickupItemZone.lastAttempt.value"</c>.</summary>

@@ -275,6 +275,7 @@ internal static class Wire
     public const byte Version = 1;
     public const ushort Protocol = 1;
     public const int HeaderSize = 4;
+    public const int MaxProperties = 256;
 
     public enum Type : byte
     {
@@ -370,8 +371,8 @@ internal static class Wire
 
     private static Dictionary<string, string> ReadProps(ref NetReader r)
     {
-        var n = (int)Math.Min(r.VarUInt(), 257UL);
-        if (n > 256) throw new NetFormatException("too many properties");
+        var n = (int)Math.Min(r.VarUInt(), (ulong)MaxProperties + 1);
+        if (n > MaxProperties) throw new NetFormatException("too many properties");
         var d = new Dictionary<string, string>(n, StringComparer.Ordinal);
         for (var i = 0; i < n; i++) d[r.String(128)] = r.String(4096);
         return d;
