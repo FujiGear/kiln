@@ -422,6 +422,10 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
 std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
+// live-balance 4d: +1 once per store batch (store_flush) that changed a value of gamedata section 8, balance (any of its leaves;
+// restoration, owner removal and sync included); identical values, failed writes and other sections never move it. Any thread
+// (an atomic load): kiln.internal.registry v5 balance_revision, which content sync reads each step to send balance at once.
+uint64_t store_balance_revision();
 // Puts made on this thread while one lives are leaf values (a number, a flag, an enum, a reference or id: nothing a path through
 // memory is resolved by), so they leave store_layout_pending as it is (EMBER #3). A put with an evaluation is never one.
 struct StoreLeafPuts {
@@ -518,6 +522,16 @@ inline bool (*gd_skill_lists)(std::vector<SkillNodeLists>* out, std::string* why
 // after every flush of the registry's slots (store_mutex held): the events lists the registry moved re-sorted, the buff mirror
 // following the game's records once there are buff clones (kiln.gamedata's after_changes, without its pack bookkeeping).
 void gd_section_written();
+// Effective writes of the balance leaves kiln.progression follows (the cap, per-level points and every XP-requirement
+// row: progression_internal.h balance_cache_field), once after a store batch (including restoration and sync). Other
+// rows do not notify.
+bool gd_balance_progression_field(int32_t field);
+void gd_section_written(uint32_t section);
+// live-balance 4c: effective writes of the seven leaves the game's maximum-durability getter reads (durabilityStart,
+// durabilityGrowth, rarityDurabilityMod.<rarity>: items_internal.h balance_durability_field), likewise once after a store batch
+// (including restoration and sync): kiln.items (kiln.internal.items) refreshes the loaded items' maximum durability.
+bool gd_balance_items_field(int32_t field);
+void gd_balance_items_written();
 bool gd_ui_scale(uint8_t format, double v, int64_t* out);  // a config value as its tooltip row shows it
 constexpr int32_t kSubUnlock = 101;  // Slot.sub of a recipe's knowledgeRequirement (registry recipes.unlock)
 

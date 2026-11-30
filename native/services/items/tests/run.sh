@@ -33,6 +33,14 @@ g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_
 echo "== costs_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/costs_test.cpp" -o "$KILN_OUT/costs_test" &&
   "$KILN_OUT/costs_test" || fail=1
+# the durability refresh after a live balance change (durability_refresh.h, kiln.internal.items; live-balance 4c) on the host
+# (no Wine, no game): a fake world find and gear queue, gear_logic.h's real plan
+echo "== durability_refresh_test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/../../../core/abi" \
+  "$here/durability_refresh_test.cpp" -o "$KILN_OUT/durability_refresh_test" && "$KILN_OUT/durability_refresh_test" || fail=1
+# Production queue and sweep lifecycle with host fakes (no Wine, no game).
+echo "== durability_refresh_runtime_test (host)"
+bash "$here/durability_refresh_runtime_test.sh" || fail=1
 # the approved builds of kiln.toolwear against the program catalog (no Wine, no game)
 echo "== wear_catalog_test.py"
 python3 -I "$here/wear_catalog_test.py" || fail=1

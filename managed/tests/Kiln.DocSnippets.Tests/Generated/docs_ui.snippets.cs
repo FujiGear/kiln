@@ -14,7 +14,7 @@ namespace DocSnippets.docs_ui_28
     {
         public async Task Run()
         {
-#line 2184 "docs/kiln/ui.md"
+#line 2190 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {

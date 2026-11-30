@@ -17,6 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include "../content.h"
+#include "../../players/progression_internal.h"
+#include "../../items/items_internal.h"
 #include "services/kiln_gamedata.h"
 #include "../registry/formulas.h"
 #include "../registry/report.h"
@@ -174,7 +176,17 @@ struct GdSectionFake {
     std::map<std::pair<uint32_t, std::string>, std::vector<GdValueSlot>> events;
 };
 std::map<uint32_t, GdSectionFake> g_gd_sections;  // by section
+// gd_value_slot records the game's per-leaf path for gd_export (gamedata_packs.cpp value_slot / SlotInfo).
+std::map<uintptr_t, std::string> g_gd_slot_paths;
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+bool sync_real_gd_section_entry(uint32_t, const std::string&, uint32_t, Entry*);
+bool sync_real_gd_value_slot(uint32_t, const Entry&, const std::string&, GdValueSlot*, std::string*);
+bool sync_real_gd_list_size(uint32_t, const Entry&, const std::string&, uint32_t*, std::string*);
+#endif
 bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, Entry* out) {
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+    if (section == KILN_GD_BALANCE) return sync_real_gd_section_entry(section, guid, num, out);
+#endif
     const auto s = g_gd_sections.find(section);
     if (s == g_gd_sections.end()) return false;
     for (const auto& [g, e] : s->second.entries)
@@ -182,10 +194,14 @@ bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, E
     return false;
 }
 bool gd_value_slot(uint32_t section, const Entry& e, const std::string& path, GdValueSlot* out, std::string* why) {
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+    if (section == KILN_GD_BALANCE) return sync_real_gd_value_slot(section, e, path, out, why);
+#endif
     GdSectionFake& f = g_gd_sections[section];
     if (f.absent.count({e.id, path})) return out->absent = true, *why = "no component " + path, false;
     const auto it = f.slots.find({e.id, path});
     if (it == f.slots.end()) return *why = "the template has no member " + path, false;
+    g_gd_slot_paths[it->second.addr] = path;
     return *out = it->second, true;
 }
 bool gd_shown_config(uint32_t section, const Entry& e, const std::string& configs, std::string* path, std::string* why) {
@@ -195,6 +211,9 @@ bool gd_shown_config(uint32_t section, const Entry& e, const std::string& config
     return *path = it->second, true;
 }
 bool gd_list_size(uint32_t section, const Entry& e, const std::string& path, uint32_t* n, std::string* why) {
+#ifdef KILN_REGISTRY_SYNC_GAMEDATA
+    if (section == KILN_GD_BALANCE) return sync_real_gd_list_size(section, e, path, n, why);
+#endif
     const auto it = g_gd_sections[section].lists.find({e.id, path});
     if (it == g_gd_sections[section].lists.end()) return *why = "the arsenal has no member " + path, false;
     return *n = it->second, true;
@@ -226,6 +245,28 @@ bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list,
 }
 int g_gd_written = 0;  // gd_section_written calls: kiln.gamedata is told after every flush
 void gd_section_written() { ++g_gd_written; }
+#if KC_GAMEDATA
+// Reflection/path metadata is synthetic; effective-change detection in store.cpp and the internal table dispatch are real.
+bool gd_balance_progression_field(int32_t field) {
+    for (const auto& [key, slot] : g_gd_sections[KILN_GD_BALANCE].slots)
+        if (slot.field == field) return kiln::progression::balance_cache_field(key.second);
+    return false;
+}
+void gd_section_written(uint32_t section) {
+    if (section == KILN_GD_BALANCE) kiln::progression::notify_balance_changed(g_api);
+}
+bool gd_balance_items_field(int32_t field) {
+    for (const auto& [key, slot] : g_gd_sections[KILN_GD_BALANCE].slots)
+        if (slot.field == field) return kitems::internal::balance_durability_field(key.second);
+    return false;
+}
+void gd_balance_items_written() { kitems::internal::notify_balance_changed(g_api); }
+std::string gd_slot_what(const Slot& s, std::string* field) {
+    *field = std::to_string(s.field);
+    return "synthetic gamedata " + std::to_string(s.id) + "." + *field;
+}
+std::string gd_layer_value(const Slot&, const uint8_t*) { return "synthetic gamedata value"; }
+#endif
 // The made-up skill tree (dev.32): two nodes' costs (u16) where kiln.gamedata's skills section has them, the regmap row's "costs",
 // in the gamedata-section fake above (the one writer, R2a's): skill nodes have no GUID, so they are found by their 32-bit id.
 constexpr uint32_t SKILL_NODE = 0x4475e8dd, ROOT_NODE = 0x8efcc472;
@@ -335,6 +376,7 @@ void world() {
     g_runtime_asked = 0;
     g_stage_extra = {};
     g_generations.clear();
+    g_gd_slot_paths.clear();
     g_write_limits.clear(); g_before_write = {}; g_after_each_write = {}; g_fail_addrs.clear(); g_integer_impacts.clear();
     g_registry_type_size = [](const char* q) -> uint32_t { return std::string(q) == "keen::KnowledgeQueryData" ? 12u : 0u; };
     std::string e;

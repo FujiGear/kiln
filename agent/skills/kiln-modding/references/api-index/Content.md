@@ -234,6 +234,7 @@ enum: Off, Waiting, Applied, Hosting, Failed
 - `ContentSyncStatus(ContentSyncState State, uint StateId, int ServerFields, int Applied, int Reset, int Errors, int Bytes, int CompressedBytes, DateTime? AppliedAt, string Detail)`
 - `Applied { get; init; } -> int` — How many of them were applied to this game's registries.
 - `AppliedAt { get; init; } -> DateTime?` — When the changes were applied (UTC); null when they have not been.
+- `BalanceNotSynchronizedPeers { get; init; } -> IReadOnlyList<uint>` `upcoming` — Server side: connected peers whose balance is not synchronized because they have not announced native balance support.
 - `Bytes { get; init; } -> int` — The size of the server's document, uncompressed.
 - `CompressedBytes { get; init; } -> int` — The size of the server's document as it was sent.
 - `Detail { get; init; } -> string` — A short text: how many changes came from the server, or why it failed.
@@ -630,7 +631,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `this[int index] { get; } -> GameDataEntry` — The entry at `index`, 0 to `GameDataRegistry.Count` - 1.
 
 ## GameDataSection — The game-data registries of kiln.gamedata.
-enum: Templates, Arsenals, Sequences, Buffs, Perks, Skills, Items
+enum: Templates, Arsenals, Sequences, Buffs, Perks, Skills, Items, Balance `upcoming`
 
 ## GameDataTexts — Texts of a perk or buff clone in one language.
 - `GameDataTexts(string? Name = null, string? Description = null)`

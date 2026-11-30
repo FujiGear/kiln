@@ -1384,6 +1384,106 @@ the client (restart too if its boot data was already committed). Rejoining witho
 mechanism. Use `clients: "mod"`, with the matching pack on both sides; `clients: "kiln"` alone does not supply a new tree.
 Shadow-node unlock-state messages are separate from rebuilding that tree. See [skills](skills.md).
 
+## Resident balance synchronization
+
+Since 0.2.0-dev.32.2, content sync can carry changed leaves of gamedata section 8, `balance`. They use the existing
+format-1 document, deflate, parts, ACK and resend protocol, under the balancing resource GUID
+`82706b40-61b1-4b8f-8b23-dcec6971bda1`. Paths on this advanced gamedata wire are game member paths such as
+`playerLevelCap` and `experienceNeedPerLevel[2]`, not the registry names `levelCap` and `xpPerLevel[2]`.
+The receiving native section targets the table its world's BalancingRegistry already holds, never a newer asset override.
+
+The client announces handshake property **`contentBalance: 1` only after native section 8 is discovered and available**.
+The managed assembly alone is not support. Discovery may happen after the join: content sync checks readiness at most once
+a second and reuses the existing HELLO update to announce the change without reconnecting.
+
+A server sends balance leaves only to peers that announced support. Other peers still receive the remaining content,
+but when the server has balance changes they are **not counted as synchronized**: Kiln logs one warning per connection and
+lists their ids in `ContentSync.Status.BalanceNotSynchronizedPeers`. An older receiver's success ACK cannot certify balance
+application. No player is kicked for this flag; a mod chooses its own policy, for example by checking
+`ContentSync.Status.BalanceNotSynchronizedPeers.Contains(peer.Id)` for a `Network.Peers` entry. When the server has no balance
+changes, missing balance support creates no mismatch flag.
+
+With `matchServer` enabled, client-local balance leaves absent from the server's snapshot are reset to the game's original
+values under the server-sync owner. Each new snapshot first removes the previous owner layer; leaving removes it too and
+restores the client's own layers.
+
+**When a balance change reaches joined clients (since 0.2.0-dev.32.2).** Every effective change of a balance leaf (any row, a
+restoration, an owner's removal and sync included; identical values and failed writes are not changes) moves a revision in
+kiln-content, and the server's content sync reads it once per step. When it moved, the server exports and sends at that step
+instead of waiting for its periodic export, so a capable joined client receives and applies the change **within about a step**,
+plus transport time and retries. Several changes inside one step make one export. At most one such prompt export goes per second:
+under rapid changes (a mod changing balance every step) the later changes of that second ride the next one, so a client is at most
+about **1 second** behind. Every other kind of change keeps its timing: a value-only change of items, recipes or other gamedata
+sections, with an unchanged generation/count, still goes at the periodic export (up to about 10 seconds). Peers without
+`contentBalance: 1` still get nothing of balance, and the wire format is unchanged. Without this build's kiln-content.dll (an
+older one does not publish the revision) balance falls back to the periodic export. This is prompt delivery, not a same-step
+activation barrier.
+
+This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
+until the separate activation work. Effective cap/per-level-point changes (including restoration and sync) refresh Kiln's own
+progression cache pair immediately and make its next snapshot sample recompute the breakdown. Identical values do not trigger
+refresh work. Loaded characters and loaded items follow too (the two sections below).
+
+### Level cap and XP changes reach the loaded characters (since 0.2.0-dev.32.2, server/host only)
+After an effective change of the level cap (`levelCap`) or of any row the game's XP requirement reads (`xpPerLevel[0..4]`,
+`xpCurve.start`, `.end`, `.levelMax`, `.seed`, `.fromKnowledge`), including a restoration, kiln.progression refreshes every loaded
+player character. A whole batch notifies once; identical values do no work.
+
+- **What changes.** First the character's copied Level maximum becomes the table's current cap, then its XP requirement becomes
+  the game's own value for its resulting level (Kiln calls the game's requirement getter; there is no second formula). Both are
+  marked writes (save and replication), followed by the game's recompute. Earned and pending XP are not touched, and a value that
+  is already right is not written.
+- **Lowering the cap below a character's level clamps the level** to the new cap: the game's own Level formula, the same result
+  its character load gives for a saved level above the cap. Kiln does not grandfather levels; a mod that wants to keep them keeps
+  the cap where it is.
+- **When.** The refresh runs in the server step that follows the change, in a Before stage on the game's `player_level`, so the
+  next level-up already sees the new maximum and requirement. A character at the old cap with enough XP levels up normally.
+- **When the stage cannot run** (native SET is loaded, `systems.wraps` is off, kiln.world refused or disabled the stage, or it is
+  not applied yet at a world's start), Kiln's own progression program does the same refresh **one step late**, right after
+  `player_level`. kiln.log says so once per world: `level cap refresh runs one step late (wrap unavailable: <reason>); a character
+  at the old cap may lose one level's XP in that step`. In that one step, a character sitting at the old cap with at least its
+  requirement in XP has the level-up clamped back by the old maximum and still pays the requirement.
+- **Not covered.** A zero or faulting requirement for a level is not written (kiln.log counts them and names the last
+  character and level). A host client's server world is a server world here; a joined client never runs this (it receives the
+  server's values). Unloaded characters get the cap from the game's own load path when they join.
+- **Not yet seen in a real game**: the order is proven from the game's binaries and Kiln's code (docs/re/progression.md, 2a),
+  the joined client's display and a save/rejoin are not.
+
+### Durability changes reach the loaded items (since 0.2.0-dev.32.2, server/host only)
+The game computes an item's maximum durability once, when the item is set up (`item_durability_init`), from `durability.start`,
+`durability.growth` and the rarity's `rarityDurability` factor, and keeps it on the item. After an effective change of any of those
+seven rows (`durability.start`, `durability.growth`, `rarityDurability.common`, `.uncommon`, `.rare`, `.epic`, `.legendary`),
+including a restoration, kiln.items has the game compute every loaded item's maximum again. A whole batch notifies once; identical
+values do no work.
+
+- **What refreshes.** Every loaded item entity the game computes durability for (it has `Durability` and `UsedItem`), wherever it
+  is: worn, in a backpack, in storage or dropped on the ground. Kiln clears the item's "durability initialized" flag through
+  kiln.items' gear queue (the `DURABILITY_REFRESH` gear write: a marked write, nothing else on the item changes, never a repair),
+  and the game computes the maximum again in the next step with the table as it is then. An item whose flag is already clear is
+  left to the game, which computes it anyway.
+- **Damaged gear keeps its percentage.** The game's own computation keeps current durability at the same share of the new
+  maximum: a sword at 37/120 becomes 46/150. A broken item stays broken (0), a full one stays full, and an item whose old maximum
+  was 0 comes out full. The game rounds to the nearest unit, so a very small share can become 0. An item that still carries its
+  creation percentage (`DurabilityPercentageInit`) is computed from that percentage, as the game does.
+- **When.** The refresh starts in kiln.items' next server step. At most 64 of its requests wait at once in the gear queue (32 run
+  per step, and mods' gear writes still fit), so a world with thousands of loaded items takes a few seconds; kiln.log has one
+  line when it starts and one when it is done (with counts), not one per item. A newer change while it runs starts it again from
+  the beginning; an item refreshed twice ends the same as once.
+- **Items that load later.** Items in unloaded areas or on characters not in the world are not touched: the game computes them
+  with the current table when they load (the flag is not saved). Once any durability row changed in the current world session,
+  kiln.items also looks at the loaded items every 64 steps and refreshes, once per change, an item it has not refreshed yet.
+- **Joined clients** get the server's values through the game's own network copy of an item's durability, which holds at most
+  **65,535**: a larger maximum or current durability shows as 65,535 there. Content sync sends the changed balance to capable
+  clients within about a step (at most about 1 second under rapid changes, see "When a balance change reaches joined clients"
+  above). The server's durability refresh may still reach a client a moment before its balance copy does: for that moment the
+  client's own prediction uses the old coefficients, and the server's values correct it. This brief mismatch is not verified in
+  a real game.
+- **Not covered.** Without kiln.items' gear writes (feature `items.gear`, kiln.world, the program) the refresh waits and kiln.log
+  says so once per world. A joined client never runs it.
+- **Not yet seen in a real game**: the flag and the game's recomputation are proven from the game's binaries and Kiln's own gear
+  writes (docs/re/items.md section 19); the sweep is tested against a model of the world. The joined client's display, and what
+  a client predicts in between, are not verified.
+
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content
 state (docs/kiln/sync.md) carries `"@definitions": [{kind, mod, definition}]` with every registered definition of

@@ -379,6 +379,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
 - kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
 
+## services/kiln_ui_confirm.h — service `kiln.ui.confirm`
+### KilnUiConfirmApi — 32 bytes
+- kiln_ui_confirm.h `KilnUiConfirmApi.status` @8 `upcoming` — Schedules the hooks once for the next post-frame UI tick, never patches on the calling thread, and fills...
+- kiln_ui_confirm.h `KilnUiConfirmApi.request` @16 `upcoming` — Queues a question for the player.
+- kiln_ui_confirm.h `KilnUiConfirmApi.cancel` @24 `upcoming` — OK: the owner's question 'id' was waiting or showing; it is not drawn again and done() gets CANCELLED...
+
 ## services/kiln_ui_hudline.h — service `kiln.ui.hudline`
 ### KilnUiHudLineApi — 32 bytes
 - kiln_ui_hudline.h `KilnUiHudLineApi.prepare` @8 `0.2.32` — Installs the hooks of 'kinds' (KILN_UI_HUDLINE_*) that are not in yet, once each (call it on the tick or...

@@ -47,6 +47,9 @@
     "docs/kiln/modding/terrain-tiles.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
     } },
+    "docs/kiln/ui.md": { "cover": "listed", "fences": {
+      "28": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] }
+    } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] }
     } },

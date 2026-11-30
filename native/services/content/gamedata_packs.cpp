@@ -27,6 +27,8 @@
 
 #include "gamedata.h"
 #include "registry_entries.h"
+#include "../players/progression_internal.h"
+#include "../items/items_internal.h"
 #include "resource_read.h"
 
 namespace kc {
@@ -1451,6 +1453,34 @@ bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, s
         if (sub0 && sub0->addr + ev->offset == header) g_touched[header] = e.id;
     }
     return true;
+}
+
+bool gd_balance_progression_field(int32_t field) {
+    return kiln::progression::balance_cache_field(slot_path(field));
+}
+
+void gd_section_written(uint32_t section) {
+    if (section != KILN_GD_BALANCE) return;
+    // Called once after the effective batch, including owner removal; a metadata-only/identical write does not reach here.
+    if (!kiln::progression::notify_balance_changed(g_api)) {
+        static bool warned = false;
+        if (!warned) LOGW("gamedata: balance cache refresh unavailable: no matching kiln.internal.progression");
+        warned = true;
+    }
+}
+
+// live-balance 4c: the seven leaves the game's maximum-durability getter reads; kiln.items refreshes the loaded items' maximum.
+bool gd_balance_items_field(int32_t field) {
+    return kitems::internal::balance_durability_field(slot_path(field));
+}
+
+void gd_balance_items_written() {
+    // Once after the effective batch (owner removal and sync included); identical and failed writes never reach here.
+    if (!kitems::internal::notify_balance_changed(g_api)) {
+        static bool warned = false;
+        if (!warned) LOGW("gamedata: durability refresh unavailable: no matching kiln.internal.items");
+        warned = true;
+    }
 }
 
 bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list, const std::string& type,

@@ -3078,7 +3078,7 @@
           "size": 56
         }
       },
-      "sha256": "36dac8ea5e2caa24e5c626803c2b5d70dc9b6a0ab3f980eccd3dc700b9045b65"
+      "sha256": "5990656271b0dd85ba16453af9ab4b12739d7c0091d37009f92ffc2ffa80e28d"
     },
     "native/core/abi/services/kiln_gameplay.h": {
       "function_macros": [],
@@ -9870,6 +9870,44 @@
       },
       "sha256": "ac1c1759d67bbf77ea9d5ff6ba259dbf96b5810c3d2e70176af7e9557f562cbe"
     },
+    "native/core/abi/services/kiln_ui_confirm.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnUiConfirmApi": {
+          "align": 8,
+          "fields": {
+            "cancel": 24,
+            "header": 0,
+            "request": 16,
+            "status": 8
+          },
+          "size": 32
+        },
+        "KilnUiConfirmResult": {
+          "align": 8,
+          "fields": {
+            "id": 8,
+            "reason": 16,
+            "size": 0,
+            "status": 4
+          },
+          "size": 208
+        },
+        "KilnUiConfirmStatus": {
+          "align": 4,
+          "fields": {
+            "available": 4,
+            "reason": 16,
+            "showing": 12,
+            "size": 0,
+            "waiting": 8
+          },
+          "size": 208
+        }
+      },
+      "sha256": "8a7f7ca199a322d14f28ea13496257abcb21d19eea136878149f32890fa00f4e"
+    },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -11693,7 +11731,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "4c238f14166e924568b1ca20e72a04b1e7a31a9b7865324e580d83a9e214fb9f",
+    "src/layout.rs": "3a4de2f35ef30883b380b26c55854c111914de3d97bb0077226219f390c8a815",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11723,7 +11761,7 @@
     "src/services/kiln_eml_values.rs": "dcf5a3f4efc642a3ceb6e0daf67e61be8e4a07162091be18dced191e4fb836c6",
     "src/services/kiln_engine.rs": "37d16400af46fcb3866abc317887cd25cf0a79c49cc1b69b7beb6743011c65da",
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
-    "src/services/kiln_gamedata.rs": "360ad2a9d3415920e8811049fda81af8e695648887067c22ea4752b9f57df95c",
+    "src/services/kiln_gamedata.rs": "2dc93fadad64a43636269efa550de9f5c00c8b34855f696cef88c28700cc22ad",
     "src/services/kiln_gameplay.rs": "4261e7222fe5d807edda718ee9b8d513163ceaac17eab17b200d0b5dd8c8ae43",
     "src/services/kiln_gameplay_protect.rs": "ca4031a7459edc8bb94ed5a60bcfb2520be836deb07618c4ab0ad1e7d54147f1",
     "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",
@@ -11785,6 +11823,7 @@
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
+    "src/services/kiln_ui_confirm.rs": "b289538b25bef43bc6d1998e86ffb5802926092441b876e4bb8e9d6ce043949e",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_input.rs": "ca41ea703688fae4155a7c8e051b5eaf3ba1ea69954f6c2dd4415025497529bf",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
@@ -11799,7 +11838,7 @@
     "src/services/kiln_world.rs": "44098b84c8f7fb60fa61c35cb71aab364cfe9006efd6d760eae72b3a3cfacabd",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "342bcd44a904c03322ee2a62d577897b713f5083bf6468644a7df7f6ec1f8268"
+    "src/services/mod.rs": "0dfd8a280d4e815f782bc79e017154f8afede20e43fbcdf37f29cdecbe9516fc"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

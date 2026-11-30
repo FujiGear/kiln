@@ -1,5 +1,10 @@
 # Ui (Kiln.Ui): part 3 of 3
 
+## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
+- `UiItemDetailLine(string Text, float? Value)`
+- `Text { get; init; } -> string` — The line's text, in the language at capture time.
+- `Value { get; init; } -> float?` — The computed stat number of a stat's first text row; null otherwise.
+
 ## UiItemDetailResult `0.2.14` — Ok when a game panel was captured.
 - `UiItemDetailResult(bool Ok, string? Reason, UiItemDetailSnapshot? Snapshot)`
 - `Ok { get; init; } -> bool` — True when a panel was captured.

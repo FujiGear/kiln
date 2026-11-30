@@ -12,10 +12,10 @@ echo "== registry-sync-test (host)"
 flags=(-std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= -ffunction-sections -fdata-sections
        -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party")
 # registry_live_test supplies an in-memory section reader; this copy of packs.cpp contributes only export_changes_json.
-g++ "${flags[@]}" -Dregistry_sections=sync_pack_registry_sections -Dregistry_schema=sync_pack_registry_schema \
+g++ "${flags[@]}" -DKILN_CONTENT_GAMEDATA -Dregistry_sections=sync_pack_registry_sections -Dregistry_schema=sync_pack_registry_schema \
     -c "$here/../packs.cpp" -o "$out/registry-sync-packs.o"
-g++ "${flags[@]}" -DKILN_REGMAP_DIR="\"$regmap\"" \
-    "$here/registry_sync_test.cpp" "$here/../refl.cpp" "$here/../gear.cpp" "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" "$here/../registry/saves.cpp" \
+g++ "${flags[@]}" -DKILN_REGISTRY_SYNC_GAMEDATA -DKILN_REGMAP_DIR="\"$regmap\"" \
+    "$here/registry_sync_test.cpp" "$here/registry_sync_gamedata.cpp" "$here/../refl.cpp" "$here/../gear.cpp" "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" "$here/../registry/saves.cpp" \
     "$here/../registry/formulas.cpp" "$here/../registry/regmap.cpp" "$here/../registry/report.cpp" "$out/registry-sync-packs.o" "$here/../pack_lowering.cpp" \
     -Wl,--gc-sections -o "$out/registry-sync-test"
 ASAN_OPTIONS=detect_leaks=0 "$out/registry-sync-test"

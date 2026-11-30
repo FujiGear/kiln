@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "gamedata.h"
+#include "gear.h"
 
 namespace kc::gd {
 
@@ -65,7 +66,7 @@ bool res_list(uint32_t type, std::vector<std::array<uint8_t, 16>>* guids) {
 // ============================================================================================= registries =======
 
 namespace {
-GRegistry g_regs[8];
+GRegistry g_regs[KILN_GD_BALANCE + 1];
 
 bool glob(const char* p, const char* s) {
     const char *star = nullptr, *ss = nullptr;
@@ -98,7 +99,7 @@ uint32_t sub_id(const uint8_t g[16], int k) { return k == 0 ? fnv1a(g, 16) : fnv
 
 }  // namespace
 
-bool valid_section(uint32_t s) { return s >= KILN_GD_TEMPLATES && s <= KILN_GD_ITEMS; }
+bool valid_section(uint32_t s) { return s >= KILN_GD_TEMPLATES && s <= KILN_GD_BALANCE; }
 GRegistry& greg(uint32_t s) { return g_regs[valid_section(s) ? s : 0]; }
 
 const char* section_name(uint32_t s) {
@@ -110,6 +111,7 @@ const char* section_name(uint32_t s) {
         case KILN_GD_PERKS: return "perks";
         case KILN_GD_SKILLS: return "skills";
         case KILN_GD_ITEMS: return "items";
+        case KILN_GD_BALANCE: return "balance";
         default: return "?";
     }
 }
@@ -120,6 +122,7 @@ uint32_t section_of(const std::string& n) {
     // items through kiln.gamedata's paths (references, configs, lists): what the content sync sends for item
     // references kiln.gamedata changed (perk slots of perk clones); kiln.content's "items" section stays the usual one
     if (n == "itemdata") return KILN_GD_ITEMS;
+    if (n == "balance") return KILN_GD_BALANCE;
     return 0;
 }
 
@@ -307,10 +310,35 @@ bool build_collection(GRegistry& r, const char* coll, const char* array, const s
     r.available = !r.entries.empty();
     return true;
 }
+// The loader keeps its first resolved table: S 0x966da0 / C 0xebef00, +0x06 tests and +0x7d stores
+// BalancingRegistry's resident pointer. An asset override can be newer than that pointer; never use res_data here.
+void build_balance(GRegistry& r, uintptr_t world, std::string* why) {
+    constexpr char singleton[] = "BalancingRegistry";
+    const uintptr_t registry = g_api && g_api->singleton ? g_api->singleton(world, KilnStr{singleton, sizeof singleton - 1}) : 0;
+    if (!registry) { *why = "balance: BalancingRegistry singleton not found"; return; }
+    constexpr char field[] = "gamedata/balancereg.table";
+    int64_t offset = -1;
+    if (!g_api->constant || g_api->constant(KilnStr{field, sizeof field - 1}, &offset) != KILN_OK || offset < 0 ||
+        static_cast<uint64_t>(offset) > UINTPTR_MAX - registry) {
+        *why = "balance: resident table offset unavailable";
+        return;
+    }
+    if (!r.type) { *why = "balance: keen::BalancingTable reflection not found"; return; }
+    if (r.type->hash != 0x9398e747) { *why = "balance: type mismatch"; return; }
+    if (r.type->size != 0x2b0) { *why = "balance: size mismatch"; return; }
+    uintptr_t table = 0;
+    if (!rdv(registry + static_cast<uintptr_t>(offset), table)) { *why = "balance: table pointer unreadable"; return; }
+    if (!table) { *why = "balance: table pointer null"; return; }
+    GEntry e;
+    guid_parse(gear::kBalancingTable, e.guid);
+    e.id = fnv1a(e.guid, 16), e.name = "Balance", e.addr = table;
+    r.add(std::move(e));
+    r.available = true;
+}
 }  // namespace
 
 bool build_sections(uintptr_t world, std::string* why) {
-    (void)world;
+    why->clear();
     if (!g_ready) {
         const KilnAssetsApi* a = assets_api();
         if (!assets_has_data(a)) {
@@ -334,6 +362,7 @@ bool build_sections(uintptr_t world, std::string* why) {
         {KILN_GD_BUFFS, "buffs", "keen::BuffType", Root::Plain},
         {KILN_GD_PERKS, "perks", "keen::Perk", Root::Plain},
         {KILN_GD_SKILLS, "skills", "keen::SkillTreeNode", Root::Plain},
+        {KILN_GD_BALANCE, "balance", gear::kBalancingType, Root::Plain},
     };
     for (const Def& d : defs) {
         GRegistry& r = g_regs[d.s];
@@ -396,6 +425,7 @@ bool build_sections(uintptr_t world, std::string* why) {
         });
     }
     refresh_items();
+    build_balance(g_regs[KILN_GD_BALANCE], world, why);
     return true;
 }
 

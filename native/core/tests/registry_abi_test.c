@@ -20,7 +20,7 @@
 #endif
 
 KILN_TEST_ASSERT(KILN_REGISTRY_VERSION == 1u, "kiln.registry v1");
-KILN_TEST_ASSERT(sizeof(KilnRegistryApi) == 88, "KilnRegistryApi: header + 10 pointers (registry P2 live API uses a separate table)");
+KILN_TEST_ASSERT(sizeof(KilnRegistryApi) == 96, "KilnRegistryApi: header + 11 pointers since set_names (registry P2 live API uses a separate table)");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, header) == 0, "header");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, status) == 8, "status");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, schema_json) == 16, "schema_json");
@@ -32,6 +32,7 @@ KILN_TEST_ASSERT(offsetof(KilnRegistryApi, select) == 56, "select");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, report_json) == 64, "report_json");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, subscribe_ready) == 72, "subscribe_ready");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, unsubscribe) == 80, "unsubscribe");
+KILN_TEST_ASSERT(offsetof(KilnRegistryApi, set_names) == 88, "set_names (dev.32)");
 
 KILN_TEST_ASSERT(KILN_REGISTRY_STATUS_SIZE_V1 == 40, "KilnRegistryStatus v1: 40 bytes, what a caller built before dev.32 passes");
 KILN_TEST_ASSERT(sizeof(KilnRegistryStatus) == 48, "KilnRegistryStatus: v1 + report at its tail (0.2.0-dev.32)");
@@ -105,10 +106,11 @@ KILN_TEST_SIG(select, KilnResult(KILN_CALL*)(KilnTestU32, KilnStr, KilnStr, char
 KILN_TEST_SIG(report_json, KilnResult(KILN_CALL*)(char*, size_t, size_t*));
 KILN_TEST_SIG(subscribe_ready, KilnResult(KILN_CALL*)(KilnOwner, KilnRegistryReadyFn, void*, KilnHandle*));
 KILN_TEST_SIG(unsubscribe, KilnResult(KILN_CALL*)(KilnHandle));
+KILN_TEST_SIG(set_names, KilnResult(KILN_CALL*)(KilnOwner, KilnRegistryNameFn, void*));
 
 #ifdef KILN_TEST_REGISTRY_HOST
-KILN_TEST_ASSERT(KILN_REGISTRY_HOST_VERSION == 4u, "kiln.internal.registry v4");
-KILN_TEST_ASSERT(sizeof(KilnRegistryHostApi) == 88 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
+KILN_TEST_ASSERT(KILN_REGISTRY_HOST_VERSION == 5u, "kiln.internal.registry v5");
+KILN_TEST_ASSERT(sizeof(KilnRegistryHostApi) == 96 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
                      offsetof(KilnRegistryHostApi, set_mode) == 16 && offsetof(KilnRegistryHostApi, read_pass) == 24,
                  "kiln.internal.registry v2's members in their places (read_pass, review4 NS5)");
 KILN_TEST_ASSERT(offsetof(KilnRegistryHostApi, epoch) == 32 && offsetof(KilnRegistryHostApi, read_pass_in) == 40 &&
@@ -117,6 +119,8 @@ KILN_TEST_ASSERT(offsetof(KilnRegistryHostApi, epoch) == 32 && offsetof(KilnRegi
                  "kiln.internal.registry v3 layout (Registry.Reauthor off the world tick, dev.32)");
 KILN_TEST_ASSERT(offsetof(KilnRegistryHostApi, gate_reload) == 80 && KILN_REGISTRY_GATE_RELOAD_BEGIN == 1u && KILN_REGISTRY_GATE_RELOAD_END == 2u,
                  "kiln.internal.registry v4: gate_reload at the tail (a hot reload's begin and end for the Gate, review of G2)");
+KILN_TEST_ASSERT(offsetof(KilnRegistryHostApi, balance_revision) == 88,
+                 "kiln.internal.registry v5: balance_revision at the tail (content sync sends a balance change at once, live-balance 4d)");
 KILN_TEST_ASSERT(sizeof(KilnRegistryPassCall) == 32 && offsetof(KilnRegistryPassCall, point) == 8 && offsetof(KilnRegistryPassCall, ir) == 16 &&
                      sizeof(KilnRegistryTurnItem) == 16 && offsetof(KilnRegistryTurnItem, handle) == 8 && KILN_REGISTRY_INSTALL_ANYWAY == 1u,
                  "kiln.internal.registry v3 records");

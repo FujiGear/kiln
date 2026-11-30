@@ -1,20 +1,5 @@
 # Ui (Kiln.Ui): part 2 of 3
 
-## SlotClick `0.2.12` — A click on a slot the game drew.
-- `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
-- `Button { get; init; } -> SlotButton` — The button that was pressed.
-- `Holder { get; } -> EntityId` — The entity whose inventory holds the slot (the player, a chest), when the game's models said.
-- `Item { get; } -> ItemId` — The item in the slot (`VisibleSlot.Item`); 0 for an empty slot.
-- `ItemEntity { get; } -> EntityId` — The item entity (weapons, tools, armour, cans).
-- `Level { get; } -> int` `0.2.14` — The item's level as the game drew the slot (`VisibleSlot.Level`).
-- `Modifiers { get; init; } -> SlotModifiers` — The modifier keys held with it.
-- `Pad { get; init; } -> KeyChord?` `0.2.14` — The controller chord pressed, for a `SlotClickOptions.Pad` click (`SlotButton.Pad`); null for a mouse click.
-- `Pointer { get; init; } -> Vector2?` `0.2.13` — Where the button went down, in the overlay's pixels: the space `UiDraw` draws in and `UiDraw.Pointer` reports, with...
-- `Rarity { get; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (`VisibleSlot.Rarity`).
-- `Screen { get; init; } -> GameScreen` — The game screen the click was on.
-- `Slot { get; init; } -> VisibleSlot` — The slot that was clicked, as the game drew it.
-- `Taken { get; init; } -> bool` — True when Kiln kept the press from the game (`SlotClickOptions.Take`).
-
 ## SlotClickOptions `0.2.12` — Which clicks a handler gets (`Inventory.OnClick`).
 - `Button { get; init; } -> SlotButton` — The mouse button.
 - `Modifiers { get; init; } -> SlotModifiers` — Held exactly (None: a plain click).
@@ -82,6 +67,10 @@ enum: End, AfterStats
 ## Ui — Kiln's overlay: windows, per-frame drawing, the Kiln menu; the game's screens (`Screens`), entries in its menus (`Menus`), crafting menus (`Crafting`) and full mod...
 - `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
 - `static Available { get; } -> bool` — The overlay exists in this process (a game client with a supported renderer).
+- `static CanConfirm { get; } -> bool` `upcoming` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
+- `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `upcoming` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
+- `const ConfirmCapability = "ui.confirm" -> string` `upcoming` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
+- `static ConfirmUnavailableReason { get; } -> string` `upcoming` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
 - `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
 - `static Frame -> Action<UiDraw>?` — Every overlay frame (render thread).
 - `static ItemIconsAvailable { get; } -> bool` `0.2.7` — Whether `Ui.ItemImage` draws the game's icons here (a game client whose overlay draws, with this Kiln's kiln.ui and...
@@ -386,8 +375,3 @@ enum: Default, Game, GameBold
 - `MinY { get; init; } -> float` — The widget's top edge.
 - `Visible { get; init; } -> bool` — It is not clipped away.
 - `Width { get; } -> float` — The widget's width in pixels.
-
-## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
-- `UiItemDetailLine(string Text, float? Value)`
-- `Text { get; init; } -> string` — The line's text, in the language at capture time.
-- `Value { get; init; } -> float?` — The computed stat number of a stat's first text row; null otherwise.

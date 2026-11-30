@@ -15,6 +15,8 @@ void ready();
 void pre(uint64_t step);
 // The server world's session ended (a hosted game went back to the menu): drop what belongs to it.
 void session_end();
+// Internal content post-write notification, tick thread: refresh only the resident balance pair and invalidate samples.
+void progression_balance_changed();
 // For the Gate's playerState binder (gate_players_live.cpp, lane G8): the table's get and nodes, and a request of the
 // binder's own (its completion is not told to the Gate again; the callback is the binder's)
 KilnResult get(KilnEntity e, KilnProgression* out);

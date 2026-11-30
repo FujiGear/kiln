@@ -176,7 +176,7 @@ Kiln.Host, a native mod's or a plugin's own id); kiln.registry resolves it with 
 with it (the id without its kind prefix, lower case). An owner that is not alive is `KILN_ERR_REVOKED`, a buffer too small
 `KILN_ERR_BUFFER_TOO_SMALL` with the needed length.
 
-One table is a service's and has one consumer, the managed host: `kiln.internal.registry`
+One table is a service's and is read by the managed host (Kiln.Host and, since v5, Kiln.Content): `kiln.internal.registry`
 (`native/services/content/include/kiln_registry_host.h`), published by kiln-content.dll. Kiln.Host calls
 `set_order` with its runtime load order (`[{"mod", "version"}]`, the order players see in the launcher profile; optional
 `"registry": true` and, since 0.2.0-dev.31.17, `"side": "server" | "client"` for a one-side mod, whose boot fields the join's
@@ -189,8 +189,11 @@ without the reading mod's own layers; v3 (80 bytes, 0.2.0-dev.32) adds what runs
 and evaluated off the world thread), `install` (the world thread lands it in one turn), `discard` and `build_report`
 (registry.json off the tick); v4 (88 bytes, 0.2.0-dev.32 round 3) adds `gate_reload(mod, phase)`: Kiln.Host says where a mod's
 hot reload begins and ends, and kiln-content.dll passes it on to the Gate (`kiln.internal.gate` `mod_reload`), so the managed host
-needs no Gate table of its own ([gate.md](gate.md)). Kiln.Host checks the version (1 to 4) and the size it has (24, 32, 80, 88)
-and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
+needs no Gate table of its own ([gate.md](gate.md)); v5 (96 bytes, 0.2.0-dev.32.2) adds `balance_revision()`, which moves once
+per store batch that changed a balance value (restoration and sync included). Its one other consumer is Kiln.Content's content
+sync, which reads it each step while it serves content to send a balance change at once ([content.md](content.md#resident-balance-synchronization));
+it takes exactly v5 of at least 96 bytes and otherwise keeps the periodic export. Kiln.Host checks the version (1 to 5) and the
+size it has (24, 32, 80, 88, 96) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
 `KilnApi` resolves, and only the published table of a Kiln service owner.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from

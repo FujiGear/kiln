@@ -12,6 +12,16 @@ g++ "${flags[@]}" "$here/client_leases_test.cpp" -o "$out/client_leases_test"
 "$out/client_leases_test"
 g++ "${flags[@]}" "$here/held_inputs_test.cpp" -o "$out/held_inputs_test"
 "$out/held_inputs_test"
+g++ "${flags[@]}" "$here/progression_caches_test.cpp" -o "$out/progression_caches_test"
+"$out/progression_caches_test"
+g++ "${flags[@]}" "$here/progression_refresh_test.cpp" -o "$out/progression_refresh_test"
+"$out/progression_refresh_test"
+# Compile the production glue with host fakes; this models fault control flow, not Windows SEH.
+g++ "${flags[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers \
+    '-D__except(x)=catch(...)' -I"$here/../../content/tests/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/progression_refresh_runtime_test.cpp" -Wl,--gc-sections -ffunction-sections -fdata-sections \
+    -o "$out/progression_refresh_runtime_test"
+"$out/progression_refresh_runtime_test"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/jump_test.cpp" -o "$out/jump_test"
 "$out/jump_test"
 # These are static input files, never launched. Follow the optional exe-dependent items/skills gates.
