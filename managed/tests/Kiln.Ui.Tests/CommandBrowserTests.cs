@@ -106,6 +106,58 @@ public sealed class CommandBrowserTests
         }
         finally { ChatCompletionPanel.Replace = replace; CommandBrowser.Pending.Clear(); }
     }
+    private sealed class CountingBackend : IKilnBackend
+    {
+        internal int UiQueries;
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion)
+        {
+            if (name == "kiln.ui") UiQueries++;
+            return 0;
+        }
+    }
+
+    [Fact]
+    public void Closed_browser_without_pending_use_does_not_recount_ui_demand()
+    {
+        var previous = Backend.Current;
+        var backend = new CountingBackend();
+        try
+        {
+            Backend.Current = backend;
+            UiNative.ResetForTests();
+            CommandBrowser.Pending.Clear();
+            CommandBrowser.Update(false);
+            CommandBrowser.Update(false);
+            Assert.Equal(0, backend.UiQueries);
+        }
+        finally { UiNative.ResetForTests(); Backend.Current = previous; }
+    }
+
+    [Fact]
+    public void Preparing_and_consuming_use_update_render_demand_immediately()
+    {
+        var previous = Backend.Current;
+        var backend = new CountingBackend();
+        try
+        {
+            Backend.Current = backend;
+            UiNative.ResetForTests();
+            CommandBrowser.Pending.Clear();
+            backend.UiQueries = 0;
+            Assert.True(CommandBrowser.Pending.Prepare("/", "help", true, 0));
+            Assert.Equal(1, backend.UiQueries);
+            Assert.Equal("/help ", CommandBrowser.Pending.Take(1, true, true, false, ""));
+            Assert.Equal(2, backend.UiQueries);
+            CommandBrowser.Pending.Clear();
+            Assert.Equal(2, backend.UiQueries);
+        }
+        finally { CommandBrowser.Pending.Clear(); UiNative.ResetForTests(); Backend.Current = previous; }
+    }
+
     [Fact]
     public void Connection_transition_clears_pending_use_before_requesting_the_new_index()
     {

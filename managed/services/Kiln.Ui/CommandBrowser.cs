@@ -76,7 +76,7 @@ internal sealed class CommandBrowserModel
     };
 }
 
-internal sealed class PendingCommandUse
+internal sealed class PendingCommandUse(Action? changed = null)
 {
     private string? _line;
     private long _expires;
@@ -97,9 +97,15 @@ internal sealed class PendingCommandUse
         var line = LiteralPrefix(prefix, usage);
         if (!enabled || line.Length == 0) return false;
         _line = line; _expires = now + 30000;
+        changed?.Invoke();
         return true;
     }
-    internal void Clear() => _line = null;
+    internal void Clear()
+    {
+        if (_line is null) return;
+        _line = null;
+        changed?.Invoke();
+    }
     internal void Expire(long now) { if (now >= _expires) Clear(); }
     internal string? Take(long now, bool enabled, bool focused, bool searching, string text)
     {
@@ -114,7 +120,7 @@ internal sealed class PendingCommandUse
 
 internal static class CommandBrowser
 {
-    internal static readonly PendingCommandUse Pending = new();
+    internal static readonly PendingCommandUse Pending = new(UiEngine.Recount);
     internal static readonly CommandBrowserModel Model = new() { ConnectionChanged = () => {
         CommandIndexNetwork.Clear(); Pending.Clear(); _mod = _selected = null;
     } };
@@ -137,7 +143,6 @@ internal static class CommandBrowser
         Pending.Expire(now);
         Model.Update(peer, world, link, open, now, CommandIndexNetwork.Ask);
         if (CommandIndexNetwork.TakeReply(out var reply)) Model.Receive(reply, now);
-        UiEngine.Recount();
     }
     internal static bool Copy(string prefix, string usage) => CopyText(prefix + usage);
 
