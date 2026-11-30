@@ -10,7 +10,7 @@ import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice, Stepper } from "../pick/controls";
 import { X } from "lucide-react";
-import { Badge, Button, Card, EmptyState, Field, IconButton, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
+import { Badge, Button, Card, EmptyState, Field, IconButton, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, toast, toastError, toastOk, useNow } from "../ui";
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
 import { useCreatureLabel } from "../pick/CreaturePicker";
 import { Name } from "../pick/names";
@@ -156,7 +156,13 @@ function RaidForm({ raid, groups, onDone }: { raid: Raid | null; groups: Group[]
     ? { id: raid.id, name: raid.name, group: raid.group, zone: raid.zone, place: raid.place, everyMinutes: raid.everyMinutes, onlyWhenOccupied: raid.onlyWhenOccupied, warnSeconds: raid.warnSeconds, enabled: raid.enabled }
     : { name: "", group: groups[0]?.name ?? "", zone: null, place: null, everyMinutes: null, onlyWhenOccupied: true, warnSeconds: LIMITS.warnSeconds.default, enabled: true });
   const up = (p: Partial<RaidInput>) => setF((o) => ({ ...o, ...p }));
-  const save = useAdminCall<RaidsList>("raids_set", { invalidates: ["raids_list"], onSuccess: () => { toastOk(t("admin.raids.saved", { name: f.name })); onDone(); }, onError: (e) => toastError(e) });
+  // a raid on a calm zone is kept, with the server's warning (its creatures leave the players inside alone): the saved
+  // notice then says so and stays until it is closed
+  const save = useAdminCall<RaidsList>("raids_set", { invalidates: ["raids_list"], onSuccess: (r) => {
+    if (r.warning) toast.info(t("admin.raids.saved", { name: f.name }), r.warning, { ms: 0 });
+    else toastOk(t("admin.raids.saved", { name: f.name }));
+    onDone();
+  }, onError: (e) => toastError(e) });
   const submit = () => {
     const p = raidProblem(f);
     if (p) return toastError({ message: problemText(p) });
