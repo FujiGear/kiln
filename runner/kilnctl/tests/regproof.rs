@@ -314,6 +314,35 @@ fn client_offline_rows_are_accepted_only_for_client_local_rows() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
+/// review-cl: a successful byte round trip does not prove a field's effect in the game. The common reason must survive
+/// the offline judge, client mirror and record serialization (difficultyUi's unused lists and fog's overwritten height values).
+#[test]
+fn common_unproven_rows_stay_unproven_in_the_client_offline_record() {
+    let t = scratch("client-offline-common-unproven");
+    let (tree, a) = mirror_setup(&t);
+    let path = tree.join("regmap/common/gadgets.json");
+    let mut common: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let reason = "no effective reader is known on this build";
+    common["rows"]["cap"]["state"] = json!("unproven");
+    common["rows"]["cap"]["reason"] = json!(reason);
+    put(&path, &common);
+    let server_path = t.join("inputs/server-record.json");
+    let mut server: Value = serde_json::from_str(&std::fs::read_to_string(&server_path).unwrap()).unwrap();
+    server["regmapDigest"] = json!(digest(&tree));
+    put(&server_path, &server);
+    let (game, id) = archive(&t);
+    let (proof, _) = client_offline_proof(&t, &tree, &id);
+    let o = kilnctl(&t, &with_client_offline(&a, &proof, &game).iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(o.status.success(), "{}", text(&o));
+    let rec = client_record(&t);
+    assert_eq!(rec["verified"], true, "{rec}");
+    assert_eq!(rec["rows"]["gadgets.cap"], "unproven", "{rec}");
+    assert_eq!(rec["reasons"]["gadgets.cap"], reason, "{rec}");
+    assert!(rec.get("provenance").is_none_or(|v| v.get("gadgets.cap").is_none()), "{rec}");
+    assert_eq!(rec["rows"]["gadgets.size"], "ok", "the shared row is unchanged: {rec}");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
 #[test]
 fn client_offline_outputs_inside_the_game_folder_are_refused_before_writing() {
     let t = scratch("client-offline-game-output");

@@ -237,6 +237,10 @@ pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
         }
         let verdict = if !problems.is_empty() {
             RowVerdict { state: "changed".into(), why: problems.into_iter().map(|w| format!("client offline: {w}")).collect(), reason: None, provenance: None }
+        } else if row.state.as_deref() == Some("unproven") {
+            // A byte round trip proves storage, not an effective reader (the server lab keeps the same distinction).
+            let r = row.reason.clone().unwrap_or_else(|| "when the game reads it is not traced yet".into());
+            RowVerdict { state: "unproven".into(), why: vec![format!("regmap/common: unproven ({r})")], reason: Some(r), provenance: None }
         } else if passed {
             RowVerdict { state: "ok".into(), why: vec![format!("client offline proof on the client exe {}", short(&want.client_sha))], reason: None,
                          provenance: Some(PROVENANCE.into()) }
@@ -427,6 +431,28 @@ mod tests {
         assert_eq!(j.ok, (1, 1));
         let none = judge(&map(), &proof(json!([])), &want());
         assert_eq!((none.rows["plans.cap"].state.as_str(), none.rows["plans.cap"].provenance.as_deref()), ("unproven", None));
+    }
+
+    /// A storage round trip cannot establish an effective game reader (fog.height and the two unused difficultyUi lists).
+    #[test]
+    fn common_unproven_rows_keep_their_reason_even_with_a_passing_sample() {
+        let mut m = map();
+        let reason = "the game overwrites this value every frame";
+        let row = m.get_mut("plans").unwrap().rows.get_mut("cap").unwrap();
+        row.state = Some("unproven".into());
+        row.reason = Some(reason.into());
+        for samples in [json!([cap(json!({}))]), json!([])] {
+            let j = judge(&m, &proof(samples), &want());
+            assert!(j.blockers.is_empty(), "{:?}", j.blockers);
+            let r = &j.rows["plans.cap"];
+            assert_eq!(r.state, "unproven", "{r:?}");
+            assert_eq!(r.reason.as_deref(), Some(reason));
+            assert!(r.provenance.is_none());
+            assert_eq!(j.ok, (0, 1));
+        }
+        // A real storage failure is still changed, not hidden by the missing reader.
+        let j = judge(&m, &proof(json!([cap(json!({"touched": [[11, 2]]}))])), &want());
+        assert_eq!(j.rows["plans.cap"].state, "changed");
     }
 
     #[test]
