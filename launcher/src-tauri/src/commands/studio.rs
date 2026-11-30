@@ -72,12 +72,13 @@ pub async fn studio_capture(pack_id: String, game_id: Option<String>, copy_back:
 
 /// The game's loaded profile, its config copied back first (`copy`) when it is the pack's profile or a copy of the pack.
 fn active_copied_back(d: &kiln_manage::paths::DataDirs, at: &std::path::Path, game_id: Option<&str>, copy: bool) -> Result<Option<String>, Error> {
-    let Some(g) = game_id.map(game).transpose().ok().flatten() else { return Ok(None) };
-    let Some(active) = kiln_manage::profile::active(d, &g).ok().flatten().map(|a| a.profile_id) else { return Ok(None) };
+    let Some(g) = game_id.map(game).transpose()? else { return Ok(None) };
+    let Some(activation) = kiln_manage::profile::active(d, &g)? else { return Ok(None) };
+    let active = activation.profile_id;
     let s = studio::read_source(at)?;
     let of_pack = pack::instance(d, &active).ok().flatten().is_some_and(|i| i.pack == s.id);
-    if copy && (active == s.profile || of_pack) {
-        let _ = kiln_manage::profile::copy_back(d, &active, &g);
+    if copy && activation.path_mode == kiln_manage::game::PathMode::Copy && (active == s.profile || of_pack) {
+        kiln_manage::profile::copy_back(d, &active, &g)?;
     }
     Ok(Some(active))
 }

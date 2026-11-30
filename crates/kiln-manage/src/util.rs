@@ -330,6 +330,8 @@ pub(crate) fn write_atomic_reader_exclusive(path: &Path, mut source: impl std::i
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(io_at(&tmp, "writing")(e)),
         };
+        #[cfg(windows)]
+        let copying_readonly = perms.as_ref().is_some_and(std::fs::Permissions::readonly);
         let written = (|| {
             std::io::copy(&mut source, &mut f).map_err(io_at(&tmp, "writing"))?;
             if let Some(perms) = perms { f.set_permissions(perms).map_err(io_at(&tmp, "setting permissions"))?; }
@@ -337,13 +339,15 @@ pub(crate) fn write_atomic_reader_exclusive(path: &Path, mut source: impl std::i
         })();
         // Windows opens files with delete sharing. Hold the actual open handle through the rename so
         // cleanup can clear a copied read-only bit on this file, even if its temporary path was swapped.
+        #[cfg(windows)]
+        let cleanup_file = if copying_readonly { Some(f) } else { drop(f); None };
         #[cfg(not(windows))]
         drop(f);
         return written.and_then(|_| rename_replace(&tmp, path)).inspect_err(|_| {
             #[cfg(windows)]
-            if let Ok(m) = f.metadata() {
-                let mut permissions = m.permissions();
-                if permissions.readonly() {
+            if let Some(f) = cleanup_file {
+                if let Ok(m) = f.metadata() {
+                    let mut permissions = m.permissions();
                     permissions.set_readonly(false);
                     let _ = f.set_permissions(permissions);
                 }

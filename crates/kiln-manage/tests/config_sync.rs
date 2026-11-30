@@ -128,6 +128,22 @@ impl Fx {
 
 const DEFAULTS: &str = "{\n  \"stackSize\": 20\n}\n";
 
+#[test]
+fn copy_back_replaces_shared_files_without_changing_their_other_names() {
+    let fx = Fx::new("copy-links");
+    fx.game_writes("mod.json", "old");
+    fx.game_exits();
+    let other = fx.root.join("other.json");
+    std::fs::hard_link(fx.data_cfg().join("mod.json"), &other).unwrap();
+    let scratch = fx.record().with_extension("json.tmp");
+    std::fs::hard_link(&other, &scratch).unwrap();
+    fx.game_writes("mod.json", "new");
+    fx.game_exits();
+    assert_eq!(read(&fx.data_cfg().join("mod.json")), "new");
+    assert_eq!(read(&other), "old");
+    assert_eq!(read(&scratch), "old");
+}
+
 /// The player's report (Nexus, Kiln Auto Loot): the stack size set in the launcher "gets reset" whenever the mod updates.
 #[test]
 fn a_launcher_edit_survives_a_mod_update_and_the_game_closing() {

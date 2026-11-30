@@ -522,10 +522,15 @@ pub fn inspect(path: &Path) -> Result<GameInstall> {
     inspect_with(path, &steam::roots().unwrap_or_default(), &default_data_root())
 }
 
-fn record_path(dirs: &DataDirs, id: &str) -> Result<PathBuf> {
+pub(crate) fn check_install_id(id: &str) -> Result<()> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Err(Error::invalid(format!("not an install id: {id:?}")));
     }
+    Ok(())
+}
+
+fn record_path(dirs: &DataDirs, id: &str) -> Result<PathBuf> {
+    check_install_id(id)?;
     Ok(dirs.installs().join(format!("{id}.json")))
 }
 
