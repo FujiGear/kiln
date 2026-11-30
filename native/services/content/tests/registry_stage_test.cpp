@@ -887,6 +887,70 @@ void bridge_has_component(const std::string& dir) {
     }
 }
 
+// ---- 0.2.0-dev.32.1 (the movement registry): a player template's slope angles are restart fields of the boot back-end: a scalar
+// inside a template's component (SlopeConfig.slopeDefinition.slidingAngle) is written on the start's copy, a value or a relative op
+// over what the copy holds, its neighbours kept; the value the template has writes nothing ----
+void bridge_template_scalar(const std::string& dir) {
+    kc::rbtest::template_types();
+    std::vector<std::string> errs;
+    map::RegMap rm;
+    check(map::load_dir(dir, "server", "", &rm, &errs), "the regmap loads");
+    const map::RegistryMap& reg = rm.registries.at("movement");
+    const Schema schema = generated_schema();
+    constexpr uint32_t SLOPE = 0x013eaa80u, HEALTH = 0x48ea1d2fu;
+    auto player = [=] {  // a player template: its slope config's data is the first component's, at 48 (16-aligned after two list entries)
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{SLOPE, 32, 0}, {HEALTH, 4, 9}});
+        const float angles[4] = {45, 55, 65, 10};
+        std::memcpy(b.data() + 48, angles, sizeof angles);
+        return b;
+    };
+    auto angle = [](const std::vector<uint8_t>& b, int i) {
+        float f;
+        std::memcpy(&f, b.data() + 48 + 4 * i, 4);
+        return f;
+    };
+    auto set = [&](std::vector<uint8_t>* b, const char* field, Op op, std::vector<stage::BootOutcome>* out, std::vector<std::string>* notes) {
+        stage::BootResource rb;
+        rb.key = key_of(g(601), "keen::ecs::TemplateResource");
+        rb.type = "keen::ecs::TemplateResource";
+        ChainRow c;
+        c.kind = WriterKind::Registry, c.mod = "climber";
+        c.op = op;
+        rb.fields.push_back({{"movement", "game:1_player", field}, &reg, &reg.rows.at(field), *schema.registry("movement")->field(field), {c}});
+        return boothook::write(rb.key, rb.type, b, rb, out, notes);
+    };
+    {
+        std::vector<uint8_t> b = player();
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        Op op;
+        op.set = true, op.value = Value::number(65);
+        const size_t n = set(&b, "slope.sliding", op, &out, &notes);
+        check(n == 1 && out.size() == 1 && out[0].ok && angle(b, 1) == 65.0f, "the player slides from 65 degrees: " + (out.empty() ? std::string() : out[0].why));
+        check(angle(b, 0) == 45.0f && angle(b, 2) == 65.0f && angle(b, 3) == 10.0f && b[80] == 9, "the other angles and components stay");
+        check(!notes.empty() && notes[0].find("movement") != std::string::npos, "kiln.log's line names the registry field");
+    }
+    {
+        std::vector<uint8_t> b = player();
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        Op op;
+        op.mul = 1.5;
+        const size_t n = set(&b, "slope.fallDamage", op, &out, &notes);
+        check(n == 1 && out[0].ok && angle(b, 2) == 97.5f, "a relative op over the copy's value: 65 x 1.5 = " + std::to_string(angle(b, 2)));
+    }
+    {
+        std::vector<uint8_t> b = player();
+        const std::vector<uint8_t> was = b;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        Op op;
+        op.set = true, op.value = Value::number(10);
+        const size_t n = set(&b, "slope.slidingMaterial", op, &out, &notes);
+        check(n == 0 && out[0].ok && b == was, "the value the template has: ok, nothing written");
+    }
+}
+
 // ---- dev.32 R3c: a boot patch's component edits are old-path writes of storage.craftingStock (EMBER's copy of the Magic
 // chest's crafting stock onto a chest: true; a remove: false), below the registry, named in registry.json ----
 void old_component_writes(const std::string& dir) {
@@ -3758,7 +3822,7 @@ int main(int argc, char** argv) {
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
-        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
