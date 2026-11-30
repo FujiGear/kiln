@@ -3052,7 +3052,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                             if (!below_packs) below_packs = v;
                             from = *below_packs;
                         }
-                        v = evaluate({r}, from, spec);
+                        Value next;
+                        std::string why;
+                        // Join-only replay: an overflow keeps this row's base, without an apply warning about the real write.
+                        v = evaluate({r}, from, spec, &next, &why) ? std::move(next) : from;
                         if (below) game = v;
                     }
                     after[i] = v;

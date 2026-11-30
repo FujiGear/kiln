@@ -566,6 +566,62 @@ void personal_docs_join(const std::string& dir) {
     }
 }
 
+// A shared scalar edit can apply over a personal zero yet overflow in the join-only chain. That projection keeps its
+// input, continues with the next row, and must never warn that an operation the game did apply was not applied.
+void personal_join_projection_overflow(const std::string& dir) {
+    static std::vector<std::string> warnings;
+    struct Reset {
+        ~Reset() { set_op_warning_log(nullptr); }
+    } reset;
+    auto run = [&](bool local) {
+        warnings.clear();
+        set_op_warning_log([](const std::string& why) { warnings.push_back(why); });
+        TreeView view = world();
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [local](const Schema& schema) {
+            const double mul = local ? 1e19 : 1;
+            const json edits = json::array({
+                {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"mul", mul}}}},
+                {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"mul", mul}}}},
+                {{"registry", "balance"}, {"select", "game:balance"}, {"field", "skillPointsPerLevel"}, {"op", {{"add", 1}}}},
+            });
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", edits}}}}.dump()}}, schema);
+        };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"a","version":"1","registry":true},{"mod":"looks","version":"1"}])");
+        boothook::OldDoc doc;
+        doc.mod = "looks", doc.key = "cap", doc.res = key_of(kBalance, "keen::BalancingTable"), doc.type = "keen::BalancingTable";
+        doc.sets.emplace_back("skillPointsPerLevel", 0);
+        doc.personal = true;
+        const std::vector<boothook::OldDoc> docs = local ? std::vector<boothook::OldDoc>{doc} : std::vector<boothook::OldDoc>{};
+        const auto boot = r.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
+        std::vector<stage::BootOutcome> outcomes;
+        bool wrote = false;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) {
+                if (f.field.registry == "balance" && f.field.field == "skillPointsPerLevel") {
+                    wrote = true;
+                    if (local) check(f.rows.back().after == Value::integer(1), "the shared edits apply over the personal zero, then add one");
+                }
+                outcomes.push_back({f.field, true, f.rows.back().after, ""});
+            }
+        check(wrote, "the boot writer receives the projected field");
+        r.finish(outcomes);
+        std::string all;
+        for (const std::string& w : warnings) all += "\n  " + w;
+        check(warnings.empty(), "join-only overflow emits no apply warning:" + all);
+        for (const std::string& line : files.log)
+            check(line.find("this operation was not applied") == std::string::npos, "no false apply warning in the stage log: " + line);
+        const json report = json::parse(files.report);
+        check(report["counts"]["refused"] == 0, "the real edits were not refused: " + report["refused"].dump());
+        check(report.contains("bootSync") && report["bootSync"].is_object(), "the join projection is published");
+        return report["bootSync"];
+    };
+    const json base = run(false);
+    check(run(true) == base, "projection overflow keeps the input for each row and continues with the later addition");
+}
+
 // An old document's list element or leaf edit whose result overflows (registry: an edit whose result overflows is reported) leaves
 // the element as it was and is logged once, naming its registry field, inside EMBER #11's list_rows too: a shared document's step
 // runs over this game's list and over the shared one (an overflow only the shared list has is reported as well), a personal one's
@@ -4372,7 +4428,7 @@ int main(int argc, char** argv) {
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
         {"the_file_names_its_entries", [&] { the_file_names_its_entries(dir); }},
-        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"old_list_overflow_names_its_field", [&] { old_list_overflow_names_its_field(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        {"client_only_stage", [&] { client_only_stage(dir); }}, {"client_only_list_join", [&] { client_only_list_join(dir); }}, {"personal_docs_join", [&] { personal_docs_join(dir); }}, {"personal_join_projection_overflow", [&] { personal_join_projection_overflow(dir); }}, {"old_list_overflow_names_its_field", [&] { old_list_overflow_names_its_field(dir); }}, {"client_only_report_is_additive", [] { client_only_report_is_additive(); }}, {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
