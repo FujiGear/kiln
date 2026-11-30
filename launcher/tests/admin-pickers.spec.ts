@@ -188,6 +188,11 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(box).toHaveValue("Creature A");
     await page.getByRole("button", { name: "Spawn", exact: true }).click();
     await expect(page.getByText("Spawned 1 × Creature A")).toBeVisible(LOAD);
+    // the types seen near players: each by the name it goes by here, its template name only the name box's hover title
+    const seen = page.getByRole("table", { name: "Seen enemy types" });
+    await expect(seen.getByRole("textbox").first()).toHaveAttribute("title", /^Enemy_Test_/, LOAD);
+    await expect(seen.getByRole("columnheader", { name: "Template" })).toHaveCount(0);
+    await expect(seen).not.toContainText("Enemy_Test_");
   });
 
   test("Players > Give an item: the item picker lists category and rarity; the amount is a stepper", async ({ page }) => {

@@ -78,9 +78,10 @@ function SpawnPage() {
       onError: (e) => toastError(e),
     });
   };
-  // a seen type's name: the admin's own for it, else what the catalogs call it (the server's, then the local one)
-  const shownName = (r: { guid: string; name: string }) =>
-    hist.enemyLabels[r.guid] ?? creatureLabel(all.find((c) => c.guid.toLowerCase() === r.guid.toLowerCase()) ?? { name: r.name }).name;
+  // a seen type's name: the admin's own for it, else what the catalogs call it (the server's, then the local one); its
+  // template name is never drawn (owner 2026-11-29), only the name box's hover title
+  const typeName = (r: { guid: string; name: string }) => creatureLabel(all.find((c) => c.guid.toLowerCase() === r.guid.toLowerCase()) ?? { name: r.name }).name;
+  const shownName = (r: { guid: string; name: string }) => hist.enemyLabels[r.guid] ?? typeName(r);
   const fromText = (): Pick | null => (picked && GUID.test(picked.guid) ? picked : null);
 
   const alive = st.state?.spawned ?? 0;
@@ -125,8 +126,7 @@ function SpawnPage() {
             rows={seen.data?.catalog ?? []}
             rowKey={(r) => r.guid}
             columns={[
-              { key: "label", header: t("admin.spawn.colName"), render: (r) => <TextInput aria-label={t("admin.spawn.nameFor", { name: r.name })} defaultValue={shownName(r)} onBlur={(e) => labelEnemy(id, r.guid, e.target.value)} style={{ height: 32 }} /> },
-              { key: "t", header: t("admin.spawn.colTemplate"), render: (r) => <span className="k-mono k-muted">{r.name}</span> },
+              { key: "label", header: t("admin.spawn.colName"), render: (r) => <TextInput aria-label={t("admin.spawn.nameFor", { name: typeName(r) })} title={r.name} defaultValue={shownName(r)} onBlur={(e) => labelEnemy(id, r.guid, e.target.value)} style={{ height: 32 }} /> },
               { key: "seen", header: t("admin.spawn.colSeen"), width: "60px", align: "right", render: (r) => <span className="k-mono">{r.seen}</span> },
               { key: "go", header: <span className="k-sr-only">{t("admin.spawn.title")}</span>, width: "84px", align: "right", render: (r) => <Button size="s" disabled={spawn.isPending} onClick={() => run({ guid: r.guid, label: shownName(r) }, 1)}>{t("admin.spawn.spawnOne")}</Button> },
             ]}
