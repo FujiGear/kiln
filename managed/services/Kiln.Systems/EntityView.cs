@@ -84,8 +84,9 @@ public unsafe ref struct EntityView
     /// <c>HookShot</c>, for instance, where <see cref="Write{T}"/> throws because the write cannot be marked). It is a one-time
     /// write in the step, like any write of a stage: the game's programs carry on from the new bytes, nothing is kept or put
     /// back, and the stage's change still raises <see cref="ComponentWrittenEvent"/> in the next step. On a component the
-    /// game saves or sends, the change reaches neither the save nor the players until the next marked write of that
-    /// component (a <see cref="Write{T}"/> of it, also later in the same stage, or the game's own): use
+    /// game saves or sends, Kiln asks for no mark, so the change reaches the save and the players only with a marked write
+    /// of that component (a <see cref="Write{T}"/> of it, also later in the same stage, the game's own, or one that already
+    /// marked it in this step): use
     /// <see cref="Write{T}"/> there. Since 0.2.0-dev.32.2.</summary>
     /// <typeparam name="T">The component's layout; at most the component's reflected size.</typeparam>
     /// <exception cref="InvalidOperationException">The program does not write it; an optional one the entity lacks;
