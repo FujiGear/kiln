@@ -16,7 +16,8 @@
 //     live write of the same slot, and length changes refused;
 //   - reg-abilities 2b: per-event flags and configs (absent reads null, targeted absence and not_exact refuse), and individual
 //     list time edits taken out of the first timing moment (the first remaining event anchors it);
-//   - review-abil: a whole element or list that leaves an event's absent config out is written (one that sets it is refused).
+//   - review-abil: a whole element or list that leaves an event's absent config out is written (one that sets it is refused);
+//     list rows the list binder refuses whole take no event out of a timing moment (another mod's moment stays applied).
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
@@ -1008,6 +1009,40 @@ void ability_event_time_claims_follow_live_changes() {
           "a non-time leaf does not claim the moment and untouched list leaves pass through: " + reply.reason);
     registry_live_revert(71, h, &reply);
 }
+// review-abil: list rows the list binder refuses whole (a length change, an event's absent config they set) write no event time,
+// so they take no event out of a timing moment: another mod's moment stays whole and applied when such a change is refused.
+void ability_refused_list_edit_claims_no_moment() {
+    for (uint32_t point : {4u, 2u})
+        for (const std::string& bad : {std::string(R"("field":"releases","list":"clear")"), std::string(R"("field":"releases","list":{"append":[{"time":1}]})")}) {
+            gd_fresh();
+            RegistryLiveReply reply;
+            const auto moment = begin_change(71, "a", ability_edit("timing.release", "0.5"), point);
+            registry_live_commit(71, moment, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(SPAWN0) == 500'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll,
+                  "the moment is written: " + reply.reason);
+            const auto list = begin_change(72, "b", "[{" + cast + bad + "}]", point);
+            registry_live_commit(72, list, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("keeps its releases") != std::string::npos,
+                  "a length change is refused: " + reply.reason);
+            check(at<int64_t>(SPAWN0) == 500'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll && read("abilities", "game:fire_cast", "timing.release") == "0.5",
+                  "another mod's refused list edit leaves the moment whole and applied (point " + std::to_string(point) + "): " + std::to_string(at<int64_t>(SPAWN0)));
+            registry_live_revert(71, moment, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll, "the moment reverts");
+        }
+    // every buff event's time with one event's absent config: the list binder refuses those rows, so they take no buff moment
+    gd_fresh();
+    RegistryLiveReply reply;
+    const auto moment = begin_change(71, "a", ability_edit("timing.buff", "0.5"));
+    registry_live_commit(71, moment, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(BUFF_EVENT0) == 500'000'000ll, "the buff moment is written: " + reply.reason);
+    const auto list = begin_change(72, "b", "[{" + cast + R"("field":"buffs[*].time","op":0.3},{)" + cast + R"("field":"buffs[1].duration","op":2}])");
+    registry_live_commit(72, list, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("has no value of this field") != std::string::npos, "the absent config is refused: " + reply.reason);
+    check(at<int64_t>(BUFF_EVENT0) == 500'000'000ll && at<int64_t>(BUFF_EVENT1) == 600'000'000ll && read("abilities", "game:fire_cast", "timing.buff") == "0.5",
+          "the refused list edit leaves the buff moment applied: " + std::to_string(at<int64_t>(BUFF_EVENT0)));
+    registry_live_revert(71, moment, &reply);
+    check(at<int64_t>(BUFF_EVENT0) == 400'000'000ll, "the buff moment reverts");
+}
 
 // (R2b's "without the hooks": on the one writer kiln.gamedata is always linked; what it can lack is this world's entries)
 void without_gamedata_entries_refused() {
@@ -1037,6 +1072,7 @@ int main() {
         {"ability_event_time_claim_excludes_only_that_event", ability_event_time_claim_excludes_only_that_event},
         {"ability_event_time_all_claimed_refuses_moment", ability_event_time_all_claimed_refuses_moment},
         {"ability_event_time_claims_follow_live_changes", ability_event_time_claims_follow_live_changes},
+        {"ability_refused_list_edit_claims_no_moment", ability_refused_list_edit_claims_no_moment},
         {"ability_list_leaf_write_read_revert", ability_list_leaf_write_read_revert},
         {"ability_list_leaf_relative_add", ability_list_leaf_relative_add},
         {"ability_list_leaf_foreign_live_write", ability_list_leaf_foreign_live_write},
