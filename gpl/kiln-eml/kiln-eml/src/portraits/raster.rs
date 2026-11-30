@@ -76,13 +76,31 @@ pub struct View {
     pub elevation_deg: f32,
     /// The model's turn in frame 0, in degrees.
     pub start_yaw_deg: f32,
+    /// Kiln: how the model is framed.
+    pub framing: Framing,
 }
+
+/// Kiln: how the model is framed in every frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Framing {
+    /// All of it, whatever sticks out (EMF's framing).
+    #[default]
+    Whole,
+    /// Its body: the box that holds all but the outermost BODY_SHARE of its vertices on each side, widened by
+    /// BODY_PAD, and never past all of it. A thin spear, a tail or wing tips may be cut so the body fills the frame.
+    Body,
+}
+
+/// Kiln: Framing::Body leaves out this share of the vertices on each side, then widens the box by BODY_PAD of its
+/// size on each side.
+const BODY_SHARE: f32 = 0.01;
+const BODY_PAD: f32 = 0.08;
 
 impl View {
     /// `frames` frames of `size` x `size`: the camera 15 degrees up, frame 0 a three-quarter view with the
     /// model's front to the viewer's left.
     pub fn new(frames: u32, size: u32) -> Self {
-        View { frames, size, elevation_deg: 15.0, start_yaw_deg: -40.0 }
+        View { frames, size, elevation_deg: 15.0, start_yaw_deg: -40.0, framing: Framing::Whole }
     }
 }
 
@@ -116,7 +134,7 @@ pub fn render_turntable(model: &Model, view: &View) -> Result<Vec<Frame>, String
     let turns: Vec<Turn> = (0..view.frames)
         .map(|i| Turn::new(view.start_yaw_deg + 360.0 * i as f32 / view.frames as f32, view.elevation_deg))
         .collect();
-    let fit = Fit::new(model, pivot, &turns, view.size)?;
+    let fit = Fit::new(model, pivot, &turns, view.size, view.framing)?;
     let mut target = Target::new(view.size * fit.supersample);
     let mut frames = Vec::with_capacity(turns.len());
     for turn in &turns {
@@ -224,7 +242,7 @@ struct Fit {
 const MARGIN: f32 = 0.04;
 
 impl Fit {
-    fn new(model: &Model, pivot: [f32; 3], turns: &[Turn], size: u32) -> Result<Self, String> {
+    fn new(model: &Model, pivot: [f32; 3], turns: &[Turn], size: u32, framing: Framing) -> Result<Self, String> {
         let mut used: Vec<Vec<bool>> = model.meshes.iter().map(|m| vec![false; m.positions.len()]).collect();
         for (mesh, used) in model.meshes.iter().zip(&mut used) {
             for &i in mesh.triangles.iter().flatten() {
@@ -232,6 +250,7 @@ impl Fit {
             }
         }
         let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+        let mut seen: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
         for turn in turns {
             for (mesh, used) in model.meshes.iter().zip(&used) {
                 for (p, _) in mesh.positions.iter().zip(used).filter(|(_, u)| **u) {
@@ -239,8 +258,22 @@ impl Fit {
                     for k in 0..2 {
                         lo[k] = lo[k].min(v[k]);
                         hi[k] = hi[k].max(v[k]);
+                        if framing == Framing::Body {
+                            seen[k].push(v[k]);
+                        }
                     }
                 }
+            }
+        }
+        if framing == Framing::Body && !seen[0].is_empty() {
+            for k in 0..2 {
+                let values = &mut seen[k];
+                values.sort_by(f32::total_cmp);
+                let cut = ((values.len() as f32 * BODY_SHARE) as usize).min(values.len() - 1);
+                let (a, b) = (values[cut], values[values.len() - 1 - cut]);
+                let pad = (b - a) * BODY_PAD;
+                lo[k] = lo[k].max(a - pad);
+                hi[k] = hi[k].min(b + pad);
             }
         }
         let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
@@ -551,7 +584,7 @@ pub(crate) mod tests {
     }
 
     fn front_view(frames: u32, size: u32) -> View {
-        View { frames, size, elevation_deg: 0.0, start_yaw_deg: 0.0 }
+        View { frames, size, elevation_deg: 0.0, start_yaw_deg: 0.0, framing: Framing::Whole }
     }
 
     fn one_material(rgba: [u8; 4], alpha_cut: bool) -> Vec<Material> {
@@ -690,7 +723,7 @@ pub(crate) mod tests {
             Material { texture: Some(solid(2, 2, [20, 20, 230, 255])), ..Default::default() },
         ];
         let model = Model { meshes: vec![cube(1.0, 0), marker], materials };
-        let view = View { frames: 1, size: 64, elevation_deg: 0.0, start_yaw_deg: -40.0 };
+        let view = View { frames: 1, size: 64, elevation_deg: 0.0, start_yaw_deg: -40.0, framing: Framing::Whole };
         let frame = &render_turntable(&model, &view).unwrap()[0];
         let blue: Vec<u32> = (0..64)
             .flat_map(|y| (0..64).map(move |x| (x, y)))
@@ -800,7 +833,7 @@ pub(crate) mod tests {
         for double_sided in [false, true] {
             let materials = vec![Material { texture: Some(solid(2, 2, [200, 200, 200, 255])), alpha_cut: false, double_sided }];
             let model = Model { meshes: vec![quad(0.0, 0)], materials };
-            let view = View { frames: 1, size: 32, elevation_deg: 0.0, start_yaw_deg: 180.0 };
+            let view = View { frames: 1, size: 32, elevation_deg: 0.0, start_yaw_deg: 180.0, framing: Framing::Whole };
             let frame = &render_turntable(&model, &view).unwrap()[0];
             let a = frame.pixel(16, 16)[3];
             assert_eq!(a, if double_sided { 255 } else { 0 }, "double_sided {double_sided}");
@@ -829,6 +862,44 @@ pub(crate) mod tests {
         let pb: Vec<Vec<u8>> = b.iter().map(|f| encode_png(f).unwrap()).collect();
         assert_eq!(pa, pb);
         assert_ne!(a[0], a[1], "the frames differ: the model turns");
+    }
+
+    #[test]
+    fn body_framing_lets_a_thin_spike_go_and_keeps_the_body_large() {
+        // A cube with a long thin spike (a few vertices far to the side): whole, the cube is small; framed by its
+        // body, it fills most of the frame and the spike runs off the edge.
+        let mut spike = cube(0.05, 0);
+        for p in &mut spike.positions {
+            p[0] += 6.0;
+        }
+        let mut body = cube(1.0, 0);
+        // A body has many more vertices than a spike: subdivide the cube's faces into many small quads.
+        for i in 0..120 {
+            let mut c = cube(0.98, 0);
+            for p in &mut c.positions {
+                p[1] += (i as f32 - 60.0) * 0.0002;
+            }
+            body.positions.extend(c.positions.iter());
+            let base = body.normals.len() as u32;
+            body.normals.extend(c.normals.iter());
+            body.uvs.extend(c.uvs.iter());
+            body.triangles.extend(c.triangles.iter().map(|t| t.map(|i| i + base)));
+        }
+        let model = Model { meshes: vec![body, spike], materials: one_material([200, 200, 200, 255], false) };
+        let mut view = front_view(1, 64);
+        let whole = coverage(&render_turntable(&model, &view).unwrap()[0]);
+        view.framing = Framing::Body;
+        let framed = &render_turntable(&model, &view).unwrap()[0];
+        let body_only = coverage(framed);
+        assert!(whole < 0.2, "whole: the spike sets the scale: {whole}");
+        assert!(body_only > 0.6, "body: the cube fills the frame: {body_only}");
+        // A model with nothing sticking out is framed as before.
+        let plain = Model { meshes: vec![cube(1.0, 0)], materials: one_material([200, 200, 200, 255], false) };
+        let a = render_turntable(&plain, &front_view(1, 32)).unwrap();
+        let mut v = front_view(1, 32);
+        v.framing = Framing::Body;
+        let b = render_turntable(&plain, &v).unwrap();
+        assert_eq!(a, b);
     }
 
     #[test]

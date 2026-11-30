@@ -36,6 +36,8 @@ pub struct MeshInfo {
     pub vertex_data_byte_offset: usize,
     pub vertex_format: String,
     pub position_quantization: String,
+    /// Kiln: the mesh's first entry in the skinning data (0 when the record has none).
+    pub skin_vertex_offset: usize,
 }
 
 /// One material slot of a RenderModel record.
@@ -60,6 +62,12 @@ pub struct RenderModelInfo {
     /// The meshes of LOD 0 (every mesh when the record has no LODs).
     pub lod0: Range<usize>,
     pub materials: Vec<MaterialSlot>,
+    /// Kiln: the skeleton (a ModelHierarchyResource's GUID), None for a model without one.
+    pub hierarchy: Option<String>,
+    /// Kiln: the model's joint i is the hierarchy's joint skinning_map[i].
+    pub skinning_map: Vec<u16>,
+    /// Kiln: the per-vertex joints and weights in the render data (empty: none).
+    pub skinning_data: Range<usize>,
 }
 
 /// One texture of a RenderMaterialResource record.
@@ -149,6 +157,7 @@ pub fn parse_render_model(record: &Value) -> Result<RenderModelInfo, String> {
                     vertex_data_byte_offset: count(m, "vertexDataByteOffset")?,
                     vertex_format: text(m, "vertexFormat")?,
                     position_quantization: text(m, "positionQuantization")?,
+                    skin_vertex_offset: m.get("skinVertexOffset").and_then(Value::as_u64).unwrap_or(0) as usize,
                 })
             };
             mesh().map_err(|e| format!("meshes[{i}]: {e}"))
@@ -192,6 +201,18 @@ pub fn parse_render_model(record: &Value) -> Result<RenderModelInfo, String> {
         meshes,
         lod0,
         materials,
+        hierarchy: record.get("hierarchy").and_then(Value::as_str).map(str::to_string),
+        skinning_map: match record.get("skinningMap").and_then(Value::as_array) {
+            None => Vec::new(),
+            Some(list) => list
+                .iter()
+                .map(|j| j.as_u64().and_then(|j| u16::try_from(j).ok()).ok_or("skinningMap holds a joint that is not a u16"))
+                .collect::<Result<_, _>>()?,
+        },
+        skinning_data: match record.get("skinningData") {
+            Some(range) if !range.is_null() => byte_range(record, "skinningData")?,
+            _ => 0..0,
+        },
     })
 }
 
@@ -316,6 +337,11 @@ fn snorm10(bits: u32) -> f32 {
 /// LOD 0's meshes, decoded from the render data. Meshes in a vertex format other than PNTCT with x21y21z21_unorm
 /// positions are left out with a note in the second list.
 pub fn decode_lod0(info: &RenderModelInfo, blob: &[u8]) -> Result<(Vec<raster::Mesh>, Vec<String>), String> {
+    decode_lod0_meshes(info, blob).map(|(meshes, _, notes)| (meshes, notes))
+}
+
+/// Kiln: LOD 0's meshes as `decode_lod0` gives them, with the index of the record's mesh each came from.
+pub fn decode_lod0_meshes(info: &RenderModelInfo, blob: &[u8]) -> Result<(Vec<raster::Mesh>, Vec<usize>, Vec<String>), String> {
     if info.vertex_data.end > blob.len() || info.index_data.end > blob.len() {
         return Err(format!(
             "the render data is {} bytes, the record names vertices to {} and indices to {}",
@@ -332,6 +358,7 @@ pub fn decode_lod0(info: &RenderModelInfo, blob: &[u8]) -> Result<(Vec<raster::M
         n => return Err(format!("{n} bytes of index data for {all_indices} indices: neither u16 nor u32")),
     };
     let mut meshes = Vec::new();
+    let mut from = Vec::new();
     let mut notes = Vec::new();
     for i in info.lod0.clone() {
         let m = &info.meshes[i];
@@ -396,8 +423,27 @@ pub fn decode_lod0(info: &RenderModelInfo, blob: &[u8]) -> Result<(Vec<raster::M
             })
             .collect::<Result<Vec<_>, _>>()?;
         meshes.push(raster::Mesh { positions, normals, uvs, colors, triangles, material: m.material_index });
+        from.push(i);
     }
-    Ok((meshes, notes))
+    Ok((meshes, from, notes))
+}
+
+/// Kiln: the skinning of a decoded mesh (record mesh `i`, as `decode_lod0_meshes` names it): None when the model has
+/// no skinning data. The data must hold 8 bytes a vertex for every mesh of the model.
+pub fn decode_mesh_skin(info: &RenderModelInfo, blob: &[u8], i: usize) -> Result<Option<super::pose::Skin>, String> {
+    if info.skinning_data.is_empty() {
+        return Ok(None);
+    }
+    if info.skinning_data.end > blob.len() {
+        return Err(format!("the skinning data runs to {} of {} bytes", info.skinning_data.end, blob.len()));
+    }
+    let m = info.meshes.get(i).ok_or_else(|| format!("no mesh {i}"))?;
+    let ends: Option<Vec<usize>> = info.meshes.iter().map(|m| m.skin_vertex_offset.checked_add(m.vertex_count)).collect();
+    let total = ends.ok_or("a mesh's skinned vertices run past any skinning data")?.into_iter().max().unwrap_or(0);
+    if total.checked_mul(8) != Some(info.skinning_data.len()) {
+        return Err(format!("{} bytes of skinning data for {total} vertices: not 8 a vertex", info.skinning_data.len()));
+    }
+    super::pose::decode_skin(&blob[info.skinning_data.clone()], m.skin_vertex_offset, m.vertex_count).map(Some)
 }
 
 #[cfg(test)]

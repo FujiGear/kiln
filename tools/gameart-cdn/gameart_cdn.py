@@ -7,6 +7,9 @@ They live in the lane's out/ folder and in the kiln-gameart R2 bucket.
 
     python3 tools/gameart-cdn/gameart_cdn.py pack --art ~/.local/share/kiln/editor-assets \\
         --catalog ~/.local/share/kiln/catalog/client.json --out <dir> [--server-steam-build 26430253]
+    python3 tools/gameart-cdn/gameart_cdn.py pack --kinds creatures --game <client folder> \\
+        --portraits <kiln-portraits> --out <dir> [--skip <file>]
+    python3 tools/gameart-cdn/gameart_cdn.py sheet <dir>/<build> --out sheet.html
     python3 tools/gameart-cdn/gameart_cdn.py upload <dir>/<build> [--check | --go]
 
 `pack` reads a launcher's game-art folder (icons/<debug>_icon.webp, names/names.json, .source.json; read only) and
@@ -17,8 +20,18 @@ Kiln's catalog of the same build (sections.items: every registered item), and wr
     publish.json                              what builds.json gets per kind
     report.json                               counts, missing items, duplicates, sizes
 
-Kinds: items (by the item's debug name, as item_search answers; 96 px and a 48 px variant) and names (one JSON per
-language: items by item number, knowledge, skills, and creatures by template name where names.json has them).
+Kinds: items (by the item's debug name, as item_search answers; 96 px and a 48 px variant), names (one JSON per
+language: items by item number, knowledge, skills, and creatures by template name where names.json has them) and
+creatures (portraits by template name, as creature_catalog answers; 256 px and 128 and 64 px variants).
+
+`--kinds creatures` draws every template of Kiln's creature survey (native/services/creatures/catalog_data.inc, the
+rows creature_catalog serves) that has a render model, with the offline renderer (gpl/kiln-eml `kiln-portraits`, in
+its "pack" style: the creature in the first frame of its idle animation) from the game folder given (read only), 32 at
+a time into a scratch cache it removes, then makes lossless WebP at 256, 128 and 64 px. The build is the game's data
+build (the first part of its .kfc version); with --art too, the art's build must be the same. Templates without a
+model, ones the renderer could not draw and ones on the --skip list (one template name a line, # comments) are the
+manifest's `missing`: the admin pages show their type glyph. `sheet` writes a contact sheet (HTML, every portrait with
+its name) of a pack's creatures for the owner's look before an upload.
 
 `upload` is a dry run unless --go: it lists what would be written. --check also asks the bucket (HEAD) what is there.
 First, even in a dry run, it checks the pack itself: every blob is the sha256 its name says, every manifest is its
@@ -41,6 +54,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.error
 import urllib.parse
@@ -48,11 +62,18 @@ import urllib.request
 from pathlib import Path
 
 TOOL = "tools/gameart-cdn 1"
+HERE = Path(__file__).resolve().parent
 # the Worker's rules (services/asset-api/src/kinds.ts): kept equal by test_rules_match_the_worker
 GAME_ID = re.compile(r"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}$")
 LANG_ID = re.compile(r"^[a-z]{2}-[a-z]{2}$")
 DATA_BUILD = re.compile(r"^[0-9]{1,12}$")
 ITEM_SIZES = [96, 48]
+CREATURE_SIZES = [256, 128, 64]
+# the renderer's limit per run (gpl/kiln-eml portrait_export MAX_ITEMS); its cache holds 128 folders, so each batch's are
+# removed once copied out
+PORTRAIT_BATCH = 32
+ZERO_GUID = "00000000-0000-0000-0000-000000000000"
+CREATURE_KINDS = {1: "enemy", 2: "wildlife", 3: "animal", 4: "villager"}
 CONTENT_TYPES = {"webp": "image/webp", "json": "application/json; charset=utf-8"}
 IMMUTABLE = re.compile(r"^(blobs/[0-9a-f]{64}\.[a-z]+|v1/[a-z]+/[0-9]{1,12}/manifest\.json)$")
 
@@ -207,12 +228,214 @@ def pack_names(pack: Pack, names: dict, generated: str, game: dict) -> dict:
             "bytes": sum(e["size"] for e in entries.values())}
 
 
+# ------------------------------------------------------------------------------------------------------------ creatures
+
+
+def read_creature_catalog(path: Path) -> list[dict]:
+    """The rows of Kiln's creature survey (catalog_data.inc): { guid, template name, display name, kind, flags, faction,
+    level, level max, enemy class, arsenal, loot labels, loot min, loot max, xp mod, scale, model, animation graph }."""
+    token = re.compile(r'"((?:[^"\\]|\\.)*)"|([-+0-9.a-fA-Fx]+)f?')
+    rows = []
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        fields = [q if q or not b else b for q, b in token.findall(line.strip("{},"))]
+        if len(fields) != 17:
+            raise ValueError(f"{path}:{n}: {len(fields)} fields, not 17")
+        rows.append({"guid": fields[0], "name": fields[1], "display": fields[2], "kind": CREATURE_KINDS.get(int(fields[3], 0), fields[3]),
+                     "model": fields[15], "graph": fields[16]})
+    return rows
+
+
+def kfc_version(game: Path, name: str = "enshrouded") -> str:
+    """The version string in a .kfc's header ('1287369|^/game38/branches/release_1.0|2026-11-04T11:17:54.051725Z')."""
+    import struct
+
+    with open(game / f"{name}.kfc", "rb") as f:
+        head = f.read(24)
+        if len(head) < 24 or struct.unpack_from("<I", head)[0] != 0x3443464B:  # KFC4
+            raise ValueError(f"{game / name}.kfc is not a KFC4 archive")
+        offset, count = struct.unpack_from("<II", head, 16)  # the version's location, relative to itself
+        if count > 256:
+            raise ValueError(f"{game / name}.kfc: a version of {count} bytes")
+        f.seek(16 + offset)
+        return f.read(count).decode("utf-8")
+
+
+def steam_build(game: Path) -> str | None:
+    """The installed Steam build of the game folder (steamapps/appmanifest_1203620.acf's buildid), if it says."""
+    acf = game.parent.parent / "appmanifest_1203620.acf"
+    m = re.search(r'"buildid"\s+"(\d+)"', acf.read_text(encoding="utf-8", errors="replace")) if acf.is_file() else None
+    return m.group(1) if m else None
+
+
+def portrait_webps(png: bytes) -> list[tuple[bytes, int, int]]:
+    """A portrait PNG as lossless WebP at CREATURE_SIZES (scaled in premultiplied alpha: no dark fringes)."""
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(png))
+    im.load()
+    rgba = im.convert("RGBA")
+    out = []
+    for size in CREATURE_SIZES:
+        pic = rgba if rgba.size == (size, size) else rgba.convert("RGBa").resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+        buf = io.BytesIO()
+        pic.save(buf, "WEBP", lossless=True, quality=100, method=6, exact=False)
+        out.append((buf.getvalue(), size, size))
+    return out
+
+
+def portrait_flaw(png: bytes) -> str | None:
+    """Why a drawn portrait is not one to publish: nothing visible (posed edge-on or scaled away), or no colour at all
+    (an effect creature's untextured stand-in, drawn in the renderer's plain grey)."""
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    seen = [(r, g, b) for r, g, b, a in im.getdata() if a >= 128]
+    if len(seen) < 16:
+        return "nothing visible in its idle pose"
+    if all(max(c) - min(c) < 3 for c in seen):
+        return "drawn without a texture (an effect's stand-in model)"
+    return None
+
+
+def render_portraits(renderer: list[str], game: Path, cache: Path, items: list[dict]) -> dict:
+    """One run of the renderer: its reply (code, message, items)."""
+    import subprocess
+
+    req = cache.parent / "request.json"
+    req.write_text(json.dumps({"game_dir": str(game), "file_name": "enshrouded", "cache_dir": str(cache), "items": items}), encoding="utf-8")
+    r = subprocess.run([*renderer, str(req)], capture_output=True, text=True, timeout=900)
+    try:
+        reply = json.loads(r.stdout)
+    except ValueError:
+        raise RuntimeError(f"the renderer answered no JSON (exit {r.returncode}): {(r.stderr or r.stdout)[-400:]}") from None
+    if reply.get("code") not in (0, 4):  # 4: some items failed (each says why)
+        raise RuntimeError(f"the renderer refused the run (code {reply.get('code')}): {reply.get('message')}")
+    return reply
+
+
+def pack_creatures(pack: Pack, renderer: list[str], game: Path, rows: list[dict], skip: set[str], generated: str, game_info: dict,
+                   jobs: int = 4, log=print) -> dict:
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    missing: dict[str, str] = {}
+    todo: list[dict] = []
+    seen: set[str] = set()
+    for row in rows:
+        name = row["name"]
+        if name in seen:
+            continue
+        seen.add(name)
+        if not GAME_ID.match(name):
+            missing[name] = "a name the API does not serve"
+        elif name in skip:
+            missing[name] = "on the skip list"
+        elif row["model"] in ("", ZERO_GUID):
+            missing[name] = "no render model (built from character presets at run time)" if row["kind"] == "villager" else "no render model"
+        else:
+            todo.append(row)
+    entries, info = {}, {}
+    full_bytes = small_bytes = 0
+    scratch = Path(tempfile.mkdtemp(prefix="kiln-portraits-"))
+    try:
+        cache = scratch / "cache"
+        cache.mkdir()
+        for start in range(0, len(todo), PORTRAIT_BATCH):
+            batch = todo[start:start + PORTRAIT_BATCH]
+            keys = {f"c{start + i:04d}": row for i, row in enumerate(batch)}
+            items = [{"key": k, "template": row["guid"], "frames": 1, "size": CREATURE_SIZES[0], "style": "pack"} for k, row in keys.items()]
+            reply = render_portraits(renderer, game, cache, items)
+            drawn = []
+            for it in reply.get("items", []):
+                row = keys.get(it.get("key") or "")
+                if row is None:
+                    continue
+                if it.get("status") in ("drawn", "current") and (cache / it["key"] / "00.png").is_file():
+                    png = (cache / it["key"] / "00.png").read_bytes()
+                    flaw = portrait_flaw(png)
+                    if flaw:
+                        missing[row["name"]] = flaw
+                    else:
+                        drawn.append((row, png, it))
+                else:
+                    missing[row["name"]] = f"not drawn: {it.get('error') or it.get('status')}"
+            for row in keys.values():
+                if row["name"] not in missing and not any(d[0] is row for d in drawn):  # an item the reply left out
+                    missing[row["name"]] = "not drawn: the renderer did not answer for it"
+            with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+                webps = list(pool.map(lambda d: portrait_webps(d[1]), drawn))
+            for (row, _, it), sizes in zip(drawn, webps):
+                name = row["name"]
+                (full, w, h), *variants = sizes
+                e = {"file": f"{name}.webp", "sha256": pack.blob(full, "webp"), "size": len(full), "type": "image/webp", "w": w, "h": h}
+                vs = {}
+                for (data, vw, vh), size in zip(variants, CREATURE_SIZES[1:]):
+                    vs[str(size)] = {"file": f"{name}@{size}.webp", "sha256": pack.blob(data, "webp"), "size": len(data), "type": "image/webp", "w": vw, "h": vh}
+                    small_bytes += len(data)
+                e["variants"] = vs
+                full_bytes += len(full)
+                entries[name] = e
+                info[name] = {"display": row["display"], "kind": row["kind"], "template": row["guid"], "model": it.get("name"),
+                              "pose": it.get("pose"), "notes": it.get("notes") or []}
+            for k in keys:
+                shutil.rmtree(cache / k, ignore_errors=True)
+            log(f"  creatures: {min(start + PORTRAIT_BATCH, len(todo))}/{len(todo)} rendered")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    for row in rows:
+        if row["name"] in missing:
+            info.setdefault(row["name"], {"display": row["display"], "kind": row["kind"], "template": row["guid"], "missing": missing[row["name"]]})
+    pack.manifest("creatures", {
+        "format": 1, "kind": "creatures", "build": pack.build, "generated": generated, "tool": TOOL, "game": game_info,
+        "sizes": CREATURE_SIZES, "count": len(entries), "entries": dict(sorted(entries.items())), "missing": sorted(missing),
+    })
+    reasons: dict[str, int] = {}
+    for why in missing.values():
+        reasons[why.split(":")[0]] = reasons.get(why.split(":")[0], 0) + 1
+    return {
+        "templates": len(seen), "portraits": len(entries), "missing": dict(sorted(missing.items())), "missingReasons": reasons,
+        # drawn as stored: no idle animation read (a static model, no graph, an animation for another skeleton)
+        "unposed": sorted(n for n in entries if not info[n].get("pose")),
+        "bytesFull": full_bytes, "bytesVariants": small_bytes, "creatures": dict(sorted(info.items())),
+    }
+
+
+def read_skip(path: str | None) -> set[str]:
+    if not path:
+        return set()
+    lines = Path(path).expanduser().read_text(encoding="utf-8").splitlines()
+    return {ln.split("#", 1)[0].strip() for ln in lines} - {""}
+
+
 def cmd_pack(a) -> int:
-    art = Path(a.art).expanduser()
-    source = read_json(art / ".source.json")
-    build = str((source.get("game") or {}).get("build") or "")
+    kinds = set(a.kinds.split(","))
+    unknown = kinds - {"items", "names", "creatures"}
+    if unknown:
+        print(f"unknown kinds: {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 2
+    art = Path(a.art).expanduser() if a.art else None
+    if art is None and kinds & {"items", "names"}:
+        print("items and names are packed from a game-art folder: give --art", file=sys.stderr)
+        return 2
+    source = read_json(art / ".source.json") if art else {}
+    game_path = a.game or (source.get("game") or {}).get("path")
+    game_dir = Path(game_path).expanduser() if game_path else None
+    kfc = None
+    if "creatures" in kinds:
+        if not a.portraits or game_dir is None or not (game_dir / "enshrouded.kfc").is_file():
+            print("creatures are drawn from the game: give --portraits <kiln-portraits> and --game <client folder> (or --art from it)", file=sys.stderr)
+            return 2
+        kfc = kfc_version(game_dir)
+    build = str((source.get("game") or {}).get("build") or "") if art else (kfc or "").split("|")[0]
     if not DATA_BUILD.match(build):
-        print(f"{art}/.source.json names no data build (game.build): only art extracted from a game can be packed", file=sys.stderr)
+        where = f"{art}/.source.json names" if art else f"{game_dir}/enshrouded.kfc's version names"
+        print(f"{where} no data build: only art extracted from a game can be packed", file=sys.stderr)
+        return 2
+    if kfc is not None and kfc.split("|")[0] != build:
+        print(f"the game is data build {kfc.split('|')[0]}, the art {build}: extract the art again or pack the kinds apart", file=sys.stderr)
         return 2
     catalog = read_json(Path(a.catalog).expanduser()) if a.catalog else None
     if catalog is not None:
@@ -225,22 +448,33 @@ def cmd_pack(a) -> int:
         print(f"{root} is not empty: remove it first (a pack is made in one go)", file=sys.stderr)
         return 2
     pack = Pack(root, build)
-    generated = source.get("extracted") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    game = game_of(source, a.server_steam_build)
-    report = {"format": 1, "build": build, "generated": generated, "game": game, "kinds": {}}
-    kinds = set(a.kinds.split(","))
+    if source:
+        generated = source.get("extracted") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        game_info = game_of(source, a.server_steam_build)
+    else:
+        # a re-pack of the same game is the same bytes: the data's own time, not the clock's
+        stamp = (kfc or "").split("|")[-1]
+        m = re.match(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", stamp)
+        generated = f"{m.group(1)}Z" if m else dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        game_info = game_of({"game": {"kfcVersion": kfc, "steamBuild": steam_build(game_dir)}}, a.server_steam_build)
+    report = {"format": 1, "build": build, "generated": generated, "game": game_info, "kinds": {}}
     if "items" in kinds:
-        report["kinds"]["items"] = pack_items(pack, art, catalog, generated, game, variants=not a.no_variants)
-    names_file = art / "names" / "names.json"
+        report["kinds"]["items"] = pack_items(pack, art, catalog, generated, game_info, variants=not a.no_variants)
+    names_file = art / "names" / "names.json" if art else None
     if "names" in kinds and (a.names or names_file.is_file()):
-        report["kinds"]["names"] = pack_names(pack, read_json(Path(a.names).expanduser() if a.names else names_file), generated, game)
+        report["kinds"]["names"] = pack_names(pack, read_json(Path(a.names).expanduser() if a.names else names_file), generated, game_info)
+    if "creatures" in kinds:
+        rows = read_creature_catalog(Path(a.creatures).expanduser())
+        renderer = a.portraits if isinstance(a.portraits, list) else [str(Path(a.portraits).expanduser())]
+        report["kinds"]["creatures"] = pack_creatures(pack, renderer, game_dir, rows, read_skip(a.skip), generated, game_info, jobs=a.jobs,
+                                                      log=lambda m: print(m, file=sys.stderr))
     report["blobs"] = len(pack.blob_bytes)
     report["bytes"] = sum(pack.blob_bytes.values()) + sum(p.stat().st_size for p in (pack.bucket / "v1").rglob("manifest.json"))
     publish = {"format": 1, "build": build, "kinds": {}}
     for kind, r in report["kinds"].items():
         m = pack.bucket / "v1" / kind / build / "manifest.json"
         doc = read_json(m)
-        publish["kinds"][kind] = {"build": build, "generated": generated, "count": doc["count"], "game": game,
+        publish["kinds"][kind] = {"build": build, "generated": generated, "count": doc["count"], "game": game_info,
                                   "bytes": sum(e["size"] + sum(v["size"] for v in e.get("variants", {}).values()) for e in doc["entries"].values())}
     (root / "publish.json").write_bytes(canon_json(publish))
     (root / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -252,7 +486,88 @@ def cmd_pack(a) -> int:
     nm = report["kinds"].get("names")
     if nm:
         print(f"names: {nm['languages']} languages, {nm['sections']}, {nm['bytes'] / 1048576:.1f} MiB")
+    cr = report["kinds"].get("creatures")
+    if cr:
+        why = ", ".join(f"{n} {k}" for k, n in sorted(cr["missingReasons"].items()))
+        print(f"creatures: {cr['portraits']} portraits of {cr['templates']} templates ({len(cr['missing'])} missing: {why or 'none'}), "
+              f"{len(cr['unposed'])} not posed; {cr['bytesFull'] / 1048576:.1f} MiB + {cr['bytesVariants'] / 1048576:.1f} MiB variants")
     print(f"pack {root}: {report['blobs']} blobs, {report['bytes'] / 1048576:.1f} MiB")
+    return 0
+
+
+def cmd_sheet(a) -> int:
+    """A contact sheet of a pack's creatures: every portrait at 128 px with the picker's 64 px beside it, its template name,
+    game name, kind and pose; then the templates without one and why. Pictures are linked from the pack, not copied."""
+    import html
+    import os
+
+    root = Path(a.pack).expanduser()
+    report = read_json(root / "report.json")
+    build = report["build"]
+    m = root / "bucket" / "v1" / "creatures" / build / "manifest.json"
+    if not m.is_file():
+        print(f"{root} has no creatures manifest", file=sys.stderr)
+        return 2
+    doc = read_json(m)
+    info = report["kinds"]["creatures"]["creatures"]
+    missing = report["kinds"]["creatures"]["missing"]
+    out = Path(a.out).expanduser()
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    def src(f: dict) -> str:
+        blob = root / "bucket" / "blobs" / f"{f['sha256']}.webp"
+        return html.escape(Path(os.path.relpath(blob, out.parent)).as_posix(), quote=True)
+
+    order = {"enemy": 0, "wildlife": 1, "animal": 2, "villager": 3}
+    names = sorted(doc["entries"], key=lambda n: (order.get(info.get(n, {}).get("kind"), 9), n.lower()))
+    cards = []
+    for n in names:
+        e, i = doc["entries"][n], info.get(n, {})
+        notes = "; ".join(i.get("notes") or [])
+        pose = (i.get("pose") or "").split(" ", 1)[-1].strip("()") or "not posed"
+        flag = "" if i.get("pose") else " bind"
+        cards.append(
+            f'<figure class="c{flag}" data-k="{html.escape((n + " " + (i.get("display") or "") + " " + (i.get("kind") or "")).lower(), quote=True)}">'
+            f'<div class="p"><img src="{src(e["variants"]["128"])}" width="128" height="128" loading="lazy" alt="">'
+            f'<img class="s" src="{src(e["variants"]["64"])}" width="64" height="64" loading="lazy" alt=""></div>'
+            f'<figcaption><b>{html.escape(n)}</b><span>{html.escape(i.get("display") or "")}</span>'
+            f'<i>{html.escape(i.get("kind") or "")} · {html.escape(pose)}</i>'
+            + (f'<small>{html.escape(notes)}</small>' if notes else "") + "</figcaption></figure>")
+    gone = "".join(f"<li><b>{html.escape(n)}</b> {html.escape((info.get(n) or {}).get('kind') or '')}: {html.escape(why)}</li>"
+                   for n, why in sorted(missing.items(), key=lambda x: (x[1], x[0].lower())))
+    page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Creature portraits, data build {build}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body {{ background: #15171c; color: #d8dbe2; font: 13px/1.35 system-ui, sans-serif; margin: 24px; }}
+h1 {{ font-size: 20px; margin: 0 0 4px; }} p {{ margin: 4px 0 12px; color: #9aa0ab; }}
+input {{ background: #22252d; color: #eee; border: 1px solid #3a3f4a; border-radius: 6px; padding: 6px 10px; width: 320px; }}
+label {{ margin-left: 16px; color: #9aa0ab; }}
+.g {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 10px; margin-top: 14px; }}
+.c {{ margin: 0; background: #1d2027; border: 1px solid #2a2e37; border-radius: 8px; padding: 8px; }}
+.c.bind {{ border-color: #8a5a2a; }}
+.p {{ display: flex; align-items: flex-end; gap: 6px; background: repeating-conic-gradient(#262a33 0 25%, #20232b 0 50%) 0 0 / 16px 16px; border-radius: 6px; padding: 4px; }}
+.s {{ border: 1px solid #3a3f4a; border-radius: 4px; background: #2c3039; }}
+figcaption {{ display: flex; flex-direction: column; margin-top: 6px; word-break: break-all; }}
+figcaption span {{ color: #c9b98a; }} figcaption i {{ color: #8a909b; font-style: normal; }} small {{ color: #b9895a; }}
+ul {{ columns: 2; color: #9aa0ab; }} .hide {{ display: none; }}
+</style></head><body>
+<h1>Creature portraits, data build {build}</h1>
+<p>{doc['count']} portraits of {report['kinds']['creatures']['templates']} templates; {len(missing)} without one (they keep the type glyph).
+Each shows the 128 px picture and the 64 px the creature pickers use. An orange frame: not posed, drawn as stored (no idle animation read).
+Made by tools/gameart-cdn {html.escape(doc.get('tool') or '')} from the game's files; nothing is uploaded until the owner OKs it.</p>
+<input id="q" placeholder="filter: name, game name or kind" autofocus><label><input type="checkbox" id="b"> not posed only</label>
+<div class="g" id="g">{''.join(cards)}</div>
+<h2>Without a portrait ({len(missing)})</h2><ul>{gone}</ul>
+<script>
+const q = document.getElementById('q'), b = document.getElementById('b');
+function f() {{ const t = q.value.toLowerCase().trim();
+  for (const c of document.querySelectorAll('.c')) c.classList.toggle('hide', !!(t && !c.dataset.k.includes(t)) || (b.checked && !c.classList.contains('bind'))); }}
+q.addEventListener('input', f); b.addEventListener('change', f);
+</script></body></html>
+"""
+    out.write_text(page, encoding="utf-8")
+    print(f"sheet {out}: {doc['count']} portraits, {len(missing)} without one")
     return 0
 
 
@@ -498,13 +813,22 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="gameart_cdn.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pack", help="make a pack from a game-art folder")
-    p.add_argument("--art", required=True, help="the launcher's editor-assets folder (read only)")
+    p.add_argument("--art", help="the launcher's editor-assets folder (read only): items and names")
     p.add_argument("--catalog", help="Kiln's catalog of the same build (client.json or server.json): which items exist")
     p.add_argument("--names", help="a names.json other than <art>/names/names.json (one with creatures, say)")
     p.add_argument("--out", required=True, help="the packs' folder: the pack goes into <out>/<build>/")
     p.add_argument("--kinds", default="items,names")
     p.add_argument("--server-steam-build", help="the dedicated server's Steam build of the same data build (recorded only)")
     p.add_argument("--no-variants", action="store_true", help="no 48 px item icons")
+    p.add_argument("--game", help="creatures: the client's game folder (read only; else the art's game path)")
+    p.add_argument("--portraits", help="creatures: the offline renderer (gpl/kiln-eml: cargo build --release -p kiln-eml --bin kiln-portraits)")
+    p.add_argument("--creatures", default=str(HERE.parent.parent / "native/services/creatures/catalog_data.inc"),
+                   help="creatures: Kiln's creature survey (default: this checkout's native/services/creatures/catalog_data.inc)")
+    p.add_argument("--skip", help="creatures: a file of template names (one a line, # comments) to leave out; they keep their glyph")
+    p.add_argument("--jobs", type=int, default=4, help="creatures: WebP encodes at a time (default 4)")
+    sh = sub.add_parser("sheet", help="a contact sheet (HTML) of a pack's creature portraits, for the owner's look")
+    sh.add_argument("pack", help="<out>/<build>")
+    sh.add_argument("--out", required=True, help="the HTML file to write (its pictures are the pack's blobs, linked relatively)")
     u = sub.add_parser("upload", help="upload a pack to R2 (a dry run unless --go)")
     u.add_argument("pack", help="<out>/<build>")
     u.add_argument("--bucket", default="kiln-gameart")
@@ -514,7 +838,7 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--go", action="store_true", help="upload")
     u.add_argument("--jobs", type=int, default=16, help="requests at a time (default 16)")
     a = ap.parse_args(argv)
-    return cmd_pack(a) if a.cmd == "pack" else cmd_upload(a)
+    return {"pack": cmd_pack, "sheet": cmd_sheet, "upload": cmd_upload}[a.cmd](a)
 
 
 if __name__ == "__main__":
