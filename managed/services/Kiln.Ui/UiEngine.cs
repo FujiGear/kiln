@@ -333,6 +333,7 @@ internal static unsafe class UiEngine
         // kiln.screen's backdrop, asked for by Kiln.Ui: one more frame after the last window or the menu closes, which lets go of it
         // (kiln.ui draws no frame without demand, and the backdrop would stay on the world with nothing open)
         if (UiBackdrop.Holding) demand++;
+        demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
@@ -382,7 +383,9 @@ internal static unsafe class UiEngine
         var menuCompleted = false;
         try
         {
-            switch (host)
+            // the redesign's full-screen shell for every way in (KilnShell.cs); the hosts below on an older kiln.ui
+            if (KilnShell.Usable(ui)) KilnShell.Frame(ui, host, page);
+            else switch (host)
             {
                 case MenuHost.GamePage:
                     GamePageHost.Draw(ui, page);
@@ -475,6 +478,10 @@ internal static unsafe class UiEngine
 
     /// <summary>The id of the armed capture box, or null.</summary>
     internal static string? CaptureId => _box?.Id;
+
+    /// <summary>A "press a key" waits (the Keys tab's rebind or a capture box): its key, Escape and B are its own (the Kiln
+    /// shell's pages hold the keys meanwhile, so the press that ends it is not also Back).</summary>
+    internal static bool WaitsForKey => _remapping is not null || _box is not null;
 
     /// <summary>The armed box <paramref name="id"/> was drawn this frame.</summary>
     internal static void CaptureDrawn(string id)
@@ -809,6 +816,7 @@ internal static unsafe class UiEngine
         }
         // A text field blocks presses, but a hold that started before it still needs its release.
         if (k.TextInput != 0 && down) return false;
+        if (KilnShell.Key(k.Vk, mods, down, k.Repeat != 0, pad)) return true;  // the Kiln shell: Q / E, letters for its pages
         // Escape closes the top Kiln screen (the game does not see it: Kiln has the keyboard while a screen is open)
         if (k.Vk == 0x1B && down && k.Repeat == 0 && !Ui.MenuOpen)
         {

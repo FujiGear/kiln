@@ -52,6 +52,13 @@ public sealed unsafe partial class UiDraw
 
     private static bool Has(uint result, uint bit) => (result & bit) != 0;
 
+    // An interactive widget's result, noted for the Kiln shell (UiWidgets.HeldBack: a widget that had Esc / B).
+    private uint Noted(uint result)
+    {
+        UiWidgets.Note(FrameNumber, result);
+        return result;
+    }
+
     // ---- layout and state ----
 
     /// <summary>
@@ -101,7 +108,7 @@ public sealed unsafe partial class UiDraw
         var w = W;
         if (w == null) return false;
         var id = Utf8.Of(label);
-        var r = w->Button(id, Shown(id, label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->Button(id, Shown(id, label), (uint)kind, options.Width, options.Flags, Utf8.Of(options.Error)));
         return Has(r, WidgetsNative.Clicked);
     }
 
@@ -122,7 +129,7 @@ public sealed unsafe partial class UiDraw
         var shown = Shown(id, label);
         // only an id: the state's word in the player's language (kiln.ui's own fallback is English)
         if (shown.Len == 0) shown = Utf8.Of(value ? KilnText.T("widgets.on") : KilnText.T("widgets.off"));
-        var r = w->Toggle(id, shown, &v, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->Toggle(id, shown, &v, options.Flags, Utf8.Of(options.Error)));
         value = v != 0;
         return Has(r, WidgetsNative.Changed);
     }
@@ -140,7 +147,7 @@ public sealed unsafe partial class UiDraw
         NextWidth(options.Width);
         var v = value ? (byte)1 : (byte)0;
         var id = Utf8.Of(label);
-        var r = w->Check(id, Shown(id, label), &v, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->Check(id, Shown(id, label), &v, options.Flags, Utf8.Of(options.Error)));
         value = v != 0;
         return Has(r, WidgetsNative.Changed);
     }
@@ -169,8 +176,8 @@ public sealed unsafe partial class UiDraw
         NextWidth(options.Width);
         var v = value;
         var id = Utf8.Of(label);
-        var r = w->Slider(id, Shown(id, label), &v, min, max, step, Utf8.Of(WidgetsNative.SliderFormat(format)), options.Flags,
-            Utf8.Of(options.Error));
+        var r = Noted(w->Slider(id, Shown(id, label), &v, min, max, step, Utf8.Of(WidgetsNative.SliderFormat(format)), options.Flags,
+            Utf8.Of(options.Error)));
         value = v;
         return Has(r, WidgetsNative.Changed);
     }
@@ -191,7 +198,7 @@ public sealed unsafe partial class UiDraw
         var list = WidgetsNative.Strings(choices);
         var i = index;
         var id = Utf8.Of(label);
-        var r = w->Dropdown(id, Shown(id, label), &i, list, (uint)choices.Count, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->Dropdown(id, Shown(id, label), &i, list, (uint)choices.Count, options.Flags, Utf8.Of(options.Error)));
         index = i;
         return Has(r, WidgetsNative.Changed);
     }
@@ -220,7 +227,7 @@ public sealed unsafe partial class UiDraw
         uint r;
         var id = Utf8.Of(label);
         fixed (byte* p = _textBuf)
-            r = w->TextField(id, Shown(id, label), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error));
+            r = Noted(w->TextField(id, Shown(id, label), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error)));
         if (!whole || !Has(r, WidgetsNative.Changed)) return false;
         text = ReadBack(_textBuf, maxBytes);
         return true;
@@ -249,7 +256,7 @@ public sealed unsafe partial class UiDraw
         var flags = options.Flags | (whole ? 0 : WidgetsNative.FDisabled);
         uint r;
         fixed (byte* p = _textBuf)
-            r = w->Search(Utf8.Of(id), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error));
+            r = Noted(w->Search(Utf8.Of(id), p, (nuint)(maxBytes + 1), Utf8.Of(placeholder), flags, Utf8.Of(options.Error)));
         if (!whole || !Has(r, WidgetsNative.Changed)) return false;
         text = ReadBack(_textBuf, maxBytes);
         return true;
@@ -276,7 +283,7 @@ public sealed unsafe partial class UiDraw
         NextWidth(options.Width);
         var list = WidgetsNative.Strings(labels);
         var s = selected;
-        var r = w->Tabs(Utf8.Of(id), list, (uint)labels.Count, &s, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->Tabs(Utf8.Of(id), list, (uint)labels.Count, &s, options.Flags, Utf8.Of(options.Error)));
         selected = s;
         return Has(r, WidgetsNative.Changed);
     }
@@ -439,7 +446,7 @@ public sealed unsafe partial class UiDraw
             RowFlags = (row.Chevron ? WidgetsNative.RowChevron : 0) | (row.SmallIcon ? WidgetsNative.RowSmallIcon : 0),
             HeightUnits = row.Height,
         };
-        return Has(w->ListRow(Utf8.Of(id), &n, options.Flags), WidgetsNative.Clicked);
+        return Has(Noted(w->ListRow(Utf8.Of(id), &n, options.Flags)), WidgetsNative.Clicked);
     }
 
     /// <summary>
@@ -458,7 +465,7 @@ public sealed unsafe partial class UiDraw
             Caption = Utf8.Of(card.Caption), Title = Utf8.Of(card.Title), Subtitle = Utf8.Of(card.Subtitle),
             Error = Utf8.Of(options.Error), WidthUnits = options.Width, HeightUnits = card.Height,
         };
-        return Has(w->CardFn(Utf8.Of(id), &n, options.Flags), WidgetsNative.Clicked);
+        return Has(Noted(w->CardFn(Utf8.Of(id), &n, options.Flags)), WidgetsNative.Clicked);
     }
 
     /// <summary>
@@ -473,7 +480,7 @@ public sealed unsafe partial class UiDraw
         var w = W;
         if (w == null) return false;
         NextWidth(options.Width);
-        var r = w->ItemSlot(Utf8.Of(id), ImageHandle(icon, SlotImageUnits), rarity?.Rgba ?? 0, options.Flags, Utf8.Of(options.Error));
+        var r = Noted(w->ItemSlot(Utf8.Of(id), ImageHandle(icon, SlotImageUnits), rarity?.Rgba ?? 0, options.Flags, Utf8.Of(options.Error)));
         return Has(r, WidgetsNative.Clicked);
     }
 

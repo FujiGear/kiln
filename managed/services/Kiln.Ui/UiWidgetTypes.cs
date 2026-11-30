@@ -470,6 +470,38 @@ public static unsafe class UiWidgets
         }
     }
 
+    // ---- Back taken by a widget (the Kiln shell: one press of Esc / B, one effect) ----
+    private static ulong _backFrame;          // the overlay frame _backNow is of
+    private static uint _backNow, _backLast;  // ACTIVE | CANCELLED of the widgets drawn in that frame, and in the one before
+
+    /// <summary>UiDraw's wrappers: a game-look widget answered <paramref name="result"/> in overlay frame
+    /// <paramref name="frame"/> (its ACTIVE and CANCELLED bits are kept for <see cref="HeldBack"/>). Render thread.</summary>
+    internal static void Note(ulong frame, uint result)
+    {
+        Roll(frame);
+        _backNow |= result & (WidgetsNative.Active | WidgetsNative.Cancelled);
+    }
+
+    /// <summary>A game-look widget had this frame's Esc / B: one was held during the previous frame (a drop-down open, a
+    /// field or a slider's number being typed in, a drag, a press: Dear ImGui hands it Esc / B at this frame's start), or one
+    /// answered CANCELLED in this frame (the press closed it). The Kiln shell then takes neither Back nor its section keys
+    /// for that press, for a page's widgets and its confirmation's alike; the next press is the shell's again. Render
+    /// thread, after this frame's widgets drew.</summary>
+    internal static bool HeldBack(ulong frame)
+    {
+        Roll(frame);
+        return (_backLast & WidgetsNative.Active) != 0 || (_backNow & WidgetsNative.Cancelled) != 0;
+    }
+
+    // A new frame: this frame's bits become the last frame's (none when a frame passed without a widget).
+    private static void Roll(ulong frame)
+    {
+        if (frame == _backFrame) return;
+        _backLast = frame == _backFrame + 1 ? _backNow : 0;
+        _backNow = 0;
+        _backFrame = frame;
+    }
+
     /// <summary>The player's controller glyph setting (Kiln.Ui's call, Settings, Kiln; kiln.ui refuses native plugins).</summary>
     internal static bool SetGlyphs(UiGlyphFamily family)
     {

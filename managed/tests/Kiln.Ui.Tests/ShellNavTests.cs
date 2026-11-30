@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: MIT
+// The Kiln shell's model without drawing (ShellNav.cs, ShellHints.cs; lane C1 of the in-game UI redesign): sections and
+// LB / RB wrapping, each section's route stack and focus memory, the B / Esc back order, the open / close / section motion
+// on the design's tokens (and immediate with reduced motion), the hint bar's order per device. No game.
+using Xunit;
+
+#pragma warning disable KILNX033 // the redesign's experimental surface
+
+namespace Kiln.ShellNavTests;
+
+public sealed class SectionTests
+{
+    private static ShellNav Opened(ShellSection? at = null)
+    {
+        var n = new ShellNav();
+        n.Open(at);
+        return n;
+    }
+
+    [Fact]
+    public void StepsWrapThroughTheSixSectionsInRailOrder()
+    {
+        var n = Opened();
+        Assert.Equal(ShellSection.Mods, n.Section);
+        var seen = new List<ShellSection>();
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.True(n.Step(1));
+            seen.Add(n.Section);
+        }
+        Assert.Equal([ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Conflicts, ShellSection.Tools,
+            ShellSection.Mods], seen);
+        Assert.True(n.Step(-1));
+        Assert.Equal(ShellSection.Tools, n.Section);
+    }
+
+    [Fact]
+    public void AnUnlistedSectionIsSkippedAndModsCannotBeUnlisted()
+    {
+        var n = Opened();
+        n.SetListed(ShellSection.Tools, false);
+        n.SetListed(ShellSection.Mods, false);
+        Assert.True(n.IsListed(ShellSection.Mods));
+        Assert.True(n.Step(-1));
+        Assert.Equal(ShellSection.Conflicts, n.Section);
+        Assert.False(n.Go(ShellSection.Tools));
+        Assert.Equal(ShellSection.Conflicts, n.Section);
+        Assert.Equal(ShellSection.Mods, n.Next(ShellSection.Conflicts, 1));
+    }
+
+    [Fact]
+    public void TakingTheShownSectionOffTheRailShowsMods()
+    {
+        var n = Opened(ShellSection.Tools);
+        n.SetListed(ShellSection.Tools, false);
+        Assert.Equal(ShellSection.Mods, n.Section);
+    }
+
+    [Fact]
+    public void NothingStepsWhileClosed()
+    {
+        var n = new ShellNav();
+        Assert.False(n.Step(1));
+        Assert.Equal(ShellSection.Mods, n.Section);
+    }
+
+    [Fact]
+    public void ChoosingTheShownSectionAgainIsAReselectNotASwitch()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.TakeEntry();
+        Assert.False(n.Go(ShellSection.Settings));
+        Assert.Equal(ShellEntry.Reselected, n.TakeEntry());
+        Assert.Equal(ShellEntry.None, n.TakeEntry());
+    }
+
+    [Fact]
+    public void OpenReportsOnceAndKeepsTheLastSection()
+    {
+        var n = Opened(ShellSection.Keys);
+        Assert.Equal(ShellEntry.Opened, n.TakeEntry());
+        Assert.Equal(ShellEntry.None, n.TakeEntry());
+        n.Close();
+        Assert.False(n.IsOpen);
+        n.Open();
+        Assert.Equal(ShellSection.Keys, n.Section);
+        n.Open(ShellSection.Server);
+        Assert.Equal(ShellSection.Server, n.Section);
+    }
+}
+
+public sealed class RouteAndFocusTests
+{
+    private static ShellNav Opened(ShellSection? at = null)
+    {
+        var n = new ShellNav();
+        n.Open(at);
+        return n;
+    }
+
+    [Fact]
+    public void EachSectionKeepsItsRouteAcrossSwitchesAndClosing()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.Push("owner/flame-altars");
+        Assert.Equal(1, n.Depth);
+        Assert.True(n.Go(ShellSection.Keys));
+        Assert.Equal("", n.Route);
+        Assert.True(n.Go(ShellSection.Settings));
+        Assert.Equal("owner/flame-altars", n.Route);
+        n.Close();
+        n.Open();
+        Assert.Equal("owner/flame-altars", n.Route);
+    }
+
+    [Fact]
+    public void ReturningToASectionAsksForItsRememberedControl()
+    {
+        var n = Opened();
+        n.TakeDefaultFocus();
+        n.Focused("mod:hearth-home");
+        Assert.True(n.Go(ShellSection.Keys));
+        Assert.Equal("", n.FocusWanted);  // nothing remembered in Keys yet: the page's default control
+        Assert.True(n.TakeDefaultFocus());
+        n.Focused("bind:2:keys");
+        Assert.True(n.Go(ShellSection.Mods));
+        Assert.Equal("mod:hearth-home", n.FocusWanted);
+        Assert.False(n.TakeFocus("mod:flame-altars"));
+        Assert.False(n.TakeDefaultFocus());
+        Assert.True(n.TakeFocus("mod:hearth-home"));
+        Assert.False(n.TakeFocus("mod:hearth-home"));  // once
+        Assert.True(n.Go(ShellSection.Keys));
+        Assert.True(n.TakeFocus("bind:2:keys"));
+    }
+
+    [Fact]
+    public void ReopeningRestoresTheFocusOfTheSectionItClosedOn()
+    {
+        var n = Opened(ShellSection.Server);
+        n.Focused("window:greeting");
+        n.Close();
+        Assert.Null(n.FocusWanted);
+        n.Open();
+        Assert.True(n.TakeFocus("window:greeting"));
+    }
+
+    [Fact]
+    public void BackFromAFormRestoresTheRowThatOpenedIt()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.Focused("owner:flame-altars");
+        n.Push("owner/flame-altars");
+        Assert.Equal(ShellEntry.Pushed, n.TakeEntry());
+        Assert.True(n.TakeDefaultFocus());  // a form never seen: its first field
+        n.Focused("field:radius");
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false, navVisible: true));
+        Assert.Equal("", n.Route);
+        Assert.Equal(ShellEntry.Returned, n.TakeEntry());
+        Assert.True(n.TakeFocus("owner:flame-altars"));
+        // the form's own field is remembered for the next visit
+        n.Push("owner/flame-altars");
+        Assert.True(n.TakeFocus("field:radius"));
+    }
+
+    [Fact]
+    public void PopToRootLeavesEveryLevel()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.Push("owner/kiln");
+        n.Push("owner/kiln/look");
+        n.PopToRoot();
+        Assert.Equal(0, n.Depth);
+        Assert.False(n.Pop());
+    }
+
+    [Fact]
+    public void ARememberedControlThatNeverShowsGivesWayToTheDefaultThenNothing()
+    {
+        var n = Opened();
+        n.Focused("mod:gone");
+        n.Go(ShellSection.Keys);
+        n.Go(ShellSection.Mods);
+        Assert.Equal("mod:gone", n.FocusWanted);
+        for (var i = 0; i < ShellNav.FocusPatience; i++) n.EndFrame();
+        Assert.Equal("", n.FocusWanted);
+        for (var i = 0; i < ShellNav.FocusPatience; i++) n.EndFrame();
+        Assert.Null(n.FocusWanted);
+    }
+
+    [Fact]
+    public void ThePlayersOwnMoveWinsOverALateRestore()
+    {
+        var n = Opened();
+        n.Focused("mod:a");
+        n.Go(ShellSection.Keys);
+        n.Go(ShellSection.Mods);
+        n.Focused("mod:b");  // the same frame as the ask: ImGui's old focus, the restore still comes
+        Assert.Equal("mod:a", n.FocusWanted);
+        n.EndFrame();
+        n.Focused("mod:b");  // a frame later: the player moved
+        Assert.Null(n.FocusWanted);
+    }
+}
+
+public sealed class BackTests
+{
+    private static ShellNav Opened(ShellSection? at = null)
+    {
+        var n = new ShellNav();
+        n.Open(at);
+        return n;
+    }
+
+    [Fact]
+    public void TheOrderIsModalPageRouteRailClose()
+    {
+        var n = Opened(ShellSection.Settings);
+        n.Push("owner/kiln");
+        n.Focused("field:look");
+        Assert.Equal(ShellBackStep.Modal, n.Back(modalTookIt: true, pageTookIt: true, navVisible: true));
+        Assert.Equal(ShellBackStep.Page, n.Back(false, pageTookIt: true, navVisible: true));
+        Assert.Equal(1, n.Depth);
+        Assert.Equal(ShellBackStep.Popped, n.Back(false, false, true));
+        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
+        Assert.Equal(ShellZone.Rail, n.Zone);
+        Assert.True(n.TakeRailFocus());
+        Assert.False(n.TakeRailFocus());
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false, true));
+        Assert.True(n.IsOpen);  // the caller closes (motion, sound)
+    }
+
+    [Fact]
+    public void AMousePlayersEscClosesFromThePagesRoot()
+    {
+        var n = Opened(ShellSection.Keys);
+        n.Focused("bind:0:keys");
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false, navVisible: false));
+    }
+
+    [Fact]
+    public void FocusOnTheRailClosesOnTheNextBack()
+    {
+        var n = Opened(ShellSection.Tools);
+        n.RailFocused(ShellSection.Tools);
+        Assert.Equal(ShellBackStep.Close, n.Back(false, false, navVisible: true));
+    }
+
+    [Fact]
+    public void FocusThatLeftTheRailForAPageThatDoesNotReportItStepsToTheRailAgain()
+    {
+        // today's pages never report their focus: after Back moved it to the rail and the player went back into the page,
+        // the shell saw the rail lose it (KilnShell.Rail) and the next Back goes to the rail again instead of closing
+        var n = Opened(ShellSection.Keys);
+        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
+        n.LeftRail();  // the rail had not taken the asked focus yet: still on its way there
+        Assert.Equal(ShellZone.Rail, n.Zone);
+        Assert.True(n.TakeRailFocus());
+        n.RailFocused(ShellSection.Keys);
+        n.LeftRail();
+        Assert.Equal(ShellZone.Content, n.Zone);
+        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
+    }
+
+    [Fact]
+    public void BackDoesNothingWhileClosed() => Assert.Equal(ShellBackStep.None, new ShellNav().Back(true, true, true));
+
+    [Fact]
+    public void ASwitchBringsTheFocusBackIntoThePage()
+    {
+        var n = Opened();
+        n.Focused("mod:a");
+        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
+        n.TakeRailFocus();
+        Assert.True(n.Step(1));
+        Assert.Equal(ShellZone.Rail, n.Zone);  // the rail keeps it until the page takes the asked focus
+        Assert.True(n.TakeDefaultFocus());
+        Assert.Equal(ShellZone.Content, n.Zone);
+    }
+}
+
+public sealed class MotionTests
+{
+    private static UiTokens Reduced()
+    {
+        var t = UiGameLook.Defaults();
+        unsafe
+        {
+            for (var i = 0; i < 16; i++)
+                if (i is not 6 and not 8) t.Motion[i] = 0;  // what kiln.ui.theme does with reduced motion (cooldowns stay)
+        }
+        t.Flags |= 1;
+        return new UiTokens(t);
+    }
+
+    [Fact]
+    public void OpeningRisesSixUnitsOver220Milliseconds()
+    {
+        var t = UiGameLook.Tokens;
+        var m = new ShellMotion();
+        Assert.False(m.Visible);
+        m.Open(1000, t);
+        var (a0, d0) = m.Pose(1000, t);
+        Assert.Equal(0, a0, 3);
+        Assert.Equal(6, d0, 3);
+        var (aMid, dMid) = m.Pose(1110, t);
+        Assert.InRange(aMid, 0.5f, 0.99f);  // the standard curve is fast early
+        Assert.Equal(6 * (1 - aMid), dMid, 3);
+        Assert.Equal(ShellMotion.Phase.Opening, m.State);
+        Assert.Equal((1f, 0f), m.Pose(1220, t));
+        Assert.Equal(ShellMotion.Phase.Open, m.State);
+    }
+
+    [Fact]
+    public void ClosingEasesOutOver150Milliseconds()
+    {
+        var t = UiGameLook.Tokens;
+        var m = new ShellMotion();
+        m.Open(0, t);
+        m.Pose(500, t);
+        m.Close(500, t);
+        Assert.True(m.Visible);
+        var (aEarly, _) = m.Pose(530, t);
+        Assert.InRange(aEarly, 0.9f, 1f);  // ease-in: slow at first
+        var (aEnd, dEnd) = m.Pose(650, t);
+        Assert.Equal(0, aEnd, 3);
+        Assert.Equal(6, dEnd, 3);
+        Assert.False(m.Visible);
+    }
+
+    [Fact]
+    public void ACloseDuringTheOpenReversesFromWhereItWas()
+    {
+        var t = UiGameLook.Tokens;
+        var m = new ShellMotion();
+        m.Open(0, t);
+        var (mid, _) = m.Pose(50, t);
+        m.Close(50, t);
+        var (start, _) = m.Pose(50, t);
+        Assert.Equal(mid, start, 3);
+        m.Open(60, t);
+        var (back, _) = m.Pose(60, t);
+        Assert.InRange(back, 0.01f, mid);
+    }
+
+    [Fact]
+    public void ReducedMotionOpensAndClosesAtOnce()
+    {
+        var t = Reduced();
+        var m = new ShellMotion();
+        m.Open(0, t);
+        Assert.Equal(ShellMotion.Phase.Open, m.State);
+        Assert.Equal((1f, 0f), m.Pose(0, t));
+        m.Close(0, t);
+        Assert.Equal(ShellMotion.Phase.Closed, m.State);
+        m.SectionChanged(0);
+        Assert.Equal((1f, 0f), m.SectionPose(0, t));
+    }
+
+    [Fact]
+    public void ANewSectionSettlesFromSixUnitsToTheSide()
+    {
+        var t = UiGameLook.Tokens;
+        var m = new ShellMotion();
+        Assert.Equal((1f, 0f), m.SectionPose(0, t));  // never changed: settled
+        m.SectionChanged(100);
+        var (a0, x0) = m.SectionPose(100, t);
+        Assert.Equal(0.45f, a0, 3);
+        Assert.Equal(6, x0, 3);
+        Assert.Equal((1f, 0f), m.SectionPose(240, t));
+    }
+}
+
+public sealed class HintTests
+{
+    private static readonly ShellHintWords Words = new("Sections", "Move", "Choose", "Back");
+
+    private static string Line(IReadOnlyList<ShellHint> bar) => string.Join(" | ", bar.Select(h => h.Label));
+
+    [Fact]
+    public void KeyboardOrderIsSectionsThePagesChooseBack()
+    {
+        var page = new ShellHintList().Add(ShellHintAction.Search, "Search").Add(ShellHintAction.Scroll, "Scroll")
+            .Add(ShellHintAction.Alt, "Settings", "S");
+        var bar = ShellHints.Compose(ShellDevice.Keyboard, page, Words);
+        Assert.Equal("Sections | Search | Scroll | Settings | Choose | Back", Line(bar));
+        Assert.Equal(["Q", "E"], bar[0].Caps);
+        Assert.Equal(["Ctrl", "F"], bar[1].Caps);
+        Assert.Equal(["S"], bar[3].Caps);
+        Assert.Equal(["Enter"], bar[4].Caps);
+        Assert.Equal(["Esc"], bar[5].Caps);
+    }
+
+    [Fact]
+    public void TheControllerAddsMoveAfterSections()
+    {
+        var page = new ShellHintList().Add(ShellHintAction.Scroll, "Scroll").Add(ShellHintAction.Search, "Search")
+            .Add(ShellHintAction.Move, "Move");
+        var bar = ShellHints.Compose(ShellDevice.Gamepad, page, Words);
+        Assert.Equal("Sections | Move | Scroll | Search | Choose | Back", Line(bar));
+        Assert.Equal(ShellHintAction.Prev, bar[0].Action);
+        Assert.Equal(ShellHintAction.Next, bar[0].With);
+    }
+
+    [Fact]
+    public void APagesConfirmOrBackWordsWinButStayAtTheEnd()
+    {
+        var page = new ShellHintList().Add(ShellHintAction.Back, "Cancel").Add(ShellHintAction.Confirm, "Bind");
+        Assert.Equal("Sections | Bind | Cancel", Line(ShellHints.Compose(ShellDevice.Keyboard, page, Words)));
+    }
+
+    [Fact]
+    public void AModalsHintsReplaceSectionsAndMove()
+    {
+        var page = new ShellHintList().Add(ShellHintAction.Confirm, "Reset").Add(ShellHintAction.Back, "Keep settings");
+        Assert.Equal("Reset | Keep settings", Line(ShellHints.Compose(ShellDevice.Gamepad, page, Words, modal: true)));
+    }
+
+    [Fact]
+    public void TheWidgetSetsHintsPairSectionsAndJoinCaps()
+    {
+        var page = new ShellHintList().Add(ShellHintAction.Search, "Search").Add(ShellHintAction.Alt, "Settings", "S");
+        var bar = ShellHints.Compose(ShellDevice.Keyboard, page, Words);
+        var list = new List<UiHint>();
+        var owner = ShellHints.ToWidgets(bar, list);
+        Assert.Equal(6, list.Count);  // Sections takes two
+        Assert.Equal(new UiHint(UiHintAction.Previous, "", null), list[0]);
+        Assert.Equal(new UiHint(UiHintAction.Next, "Sections", null), list[1]);
+        Assert.Equal(new UiHint(UiHintAction.Search, "Search", null), list[2]);
+        Assert.Equal(new UiHint(UiHintAction.Alt, "Settings", "S"), list[3]);
+        Assert.Equal(UiHintAction.Back, list[5].Action);
+        Assert.Equal([0, 0, 1, 2, 3, 4], owner);
+        var custom = new List<UiHint>();
+        ShellHints.ToWidgets([new ShellHint(ShellHintAction.Search, "Find", "Ctrl Shift F")], custom);
+        Assert.Equal("Ctrl+Shift+F", custom[0].Key);
+    }
+
+    [Fact]
+    public void TheLastDeviceUsedWins()
+    {
+        var d = new ShellDeviceTracker();
+        Assert.Equal(ShellDevice.Keyboard, d.Device);
+        Assert.True(d.Observe(padUsed: true, keyboardOrMouseUsed: false));
+        Assert.Equal(ShellDevice.Gamepad, d.Device);
+        Assert.False(d.Observe(false, false));  // an idle frame changes nothing
+        Assert.False(d.Observe(true, true));    // both at once: no change
+        Assert.True(d.Observe(false, true));
+        Assert.Equal(ShellDevice.Keyboard, d.Device);
+        Assert.True(d.Observe(false, true, reported: ShellDevice.Gamepad));  // the input snapshot's word wins
+    }
+}
