@@ -10,7 +10,8 @@
 //    (fix-step-perf's 250 ms region memo) let the copy touch it, and Windows clears PAGE_GUARD on that touch (a thread's
 //    stack guard among them). Module images and the exe's sections are classified from Kiln's tables, as before;
 //  - copy_whole: the guarded copy into the destination only once every byte was read, so a copy that faults part-way
-//    (the memory changed after its class was asked) leaves the destination as it was.
+//    (the memory changed after its class was asked) leaves the destination as it was; the copy into the destination is
+//    guarded too, and a bounce buffer that cannot be allocated refuses the read before anything is copied (Codex R3-01).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -60,21 +61,28 @@ uint32_t classify_now(uintptr_t a, uintptr_t* end, Query&& query) {
     return cls;
 }
 
-// `copy(dst, src, n)`: a guarded copy that may stop part-way. Up to 512 bytes go through the stack, more through the heap
-// (without it, out of memory: straight into the destination, as before)
-template <class Copy>
-bool copy_whole(void* dst, uintptr_t src, size_t n, Copy&& copy) {
+// `copy(dst, src, n)`: a guarded copy of game memory that may stop part-way; `put(dst, tmp, n)`: the guarded copy from the
+// bounce buffer into the caller's destination, false when that cannot be written (Codex R3-01: a plain memcpy's fault
+// left kiln.gate raw_read, which has no handler, or became kiln.hooks' KILN_ERR_INTERNAL past the strict budget's refund;
+// now it is the read's normal refusal, as 31.33's read answered KILN_ERR_NOT_FOUND); `scratch(n)`: the bounce buffer for
+// more than the 512 bytes on the stack, null when it cannot be allocated: the read is refused before anything is copied
+// (Codex R3-01: it was copied straight into the destination, so a source that faulted part-way left part of its bytes)
+template <class Copy, class Put, class Scratch>
+bool copy_whole(void* dst, uintptr_t src, size_t n, Copy&& copy, Put&& put, Scratch&& scratch) {
     unsigned char small[512];
     std::unique_ptr<unsigned char[]> big;
     unsigned char* tmp = small;
     if (n > sizeof small) {
-        big.reset(new (std::nothrow) unsigned char[n]);
-        if (!big) return copy(dst, src, n);
+        big = scratch(n);
+        if (!big) return false;
         tmp = big.get();
     }
-    if (!copy(tmp, src, n)) return false;
-    std::memcpy(dst, tmp, n);
-    return true;
+    return copy(tmp, src, n) && put(dst, tmp, n);
+}
+
+// the bounce buffer from the heap (out of memory: null)
+inline std::unique_ptr<unsigned char[]> heap_scratch(size_t n) {
+    return std::unique_ptr<unsigned char[]>(new (std::nothrow) unsigned char[n]);
 }
 
 }  // namespace kiln::hooks
