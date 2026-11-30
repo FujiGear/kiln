@@ -6081,6 +6081,81 @@
       },
       "sha256": "0da1859a8dba194e408b359c89f1fd52b4c72abb23a099df8ab85a2c7e483e54"
     },
+    "native/core/abi/services/kiln_pins.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnPin": {
+          "align": 8,
+          "fields": {
+            "colour": 44,
+            "id": 8,
+            "name": 48,
+            "name_len": 45,
+            "reserved": 4,
+            "reserved2": 46,
+            "size": 0,
+            "type": 40,
+            "x": 16,
+            "y": 24,
+            "z": 32
+          },
+          "size": 176
+        },
+        "KilnPinEvent": {
+          "align": 8,
+          "fields": {
+            "after": 192,
+            "before": 16,
+            "kind": 4,
+            "sequence": 8,
+            "size": 0
+          },
+          "size": 368
+        },
+        "KilnPinResult": {
+          "align": 8,
+          "fields": {
+            "native_result": 16,
+            "pin": 24,
+            "reason": 200,
+            "reserved": 20,
+            "size": 0,
+            "status": 4,
+            "ticket": 8
+          },
+          "size": 456
+        },
+        "KilnPinsApi": {
+          "align": 8,
+          "fields": {
+            "create": 40,
+            "header": 0,
+            "remove": 48,
+            "snapshot": 16,
+            "status": 8,
+            "subscribe": 24,
+            "unsubscribe": 32
+          },
+          "size": 56
+        },
+        "KilnPinsStatus": {
+          "align": 8,
+          "fields": {
+            "capabilities": 4,
+            "count": 16,
+            "detail": 32,
+            "epoch": 8,
+            "generation": 12,
+            "reserved": 20,
+            "sequence": 24,
+            "size": 0
+          },
+          "size": 288
+        }
+      },
+      "sha256": "831ecd648a06b309d3fbf710c8fb90701635ba97891ff50e9d631fa3f6a42ed5"
+    },
     "native/core/abi/services/kiln_playeranim.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -11498,7 +11573,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "18fd204db5517c7ea837eac2c9b1016255d622a0c9aa43f7a53e00577066b55b",
+    "src/layout.rs": "17454818d1890dcbd249ab7f18ef352b07da4524a975fa1a03592169881d2bab",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11553,6 +11628,7 @@
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
     "src/services/kiln_pets.rs": "e35d65f5f461c8b9374efab0102c0893c254850613b5d1184ba93fd04a13331d",
+    "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",
     "src/services/kiln_playeranim.rs": "2cdaa8b98061ae4dc267cae0d2d181c3f468f23d2ff05fd41573c002a2f81eef",
     "src/services/kiln_players.rs": "dc3f63ebf4167a06131ce27f55bfc771f00a802eca21fe04ae2541bc5f76a5cd",
     "src/services/kiln_playerstate.rs": "468998db3a9d85c2e9bb900c633a850f433f73493607c918c12498f14453e7cc",
@@ -11601,7 +11677,7 @@
     "src/services/kiln_world.rs": "44098b84c8f7fb60fa61c35cb71aab364cfe9006efd6d760eae72b3a3cfacabd",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "56fd9aedbe5ad25c538b7a2e97f5a1ba30c6c12adbe468cf5e126ad85ca5a6e3"
+    "src/services/mod.rs": "c511ab6929ce356bc24a416b51ab3591fdfe74886813d942a0e6814abe341e24"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

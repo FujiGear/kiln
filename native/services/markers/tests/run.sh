@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # kiln.markers' host tests: no game, no Wine. The v1 ABI (sizes and offsets; the header compiles as C11 and C++), the store, the icon catalog,
-# wire v1 and the link.
+# wire v1, the link, the personal-pin contract and optional static pin signatures (KILN_CLIENT_EXE / KILN_SERVER_EXE).
 #   KILN_OUT=<build dir> native/services/markers/tests/run.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,6 +13,11 @@ mkdir -p "$out"
 printf '#include "services/kiln_markers.h"\n_Static_assert(KILN_MARKER_WORLD == 4, "surfaces");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers.h compiles as C11"
+printf '#include "services/kiln_pins.h"\n_Static_assert(sizeof(KilnPinsApi) == 56, "pins table");\n' |
+  gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
+echo "PASS kiln_pins.h compiles as C11"
+g++ -std=c++20 -O1 -g -Wall -Wextra -I"$abi" "$here/pins_abi_test.cpp" -o "$out/pins_abi_test"
+"$out/pins_abi_test"
 printf '#include "services/kiln_markers_lab.h"\n_Static_assert(sizeof(KilnMarkersLabApi) == 32, "lab table");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_lab.h compiles as C11"
@@ -79,3 +84,13 @@ echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/map_hits_test.cpp" "$src/map_hits.cpp" -o "$out/map_hits_test"
 "$out/map_hits_test"
+
+# Read-only static input files: neither executable is ever launched (no Wine).
+fail=0
+echo "== pins_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/pins_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+else
+  echo "SKIP personal-pin signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+exit "$fail"
