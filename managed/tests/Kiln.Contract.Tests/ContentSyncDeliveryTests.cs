@@ -414,6 +414,29 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     }
 
     [Fact]
+    public void Refusing_a_new_document_does_not_apply_or_acknowledge_the_old_one_again()
+    {
+        Join();
+        _registryExport = State(40);
+        Round(25);
+        var oldApplies = _applies;
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            _registryGeneration++;
+            ServerTick(50);
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            ClientTick();
+            Assert.Equal(ContentSyncState.Failed, ContentSync.Status.State);
+            Assert.Equal(oldApplies, _applies);
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
     public void The_client_refuses_a_document_over_its_limit_on_the_first_part()
     {
         Join();

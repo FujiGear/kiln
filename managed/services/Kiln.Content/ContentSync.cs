@@ -1004,7 +1004,7 @@ public static unsafe class ContentSync
         {
             if ((m.StateId == _pending?.StateId || m.StateId == _refusedSizeState) && (_incoming is null || _incoming.StateId != m.StateId))
             {
-                // this game has the state whole: the server sends it again because no answer of it arrived there
+                // Repeat a previous answer when the server retries a complete or size-refused state.
                 var now = Clock();
                 if (_lastAnswer is { } last && last.StateId == m.StateId && now - _answeredAgainAt >= AskEvery)
                 {
@@ -1026,9 +1026,7 @@ public static unsafe class ContentSync
                     _refusedSizeState = m.StateId;
                     _answeredAgainAt = Clock();
                     var why = $"content exceeds this game's limit of {limit / 1024} KiB (maxContentKiB)";
-                    _status = _status with { State = ContentSyncState.Failed, StateId = m.StateId, Detail = why };
-                    Log(LogLevel.Warn, $"content state {m.StateId:x8} from the server refused: {why}");
-                    Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, why));
+                    RefuseIncoming(m.StateId, why);
                     return;
                 }
                 if (inc.Parts[m.Part] is null)
@@ -1054,7 +1052,7 @@ public static unsafe class ContentSync
         }
         if (again is { } a)
         {
-            Log(LogLevel.Info, $"content state {m.StateId:x8}: the server sends it again; this game has it: its answer ({AckWhat(a.Result)}) sent again");
+            Log(LogLevel.Info, $"content state {m.StateId:x8}: the server retried; sending the previous answer ({AckWhat(a.Result)}) again");
             _channel?.SendToServer(a);
             return;
         }
@@ -1111,15 +1109,23 @@ public static unsafe class ContentSync
         }
         if (error is not null || raw is null)
         {
-            Log(LogLevel.Warn, $"content state {m.StateId:x8} from the server refused: {error}");
-            _status = _status with { State = ContentSyncState.Failed, Detail = error ?? "?" };
-            Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, error ?? ""));
+            RefuseIncoming(m.StateId, error ?? "invalid document");
             return false;
         }
         _pending = (m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length);
         Log(LogLevel.Info, $"content state {m.StateId:x8} from the server: {m.Fields} change(s), {raw.Length / 1024.0:F1} KiB ({packed.Length / 1024.0:F1} KiB compressed, {m.Parts} part(s))" +
                            (inc.Asks > 0 ? $"; whole after {inc.Asks} request(s) for lost parts" : ""));
         return true;
+    }
+
+    // Under Lock. Leave still owns cleanup of any changes already applied to the world.
+    private static void RefuseIncoming(uint stateId, string why)
+    {
+        _pending = null;
+        _heldAnswered = 0;
+        _status = _status with { State = ContentSyncState.Failed, StateId = stateId, Detail = why };
+        Log(LogLevel.Warn, $"content state {stateId:x8} from the server refused: {why}");
+        Answer(new AckMsg(stateId, 3, 0, 0, 0, 0, why));
     }
 
     /// <summary>Every answer to the server goes through here: the last one is sent again if the server sends that state again
