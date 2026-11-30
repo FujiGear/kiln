@@ -29,6 +29,7 @@ namespace rbtest {
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void scene_type();    // keen::SceneResource {flag +0, noBuildZones BlobArray<Zone {min, max WorldPosition, marker u8}> +8, tail +16}
 void template_types();  // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
+void difficulty_preset_types();  // the real root/preset/settings layout, reflected enum identity, a float, enum and time
 std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);  // (hash, size, first byte)
 }
 }  // namespace kc
@@ -1000,6 +1001,82 @@ void bridge_template_scalar(const std::string& dir) {
         const size_t n = set(&b, "slope.slidingMaterial", op, &out, &notes);
         check(n == 0 && out[0].ok && b == was, "the value the template has: ok, nothing written");
     }
+}
+
+// ---- dev.32.2: an enum-named preset array goes through the real byte reader, stage and boot writer. Hard is last here,
+// not at the shipped index 1: all three edits must follow its identity, and the identity itself must stay read-only. ----
+void bridge_difficulty_presets(const std::string& dir) {
+    kc::rbtest::difficulty_preset_types();
+    struct BytesView final : kiln::boot_view::BaseView {
+        std::vector<uint8_t> data;
+        KilnAssetKey key = key_of("46e14df6-fb8f-4f66-9463-e23b9e19e48e", "keen::GameSettingsPresetsResource");
+        const char* source() const override { return "live"; }
+        bool ready(std::string*) override { return true; }
+        std::string digest() override { return kiln::boot_gd::hex_of(kiln::boot_gd::sha256(std::string(data.begin(), data.end()))); }
+        KilnResult tree(std::string_view, size_t, size_t, uint64_t, std::string*, size_t*, size_t*, std::string*) override { return KILN_ERR_UNAVAILABLE; }
+        KilnResult bytes(const KilnAssetKey& k, size_t, std::string* out, std::string* why) override {
+            if (k.type != key.type || std::memcmp(k.guid, key.guid, 16)) return *why = "not the preset resource", KILN_ERR_NOT_FOUND;
+            out->assign(data.begin(), data.end());
+            return KILN_OK;
+        }
+        void release() override {}
+    } view;
+    view.data.assign(0x128 + 4 * 0x98, 0xa5);
+    auto put = [](std::vector<uint8_t>& bytes, size_t at, auto value) { std::memcpy(bytes.data() + at, &value, sizeof value); };
+    put(view.data, 0x120, int32_t{8});
+    put(view.data, 0x124, uint32_t{4});
+    const uint8_t order[] = {3, 0, 1, 2};  // Survival, Default, Relaxed, Hard (shipped: Relaxed, Hard, Default, Survival)
+    for (size_t i = 0; i < 4; ++i) {
+        const size_t at = 0x128 + i * 0x98;
+        put(view.data, at, order[i]);
+        put(view.data, at + 8, float(1 + order[i]));
+        put(view.data, at + 12, float(10 + order[i]));
+        put(view.data, at + 8 + 0x2c, uint8_t{0});
+        put(view.data, at + 8 + 0x78, int64_t{1800000000000});
+    }
+    Files files;
+    stage::Env e = env_of(nullptr, &files, dir, nullptr);  // replace the tree source with the real byte reader below
+    e.source = [&](std::string*) {
+        return model::live_source(view, [&](uint32_t type, std::vector<KilnAssetKey>* out) {
+            if (type == view.key.type) out->push_back(view.key);
+            return true;
+        });
+    };
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("presets", "1", {{"content/presets.json", R"({"registry":{"alter":[
+            {"registry":"difficultyPresets","select":"game:hard","field":"playerHealthFactor","op":2.5},
+            {"registry":"difficultyPresets","select":"game:hard","field":"tombstoneMode","op":"noTombstone"},
+            {"registry":"difficultyPresets","select":"game:hard","field":"dayTimeDuration","op":1234.5},
+            {"registry":"difficultyPresets","select":"game:hard","field":"presetId","op":"relaxed"}
+        ]}})"}}, schema);
+    };
+    e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"presets", "1"}}; };
+    stage::Runner r(std::move(e));
+    const auto boot = r.run({});
+    check(boot.size() == 1 && boot[0].type == "keen::GameSettingsPresetsResource" && boot[0].fields.size() == 3,
+          "the preset resource has just the three writable fields");
+    for (const auto& f : boot[0].fields)
+        check(f.field.id == "game:hard" && f.element == 3 && f.field.field != "presetId", "the Hard identity picks its reordered element, not index 1");
+    auto copy = view.data;
+    std::vector<stage::BootOutcome> outcomes;
+    std::vector<std::string> notes;
+    check(boothook::write(boot[0].key, boot[0].type, &copy, boot[0], &outcomes, &notes) == 3, "three values written to the resource copy");
+    check(outcomes.size() == 3 && std::all_of(outcomes.begin(), outcomes.end(), [](const auto& o) { return o.ok; }), "all preset writes succeeded");
+    auto expected = view.data;
+    constexpr size_t hard = 0x128 + 3 * 0x98 + 8;
+    put(expected, hard, 2.5f);
+    put(expected, hard + 0x2c, uint8_t{2});
+    put(expected, hard + 0x78, int64_t{1234500000000});
+    check(copy == expected, "only Hard's float, enum and nanoseconds changed; other presets, identities, bounds and neighbours stay byte-identical");
+    for (const auto& [field, value] : std::vector<std::pair<std::string, json>>{{"playerHealthFactor", 2.5}, {"tombstoneMode", "NoTombstone"}, {"dayTimeDuration", 1234.5}}) {
+        json got;
+        std::string why;
+        check(model::bytes_member(copy.data(), copy.size(), boot[0].type, "presets[3].settings." + field, &got, &why) && got == value,
+              "the written " + field + " round-trips through the reflected reader: " + why);
+    }
+    r.finish(outcomes);
+    const std::string report = json::parse(files.report).dump();
+    check(report.find("difficultyPresets.presetId is read-only") != std::string::npos, "the presetId edit is refused with the read-only reason");
 }
 
 // ---- dev.32 R3c: a boot patch's component edits are old-path writes of storage.craftingStock (EMBER's copy of the Magic
@@ -3873,7 +3950,7 @@ int main(int argc, char** argv) {
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }}, {"plan_cache_keeps_a_raw_map_keys_chain", [&] { plan_cache_keeps_a_raw_map_keys_chain(dir); }}, {"plan_cache_keeps_a_raw_members_chain", [&] { plan_cache_keeps_a_raw_members_chain(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
-        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
