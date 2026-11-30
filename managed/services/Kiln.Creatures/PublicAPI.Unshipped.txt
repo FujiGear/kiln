@@ -12,3 +12,22 @@ Kiln.VillagerHoldMovedEvent.Spot.get -> Kiln.WorldPosition
 Kiln.VillagerHoldMovedEvent.To.get -> Kiln.WorldPosition
 Kiln.VillagerHoldMovedEvent.Villager.get -> Kiln.Villager!
 override Kiln.VillagerHoldMovedEvent.ToString() -> string!
+Kiln.Villager.FollowWith(Kiln.EntityId target, Kiln.VillagerFollowOptions! options) -> void
+Kiln.VillagerFollowOptions
+Kiln.VillagerFollowOptions.<Clone>$() -> Kiln.VillagerFollowOptions!
+Kiln.VillagerFollowOptions.CatchUp.get -> double
+Kiln.VillagerFollowOptions.CatchUp.init -> void
+Kiln.VillagerFollowOptions.Distance.get -> double
+Kiln.VillagerFollowOptions.Distance.init -> void
+Kiln.VillagerFollowOptions.Equals(Kiln.VillagerFollowOptions? other) -> bool
+Kiln.VillagerFollowOptions.ReAim.get -> bool
+Kiln.VillagerFollowOptions.ReAim.init -> void
+Kiln.VillagerFollowOptions.StartDistance.get -> double?
+Kiln.VillagerFollowOptions.StartDistance.init -> void
+Kiln.VillagerFollowOptions.VillagerFollowOptions() -> void
+override Kiln.VillagerFollowOptions.Equals(object? obj) -> bool
+override Kiln.VillagerFollowOptions.GetHashCode() -> int
+override Kiln.VillagerFollowOptions.ToString() -> string!
+static Kiln.VillagerFollowOptions.operator !=(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
+static Kiln.VillagerFollowOptions.operator ==(Kiln.VillagerFollowOptions? left, Kiln.VillagerFollowOptions? right) -> bool
+static readonly Kiln.VillagerFollowOptions.Default -> Kiln.VillagerFollowOptions!

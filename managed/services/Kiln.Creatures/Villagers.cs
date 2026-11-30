@@ -134,13 +134,28 @@ public sealed partial class Villager
     }
 
     /// <summary>Keeps walking after <paramref name="target"/> (a GoTo when it is farther than <paramref name="distance"/>
-    /// + 2 m), and is teleported next to it beyond <paramref name="catchUp"/> metres with the engine's teleport (fast
-    /// travel's), which leaves its home alone. Its home and its bed stay as they are (since 0.2.0-dev.31.32: before, each
+    /// + 2 m; since 0.2.0-dev.32, while it walks, the GoTo is aimed again at where the target is now, at most every half
+    /// second, until it is within <paramref name="distance"/>: see <see cref="VillagerFollowOptions.ReAim"/>, and
+    /// <see cref="FollowWith"/> to set off sooner), and is teleported next to it beyond <paramref name="catchUp"/> metres
+    /// with the engine's teleport (fast travel's), which leaves its home alone. Its home and its bed stay as they are (since 0.2.0-dev.31.32: before, each
     /// catch-up moved the home and the game dropped a bed 50 m away). While it has to go farther than its leash (bed
     /// radius + 1 m from home), Kiln widens the leash for it alone, in a private template copy that is never saved. Ends
     /// with <see cref="StopFollowing"/>, <see cref="Stay"/>, <see cref="GoTo"/>, <see cref="Teleport"/>, the target's or
     /// the villager's despawn or the calling mod's unload; the game then takes a villager beyond its leash home.</summary>
     public void Follow(EntityId target, double distance = 4, double catchUp = 40) => Villagers.StartFollow(this, target, distance, catchUp);
+
+    /// <summary><see cref="Follow"/> with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he
+    /// keeps, when he catches up, and how soon he sets off (<see cref="VillagerFollowOptions.StartDistance"/>; Follow's is
+    /// its distance + 2 m). <see cref="VillagerFollowOptions.Default"/> is exactly <c>Follow(target)</c>. Ends as Follow
+    /// does. A name of its own: <see cref="Follow"/> takes no new overload.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A distance is not a number, <see cref="VillagerFollowOptions.Distance"/>
+    /// is below 1 m, or <see cref="VillagerFollowOptions.StartDistance"/> is nearer than it or infinite.</exception>
+    public void FollowWith(EntityId target, VillagerFollowOptions options)
+    {
+        VillagerFollows.Check(options);
+        Villagers.StartFollow(this, target, options.Distance, options.CatchUp, options.StartDistance, options.ReAim);
+    }
 
     /// <summary>Ends a <see cref="Follow"/> or a <see cref="Stay"/>. Its home and bed are as they were; a villager farther
     /// from home than its leash is taken home by the game (its own teleport), otherwise its routine goes on where it
@@ -230,10 +245,10 @@ public static unsafe partial class Villagers
 
     internal static bool IsFollowing(EntityId e) => Follows.IsFollowing(e);
 
-    internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp)
+    internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp, double? start = null, bool reAim = true)
     {
         Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
-        Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod);  // the mod's unload ends it (VillagerFollows)
+        Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod, start, reAim);  // the mod's unload ends it (VillagerFollows)
         HoldForFollow(v);     // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
         Watched[v.Entity] = (v.NpcId, v.State);
     }
@@ -278,3 +293,31 @@ public static unsafe partial class Villagers
     }
 
 }
+
+/// <summary>How a villager follows (<see cref="Villager.FollowWith"/>). The defaults are <see cref="Villager.Follow"/>'s.
+/// Since mod API 0.2.33.</summary>
+public sealed record VillagerFollowOptions
+{
+    /// <summary>Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks.</summary>
+    public static readonly VillagerFollowOptions Default = new();
+
+    /// <summary>How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.</summary>
+    public double Distance { get; init; } = 4;
+
+    /// <summary>Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never;
+    /// default 40).</summary>
+    public double CatchUp { get; init; } = 40;
+
+    /// <summary>He sets off once the target is farther than this (metres, at least <see cref="Distance"/>); null: Follow's,
+    /// <see cref="Distance"/> + 2 m. Nearer, he starts sooner after a target that walks off: with the default 4 m, 4.5
+    /// sets him off 1.5 m sooner, about a second at a walk.</summary>
+    public double? StartDistance { get; init; }
+
+    /// <summary>While he walks, his GoTo is aimed again at where the target is now (default true; since 0.2.0-dev.32, Follow
+    /// too): when the target has gone on 2 m from his last aim, or he reaches his aim while the target is still farther
+    /// than <see cref="Distance"/>, at most every half second, so he does not stop at an old point and wait. Each one is
+    /// the game's GoTo and a new path for him. False: the follow of before 0.2.0-dev.32 (a GoTo once a second while the
+    /// target is farther than <see cref="StartDistance"/>).</summary>
+    public bool ReAim { get; init; } = true;
+}
+

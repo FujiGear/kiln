@@ -75,6 +75,12 @@ internal sealed class VillagerFollows
     /// <summary>A stay walks the villager back when he is farther than HoldDistance + 2 m from the spot (villagers stop
     /// about 3 m short of a GoTo); beyond HoldCatchUp the engine's teleport brings him back.</summary>
     internal const double HoldDistance = 2, HoldCatchUp = 40;
+    /// <summary>Since 0.2.0-dev.32 (Living Legends #45): a Follow is looked at every FollowPumpMs and aimed again (a new GoTo
+    /// at where the target is now) while he walks, at most every ReAimMs: when the target has gone ReAimMetres on from his
+    /// last aim, or he is within ArriveMetres of it (where the game's walk ends) while the target is beyond Follow's
+    /// distance.</summary>
+    internal const long FollowPumpMs = 500, ReAimMs = 500;
+    internal const double ReAimMetres = 2, ArriveMetres = 3;
 
     internal sealed class Entry
     {
@@ -90,6 +96,23 @@ internal sealed class VillagerFollows
         public bool NoWiden;             // the copy was refused: not asked again
         public Task? Moving;             // a catch-up in flight
         public bool Looked;              // since 0.2.0-dev.31.33: the Follow's first look is over (Wake)
+        // since 0.2.0-dev.32 (Living Legends #45)
+        public double Start;             // a Follow sets off beyond this (Distance + 2 m unless FollowWith said)
+        public bool ReAim = true;        // aimed again while he walks
+        public WorldPosition? Aim;       // the GoTo he walks now (none: standing by)
+        public long AimMs;
+    }
+
+    /// <summary>Villager.FollowWith's options, checked before anything changes.</summary>
+    internal static void Check(VillagerFollowOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!(options.Distance >= 1) || double.IsInfinity(options.Distance))
+            throw new ArgumentOutOfRangeException(nameof(options), options.Distance, "Distance is a finite 1 m or more");
+        if (double.IsNaN(options.CatchUp))
+            throw new ArgumentOutOfRangeException(nameof(options), options.CatchUp, "CatchUp is a number (0 or less: never)");
+        if (options.StartDistance is { } start && (!(start >= options.Distance) || double.IsInfinity(start)))
+            throw new ArgumentOutOfRangeException(nameof(options), start, "StartDistance is finite and at least Distance");
     }
 
     private readonly Dictionary<EntityId, Entry> _all = [];
@@ -121,7 +144,7 @@ internal sealed class VillagerFollows
     /// <summary>A Follow runs (not a stay).</summary>
     internal bool IsFollowing(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is null && f.Session == _game.Session;
 
-    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner)
+    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true)
     {
         var f = Take(v, owner);
         f.Target = target;
@@ -130,6 +153,9 @@ internal sealed class VillagerFollows
         f.CatchUp = catchUp;
         f.NextMs = 0;
         f.Looked = false;
+        f.Start = Math.Max(f.Distance, start ?? f.Distance + 2);
+        f.ReAim = reAim;
+        f.Aim = null;
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -276,7 +302,7 @@ internal sealed class VillagerFollows
         foreach (var f in _all.Values.ToList())
         {
             if (now < f.NextMs) continue;
-            f.NextMs = now + PumpMs;
+            f.NextMs = now + (f.Spot is null && f.ReAim ? FollowPumpMs : PumpMs);
             if (!_game.TryGetPosition(f.V.Entity, out var me))
             {
                 Stop(f.V.Entity);  // despawned
@@ -304,15 +330,56 @@ internal sealed class VillagerFollows
                 else
                 {
                     if (f.Moving is { IsCompleted: false }) continue;
-                    if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
+                    if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null)
+                    {
+                        f.Aim = null;  // he lands next to it: a new walk when it walks off
+                        continue;
+                    }
                 }
             }
             Reach(f, me);
             var first = !f.Looked;
             f.Looked = true;
-            if (f.Spot is null && Wake?.Invoke(f.V, to, first) == true) continue;  // asleep or busy: a GoTo at once
-            if (d > f.Distance + 2) _game.GoTo(f.V, to);
+            if (f.Spot is null && Wake?.Invoke(f.V, to, first) == true)
+            {
+                // asleep or busy: a GoTo at once
+                f.Aim = to;
+                f.AimMs = now;
+                continue;
+            }
+            if (f.Spot is null && f.ReAim) Walk(f, me, to, d, now);
+            else if (d > (f.Spot is null ? f.Start : f.Distance + 2)) _game.GoTo(f.V, to);  // a stay; a Follow without ReAim
         }
+    }
+
+    // Since 0.2.0-dev.32 (Living Legends #45): a Follow's walk. He sets off once the target is farther than Start; while
+    // he walks, the GoTo is aimed again at where the target is now (the target went ReAimMetres on from his aim, or he is
+    // at his aim while the target is still beyond Distance), at most every ReAimMs; once within Distance, that walk ends
+    // where it ends. Before, a GoTo went once a second only while the target was beyond Distance + 2: he reached the old
+    // point, stood, and set off again a few metres later (a GoTo is a new path, so at most two a second per follower).
+    private void Walk(Entry f, WorldPosition me, WorldPosition to, double d, long now)
+    {
+        if (f.Aim is not { } aim)
+        {
+            if (d > f.Start) Aim(f, to, now);
+            return;
+        }
+        if (d <= f.Distance)
+        {
+            f.Aim = null;
+            return;
+        }
+        var since = now - f.AimMs;
+        if ((since >= ReAimMs && (to.DistanceTo(aim) >= ReAimMetres || me.DistanceTo(aim) <= ArriveMetres)) ||
+            (since >= PumpMs && d > f.Start))  // Follow's own once a second while far (a walk the game cut short)
+            Aim(f, to, now);
+    }
+
+    private void Aim(Entry f, WorldPosition to, long now)
+    {
+        f.Aim = to;
+        f.AimMs = now;
+        _game.GoTo(f.V, to);
     }
 
     // Makes the villager's leash reach `at` with LeashMargin to spare once `at` comes within LeashTrigger of it. False
