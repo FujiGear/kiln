@@ -1021,14 +1021,14 @@ draw it, without the frame.
   rule as before 0.2.0-dev.32.2.
 - **Mods made for an older mod API** (below 0.2.35: `kilnBuild.api`, else the lowest version `apiVersion` admits) keep the
   look they had in 0.2.0-dev.32.1 everywhere: their windows, screens, crafting and inventory panels, config pages and
-  `ui.Look(UiStyle.Game)` get the classic game look at the DPI scale, without the frame, and their `Ui.Scale` is the DPI
+  `ui.Look(UiStyle.Game)` get the classic game look at the DPI scale, without the frame, and their `ui.Scale` is the DPI
   scale. Toasts and HUD lines take the new look for every mod (below).
 - `UiWindowOptions.Backdrop = false` (KILNX033) keeps the world sharp behind a window that takes input (The world behind,
   below).
 - **Keeping the classic look:** `UiWindowOptions.ClassicLook = true` / `UiScreenOptions.ClassicLook = true` (KILNX033) draws
   the window or screen exactly as an older mod's: the classic game look at the DPI scale, ImGui's own title bar, no frame,
-  `Ui.Scale` the DPI scale, and `ui.Look(...)` inside classic too. Use it for a window laid out in fixed pixels times
-  `Ui.Scale` that should not grow with the game's UI scale and the larger text. A theme on the game's base
+  `ui.Scale` the DPI scale, and `ui.Look(...)` inside classic too. Use it for a window laid out in fixed pixels times
+  `ui.Scale` that should not grow with the game's UI scale and the larger text. A theme on the game's base
   (`UiThemeSpec { Base = UiStyle.Game }`) is drawn in the same classic recipe, at the DPI scale and without the frame, with
   your colour changes; `ClassicLook` is that look with no theme of yours.
 
