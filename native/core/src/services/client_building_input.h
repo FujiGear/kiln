@@ -6,7 +6,9 @@
 // apply_building_input.cpp of ShroudForge 1.7.9 (the request slot and its states, the transform conversion, and the
 // press and release sequence on keen::ecs::ClientPlayerInput). What differs: the layout and the input bits come from the
 // build (Layout) instead of constants; a request carries its owner and client session; the producer only try-locks; a
-// press never released ends after 10 s instead of keeping the slot.
+// press never released ends after 10 s instead of keeping the slot; and (since 0.2.0-dev.32.2) wherever the request's
+// transform is written, the player's own cursor verdict loses the four bits the game's server takes from it, so the
+// player's crosshair never refuses a mod's placement (Layout::cursor_flags).
 //
 // One request slot for the whole client. A request is queued, then pressed (or, for a selection, dispatched at once)
 // by the producer, then released at a later input version (dispatched); 5 s after submit a queued request times out and
@@ -37,6 +39,10 @@ struct Layout {
     uint8_t secondary;                                                // SecondaryBuildingAction
     uint8_t contextual, contextual_hold;                              // ContextualAction, ContextualAction_Hold
     uint8_t undo;                                                     // BuildingUndo
+    // data.cursorInput.primaryFlags, then secondaryFlags (+4): the player's own cursor's verdict on the two transforms,
+    // keen::ecs::CursorFlags (sigdb client.cursor_verdict). 0: not resolved on this build; a mod's placement then keeps
+    // the player's verdict (positions only, as before 0.2.0-dev.32.2).
+    uint32_t cursor_flags;
 };
 
 // The game's memory, copied under a guard: false when the copy faulted.

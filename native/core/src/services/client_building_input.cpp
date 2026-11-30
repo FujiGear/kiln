@@ -160,12 +160,34 @@ void fault(Command& c) {
     g_faults.fetch_add(1, std::memory_order_relaxed);
 }
 
+// The four keen::ecs::CursorFlag bits the game's server takes from the player's own cursor (server_cursor_no_prediction
+// ORs them into ServerCursor's flags after judging the received transforms itself; a placement runs only when those
+// flags are 0): InvalidCursorTransform 0, AreaOccupied 8, InvalidSurfaceNormal 10, DisableCursor 15. They are the
+// verdict on the player's crosshair, not on a mod's transform: the server judges the transform's occupancy and the
+// character's state itself; only the surface normal is the client's check alone (docs/re/client.md, "The cursor's verdict").
+constexpr uint32_t kVerdictBits = (1u << 0) | (1u << 8) | (1u << 10) | (1u << 15);
+
+// Both verdict words (primary, then secondary) without kVerdictBits, every other bit as the game left it; written only
+// when one of them is set. False when a copy faulted. Nothing on a build without the words (cursor_flags 0).
+bool clear_verdict(const Observation& o, const Memory& m, const Layout& l) {
+    if (!l.cursor_flags) return true;
+    uint32_t words[2];
+    if (!m.read(m.ctx, words, o.record + l.cursor_flags, sizeof words)) return false;
+    if (!((words[0] | words[1]) & kVerdictBits)) return true;
+    words[0] &= ~kVerdictBits;
+    words[1] &= ~kVerdictBits;
+    return m.write(m.ctx, o.record + l.cursor_flags, words, sizeof words);
+}
+
 // One visit to the request's own player's input (the source's apply()). g_mu is held.
 void apply(const Observation& o, const Memory& m, const Layout& l, Command& c, uint64_t now) {
     uint64_t bits = 0;
     if (!m.read(m.ctx, &bits, o.record + l.digital, sizeof bits)) return fault(c);
     const auto put = [&](uint32_t offset, const void* bytes, size_t n) { return m.write(m.ctx, o.record + offset, bytes, n); };
     const Transform cursor[2] = {c.transform, c.transform};  // primary and secondary
+    // The request's transform, then the verdict on it (the player's own crosshair's taken out): the two always together,
+    // before the bits that press or release, so one input message carries all of them.
+    const auto write_cursor = [&] { return put(l.cursor, cursor, sizeof cursor) && clear_verdict(o, m, l); };
     const uint64_t building = bit(l.mainhand) | bit(l.mainhand_tap) | bit(l.mainhand_hold) | bit(l.mainhand_release) |
                               bit(l.secondary) | bit(l.contextual) | bit(l.contextual_hold) | bit(l.undo);
     const uint64_t dismantle = bit(l.contextual) | bit(l.contextual_hold);
@@ -174,12 +196,12 @@ void apply(const Observation& o, const Memory& m, const Layout& l, Command& c, u
         if (o.record != c.input) return;
         if (c.kind == KILN_BUILDING_ACTION_DISMANTLE && now - c.pressed_at < kDismantleHoldMs) {
             bits |= dismantle;
-            if (!put(l.cursor, cursor, sizeof cursor) || !put(l.digital, &bits, sizeof bits)) fault(c);
+            if (!write_cursor() || !put(l.digital, &bits, sizeof bits)) fault(c);
             return;
         }
         // A system may visit the same input more than once per input version: the press lives until a later one.
         if (o.version == c.pressed_version) return;
-        if (c.kind != KILN_BUILDING_ACTION_UNDO && !put(l.cursor, cursor, sizeof cursor)) return fault(c);
+        if (c.kind != KILN_BUILDING_ACTION_UNDO && !write_cursor()) return fault(c);
         bits &= ~building;
         if (c.kind == KILN_BUILDING_ACTION_PLACE) bits |= bit(l.mainhand_release);
         if (!put(l.digital, &bits, sizeof bits)) return fault(c);
@@ -199,9 +221,12 @@ void apply(const Observation& o, const Memory& m, const Layout& l, Command& c, u
         c.status = KILN_BUILDING_INPUT_DISPATCHED;
     } else {
         if (c.kind == KILN_BUILDING_ACTION_DISMANTLE && !c.target) return;  // submit refuses it; never pressed without one
-        // The cursor transform only; the game's validity flags stay, and the server still checks permission, range,
-        // recipe and placement as for the player's own input.
-        if (c.kind != KILN_BUILDING_ACTION_UNDO && !put(l.cursor, cursor, sizeof cursor)) return fault(c);
+        // The request's transform, and the player's own cursor's verdict without the four bits the server takes from
+        // it (kVerdictBits; every other bit stays): the player's crosshair (on the sky, say) no longer refuses a mod's
+        // placement. The game's cursor program writes the player's verdict again at its next step; nothing is restored.
+        // The server still checks permission, range, recipe, occupancy and the character's state as for the player's
+        // own input; the surface normal is the mod's to check.
+        if (c.kind != KILN_BUILDING_ACTION_UNDO && !write_cursor()) return fault(c);
         bits |= c.kind == KILN_BUILDING_ACTION_PLACE    ? bit(l.mainhand) | bit(l.mainhand_tap)
                 : c.kind == KILN_BUILDING_ACTION_REMOVE ? bit(l.secondary)
                 : c.kind == KILN_BUILDING_ACTION_UNDO   ? bit(l.undo)

@@ -65,7 +65,7 @@ There is one request slot for the whole client. Ids start at 1, grow by one and 
 |---|---|
 | `QUEUED` 1 | waiting for the input path |
 | `PRESSED` 2 | the action is held in the local `ClientPlayerInput` |
-| `DISPATCHED` 3 | emitted as ordinary input; not the world's acknowledgement (the server still checks permission, range, recipe and placement) |
+| `DISPATCHED` 3 | emitted as ordinary input; not the world's acknowledgement (the server still checks permission, range, recipe and placement; [the player's crosshair](#the-players-crosshair-since-020-dev322) no longer counts) |
 | `TIMEOUT` 4 | 5 s after submit while still queued; a pressed request answers it and is still released (unless its input never came back: below) |
 | `CANCELLED` 5 | cancelled, its owner was revoked, its client world stopped, the producer stopped, or a guarded copy faulted |
 
@@ -73,6 +73,9 @@ There is one request slot for the whole client. Ids start at 1, grow by one and 
 - A selection is dispatched at once: slot, item and material, each block's version stamp written last.
 - PLACE, REMOVE and UNDO are pressed, then released at a later input version. PLACE adds `MainhandAction_Release`.
 - DISMANTLE is held for 1.2 s, with its bits and transform written again at every visit.
+- Wherever the transform is written (the press and the release of a PLACE or a REMOVE, every visit of a DISMANTLE), the
+  player's own cursor verdict loses the four bits the server would take from it
+  ([the player's crosshair](#the-players-crosshair-since-020-dev322)).
 - The producer waits while the player's own building input is down.
 - Only the `ClientPlayerInput` that took a press is released. A press that is not released 10 s after it was made
   (the local player's entity or its `ClientPlayerInput` changed before the release) ends `TIMEOUT` without a release
@@ -110,22 +113,61 @@ world's step counter moved, the game client does, in this order, on its main thr
 5. writes the input actions the player chose in its menus (a building item picked in the build menu, for one).
 
 The producer runs between 2 and 3: a kiln.hooks mid link on the local input writer, right after its camera stores. So
-what it writes (`cursorInput`'s two transforms, `digitalInput`'s building bits, `createBuildingItemAction`,
-`buildingStockCycleAction`) goes out in that step's message, and nothing of the game writes those fields between the
-producer and the message. The version of a visit is the client world's step counter, read where the game reads it;
-there is one visit per step, so a press goes out in one message and its release in the next.
+what it writes (`cursorInput`'s two transforms and its two verdict words, `digitalInput`'s building bits,
+`createBuildingItemAction`, `buildingStockCycleAction`) goes out in that step's message, and nothing of the game writes
+those fields between the producer and the message. The version of a visit is the client world's step counter, read
+where the game reads it; there is one visit per step, so a press goes out in one message and its release in the next.
 
 - **One detour, two links.** kiln.rules' read-only camera check sits on the same instruction. Both are links of one
-  kiln.hooks detour: the producer reads the registers and writes only the four fields above; the camera check sees the
+  kiln.hooks detour: the producer reads the registers and writes only the fields above; the camera check sees the
   same registers and the same camera fields as without it.
-- **The layout** is the build's reflected one: `cursorInput` 760, `digitalInput` 936, `createBuildingItemAction` 500,
-  `buildingStockCycleAction` 160; `PlayerInputType` MainhandAction 0 to 3, SecondaryBuildingAction 4, ContextualAction 5,
-  ContextualAction_Hold 7, BuildingUndo 40 (bit 37 is Glider on this build). Every value is fixed in sigdb, so a game
-  update that moves one turns the feature off instead of writing the wrong field.
+- **The layout** is the build's reflected one: `cursorInput` 760 (its `primaryFlags` 872, `secondaryFlags` 876),
+  `digitalInput` 936, `createBuildingItemAction` 500, `buildingStockCycleAction` 160; `PlayerInputType` MainhandAction 0
+  to 3, SecondaryBuildingAction 4, ContextualAction 5, ContextualAction_Hold 7, BuildingUndo 40 (bit 37 is Glider on this
+  build). Every value is fixed in sigdb, so a game update that moves one turns the feature off instead of writing the
+  wrong field (the verdict words are their own feature: below).
 - **Only the local player's input.** The visit carries the entity the writer filled; the producer acts only when it is
   the local player's entity of the live client session (`client_input.h`, the selection).
 - **The server decides.** This is input, not a server-side build: the server checks permissions, resources, range and
-  placement exactly as for the player's own input. `DISPATCHED` means "sent as input", not "built".
+  placement as for the player's own input, on the request's transform. Range is the held item's placement reach, from
+  the character to the item's placement box: a Flame Altar's is 8 m (its item data has `restrictDistance` on and
+  `maxDistance` 8; the check is the game's `0x292790` on client 26430625), whatever the crosshair reaches. `DISPATCHED`
+  means "sent as input", not "built".
+
+## The player's crosshair (since 0.2.0-dev.32.2)
+
+**A mod's placement no longer depends on where the player's crosshair points.** The game client sends, with its
+cursor's transforms, its own cursor's verdict on them: two `keen::ecs::CursorFlags` words (`cursorInput.primaryFlags`
+and `secondaryFlags`). The server judges the transforms itself, then takes four bits of that verdict as they came: an
+invalid cursor (`InvalidCursorTransform` 0), the area occupied (`AreaOccupied` 8), a bad surface normal
+(`InvalidSurfaceNormal` 10) and the cursor off (`DisableCursor` 15). A placement runs only when the server's flags are
+all 0. So up to 0.2.0-dev.32.1, a mod's placement at P was refused whenever the player's real crosshair was invalid,
+for example aimed at the sky while a mod showed a view from above.
+
+Now, wherever the producer writes the request's transform, it also writes both verdict words with those four bits
+cleared, every other bit as the game left it. Nothing else is restored: the game's cursor program writes the player's
+own verdict again at its next step. An UNDO (no transform) and a SELECT keep the player's verdict, and nothing changes
+while no request is pressed.
+
+What the server still checks on the mod's transform, as for the player's own input: the area occupied (its own collider
+query), the character's state (its own "invalid cursor", from the character's actor state), the building zone, fog,
+the reach, inhibitor zones, altar and water-source limits, enemies nearby, materials, unlocks and permission.
+
+**The surface normal is the mod's job.** It is the one check of the spot the server never makes: only the player's
+client judged it, from the normal its crosshair hit. Before a mod presses PLACE at P, it checks the surface under P
+itself:
+- P taken from the crosshair: `Crosshair.TryGet(out var hit)` has the hit's `Normal`; keep it with P (a pinned spot keeps
+  the normal it was pinned with) and refuse a surface the item should not stand on (a wall, a steep slope).
+- P chosen any other way: sample the ground around it on the server, `Queries.GroundBelow` at P and at a few points
+  around it, and refuse when the heights differ more than the item allows.
+- When in doubt, place where the game's own ghost showed the spot valid.
+
+**Builds without it.** The verdict words and the server's merge are sigdb's `client.cursor_verdict`
+(`sigdb/symbols/client.d/client-input.json`; the evidence on both executables is in
+[docs/re/client.md](../../re/client.md#the-cursors-verdict-building-input-since-020-dev322)). Where it does not resolve
+(a game update moves the words, or its server takes other bits), building input keeps working as before, positions
+only: an invalid crosshair still refuses a mod's placement. kiln.log says so at the start ("a mod's placement keeps the
+player's own cursor verdict ... : why"), and the capability row `client.cursor_verdict` is off with the reason.
 
 ## The lazy producer
 
@@ -164,11 +206,16 @@ the order they are checked:
 | ready, not hooked yet | `available`, "... it is hooked at the first request" |
 | bound | `available`, "the input producer is bound to this game build" |
 
+Whether a mod's placement clears the player's own cursor verdict is the sigdb feature's own row, `client.cursor_verdict`
+(on, or off with the piece that did not resolve); `client.building_input` is available either way.
+
 ## Tests
 
 | What | Where |
 |---|---|
 | members, producer, the unbound reasons and threads | `native/core/tests/test-client-building-input.sh asan` and `tsan` (`client_building_input_test.cpp`) |
+| the player's crosshair: the four bits cleared in both words wherever a request writes its transform (press, release, a dismantle's hold), every other bit kept, written after the transform and before the press bits; never while the player's own building action is down, between the press and the release, after the dispatch, for an UNDO or a SELECT; another build's offset; unresolved (0) keeps the player's verdict; a fault on the words cancels before the press | `client_building_input_test.cpp` (`cursor_verdict`) |
+| the verdict on both executables: the words (+872, +876) and the four bits against the reflection, client_cursor's copy, the hosted server's and the dedicated server's merge of exactly those bits from both words after their own checks (occupancy and the character's state theirs, the surface normal never), each pattern matching once; mutated builds turn `client.cursor_verdict` off and leave building input on | `tools/sigport/tests/test_client_cursor_verdict.py` (`KILN_VERDICT_CLIENT_EXE`, `KILN_VERDICT_SERVER_EXE`) |
 | Windows guarded copies, the selection and the observation point's visit (the version read through the input object and the client world; faults skip the visit) | `client_input_windows_host.cpp`: `native/core/tests/test-client-input-wine.sh` under Wine, or built the same way and run on Windows |
 | the row (ready, bound, a failed first install through a submit: faulted, the gate mechanism and preview) | `native/core/tests/test-caps.sh` |
 | the lazy producer: nothing installed before a submit that could be queued, one install for concurrent first submits, a refusal tried again (one attempt for a burst of first submits), a submit while the install binds waits for it, a failure (or an installer that throws) final | `client_building_input_test.cpp` (asan, tsan); on Windows threads, `client_input_windows_host.cpp` |

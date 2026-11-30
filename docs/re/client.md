@@ -289,6 +289,52 @@ access lists, `sigdb/types/client` for the layout. Used by kiln.client's buildin
   and 32-bit address search). Which server program consumes which bit was not traced; the layout and bits are the
   reflected ones.
 
+## The cursor's verdict (building input, since 0.2.0-dev.32.2)
+
+Client 26430625 (`5d9ef2f1…`) and dedicated server 26430253 (`f0d824be…`), static only (capstone over read-only copies;
+`sigdb/types/<side>` for the layouts). Used by kiln.client's building input to clear the player's own crosshair verdict
+while a mod's placement is pressed (`sigdb/symbols/client.d/client-input.json`, feature `client.cursor_verdict`;
+[docs/kiln/services/client-building-input.md](../kiln/services/client-building-input.md#the-players-crosshair-since-020-dev322)).
+Checked by `tools/sigport/tests/test_client_cursor_verdict.py` on both executables. Nothing here ran in a game.
+
+- **The words.** `ClientPlayerInputData.cursorInput` (+760) is a `ClientCursorInput`: the two 56-byte transforms, then
+  `primaryFlags` (+112) and `secondaryFlags` (+116), each a `keen::ecs::CursorFlags` (`Bitmask32<CursorFlag>`). So the
+  record's verdict words are +872 and +876 (the same in the server's reflection).
+- **Who writes them on the client:** `client_cursor` (`0x294620`) zeroes its `ClientCursor.primaryFlags`/`secondaryFlags`
+  (+0x80/+0x84, `0x2956c3`), judges its ray in `0x2994d0` (the client's own verdict: `1` alone when the ray hits nothing,
+  `0x8000` for a cursor that is off (`DisableCursor`) while the player picks a material from the crosshair
+  (`UiPlayerInput.materialCrosshairSelection.isSelecting`, copied into its context at `0x2951dd`), `0x8001` while the held
+  item is a screwdriver tool (`ItemInfo` flags `+0x5d8` bit 6) and the HUD screen (play `+0x1cd8`) is not 0x21; on a hit
+  bits 0 and 15 cleared,
+  bit 10 set or cleared through the bit setter `0x29c250` (`0x299b57`: `mov dl, 0xa`; its only caller in the exe) and
+  bit 8 added from bit 10 for some items (`0x299b99`)), then runs the server's own flags function on each transform
+  (`rules/CursorFlags` `0x29bfb0`, `0x295a8c`/`0x295b10`). In step 4 it copies the transforms and the two words into the
+  record: `0x296036..0x2960b0`, the words at `0x29609d` (`mov eax,[rsi+0x80]; mov [r13+0x368],eax`) and `0x2960aa`
+  (`[rsi+0x84]` → `[r13+0x36c]`). That copy is the frame before's; Kiln's producer writes between the input writer and
+  the message (steps 2 and 3 above), so the message carries Kiln's words, and the copy of the next step 4 puts the
+  player's own back.
+- **The server's merge** (`server_cursor_no_prediction`: the hosted world's at `0x297840` in the client, the dedicated
+  server's at `0x9cbd0`; the same code). `r15` = `PlayerInput` + 0x300 (`0x2979e7` / `0x9cd77`: `fromClient` +8, its
+  `cursorInput` +760), set once per entity and restored only in the epilogue. The program zeroes `ServerCursor.primaryFlags`
+  (+0xC) and `secondaryFlags` (+0x10) (`0x29893b`/`0x298982`; S `0x9dcbb`/`0x9dd02`), judges the received transforms
+  itself with `rules/CursorFlags` (`0x2989f1` with `r9 = r15`, `0x298a63` with `r15+0x38`; S `0x9dd71`/`0x9dde3`), then
+  merges: primary `0x298a68..0x298ad9` (S `0x9dde8..0x9de59`), `mov ebx,[r15+0x70]` and, each behind its own test,
+  `or [ServerCursor+0xC]` with bit 0 (`InvalidCursorTransform`), 10 (`InvalidSurfaceNormal`), 15 (`DisableCursor`) and 8
+  (`AreaOccupied`); secondary `0x298ae0..0x298b51` (S `0x9de60..0x9ded1`), the same four from `[r15+0x74]` into +0x10.
+  Those two loads are the program's only reads of the received words. A building program runs its action only when the
+  flags are 0 (rules.md 2.1).
+- **What the server judges itself** (`rules/CursorFlags` `0x29bfb0`, S `0x9fb20`): its main checks (`0x29ad70`, S
+  `0x9e850`: `and [flags], 0xfffc9581` at the entry, then only ORs: zone, fog, reach (`0x292790`, bit 3), inhibitor zones,
+  altar and water limits, enemies, the voxel material, unlocks, permission, the tame limit, water, the save and factory
+  budgets, and `AreaOccupied` at several places), bit 0 from the actor state (`0x29c074`, S `0x9fbe4`), bit 12 (materials)
+  and bit 8 from a collider query over the transform (`0x29c1f1` → `0x9a5510`, then `or [rbx],0x100` at `0x29c1fc`; S
+  `0x9fd61`/`0x9fd6c`). Neither function ever sets bit 10 or bit 15. So of the four merged bits, the server checks
+  occupancy and the actor itself, bit 15 is the player's cursor mode, and the surface normal is the client's check alone.
+- **What Kiln does with it:** while a mod's request writes its transform, the producer clears bits 0, 8, 10 and 15 of
+  both words (`client_building_input.cpp`, `kVerdictBits`); the probes `@client/CursorVerdictCopy` (the copy above,
+  capturing `client/cpi.cursor_flags`) and `@client/HostedCursorMerge` (the 240 bytes of both merge blocks, which match
+  the dedicated server's merge too) make the feature; a build whose server takes another bit or word does not match.
+
 ## The gameplay crosshair trace (kiln.client.crosshair, 26430625, 2026-11-25)
 What the stock cursor and HUD see under the screen's centre, for `kiln.client.crosshair`
 ([services/client-crosshair.md](../kiln/services/client-crosshair.md)). Static only (python capstone on a read-only copy
