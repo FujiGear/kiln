@@ -4,22 +4,29 @@
 // write program, teleport) and a fixture over the real Gate core and actions store.
 #pragma once
 #include <map>
+#include <array>
 
 #include "../../../core/tests/gate_test_support.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_frame.h"
+#include "../gate_ai_target.h"
 
 using namespace gt;
 using kiln::gate::Gate;
 namespace GF = kw::gateframe;
+namespace GT = kw::gatetarget;
+namespace AT = kw::aitarget;
 
 namespace gfx {
 
-struct FakeWorld {
+struct FakeWorld : kw::WriteStore {
     struct Ent {
         uint32_t gen = 1;
         uint64_t stamp = 0;  // the Kiln identity stamp it carries (Kiln.Api's EntityRef.Serial; 0: none)
         uint8_t t[GF::kTransformSize] = {};
+        std::array<uint8_t, AT::kSelectedTargetsSize> selected{};
+        std::array<uint8_t, AT::kDynamicAggroSize> aggro{};
+        bool has_selected = true, has_aggro = true;
     };
     int stamp_calls = 0;
     unsigned transform_reads = 0, writable_checks = 0;
@@ -30,11 +37,19 @@ struct FakeWorld {
         KilnWorldChangeFn change;
         KilnWorldWriteFn done;
         void* ctx;
+        std::shared_ptr<kw::WriteJob> pair{};
     };
     std::vector<Job> queued;         // submitted, run in the next step
     std::vector<std::pair<Job, KilnWorldWriteResult>> results;  // delivered in the next Pre
     std::vector<std::vector<uint8_t>> keep;  // before/after bytes of delivered results
     bool writable = true;
+    KilnResult target_declaration = KILN_OK;
+    uint32_t target_state_a = KILN_WORLD_WRITES_READY, target_state_b = KILN_WORLD_WRITES_READY;
+    uint32_t target_fail_mark = 0;
+    unsigned target_reads = 0, target_life_reads = 0, target_marks = 0, target_pair_submitted = 0, target_now_writes = 0;
+    uint64_t session = 1, pair_ticket = 0;
+    uint32_t game_target_entity = 0, game_target_value = 0;
+    bool worker_holds = false;
     std::string slots = "[]";
     struct Tp {
         KilnTeleportRequest r;
@@ -118,6 +133,7 @@ struct FakeWorld {
     void step() {
         if (game_scale_x_every_step && ents.count(game_scale_x_every_step))
             GF::field_set(ents[game_scale_x_every_step].t, GF::kTransformSize, GF::kScaleX, 1.0);
+        if (game_target_entity && ents.count(game_target_entity)) game_select(game_target_entity, game_target_value);
         // the old paths' requests first, then the Gate's with what is left of the update's share
         auto take = [](std::vector<Job>& q, size_t max) {
             std::vector<Job> out;
@@ -149,6 +165,15 @@ struct FakeWorld {
             KilnWorldWriteResult r{};
             r.size = sizeof r;
             r.entity = j.entity;
+            if (j.pair) {
+                auto a = target_type(GT::kSelected), b = target_type(GT::kAggro);
+                kw::write_run_pair(*j.pair, &a, target_state_a, &b, target_state_b, *this);
+                r.status = j.pair->status;
+                r.component = GT::kSelected;
+                r.length = j.pair->length;
+                results.push_back({j, r});
+                continue;
+            }
             r.component = GF::kCurrentTransform;
             auto it = ents.find(j.entity);
             if (it == ents.end()) {
@@ -166,7 +191,10 @@ struct FakeWorld {
             results.push_back({j, r});
         }
         in_writes = true;
-        if (binder) binder->after_programs(++step_no);
+        if (binder) {
+            if (worker_holds) { std::thread worker([&] { binder->after_programs(++step_no); }); worker.join(); }
+            else binder->after_programs(++step_no);
+        }
         in_writes = false;
     }
     // Pre: deliver the results (kiln.world's writes_pre)
@@ -187,13 +215,114 @@ struct FakeWorld {
         }
         for (auto& [j, r] : rs) {
             if (open) --open;
-            if (r.status != KILN_WORLD_WRITE_NO_COMPONENT && r.status != KILN_WORLD_WRITE_DROPPED && at + 1 < bytes.size() + 1) {
+            if (j.pair) {
+                r.before = j.pair->read ? j.pair->before.data() : nullptr;
+                r.after = j.pair->read ? j.pair->after.data() : nullptr;
+                r.reason = KilnStr{j.pair->reason.data(), j.pair->reason.size()};
+            } else if (r.status != KILN_WORLD_WRITE_NO_COMPONENT && r.status != KILN_WORLD_WRITE_DROPPED && at + 1 < bytes.size() + 1) {
                 r.before = bytes[at].data();
                 r.after = bytes[at + 1].data();
                 at += 2;
             }
             j.done(&r, j.ctx);
         }
+    }
+    kw::WriteType target_type(uint32_t hash) const {
+        kw::WriteType t;
+        t.hash = hash;
+        t.name = hash == GT::kSelected ? "SelectedTargets" : "DynamicAggro";
+        t.state = hash == GT::kSelected ? target_state_a : target_state_b;
+        return t;
+    }
+    bool read(uint32_t entity, const kw::WriteType& type, const uint8_t** data, uint32_t* size) override {
+        ++target_reads;
+        *data = nullptr; *size = 0;
+        auto i = ents.find(entity);
+        if (i == ents.end()) return true;
+        if (type.hash == GT::kSelected && i->second.has_selected) {
+            *data = i->second.selected.data(); *size = static_cast<uint32_t>(i->second.selected.size());
+        } else if (type.hash == GT::kAggro && i->second.has_aggro) {
+            *data = i->second.aggro.data(); *size = static_cast<uint32_t>(i->second.aggro.size());
+        }
+        return true;
+    }
+    bool mark(uint32_t entity, const kw::WriteType& type, uint8_t** data, uint32_t* size) override {
+        ++target_marks;
+        if (type.hash == target_fail_mark) return false;
+        const uint8_t* p = nullptr;
+        const bool ok = read(entity, type, &p, size);
+        *data = const_cast<uint8_t*>(p);
+        return ok;
+    }
+    bool formulas(uint8_t*, const kw::WriteType&) override { return true; }
+    bool change(KilnWorldChangeFn, uint32_t, uint8_t*, uint32_t, void*, bool*) override { return false; }
+    bool generation(uint32_t entity, uint64_t* out) override {
+        auto i = ents.find(entity);
+        *out = i == ents.end() ? 0 : i->second.gen;
+        return *out != 0;
+    }
+    uint32_t target(uint32_t e) const {
+        const auto& b = ents.at(e).selected;
+        return AT::selected(b.data(), b.size());
+    }
+    int64_t timer(uint32_t e) const {
+        const auto& b = ents.at(e).aggro;
+        return AT::switch_timer(b.data(), b.size());
+    }
+    uint16_t target_counter(uint32_t e) const {
+        uint16_t n = 0; std::memcpy(&n, ents.at(e).selected.data() + AT::kTargetInfoChangeCounterOffset, sizeof n); return n;
+    }
+    void game_select(uint32_t e, uint32_t value) {
+        auto& b = ents.at(e).selected;
+        if (target(e) != value) AT::select(b.data(), b.size(), value);
+    }
+    void game_timer(uint32_t e, int64_t value) {
+        std::memcpy(ents.at(e).aggro.data() + AT::kSwitchTimerOffset, &value, sizeof value);
+    }
+    GT::Host target_host() {
+        GT::Host h; h.user = this;
+        h.component = [](void* u, uint32_t e, uint32_t hash, uint32_t* n) {
+            auto& f = *static_cast<FakeWorld*>(u); const uint8_t* p = nullptr;
+            const auto t = f.target_type(hash); f.read(e, t, &p, n); return p;
+        };
+        h.lifetime = [](void* u, uint32_t e) {
+            auto& f = *static_cast<FakeWorld*>(u); ++f.target_life_reads; auto i = f.ents.find(e);
+            return i == f.ents.end() ? GT::Lifetime{true, 0, f.session, 0}
+                                    : GT::Lifetime{true, i->second.gen, f.session, i->second.stamp};
+        };
+        h.declaration = [](void* u, std::string* why) {
+            auto& f = *static_cast<FakeWorld*>(u);
+            if (why) *why = f.target_declaration == KILN_OK ? std::string() : GF::AiTargetDeclaration::refusal(f.target_declaration);
+            return f.target_declaration;
+        };
+        h.state = [](void* u, uint32_t hash) {
+            auto& f = *static_cast<FakeWorld*>(u); return hash == GT::kSelected ? f.target_state_a : f.target_state_b;
+        };
+        h.submit = [](void* u, uint32_t e, uint32_t a, uint32_t b, kw::WritePairChangeFn c, KilnWorldWriteFn done,
+                       void* ctx, uint64_t* ticket) -> KilnResult {
+            auto& f = *static_cast<FakeWorld*>(u);
+            if (f.max_open && f.open >= f.max_open) return KILN_ERR_BUFFER_TOO_SMALL;
+            auto pair = std::make_shared<kw::WriteJob>(kw::write_pair_job(91, e, a, b, c, done, ctx));
+            pair->has_generation = true;
+            pair->generation = f.ents.count(e) ? f.ents.at(e).gen : 0;
+            pair->epoch = f.session;
+            pair->ticket = ++f.pair_ticket;
+            if (ticket) *ticket = pair->ticket;
+            ++f.open; ++f.target_pair_submitted;
+            f.submitted_entities.push_back(e);
+            f.queued.push_back({e, nullptr, done, ctx, pair});
+            return KILN_OK;
+        };
+        h.write_now = [](void* u, uint32_t e, uint32_t a, uint32_t b, kw::WritePairChangeFn c, void* ctx, uint32_t* status) {
+            auto& f = *static_cast<FakeWorld*>(u); if (!f.in_writes) return false;
+            kw::WritePairJob pair; pair.entity = e; pair.component_a = a; pair.component_b = b; pair.change = c; pair.user = ctx;
+            auto ta = f.target_type(a), tb = f.target_type(b);
+            kw::write_run_pair(pair, &ta, f.target_state_a, &tb, f.target_state_b, f);
+            *status = pair.status;
+            if (pair.status == KILN_WORLD_WRITE_DONE) ++f.target_now_writes;
+            return true;
+        };
+        return h;
     }
     GF::FrameWorld api() {
         GF::FrameWorld w;
@@ -279,7 +408,7 @@ struct FakeWorld {
 
 // A synthetic integer field, not ai.target. Its queued work shares the fake world's actual tracked queue.
 struct FakeExtraField {
-    static constexpr uint32_t kField = 9;
+    static constexpr uint32_t kField = GF::kFieldCount;
     FakeWorld* world = nullptr;
     std::map<uint32_t, int64_t> values;
     std::atomic<uint64_t> epoch{1};
@@ -447,11 +576,13 @@ struct Fixture {
     std::unique_ptr<Gate> g;
     std::unique_ptr<kiln::gate::ActionStore> store;
     FakeWorld world;
+    std::unique_ptr<GT::Backend> target_backend;
     std::unique_ptr<GF::Binder> b;
     KilnGateInternalApi gi{};
     KilnOwner svc = 0;
     uint64_t steps = 0;
-    explicit Fixture(kiln::gate::Config cfg = kiln::gate::Config(), FakeExtraField* extra = nullptr) {
+    explicit Fixture(kiln::gate::Config cfg = kiln::gate::Config(), FakeExtraField* extra = nullptr,
+                     KilnResult target_declaration = KILN_OK) {
         g_extra_field = extra;
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), cfg);
@@ -470,23 +601,43 @@ struct Fixture {
         g_store = store.get();
         gi = internal_of();
         svc = core.make("service:kiln-world");
+        world.target_declaration = target_declaration;
+        target_backend = std::make_unique<GT::Backend>(world.target_host());
         auto api = world.api();
+        api.value_fields.push_back(target_backend->ops());
         if (extra) {
             extra->world = &world;
             extra->values[11] = 1;
             api.value_fields.push_back(extra->ops());
         }
-        b = std::make_unique<GF::Binder>(api);
+        b = std::make_unique<GF::Binder>(api, world.target_declaration,
+                                        world.target_declaration == KILN_OK ? std::string() : GF::AiTargetDeclaration::refusal(world.target_declaration));
         world.binder = b.get();
         std::string why;
         check(b->attach(&gi, &kActionsInternal, svc, &why), "the frame binder attaches (kind, frame back-end, actions) " + why);
         world.spawn(11, 1.0);
         world.spawn(12, 2.0, 5);
+        g->world_started(KILN_WORLD_SERVER, world.session);
     }
-    ~Fixture() { world.stop(); }  // the world's last answers reach the binder while it lives
+    uint64_t put_target(KilnOwner owner, uint32_t entity, KilnContentValue value, uint32_t removal = 0,
+                        uint32_t op = KILN_GATE_OP_SET, uint64_t generation = 0, uint64_t txn = 0) {
+        const std::string ref = "frame[" + GF::key_text(KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, entity, generation}) + "].ai.target";
+        auto w = wr(0, {}, value, op); w.ref = ks(ref); w.removal = removal; w.txn = txn;
+        w.source = ks("integration target");
+        uint64_t ticket = 0; g->write(owner, &w, &ticket); return ticket;
+    }
+    KilnHandle pin_target(KilnOwner owner, uint32_t entity, KilnContentValue value, uint64_t* ticket = nullptr,
+                          uint32_t removal = 0, uint32_t kind = KILN_GATE_PIN, uint32_t cadence = 0) {
+        const std::string ref = "frame[e:" + std::to_string(entity) + "].ai.target";
+        auto h = hd(0, {}, kind, value, value); h.ref = ks(ref); h.removal = removal; h.cadence = cadence;
+        h.source = ks("integration pin");
+        KilnHandle handle = 0; g->hold(owner, &h, &handle, ticket); return handle;
+    }
+    ~Fixture() { g_gate = g.get(); g_store = store.get(); world.stop(); }  // the world's last answers reach the binder while it lives
     KilnOwner mod(const std::string& id) { return core.make("mod:" + id); }
     // one server step as kiln.world runs it: Pre (results, then run_holds), the Gate turn, the step
     void tick() {
+        g_gate = g.get(); g_store = store.get();
         ++steps;
         world.pre();
         b->pre(steps);

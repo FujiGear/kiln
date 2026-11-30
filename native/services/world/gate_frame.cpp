@@ -9,14 +9,16 @@
 #include <string>
 
 #include "gate_frame.h"
+#include "gate_ai_target.h"
 #include "transform_layout.h"
 #include "world_internal.h"
 
 namespace kw {
 namespace {
 
-std::unique_ptr<gateframe::Binder> g_binder;
 gateframe::AiTargetDeclaration g_ai_target_declaration;
+std::unique_ptr<gatetarget::Backend> g_ai_target;  // copied ops stay alive until after the binder is destroyed
+std::unique_ptr<gateframe::Binder> g_binder;
 
 const uint8_t* f_transform(void*, uint32_t entity, uint32_t* size) {
     return static_cast<const uint8_t*>(component(entity, kCurrentTransformHash, size));
@@ -166,15 +168,18 @@ void gate_frame_init() {
     w.slots_json = &f_slots;
     w.tracked_json = &f_tracked;
     w.component = &f_component;
-    auto b = std::make_unique<gateframe::Binder>(w);
+    auto target = std::make_unique<gatetarget::Backend>(gatetarget::Host::production());
+    w.value_fields.push_back(target->ops());
+    auto b = std::make_unique<gateframe::Binder>(w, g_ai_target_declaration.result, g_ai_target_declaration.reason);
     std::string why;
     if (!b->attach(gate, actions, g_owner, &why)) {
         KW_W("gate: the frame kind is not registered (%s): frame writes through the Gate are refused", why.c_str());
         return;
     }
     if (!why.empty()) KW_W("gate: frame: %s", why.c_str());
-    KW_I("gate: frame kind registered (transform.position, transform.scale, programSlots, trackedWrites, teleport); frame leases read "
+    KW_I("gate: frame kind registered (transform.position, transform.scale, programSlots, trackedWrites, teleport, ai.target); frame leases read "
          "kiln.world's components");
+    g_ai_target = std::move(target);
     g_binder = std::move(b);
 }
 

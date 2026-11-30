@@ -47,8 +47,8 @@ enum : uint32_t {
     kProgramSlots,                  // programSlots (read-only list: the declared programs' write slots)
     kTrackedWrites,                 // trackedWrites (read-only list: the old paths' tracked writes per mod and component)
     kTeleport,                      // teleport (an action)
-    kAiTarget = 9,                   // reserved; no public descriptor until the target backend is registered
-    kFieldCount = kAiTarget          // the existing fields only (through teleport)
+    kAiTarget = 9,                   // ai.target (owned creature target selection/preference)
+    kFieldCount
 };
 enum : uint32_t { kActTeleport = 0, kActionCount };
 
@@ -225,7 +225,16 @@ inline const KilnGateActionDesc kActions[] = {
 // The binder: one per process (the server world's frame kind).
 class Binder {
 public:
-    explicit Binder(const FrameWorld& w) : w_(w), table_(kActions, kActionCount) {
+    explicit Binder(const FrameWorld& w, KilnResult declaration = KILN_OK, const std::string& declaration_reason = {})
+        : w_(w), table_(kActions, kActionCount) {
+        // Core adds the mapping token to descriptor reasons. Retain the declaration's explanation, not a second token.
+        ai_target_reason_ = declaration_reason;
+        constexpr char kUnmapped[] = "gate:unmapped: ";
+        if (ai_target_reason_.rfind(kUnmapped, 0) == 0) ai_target_reason_.erase(0, sizeof(kUnmapped) - 1);
+        if (declaration != KILN_OK && ai_target_reason_.empty()) {
+            ai_target_reason_ = AiTargetDeclaration::refusal(declaration);
+            ai_target_reason_.erase(0, sizeof(kUnmapped) - 1);
+        }
         constexpr uint32_t kAll = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX) | (1u << KILN_GATE_RANGE);
         static const char kPosWhy[] =
             "gate:unproven: a tracked write of CurrentTransform's position is not proven to move an entity on this build "
@@ -251,6 +260,10 @@ public:
             fd("programSlots", KILN_REGISTRY_TYPE_LIST, 0, KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
             fd("trackedWrites", KILN_REGISTRY_TYPE_LIST, 0, KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
             fd("teleport", KILN_REGISTRY_TYPE_INT, 0, KILN_GATE_F_ACTION, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
+            fd("ai.target", KILN_REGISTRY_TYPE_INT, 1u << KILN_GATE_PIN,
+               KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_F_HOLD_STEP_LIMIT,
+               declaration == KILN_OK ? KILN_REGISTRY_MAPPED : KILN_REGISTRY_UNMAPPED, 0, 4294967295.0,
+               declaration == KILN_OK ? nullptr : ai_target_reason_.c_str()),
         };
         desc_ = KilnGateKindDesc{};
         desc_.size = sizeof desc_;
@@ -743,6 +756,7 @@ private:
 
     FrameWorld w_;
     kiln::gate::actions::Table table_;
+    std::string ai_target_reason_;  // descriptor storage: must outlive registration
     std::vector<KilnGateFieldDesc> fields_;
     KilnGateKindDesc desc_{};
     KilnGateFrameBackend backend_{};
