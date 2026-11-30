@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "content.h"
 
@@ -450,8 +451,12 @@ bool encode(const Field& f, const KilnContentValue& v, uint8_t* b, std::string* 
             }
             return true;
         case KILN_CV_TIME: {
-            if (d < 0 || d > 1e9) return fail("time out of range (0..1e9 s)");
-            const int64_t ns = v.type == KILN_CV_TIME && v.f == 0 ? v.i : static_cast<int64_t>(std::llround(d * 1e9));
+            const auto low = std::numeric_limits<int64_t>::min(), high = std::numeric_limits<int64_t>::max();
+            const double limit = static_cast<double>(high) / 1e9;
+            if (d < -limit || d > limit) return fail("time does not fit signed 64-bit nanoseconds");
+            // The extrema round to +/-limit in seconds. Handle them before llround, whose positive endpoint overflows.
+            const int64_t ns = v.type == KILN_CV_TIME && v.f == 0 ? v.i : d == limit ? high : d == -limit ? low
+                                                                 : static_cast<int64_t>(std::llround(d * 1e9));
             std::memcpy(b, &ns, 8);
             return true;
         }

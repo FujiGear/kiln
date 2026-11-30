@@ -358,7 +358,7 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("content")).unwrap();
         std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{"id":"registry-test","name":"Test","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"{clients}","license":"MIT"}}"#)).unwrap();
-        let value = if field == "unlock" { "\"always\"" } else { "1" };
+        let value = if field == "unlock" { "\"always\"" } else if field == "tombstoneMode" { "\"noTombstone\"" } else { "1" };
         std::fs::write(dir.join("content/a.json"), format!(r#"{{"format":1,"registry":{{"alter":[{{"registry":"{registry}","select":{{"id":"*"}},"field":"{field}","op":{value}}}]}}}}"#)).unwrap();
         let r = lint_paths(&[dir.clone()], &LintOptions { no_catalog: true, ..Default::default() });
         let ds: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL213").collect();
@@ -426,6 +426,12 @@ fn registry_only_clients_guidance_tracks_the_edited_fields() {
     check("good-movement-fall", "kiln", "movement", "fallDamage.start", None);
     check("good-movement-slope", "mod", "movement", "slope.fallDamage", None);
     check("unproven-movement-slide", "kiln", "movement", "slide.uphillAcceleration", None);
+    // 0.2.0-dev.32.2: named presets are boot values only the host needs; the game sends the chosen settings block.
+    check("preset-health", "kiln", "difficultyPresets", "playerHealthFactor", Some("none"));
+    check("preset-enum", "mod", "difficultyPresets", "tombstoneMode", Some("none"));
+    check("preset-time", "kiln", "difficultyPresets", "dayTimeDuration", Some("none"));
+    check("good-preset", "none", "difficultyPresets", "playerHealthFactor", None);
+    check("read-only-preset-id", "kiln", "difficultyPresets", "presetId", None);
 }
 
 // G13: Kiln's own declared registries are in KL213's table; a pack that edits another linted mod's declared registry gets the

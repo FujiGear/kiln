@@ -1700,13 +1700,18 @@ class CsWriter:
                   f"    public string Registry => \"{reg.name}\";"]
         # dev.32 displayname-reg (owner 11-29): every entry has the name players see; a registry's one entry is named after it
         of = "Singleton(Registry)" if singleton(reg) else "Of(Registry, Id)"
+        # The shared name properties arrived in dev.32; on a later registry they arrived with that registry instead.
+        names_since = "0.2.0-dev.32"
+        introduced = re.search(r"\bSince (0\.2\.0-dev\.(\d+(?:\.\d+)*))\.", reg.doc.get("doc", ""))
+        if introduced and tuple(map(int, introduced[2].split("."))) >= (32,):
+            names_since = introduced[1]
         lines += ["",
-                  "    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): "
+                  f"    /// <summary>The name players see for this entry, never null or empty (since {names_since}): "
                   + xml(lower_first(entry_names(reg))) + " <see cref=\"DisplayNameSource\"/> says where it comes from "
                   "(docs/kiln/modding/display-names.md). Any thread; never waits.</summary>",
                   f"    public string DisplayName => RegistryDisplayNames.{of}.Name;",
                   "",
-                  "    /// <summary>Where <see cref=\"DisplayName\"/> comes from. Since 0.2.0-dev.32.</summary>",
+                  f"    /// <summary>Where <see cref=\"DisplayName\"/> comes from. Since {names_since}.</summary>",
                   f"    public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.{of}.Source;"]
         if template_entries(self.model.root, reg.name):  # dev.32 J1d: the entry's template in the template view
             lines += ["",
