@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Lab only. /sht buffs: an enemy's buffs on the sheltered bot (kiln.combat.shelter's applyBuff attachment). A poison spider
-// (Enemy_Wildbeast_SpiderAnt_Poison_Ranger, whose acid spit poisons) poisons the bot with its own attacks before the hold
-// and again after it; while sheltered, nothing of it poisons the bot: the game's applyBuff from an impact rooted at it, its
-// kin's melee poison explosion and an acid pool, both run with the spider as their root (the way the game spawns an
-// enemy's attack impacts), and 20 s next to it. A trap's (Trap_Wall_Fireball as the root), the bot's own and a pool with no
-// creature behind it (no root, a hazard's faction) still do. Each applyBuff call on the bot is watched (ImpactBuffEvent: the native's answer, 1 applied,
-// 0 not). Last, what is left: a poison put on before the hold, and its ticks while sheltered (INFO lines only).
+// (Enemy_Wildbeast_SpiderAnt_Poison_Ranger 3 m away, held on the bot with PreferTarget; a stinger or a spider farther away
+// if it does not attack) poisons the bot with its own spit before the hold and again after it, and its spits' ImpactHierarchy
+// root is the spider. While sheltered nothing of it poisons the bot: the game's applyBuff from an impact rooted at it, a
+// Scavenger Bully's melee poison explosion and an acid pool run with it as their root (the way the game spawns an enemy's
+// attack impacts), and 20 s with it holding the bot as its target. A wall trap's root, the bot's own and a pool with no
+// creature behind it (no root, a hazard's faction) still apply. Each applyBuff call on the bot is watched (ImpactBuffEvent:
+// the native's answer, 1 applied, 0 not). Last, what is left (INFO lines): a poison put on before the hold, its ticks over
+// 5 s unsheltered and sheltered.
 using Kiln;
 
 namespace ShelterTest;
@@ -18,8 +20,12 @@ public sealed partial class ShelterTestMod
     private const string PoisonBlast = "Explosion_Enemy_Scavenger_Bully_MeleePoison";
     private const string AcidZone = "Zone_Enemy_Scavenger_MageHeavy_Acid";
     private readonly List<(ulong Step, ImpactRef Impact, uint Buff, byte Result)> _buffCalls = [];
+    private readonly List<(EntityId Attacker, EntityId Source, int Amount)> _damaged = [];
+    private static readonly Guid SpitProgram = new("c0a8231a-f87f-467c-ad9d-6d4fe93ecda7");  // Projectile_Enemy_Wildbeast_SpiderAnt_Acid's
+    private readonly List<(EntityId Self, string? Template, uint Root, bool Faction)> _spits = [];
     private EntityId _watched;
-    private IDisposable? _buffSub;
+    private string _enemy = "no candidate";
+    private IDisposable? _buffSub, _damageSub;
 
     private static bool Has(EntityId e, uint id) => Abilities.BuffsOf(e).Any(b => b.Id == id);
 
@@ -83,11 +89,16 @@ public sealed partial class ShelterTestMod
         EntityId spider = default, trap = default;
         IDisposable? calm = null;
         _watched = bot;
+        _enemy = "no candidate";
         _buffCalls.Clear();
         _buffSub ??= Events.On<ImpactNativeEvent>(e =>
         {
             if (e is ImpactBuffEvent b && b.Target == _watched)
                 _buffCalls.Add((b.Step, b.Impact, Abilities.IdOf(b.Buff), b.Result));
+        });
+        _damageSub ??= Events.On<EntityDamagedEvent>(e =>
+        {
+            if (e.Target == _watched) _damaged.Add((e.Attacker, e.Source, e.Amount));
         });
         try
         {
@@ -96,18 +107,46 @@ public sealed partial class ShelterTestMod
             var at = Players.PositionOf(bot) ?? throw new InvalidOperationException("no position for the bot");
             var max = Combat.GetHealth(bot)?.Max ?? 0;
             Combat.SetHealth(bot, max);
-            spider = await Spawn.Entity(Spider, new WorldPosition(at.X + 7, at.Y, at.Z));
             trap = await Spawn.Entity("Trap_Wall_Fireball", new WorldPosition(at.X + 14, at.Y, at.Z));
-            await Wait(3);
-            if (Creatures.Of(spider).State is EnemyState.Spawning or EnemyState.Invalid)
-                try { Creatures.Of(spider).ForceReady(); Info("the spider was forced ready (lab switch)"); }
-                catch (Exception e) { Info($"no forced readiness: {e.Message}"); }
-            Info($"bot {bot} at {at}, health {Hp(bot)}/{max}; spider {spider} state {Creatures.Of(spider).State}; trap {trap}");
+            Info($"bot {bot} at {at}, health {Hp(bot)}/{max}; trap {trap}");
 
-            // ---- unsheltered: the spider's own attack poisons the bot, and so does each of its impacts ----
+            // ---- unsheltered: an enemy's own attack poisons the bot (the first candidate that does), and so does each of
+            // its impacts ----
+            // the real spits as they start: the ImpactHierarchy root the game gave them (the shelter judges a buff by it)
+            _spits.Clear();
+            var held = Abilities.HoldPrograms(Abilities.Programs.IdOf(SpitProgram));
+            var starting = Events.On<ImpactStartingEvent>(e =>
+            {
+                if (_spits.Count >= 8) return;
+                var self = e.Impact.Self;
+                var h = World.ReadBytes(self, "ImpactHierarchy");
+                _spits.Add((self, Spawn.Inspect(self)?.TemplateName, h is { Length: >= 8 } ? BitConverter.ToUInt32(h, 4) : 0u, World.Has(self, "Faction")));
+            });
             var from = _buffCalls.Count;
-            var real = await WaitBuff(bot, Poisoned, max, 90);
-            Check(real, $"unsheltered: the spider's own attack poisons the bot (calls on the bot: {Calls(from, Poisoned)})");
+            var real = false;
+            foreach (var (tpl, dx) in new[] { (Spider, 3.0), ("Enemy_Wildlife_Stinger_Poison_Variant", 3.0), (Spider, 10.0) })
+            {
+                spider = await Spawn.Entity(tpl, new WorldPosition(at.X + dx, at.Y, at.Z));
+                await Wait(3);
+                if (Creatures.Of(spider).State is EnemyState.Spawning or EnemyState.Invalid)
+                    try { Creatures.Of(spider).ForceReady(); Info($"{tpl} was forced ready (lab switch)"); }
+                    catch (Exception e) { Info($"no forced readiness: {e.Message}"); }
+                Creatures.Of(spider).PreferTarget(bot, 60);  // it attacks the bot even when it did not notice it
+                for (var t = 0; t < 5 && !real; t++)
+                {
+                    real = await WaitBuff(bot, Poisoned, max, 10);
+                    Info($"{tpl} {spider} at {dx} m, after {(t + 1) * 10} s: state {Creatures.Of(spider).State}, target {Creatures.Of(spider).Target}, bot {Hp(bot)}/{max}, poisoned {real}");
+                }
+                if (real) { _enemy = tpl; break; }
+                Spawn.Destroy(spider);
+                spider = default;
+            }
+            Check(real, $"unsheltered: {_enemy}'s own attack poisons the bot (calls on the bot: {Calls(from, Poisoned)})");
+            Check(_spits.Count > 0 && _spits.All(x => x.Root == spider.Value),
+                $"the spider's spits have the spider ({spider}) as their ImpactHierarchy root: {string.Join(", ", _spits.Select(x => $"{x.Template} {x.Self} root {x.Root} own Faction {x.Faction}"))}");
+            starting.Dispose();
+            held.Dispose();
+            if (spider.IsNone) spider = await Spawn.Entity(Spider, new WorldPosition(at.X + 7, at.Y, at.Z));  // a root for the rest
             await Clean(bot, Poisoned, max);
             from = await CallsAfter(() => Abilities.ApplyBuffById(bot, Poisoned, TimeSpan.FromSeconds(8), spider), 6);
             Check(Has(bot, Poisoned) && Answered(from, Poisoned, 1) > 0,
@@ -153,9 +192,15 @@ public sealed partial class ShelterTestMod
             Check(Has(bot, AcidPool), $"sheltered: {AcidZone} with no creature behind it (no root, a hazard's HitAll) still gives the acid ({Calls(from, 0)})");
             if (!zone.IsNone) Spawn.Destroy(zone);
             await Clean(bot, AcidPool, max);
+            // the spider made to keep the bot as its target (a mod's hold is kept by the shelter): its own attacks still come
             from = _buffCalls.Count;
+            var hits = _damaged.Count;
+            Creatures.Of(spider).PreferTarget(bot, 25);
             var clean = await NeverBuff(bot, Poisoned, max, 20);
-            Check(clean, $"sheltered: 20 s next to the spider, no poison ({Calls(from, 0)}; spider target {Creatures.Of(spider).Target})");
+            var spit = _buffCalls.Skip(from).Count(c => c.Impact.Root == spider && c.Buff == Poisoned);
+            Check(clean && _buffCalls.Skip(from).All(c => c.Impact.Root != spider || c.Result == 0),
+                $"sheltered: 20 s with {_enemy} holding the bot as its target, no poison: {spit} poison call(s) of its attacks on the bot, all answered 'not applied' ({Calls(from, Poisoned)}; spider {Creatures.Of(spider).State}, target {Creatures.Of(spider).Target}; damage events on the bot {_damaged.Count - hits})");
+            Creatures.Of(spider).ReleaseTarget();
             Info($"{Row()}");
 
             // ---- unsheltered again: the spider poisons the bot again ----
@@ -166,20 +211,34 @@ public sealed partial class ShelterTestMod
             Check(Has(bot, Poisoned), $"unsheltered again: applyBuff from an impact rooted at the spider poisons the bot ({Calls(from, 0)})");
             await Clean(bot, Poisoned, max);
             from = _buffCalls.Count;
+            Creatures.Of(spider).PreferTarget(bot, 90);
             real = await WaitBuff(bot, Poisoned, max, 90);
-            Check(real, $"unsheltered again: the spider's own attack poisons the bot again ({Calls(from, Poisoned)})");
+            Check(real, $"unsheltered again: {_enemy}'s own attack poisons the bot again ({Calls(from, Poisoned)}; state {Creatures.Of(spider).State}, target {Creatures.Of(spider).Target})");
+            Creatures.Of(spider).ReleaseTarget();
             await Clean(bot, Poisoned, max);
+            Spawn.Destroy(spider);  // no more attacks: the ticks below are the poison's own
+            spider = default;
 
-            // ---- what is left (INFO): a poison put on before the hold keeps its own ticks ----
-            await Abilities.ApplyBuffById(bot, Poisoned, TimeSpan.FromSeconds(6), spider);
-            await Steps(4);
-            var before = Hp(bot);
-            calm = Combat.Shelter(bot);
-            await Wait(5);
-            Info($"a poison from before the hold: on the bot {Has(bot, Poisoned)} after 5 s sheltered, health {before} -> {Hp(bot)}/{max}");
-            calm.Dispose();
-            calm = null;
-            await Clean(bot, Poisoned, max);
+            // ---- what is left (INFO): a poison put on before the hold, with the blast's damage; its ticks over 5 s, unsheltered
+            // and then sheltered right after it landed ----
+            foreach (var hold in new[] { false, true })
+            {
+                var root = await Spawn.Entity(Spider, new WorldPosition(at.X + 30, at.Y, at.Z));
+                Creatures.Of(root).AiEnabled = false;
+                await Abilities.RunImpact(PoisonBlast, at, new ImpactOptions { Root = root });
+                await Steps(4);
+                Combat.SetHealth(bot, max);
+                var had = Has(bot, Poisoned);
+                if (hold) calm = Combat.Shelter(bot);
+                var d0 = _damaged.Count;
+                await Wait(5);
+                var ticks = _damaged.Skip(d0).ToList();
+                Info($"a poison from before the {(hold ? "hold, sheltered" : "check, unsheltered")}: poisoned {had}, after 5 s {Has(bot, Poisoned)}, health {max} -> {Hp(bot)}/{max}, {ticks.Count} damage event(s) on the bot ({string.Join(", ", ticks.Select(t => $"attacker {t.Attacker} source {t.Source} {t.Amount}"))})");
+                calm?.Dispose();
+                calm = null;
+                Spawn.Destroy(root);
+                await Clean(bot, Poisoned, max);
+            }
         }
         catch (Exception e)
         {
