@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Container loot-generation context seam, server 26430253 / client 26430625 (EMBER #13 step 1). Statically checked on pinned read-only copies by native/services/content/tests/loot_sigdb_test.py. No hook, ABI or dispatcher is installed here. Consumers must require content.loot_roll, not just the public seam symbol: its call/field guards and captured layouts are part of the qualification.",
+  "symbols": {
+    "content/LootContainerGenerate": {
+      "comment": "Scope anchor, not a hook. Entry through +0x71 pins the stack frame and the save of incoming R13 at [game RSP+0x3508] before R13 becomes the generation-input pointer at +0x6a. RDX is the output context at RBP-0x80. On the qualified accepted-interaction producer path the saved pointer addresses the event's host u32; guest is the u32 at pointer-4. Do not reuse that origin assumption for other generators/callers.",
+      "find": [
+        { "pattern": "40 55 56 41 54 41 57 48 8D AC 24 38 CC FF FF B8 C8 34 00 00 E8 ?? ?? ?? ?? 48 2B E0 33 F6 4C 8B E2 4C 8B F9 49 39 70 58 75 17 89 71 04 48 8B C1 C6 01 01 48 81 C4 C8 34 00 00 41 5F 41 5C 5E 5D C3 33 C0 48 89 9C 24 F0 34 00 00 48 89 45 90 48 8D 55 {content/loot.context.rbp_disp8:d8} 0F 57 C0 48 89 BC 24 F8 34 00 00 4C 89 AC 24 {content/loot.accepted_host.rsp:d32} 48 8D 45 C0 4C 8B AD 10 34 00 00" }
+      ]
+    },
+    "content/LootContextBuilt": {
+      "comment": "Mid-hook seam at container generation +0xdb: server 0x16cd8b / client 0x3c924b. The completed context is RBP-0x80; R13 holds generation inputs. The candidate pattern begins at +0xcf and the site is pattern+12, immediately after the context-builder call. The call guard below qualifies the preceding input argument and exact relative call target; there is no unscoped/bare-seam fallback.",
+      "find": [
+        { "scope": { "symbol": "content/LootContainerGenerate", "size": 237 }, "pattern": "0F 11 85 6C 03 00 00 E8 ?? ?? ?? ?? 48 8B 55 {content/loot.context.rbp_disp8:d8} 48 8D 85 A8 03 00 00 48 89 85 80 03 00 00", "offset": 12 }
+      ]
+    },
+    "@content/LootContextBuilt.call": {
+      "comment": "Required guard at container +0xca: fifth argument = R13, context initialization, then E8 45 F4 FF FF. On both qualified builds that displacement reaches the shared context builder (server 0x16c1d0 / client 0x3c8690); its final table merge is +0x166, before its sole return to the seam. A redirected/missing/ambiguous call guard disables the feature, even if the public candidate pattern matches.",
+      "find": [
+        { "scope": { "symbol": "content/LootContainerGenerate", "size": 219 }, "pattern": "4C 89 6C 24 20 0F 11 85 6C 03 00 00 E8 45 F4 FF FF" }
+      ]
+    },
+    "content/LootStackBuilder": {
+      "comment": "Consumer scope anchor, not a hook. R8 is the loot context, copied to nonvolatile R15 at +0x20. The required levels probe captures the four scalar field reads at +0x23/+0x2f/+0x9b/+0xa4, before conversion to the rolled level at +0xe9.",
+      "find": [
+        { "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 30 4D 8B 58 10 4D 8B F8" }
+      ]
+    },
+    "@content/LootContextBuilt.levels": {
+      "comment": "Both strategies are mandatory probes, not alternatives. Capture the range endpoints through R8 and offset/base through R15. Fixed-value cross-checks below refuse unqualified changes to any frame/field displacement rather than guessing a layout.",
+      "find": [
+        { "scope": { "symbol": "content/LootStackBuilder", "size": 233 }, "pattern": "F3 41 0F 10 80 {content/loot.level.range_max:d32} 0F 57 D2 F3 41 0F 10 88 {content/loot.level.range_min:d32}" },
+        { "scope": { "symbol": "content/LootStackBuilder", "size": 233 }, "pattern": "F3 41 0F 10 87 {content/loot.level.offset:d32} F3 41 0F 58 87 {content/loot.level.base:d32}" }
+      ]
+    }
+  },
+  "constants": {
+    "content/loot.context.rbp_disp8": { "value": 128, "comment": "Raw unsigned d8 capture, encoded 0x80. Sign-extend to -0x80 before adding to RBP; sigdb has no signed 8-bit capture. Independently captured from the context argument and seam read." },
+    "content/loot.accepted_host.rsp": { "value": 13576 },
+    "content/loot.level.base": { "value": 960 },
+    "content/loot.level.offset": { "value": 964 },
+    "content/loot.level.range_min": { "value": 968 },
+    "content/loot.level.range_max": { "value": 972 }
+  },
+  "features": {
+    "content.loot_roll": {
+      "symbols": ["content/LootContainerGenerate", "content/LootContextBuilt", "@content/LootContextBuilt.call", "content/LootStackBuilder", "@content/LootContextBuilt.levels"],
+      "constants": ["content/loot.context.rbp_disp8", "content/loot.accepted_host.rsp", "content/loot.level.base", "content/loot.level.offset", "content/loot.level.range_min", "content/loot.level.range_max"]
+    }
+  }
+}
