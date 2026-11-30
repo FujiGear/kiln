@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Host test of what kiln-shroudforge says about ShroudForge's startup asset pass of a start (src/startup_pass.h): ran in
+// this start, or reused from an earlier one. tests/test-startup-pass.sh builds and runs it.
+//
+// The records are shaped like ShroudForge's own (the fork's asset_preparation/apply_asset_mods.rs writes "assets" of its
+// state.json: status, phase, target, completedAt in unix seconds, mods, fingerprint). HadToRegister's report of
+// 2026-11-30 (Workshop Speed's craft speed changing between loads): his game data was written by the pass of
+// 2026-11-28 18:06:22 UTC and the two starts of 2026-11-29 reused it; kiln.log said only "Early startup asset pass
+// completed in 487 ms", which does not tell a reused pass from one that ran.
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+#include "startup_pass.h"
+
+static int failures = 0;
+
+static void check(bool ok, const char* what, const std::string& detail = {}) {
+    if (!ok) {
+        std::printf("FAIL %s %s\n", what, detail.c_str());
+        ++failures;
+    }
+}
+
+using ksf::startup_pass::Kind;
+
+// 2026-11-28 18:06:22 UTC, the pass HadToRegister's 2026-11-29 starts reused
+constexpr int64_t kPass = 1795889182;
+// 2026-11-29 23:40:37 UTC, the start of his report (ShroudForge's [backup] line of that start)
+constexpr int64_t kStart = 1795995637;
+
+static std::string record(std::string_view status, const std::string& completed) {
+    return std::string(R"({"schemaVersion":1,"assets":{"schemaVersion":1,"status":")") + std::string(status) +
+           R"(","phase":"startup","target":"enshrouded","fingerprint":"ab","completedAt":)" + completed +
+           R"(,"mods":[{"id":"xhl-workshop-speed-20x","version":"1.1.0"}]},"other":{}})";
+}
+
+int main() {
+    using namespace ksf::startup_pass;
+    {
+        // the pass of an earlier start, still current: no pass ran in this start
+        const auto p = classify(record("applied", std::to_string(kPass)), kStart);
+        check(p.kind == Kind::Reused, "reused: kind", word(p.kind));
+        check(p.completed_at == kPass, "reused: time");
+        check(std::string(word(p.kind)) == "reused", "reused: word");
+        const auto text = line(p, 487);
+        check(text.find("did not run in this start") != std::string::npos, "reused: line says no pass ran", text);
+        check(text.find("2026-11-28 18:06 UTC") != std::string::npos, "reused: line names the pass's time", text);
+        check(text.find("config.txt") != std::string::npos, "reused: line names a mod's own files", text);
+    }
+    {
+        // a pass of this start (it ends after the start began)
+        const auto p = classify(record("applied", std::to_string(kStart + 41)), kStart);
+        check(p.kind == Kind::Ran, "ran: kind", word(p.kind));
+        check(std::string(word(p.kind)) == "ran", "ran: word");
+        const auto text = line(p, 41250);
+        check(text.find("ran in this start") != std::string::npos, "ran: line", text);
+        check(text.find("41 s") != std::string::npos, "ran: line says how long", text);
+    }
+    {
+        // the same second as the start: this start's pass (an earlier start cannot have finished then)
+        const auto p = classify(record("applied", std::to_string(kStart)), kStart);
+        check(p.kind == Kind::Ran, "same second: ran", word(p.kind));
+    }
+    {
+        // a pass of this start that failed: ShroudForge put the clean copy back (its record says failed)
+        const auto p = classify(record("failed", std::to_string(kStart + 3)), kStart);
+        check(p.kind == Kind::Ran && p.status == "failed", "failed now: ran, status failed", word(p.kind));
+        check(line(p, 3000).find("failed") != std::string::npos, "failed now: line says failed", line(p, 3000));
+    }
+    {
+        // no state file (no startup asset mod ever) and a state file without "assets": no pass, none to reuse
+        check(classify("", kStart).kind == Kind::None, "no file: none");
+        check(classify(R"({"schemaVersion":1})", kStart).kind == Kind::None, "no assets: none");
+        check(std::string(word(Kind::None)) == "none", "none: word");
+    }
+    {
+        // anything else cannot be told: unknown, and the line says so instead of guessing
+        check(classify(record("preparing", std::to_string(kStart + 1)), kStart).kind == Kind::Unknown, "preparing: unknown");
+        check(classify(record("applied", "\"1795889182\""), kStart).kind == Kind::Unknown, "time as text: unknown");
+        check(classify(R"({"assets":{"status":"applied"}})", kStart).kind == Kind::Unknown, "no time: unknown");
+        check(classify(R"({"assets":"applied"})", kStart).kind == Kind::Unknown, "assets not an object: unknown");
+        check(classify("{not json", kStart).kind == Kind::Unknown, "bad JSON: unknown");
+        check(classify(record("applied", "-5"), kStart).kind == Kind::Unknown, "negative time: unknown");
+        check(std::string(word(Kind::Unknown)) == "unknown", "unknown: word");
+        const auto text = line(classify("{not json", kStart), 10);
+        check(text.find("cannot tell") != std::string::npos, "unknown: line", text);
+    }
+    if (failures) return 1;
+    std::printf("sf startup pass: all records as expected\n");
+    return 0;
+}
