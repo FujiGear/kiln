@@ -22,11 +22,17 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_markers.h"
+#include "pins_watch.h"
 
 extern "C" KilnResult kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info);
 
 // ---- stand-ins for the parts that hook the game or draw (glue.h) ---------------------------------------------------------
 namespace kmk {
+void pins_start() {}
+void pins_ready() {}
+void pins_world(const KilnWorldEvent&) {}
+void pins_post() {}
+const KilnPinsApi kPinsTable = {{sizeof(KilnPinsApi), KILN_PINS_VERSION}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 void anchors_start() {}
 void anchors_ready() {}
 void anchors_world(const KilnWorldEvent&) {}
@@ -95,6 +101,10 @@ const void* KILN_CALL k_service(KilnStr name, uint32_t) {
 KilnResult KILN_CALL k_register(KilnOwner, KilnStr name, const void* table) {
     F.registered.push_back(s(name));
     if (s(name) == KILN_MARKERS_SERVICE) F.markers = static_cast<const KilnMarkersApi*>(table);
+    if (s(name) == KILN_PINS_SERVICE) {
+        const auto* pins = static_cast<const KilnPinsApi*>(table);
+        CHECK_EQ(pins->header.size, sizeof(KilnPinsApi)); CHECK_EQ(pins->header.version, KILN_PINS_VERSION);
+    }
     return KILN_OK;
 }
 uint32_t KILN_CALL k_side() { return F.side; }
@@ -214,7 +224,7 @@ int main() {
             // issue 162: so is the map pin colour; a server sends the Rgba and each player's Kiln picks the colour
             CHECK(row_is("markers.map_color", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
             CHECK(F.rows["markers.map_color"].text.find("markers.send") != std::string::npos);
-            CHECK_EQ(F.registered.size(), 2u);
+            CHECK_EQ(F.registered.size(), 3u);  // markers, pins (unavailable on a server), bridge
             catalog_warms_up();
         });
     run_case(

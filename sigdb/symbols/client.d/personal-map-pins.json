@@ -1,8 +1,12 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Personal character map pins, EMBER #15 step 1. Static qualification on client 26430625 (5d9ef2f1), server 26430253 (f0d824be): native/services/markers/tests/pins_sigdb_test.py. Client UI anchors have zero server matches; server shared engine copies do not enable this feature. Contract only: no hook or service implementation. All encoded layout operands are captured and checked against their qualified values; a changed layout fails closed.",
+  "comment": "Personal character map pins, EMBER #15 step 1. Static qualification on client 26430625 (5d9ef2f1), server 26430253 (f0d824be): native/services/markers/tests/pins_sigdb_test.py. Client UI anchors have zero server matches; server shared engine copies do not enable this feature. Read side uses the published registry at client Post; no native mutation hook is installed. All encoded layout operands are captured and checked against their qualified values; a changed layout fails closed.",
   "symbols": {
+    "@pins/Publication": {
+      "comment": "Client 0x3af165..0x3af181: the preceding +0x4667e8 store distinguishes this publication from adjacent pointer publications; obtains G38UiPlayData from client-state+0x3da8, loads the personal registry from client-state+0x3e80 at 0x3af173 and publishes it at G38UiPlayData+0x4667f0 at 0x3af17a. Read at client Post through the current world's freshly resolved singleton; never retain this pointer between uses.",
+      "find": [{ "pattern": "48 89 81 E8 67 46 00 48 8B 8E A8 3D 00 00 48 8B 86 {pins/client_state.registry:d32} 48 89 81 {pins/ui.registry:d32}" }]
+    },
     "@pins/ClientMutations": {
       "comment": "Client-only local UI dispatcher case, C 0x85d177: obtain the current character registry, then create or remove locally (not a server message). The rel32 targets scope the complete function guards below; shared engine copies alone do not qualify a server. Guards argument order including stack colour/StringView, and both mutation branches. No hook.",
       "find": [
@@ -81,6 +85,7 @@
     }
   },
   "constants": {
+    "pins/ui.registry": { "value": 4614128 },
     "pins/client_state.registry": {
       "value": 16000
     },
@@ -150,6 +155,7 @@
   "features": {
     "markers.personal_pins": {
       "symbols": [
+        "@pins/Publication",
         "@pins/ClientMutations",
         "@pins/ClientList",
         "pins/Create",
@@ -159,6 +165,7 @@
         "pins/Registry"
       ],
       "constants": [
+        "pins/ui.registry",
         "pins/client_state.registry",
         "pins/node.colour",
         "pins/node.name",

@@ -36,6 +36,7 @@
 #include "events.h"
 #include "glue.h"
 #include "map_hits.h"
+#include "pins_watch.h"
 #include "store.h"
 
 namespace {
@@ -158,6 +159,7 @@ void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr) {
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || (e->kind != KILN_WORLD_SERVER && e->kind != KILN_WORLD_CLIENT)) return;
     const uint32_t role = e->kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer;
+    kmk::pins_world(*e);
     if (e->event == KILN_WORLD_STARTED) {
         g_store.world_started(e->kind);
         kmk::anchors_world(*e);
@@ -247,6 +249,7 @@ void recheck_catalog() {
 }
 
 void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
+    kmk::pins_post();  // sampled reads after the game's update; no personal-pin writes in this build
     recheck_catalog();
     kmk::anchors_post(KILN_WORLD_CLIENT);
     kmk::link_client_post();
@@ -503,6 +506,7 @@ void KILN_CALL on_ready(void*) {
     kmk::anchors_ready();
     kmk::surfaces_ready();
     kmk::link_ready();
+    kmk::pins_ready();
     // Only a game client reads the catalog from its own resources (g_assets is set in its branch above). A dedicated
     // server's catalog reader is the marker link: g_catalog_reader is on there with g_assets null, nothing to register.
     if (g_assets && g_catalog_reader && g_assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
@@ -575,8 +579,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.server_post = g_server_post;
     g_switches.local = g.side == KILN_SIDE_CLIENT && g.lifecycle && g_client_post;
     kmk::anchors_start();
+    kmk::pins_start();
     attach_gate();  // the Gate's localMarkers and playerMarkers (a core without the Gate: nothing changes)
     KilnResult rc = api->register_service(owner, KM_STR(KILN_MARKERS_SERVICE), &kTable);
+    if (rc != KILN_OK) return rc;
+    rc = api->register_service(owner, KM_STR(KILN_PINS_SERVICE), &kmk::kPinsTable);
     if (rc != KILN_OK) return rc;
     rc = api->register_service(owner, KM_STR(KILN_MARKERS_BRIDGE_SERVICE), &kmk::kBridgeTable);
     if (rc != KILN_OK) logf(KILN_LOG_WARN, "markers: kiln.markers.bridge was not registered (%d): the built-in receiver cannot attach", rc);

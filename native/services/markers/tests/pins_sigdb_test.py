@@ -33,9 +33,10 @@ SITES = {
     "pins/Generation": (0xE8ECC0, 4),
     "pins/Registry": (0x3AAB20, 8),
 }
-ANCHORS = {"@pins/ClientMutations": 0x85D177, "@pins/ClientList": 0x3087F0}
+ANCHORS = {"@pins/ClientMutations": 0x85D177, "@pins/ClientList": 0x3087F0, "@pins/Publication": 0x3AF165}
 LAYOUT = {
     "pins/client_state.registry": 0x3E80,
+    "pins/ui.registry": 0x4667F0,
     "pins/node.size": 0xC0,
     "pins/node.x": 0, "pins/node.y": 8, "pins/node.z": 0x10,
     "pins/node.colour": 0x18, "pins/node.type": 0x1C,

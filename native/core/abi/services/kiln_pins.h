@@ -1,6 +1,15 @@
 /* SPDX-License-Identifier: MIT
- * kiln.pins v1: the current player's own character map pins. Contract only (EMBER #15 step 1); no service is
- * implemented or registered by this header. Distinct from kiln.markers' session-only, mod-owned drawn records.
+ * kiln.pins v1 (kiln-markers.dll): the current player's own character map pins. READ ONLY in this build
+ * (EMBER #15 step 2): status, snapshot, subscribe and unsubscribe are implemented; create/remove always answer
+ * KILN_ERR_UNAVAILABLE, ticket 0, no completion callback ("not in this build yet"). The write declarations below
+ * freeze the later contract, not a claim that it is implemented. Distinct from kiln.markers' session-only records.
+ *
+ * Events are sampled once per client tick at the existing client Post, after the game's update. An add+remove
+ * inside one tick is not reported. An edited pin is reported as removed + added with a new id: a changed payload
+ * in an existing native slot cannot be distinguished from slot reuse. CHANGED remains in the ABI but is never emitted
+ * until a native edit path is qualified. Unchanged payload preserves the id. Initial enumeration/new registry emits
+ * RESET then ADDED records; registry loss invalidates the snapshot immediately and queues RESET for the next Post.
+ * All API reads are copied snapshots (available without opening the map); no subscriber borrows a game's name view.
  *
  * CLIENT ONLY, including a client hosting a world. A dedicated server answers KILN_ERR_UNAVAILABLE: no qualified
  * server-side per-player collection exists. Shared engine functions in the server executable do not confer support.
@@ -114,15 +123,15 @@ typedef struct KilnPinsApi {
     KilnServiceHeader header; /* { sizeof(KilnPinsApi), KILN_PINS_VERSION } */
 
     /* UNAVAILABLE on a dedicated server or with no supported personal-pin capability; fills diagnostics for a valid
-     * output struct even then (capabilities = 0 on a server). No registry yet: KILN_OK, epoch/count = 0. */
+     * output struct even then (capabilities = 0 on a server). No registry yet: UNAVAILABLE, epoch/count = 0. */
     KilnResult(KILN_CALL* status)(KilnPinsStatus* out);
     /* Copies one consistent published snapshot. *count is the total required, not the number copied. NULL out is
      * valid only with cap = 0 (count query: KILN_OK). Otherwise a short cap returns BUFFER_TOO_SMALL and copies
      * nothing; initialize the size of every supplied element. No registry yet: UNAVAILABLE, count = 0. */
     KilnResult(KILN_CALL* snapshot)(KilnPin* out, uint32_t cap, uint32_t* count);
-    /* No initial replay: obtain the initial state from snapshot. RESET marks registry replacement/loss before events
-     * for a new registry. Added/removed observation includes transient mutations between snapshots; CHANGED is a
-     * reconciled full-payload change, not a promise of a qualified native edit entry point. */
+    /* No initial replay: obtain the initial state from snapshot. Subscribing before the initial sample does receive
+     * that sample's RESET and ADDED records. RESET marks registry replacement/loss before events for a new registry.
+     * Observation is sampled per tick, not lossless; CHANGED is reserved and not emitted in this build. */
     KilnResult(KILN_CALL* subscribe)(KilnOwner owner, KilnPinEventFn fn, void* user, KilnHandle* out);
     /* Waits for a callback running elsewhere; inside its own callback, removes it without waiting on itself. */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);

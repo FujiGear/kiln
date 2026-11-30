@@ -6154,7 +6154,7 @@
           "size": 288
         }
       },
-      "sha256": "831ecd648a06b309d3fbf710c8fb90701635ba97891ff50e9d631fa3f6a42ed5"
+      "sha256": "d54b53a3dabdfc527257d712b3fa48c1e4f05939b8911bb62bd4f7a4d6d85af7"
     },
     "native/core/abi/services/kiln_playeranim.h": {
       "function_macros": [],
