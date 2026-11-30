@@ -994,6 +994,10 @@
     },
     "keys": "キー: 一覧 {open} · 成功 {pass} · 失敗 {fail} · スキップ {skip}（Kiln メニューの「キー」）"
   },
+  "widgets": {
+    "on": "オン",
+    "off": "オフ"
+  },
   "talents": {
     "key": {
       "category": "タレント",

@@ -1000,6 +1000,10 @@
     },
     "keys": "Teclas: lista {open} · passou {pass} · falhou {fail} · pular {skip} (menu do Kiln, Teclas)"
   },
+  "widgets": {
+    "on": "Ativado",
+    "off": "Desativado"
+  },
   "talents": {
     "key": {
       "category": "Talentos",

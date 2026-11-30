@@ -1000,6 +1000,10 @@
     },
     "keys": "Tasti: elenco {open} · superato {pass} · fallito {fail} · salta {skip} (menu Kiln, Tasti)"
   },
+  "widgets": {
+    "on": "Attiva",
+    "off": "Spenta"
+  },
   "talents": {
     "key": {
       "category": "Talenti",

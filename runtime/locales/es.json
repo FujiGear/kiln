@@ -1002,6 +1002,10 @@
     },
     "keys": "Teclas: lista {open} · superada {pass} · fallida {fail} · omitir {skip} (menú de Kiln, Teclas)"
   },
+  "widgets": {
+    "on": "Activado",
+    "off": "Desactivado"
+  },
   "talents": {
     "key": {
       "category": "Talentos",

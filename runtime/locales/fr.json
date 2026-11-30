@@ -1000,6 +1000,10 @@
     },
     "keys": "Touches : liste {open} · réussi {pass} · échec {fail} · passer {skip} (menu Kiln, Touches)"
   },
+  "widgets": {
+    "on": "Activé",
+    "off": "Désactivé"
+  },
   "talents": {
     "key": {
       "category": "Talents",

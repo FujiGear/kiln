@@ -994,6 +994,10 @@
     },
     "keys": "키: 목록 {open} · 통과 {pass} · 실패 {fail} · 건너뛰기 {skip} (Kiln 메뉴, 키)"
   },
+  "widgets": {
+    "on": "켜짐",
+    "off": "꺼짐"
+  },
   "talents": {
     "key": {
       "category": "특성",
