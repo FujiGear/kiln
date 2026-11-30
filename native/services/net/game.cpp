@@ -200,6 +200,13 @@ int drain(uintptr_t session, uintptr_t socket, FrameSink sink, void* user) {
     return drain_messages(kGame, session, socket, sink, user);
 }
 
+uintptr_t take_at_read(uintptr_t session, uintptr_t socket, bool kiln_channel, FrameSink sink, void* user, int* taken) {
+    if (taken) *taken = 0;
+    // Kiln can't read here: the game's read goes on as before (and frees what it finds, as it always did)
+    if (!kiln_channel || !valid_ptr(session) || !valid_ptr(socket) || !F.read || !F.free) return socket;
+    return take_at_game_read(kGame, session, socket, true, sink, user, taken);
+}
+
 uint32_t send(uintptr_t session, uintptr_t socket, const uint8_t* data, uint32_t len, uint64_t* capacity) {
     if (!valid_ptr(session) || !valid_ptr(socket) || !F.alloc || !F.commit || !F.abort) return 0xFF;
     return send_message(kGame, session, socket, data, len, capacity);

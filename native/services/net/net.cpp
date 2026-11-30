@@ -83,6 +83,11 @@ kiln::RawHook g_machine_login;   // server role: Gameplay Ready (net/MachineLogi
 kiln::RawHook g_enqueue;         // server role: an entity queued for a player (net/ReplicationEnqueue)
 kiln::MidHook2 g_client_ready;       // client role: right before the game sends Gameplay Ready (net/ClientGameplayReady)
 kiln::MidHook2 g_create_guard;       // client role: the create path's use of its template lookup (net/CreateTemplateCall)
+// The game's machine loops read channel 12 too and free what they find (no handler): Kiln reads it there instead
+// (session_io.h take_at_game_read, docs/re/network.md "The game's loops read channel 12 too").
+kiln::MidHook2 g_client_take;        // client role: ClientReceive's machine-loop read call (net/ClientMachineRead)
+kiln::MidHook2 g_server_take;        // server role: ServerReceive's machine-loop read call (net/ServerMachineRead)
+std::atomic<uint64_t> g_taken_client{0}, g_taken_server{0};  // frames Kiln read at the game's read (the game freed them before)
 
 constexpr uint32_t kDefaultMaxFrame = 8000;  // channel 12 carries up to 8192 bytes per message
 std::atomic<uint32_t> g_max_frame{kDefaultMaxFrame};
@@ -723,6 +728,31 @@ void hk_after_sync(safetyhook::Context& ctx) {
     drain_server(gs);
 }
 
+// A taken frame: logged the first time and every 1000th (each one was lost to the game's free before 0.2.0-dev.32).
+void note_taken(std::atomic<uint64_t>& count, int taken, const char* where) {
+    if (taken <= 0) return;
+    const uint64_t before = count.fetch_add(static_cast<uint64_t>(taken), std::memory_order_relaxed);
+    if (before == 0 || before / 1000 != (before + taken) / 1000)
+        logf(KILN_LOG_INFO, "net: %llu Kiln frame(s) so far came while the game's %s loop ran: Kiln read them there (the game used to free them unread)",
+             static_cast<unsigned long long>(before + taken), where);
+}
+
+// ServerReceive's machine loop, at its SessionRead call (net/ServerMachineRead; the pattern fixes the registers): rdx the
+// session, r8 the socket of channel r14 / 8, r9d the machine. Kiln's channel: Kiln reads what waits (into the inbox, as
+// its drain after SyncSockets does) and the game reads no socket, so nothing of Kiln's reaches the game's "invalid
+// machine message" free. Server thread, inside the game's loop: only the game's own read and free are called.
+void hk_server_take(safetyhook::Context& ctx) {
+    if (ctx.r14 != static_cast<uint64_t>(L.channel) * 8) return;
+    try {
+        DrainCtx dc{static_cast<KilnPeer>(ctx.r9 & 0xFFFFFFFFu)};
+        int taken = 0;
+        ctx.r8 = knet::take_at_read(ctx.rdx, ctx.r8, true, &sink_server, &dc, &taken);
+        note_taken(g_taken_server, taken, "server");
+    } catch (...) {
+        C.dropped.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Server role: send
 
@@ -1264,6 +1294,21 @@ void hk_create_template(safetyhook::Context& ctx) {
 }
 
 using ClientReceiveFn = void(__fastcall*)(uintptr_t gc);
+
+// ClientReceive's machine loop, at its first SessionRead call of a channel (net/ClientMachineRead; the pattern fixes the
+// registers): rdx the session, r8 the server machine's socket of channel rsi. Kiln's channel: Kiln reads what came since
+// its drain at the start of this call (the session thread queues while the loop works the voxel and ECS channels, most of
+// all while the world loads) and the game reads no socket, so its loop frees nothing of Kiln's. Main thread.
+void hk_client_take(safetyhook::Context& ctx) {
+    if (ctx.rsi != static_cast<uint64_t>(L.channel) || g_client_faulted.load(std::memory_order_relaxed)) return;
+    try {
+        int taken = 0;
+        ctx.r8 = knet::take_at_read(ctx.rdx, ctx.r8, true, &sink_client, nullptr, &taken);
+        note_taken(g_taken_client, taken, "client");
+    } catch (...) {
+        C.dropped.fetch_add(1, std::memory_order_relaxed);
+    }
+}
 
 void __fastcall hk_client_receive(uintptr_t gc) {
     if (g_client_faulted.load()) return g_client_recv.call<void>(gc);
@@ -1925,9 +1970,15 @@ bool init_server_role() {
         return false;
     }
     init_vanilla_gate();
-    logf(KILN_LOG_INFO, "net: server role on: after-sync hook rva 0x%llx (GameServer in r%d), channel %lld, players %s, kick %s, session kick %s",
+    // Fails soft: without it the game's loop frees a Kiln frame that came after the drain above, as before 0.2.0-dev.32.
+    uintptr_t take = 0;
+    if (feat(g_side == 0 ? "net.transport_take" : "net.host_take") && sym("net/ServerMachineRead", &take))
+        g_server_take.install(g_api, g_owner, take, &hk_server_take, "net/ServerMachineRead");
+    if (!g_server_take)
+        logf(KILN_LOG_WARN, "net: no hold on channel 12 in the game's machine loop on this build: a Kiln frame that arrives while the loop runs is freed by the game");
+    logf(KILN_LOG_INFO, "net: server role on: after-sync hook rva 0x%llx (GameServer in r%d), channel %lld, players %s, kick %s, session kick %s, loop read %s",
          static_cast<unsigned long long>(after - g_base), g_gs_register, static_cast<long long>(L.channel),
-         g_have_players ? "on" : "off", g_can_kick ? "on" : "off", g_can_disconnect ? "on" : "off");
+         g_have_players ? "on" : "off", g_can_kick ? "on" : "off", g_can_disconnect ? "on" : "off", g_server_take ? "Kiln's" : "the game's");
     return true;
 }
 
@@ -1949,13 +2000,19 @@ bool init_client_role() {
     }
     if (!g_client_ready) logf(KILN_LOG_WARN, "net: no hook on the client's Gameplay Ready on this build: the proof goes out on its timers only");
     init_create_guard();
+    // Fails soft: without it the game's loop frees a Kiln frame that came after the drain, as before 0.2.0-dev.32.
+    uintptr_t take = 0;
+    if (feat("net.client_take") && sym("net/ClientMachineRead", &take))
+        g_client_take.install(g_api, g_owner, take, &hk_client_take, "net/ClientMachineRead");
+    if (!g_client_take)
+        logf(KILN_LOG_WARN, "net: no hold on channel 12 in ClientReceive's loop on this build: a Kiln frame that arrives while the loop runs is freed by the game");
     bool ticks = false;
     if (g_world_api) {
         KilnHandle h = 0;
         ticks = g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h) == KILN_OK;
     }
-    logf(KILN_LOG_INFO, "net: client role on: ClientReceive rva 0x%llx, delivery on %s", static_cast<unsigned long long>(recv - g_base),
-         ticks ? "the client world's Pre (main thread)" : "the receive hook (main thread)");
+    logf(KILN_LOG_INFO, "net: client role on: ClientReceive rva 0x%llx, delivery on %s, loop read %s", static_cast<unsigned long long>(recv - g_base),
+         ticks ? "the client world's Pre (main thread)" : "the receive hook (main thread)", g_client_take ? "Kiln's" : "the game's");
     return true;
 }
 

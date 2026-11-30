@@ -63,6 +63,19 @@
         }
       ]
     },
+    "net/ClientMachineRead": {
+      "comment": "ClientReceive's machine loop: the call that reads channel rsi of the server machine (rdx session, r8 socket: SessionRead's arguments). Kiln reads its channel 12 there and hands the game no socket (docs/re/network.md \"The game's loops read channel 12 too\").",
+      "find": [
+        {
+          "scope": {
+            "symbol": "net/ClientReceive",
+            "size": 256
+          },
+          "offset": 28,
+          "pattern": "49 8B 97 {net/gc.sockets:d32} 48 8D 4D ?? 8B F7 48 89 75 ?? 4C 8B 42 {net/client.server_sockets:d8} 48 8B 12 4D 8B 04 F0 E8 {net/SessionRead:rel32}"
+        }
+      ]
+    },
     "net/SessionRead": {
       "find": [
         {
@@ -149,6 +162,19 @@
             "symbol": "net/ServerReceive",
             "size": 512
           },
+          "pattern": "49 8B 57 {net/gs.sockets:d8} 85 C0 74 ?? 45 8B C1 41 83 E0 7F 49 C1 E0 05 4C 03 42 {net/sockets.machines:d8} 41 39 00 75 ?? 4D 85 C0 74 ?? 4D 8B 40 {net/machine.sockets:d8} 48 8D 4D ?? 48 8B 12 4F 8B 04 30 E8 {net/SessionRead:rel32}"
+        }
+      ]
+    },
+    "net/ServerMachineRead": {
+      "comment": "A host's ServerReceive machine loop: the call that reads channel r14/8 of machine r9d (rdx session, r8 socket: SessionRead's arguments). Kiln reads its channel 12 there and hands the game no socket (docs/re/network.md \"The game's loops read channel 12 too\").",
+      "find": [
+        {
+          "scope": {
+            "symbol": "net/ServerReceive",
+            "size": 512
+          },
+          "offset": 48,
           "pattern": "49 8B 57 {net/gs.sockets:d8} 85 C0 74 ?? 45 8B C1 41 83 E0 7F 49 C1 E0 05 4C 03 42 {net/sockets.machines:d8} 41 39 00 75 ?? 4D 85 C0 74 ?? 4D 8B 40 {net/machine.sockets:d8} 48 8D 4D ?? 48 8B 12 4F 8B 04 30 E8 {net/SessionRead:rel32}"
         }
       ]
@@ -254,6 +280,8 @@
         "net/channel.mode"
       ]
     },
+    "net.client_take": {"symbols": ["net/ClientMachineRead"], "constants": ["net/channel"]},
+    "net.host_take": {"symbols": ["net/ServerMachineRead"], "constants": ["net/channel"]},
     "net.host": {
       "symbols": [
         "@net.machines",

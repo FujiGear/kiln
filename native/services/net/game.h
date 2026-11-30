@@ -68,6 +68,12 @@ uintptr_t client_socket(uintptr_t gc, uintptr_t* session, uintptr_t* socket_set)
 // when the sink faults). Returns messages read, -1 when the game or the sink faulted.
 int drain(uintptr_t session, uintptr_t socket, FrameSink sink, void* user);
 
+// At the game's machine-loop read call (net/ClientMachineRead, net/ServerMachineRead), with SessionRead's arguments: for
+// Kiln's channel, reads every waiting message of `socket` into `sink` and returns 0, the socket the game's read gets then
+// (session_io.h take_at_game_read); for any other channel, or when Kiln cannot read here, returns `socket`.
+// *taken = messages read (-1 when the game or the sink faulted).
+uintptr_t take_at_read(uintptr_t session, uintptr_t socket, bool kiln_channel, FrameSink sink, void* user, int* taken);
+
 // Sends one message (session_io.h send_message: an allocation is committed or aborted, also when the copy faults).
 // Returns the game's allocation status (0 = sent), 0xFE = too big for the socket (capacity in *capacity), 0xFF = fault.
 uint32_t send(uintptr_t session, uintptr_t socket, const uint8_t* data, uint32_t len, uint64_t* capacity);
