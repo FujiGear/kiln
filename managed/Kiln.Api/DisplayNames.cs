@@ -434,7 +434,8 @@ public static class DisplayNames
     internal delegate (string Name, DisplayNameSource Source)? EntryResolver(string id);
 
     // the resolvers, by registry or view name (one namespace: a view never has a registry's name unless it is that registry's)
-    private static readonly Dictionary<string, EntryResolver> EntryResolvers = new(StringComparer.Ordinal);
+    private sealed record EntryRegistration(EntryResolver Resolve);
+    private static readonly Dictionary<string, EntryRegistration> EntryResolvers = new(StringComparer.Ordinal);
 
     // The services whose start registers a registry's resolver (ServiceTick.AutoStart starts them at the first service tick):
     // asked once for a registry that has none yet (a read before that tick: a GameStart registry callback), so a name never
@@ -482,7 +483,7 @@ public static class DisplayNames
         ArgumentNullException.ThrowIfNull(resolver);
         lock (EntryCache)
         {
-            EntryResolvers[registry] = resolver;
+            EntryResolvers[registry] = new EntryRegistration(resolver);
             foreach (var key in EntryCache.Keys.Where(k => k.Registry == registry).ToArray()) EntryCache.Remove(key);
         }
     }
@@ -497,17 +498,17 @@ public static class DisplayNames
         if (string.IsNullOrEmpty(id)) return (Unnamed, DisplayNameSource.Derived);
         registry ??= "";
         var now = EntryClock();
-        EntryResolver? resolver;
+        EntryRegistration? registration;
         lock (EntryCache)
         {
             if (EntryCache.TryGetValue((registry, id), out var known) &&
                 (known.Source == DisplayNameSource.Game || now - known.At < EntryRetryMs))
                 return (known.Name, known.Source);
-            EntryResolvers.TryGetValue(registry, out resolver);
+            EntryResolvers.TryGetValue(registry, out registration);
         }
-        if (resolver is null && StartProvider(registry))
-            lock (EntryCache) EntryResolvers.TryGetValue(registry, out resolver);
-        resolver ??= BuiltIn(registry);
+        if (registration is null && StartProvider(registry))
+            lock (EntryCache) EntryResolvers.TryGetValue(registry, out registration);
+        var resolver = registration?.Resolve ?? BuiltIn(registry);
         (string Name, DisplayNameSource Source)? found = null;
         if (resolver is not null)
         {
@@ -524,6 +525,8 @@ public static class DisplayNames
         var answer = found is { } f && Clean(f.Name) is { } name ? (name, f.Source) : (FromId(id), DisplayNameSource.Derived);
         lock (EntryCache)
         {
+            EntryResolvers.TryGetValue(registry, out var current);
+            if (!ReferenceEquals(registration, current)) return answer;
             if (EntryCache.Count >= MaxEntryCache) EntryCache.Clear();
             EntryCache[(registry, id)] = (answer.Item1, answer.Item2, now);
         }
