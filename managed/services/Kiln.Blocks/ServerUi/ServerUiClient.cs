@@ -100,8 +100,9 @@ internal sealed class ServerUiClient
             if (m.Nonce == _nonceHex)
             {
                 // the same hello again: keep the key and the ids. The server says it again only while it has no answer
-                // from this game (ours was lost on the way): the pump gives the same answer again
-                _answerAgain = _acked;
+                // from this game (ours was lost on the way): the pump gives the same answer again. The same nonce with
+                // another key is not that hello: nothing changes and nothing is answered (as before the resend)
+                if (CryptographicOperations.FixedTimeEquals(key, _serverKey)) _answerAgain = _acked;
             }
             else
             {

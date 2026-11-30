@@ -111,7 +111,9 @@ join can be lost before the player's game takes it: 0.2.0-dev.31.33 to 31.35 sen
 server windows here" for the whole session. The game answers the same Hello again with the same answer (same key), for
 the case where its answer was the one lost. `kiln:ui-command` says its Hello again the same way, until a request, cancel
 or status under that nonce arrives. kiln.log on the server: "the game of <entity> did not answer its hello in 2 s: said
-again" once per connection, and "the game of <entity> answered its hello: server windows on/off there" when it does.
+again" once per connection, and "the game of <entity> answered its hello: server windows on/off there" when it does (the
+first 100 such lines: they have a budget of their own, apart from the lines that say why a message was refused). The same
+nonce with another server key is not that Hello: the game changes nothing and does not answer it.
 
 ### Every message is checked on the server
 

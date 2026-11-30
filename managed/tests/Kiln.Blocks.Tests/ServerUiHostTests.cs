@@ -559,6 +559,44 @@ public sealed class ServerUiHostTests
         Assert.Equal(2, _acks.Count);  // answered and heard: no more hellos, no more answers
     }
 
+    // Review of the resend: only the same Hello (same nonce AND the key this game took) is answered again. The same nonce
+    // with another key is not this server's hello: as before the resend, it changes nothing and gets no answer.
+    [Fact]
+    public void The_same_nonce_with_another_key_is_not_answered_again_and_the_key_stays()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Assert.Single(_acks);
+        var before = a.Client.Binding()!.Value.KeyId;
+        var other = new byte[32];
+        X25519.NewPrivateKey(other);
+        var otherPublic = new byte[32];
+        X25519.PublicKey(other, otherPublic);
+        a.Client.OnHello(new ServerUiWire.Hello(_host.NonceOf(a), Convert.ToHexStringLower(otherPublic), Convert.ToHexStringLower(ServerUiWire.KeyId(otherPublic))));
+        a.Client.Pump();
+        Assert.Single(_acks);
+        Assert.Equal(before, a.Client.Binding()!.Value.KeyId);
+        Assert.True(a.Client.Available);
+    }
+
+    // Review of the resend: a hello line per join must never use up the notes of refused or odd messages (one budget for
+    // the server's life), or a busy server stops saying why it refused anything after a few dozen joins.
+    [Fact]
+    public void Hello_lines_do_not_use_up_the_notes_of_refused_messages()
+    {
+        _lostHellos = 60;  // every first hello lost: a "said again" and an "answered" line for each of 60 players
+        var players = new List<Peer>();
+        for (uint i = 1; i <= 60; i++) players.Add(Join("P" + i, i, 76561198000000000UL + i));
+        for (var s = 0; s < 3; s++)
+        {
+            _now += 1000;
+            _host.Sync([.. players.Select(p => ((object)p, p.Player))]);
+            foreach (var p in players) p.Client.Pump();
+        }
+        Assert.All(players, p => Assert.True(_host.CanShow(p.Player)));
+        _host.OnSubmit(players[0], new ServerUiWire.Submit(_host.NonceOf(players[0]), "not-an-id", _entry.Key, "1", "plain", null, null));
+        Assert.Contains(_log, l => l.Text.Contains("a submit with a bad id", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_player_with_server_windows_off_never_answers_and_turning_them_off_closes_what_is_open()
     {

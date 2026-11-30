@@ -174,11 +174,18 @@ internal sealed class ServerUiHost
     private readonly Dictionary<object, Peer> _peers = new(ReferenceEqualityComparer.Instance);
     private readonly List<Peer> _order = new();
     private readonly ConcurrentQueue<(Pending P, ServerUiReply? Reply, string? Failure)> _completions = new();
-    private int _noted;
+    private int _noted, _helloNoted;
 
     private void Note(string text)
     {
         if (_noted < 50 && ++_noted > 0) Log(LogLevel.Info, text);
+    }
+
+    // The hello lines (one or two per join) have a budget of their own: they never use up the notes above, which say why
+    // a message was refused for the server's whole life.
+    private void HelloNote(string text)
+    {
+        if (_helloNoted < 100 && ++_helloNoted > 0) Log(LogLevel.Info, text);
     }
 
     /// <summary>Tests: a connection's nonce (hex), or null.</summary>
@@ -229,7 +236,7 @@ internal sealed class ServerUiHost
         if (p.HelloSent && now - p.HelloAt < p.HelloEvery) return;
         if (!Send(p.Connection, new ServerUiWire.Hello(p.NonceHex, _serverKeyHex, _keyIdHex))) return;
         if (p.HelloSent && p.HelloEvery == HelloAgainMs)
-            Note($"server-ui: the game of {p.Player} did not answer its hello in {HelloAgainMs / 1000} s: said again (until it answers, at most every {HelloAgainMaxMs / 1000} s)");
+            HelloNote($"server-ui: the game of {p.Player} did not answer its hello in {HelloAgainMs / 1000} s: said again (until it answers, at most every {HelloAgainMaxMs / 1000} s)");
         p.HelloEvery = p.HelloSent ? Math.Min(p.HelloEvery * 2, HelloAgainMaxMs) : HelloAgainMs;
         p.HelloSent = true;
         p.HelloAt = now;
@@ -273,7 +280,7 @@ internal sealed class ServerUiHost
             p.ClientKey = Convert.FromHexString(m.ClientKey!);
             p.ClientKeyId = ServerUiWire.KeyId(p.ClientKey);
             p.Acked = true;
-            Note($"server-ui: the game of {p.Player} answered its hello: server windows {(m.Off ? "off" : "on")} there");
+            HelloNote($"server-ui: the game of {p.Player} answered its hello: server windows {(m.Off ? "off" : "on")} there");
         }
         else if (m.ClientKey is { Length: > 0 } && !string.Equals(m.ClientKey, Convert.ToHexStringLower(p.ClientKey!), StringComparison.Ordinal))
         {
