@@ -82,10 +82,11 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `spawns` | the game's natural spawners (the spawn points that bring enemies and wildlife near players): how many each brings, how far, how often, how many may live at once (read at each spawner's update) | fields | [spawns.md](spawns.md) |
 | `movement` | the player characters' movement (since 0.2.0-dev.32.1): the step they walk up, the falls that hurt and kill, how much of the map their game reveals (now); the slopes they slide down or fall from (restart: every player needs the mod) | fields | [movement.md](movement.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
-| `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
+| `abilities` | every timed action: first moments and length; since abilities 0.1.2, later events by kind and index, impulse pushes and durations, hit lifetimes, event costs and buff durations | fields, fixed-membership event lists | [abilities.md](abilities.md) |
 | `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
 | `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (restart) | fields, boxes | [world.md](world.md) |
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
+| `difficultyPresets` | the four named world-setting presets (since 0.2.0-dev.32.2): Default, Relaxed, Hard and Survival, each with 38 settings (restart; only the host needs the mod); the menu has separate copies | fields; identity read-only | [difficultyPresets.md](difficultyPresets.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
@@ -97,9 +98,16 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 the server's, a player's game builds its own from its own mods (textures, icons and models are a game client's), and no Gate view
 sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalars are the server world's.
 
-`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
+`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1; `difficultyPresets` since 0.2.0-dev.32.2. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
+
+Abilities 0.1.2 (since 0.2.0-dev.32.2) also names every existing event of these kinds by its original index within its kind:
+`releases[1].time`, `hits[2].duration`, `impulses[0].upright.y`, `costs[0].ignore`. Membership stays fixed; absent own costs and
+buff durations cannot be created. An event with its own list time edit is excluded from the matching `timing.*` first moment;
+if all events of that moment are claimed, the timing edit is refused. Other leaf edits do not claim a time. Hit-event config
+maps remain unmapped, and the game drops a fifth impulse started while four run. See [abilities](abilities.md#later-events-and-what-each-does)
+for fields, typed C# and data-pack examples.
 
 ### Client-owned kinds of the Gate (since 0.2.0-dev.32, experimental KILNX032)
 
@@ -127,6 +135,7 @@ to the server or to another player, and the server has no view of it), `serverOn
 | `localAudio` | sounds, voice-over, narration | [localAudio.md](localAudio.md) |
 | `localMarkers` | local markers | [localMarkers.md](localMarkers.md) |
 | `playerMarkers` | markers the server sends to a player | [playerMarkers.md](playerMarkers.md) |
+| `personalPins` | the player's own map pins, which the game saves with the character (a count view; remove by pin id; since 0.2.0-dev.32.2; calls through Kiln.Markers' Pins are not recorded) | [personalPins.md](personalPins.md) |
 | `localUi` | the game's UI as mods change it (providers, the Gem Forge's grid, the details window) | [localUi.md](localUi.md) |
 | `localMap` | the world map as the client draws it | [localMap.md](localMap.md) |
 | `localRender` | outlines, the overlay, Kiln's menu lines | [localRender.md](localRender.md) |
@@ -156,6 +165,14 @@ Kiln's settings service (`Kiln.Settings`, kiln.settings) reports the difficulty 
 (`Min`/`Max`, a bound another mod set here included) and, since 0.2.0-dev.32, limits no mod's value to them: for a value a
 Kiln mod sets outside them it widens the bound as that mod's own layer here (stage final, source `kiln.settings`) from the
 next start, so the game keeps the value ([services/settings.md](../../services/settings.md#no-limits-for-mods-since-020-dev32)).
+
+**Named presets** ([`difficultyPresets`](difficultyPresets.md), since 0.2.0-dev.32.2) are separate from those bounds: the four
+complete settings blocks `game:default`, `game:relaxed`, `game:hard` and `game:survival`. Their read-only `presetId` names them,
+never an array position; they cannot be added or removed. Edit them at `GameStart` through `RegistryStage.DifficultyPresets`
+or a data pack, then restart the host. The host sends the chosen settings block to clients, so joining players need no mod
+for these edits (`clients: "none"` for a registry-only pack). Custom settings are not a fifth preset. The settings menu has
+its **own preset copies**: it can still show the old numbers until the separate `difficultyUi` registry is available (not yet
+available). These edits do not change its slider steps or a running world's active settings.
 
 A mod's own hook of the same game check as a `limits` value (More Flame Altars' altars above 16 with `beyondSixteen`, next to
 `limits.maxAltars`) is never refused: both hooks stay in one chain and the first one answers. Kiln warns in kiln.log and reports
@@ -244,9 +261,10 @@ a buff's tooltip row that shows its magnitude follows on Kiln clients through th
 shake moments it takes at the new time too; what a dedicated server does with them is not traced); a vanilla client keeps playing
 the ability's animation and effects at the old times, and a Kiln client gets the new time through the content sync.
 `abilities.timing.effect` (the first visual effect) is the clients' alone: a dedicated server never reads it, so on one only Kiln
-clients show the new time. One exception:
-a time moved past a later event of the same kind in that ability is not sent, so Kiln clients keep the old time there too (the
-server still acts at the new one); a move that keeps the order (earlier, or later but not past such an event) is sent.
+clients show the new time. The indexed event leaves use the same content sync: Kiln clients get the new values, while vanilla
+clients keep their own values for local movement, effects and cost prediction. One exception (P65): a time moved past another
+event of the same kind in that ability is not sent, whether a `timing.*` edit or an indexed time moving earlier or later. Kiln
+clients keep the old time for that slot (the server still acts at the new one); moves that keep the same-kind order are sent.
 `abilities.length` acts on the server the same way (the server ends the ability; a vanilla client plays its own length, a Kiln
 client gets the new one). `impacts` fields are the server's: it spawns and ends the impacts and applies their push-back.
 `items.launch.*` launches the server's projectile at the new speed; the content sync carries it to Kiln clients like the other item
@@ -402,6 +420,7 @@ results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is ex
 | `materials`, `terrainMaterials` | Not supported: a mod adds a material with a `buildingMaterials` or `terrainMaterials` block (kiln.worldtables gives it one of the free ids) | Not supported: every saved world's cells name it |
 | `spawns` | Not supported: a spawner is a template the world's scene places; a mod adds one as a template of its own placed by its code | Not supported: the scene places it (`maxAlive: 0` is the game's "no limit", not off) |
 | `movement` | Not supported: the game makes every player's character from its own player template (`game:1_player`) | Not supported: every player's character is made from it |
+| `difficultyPresets` | Not supported: the four named preset identities are fixed; Custom is a separate settings mode | Not supported: the host must be able to find each named preset |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
 added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under
@@ -788,7 +807,7 @@ refunds): what the client sees is the outcome, a hit that hurt less, a creature 
 
 | Fields / operation | `clients` | Why |
 |---|---|---|
-| `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
+| `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`, `difficultyPresets`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
 | Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row), `movement.stepHeight.*`, `fallDamage.*`, `discoveryRange` | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
 | Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`), `movement.slope.*` | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
 | Client-only fields (`localOnly`, currently `recipes.unlock`) | `mod`, with `side: "both"` | The client's own mod supplies them; a dedicated server refuses client-only edits. |
@@ -1107,17 +1126,17 @@ decision D6: mechanism, not policy).
   next start tries again).
 - **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
   restart and live, at the stage (since 0.2.0-dev.32; before, a live field only at the world's load, field by field): a field
-  whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
+  whose edit would change what saves hold in a way Kiln refuses (a raised minimum item level) refuses the package whole. At
   each world's load its live fields are judged again, whole: a field of it the saves check refuses there, a lowered max
-  stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
+  stack or maximum item level where its own guard is unavailable, or a field this world cannot write (an entry it lacks, a value that no
   longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
   ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
   fields keep what the start wrote until the next start, which judges the package again. Those words say so ("its 1
   restart field(s) keep what this start wrote until the next start"), and the Conflicts page still names the package, with
   the value the game has, on those fields. A drop table the world loads later, after the package's other values are in the
   game, can refuse it too (its recorded stacks no longer fit the table): taking those values off a running world is then
-  judged as any write is. Where it would lower what saves hold (a max stack, without Kiln's stack guard) or narrow a level
-  range, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
+  judged as any write is. Where it would lower a stack or maximum item level without its matching guard, or raise a minimum
+  item level, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
   say "the package stays replayed in this world"); otherwise the guard goes on first where needed and the package comes off
   whole.
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
@@ -1237,11 +1256,11 @@ there and writes none, so it removes none either). `kilnctl registry rollback --
 only a plan that is still there (a removed one is refused: "not in kiln/data/content/registry/plans").
 
 **The last good plan** is the last one a world started on without a refused edit (`plans/index.json` keeps it, the good one
-before it, the plan the last world ran on, and the highest max stack a world started with per item); a start whose stage had
+before it, the plan the last world ran on, and the highest stack and item-level maxima a world started with per item); a start whose stage had
 no base to read applied nothing and is never good. registry.json `plan.previous` names the last good plan that is not this
 start's: what a rollback goes back to. On a rolled-back start it is the `previous` that plan was written with. An index that
 cannot be read is kept as `plans/index.unreadable.json` with a kiln.log warning; that start has no previous plan, and since
-the highest stacks are unknown Kiln's stack guard goes on. An index entry that names no plan hash is ignored.
+the highest stacks and item levels are unknown Kiln asks both guards to turn on, warning separately if either is unavailable. An index entry that names no plan hash is ignored.
 
 **Rollback.** `kilnctl registry rollback <server instance>` (a client: `--dir <game folder>`, or the client Steam knows with
 `--real`) says what changes back, then writes `kiln/data/content/registry/rollback.json`. From the next start on, until
@@ -1260,15 +1279,14 @@ reason, and a kiln.log warning), when the request cannot be read, the plan file 
 its version (`<mod> changed (1.0.0, now 1.1.0)`), or one of its edits is refused on this start (a field this build does not
 map, an entry this build does not have, a save check below). The save checks judge every value of the plan twice: against
 the value without the registry (as for any edit) and against the plan it rolls away from (the request's `from`; without one,
-the plan the last world ran on), since a world ran on those values and its saves can hold them. A narrower level range or a
-shorter build-zone list than that plan's refuses the rollback whole; a lower max stack needs the stack guard at the stage. It
+the plan the last world ran on), since a world ran on those values and its saves can hold them. A raised minimum item level or a
+shorter build-zone list than that plan's refuses the rollback whole; lower stack and item-level maxima need their matching guards at the stage. It
 is never half-applied. Refusals that only a world's load can make (an entry that world lacks) stay per entry, as on any start.
 A plan made on another game build may start when every edit of it maps there (`rollback.madeOnExe` says so); schema
 migrations apply to it like to any edit.
 
 A rollback **never touches saves**: it writes one file beside the plans. When it gives an item a lower max stack than a world
-already started with, or than the value under it, Kiln's stack guard keeps the bigger stacks a save holds whole; where the guard is not available the
-rollback is refused. `kilnctl registry status` shows the plan of the last start, the previous one and any rollback. The
+already started with, or than the value under it, Kiln's stack guard keeps the bigger stacks a save holds whole. A lower maximum item level similarly needs Kiln's separate level guard so saved items keep their level. Where the required guard is unavailable the rollback is refused. `kilnctl registry status` shows the plan of the last start, the previous one and any rollback. The
 launcher's Conflicts view has the same as its **Registry plan** card (since 0.2.0-dev.31.17): the plans, the last start's
 rollback and a waiting request; **Roll back** shows the dry run's changes first and writes the request only on confirm,
 **Clear** removes it ([launcher/registry-conflicts.md](../../launcher/registry-conflicts.md)).
@@ -1282,7 +1300,8 @@ edit of them against the value without it (the game's, or what an older path wro
 |---|---|---|---|
 | `stackCut` | `items.maxStack` lower | the game deletes the part of a saved stack above the new cap at its next move | **guard**: applied, the stack guard keeps such stacks whole (new stacks hold at most the new cap); refused for that entry where the guard is not available |
 | `stackCut` | any start (or rollback) giving an item a lower max stack than a world already started with (`plans/index.json` `stacks`: the highest per item, never lowered) | the same, for stacks such a world saved | **guard**; where the guard is not available, a warning (nothing is left to refuse), and a rollback is refused whole |
-| `levelRange` | `items.levels.max` lower, `items.levels.min` higher | a world load clamps saved copies into the range and the save keeps the clamped level | **refused** for that entry |
+| `levelRange` | `items.levels.max` lower | saved items above the new maximum would lose their level | **guard**: allowed; saved items above the new maximum keep their level (Kiln turns off the game's upper level clamp while needed); refused for that entry if level protection is unavailable |
+| `levelRange` | `items.levels.min` higher, or a resulting minimum above the maximum | the upper-clamp guard cannot protect against a raised minimum; the game makes no item with an inverted range | **refused** for that entry |
 | `listShape` | `balance.buildzoneSizesPerAltarLevel` shorter | a saved altar at a higher level has no build-zone size | **refused** |
 | `perkSlots` | `items.perks`: a filled slot changed or emptied | saved copies keep rarity and unlocked count, and have the slot's new perk (perks are read from the item's slots while it is used) | **warning**, applied |
 | `progressionCap` | `balance.levelCap`, `balance.skillPointsPerLevel` lower | saved characters keep their level and spent points; what the game does past the new cap is not traced | **warning**, applied |
@@ -1299,13 +1318,14 @@ Refusals are in registry.json `refused` and kiln.log (`saves: ...; this edit was
 fields at each write over the value under them (an older pack's included), so a ModLoad, WorldLoad or Manual edit is checked
 too. A new entry's first values (its add's `fields`, over the entry it is like) are not checked: no save holds a copy of it
 yet; its later edits are. The value under an edit is the game's (or an older path's), not what an earlier start gave it, so
-a mod that lowers its own earlier raise of `items.levels.max` is not refused (without the edit the game's value applies,
-lower still); a start whose level range is narrower, or whose build-zone list is shorter, than the plan the last world ran on
-gets a `levelRange` or `listShape` warning in `saves` instead. A warning class is judged against that plan too, where this
+a mod that lowers its own earlier raise of `items.levels.max` is protected by the level guard. Kiln keeps the
+highest applied maximum per item in `plans/index.json` `levels`, never lowered, and enables level protection when a
+raising mod is removed, even if no registry mod remains. Unavailable protection warns on such a start (there is no
+edit left to refuse), and refuses a rollback whole. Raising `levels.min` is still refused; a start whose minimum is
+higher, or whose build-zone list is shorter, than the last world's plan gets a warning in `saves` instead. A warning class is judged against that plan too, where this
 start's own value gets no warning against the value without the registry (since 0.2.0-dev.32): a skill node's cost lowered to 1
 for that world and 2 now is a `skillTree` warning (characters spent their points at 1), though 2 is below the game's 3; so is a
-level cap lower than that world's (`progressionCap`). A start where no mod has registry content reads no base and judges
-nothing. A rollback is judged against the plan it rolls away from and
+level cap lower than that world's (`progressionCap`). A start where no mod has registry content reads no base unless a stack or level high-water mark still needs protection. A rollback is judged against the plan it rolls away from and
 refused whole ("Plans and rollback"). Balance fields stay restart-only.
 
 ## Ids

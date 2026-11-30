@@ -15,6 +15,10 @@ KilnHandle next_handle() { static std::atomic<KilnHandle> h{1}; return h++; }
 void logf(int, const char*, ...) {}
 void vk_status(KilnUiStatus* out) { out->width = 1920; out->height = 1080; }
 bool image_texture(KilnHandle, ImTextureRef*) { return false; }
+static textstyle::Cache test_styles;
+static uint32_t pushed_face = 0;
+const textstyle::Style& style_text(uint32_t id) { return test_styles[id < textstyle::kStyleCount ? id : 0]; }
+bool style_push_font(uint32_t face) { pushed_face = face; ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0], 0); return true; }
 // outline.cpp is Windows glue (its logic is outline_core.h, tests/outline_test.cpp): stand-ins for kTable's v2 members
 KilnResult KILN_CALL outline_add(KilnOwner, KilnEntity, const KilnRenderOutline*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_info(KilnHandle, KilnRenderOutlineInfo*) { return KILN_ERR_NOT_FOUND; }
@@ -88,6 +92,8 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
+    assert(kTable.header.size == 160 && kTable.header.version == 4 && kTable.text_styled);
+    assert(kTable.text_styled(1, 100, 200, "hi", 0, 0) == KILN_ERR_WRONG_THREAD);
     kui::drawing = true;
     auto* d = ImGui::GetBackgroundDrawList();
     const int before = d->VtxBuffer.Size;
@@ -102,6 +108,69 @@ int main() {
     t_text(10, 10, ~0u, 16, KILN_RENDER_TEXT_OUTLINE, {"hello", 5});
     assert(d->VtxBuffer.Size > before);
     for (const auto& v : d->VtxBuffer) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));
+    // NONE, unknown and unreadable styles must be the existing plain white text call, ignoring every flag.
+    auto vertices = [&] (auto draw) {
+        const int start = d->VtxBuffer.Size;
+        draw();
+        return std::vector<ImDrawVert>(d->VtxBuffer.Data + start, d->VtxBuffer.Data + d->VtxBuffer.Size);
+    };
+    auto same_vertices = [](const auto& a, const auto& b) {
+        assert(a.size() == b.size());
+        for (size_t i = 0; i < a.size(); ++i) {
+            assert(a[i].pos.x == b[i].pos.x && a[i].pos.y == b[i].pos.y && a[i].col == b[i].col);
+        }
+    };
+    auto plain = vertices([&] { t_text(100, 200, 0xffffffffu, 20, 0, {"ab", 2}); });
+    for (uint32_t id : {0u, 1u, 9u, UINT32_MAX}) {
+        auto fallback = vertices([&] { assert(kTable.text_styled(id, 100, 200, "ab", 20, 31) == KILN_OK); });
+        same_vertices(plain, fallback);
+    }
+    auto& style = kui::test_styles[1];
+    style.available = true; style.size_units = 24; style.bold = true; style.uppercase = true; style.spacing = 0.1f;
+    style.fill = 0x123456ffu; style.shadow = true; style.shadow_color = 0x224466ffu;
+    style.shadow_x = 2; style.shadow_y = 3; style.outline = true; style.outline_color = 0x667788ffu;
+    ImFont* font = ImGui::GetFont();
+    auto styled = vertices([&] { assert(kTable.text_styled(1, 100, 200, "ab", 0, KILN_RENDER_TEXT_CENTER_X) == KILN_OK); });
+    assert(kui::pushed_face == KILN_UI_FONT_GAME_BOLD && ImGui::GetFont() == font); // push/pop balanced
+    assert(styled.size() == 80); // two glyphs, ten complete passes, four vertices per glyph
+    assert(styled[0].col == col(style.shadow_color) && styled[8].col == col(style.outline_color) && styled[72].col == col(style.fill));
+    const auto plan = kui::textstyle::build(1, style, {100, 200, 0, 1920, 1080, ImGui::GetFontSize(), KILN_RENDER_TEXT_CENTER_X}, "ab",
+        [&](uint32_t, float pixels, const char* text, size_t n) { return font->CalcTextSizeA(pixels, FLT_MAX, 0, text, text + n).x; });
+    auto expected = vertices([&] {
+        for (size_t i = 0; i < plan.count; ++i) for (const auto& g : plan.glyphs) {
+            const auto& pass = plan.passes[i];
+            d->AddText(font, plan.pixels, ImVec2(pass.x + g.x, pass.y + g.y), col(pass.color), plan.text.data() + g.at, plan.text.data() + g.at + g.bytes);
+        }
+    });
+    same_vertices(styled, expected);
+    const auto decorated = vertices([&] { assert(kTable.text_styled(1, 100, 200, "ab", 0, KILN_RENDER_TEXT_CENTER_X | 3) == KILN_OK); });
+    same_vertices(styled, decorated); // SHADOW/OUTLINE flags cannot change a style
+    ImGui::PushFont(font, 48); // a Kiln/player/window font scale must not scale style UI units again
+    const auto scaled = vertices([&] { assert(kTable.text_styled(1, 100, 200, "ab", 0, KILN_RENDER_TEXT_CENTER_X) == KILN_OK); });
+    same_vertices(styled, scaled);
+    ImGui::PopFont();
+    style.bold = false;
+    assert(kTable.text_styled(1, 100, 200, "ab", 0, 0) == KILN_OK && kui::pushed_face == KILN_UI_FONT_GAME);
+    assert(kTable.text_styled(1, nan, 0, "ab", 0, 0) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kTable.text_styled(1, 0, 0, nullptr, 0, 0) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kTable.text_styled(1, 0, 0, "ab", inf, 0) == KILN_ERR_INVALID_ARGUMENT);
+    const int empty_before = d->VtxBuffer.Size;
+    assert(kTable.text_styled(1, 0, 0, "", 0, 0) == KILN_OK && d->VtxBuffer.Size == empty_before);
+    // Positive UI sizes are not restricted to ImGui's rasterizer sizes: keep the requested geometry even below
+    // half a pixel (ImGui rounds that bake to zero) or above a practical atlas size (do not bake a giant glyph).
+    style.uppercase = false; style.spacing = 0; style.outline = false; style.shadow = false;
+    for (const float pixels : {0.125f, 65536.0f}) {
+        const auto extreme = vertices([&] { assert(kTable.text_styled(1, 100, 200, "A", pixels, 0) == KILN_OK); });
+        assert(extreme.size() == 4);
+        auto* baked = font->GetFontBaked(std::clamp(pixels, 1.0f, 512.0f));
+        const auto* glyph = baked->FindGlyph('A');
+        const float scale = pixels / baked->Size;
+        assert(extreme[0].pos.x == 100 + glyph->X0 * scale && extreme[0].pos.y == 200 + glyph->Y0 * scale);
+        assert(extreme[2].pos.x == 100 + glyph->X1 * scale && extreme[2].pos.y == 200 + glyph->Y1 * scale);
+        for (const auto& v : extreme) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));
+        assert(ImGui::GetFont() == font);
+    }
+    std::puts("render_styled_host: fallback, passes, face, tracking, flags, refusals and 2 extreme sizes passed");
     kui::drawing = false;
     ImGui::Render();
 
@@ -139,6 +208,31 @@ int main() {
     assert(tiny == selected);
     std::printf("float_slider: actual mouse selected %.9g in [%.9g, %.9g], release kept it\n", tiny, tiny_min, tiny_max);
     ImGui::DestroyContext();
+
+    // Also exercise an unlocked, dynamic atlas, as the real Vulkan backend uses. A huge draw must not rasterize at
+    // the requested huge size; the locked legacy atlas above would conceal that by choosing its existing bake.
+    ImGui::CreateContext();
+    auto& dynamic_io = ImGui::GetIO();
+    dynamic_io.IniFilename = nullptr;
+    dynamic_io.DisplaySize = ImVec2(1920, 1080);
+    dynamic_io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    dynamic_io.Fonts->AddFontDefaultVector();
+    ImGui::NewFrame();
+    kui::drawing = true;
+    auto* dynamic_font = ImGui::GetFont();
+    auto* dynamic_draw = ImGui::GetBackgroundDrawList();
+    for (const float pixels : {0.125f, 65536.0f}) {
+        const int start = dynamic_draw->VtxBuffer.Size;
+        assert(kTable.text_styled(1, 100, 200, "A", pixels, 0) == KILN_OK);
+        assert(dynamic_draw->VtxBuffer.Size == start + 4);
+        assert(dynamic_font->LastBaked->Size >= 1 && dynamic_font->LastBaked->Size <= 512);
+        assert(ImGui::GetFont() == dynamic_font);
+    }
+    for (const auto& v : dynamic_draw->VtxBuffer) assert(std::isfinite(v.pos.x) && std::isfinite(v.pos.y));
+    kui::drawing = false;
+    ImGui::Render();
+    ImGui::DestroyContext();
+    std::puts("render_styled_sizes: 4 locked/dynamic atlas cases passed");
 
     // A snapshot cannot call a canceled callback, and unsubscribe waits for an in-flight call.
     auto state = std::make_shared<kui::CallbackLifetime>();

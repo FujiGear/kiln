@@ -679,7 +679,11 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
         {"rules.shroudFreeze", KILN_RULES_SHROUD_FREEZE}, {"rules.glideUnlimited", KILN_RULES_GLIDE_UNLIMITED},
         {"rules.glideBoost", KILN_RULES_GLIDE_BOOST}, {"rules.glideSteer", KILN_RULES_GLIDE_STEER},
         {"rules.freeCrafting", KILN_RULES_FREE_CRAFTING}, {"rules.keepConsumables", KILN_RULES_KEEP_CONSUMABLES},
-        {"rules.flight", KILN_RULES_CHARACTER_FLIGHT}, {"rules.noclip", KILN_RULES_NOCLIP}};
+        {"rules.flight", KILN_RULES_CHARACTER_FLIGHT}, {"rules.noclip", KILN_RULES_NOCLIP},
+        // since 0.2.0-dev.32.2 (EMBER #12): more build-cursor refusals waived
+        {"rules.ignoreTooFar", KILN_RULES_IGNORE_TOO_FAR}, {"rules.ignoreOccupied", KILN_RULES_IGNORE_OCCUPIED},
+        {"rules.ignoreSurfaceAngle", KILN_RULES_IGNORE_SURFACE_ANGLE},
+        {"rules.ignoreTerrainMaterial", KILN_RULES_IGNORE_TERRAIN_MATERIAL}, {"rules.ignoreWater", KILN_RULES_IGNORE_WATER}};
     for (const auto& [n, bit] : flags)
         if (const uint32_t i = index_of(n); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Flag, bit});
     if (const uint32_t i = index_of("rules.buildCost"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Cost, 0});

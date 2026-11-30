@@ -5,6 +5,7 @@
 // game does with a layout is not shown offline.
 using System.Runtime.InteropServices;
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.ItemsTests;
@@ -112,10 +113,78 @@ public sealed unsafe class EquipLayoutTests
     }
 
     [Fact]
+    public void RangedLayoutsCarryTheirIdentityAndCellIntent()
+    {
+        var selected = Ref(5021, 0x50000001);
+        var incoming = Ref(5022, 0x50000001);
+        var backpack = Cell(new EntityId(2001), 0);
+        var source = Cell(Storage1, 3);
+        var ranged = RangedLayout.Select(selected, backpack, incoming, source, backpack, source);
+        var layout = new GearLayout(Scope, [], [Cell(Storage2, 4)]) { Ranged = ranged };
+        var (slots, _) = GearLayoutRules.Check(layout, "layout");
+        Assert.Empty(slots);
+        var wire = GearLayoutRules.CheckRanged(ranged, "layout");
+        Assert.Equal(72u, wire.Size);
+        Assert.Equal((5021u, 0x50000001u, 1021ul, backpack.Value), (wire.ExpectEntity, wire.ExpectItem, wire.ExpectStamp, wire.ExpectCell));
+        Assert.Equal((5022u, 0x50000001u, 1022ul, source.Value), (wire.WantEntity, wire.WantItem, wire.WantStamp, wire.SourceCell));
+        Assert.Equal((backpack.Value, source.Value), (wire.FinalCell, wire.OldReturn));
+        var clear = RangedLayout.Clear(selected, backpack);
+        var c = GearLayoutRules.CheckRanged(clear, "layout");
+        Assert.Equal((0u, 0ul, 0ul, 0ul), (c.WantEntity, c.WantStamp, c.SourceCell, c.FinalCell));
+        Bad(layout with { Ranged = ranged with { Incoming = new ItemInstanceRef(new EntityRef(new EntityId(5022), 0), new ItemId(1)) } }, "stamp");
+        Bad(layout with { Ranged = ranged with { SelectedCell = default } }, "selected cell");
+        Bad(layout with { Ranged = ranged with { FinalCell = default } }, "final cell");
+    }
+
+    [Fact]
+    public void RangedCapabilityRequiresTheNativeRequestTail()
+    {
+        var old = new LayoutNative.Table { Header = new ServiceHeader { Size = 24, Version = 1 } };
+        Assert.False(LayoutNative.SupportsRanged(&old));
+        var current = new LayoutNative.RangedTable { Base = old, RequestSize = 120 };
+        current.Base.Header.Size = (uint)sizeof(LayoutNative.RangedTable);
+        Assert.True(LayoutNative.SupportsRanged(&current.Base));
+        current.RequestSize = 112;
+        Assert.False(LayoutNative.SupportsRanged(&current.Base));
+        using var kiln = new KilnHarness();
+        kiln.Run(() =>
+        {
+            var layout = new GearLayout(Scope, []) { Ranged = RangedLayout.Clear(Ref(5021, 0x50000001), Cell(new EntityId(2001), 0)) };
+            var result = Items.EquipLayout(new EntityId(1), layout).GetAwaiter().GetResult();
+            Assert.Equal(GearLayoutStatus.Unsupported, result.Status);
+            Assert.Contains("Unsupported", result.Reason);
+            Assert.False(result.Ok);
+            Assert.False(Capabilities.Is("items.equip_layouts.ranged"));
+        });
+    }
+
+    [Fact]
+    public void RangedCellComesFromTheRequestWithoutGrowingTheNativeResult()
+    {
+        var final = Cell(new EntityId(2001), 0);
+        var n = Native(0, 2);
+        n.Set.ChangeCount = 1;
+        var change = (ItemsNative.SetChange*)n.Set.Changes;
+        change[0].Size = 72;
+        change[0].EquipmentSlot = 12;
+        change[0].After = new ItemsNative.SetSlotValue { ItemId = 0x50000001, ItemEntity = 5022, Count = 1, InstanceStamp = 1022, InventorySlot = final.Value };
+        var done = Items.ToLayoutResult(n, final);
+        Assert.Equal(final, done.RangedCell);
+        Assert.Equal(EquipmentSlot.RangedWeapon, Assert.Single(done.Slots).Slot);
+        Assert.Equal(final, done.Slots[0].After.Source);
+        Assert.Equal(final, Items.ToLayoutResult(Native(2, 1), final).RangedCell);
+        foreach (var status in new uint[] { 1, 3, 4, 5, 6, 7, 8, 9 }) Assert.True(Items.ToLayoutResult(Native(status), final).RangedCell.IsNone);
+        Assert.True(Items.ToLayoutResult(Native(0, 2), default).RangedCell.IsNone); // clear, or no ranged intent
+    }
+
+    [Fact]
     public void TheMirrorsMatchTheHeader()
     {
         Assert.Equal(56, sizeof(LayoutNative.Slot));
-        Assert.Equal(112, sizeof(LayoutNative.Request));
+        Assert.Equal(120, sizeof(LayoutNative.Request));
+        Assert.Equal(72, sizeof(LayoutNative.Ranged));
+        Assert.Equal(112, (int)Marshal.OffsetOf<LayoutNative.Request>("Ranged"));
+        Assert.Equal(32, sizeof(LayoutNative.RangedTable));
         Assert.Equal(72, sizeof(LayoutNative.CellChange));
         Assert.Equal(1760 + 8 + 72 * 64, sizeof(LayoutNative.Result));
         Assert.Equal(24, sizeof(LayoutNative.Table));

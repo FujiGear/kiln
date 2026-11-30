@@ -102,11 +102,15 @@ KilnOwner Bridge::attached() const {
 }
 
 KilnResult Bridge::peer_up(const KilnMarkerPeer* p) {
-    if (!p || p->size < sizeof(KilnMarkerPeer) || p->role > 1 || !p->generation) return KILN_ERR_INVALID_ARGUMENT;
+    if (!p || p->size < offsetof(KilnMarkerPeer, record_schema) || p->role > 1 || !p->generation) return KILN_ERR_INVALID_ARGUMENT;
     if (p->route != kRouteNetwork && p->route != kRouteLoopback) return KILN_ERR_INVALID_ARGUMENT;
     if (!attached()) return KILN_ERR_UNAVAILABLE;
     Role* r = roles_[p->role];
-    return r ? r->peer_up(*p) : KILN_ERR_UNAVAILABLE;
+    KilnMarkerPeer peer{};
+    std::memcpy(&peer, p, offsetof(KilnMarkerPeer, record_schema));
+    peer.record_schema = p->size >= offsetof(KilnMarkerPeer, record_schema) + sizeof(p->record_schema) ? p->record_schema : 1;
+    peer.size = sizeof peer;
+    return r ? r->peer_up(peer) : KILN_ERR_UNAVAILABLE;
 }
 
 KilnResult Bridge::peer_down(uint32_t role, uint32_t peer, uint64_t generation) {

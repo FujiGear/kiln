@@ -55,6 +55,8 @@ Kiln.NetChannel.MessagesIn -> long
 Kiln.NetChannel.MessagesOut -> long
 Kiln.NetChannel.Name.get -> string!
 Kiln.NetChannel.OnRaw(Kiln.NetRawHandler! handler) -> Kiln.NetChannel!
+Kiln.NetChannel.ReachesServer.get -> bool
+Kiln.NetChannel.Ready -> System.Action<Kiln.NetPeer!>?
 Kiln.NetChannel.Register<T>(System.Action<T, Kiln.NetContext!>? handler = null, Kiln.NetDirection direction = Kiln.NetDirection.Both) -> Kiln.NetChannel!
 Kiln.NetChannel.Register<T>(ushort id, System.Action<T, Kiln.NetContext!>? handler, Kiln.NetDirection direction = Kiln.NetDirection.Both) -> Kiln.NetChannel!
 Kiln.NetChannel.Register<T>(ushort id, System.Action<T, Kiln.NetWriter!>! encode, Kiln.NetDecoder<T>! decode, System.Action<T, Kiln.NetContext!>? handler = null, Kiln.NetDirection direction = Kiln.NetDirection.Both) -> Kiln.NetChannel!

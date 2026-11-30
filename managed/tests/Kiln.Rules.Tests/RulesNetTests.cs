@@ -140,3 +140,83 @@ public sealed class RulesNetTests
         }
     }
 }
+
+public sealed class ViewRangesWireTests
+{
+    private static byte[] Body(RulesNativePart part)
+    {
+        var w = new NetWriter();
+        RulesNet.WriteRules(RulesNet.MessageOf(part), w);
+        return w.ToArray();
+    }
+
+    [Fact]
+    public void DistancesAppendAfterEveryExistingFieldAndRoundTrip()
+    {
+        var sent = RulesNativePart.Default with
+        {
+            SkillCost = 0.5f, SkillDiscount = 7, PlayerCompassDistance = 500, PlayerNameplateDistance = 120, PlayerNearDistance = 80,
+        };
+        var body = Body(sent);
+        Assert.Equal(68, body.Length);
+        Assert.Equal(500f, BitConverter.ToSingle(body, 56));
+        Assert.Equal(120f, BitConverter.ToSingle(body, 60));
+        Assert.Equal(80f, BitConverter.ToSingle(body, 64));
+        var r = new NetReader(body);
+        Assert.Equal(sent, RulesNet.PartOf(RulesNet.ReadRules(ref r)));
+        Assert.Equal("4", RulesNet.ChannelVersion);
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)] [InlineData(5)] [InlineData(6)]
+    [InlineData(7)] [InlineData(8)] [InlineData(9)] [InlineData(10)] [InlineData(11)] [InlineData(12)]
+    public void TruncatedTailReadsOnlyCompleteDistanceFields(int bytes)
+    {
+        var sent = RulesNativePart.Default with { PlayerCompassDistance = 500, PlayerNameplateDistance = 120, PlayerNearDistance = 80 };
+        var r = new NetReader(Body(sent).AsSpan(0, 56 + bytes));
+        var msg = RulesNet.ReadRules(ref r);
+        Assert.Equal(bytes >= 4 ? 500f : (float?)null, msg.PlayerCompassDistance);
+        Assert.Equal(bytes >= 8 ? 120f : (float?)null, msg.PlayerNameplateDistance);
+        Assert.Equal(bytes >= 12 ? 80f : (float?)null, msg.PlayerNearDistance);
+        var native = RulesNative.Of(RulesNet.PartOf(msg));
+        Assert.Equal(bytes >= 4 ? 500f : 0f, native.PlayerCompassDistance);
+        Assert.Equal(bytes >= 8 ? 120f : 0f, native.PlayerNameplateDistance);
+        Assert.Equal(bytes >= 12 ? 80f : 0f, native.PlayerNearDistance);
+    }
+
+    [Fact]
+    public void EveryLegacyPayloadLengthAndItsPaddingKeepVanilla()
+    {
+        var body = Body(RulesNativePart.Default);
+        foreach (var length in new[] { 44, 48, 52, 56 })
+            for (var padding = 0; padding < 4; ++padding)
+            {
+                var bytes = body[..length].Concat(new byte[padding]).ToArray();
+                var r = new NetReader(bytes);
+                var msg = RulesNet.ReadRules(ref r);
+                Assert.Null(msg.PlayerCompassDistance);
+                Assert.Null(msg.PlayerNameplateDistance);
+                Assert.Null(msg.PlayerNearDistance);
+                var part = RulesNet.PartOf(msg);
+                Assert.Null(part.PlayerCompassDistance);
+                Assert.Null(part.PlayerNameplateDistance);
+                Assert.Null(part.PlayerNearDistance);
+            }
+    }
+
+    [Theory]
+    [InlineData(0f)] [InlineData(-1f)] [InlineData(100001f)]
+    [InlineData(float.NaN)] [InlineData(float.PositiveInfinity)] [InlineData(float.NegativeInfinity)]
+    public void InvalidWireDistancesCleanToNullIndependently(float invalid)
+    {
+        var sent = RulesNativePart.Default with { PlayerCompassDistance = invalid, PlayerNameplateDistance = 120, PlayerNearDistance = invalid };
+        var r = new NetReader(Body(sent));
+        var msg = RulesNet.ReadRules(ref r);
+        Assert.Null(msg.PlayerCompassDistance);
+        Assert.Equal(120f, msg.PlayerNameplateDistance);
+        Assert.Null(msg.PlayerNearDistance);
+        var part = RulesNet.PartOf(msg with { PlayerNameplateDistance = invalid });
+        Assert.Equal(RulesNativePart.Default, part);
+        Assert.Equal(RulesNativePart.Default, RulesNet.PartOf(RulesNet.MessageOf(RulesNativePart.Default)));
+    }
+}

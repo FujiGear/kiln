@@ -290,6 +290,8 @@ void popups_after_frame(uintptr_t sys10, uint64_t frame);  // UI thread, after e
 KilnResult popups_state(KilnUiPopups* out);                // any thread (kiln.ui's popups)
 bool popup_rect_plausible(const KilnUiPopupRect& r);
 
+namespace textstyle { struct Style; }
+const textstyle::Style& style_text(uint32_t id); // render thread only: cached game text style (unavailable means NONE)
 bool style_push_font(uint32_t font);       // style.cpp: KILN_UI_FONT_*; false = not loaded (nothing pushed)
 
 // ---- style.cpp (the looks: Kiln's, the game's, the player's, mods' themes; the game's font and colours, mod fonts, images) ----

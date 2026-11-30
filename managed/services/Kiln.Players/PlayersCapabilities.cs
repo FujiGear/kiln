@@ -20,6 +20,9 @@ internal static unsafe class PlayersCaps
     /// running server world).</summary>
     public const string Positions = "players.positions";
 
+    /// <summary>The synchronous jump-choice hook is installed in kiln.jump (server and prediction).</summary>
+    public const string JumpSelection = "players.jump_selection";
+
     /// <summary>The sigdb features each table serves.</summary>
     public static readonly string[] Features = ["players.records", "players.admin", "players.singleton_map"];
 
@@ -50,6 +53,7 @@ internal static unsafe class PlayersCaps
     private static void Report()
     {
         PlayerAim.ReportCapability();  // players.aim (kiln.playerstate's aim functions)
+        JumpNative.ReportCapability();  // players.jump_selection: installed, not just a resolved signature
         var players = Players.TableHere;
         if (!players) ServiceCaps.LowerFeatures(Service, Features);
         if (!global::Kiln.Progression.TableHere) ServiceCaps.LowerFeatures(Progression, ProgressionFeatures);

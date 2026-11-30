@@ -1,0 +1,411 @@
+{
+  "regmap": 1,
+  "registry": "difficultyPresets",
+  "entries": {
+    "kind": "array",
+    "resourceType": "keen::GameSettingsPresetsResource",
+    "array": "presets",
+    "name": "presetId"
+  },
+  "rows": {
+    "presetId": {
+      "paths": [
+        "presetId"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "none",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "default": "Default",
+        "relaxed": "Relaxed",
+        "hard": "Hard",
+        "survival": "Survival",
+        "custom": "Custom"
+      }
+    },
+    "playerHealthFactor": {
+      "paths": [
+        "settings.playerHealthFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "playerManaFactor": {
+      "paths": [
+        "settings.playerManaFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "playerStaminaFactor": {
+      "paths": [
+        "settings.playerStaminaFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "playerBodyHeatFactor": {
+      "paths": [
+        "settings.playerBodyHeatFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "playerDivingTimeFactor": {
+      "paths": [
+        "settings.playerDivingTimeFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "enableDurability": {
+      "paths": [
+        "settings.enableDurability"
+      ],
+      "conv": "bool",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "enableStarvingDebuff": {
+      "paths": [
+        "settings.enableStarvingDebuff"
+      ],
+      "conv": "bool",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "foodBuffDurationFactor": {
+      "paths": [
+        "settings.foodBuffDurationFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "fromHungerToStarving": {
+      "paths": [
+        "settings.fromHungerToStarving"
+      ],
+      "conv": "time",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "shroudTimeFactor": {
+      "paths": [
+        "settings.shroudTimeFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "tombstoneMode": {
+      "paths": [
+        "settings.tombstoneMode"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "addBackpackMaterials": "AddBackpackMaterials",
+        "everything": "Everything",
+        "noTombstone": "NoTombstone"
+      }
+    },
+    "enableGliderTurbulences": {
+      "paths": [
+        "settings.enableGliderTurbulences"
+      ],
+      "conv": "bool",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "weatherFrequency": {
+      "paths": [
+        "settings.weatherFrequency"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "disabled": "Disabled",
+        "rare": "Rare",
+        "normal": "Normal",
+        "often": "Often"
+      }
+    },
+    "fishingDifficulty": {
+      "paths": [
+        "settings.fishingDifficulty"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "veryEasy": "VeryEasy",
+        "easy": "Easy",
+        "normal": "Normal",
+        "hard": "Hard",
+        "veryHard": "VeryHard"
+      }
+    },
+    "miningDamageFactor": {
+      "paths": [
+        "settings.miningDamageFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "plantGrowthSpeedFactor": {
+      "paths": [
+        "settings.plantGrowthSpeedFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "resourceDropStackAmountFactor": {
+      "paths": [
+        "settings.resourceDropStackAmountFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "factoryProductionSpeedFactor": {
+      "paths": [
+        "settings.factoryProductionSpeedFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "perkUpgradeRecyclingFactor": {
+      "paths": [
+        "settings.perkUpgradeRecyclingFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "perkCostFactor": {
+      "paths": [
+        "settings.perkCostFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "experienceCombatFactor": {
+      "paths": [
+        "settings.experienceCombatFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "experienceMiningFactor": {
+      "paths": [
+        "settings.experienceMiningFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "experienceExplorationQuestsFactor": {
+      "paths": [
+        "settings.experienceExplorationQuestsFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "randomSpawnerAmount": {
+      "paths": [
+        "settings.randomSpawnerAmount"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "few": "Few",
+        "normal": "Normal",
+        "many": "Many",
+        "extreme": "Extreme",
+        "automatic": "Automatic"
+      }
+    },
+    "aggroPoolAmount": {
+      "paths": [
+        "settings.aggroPoolAmount"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "few": "Few",
+        "normal": "Normal",
+        "many": "Many",
+        "extreme": "Extreme"
+      }
+    },
+    "enemyDamageFactor": {
+      "paths": [
+        "settings.enemyDamageFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "enemyHealthFactor": {
+      "paths": [
+        "settings.enemyHealthFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "enemyStaminaFactor": {
+      "paths": [
+        "settings.enemyStaminaFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "enemyPerceptionRangeFactor": {
+      "paths": [
+        "settings.enemyPerceptionRangeFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "bossDamageFactor": {
+      "paths": [
+        "settings.bossDamageFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "bossHealthFactor": {
+      "paths": [
+        "settings.bossHealthFactor"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "threatBonus": {
+      "paths": [
+        "settings.threatBonus"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "pacifyAllEnemies": {
+      "paths": [
+        "settings.pacifyAllEnemies"
+      ],
+      "conv": "bool",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "tamingStartleRepercussion": {
+      "paths": [
+        "settings.tamingStartleRepercussion"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "keepProgress": "KeepProgress",
+        "loseSomeProgress": "LoseSomeProgress",
+        "loseAllProgress": "LoseAllProgress"
+      }
+    },
+    "dayTimeDuration": {
+      "paths": [
+        "settings.dayTimeDuration"
+      ],
+      "conv": "time",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "nightTimeDuration": {
+      "paths": [
+        "settings.nightTimeDuration"
+      ],
+      "conv": "time",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    },
+    "curseModifier": {
+      "paths": [
+        "settings.curseModifier"
+      ],
+      "conv": "enum",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets.",
+      "values": {
+        "easy": "Easy",
+        "normal": "Normal",
+        "hard": "Hard"
+      }
+    },
+    "flameLevelFogRemoval": {
+      "paths": [
+        "settings.flameLevelFogRemoval"
+      ],
+      "conv": "int",
+      "read": "restart",
+      "backend": "boot",
+      "evidence": "docs/re/world-settings.md section 7: presets are named by presetId, never index (storage order Relaxed, Hard, Default, Survival). S 0x53aba0 searches at 0x53bb3b onward and copies the full settings block at 0x53bb8c..0x53bbeb; C 0x870c60 searches at 0x870dcc and copies at 0x870e18, also C 0x8540d2 / 0x854114. S 0x7c29c4 / C 0xe66414 send the actual settings block; C 0x875184 installs it without consulting local presets."
+    }
+  }
+}

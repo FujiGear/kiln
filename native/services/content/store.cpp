@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write)
+// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write, checked stack / level code-byte guards)
 // kiln.content: the layer store. Every changed field (or recipe list header) is a slot keyed by its address in game
 // memory; the slot keeps the game's original bytes and one layer per owner. The newest layer (highest seq) wins;
 // with no layer left the original comes back. Writes go out in batches (store_flush).
@@ -130,6 +130,7 @@ bool has_registry_layer(const Slot& s) {
 std::unordered_map<KilnOwner, std::string> g_labels;
 std::atomic<uint64_t> g_code_seq{0};
 bool g_guard = false;
+bool g_level_guard = false;
 
 // Open content transactions (store_txn_*): every layer one owner had when it began, and the slot it was in.
 struct TxnSlot {
@@ -909,6 +910,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
 #endif
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
+    const Field* max_level = items.schema.find("itemLevelRange.maxLevel");
     for (auto& it : dirty) {
         Slot& s = it->second;
         uint8_t now[kSlotBytes] = {};
@@ -925,6 +927,8 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         s.dirty = false;
         if (max_stack && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_stack)
             guard_maybe(*max_stack, s.kind, s.original, s.current);
+        if (max_level && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_level)
+            level_guard_maybe(*max_level, s.original, s.current);
         // a slot that is clean and back to the original goes (only a written slot can have become so)
         if (s.layers.empty() && std::memcmp(s.current, s.original, s.n) == 0) {
             pristine_erase(it->first);
@@ -1389,6 +1393,34 @@ bool guard_set(bool on, std::string* why) {
     LOGI("stack guard %s: the game %s cut stacks down to their item's max stack size", on ? "on" : "off",
          on ? "no longer" : "again");
     return true;
+}
+
+bool level_guard_on() { return g_level_guard; }
+
+bool level_guard_set(bool on, std::string* why) {
+    if (!E.level_guard || !E.level_clamp) {
+        if (why) *why = "the item-level guard is not available on this build";
+        return false;
+    }
+    if (on == g_level_guard) return true;
+    // cmova ecx,eax -> cmova ecx,ecx: only the upper clamp changes, not perk migration or PideRebalanced.
+    const bool ok = on ? patch_code_byte(E.level_clamp, 0xC8, 0xC9) : patch_code_byte(E.level_clamp, 0xC9, 0xC8);
+    if (!ok) {
+        if (why) *why = "the item-level clamp's code is not what kiln.content expects";
+        return false;
+    }
+    g_level_guard = on;
+    LOGI("level guard %s: the game %s cut existing item levels down to their item's max level", on ? "on" : "off",
+         on ? "no longer" : "again");
+    return true;
+}
+
+void level_guard_maybe(const Field& f, const uint8_t* orig, const uint8_t* now) {
+    if (g_level_guard || !E.level_guard) return;
+    if (decode(f, now).i > decode(f, orig).i) {
+        std::string why;
+        if (!level_guard_set(true, &why)) LOGW("level guard: %s (reverting a raised maximum item level later lowers saved items)", why.c_str());
+    }
 }
 
 void guard_maybe(const Field& f, uint32_t kind, const uint8_t* orig, const uint8_t* now) {

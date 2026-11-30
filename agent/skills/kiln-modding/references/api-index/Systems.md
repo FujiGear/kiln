@@ -30,6 +30,7 @@
 - `Row { get; } -> int` — Its row in the slice (from 0).
 - `Step { get; } -> ulong` — The world's step.
 - `Write<T>(string component) -> T` — The entity's `component` to write (a write list of the program): a reference into the game's storage.
+- `WriteUnmarked<T>(string component) -> T` `upcoming` — The entity's `component` to write (a write list of the program) without the save and replication mark: a reference...
 
 ## EntityViewHandler `0.2.4` — A per-entity stage with the entity's components (`EntityView`): runs once per entity of each slice, on the thread that runs the slice.
 - `Invoke(ref EntityView entity) -> void`

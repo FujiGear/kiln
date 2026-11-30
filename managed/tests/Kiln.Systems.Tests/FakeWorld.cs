@@ -44,6 +44,9 @@ internal sealed unsafe class FakeWorld : IDisposable
     internal bool RefuseUnwrapInSlice;
     internal int MarkResult = SystemsNative.Ok;
     internal int MarkCalls;  // every game_slice_mark call, whatever it answered
+    internal readonly List<(uint Entity, uint Component, byte[] Before, byte[] After, string Mod)> WatchWrites = new();
+    private readonly ComponentChangesNative.Table* _changes =
+        (ComponentChangesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(ComponentChangesNative.Table));
     internal uint FuelSize = 16;
     internal bool NoRegistry;  // fuel_setup does not declare impact::AttributeRegistry
     internal ulong StepNow = 77;  // the step a fake slice says
@@ -92,7 +95,8 @@ internal sealed unsafe class FakeWorld : IDisposable
         public bool IsTickThread => Thread.CurrentThread.ManagedThreadId == TickThread;
         public bool HasFeature(string name) => feature(name);
         public void Log(ulong owner, LogLevel level, string text) => Logs.Add($"[{level}] {text}");
-        public nint Service(string name, uint minVersion) => name == "kiln.world.budget" ? (nint)F._budget : name == SystemsNative.Name ? table : 0;
+        public nint Service(string name, uint minVersion) => name == "kiln.world.budget" ? (nint)F._budget
+            : name == ComponentChangesNative.Service ? (nint)F._changes : name == SystemsNative.Name ? table : 0;
         public ulong OwnerCreate(string id) => 999;
     }
 
@@ -125,6 +129,13 @@ internal sealed unsafe class FakeWorld : IDisposable
         _table->GameSliceAttrValidate = &AttrValidate;
         _table->GameWorldSession = &WorldSession;
         _table->GameProgramContract = &Contract;
+        _changes->Header = new ServiceHeader { Size = (uint)sizeof(ComponentChangesNative.Table), Version = 1 };
+        _changes->Attach = &WatchAttach;
+        _changes->Detach = &WatchAttach;
+        _changes->Watch = &Watch;
+        _changes->Remove = &WatchRemove;
+        _changes->RecordWrite = &WatchWrite;
+        _changes->Watched = &Watched;
         var ecs = (EcsWorldTable*)_table;  // the v2 members of the same table: boot reservations
         ecs->Capabilities = &EcsCaps;
         ecs->Bind = &EcsBind;
@@ -161,6 +172,8 @@ internal sealed unsafe class FakeWorld : IDisposable
         foreach (var s in Systems.Live.Keys.ToList()) s.Forget(true);
         ProgramLists.Reset();
         WrapWrites.Reset();
+        ComponentChanges.Reset();
+        NativeMemory.Free(_changes);
         Kiln.Backend.Current = _old;
         Capabilities.Reset();
         SystemsNative.Reset();
@@ -217,6 +230,33 @@ internal sealed unsafe class FakeWorld : IDisposable
                     }
             }
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WatchAttach(ulong owner) => ComponentChangesNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WatchRemove(ulong owner, ulong watch) => ComponentChangesNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Watch(ulong owner, ComponentChangesNative.WatchRequest* request, ComponentChangesNative.WatchStatus* status)
+    {
+        status->WatchId = 1;
+        status->Status = (uint)ComponentWatchState.Ready;
+        status->Pairs = request->EntityCount;
+        return ComponentChangesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint Watched(uint entity) => entity == F.EntityIds[0] ? (uint)ObservedComponents.Fuel : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WatchWrite(ulong owner, ComponentChangesNative.KnownWrite* write)
+    {
+        F.WatchWrites.Add((write->Entity.Entity, write->Component,
+            new ReadOnlySpan<byte>(write->Before, (int)write->Bytes).ToArray(),
+            new ReadOnlySpan<byte>(write->After, (int)write->Bytes).ToArray(), write->SourceMod.ToString()));
+        return ComponentChangesNative.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

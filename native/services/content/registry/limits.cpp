@@ -180,7 +180,11 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
             continue;
         }
         const Value base = name == "altarCap" ? Value::integer(static_cast<int64_t>(game)) : Value::number(game);
-        const Value v = evaluate(f.rows, base, f.spec);
+        Value v;
+        if (!evaluate(f.rows, base, f.spec, &v, &o.why)) {
+            outcomes->push_back(std::move(o));
+            continue;
+        }
         if (!v.numeric() || !std::isfinite(v.as_double())) {
             o.why = "the value is not a number: " + v.text_of();
             outcomes->push_back(std::move(o));

@@ -15,7 +15,8 @@ bool valid_identifier(const char* p, size_t n);
 
 // Strict UTF-8 of at most `max` bytes (no overlong forms, no surrogates, nothing above U+10FFFF) with no code point in
 // U+0000-001F or U+007F-009F. nullptr when it is good, else the reason in words (a constant).
-const char* text_problem(const char* p, size_t n, size_t max);
+// allow_controls is for faithful personal-pin names: validate UTF-8 without session-marker single-line policy.
+const char* text_problem(const char* p, size_t n, size_t max, bool allow_controls = false);
 
 }  // namespace kmk
 #endif

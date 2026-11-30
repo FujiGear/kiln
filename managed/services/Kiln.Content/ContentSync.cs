@@ -254,7 +254,6 @@ public static unsafe class ContentSync
     // parts: kiln.net drops a frame the game refused for 2 s, and a game can lose one (EMBER #2). Until then the server sends it
     // again (AnswerWait*, MaxSends) and sends the parts the client asks for (ResendMsg). All under the Sent lock.
     private static readonly Dictionary<uint, uint> Sent = new();      // peer -> state id whose every part kiln.net took
-    private static readonly Dictionary<uint, uint> Acked = new();     // peer -> state id it acknowledged last (under the Sent lock)
     private static readonly Dictionary<uint, (uint StateId, int Next)> Sending = new();  // peer -> parts sent so far
     private static readonly Dictionary<uint, Delivery> Deliveries = new();  // peer -> the served state on its way to it, or answered
     private const int PartsPerTick = 48;  // per peer and server tick (~1 s): about 380 KB/s with 8 KB parts
@@ -269,7 +268,7 @@ public static unsafe class ContentSync
         public DateTime HandedAt;
         public int Sends;
         public int Requests;
-        public bool GaveUp, Answered;
+        public bool GaveUp, Answered, Applied;
         public readonly SortedSet<ushort> Asked = new();
     }
 
@@ -278,7 +277,7 @@ public static unsafe class ContentSync
     {
         public readonly uint StateId = stateId;
         public readonly byte[]?[] Parts = new byte[]?[parts];
-        public int Have;
+        public int Have, PackedBytes;
         public int High = -1;  // the highest part that came
         public readonly DateTime Started = Clock();
         public DateTime LastPartAt = Clock();
@@ -297,7 +296,7 @@ public static unsafe class ContentSync
     private static Incoming? _incoming;
     // this connection: the last state that came whole, and the last answer this game gave (sent again when the server sends that
     // state again: it did not get the answer). Under Lock.
-    private static uint _completedState;
+    private static uint? _refusedSizeState;
     private static AckMsg? _lastAnswer;
     private static DateTime _answeredAgainAt;
     private static (uint StateId, string Json, uint Fields, int Compressed)? _pending;
@@ -314,9 +313,9 @@ public static unsafe class ContentSync
 
     /// <summary>The content state id a peer acknowledged last, or null (Kiln.Replication's item remap: a peer that has not
     /// acked the state served now lacks its Kiln-only items).</summary>
-    internal static uint? AckedStateOf(uint peer)
+    internal static uint? AckedStateOf(NetPeer peer)
     {
-        lock (Sent) return !BalanceUnsynced.ContainsKey(peer) && Acked.TryGetValue(peer, out var s) ? s : null;
+        lock (Sent) return Deliveries.TryGetValue(peer.Id, out var d) && ReferenceEquals(d.Peer, peer) && d.Applied ? d.StateId : null;
     }
 
     /// <summary>Server side: the content state being served, or null when none is (not a server, nothing exported yet):
@@ -606,7 +605,6 @@ public static unsafe class ContentSync
             }
             foreach (var gone in Sent.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sent.Remove(gone);
             foreach (var gone in Sending.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sending.Remove(gone);
-            foreach (var gone in Acked.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Acked.Remove(gone);
             foreach (var gone in Deliveries.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Deliveries.Remove(gone);
             foreach (var gone in BalanceUnsynced.Keys.Where(k => !peers.Any(p => p.Id == k && ReferenceEquals(p, BalanceUnsynced[k]))).ToList()) BalanceUnsynced.Remove(gone);
             BalanceWarned.RemoveWhere(p => !peers.Any(current => ReferenceEquals(current, p)));
@@ -617,7 +615,6 @@ public static unsafe class ContentSync
     {
         Sent.Clear();
         Sending.Clear();
-        Acked.Clear();
         Deliveries.Clear();
         BalanceUnsynced.Clear();
         BalanceWarned.Clear();
@@ -1056,6 +1053,13 @@ public static unsafe class ContentSync
 
     private static void OnAck(AckMsg a, NetContext ctx)
     {
+        if (_export is not { } current || current.StateId != a.StateId) return;
+        lock (Sent)
+        {
+            if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId != a.StateId) return;
+            d.Answered = true;
+            if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || OlderClientAppliedWhole(a, ctx.Sender);
+        }
         if (OlderClientAppliedWhole(a, ctx.Sender))
         {
             Log(LogLevel.Info, $"{ctx.Sender.Name}: content state {a.StateId:x8}: its older Kiln reports \"{a.Detail}\", " +
@@ -1070,13 +1074,6 @@ public static unsafe class ContentSync
         Log(a.Result is 0 or 2 or AckDeferred ? LogLevel.Info : LogLevel.Warn,
             $"{ctx.Sender.Name}: content state {a.StateId:x8} {what}: {a.Applied} change(s), {a.Reset} local reset, {a.Errors} error(s) in {a.Millis} ms" +
             (a.Detail.Length > 0 ? $"; {a.Detail}" : ""));
-        // any answer means its game has the state whole: it is not sent again (EMBER #2)
-        lock (Sent)
-        {
-            // an answer of an older state leaves the delivery of the one served now as it is
-            if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId == a.StateId)
-                DeliveryLocked(ctx.Sender, a.StateId, Clock()).Answered = true;
-        }
         if (a.Result == AckDeferred)
         {
             // held at the join: its world cannot run before it is let in, nor its registries load. Its apply then decides.
@@ -1085,7 +1082,6 @@ public static unsafe class ContentSync
         }
         if (a.Result is not (0 or 2))
         {
-            lock (Sent) Acked.Remove(ctx.Sender.Id);
             var required = RequiresBuffAdmission();
             if (ContentHolds.Remove(ctx.Sender.Id, out var refused))
             {
@@ -1094,25 +1090,16 @@ public static unsafe class ContentSync
             else if (required) NetAdmission.RefusePeer(ctx.Sender, a.Detail, "kiln.content");
             return;
         }
-        if (ExportFor(ctx.Sender) is not { } current || current.StateId != a.StateId) return;
         if (ContentHolds.Remove(ctx.Sender.Id, out var accepted)) accepted.End();
-        // This certifies only the selected document. While balance is omitted, AckedStateOf withholds synchronization;
-        // retaining the filtered hash also recognizes an identical state if the server later removes its balance changes.
-        lock (Sent) Acked[ctx.Sender.Id] = a.StateId;
-        // docs/kiln/network.md "Clients without Kiln": only an ack of the state served now clears the client. An older one may
-        // lack a template added since; the current one is on its way to it.
-        if (current.StateId == a.StateId) NetEngine.PeerHasDefinitions(ctx.Sender, current.KilnTemplates);
-        else Log(LogLevel.Info, $"{ctx.Sender.Name} (0x{ctx.Sender.Id:x}): content state {a.StateId:x8} is not the one served now ({(_export is { } c ? c.StateId.ToString("x8") : "none")}): its Kiln-only entities wait for that one");
+        NetEngine.PeerHasDefinitions(ctx.Sender, current.KilnTemplates);
     }
 
     /// <summary>Clears the clients whose last ack was of <paramref name="stateId"/>, now that it is known to cover
     /// <paramref name="templates"/> Kiln-only templates. Tick thread.</summary>
     private static void ClearAcked(uint stateId, uint templates)
     {
-        List<uint> ids;
-        lock (Sent) ids = Acked.Where(kv => kv.Value == stateId).Select(kv => kv.Key).ToList();
         foreach (var p in Network.Peers)
-            if (ids.Contains(p.Id) && p.State == NetPeerState.Ready) NetEngine.PeerHasDefinitions(p, templates);
+            if (p.State == NetPeerState.Ready && AckedStateOf(p) == stateId) NetEngine.PeerHasDefinitions(p, templates);
     }
 
     // ------------------------------------------------------------------------------------------------- client ----
@@ -1138,6 +1125,8 @@ public static unsafe class ContentSync
             {
                 _incoming = null;
                 _pending = null;
+                _heldAnswered = 0;
+                _refusedSizeState = null;
             }
             _status = _status with { State = ContentSyncState.Failed, StateId = m.StateId, Detail = why };
             Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, "server: " + why));
@@ -1149,11 +1138,14 @@ public static unsafe class ContentSync
         var completed = false;
         lock (Lock)
         {
-            if (m.StateId == _completedState && (_incoming is null || _incoming.StateId != m.StateId))
+            if ((m.StateId == _pending?.StateId || m.StateId == _refusedSizeState) && (_incoming is null || _incoming.StateId != m.StateId))
             {
-                // this game has the state whole: the server sends it again because no answer of it arrived there
+                // Repeat a previous answer when the server retries a complete or size-refused state. A server before
+                // 0.2.0-dev.32.1 (no kiln.content.resend) never retries one and does not stop at an answer: the parts after
+                // the first of a state refused at its first part are the rest of that one send, not a retry.
                 var now = Clock();
-                if (_lastAnswer is { } last && last.StateId == m.StateId && now - _answeredAgainAt >= AskEvery)
+                var retry = m.StateId != _refusedSizeState || ServerTakesResends;
+                if (retry && _lastAnswer is { } last && last.StateId == m.StateId && now - _answeredAgainAt >= AskEvery)
                 {
                     _answeredAgainAt = now;
                     again = last;
@@ -1161,14 +1153,28 @@ public static unsafe class ContentSync
             }
             else
             {
+                _refusedSizeState = null;
                 if (_incoming is null || _incoming.StateId != m.StateId || _incoming.Parts.Length != m.Parts) _incoming = new Incoming(m.StateId, m.Parts);
                 var inc = _incoming;
+                var limit = Math.Clamp(SyncSettings.Current.MaxContentKiB, 16, 65536) * 1024;
+                // Allow Deflate block overhead for incompressible input. Count a retransmitted part only once.
+                var newBytes = inc.Parts[m.Part] is null ? m.Data.Length : 0;
+                if (m.RawLength > limit || inc.PackedBytes + newBytes > limit + limit / 8 + 1024)
+                {
+                    _incoming = null;
+                    _refusedSizeState = m.StateId;
+                    _answeredAgainAt = Clock();
+                    var why = $"content exceeds this game's limit of {limit / 1024} KiB (maxContentKiB)";
+                    RefuseIncoming(m.StateId, why);
+                    return;
+                }
                 if (inc.Parts[m.Part] is null)
                 {
                     inc.Parts[m.Part] = m.Data;
+                    inc.PackedBytes += newBytes;
                     inc.Have++;
+                    inc.LastPartAt = Clock();
                 }
-                inc.LastPartAt = Clock();
                 inc.High = Math.Max(inc.High, m.Part);
                 _status = _status with { State = ContentSyncState.Waiting, StateId = m.StateId, Detail = $"receiving {inc.Have}/{m.Parts}" };
                 if (inc.Have < inc.Parts.Length)
@@ -1185,7 +1191,7 @@ public static unsafe class ContentSync
         }
         if (again is { } a)
         {
-            Log(LogLevel.Info, $"content state {m.StateId:x8}: the server sends it again; this game has it: its answer ({AckWhat(a.Result)}) sent again");
+            Log(LogLevel.Info, $"content state {m.StateId:x8}: the server retried; sending the previous answer ({AckWhat(a.Result)}) again");
             _channel?.SendToServer(a);
             return;
         }
@@ -1221,42 +1227,44 @@ public static unsafe class ContentSync
     /// <summary>A state whose parts all came: checked and kept as the pending state (false: refused, answered). Under Lock.</summary>
     private static bool Complete(Incoming inc, PartMsg m)
     {
-        var packed = new byte[inc.Parts.Sum(p => p!.Length)];
+        var packed = new byte[inc.PackedBytes];
         var off = 0;
         foreach (var p in inc.Parts)
         {
             p!.CopyTo(packed, off);
             off += p.Length;
         }
-        var limit = SyncSettings.Current.MaxContentKiB * 1024;
         string? error = null;
         byte[]? raw = null;
-        if (m.RawLength > limit) error = $"{m.RawLength / 1024} KiB of content changes, over this game's limit of {limit / 1024} KiB (maxContentKiB)";
-        else
+        try
         {
-            try
-            {
-                raw = Decompress(packed, (int)m.RawLength);
-                if (raw.Length != m.RawLength) error = $"the document is {raw.Length} bytes, not {m.RawLength}";
-                else if (Fnv(raw) != m.StateId) error = "the document does not match its id";
-            }
-            catch (Exception e) when (e is InvalidDataException or IOException)
-            {
-                error = "bad compressed data: " + e.Message;
-            }
+            raw = Decompress(packed, (int)m.RawLength);
+            if (raw.Length != m.RawLength) error = $"the document is {raw.Length} bytes, not {m.RawLength}";
+            else if (Fnv(raw) != m.StateId) error = "the document does not match its id";
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException)
+        {
+            error = "bad compressed data: " + e.Message;
         }
         if (error is not null || raw is null)
         {
-            Log(LogLevel.Warn, $"content state {m.StateId:x8} from the server refused: {error}");
-            _status = _status with { State = ContentSyncState.Failed, Detail = error ?? "?" };
-            Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, error ?? ""));
+            RefuseIncoming(m.StateId, error ?? "invalid document");
             return false;
         }
-        _completedState = m.StateId;
         _pending = (m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length);
         Log(LogLevel.Info, $"content state {m.StateId:x8} from the server: {m.Fields} change(s), {raw.Length / 1024.0:F1} KiB ({packed.Length / 1024.0:F1} KiB compressed, {m.Parts} part(s))" +
                            (inc.Asks > 0 ? $"; whole after {inc.Asks} request(s) for lost parts" : ""));
         return true;
+    }
+
+    // Under Lock. Leave still owns cleanup of any changes already applied to the world.
+    private static void RefuseIncoming(uint stateId, string why)
+    {
+        _pending = null;
+        _heldAnswered = 0;
+        _status = _status with { State = ContentSyncState.Failed, StateId = stateId, Detail = why };
+        Log(LogLevel.Warn, $"content state {stateId:x8} from the server refused: {why}");
+        Answer(new AckMsg(stateId, 3, 0, 0, 0, 0, why));
     }
 
     /// <summary>Every answer to the server goes through here: the last one is sent again if the server sends that state again
@@ -1279,7 +1287,7 @@ public static unsafe class ContentSync
         lock (Lock)
         {
             // _appliedState is the last connection's while the Leave of a new handshake still waits for a step
-            if (_pending is not { } pp || _heldAnswered == pp.StateId || (!_leavePending && _appliedState == pp.StateId)) return;
+            if (_pending is not { } pp || _heldAnswered == pp.StateId || (!_leavePending && _appliedState == pp.StateId && _lastAnswer?.StateId == pp.StateId)) return;
             p = pp;
         }
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
@@ -1396,7 +1404,7 @@ public static unsafe class ContentSync
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
         if (!SyncSettings.Current.AcceptContent)
         {
-            if (_appliedState != p.StateId)
+            if (_appliedState != p.StateId || _lastAnswer?.StateId != p.StateId)
             {
                 _appliedState = p.StateId;
                 Log(LogLevel.Info, "the server's content changes are not used (acceptContent is off in kiln/config/sync.json)");
@@ -1421,7 +1429,7 @@ public static unsafe class ContentSync
             _status = _status with { State = ContentSyncState.Waiting, StateId = p.StateId, Detail = "waiting for this game's registries" };
             return;
         }
-        if (_appliedState == p.StateId && _appliedGeneration == st.Generation) return;
+        if (_appliedState == p.StateId && _appliedGeneration == st.Generation && _lastAnswer?.StateId == p.StateId) return;
         try
         {
             Apply(p.StateId, p.Json, p.Fields, p.Compressed, st.Generation);
@@ -1706,7 +1714,7 @@ public static unsafe class ContentSync
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
             // next join may not get first (no menu tick without kiln.ui.tick, nor while a world is there)
             _heldAnswered = 0;
-            _completedState = 0;
+            _refusedSizeState = null;
             _lastAnswer = null;
             _answeredAgainAt = DateTime.MinValue;
         }

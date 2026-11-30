@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Host tests of kiln.playerstate's pure parts (the client action leases, the hold point and its holders), with ASan/UBSan:
+# Host tests of kiln.playerstate's pure parts (the client action leases, the hold point and its holders), with ASan/UBSan,
+# and jump chooser signatures on optional read-only executable copies (KILN_SERVER_EXE / KILN_CLIENT_EXE):
 #   KILN_OUT=<build dir> native/services/players/tests/run.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,3 +22,14 @@ g++ "${flags[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-
     "$here/progression_refresh_runtime_test.cpp" -Wl,--gc-sections -ffunction-sections -fdata-sections \
     -o "$out/progression_refresh_runtime_test"
 "$out/progression_refresh_runtime_test"
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/jump_test.cpp" -o "$out/jump_test"
+"$out/jump_test"
+# These are static input files, never launched. Follow the optional exe-dependent items/skills gates.
+fail=0
+echo "== jump_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/jump_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+else
+  echo "SKIP jump chooser signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+exit "$fail"

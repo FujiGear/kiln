@@ -63,7 +63,8 @@
 #include "glide_steer_math.h"
 #include "material_scaling.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 56);
+static_assert(sizeof(KilnRulesPlayer) == 68 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+              offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64);
 static_assert(sizeof(KilnRulesStatus) == 256 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224);
 
@@ -87,7 +88,8 @@ void logf(int level, const char* fmt, ...) {
 
 // ============================================================================================= rules ===========
 
-constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                   0.0f, 0.0f, 0.0f};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -116,7 +118,9 @@ constexpr float kMaxKilnSpeed = 150.0f;
 
 bool is_default(const KilnRulesPlayer& r) {
     return r.flags == 0 && r.build_cost == 1.0f && r.build_refund == 1.0f && r.dig_damage == 1.0f && r.shroud_floor == 0.0f &&
-           r.glide_sink == 1.0f;
+           r.glide_sink == 1.0f && (r.player_compass_distance == 0.0f || r.player_compass_distance == 200.0f) &&
+           (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
+           (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f);
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -125,6 +129,10 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (!r) return true;
     if (r->size < KILN_RULES_PLAYER_V1_SIZE || r->reserved != 0) return false;
     std::memcpy(out, r, std::min<size_t>(r->size, sizeof *out));
+    // A tail field exists only when the caller supplied its whole float, never a partial byte representation.
+    if (r->size < offsetof(KilnRulesPlayer, player_compass_distance) + sizeof(float)) out->player_compass_distance = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, player_nameplate_distance) + sizeof(float)) out->player_nameplate_distance = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, player_near_distance) + sizeof(float)) out->player_near_distance = 0.0f;
     out->size = sizeof *out;
     return true;
 }
@@ -145,6 +153,9 @@ void store(Slot& s, const KilnRulesPlayer* r) {
     d.glide_coast = std::min(clean(d.glide_coast, 0.0f), kMaxGlideAccel);
     d.glide_climb = std::min(clean(d.glide_climb, 0.0f), kMaxGlideSpeed);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
+    d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
+    d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
+    d.player_near_distance = clean(d.player_near_distance, 0.0f);
     g_flags_seen.fetch_or(d.flags, std::memory_order_relaxed);
     std::lock_guard lock(s.mu);
     const bool was_flight = (s.value.flags & KILN_RULES_CHARACTER_FLIGHT) != 0;
@@ -1453,6 +1464,12 @@ void install() {
     // cursor: a mid hook where the game stores the flags (cursor.cpp), never at the entry other mods find it by
     if (common && feat("rules.cursor") && kiln_rules_cursor::install(g_api, g_owner)) g_hooks |= KILN_RULES_HOOK_CURSOR;
     else note("placement (rules.cursor)");
+    {  // since 0.2.0-dev.32.2: AreaOccupied after the collider query, and the bits a player's game reports (server cursor)
+        std::string late_off;
+        g_hooks |= kiln_rules_cursor::install_late(g_api, g_owner, common && feat("rules.cursor_occupied"),
+                                                   common && feat("rules.cursor_reported"), late_off);
+        if (!late_off.empty()) note(late_off.c_str());
+    }
     // costs: server worlds only (a dedicated server, or a client hosting one)
     if (feat("rules.costs") && sym("rules/ApplyMaterials", &fn.apply) && cst("items/tx.operator", &L.tx_operator) &&
         cst("world/programs.table", &L.programs_table) && cst("world/programs.stride", &L.programs_stride) &&
@@ -1528,15 +1545,22 @@ void install() {
         if (!steer_off.empty()) note(steer_off.c_str());
     }
     {
+        std::string view_off;
+        g_hooks |= kiln_rules_view_ranges::install(g_api, g_owner, view_off);  // rejects dedicated servers itself
+        if (!view_off.empty()) note(view_off.c_str());
+    }
+    {
         std::lock_guard lock(g_detail_mu);
         g_detail = off.empty() ? "every hook installed" : "off on this build: " + off;
     }
     if (g_api->side() == KILN_SIDE_CLIENT) install_client_guards();
     auto on = [](uint32_t bit) { return (g_hooks & bit) ? "on" : "OFF"; };
-    LOGI("hooks: flight %s, building zone %s, placement %s, costs %s, mining %s, Shroud timer %s, gliding %s, glider steering %s "
-         "(creative hooks: at the first world)",
-         on(KILN_RULES_HOOK_FLY), on(KILN_RULES_HOOK_ZONE), on(KILN_RULES_HOOK_CURSOR), on(KILN_RULES_HOOK_COSTS),
-         on(KILN_RULES_HOOK_DIG), on(KILN_RULES_HOOK_SHROUD), on(KILN_RULES_HOOK_GLIDE), on(KILN_RULES_HOOK_GLIDE_STEER));
+    LOGI("hooks: flight %s, building zone %s, placement %s (collider %s, reported %s), costs %s, mining %s, Shroud timer %s, "
+         "gliding %s, glider steering %s, player compass %s, nameplate %s, near %s/%s (creative hooks: at the first world)",
+         on(KILN_RULES_HOOK_FLY), on(KILN_RULES_HOOK_ZONE), on(KILN_RULES_HOOK_CURSOR), on(KILN_RULES_HOOK_CURSOR_OCCUPIED),
+         on(KILN_RULES_HOOK_CURSOR_REPORTED), on(KILN_RULES_HOOK_COSTS), on(KILN_RULES_HOOK_DIG), on(KILN_RULES_HOOK_SHROUD),
+         on(KILN_RULES_HOOK_GLIDE), on(KILN_RULES_HOOK_GLIDE_STEER), on(KILN_RULES_HOOK_PLAYER_COMPASS),
+         on(KILN_RULES_HOOK_PLAYER_NAMEPLATE), on(KILN_RULES_HOOK_PLAYER_NEAR), on(KILN_RULES_HOOK_PLAYER_NEAR_EXTRA));
 }
 
 // The creative hooks and the inventory payment, once, at the first world (any kind): kiln-flame fills its mod list in its

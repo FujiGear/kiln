@@ -1,6 +1,15 @@
-# Native ABI rows (mod API 0.2.33): part 3 of 3
+# Native ABI rows (mod API 0.2.34): part 3 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
+
+## services/kiln_screen.h — service `kiln.screen`
+### KilnScreenApi — 56 bytes
+- kiln_screen.h `KilnScreenApi.status` @8
+- kiln_screen.h `KilnScreenApi.play` @16 — 0: refused (off, or KILN_SCREEN_MAX_EFFECTS already playing).
+- kiln_screen.h `KilnScreenApi.stop` @24 — immediate: gone from the next frame.
+- kiln_screen.h `KilnScreenApi.set_strength` @32 — Changes 'strength' while it plays: for what follows a value (health, depth).
+- kiln_screen.h `KilnScreenApi.is_playing` @40 — 1 while it plays (fading out counts), else 0.
+- kiln_screen.h `KilnScreenApi.stop_owner` @48 — Stops all of an owner's effects, fading unless immediate.
 
 ## services/kiln_settings.h — service `kiln.settings`
 ### KilnSettingsApi — 96 bytes

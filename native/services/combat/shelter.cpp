@@ -539,9 +539,11 @@ void on_ready() {
         LOGW("kiln.players is not here: a player's shelter holds end when the scan finds them gone, not at their leave");
     if (!g_world) {
         // without kiln.world no scan runs: no aggro clear, no backstop for a player who left
-        std::lock_guard l(g_detail_mu);
-        g_detail = "kiln.world is not here";
-        g_aggro.store(0);
+        {
+            std::lock_guard l(g_detail_mu);
+            g_detail = "kiln.world is not here";
+            g_aggro.store(0);
+        }
         report_row();
     }
 }

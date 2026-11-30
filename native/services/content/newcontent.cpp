@@ -94,7 +94,7 @@ const KilnAssetsApi* assets_api() {  // also used by refs.cpp
 
 
 namespace {
-std::shared_ptr<const registry::Visibility> g_visibility = std::make_shared<const registry::Visibility>();
+std::atomic<std::shared_ptr<const registry::Visibility>> g_visibility{std::make_shared<const registry::Visibility>()};
 registry::FilterIo filter_io() { return {&rd, &near_alloc}; }
 
 // ============================================================================================= engine ==========
@@ -2160,7 +2160,7 @@ LootSpan* __fastcall hk_lootitems(LootSpan* out, uintptr_t lreg) {
     g_loot_calls.fetch_add(1, std::memory_order_relaxed);
     if (!r || !r->data || !r->count || !LL.ok) return r;
     std::lock_guard lock(g_loot_mu);
-    const auto visibility = std::atomic_load(&g_visibility);
+    const auto visibility = g_visibility.load();
     const std::vector<uintptr_t> extra = lreg == g_loot_reg ? g_loot_extra : std::vector<uintptr_t>{};
     if (extra.empty() && visibility->loot.empty()) return r;
     g_loot_extended.fetch_add(1, std::memory_order_relaxed);
@@ -4393,7 +4393,7 @@ Span* __fastcall hk_all(Span* out, uintptr_t rreg) {
             for (auto& [id, info] : ws.listed) added.push_back(info);
         }
     }
-    const auto visibility = std::atomic_load(&g_visibility);
+    const auto visibility = g_visibility.load();
     if (added.empty() && visibility->recipes.empty()) return r;
     std::sort(added.begin(), added.end());
     ExtCache& c = g_ext[g_ws[KILN_WORLD_CLIENT].rreg == rreg ? 0 : 1];
@@ -4589,7 +4589,7 @@ void nc_registry_visibility(std::shared_ptr<const registry::Visibility> visibili
     // A private desired view: hooks keep the last verified view until every workshop write lands.
     // Rebuild the layers over their original values, not an already compacted list.
     if (g_visibility_owner) store_drop_owner(g_visibility_owner);
-    const auto before = std::atomic_load(&g_visibility);
+    const auto before = g_visibility.load();
     const bool same = before->items == visibility->items && before->recipes == visibility->recipes && before->loot == visibility->loot;
     g_pending_visibility = same ? before : std::move(visibility); // unrelated field commits must not invalidate immutable hook arrays
 }
@@ -4597,7 +4597,7 @@ void nc_registry_visibility(std::shared_ptr<const registry::Visibility> visibili
 void nc_registry_publish_visibility() {
     std::lock_guard lock(store_mutex());
     if (!g_pending_visibility) return;
-    std::atomic_store(&g_visibility, std::move(g_pending_visibility)); // hook caches key the visibility generation
+    g_visibility.store(std::move(g_pending_visibility)); // hook caches key the visibility generation
 }
 
 std::string nc_registry_verify_visibility(const std::vector<uintptr_t>& unwritten) {
@@ -4616,7 +4616,7 @@ std::string nc_registry_verify_visibility(const std::vector<uintptr_t>& unwritte
 
 bool nc_registry_apply_visibility(std::string* why) {
     std::lock_guard lock(store_mutex());
-    const auto visibility = g_pending_visibility ? g_pending_visibility : std::atomic_load(&g_visibility);
+    const auto visibility = g_pending_visibility ? g_pending_visibility : g_visibility.load();
     if (visibility->recipes.empty()) return true;
     const uint32_t kind = active_kind();
     if (kind >= KILN_WORLD_KINDS || !active_world()) return *why = "recipe visibility waits for a world", false;

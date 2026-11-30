@@ -4,17 +4,18 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
-import type { SupportPost } from "../api/commands";
+import type { AnonReport, SupportPost } from "../api/commands";
 import { useGame } from "../api/hooks";
 import { useT } from "../i18n";
 import { toast } from "../ui";
 import { DeckButton, Dialog, HoldButton, Row, Screen, Word } from "../deck/ui";
-import { INVITE, ago, openSendReport, refreshCommunity, sayLine, useCommunity, usePosts } from "./state";
+import { INVITE, ago, cq, openSendReport, refreshCommunity, sayLine, useCommunity, useCommunityUi, usePosts, useReports } from "./state";
 import { QrCode, QrDialog, statusWord } from "./parts";
 import { DeckPresenceRow } from "./Presence";
 import { DeckTesterRow } from "./Testers";
 import { DeckSignInRow } from "./SignIn";
 import { DeckPrivacyRow } from "./Privacy";
+import { ReportReplies, reportLine, useReportRefresh } from "./Reports";
 import "./community.css";
 import "./deck-community.css";
 
@@ -34,6 +35,10 @@ export default function DeckCommunity() {
   const s = st.data;
   const acct = s?.account ?? null;
   const posts = usePosts(!!acct);
+  const reports = useReports();
+  const off = useReportRefresh();
+  const selected = useCommunityUi((s) => s.report);
+  const report = reports.data?.find((p) => p.id === selected);
   const { game } = useGame();
   const [join, setJoin] = useState(false);
   const [post, setPost] = useState<SupportPost | null>(null);
@@ -45,9 +50,8 @@ export default function DeckCommunity() {
           <div className="deck-label kdc-head">{t("community.deck.support")}</div>
           <div className="deck-row-buttons"><DeckButton id="send" primary onClick={() => openSendReport("deck", game ? { game: game.id } : null)}>{t("community.send.title")}</DeckButton></div>
           <p className="deck-note">{t("community.deck.sendSub")}.</p>
-          <div className="deck-label kdc-head">{t("community.posts.title")}</div>
-          {!acct ? <p className="deck-note">{t("community.posts.emptyOut")}</p>
-            : !(posts.data ?? []).length ? <p className="deck-note">{posts.isLoading ? "" : t("community.posts.empty")}</p>
+          {acct && <><div className="deck-label kdc-head">{t("community.posts.title")}</div>
+          {!(posts.data ?? []).length ? <p className="deck-note">{posts.isLoading ? "" : t("community.posts.empty")}</p>
             : (
               <div className="deck-list">
                 {posts.data!.map((p) => {
@@ -57,7 +61,15 @@ export default function DeckCommunity() {
                     end={<Word tone={w.tone}>{t(`community.posts.status.${w.key}`)}</Word>} onClick={() => setPost(p)} />;
                 })}
               </div>
-            )}
+            )}</>}
+          {(!acct || !!reports.data?.length) && <>
+            <div className="deck-label kdc-head">{t("community.reports.title")}</div>
+            {off && <p className="deck-note">{t("community.reports.off")}</p>}
+            {!reports.data?.length ? <p className="deck-note">{t("community.reports.empty")}</p> : <div className="deck-list">
+              {reports.data.map((p) => { const w = statusWord(p); return <Row key={p.id} id={`report-${p.id}`} title={<span title={p.reportId}>{p.title}</span>} sub={reportLine(p)}
+                end={<Word tone={p.gone ? "idle" : w.tone}>{t(p.gone ? "community.reports.gone" : `community.posts.status.${w.key}`)}</Word>} a={t("community.reports.read")} onClick={() => useCommunityUi.getState().setReport(p.id)} />; })}
+            </div>}
+          </>}
         </section>
         <section className="kdc-col" aria-label={t("community.deck.discord")}>
           <div className="deck-label kdc-head">{t("community.deck.discord")}</div>
@@ -72,6 +84,7 @@ export default function DeckCommunity() {
       </div>
       {join && <QrDialog title={t("community.deck.joinQr.title")} text={t("community.deck.joinQr.text")} url={INVITE} onClose={() => setJoin(false)} />}
       {post && <DeckPost post={post} onClose={() => setPost(null)} />}
+      {report && <DeckReport report={report} net={!!s?.online && !off} onClose={() => useCommunityUi.getState().setReport(null)} />}
     </Screen>
   );
 }
@@ -103,4 +116,28 @@ function DeckPost({ post, onClose }: { post: SupportPost; onClose: () => void })
       </div>
     </Dialog>
   );
+}
+
+
+/** Replies and local controls, with hold-to-delete for the report on Discord. */
+function DeckReport({ report: p, net, onClose }: { report: AnonReport; net: boolean; onClose: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [link, setLink] = useState<string | null>(null);
+  useEffect(() => { if (p.unread) void api.communityReportSeen(p.id).then((r) => qc.setQueryData(cq.reports, r)).catch((e) => toast.error(e)); }, [p.id, p.unread, p.replies.length, qc]);
+  const change = (r: Promise<AnonReport[]>) => r.then((list) => { qc.setQueryData(cq.reports, list); }).catch((e) => toast.error(e));
+  if (link) return <QrDialog title={t("community.posts.open")} text={t("community.reports.noAnswer")} url={link} onClose={() => setLink(null)} />;
+  return <Dialog name="community-report" title={p.title} wide onClose={onClose} backLabel={t("common.close")} buttons={<>
+    <DeckButton onClick={() => setLink(INVITE)}>{t("community.join")}</DeckButton>
+    <DeckButton onClick={() => setLink(p.url)}>{t("community.posts.open")}</DeckButton>
+    <HoldButton disabled={!net || p.gone} onConfirm={() => change(api.communityReportDelete(p.id))}>{t("community.deck.holdDelete")}</HoldButton>
+  </>}>
+    <div className="deck-scroll kdc-report" data-testid="deck-report" tabIndex={0} data-deck-id="report-replies" data-deck-a="-">
+      <ReportReplies report={p} />
+    </div>
+    <div className="deck-list">
+      <Row id="report-notify" title={t(p.notify ? "community.reports.notifyOff" : "community.reports.notifyOn")} a={t("community.deck.toggle")} onClick={() => { void change(api.communityReportNotify(p.id, !p.notify)); }} />
+      <Row id="report-remove" title={t("community.reports.remove")} a={t("common.remove")} onClick={() => { void change(api.communityReportForget(p.id)); }} />
+    </div>
+  </Dialog>;
 }

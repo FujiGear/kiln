@@ -21,6 +21,7 @@
 #include "registry.h"
 #include "services/gate_host.h"
 #include "services/hooks_internal.h"
+#include "services/hooks_chain.h"
 #include "services/window_clock.h"
 #include "sigdb.h"
 #include "progress_state.h"
@@ -123,6 +124,7 @@ struct Window {
     std::vector<float> wait;
     stats::Part wait_part, windows;
     stats::Worst worst;
+    hooks::timing::Snapshot hook_start;  // this world's per-step baseline; numeric only on fast steps
 };
 // A new window. The vectors keep their capacity: after the first minute a step allocates nothing for its numbers.
 void reset(Window& w) {
@@ -301,6 +303,7 @@ void write_line(Window& w, const stats::Subs& slots, const char* world, double s
         l.worst_minute = w.worst.minute;
         l.worst_second = w.worst.second;
         l.worst_milli = w.worst.milli;
+        l.slow_hooks = w.worst.slow_hooks;
         l.worst_post_subs = stats::by_owner(w.worst.post_subs, name);
         l.worst_pre_subs = stats::by_owner(w.worst.pre_subs, name);
         stats::top(l.worst_pre_subs, stats::kPreTop);
@@ -339,7 +342,9 @@ void write_window(Window& w, stats::Subs& slots, const char* world, size_t pre_s
 // The step's numbers into its window: the worst step keeps its breakdown and the local time it ended.
 void account_worst(Window& w, const stats::Subs& slots, float pre, float step, float post, float wait, float windows,
                    bool post_ran) {
+    auto slow_hooks = hooks::chain::slow_handlers(w.hook_start, pre + step + post);
     if (!stats::beat(w.worst, pre, step, post, wait, windows, slots, post_ran)) return;
+    w.worst.slow_hooks = std::move(slow_hooks);
     SYSTEMTIME t;
     GetLocalTime(&t);
     w.worst.hour = t.wHour;
@@ -453,6 +458,7 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
     const double t0 = now_ms();
     KilnTickInfo info{};
     try {
+        hooks::chain::timing_snapshot(g_win.hook_start);
         TypedPreScope safe(true);
         const uintptr_t world = storage - static_cast<uintptr_t>(g_world_storage);
         // A new world, or the same address again after the game destroyed the previous one (allocator reuse).
@@ -626,6 +632,7 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
     const double t0 = now_ms();
     KilnTickInfo info{};
     try {
+        hooks::chain::timing_snapshot(K.win.hook_start);
         TypedPreScope safe(kind == KILN_WORLD_CLIENT && !worldinfo::server_world());
         const uintptr_t world = storage - static_cast<uintptr_t>(g_world_storage);
         bool fresh = false;

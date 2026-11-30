@@ -16,6 +16,15 @@
 //    next read, PAGE_GUARD kept and the destination untouched, across a page boundary too (Codex R2-01); a readable source
 //    and a destination that cannot be written: the normal read refusal (read_owned KILN_ERR_NOT_FOUND, kiln.gate raw_read
 //    KILN_ERR_UNAVAILABLE), no fault out of either table (Codex R3-01);
+//  - fix-read-perf (0.2.0-dev.32.1): reads after a working-set trim, a trimmed page turned guard, a page made executable,
+//    freed memory and its addresses taken by guard pages, a region split by a protection change, reads across region
+//    boundaries and another thread's stack guard page (never touched); read_owned costs the same anywhere in a 344 MB
+//    uniform region (budget: 20 µs on Windows, where dev.32 took 0.5 ms at its start; 100 µs under Wine), also while the
+//    thread reads 24 other allocations in turn (10 µs), and KilnApi.world from JIT code is priced;
+//  - module-unload (0.2.0-dev.32.2): gate-unload-mod.dll loaded, read and freed: the loader tells the unload while the image
+//    is still mapped (a classification then does not keep it), its old range is asked of the system afterwards (unmapped:
+//    refused without a fault; guard pages there: PAGE_GUARD kept; private memory there: game data), and KilnApi.world from
+//    code there now is not the gone DLL's;
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
@@ -564,7 +573,330 @@ void test_read_changes() {
     VirtualProtect(two + 4096, 4096, PAGE_READWRITE | PAGE_GUARD, &was);
     check(read(p + 4092) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p + 4096),
           "...its second page a guard page since: refused, nothing copied, PAGE_GUARD kept");
+    VirtualProtect(two + 4096, 4096, PAGE_READWRITE, &was);
+    // fix-read-perf: pages outside the working set (trimmed) are asked of VirtualQuery; one that turned guard while it was
+    // out is refused like any other
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+    check(read(p + 8) == KILN_OK && v == kData, "after a working-set trim: reads");
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+    VirtualProtect(two, 4096, PAGE_READWRITE | PAGE_GUARD, &was);
+    check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p), "...a trimmed page made a guard page since: refused, PAGE_GUARD kept");
+    VirtualProtect(two, 4096, PAGE_READWRITE, &was);
+    check(read(p + 8) == KILN_OK && v == kData, "...readable again: reads");
+    // the page's protection now names the class: made executable since, it is another module's (JIT), still readable
+    VirtualProtect(two, 4096, PAGE_EXECUTE_READ, &was);
+    check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_OTHER_IMAGE && read(p + 8) == KILN_OK && v == kData,
+          "made executable since: another module's, read");
+    VirtualProtect(two, 4096, PAGE_READWRITE, &was);
+    check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_GAME_DATA, "...read/write again: game data");
+    // freed since, then its addresses taken by a guard page (an allocation's addresses used again: a new thread's stack)
     VirtualFree(two, 0, MEM_RELEASE);
+    check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas, "freed since: refused, nothing copied");
+    auto* again = static_cast<uint8_t*>(VirtualAlloc(two, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE | PAGE_GUARD));
+    if (again == two)
+        check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p) && read(p + 4100) == KILN_ERR_NOT_FOUND && guarded(p + 4096),
+              "...its addresses a guard page now: refused, PAGE_GUARD kept on both pages");
+    else
+        check(true, "...its addresses a guard page now: not checked (the address was taken meanwhile)");
+    if (again) VirtualFree(again, 0, MEM_RELEASE);
+}
+
+// fix-read-perf: a region split by a protection change after reads saw it whole, and reads across a region boundary
+void test_read_regions() {
+    auto* r = static_cast<uint8_t*>(VirtualAlloc(nullptr, 3 * 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(r);
+    std::memset(r, 0x5a, 3 * 4096);
+    const KilnOwner o = kiln::reg::owner_create("mod:regions");
+    constexpr uint64_t kAsWas = 0xeeeeeeeeeeeeeeeeull, kData = 0x5a5a5a5a5a5a5a5aull;
+    uint64_t v = 0;
+    auto read = [&](uintptr_t a) {
+        v = kAsWas;
+        return H->read_owned(o, a, &v, 8);
+    };
+    check(read(p + 8) == KILN_OK && read(p + 4096 + 8) == KILN_OK && read(p + 2 * 4096 + 8) == KILN_OK && v == kData,
+          "three pages of one region read");
+    DWORD was = 0;
+    VirtualProtect(r + 4096, 4096, PAGE_NOACCESS, &was);  // one region becomes three
+    check(read(p + 8) == KILN_OK && v == kData && read(p + 2 * 4096 + 8) == KILN_OK && v == kData,
+          "its middle page made no-access since: the first and last pages still read");
+    check(read(p + 4096 + 8) == KILN_ERR_NOT_FOUND && v == kAsWas, "...the middle page is refused, nothing copied");
+    check(read(p + 4092) == KILN_ERR_NOT_FOUND && v == kAsWas && read(p + 2 * 4096 - 4) == KILN_ERR_NOT_FOUND && v == kAsWas,
+          "...a read running into it from either side is refused, nothing copied");
+    VirtualProtect(r + 4096, 4096, PAGE_READONLY, &was);  // read/write, read-only, read/write: three readable regions
+    check(read(p + 4092) == KILN_OK && v == kData && read(p + 2 * 4096 - 4) == KILN_OK && v == kData,
+          "read-only now: reads across both region boundaries");
+    // another thread's stack guard page: never touched
+    std::atomic<uintptr_t> guard_page{0};
+    std::atomic<bool> done{false};
+    std::thread t([&] {
+        const auto* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+        guard_page = reinterpret_cast<uintptr_t>(tib->StackLimit) - 4096;
+        while (!done) Sleep(1);
+    });
+    while (!guard_page) Sleep(1);
+    auto guard_now = [&] {
+        MEMORY_BASIC_INFORMATION m{};
+        return VirtualQuery(reinterpret_cast<const void*>(guard_page.load()), &m, sizeof m) && (m.Protect & PAGE_GUARD);
+    };
+    if (guard_now())
+        check(read(guard_page + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && read(guard_page + 8) == KILN_ERR_NOT_FOUND && guard_now(),
+              "another thread's stack guard page: refused twice, its PAGE_GUARD kept");
+    else
+        check(true, "another thread's stack guard page: not checked (no guard page below its stack limit here)");
+    done = true;
+    t.join();
+    VirtualFree(r, 0, MEM_RELEASE);
+}
+
+// fix-read-perf: a read of game data costs the same anywhere in a large uniform region. dev.32's VirtualQuery per read
+// walked the region from the read to its end: 0.55 ms at the start of a 344 MB one on Windows (HadToRegister's item data,
+// 5 FPS), 5-10 µs under Wine. Budget: 20 µs a read on Windows, 100 µs under Wine (a loaded build machine), and the start no
+// dearer than the end, 2x plus 2 µs (under Wine a short run is asked of VirtualQuery, about half QueryWorkingSetEx's cost;
+// dev.32 under Wine: 5.4 µs at the start, 0.8 µs at the end). Reads at the start, middle and end, best of five batches.
+void test_read_cost_large() {
+    const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    const size_t size = size_t{344} << 20;
+    auto* r = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!r) return check(false, "a 344 MB region for the read cost");
+    for (size_t off = 0; off < size; off += 4096) r[off] = static_cast<uint8_t>(off >> 12);
+    DWORD was = 0;
+    VirtualProtect(r, size, PAGE_READONLY, &was);  // one uniform region, as the game's item data
+    const auto p = reinterpret_cast<uintptr_t>(r);
+    const KilnOwner o = kiln::reg::owner_create("mod:large");
+    turn();
+    uint64_t v = 0;
+    auto per_read = [&](uintptr_t at) {
+        double best = 1e18;
+        for (int batch = 0; batch < 5; ++batch) {
+            LARGE_INTEGER fq, a, b;
+            QueryPerformanceFrequency(&fq);
+            QueryPerformanceCounter(&a);
+            for (int i = 0; i < 200; ++i) H->read_owned(o, at + (i % 16) * 8, &v, 8);
+            QueryPerformanceCounter(&b);
+            best = std::min(best, 1e9 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(fq.QuadPart) / 200);
+        }
+        return best;
+    };
+    const uintptr_t start = p + 64, middle = p + size / 2 + 64, end = p + size - 4096 + 64;
+    bool ok = H->read_owned(o, start, &v, 8) == KILN_OK && H->read_owned(o, middle, &v, 8) == KILN_OK && H->read_owned(o, end, &v, 8) == KILN_OK;
+    const double s = per_read(start), m = per_read(middle), e = per_read(end);
+    char line[300];
+    std::snprintf(line, sizeof line, "%s: %.0f ns at the start of a 344 MB read-only region, %.0f ns in the middle, %.0f ns at the end",
+                  wine ? "Wine" : "Windows", s, m, e);
+    const double budget = wine ? 100000 : 20000;
+    check(ok && s < budget && m < budget && e < budget, "read_owned in a large uniform region stays within its budget", line);
+    check(s < 2 * e + 2000 && m < 2 * e + 2000, "...and costs the same at its start as at its end", line);
+    // The same thread also reads 24 other allocations in turn (a mod following pointers into the heap). What the thread
+    // remembers about the region must stay while it keeps reading there: forgotten, its next read pays VirtualQuery's walk
+    // again (a first-in-first-out list of 16 forgot it after any 16 other allocations: about 31 µs a read on average on
+    // Windows). Budget: 10 µs a read of the region on Windows, 100 µs under Wine; best of five batches of 320 rounds.
+    std::vector<uint8_t*> others;
+    for (int i = 0; i < 24; ++i)
+        if (auto* x = static_cast<uint8_t*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) x[64] = 1, others.push_back(x);
+    double mixed = 1e18;
+    LARGE_INTEGER fq;
+    QueryPerformanceFrequency(&fq);
+    for (int batch = 0; batch < 5 && others.size() == 24; ++batch) {
+        LONGLONG ticks = 0;
+        for (int i = 0; i < 320; ++i) {
+            LARGE_INTEGER a, b;
+            QueryPerformanceCounter(&a);
+            H->read_owned(o, start + (i % 16) * 8, &v, 8);
+            QueryPerformanceCounter(&b);
+            ticks += b.QuadPart - a.QuadPart;
+            H->read_owned(o, reinterpret_cast<uintptr_t>(others[i % others.size()]) + 64, &v, 8);
+        }
+        mixed = std::min(mixed, 1e9 * static_cast<double>(ticks) / static_cast<double>(fq.QuadPart) / 320);
+    }
+    std::snprintf(line, sizeof line, "%s: %.0f ns a read at the start of the 344 MB region, between reads of 24 other allocations",
+                  wine ? "Wine" : "Windows", mixed);
+    check(others.size() == 24 && mixed < (wine ? 100000 : 10000),
+          "...and stays within its budget while the thread reads 24 other allocations in turn", line);
+    for (uint8_t* x : others) VirtualFree(x, 0, MEM_RELEASE);
+    VirtualFree(r, 0, MEM_RELEASE);
+}
+
+// ---- module-unload (0.2.0-dev.32.2): Kiln's module table forgets a DLL that unloads ----------------------------------------
+// this thread's access and guard-page faults (the guarded copy still handles them): a read that touches nothing has none
+std::atomic<DWORD> g_fault_thread{0};
+std::atomic<int> g_faults{0};
+LONG CALLBACK count_faults(EXCEPTION_POINTERS* e) {
+    const DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (GetCurrentThreadId() == g_fault_thread.load() && (c == EXCEPTION_ACCESS_VIOLATION || c == STATUS_GUARD_PAGE_VIOLATION)) ++g_faults;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+// The loader tells the unload before it unmaps the image (DllMain's detach, the notification, the unmap): another
+// notification callback, registered after Kiln's, runs in that window and classifies the image and calls KilnApi.world from
+// its code (each would add the module to the table again before 0.2.0-dev.32.2's tombstone). review-mu: the image is
+// tombstoned then, so only the queried readable run of it may answer: a guard or no-access page in it is never touched
+struct UnloadWindow {
+    uintptr_t base = 0, code = 0;
+    bool told = false, mapped = false;
+    uint32_t cls = 0;
+    KilnOwner owner = 0;
+    bool guard_refused = false, crossing_refused = false, noaccess_refused = false;
+};
+UnloadWindow g_window;
+void CALLBACK on_test_unload(ULONG reason, const void* data, void*) {
+    struct Notice {  // LDR_DLL_UNLOADED_NOTIFICATION_DATA
+        ULONG flags;
+        const void* full_name;
+        const void* base_name;
+        void* base;
+        ULONG size;
+    };
+    const auto* d = static_cast<const Notice*>(data);
+    if (reason != 2 || !d || reinterpret_cast<uintptr_t>(d->base) != g_window.base) return;
+    MEMORY_BASIC_INFORMATION m{};
+    g_window.told = true;
+    g_window.mapped = VirtualQuery(d->base, &m, sizeof m) && m.State == MEM_COMMIT && m.Type == MEM_IMAGE;
+    g_window.cls = kiln::hooks::raw_classify(g_window.code, 8);
+    kiln::hooks::native_world(reinterpret_cast<const void*>(g_window.code), KILN_WORLD_SERVER);
+    // The tombstoned image is still mapped. Only its current readable run may answer, not SizeOfImage: a guard or
+    // no-access page in it must not be touched, including when a read starts on the readable page just before it.
+    const uintptr_t page = g_window.code & ~uintptr_t{4095};
+    DWORD was = 0, ignored = 0;
+    constexpr uint64_t kAsWas = 0xeeeeeeeeeeeeeeeeull;
+    auto refused = [&](uintptr_t a) {
+        uint64_t v = kAsWas;
+        const int faults = g_faults.load();
+        const uint32_t cls = kiln::hooks::raw_classify(a, 8);
+        const KilnResult rc = H->read_owned(g_window.owner, a, &v, 8);
+        return cls == KILN_GATE_RAW_UNMAPPED && rc == KILN_ERR_NOT_FOUND && v == kAsWas && g_faults == faults;
+    };
+    if (VirtualProtect(reinterpret_cast<void*>(page), 4096, PAGE_EXECUTE_READ | PAGE_GUARD, &was)) {
+        const bool no_touch = refused(g_window.code);
+        VirtualQuery(reinterpret_cast<void*>(page), &m, sizeof m);
+        g_window.guard_refused = no_touch && (m.Protect & PAGE_GUARD);
+        VirtualProtect(reinterpret_cast<void*>(page), 4096, PAGE_EXECUTE_READ | PAGE_GUARD, &ignored);
+        const bool no_crossing = page > g_window.base && refused(page - 4);
+        VirtualQuery(reinterpret_cast<void*>(page), &m, sizeof m);
+        g_window.crossing_refused = no_crossing && (m.Protect & PAGE_GUARD);
+        VirtualProtect(reinterpret_cast<void*>(page), 4096, PAGE_NOACCESS, &ignored);
+        g_window.noaccess_refused = refused(g_window.code);
+        VirtualProtect(reinterpret_cast<void*>(page), 4096, was, &ignored);
+    }
+}
+
+// gate-unload-mod.dll loaded, read (its image in the module table, and module_caller's memory), freed: between the
+// notification and the unmap a guard or no-access page of its image is refused untouched, also by a read that starts on
+// the readable page before it (review-mu); its old range is asked of the system after FreeLibrary (unmapped: refused
+// without a fault; guard pages there: refused, PAGE_GUARD kept; private memory there: game data, read), and KilnApi.world
+// from code there now is not the gone module's
+void test_module_unload() {
+    const Mod dll = load_mod(L"gate-unload-mod.dll");
+    if (!dll.h || !dll.code) return check(false, "gate-unload-mod.dll loads");
+    const auto base = reinterpret_cast<uintptr_t>(dll.h);
+    const auto code = reinterpret_cast<uintptr_t>(dll.code());
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const size_t size = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew)->OptionalHeader.SizeOfImage;
+    const KilnOwner o = kiln::reg::owner_create("mod:unload-reader");
+    constexpr uint64_t kAsWas = 0xeeeeeeeeeeeeeeeeull;
+    uint64_t v = 0;
+    check(kiln::hooks::raw_classify(code, 8) == KILN_GATE_RAW_OTHER_IMAGE && H->read_owned(o, code, &v, 8) == KILN_OK,
+          "a DLL's code: another module's image, read (kept in the module table)");
+    uint32_t r = 0;
+    dll.read(H, reinterpret_cast<uintptr_t>(&g_data_var), &r, 4);
+    kiln::hooks::native_world(reinterpret_cast<const void*>(code), KILN_WORLD_SERVER);  // this thread remembers the DLL
+    using Callback = void(CALLBACK*)(ULONG, const void*, void*);
+    using Register = LONG(NTAPI*)(ULONG, Callback, void*, void**);
+    using Unregister = LONG(NTAPI*)(void*);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto reg = reinterpret_cast<Register>(GetProcAddress(ntdll, "LdrRegisterDllNotification"));
+    const auto unreg = reinterpret_cast<Unregister>(GetProcAddress(ntdll, "LdrUnregisterDllNotification"));
+    void* cookie = nullptr;
+    g_window = UnloadWindow{base, code};
+    g_window.owner = o;
+    void* veh = AddVectoredExceptionHandler(1, &count_faults);
+    g_fault_thread = GetCurrentThreadId();
+    g_faults = 0;
+    const bool watching = reg && unreg && reg(0, &on_test_unload, nullptr, &cookie) >= 0;
+    FreeLibrary(dll.h);
+    if (watching) unreg(cookie);
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(reinterpret_cast<const void*>(base), &mbi, sizeof mbi) || mbi.State != MEM_FREE) {
+        RemoveVectoredExceptionHandler(veh);
+        return check(false, "FreeLibrary unmapped gate-unload-mod.dll");
+    }
+    char line[200];
+    std::snprintf(line, sizeof line, "told %d, still mapped %d, class %u", g_window.told, g_window.mapped, g_window.cls);
+    check(watching && g_window.told && g_window.mapped && g_window.cls == KILN_GATE_RAW_OTHER_IMAGE,
+          "the loader tells the unload while the image is still mapped; a classification then: another module's image", line);
+    check(g_window.guard_refused, "in the unload window: an image guard page is refused without a fault, PAGE_GUARD kept");
+    check(g_window.crossing_refused, "...a read crossing from a readable image page into the guard is refused without touching it");
+    check(g_window.noaccess_refused, "...a no-access image page is refused without a fault");
+    // its old range now: asked, never the table's
+    g_faults = 0;
+    auto read = [&] {
+        v = kAsWas;
+        return H->read_owned(o, code, &v, 8);
+    };
+    auto guarded = [](uintptr_t a) {
+        MEMORY_BASIC_INFORMATION m{};
+        return VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof m) && (m.Protect & PAGE_GUARD);
+    };
+    check(kiln::hooks::raw_classify(code, 8) == KILN_GATE_RAW_UNMAPPED, "after FreeLibrary its old range is unmapped (asked of the system)");
+    check(read() == KILN_ERR_NOT_FOUND && v == kAsWas && g_faults == 0, "...a read there is refused without a fault");
+    auto* at = reinterpret_cast<void*>(base);
+    if (void* g = VirtualAlloc(at, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD); g == at) {
+        check(read() == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(code) && g_faults == 0,
+              "...its addresses guard pages now: refused, PAGE_GUARD kept, never touched");
+        VirtualFree(g, 0, MEM_RELEASE);
+    } else {
+        if (g) VirtualFree(g, 0, MEM_RELEASE);
+        check(true, "...its addresses guard pages now: not checked (the address was taken meanwhile)");
+    }
+    if (auto* p = static_cast<uint8_t*>(VirtualAlloc(at, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)); p == at) {
+        std::memset(p, 0x5a, size);
+        check(kiln::hooks::raw_classify(code, 8) == KILN_GATE_RAW_GAME_DATA && read() == KILN_OK && v == 0x5a5a5a5a5a5a5a5aull && g_faults == 0,
+              "...private memory there now: game data, read");
+        DWORD was = 0;
+        VirtualProtect(p, size, PAGE_EXECUTE_READ, &was);  // JIT code there now
+        for (int i = 0; i < 3; ++i) kiln::hooks::native_world(reinterpret_cast<const void*>(code), KILN_WORLD_SERVER);
+        VirtualFree(p, 0, MEM_RELEASE);
+        kiln::hooks::write_map("test");
+        std::string last;
+        {
+            std::lock_guard lock(g_map_mutex);
+            if (!g_map_writes.empty()) last = g_map_writes.back();
+        }
+        last.erase(std::remove_if(last.begin(), last.end(), [](char ch) { return ch == ' ' || ch == '\n' || ch == '\r'; }), last.end());
+        const size_t at_row = last.find("\"who\":\"hooks:gate-unload-mod.dll\"");
+        const std::string row = at_row == std::string::npos ? std::string() : last.substr(at_row, last.find('}', at_row) - at_row);
+        check(has(row, "\"worlds\":2"), "...KilnApi.world from code there now is not counted as the gone DLL's (2: before, and in the window)", row);
+    } else {
+        if (p) VirtualFree(p, 0, MEM_RELEASE);
+        check(true, "...private memory there now: not checked (the address was taken meanwhile)");
+    }
+    RemoveVectoredExceptionHandler(veh);
+}
+
+// review: an image mapped without the loader (no module load notification) where a private allocation this thread
+// classified was. Its pages are shared, and a shared page of private memory answers game data only when it is in no image
+// now (Windows' page combining shares private pages too): this one is asked of VirtualQuery, another module's image.
+void test_image_over_private() {
+    auto* r = static_cast<uint8_t*>(VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(r);
+    r[8] = 1;
+    check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_GAME_DATA, "a private allocation: game data");
+    VirtualFree(r, 0, MEM_RELEASE);
+    wchar_t path[MAX_PATH];
+    const UINT n = GetSystemDirectoryW(path, MAX_PATH);
+    wcscpy_s(path + n, MAX_PATH - n, L"\\msimg32.dll");
+    HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE s = f != INVALID_HANDLE_VALUE ? CreateFileMappingW(f, nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr) : nullptr;
+    void* v = s ? MapViewOfFileEx(s, FILE_MAP_READ, 0, 0, 0, r) : nullptr;
+    if (v == r) {
+        volatile uint8_t sink = r[8];  // in the working set: valid, shared (an image page)
+        (void)sink;
+        check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_OTHER_IMAGE,
+              "...an image mapped there since, without the loader: another module's image");
+    } else {
+        check(true, "...an image mapped there since, without the loader: not checked (the address was taken meanwhile)");
+    }
+    if (v) UnmapViewOfFile(v);
+    if (s) CloseHandle(s);
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
 }
 
 // Codex R3-01: a readable source and a destination that cannot be written (a read-only page): the read's normal refusal,
@@ -708,10 +1040,18 @@ void test_outside_hookers() {
 
 // the Native tier's cost (printed, loosely bounded: Wine on a loaded build machine): an old read and write through the
 // tier against the plain bodies, read_owned, and a Gate turn recording 1,000 noted writes
-void test_cost(const Mod& mod, const Mod& own) {
+// The Native tier's cost, run twice: before any module unloaded, and after test_module_unload left a tombstone live
+// (review-mu: a lookup that finds a module in the table, a "table hit", must not pay for live tombstones). Table hits:
+// raw_classify and read_owned in a DLL's image, KilnApi.world from two modules in turn (each call misses the thread's
+// memory of its last module and asks the table).
+struct Cost {
+    double image_classify = 0, image_read = 0, world_two = 0;
+};
+Cost g_cost_before;
+void test_cost(const Mod& mod, const Mod& own, const Mod& plug, bool after_unload) {
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096 * 4, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     const auto p = reinterpret_cast<uintptr_t>(page);
-    const KilnOwner o = kiln::reg::owner_create("mod:old");
+    static const KilnOwner o = kiln::reg::owner_create("mod:old");
     auto ns = [](auto&& f, int n) {
         LARGE_INTEGER fq, a, b;
         QueryPerformanceFrequency(&fq);
@@ -733,12 +1073,36 @@ void test_cost(const Mod& mod, const Mod& own) {
     turn();  // records the 1,000 noted writes
     QueryPerformanceCounter(&b);
     const double turn_us = 1e6 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(fq.QuadPart);
-    char line[400];
+    // fix-read-perf: KilnApi.world from code outside any module (a managed mod's JIT code) and the same through a module
+    auto* jit = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ));
+    const double world_jit = ns([&](int) { kiln::hooks::native_world(jit + 16, KILN_WORLD_SERVER); }, 20000);
+    const double world_mod = ns([&](int) { kiln::hooks::native_world(mod.code(), KILN_WORLD_SERVER); }, 20000);
+    VirtualFree(jit, 0, MEM_RELEASE);
+    // table hits
+    const auto code = reinterpret_cast<uintptr_t>(mod.code());
+    uint64_t w = 0;
+    Cost c;
+    c.image_classify = ns([&](int i) { kiln::hooks::raw_classify(code + (i % 32) * 8, 8); }, 20000);
+    c.image_read = ns([&](int i) { H->read_owned(o, code + (i % 32) * 8, &w, 8); }, 20000);
+    c.world_two = ns([&](int i) { kiln::hooks::native_world(i % 2 ? plug.code() : mod.code(), KILN_WORLD_SERVER); }, 20000);
+    char line[700];
     std::snprintf(line, sizeof line,
                   "old read: %.0f ns plain, %.0f ns through the tier; read_owned %.0f ns; old write: %.0f ns plain, %.0f ns "
-                  "through the tier; the turn recording 1,000 noted writes: %.0f us",
-                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us);
-    check(tier_read < 200000 && tier_write < 200000, "the Native tier's cost", line);
+                  "through the tier; the turn recording 1,000 noted writes: %.0f us; KilnApi.world %.0f ns from JIT code, %.0f ns "
+                  "from a module; table hits (%zu tombstones live): raw_classify in a DLL's image %.0f ns, read_owned there %.0f ns, "
+                  "KilnApi.world from two modules in turn %.0f ns",
+                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us, world_jit, world_mod,
+                  kiln::hooks::module_tombstones(), c.image_classify, c.image_read, c.world_two);
+    if (!after_unload) {
+        g_cost_before = c;
+        check(tier_read < 200000 && tier_write < 200000 && kiln::hooks::module_tombstones() == 0, "the Native tier's cost", line);
+    } else {
+        const Cost& b0 = g_cost_before;
+        check(tier_read < 200000 && tier_write < 200000 && kiln::hooks::module_tombstones() > 0 &&
+                  c.image_classify < 2 * b0.image_classify + 50 && c.image_read < 2 * b0.image_read + 50 &&
+                  c.world_two < 2 * b0.world_two + 50,
+              "...after an unload (a tombstone live): table hits cost what they did", line);
+    }
     VirtualFree(page, 0, MEM_RELEASE);
 }
 
@@ -775,12 +1139,17 @@ int main() {
     test_old_members(mod, own, plug);
     test_owned(mod);
     test_read_changes();
+    test_read_regions();
+    test_read_cost_large();
     test_read_destination();
     test_noted();
     test_patches(mod);
     test_views_report(mod);
     test_outside_hookers();
-    test_cost(mod, own);
+    test_cost(mod, own, plug, false);
+    test_module_unload();
+    test_cost(mod, own, plug, true);  // a tombstone live now (review-mu)
+    test_image_over_private();  // last: module_at keeps the unmapped image in its table (no loader notification tells)
     std::printf("hooks_gate_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

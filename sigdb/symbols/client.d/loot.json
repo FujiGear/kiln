@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/loot.json",
+  "comment": "Client 26430625: independently statically checked on the pinned read-only copy by native/services/content/tests/loot_sigdb_test.py. The entry, guarded builder call, seam and consumer layouts match the server. LootContextBuilt is 0x3c924b (container 0x3c9170 +0xdb); shared context builder 0x3c8690; stack builder 0x3c7ab0. This proves code/layout parity, not joined-client authority or runtime execution. No hook is installed."
+}

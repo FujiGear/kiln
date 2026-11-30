@@ -14,7 +14,7 @@ using Xunit;
 namespace MarkersTests;
 
 internal sealed record FakeSpec(ulong Owner, uint Size, uint Surfaces, string Key, double X, double Y, double Z, ulong Follow, float Height,
-    float MaxDistance, uint Icon, uint Rgba, int Priority, uint MapLabel, string Text);
+    float MaxDistance, uint Icon, uint Rgba, int Priority, uint MapLabel, string Text, uint TextStyle = 0, byte ShowIcon = 1);
 
 internal static unsafe class FakeMarkers
 {
@@ -175,7 +175,7 @@ internal static unsafe class FakeMarkers
     {
         if (r == null || r->Size < (uint)sizeof(MarkersNative.Result)) return 1;
         var spec = new FakeSpec(owner, s->Size, s->Surfaces, Str(s->Key), s->Position.X, s->Position.Y, s->Position.Z, s->Follow, s->Height,
-            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text));
+            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text), s->TextStyle, s->ShowIcon);
         Specs.Add(spec);
         Calls.Add($"set {owner} {spec.Key}");
         if (Scripted(r, out var rc)) return rc;
@@ -244,7 +244,7 @@ internal static unsafe class FakeMarkers
     {
         if (r == null || r->Size < (uint)sizeof(MarkersNative.Result)) return 1;
         var spec = new FakeSpec(owner, s->Size, s->Surfaces, Str(s->Key), s->Position.X, s->Position.Y, s->Position.Z, s->Follow, s->Height,
-            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text));
+            s->MaxDistance, s->IconType, s->Rgba, s->Priority, s->MapLabelMode, Str(s->Text), s->TextStyle, s->ShowIcon);
         Specs.Add(spec);
         Calls.Add($"send {owner} {player} {spec.Key}");
         return SentAnswer(r);
@@ -332,10 +332,21 @@ internal sealed class FakeBackend : IKilnBackend
     public string Version => "test";
     public bool IsTickThread => true;
     public bool HasFeature(string name) => false;
-    public void Log(ulong owner, LogLevel level, string text) => Lines.Add($"{level}: {text}");
-    public unsafe nint Service(string name, uint minVersion) =>
+    public Action? DuringLog;
+    public void Log(ulong owner, LogLevel level, string text)
+    {
+        Lines.Add($"{level}: {text}");
+        DuringLog?.Invoke();
+    }
+    public Action<string>? DuringService;
+    public unsafe nint Service(string name, uint minVersion)
+    {
+        DuringService?.Invoke(name);
+        return
         name == MarkersNative.Service && FakeMarkers.Table != null && FakeMarkers.Table->Header.Version >= minVersion ? (nint)FakeMarkers.Table
-        : name == MarkersNative.BridgeService && FakeBridge.Table != null ? (nint)FakeBridge.Table : 0;
+        : name == MarkersNative.BridgeService && FakeBridge.Table != null ? (nint)FakeBridge.Table
+        : name == PinsNative.Service && FakePins.Table != null ? (nint)FakePins.Table : 0;
+    }
     public ulong OwnerCreate(string id) => 4242;
 }
 
@@ -359,6 +370,10 @@ public abstract class MarkersFixture : IDisposable
         MarkersNative.Forget();
         Markers.ForgetSubscription();
         MarkerAnchors.ForgetAll();
+        FakePins.Free();  // a pins test installs its own
+        PinsNative.Forget();
+        PinEvents.Forget();
+        PinRequests.ForgetAll();
         _dir = Path.Combine(Path.GetTempPath(), "kiln-markers-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
     }
@@ -397,6 +412,10 @@ public abstract class MarkersFixture : IDisposable
         FakeMarkers.Free();
         MarkersNative.Forget();
         Markers.ForgetSubscription();
+        FakePins.Free();
+        PinsNative.Forget();
+        PinEvents.Forget();
+        PinRequests.ForgetAll();
         Capabilities.Reset();
         Kiln.Backend.Current = _previous;
         try { Directory.Delete(_dir, recursive: true); } catch { /* temp */ }

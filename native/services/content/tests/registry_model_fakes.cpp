@@ -267,6 +267,33 @@ void timed_type() {
     timed.fields = {{"t", rec(time), 0}};
     named()[timed.name] = &timed;
 }
+// dev.32.2: the real preset resource's layout, with just the fields this boot round trip needs. An enum identity, not an
+// array index, names each 0x98-byte preset; the settings block is 0x90 bytes, and the root's presets header is at 0x120.
+void difficulty_preset_types() {
+    using namespace kc::gd;
+    static TType u8, f32, s64, time, identity, tombstone, settings, preset, presets, resource;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    f32.name = f32.brief = "float32", f32.kind = K_F32, f32.size = 4;
+    s64.name = s64.brief = "sint64", s64.kind = K_S64, s64.size = 8;
+    time.name = "keen::Time", time.brief = "Time", time.kind = K_STRUCT, time.size = 8;
+    time.fields = {{"value", rec(s64), 0}};
+    identity.name = "keen::ecs::GameSettingsPreset", identity.brief = "GameSettingsPreset", identity.kind = K_ENUM, identity.size = 1, identity.inner_rec = rec(u8);
+    identity.en = std::make_shared<EnumInfo>();
+    identity.en->values = {{"Default", 0}, {"Relaxed", 1}, {"Hard", 2}, {"Survival", 3}, {"Custom", 4}};
+    tombstone.name = "keen::ecs::TombstoneMode", tombstone.brief = "TombstoneMode", tombstone.kind = K_ENUM, tombstone.size = 1, tombstone.inner_rec = rec(u8);
+    tombstone.en = std::make_shared<EnumInfo>();
+    tombstone.en->values = {{"AddBackpackMaterials", 0}, {"Everything", 1}, {"NoTombstone", 2}};
+    settings.name = "keen::ecs::GameSettings", settings.brief = "GameSettings", settings.kind = K_STRUCT, settings.size = 0x90;
+    settings.fields = {{"playerHealthFactor", rec(f32), 0}, {"playerManaFactor", rec(f32), 4},
+                       {"tombstoneMode", rec(tombstone), 0x2c}, {"dayTimeDuration", rec(time), 0x78}};
+    preset.name = "keen::ecs::GameSettingsPresetConfig", preset.brief = "GameSettingsPresetConfig", preset.kind = K_STRUCT, preset.size = 0x98;
+    preset.fields = {{"presetId", rec(identity), 0}, {"settings", rec(settings), 8}};
+    presets.name = presets.brief = "keen::BlobArray<keen::ecs::GameSettingsPresetConfig>", presets.kind = K_BLOBARRAY, presets.size = 8, presets.inner_rec = rec(preset);
+    resource.name = "keen::GameSettingsPresetsResource", resource.brief = "GameSettingsPresetsResource", resource.kind = K_STRUCT, resource.size = 0x128;
+    resource.fields = {{"minValues", rec(settings), 0}, {"maxValues", rec(settings), 0x90}, {"presets", rec(presets), 0x120}};
+    named()[resource.name] = &resource;
+}
 // keen::BalancingTable as the gear rules see it (gear.h lower_rules; regmap/common/balance.json's rows): the five-rarity
 // factors and chances as structs of floats, the durability curve and the enhancement unlock cost (two whole numbers). The
 // front-end suite (gear_frontend_test) writes it both ways, as a resource patch and through the registry's boot back-end.

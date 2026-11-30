@@ -5,6 +5,10 @@
 //               (kiln.window_clock phase 4; server world only) and each Post subscriber by owner name;
 //   pre_parts   the Pre subscribers, the 8 with the longest call;
 //   worst       the window's worst step (Pre + step + Post) broken down the same way, with the local time it ended.
+// Since dev.32.2, worst.slowHooks is optional, only for a step > 50 ms with measured handlers: the top five targets,
+// [{hook, handlerMs, calls, mods:[{id, ms}]}]. This is time in hook handlers (mods' and Kiln's code), not the game's own
+// function: structured/typed continuations and nested handlers are excluded. Raw hooks are not measured. Old keys
+// and their formatting are unchanged. Normal steps only snapshot counters; names and sorting are slow-step work.
 // Each part is {max, total, over50}: its longest call, the sum over the window, and the calls longer than 50 ms. The fields
 // before "subs" keep their names and meanings. The tick thread only adds numbers into slots sized when the subscriber lists
 // change (Part::add, beat); owner names are looked up and the line is formatted when it is written, once a minute. Pure, so
@@ -20,6 +24,7 @@
 #include <vector>
 
 #include "tasks_stats.h"
+#include "services/hooks_timing.h"
 
 namespace kiln::tick::stats {
 
@@ -132,7 +137,8 @@ struct Worst {
     float total = -1;  // -1: no step yet
     float pre = 0, step = 0, post = 0, wait = 0, windows = 0;
     unsigned hour = 0, minute = 0, second = 0, milli = 0;
-    std::vector<OwnerMs> pre_subs, post_subs;  // reserved for the lists (reserve): copying a step allocates nothing
+    std::vector<OwnerMs> pre_subs, post_subs;  // reserved for the lists (reserve): copying these allocates nothing
+    std::vector<kiln::hooks::timing::SlowHook> slow_hooks;  // only a slow step resolves hook/mod strings
 };
 
 inline void reserve(Worst& w, const Subs& s) {
@@ -146,6 +152,7 @@ inline void reset(Worst& w) {
     w.hour = w.minute = w.second = w.milli = 0;
     w.pre_subs.clear();  // keeps the capacity
     w.post_subs.clear();
+    w.slow_hooks.clear();
 }
 
 // This step's times (ms) beat the window's worst: keeps them and every subscriber's time of this step. True when they did
@@ -154,6 +161,7 @@ inline bool beat(Worst& w, float pre, float step, float post, float wait, float 
     const float total = pre + step + post;
     if (!(total > w.total)) return false;
     w.total = total;
+    w.slow_hooks.clear();
     w.pre = pre;
     w.step = step;
     w.post = post;
@@ -197,6 +205,7 @@ struct Line {
     float worst_pre = 0, worst_step = 0, worst_post = 0, worst_wait = 0, worst_windows = 0;
     unsigned worst_hour = 0, worst_minute = 0, worst_second = 0, worst_milli = 0;
     std::vector<NamedMs> worst_post_subs, worst_pre_subs;  // worst_pre_subs: the kPreTop longest in that step
+    std::vector<kiln::hooks::timing::SlowHook> slow_hooks;  // appended inside worst, absent when empty
     // Issue #49: the kiln.tasks window, appended after every older field. Absent (has_tasks false)
     // when the task pool does not exist, so a line without a pool keeps its old shape byte for byte.
     bool has_tasks = false;
@@ -390,6 +399,23 @@ inline std::string format(const Line& l) {
         detail::named_ms(out, l.worst_post_subs);
         out += ",\"pre_subs\":";
         detail::named_ms(out, l.worst_pre_subs);
+        if (!l.slow_hooks.empty()) {
+            out += ",\"slowHooks\":[";
+            for (size_t i = 0; i < l.slow_hooks.size(); ++i) {
+                const auto& hook = l.slow_hooks[i];
+                out += i ? ",{\"hook\":\"" : "{\"hook\":\"";
+                detail::escape(out, hook.hook);
+                appendf(out, "\",\"handlerMs\":%.3f,\"calls\":%llu,\"mods\":[", fin(hook.handler_ms),
+                        static_cast<unsigned long long>(hook.calls));
+                for (size_t m = 0; m < hook.mods.size(); ++m) {
+                    out += m ? ",{\"id\":\"" : "{\"id\":\"";
+                    detail::escape(out, hook.mods[m].id);
+                    appendf(out, "\",\"ms\":%.3f}", fin(hook.mods[m].ms));
+                }
+                out += "]}";
+            }
+            out += ']';
+        }
         out += '}';
     }
     if (l.has_tasks) {

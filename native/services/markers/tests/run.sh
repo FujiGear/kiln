@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # kiln.markers' host tests: no game, no Wine. The v1 ABI (sizes and offsets; the header compiles as C11 and C++), the store, the icon catalog,
-# wire v1 and the link.
+# wire v1, the link, the personal-pin contract and optional static pin signatures (KILN_CLIENT_EXE / KILN_SERVER_EXE).
 #   KILN_OUT=<build dir> native/services/markers/tests/run.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,6 +13,18 @@ mkdir -p "$out"
 printf '#include "services/kiln_markers.h"\n_Static_assert(KILN_MARKER_WORLD == 4, "surfaces");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers.h compiles as C11"
+printf '#include "services/kiln_pins.h"\n_Static_assert(sizeof(KilnPinsApi) == 56, "pins table");\n' |
+  gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
+echo "PASS kiln_pins.h compiles as C11"
+g++ -std=c++20 -O1 -g -Wall -Wextra -I"$abi" "$here/pins_abi_test.cpp" -o "$out/pins_abi_test"
+"$out/pins_abi_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -DKILN_PINS_TEST -I"$here/.." -I"$abi" "$here/pins_watch_test.cpp" "$here/../pins_watch.cpp" "$here/../pins_write.cpp" "$here/../text.cpp" "$here/../guard.cpp" -o "$out/pins_watch_test"
+"$out/pins_watch_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -DKILN_PINS_TEST -I"$here/.." -I"$abi" -I"$here/../../../third_party" "$here/pins_write_test.cpp" "$here/../pins_watch.cpp" "$here/../pins_write.cpp" \
+  "$here/../pins_gate.cpp" "$here/../text.cpp" "$here/../guard.cpp" -o "$out/pins_write_test"
+"$out/pins_write_test"
 printf '#include "services/kiln_markers_lab.h"\n_Static_assert(sizeof(KilnMarkersLabApi) == 32, "lab table");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_lab.h compiles as C11"
@@ -42,6 +54,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   "$here/surfaces_test.cpp" "$src/select.cpp" "$src/visibility.cpp" "$src/map_list.cpp" -o "$out/surfaces_test"
 "$out/surfaces_test"
 
+# The world draw decision on a fake render table (v4 styles, v3 fallback, icon optional).
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$src" -I"$abi" \
+  "$here/world_label_test.cpp" -o "$out/world_label_test"
+"$out/world_label_test"
+
 # S3, following an entity (M05/M06 mechanics): the watch table on a fake world and storage (serials, leases, same-id
 # recreation, a missing transform and its recovery, destroy terminal, quotas, epochs, world stop), the explicit-world reader
 # and its layout check against a fake kiln.types, the local store following an entity, and the observers on four threads
@@ -67,7 +84,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 # and a game client (joined or hosting): on_ready returns on each, and only a client registers for the game's resources.
 # Anchors and surfaces are stand-ins (game hooks, render); the link is real. One child process per case.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/stubs" -I"$src" \
-  -I"$abi" -I"$src/../../third_party" "$here/ready_test.cpp" "$src/markers.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
+  -I"$abi" -I"$src/../../third_party" "$here/ready_test.cpp" "$src/markers.cpp" "$src/pins_gate.cpp" "$src/map_hits.cpp" "$src/link.cpp" "$src/server.cpp" "$src/receiver.cpp" "$src/bridge.cpp" \
   "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
   -o "$out/ready_test"
 "$out/ready_test"
@@ -79,3 +96,13 @@ echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/map_hits_test.cpp" "$src/map_hits.cpp" -o "$out/map_hits_test"
 "$out/map_hits_test"
+
+# Read-only static input files: neither executable is ever launched (no Wine).
+fail=0
+echo "== pins_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/pins_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+else
+  echo "SKIP personal-pin signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+exit "$fail"

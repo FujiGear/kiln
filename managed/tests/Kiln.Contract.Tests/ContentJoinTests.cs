@@ -331,10 +331,17 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
                     new JsonObject { ["guid"] = Hunt.ToString(), ["name"] = "essai.essai-traque", ["placeholder"] = new JsonObject { ["mod"] = "essai" } }),
             },
         };
-        var raw = Encoding.UTF8.GetBytes(doc.ToJsonString());
-        var id = ContentSync.Fnv(raw);
-        var packed = ContentSync.Compress(raw);
-        Assert.True(ContentChannel.SendTo(p, new ContentSync.PartMsg(ContentSync.Format, id, 1, (uint)raw.Length, 0, 0, 1, ContentSync.CodecDeflate, packed)));
+        // The loop shares a fake registry between the two roles. Only the server is ready during its export.
+        Assert.Same(p, NetEngine.ServerPeers().Single(x => x.Id == Peer));
+        _registryExport = doc.ToJsonString();
+        var clientReady = _ready;
+        _ready = 1;
+        try
+        {
+            typeof(ContentSync).GetMethod("ServerTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [25UL]);
+        }
+        finally { _ready = clientReady; }
+        var id = ContentSync.Serving!.Value.StateId;
         _loop.Pump();
         return id;
     }

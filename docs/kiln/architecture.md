@@ -83,6 +83,17 @@ when there was one, and not into `interval_ms`: a stall shows as a long interval
 clock catches up), a pause as `paused_ms`. Since 0.2.0-dev.29.19 each server and client world line ends with `impact` (the game's impact memory pool: `used_pct`, `peak_pct`, `capacity_mib`, `live`, `live_peak`; [services/abilities.md](services/abilities.md#impact-memory-watch)). A support report keeps the last 1 MiB of the file. `kilnctl tick-compare` compares two such files
 (before/after a change; `kiln_manage::tick_compare`, the method in [kilnctl.md](kilnctl.md#measuring-a-task-change-tick-compare-t12)).
 
+Since 0.2.0-dev.32.2, a `worst` step longer than 50 ms can also carry `slowHooks`, the five hook targets with the
+most **time in hook handlers (mods' and Kiln's code), not the game's own function**. For example,
+`"slowHooks":[{"hook":"SomeGameFunction","handlerMs":12.300,"calls":4012,"mods":[{"id":"some-mod","ms":12.300}]}]`.
+`hook` is the sigdb symbol or installed hook name; `handlerMs` sums the target's handlers, `calls` counts their
+invocations, and `mods` splits that time by owning mod id (Kiln services are owners too). Structured/v1, typed and
+mid handlers are measured; raw hooks are not. Explicit calls to the continuation/original and nested handler time
+are excluded, so a chain's links do not count one another's handler time twice. Each world snapshots the global
+counters at its step's start; concurrent handlers on worker or other-world threads during that wall-time interval
+can contribute. A step of 50 ms or less, or one with no measured handlers, has no `slowHooks` key. All older fields
+keep their names, meanings and formatting.
+
 ## C ABI (`native/core/abi/kiln_api.h`, ABI 1)
 One append-only table: log, build info, features, paths, owners, tick subscribe/post, game-log mirror, and an unstable
 `symbol`/`constant` tier. Everything registered belongs to an owner; `owner_revoke` removes all of it. Callbacks into

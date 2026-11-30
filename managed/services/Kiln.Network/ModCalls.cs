@@ -19,11 +19,7 @@ internal static class NetModCalls
     public static void Watch(ModContext? mod)
     {
         if (mod is null) return;
-        lock (Lock)
-        {
-            if (!Watched.Add(mod)) return;
-        }
-        mod.Retiring += () =>
+        void Retire()
         {
             Action<ModContext>[] handlers;
             lock (Lock)
@@ -36,7 +32,17 @@ internal static class NetModCalls
                 try { h(mod); }
                 catch (Exception e) { Backend.Current.Log(0, LogLevel.Error, $"kiln.network: cleanup for {mod.Info.Id} threw: {e}"); }
             }
-        };
+        }
+        lock (Lock)
+        {
+            if (!mod.Alive || !Watched.Add(mod)) return;
+            mod.Retiring += Retire;
+            if (!mod.Alive) // retirement may already have taken its callback snapshot
+            {
+                mod.Retiring -= Retire;
+                Watched.Remove(mod);
+            }
+        }
     }
 
     /// <summary>Runs <paramref name="action"/> as code of <paramref name="mod"/> (null = Kiln). Exceptions are logged
@@ -89,7 +95,10 @@ internal sealed class OwnedHandlers<T> where T : Delegate
         if (handler is null) return;
         var owner = NetModCalls.Caller;
         NetModCalls.Watch(owner);
-        lock (_lock) _items = [.. _items, (handler, owner)];
+        lock (_lock)
+        {
+            if (owner is not { Alive: false }) _items = [.. _items, (handler, owner)];
+        }
     }
 
     public void Remove(T? handler)

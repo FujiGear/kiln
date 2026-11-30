@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the abilities registry. Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.</summary>
+/// <summary>An entry of the abilities registry. Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts; since 0.1.2 each of its events of these kinds by its place (hits[2].time), and what some of them do: an impulse's push, a hit's lifetime, a buff's duration, the costs an event pays itself or skips. Costs are otherwise the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class AbilityEntry : IRegistryEntry
 {
@@ -29,6 +29,270 @@ public sealed partial class AbilityEntry : IRegistryEntry
     /// <summary>How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length.</summary>
     [RegistryField("abilities.length", RegistryApplies.Now, JoinedClient = "now")]
     public global::System.TimeSpan Length { get => RegistryCells.Time(_c, AbilityFields.Length, _i); set => RegistryCells.Set(_c, AbilityFields.Length, _i, value); }
+
+    /// <summary>The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release, and releases[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.releases", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityRelease> Releases => new(_c, AbilityFields.Releases, static (c, i) => new RegistryAbilityRelease(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.ReleasesElement));
+
+    /// <summary>The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.hits", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityHit> Hits => new(_c, AbilityFields.Hits, static (c, i) => new RegistryAbilityHit(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.HitsElement));
+
+    /// <summary>The ability's payments of its cost in the game's order: index i in a field path (costs[1].time) is the i-th payment, and costs[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.costs", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityCost> Costs => new(_c, AbilityFields.Costs, static (c, i) => new RegistryAbilityCost(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.CostsElement));
+
+    /// <summary>The ability's buff applications (a food's, a potion's, an ability's buff on its user) in the game's order: index i in a field path (buffs[1].time) is the i-th buff application, and buffs[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.buffs", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityBuff> Buffs => new(_c, AbilityFields.Buffs, static (c, i) => new RegistryAbilityBuff(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.BuffsElement));
+
+    /// <summary>The ability's sounds in the game's order: index i in a field path (sounds[1].time) is the i-th sound, and sounds[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.sounds", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilitySound> Sounds => new(_c, AbilityFields.Sounds, static (c, i) => new RegistryAbilitySound(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.SoundsElement));
+
+    /// <summary>The ability's visual effects (only clients show them) in the game's order: index i in a field path (effects[1].time) is the i-th visual effect, and effects[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.effects", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityEffect> Effects => new(_c, AbilityFields.Effects, static (c, i) => new RegistryAbilityEffect(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.EffectsElement));
+
+    /// <summary>The ability's camera shakes in the game's order: index i in a field path (shakes[1].time) is the i-th camera shake, and shakes[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.shakes", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityShake> Shakes => new(_c, AbilityFields.Shakes, static (c, i) => new RegistryAbilityShake(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.ShakesElement));
+
+    /// <summary>The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.noises", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityNoise> Noises => new(_c, AbilityFields.Noises, static (c, i) => new RegistryAbilityNoise(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.NoisesElement));
+
+    /// <summary>The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path (impulses[1].time) is the i-th impulse, and impulses[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). A character holds at most four impulses at once: one started while four run is dropped (the game's own limit). Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.impulses", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryEntryList<RegistryAbilityImpulse> Impulses => new(_c, AbilityFields.Impulses, static (c, i) => new RegistryAbilityImpulse(c, i), static (c, i) => RegistryCells.Snapshot(c, i, AbilityFields.ImpulsesElement));
+}
+
+/// <summary>The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release, and releases[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityRelease
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityRelease(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.release is edited too, an event with a time of its own keeps it and timing.release moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.releases[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.ReleasesTime, _i); set => RegistryCells.Set(_c, AbilityFields.ReleasesTime, _i, value); }
+}
+
+/// <summary>The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityHit
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityHit(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.hit is edited too, an event with a time of its own keeps it and timing.hit moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.hits[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.HitsTime, _i); set => RegistryCells.Set(_c, AbilityFields.HitsTime, _i, value); }
+
+    /// <summary>How long the impact this hit spawns lives, in seconds (a swing's hit volume, a slam's area); 0: its impact's own lifetime (impacts.lifetime). The next spawn takes an edit; an impact already in the world keeps its own.</summary>
+    [RegistryField("abilities.hits[].duration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, AbilityFields.HitsDuration, _i); set => RegistryCells.Set(_c, AbilityFields.HitsDuration, _i, value); }
+}
+
+/// <summary>The ability's payments of its cost in the game's order: index i in a field path (costs[1].time) is the i-th payment, and costs[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityCost
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityCost(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.cost is edited too, an event with a time of its own keeps it and timing.cost moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.costs[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.CostsTime, _i); set => RegistryCells.Set(_c, AbilityFields.CostsTime, _i, value); }
+
+    /// <summary>The costs this event does not pay, whatever its item's or its own configs say (an ability that skips its mana: ["mana"]). Read at each payment. Since 0.2.0-dev.32.2.</summary>
+    [RegistryField("abilities.costs[].ignore", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryAbilityCostKinds Ignore { get => (RegistryAbilityCostKinds)RegistryCells.Flags(_c, AbilityFields.CostsIgnore, _i, RegistryAbilityCostKindsNames.All); set => RegistryCells.SetFlags(_c, AbilityFields.CostsIgnore, _i, RegistryAbilityCostKindsNames.All, (uint)value); }
+
+    /// <summary>The stamina this event pays of its own, which replaces its item's stamina cost (a negative cost gives it back). Only an event that carries such a cost of its own has one (the glider's updraft skill: mana 100); another reads null and refuses an edit, and pays its item's (items.manaCost, items.staminaCost).</summary>
+    [RegistryField("abilities.costs[].stamina", RegistryApplies.Now, JoinedClient = "now")]
+    public int Stamina { get => RegistryCells.Int(_c, AbilityFields.CostsStamina, _i); set => RegistryCells.Set(_c, AbilityFields.CostsStamina, _i, value); }
+
+    /// <summary>The mana this event pays of its own, which replaces its item's mana cost (a negative cost gives it back). Only an event that carries such a cost of its own has one (the glider's updraft skill: mana 100); another reads null and refuses an edit, and pays its item's (items.manaCost, items.staminaCost).</summary>
+    [RegistryField("abilities.costs[].mana", RegistryApplies.Now, JoinedClient = "now")]
+    public int Mana { get => RegistryCells.Int(_c, AbilityFields.CostsMana, _i); set => RegistryCells.Set(_c, AbilityFields.CostsMana, _i, value); }
+
+    /// <summary>The fuel (a burner's or a lamp's) this event pays of its own, which replaces its item's fuel (a burner's or a lamp's) cost (a negative cost gives it back). Only an event that carries such a cost of its own has one (the glider's updraft skill: mana 100); another reads null and refuses an edit, and pays its item's (items.manaCost, items.staminaCost).</summary>
+    [RegistryField("abilities.costs[].fuel", RegistryApplies.Now, JoinedClient = "now")]
+    public int Fuel { get => RegistryCells.Int(_c, AbilityFields.CostsFuel, _i); set => RegistryCells.Set(_c, AbilityFields.CostsFuel, _i, value); }
+
+    /// <summary>The fuel charges (times the item's charge factor) this event pays of its own, which replaces its item's fuel charges (times the item's charge factor) cost (a negative cost gives it back). Only an event that carries such a cost of its own has one (the glider's updraft skill: mana 100); another reads null and refuses an edit, and pays its item's (items.manaCost, items.staminaCost).</summary>
+    [RegistryField("abilities.costs[].fuelCharges", RegistryApplies.Now, JoinedClient = "now")]
+    public int FuelCharges { get => RegistryCells.Int(_c, AbilityFields.CostsFuelCharges, _i); set => RegistryCells.Set(_c, AbilityFields.CostsFuelCharges, _i, value); }
+
+    /// <summary>The special ability charge this event pays of its own, which replaces its item's special ability charge cost (a negative cost gives it back). Only an event that carries such a cost of its own has one (the glider's updraft skill: mana 100); another reads null and refuses an edit, and pays its item's (items.manaCost, items.staminaCost).</summary>
+    [RegistryField("abilities.costs[].specialAbility", RegistryApplies.Now, JoinedClient = "now")]
+    public int SpecialAbility { get => RegistryCells.Int(_c, AbilityFields.CostsSpecialAbility, _i); set => RegistryCells.Set(_c, AbilityFields.CostsSpecialAbility, _i, value); }
+}
+
+/// <summary>The ability's buff applications (a food's, a potion's, an ability's buff on its user) in the game's order: index i in a field path (buffs[1].time) is the i-th buff application, and buffs[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityBuff
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityBuff(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.buff is edited too, an event with a time of its own keeps it and timing.buff moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.buffs[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.BuffsTime, _i); set => RegistryCells.Set(_c, AbilityFields.BuffsTime, _i, value); }
+
+    /// <summary>How long the buff this event applies lasts, in seconds: the event's own time, which replaces the buff's (buffs.duration) and its item's; 0: theirs. Only an event that carries a time of its own has one (67 of the game's 119); another reads null and refuses an edit. The next application takes an edit; a buff already running keeps its end.</summary>
+    [RegistryField("abilities.buffs[].duration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, AbilityFields.BuffsDuration, _i); set => RegistryCells.Set(_c, AbilityFields.BuffsDuration, _i, value); }
+}
+
+/// <summary>The ability's sounds in the game's order: index i in a field path (sounds[1].time) is the i-th sound, and sounds[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilitySound
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilitySound(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.sound is edited too, an event with a time of its own keeps it and timing.sound moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.sounds[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.SoundsTime, _i); set => RegistryCells.Set(_c, AbilityFields.SoundsTime, _i, value); }
+}
+
+/// <summary>The ability's visual effects (only clients show them) in the game's order: index i in a field path (effects[1].time) is the i-th visual effect, and effects[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityEffect
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityEffect(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.effect is edited too, an event with a time of its own keeps it and timing.effect moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.effects[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.EffectsTime, _i); set => RegistryCells.Set(_c, AbilityFields.EffectsTime, _i, value); }
+}
+
+/// <summary>The ability's camera shakes in the game's order: index i in a field path (shakes[1].time) is the i-th camera shake, and shakes[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityShake
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityShake(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.shake is edited too, an event with a time of its own keeps it and timing.shake moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.shakes[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.ShakesTime, _i); set => RegistryCells.Set(_c, AbilityFields.ShakesTime, _i, value); }
+}
+
+/// <summary>The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityNoise
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityNoise(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this event happens, in seconds from the ability's start. An edit moves this event alone; when timing.noise is edited too, an event with a time of its own keeps it and timing.noise moves the others of its moment. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.noises[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.NoisesTime, _i); set => RegistryCells.Set(_c, AbilityFields.NoisesTime, _i, value); }
+}
+
+/// <summary>The push turned with the character's facing but kept upright (y is always up), about how far it moves the character, in metres. Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityPushUpright
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityPushUpright(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Its x part, in metres (sideways).</summary>
+    [RegistryField("abilities.impulses[].upright.x", RegistryApplies.Now, JoinedClient = "now")]
+    public double X { get => RegistryCells.Double(_c, AbilityFields.ImpulsesUprightX, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesUprightX, _i, value); }
+
+    /// <summary>Its y part, in metres (up).</summary>
+    [RegistryField("abilities.impulses[].upright.y", RegistryApplies.Now, JoinedClient = "now")]
+    public double Y { get => RegistryCells.Double(_c, AbilityFields.ImpulsesUprightY, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesUprightY, _i, value); }
+
+    /// <summary>Its z part, in metres (forward).</summary>
+    [RegistryField("abilities.impulses[].upright.z", RegistryApplies.Now, JoinedClient = "now")]
+    public double Z { get => RegistryCells.Double(_c, AbilityFields.ImpulsesUprightZ, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesUprightZ, _i, value); }
+}
+
+/// <summary>The push turned with the character's whole orientation (or the direction the ability aims at), about how far it moves the character, in metres. Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityPushOriented
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityPushOriented(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Its x part, in metres (sideways).</summary>
+    [RegistryField("abilities.impulses[].oriented.x", RegistryApplies.Now, JoinedClient = "now")]
+    public double X { get => RegistryCells.Double(_c, AbilityFields.ImpulsesOrientedX, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesOrientedX, _i, value); }
+
+    /// <summary>Its y part, in metres (up).</summary>
+    [RegistryField("abilities.impulses[].oriented.y", RegistryApplies.Now, JoinedClient = "now")]
+    public double Y { get => RegistryCells.Double(_c, AbilityFields.ImpulsesOrientedY, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesOrientedY, _i, value); }
+
+    /// <summary>Its z part, in metres (forward).</summary>
+    [RegistryField("abilities.impulses[].oriented.z", RegistryApplies.Now, JoinedClient = "now")]
+    public double Z { get => RegistryCells.Double(_c, AbilityFields.ImpulsesOrientedZ, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesOrientedZ, _i, value); }
+}
+
+/// <summary>The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path (impulses[1].time) is the i-th impulse, and impulses[0] is the first. The ability keeps its events: only their values change (none is added, removed or reordered by an index). A character holds at most four impulses at once: one started while four run is dropped (the game's own limit). Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+public sealed partial class RegistryAbilityImpulse
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal RegistryAbilityImpulse(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The element's index in its list.</summary>
+    public int Index => _i;
+
+    /// <summary>When this impulse starts, in seconds from the ability's start. A time after the ability ends never comes.</summary>
+    [RegistryField("abilities.impulses[].time", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Time { get => RegistryCells.Time(_c, AbilityFields.ImpulsesTime, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesTime, _i, value); }
+
+    /// <summary>How long the push lasts, in seconds (at least 0.01 s, whatever is set): the game spreads the push over it as a speed.</summary>
+    [RegistryField("abilities.impulses[].duration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, AbilityFields.ImpulsesDuration, _i); set => RegistryCells.Set(_c, AbilityFields.ImpulsesDuration, _i, value); }
+
+    /// <summary>The push turned with the character's facing but kept upright (y is always up), about how far it moves the character, in metres. Since 0.2.0-dev.32.2.</summary>
+    public RegistryAbilityPushUpright Upright => new(_c, _i);
+
+    /// <summary>The push turned with the character's whole orientation (or the direction the ability aims at), about how far it moves the character, in metres. Since 0.2.0-dev.32.2.</summary>
+    public RegistryAbilityPushOriented Oriented => new(_c, _i);
 }
 
 /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
@@ -72,6 +336,30 @@ public sealed partial class AbilityTiming
     public global::System.TimeSpan Noise { get => RegistryCells.Time(_c, AbilityFields.TimingNoise, _i); set => RegistryCells.Set(_c, AbilityFields.TimingNoise, _i, value); }
 }
 
+/// <summary>The costs this event does not pay, whatever its item's or its own configs say (an ability that skips its mana: ["mana"]). Read at each payment. Since 0.2.0-dev.32.2.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
+[global::System.Flags]
+public enum RegistryAbilityCostKinds : uint
+{
+    /// <summary>None of them.</summary>
+    None = 0,
+    /// <summary>stamina</summary>
+    Stamina = 1u << 0,
+    /// <summary>mana</summary>
+    Mana = 1u << 1,
+    /// <summary>fuel</summary>
+    Fuel = 1u << 2,
+    /// <summary>fuelCharges</summary>
+    FuelCharges = 1u << 3,
+    /// <summary>specialAbility</summary>
+    SpecialAbility = 1u << 4,
+}
+
+internal static class RegistryAbilityCostKindsNames
+{
+    internal static readonly string[] All = { "stamina", "mana", "fuel", "fuelCharges", "specialAbility" };
+}
+
 internal static class AbilityFields
 {
     internal const int TimingRelease = 0x000b0001;
@@ -83,4 +371,46 @@ internal static class AbilityFields
     internal const int TimingShake = 0x000b0007;
     internal const int TimingNoise = 0x000b0008;
     internal const int Length = 0x000b0009;
+    internal const int Releases = 0x000b000a;
+    internal const int ReleasesTime = 0x000b000b;
+    internal const int Hits = 0x000b000c;
+    internal const int HitsTime = 0x000b000d;
+    internal const int HitsDuration = 0x000b000e;
+    internal const int Costs = 0x000b000f;
+    internal const int CostsTime = 0x000b0010;
+    internal const int CostsIgnore = 0x000b0011;
+    internal const int CostsStamina = 0x000b0012;
+    internal const int CostsMana = 0x000b0013;
+    internal const int CostsFuel = 0x000b0014;
+    internal const int CostsFuelCharges = 0x000b0015;
+    internal const int CostsSpecialAbility = 0x000b0016;
+    internal const int Buffs = 0x000b0017;
+    internal const int BuffsTime = 0x000b0018;
+    internal const int BuffsDuration = 0x000b0019;
+    internal const int Sounds = 0x000b001a;
+    internal const int SoundsTime = 0x000b001b;
+    internal const int Effects = 0x000b001c;
+    internal const int EffectsTime = 0x000b001d;
+    internal const int Shakes = 0x000b001e;
+    internal const int ShakesTime = 0x000b001f;
+    internal const int Noises = 0x000b0020;
+    internal const int NoisesTime = 0x000b0021;
+    internal const int Impulses = 0x000b0022;
+    internal const int ImpulsesTime = 0x000b0023;
+    internal const int ImpulsesDuration = 0x000b0024;
+    internal const int ImpulsesUprightX = 0x000b0025;
+    internal const int ImpulsesUprightY = 0x000b0026;
+    internal const int ImpulsesUprightZ = 0x000b0027;
+    internal const int ImpulsesOrientedX = 0x000b0028;
+    internal const int ImpulsesOrientedY = 0x000b0029;
+    internal const int ImpulsesOrientedZ = 0x000b002a;
+    internal static readonly (string Field, int Id)[] ReleasesElement = { ("time", ReleasesTime) };
+    internal static readonly (string Field, int Id)[] HitsElement = { ("time", HitsTime), ("duration", HitsDuration) };
+    internal static readonly (string Field, int Id)[] CostsElement = { ("time", CostsTime), ("ignore", CostsIgnore), ("stamina", CostsStamina), ("mana", CostsMana), ("fuel", CostsFuel), ("fuelCharges", CostsFuelCharges), ("specialAbility", CostsSpecialAbility) };
+    internal static readonly (string Field, int Id)[] BuffsElement = { ("time", BuffsTime), ("duration", BuffsDuration) };
+    internal static readonly (string Field, int Id)[] SoundsElement = { ("time", SoundsTime) };
+    internal static readonly (string Field, int Id)[] EffectsElement = { ("time", EffectsTime) };
+    internal static readonly (string Field, int Id)[] ShakesElement = { ("time", ShakesTime) };
+    internal static readonly (string Field, int Id)[] NoisesElement = { ("time", NoisesTime) };
+    internal static readonly (string Field, int Id)[] ImpulsesElement = { ("time", ImpulsesTime), ("duration", ImpulsesDuration), ("upright.x", ImpulsesUprightX), ("upright.y", ImpulsesUprightY), ("upright.z", ImpulsesUprightZ), ("oriented.x", ImpulsesOrientedX), ("oriented.y", ImpulsesOrientedY), ("oriented.z", ImpulsesOrientedZ) };
 }

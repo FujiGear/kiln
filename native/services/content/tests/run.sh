@@ -19,6 +19,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 export KILN_OUT
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
+bash "$here/loot_test.sh"  # kiln.loot's pure listener loop and owner snapshots, host only
+# Static input files only; loot_sigdb_test.py never launches or modifies either executable.
+echo "== loot_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/loot_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+else
+  echo "SKIP loot context signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/villagercombat_test.sh"

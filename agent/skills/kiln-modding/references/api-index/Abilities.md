@@ -7,6 +7,7 @@
 - `static BuffsOf(EntityId entity) -> IReadOnlyList<EntityBuff>` `0.2.2` — Every buff on an entity (a player, a creature, an NPC), from the game's buff slots.
 - `static Cast(EntityId caster, string abilityId, CastOrigin origin = CastOrigin.Server) -> CastResult` — Casts an ability for `caster` (a player or any actor with the attributes it costs): the same checks as a key press...
 - `static CooldownLeft(EntityId caster, string abilityId) -> TimeSpan` — The time left on `caster`'s cooldown for this ability; zero when there is none.
+- `static Crit(EntityId entity) -> CritStats?` `upcoming` — The caster's seven resolved critical-hit attributes, or null if any read fails.
 - `static readonly GenericImpactTemplate -> Guid` — The default template the game spawns for a SpawnImpact sequence event without its own template (an entity with only...
 - `static GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default(EntityId)) -> Task<BuffGrant>` `0.2.32` — Gives `target` the buff `buffId` for `duration` as a share of the calling mod's own (Living Legends #31): the task...
 - `static GrantsOf(EntityId target) -> IReadOnlyList<BuffGrant>` `0.2.32` — The grants on an entity that still hold (every mod's; `Abilities.GrantBuff`).
@@ -35,6 +36,7 @@
 - `static Add(EntityId entity, AbilityResource resource, int delta) -> bool` — Adds `delta` (negative to spend) through the game's attribute code.
 - `static Get(EntityId entity, AbilityResource resource) -> int?` — The current value, or null when the entity has no such attribute.
 - `static Get(EntityId entity, string component, uint attribute) -> int?` — Any attribute by component and attribute id (e.g. "Mana", 0x6aa2574e).
+- `static GetFloat(EntityId entity, string component, uint attribute) -> float?` `upcoming` — Reads attributes the game stores as floats (crit chance, crit damage); `Attributes.Get` returns their bit pattern.
 - `static Max(EntityId entity, AbilityResource resource) -> int?` — The maximum, or null when unknown.
 
 ## Abilities.Natives — The game's natives and Kiln's: list them, add managed natives, observe or wrap vanilla ones.
@@ -195,17 +197,30 @@ enum: Key, Command, Server
 - `Reason { get; init; } -> string?` — Why it was refused; null when `Ok`.
 - `static Refused(string reason, TimeSpan cooldown = default(TimeSpan)) -> CastResult` — A refusal with a reason, and the cooldown left when that is why.
 
-## CombatPreview `upcoming` — Read-only previews of combat: `CombatPreview.PreviewSpell` (GitHub issue 166).
+## CombatPreview `0.2.34` — Read-only previews of combat: `CombatPreview.PreviewSpell` (GitHub issue 166).
 - `static Context(EntityId actor) -> CombatPreviewContext?` — The context of `actor` now: the revision of the worn gear (each item, its level, unlocked enhancements and gem), the...
 - `static PreviewSpell(EntityId actor, ItemInstanceRef staff, ItemId spell, int spellRank, SpellTargetProfile target, ulong expectedContextRevision) -> SpellCombatPreview` — What a cast of `spell` with the owned `staff` would deal, the staff substituted into the caster's context of...
 
-## CombatPreviewContext `upcoming` — The caster's context a preview is evaluated against: one revision of the worn gear, the held item, the talents and the effects.
+## CombatPreviewContext `0.2.34` — The caster's context a preview is evaluated against: one revision of the worn gear, the held item, the talents and the effects.
 - `CombatPreviewContext(EntityId Actor, ulong Revision, int WornItems, int Talents, int Effects)`
 - `Actor { get; init; } -> EntityId` — The caster.
 - `Effects { get; init; } -> int` — How many effects are on the caster.
 - `Revision { get; init; } -> ulong` — The revision: any change of those parts is another (a 64-bit hash of their canonical bytes).
 - `Talents { get; init; } -> int` — How many talents are unlocked.
 - `WornItems { get; init; } -> int` — How many equipment slots hold an item.
+
+## CritStats `upcoming` — A caster's resolved critical-hit attributes, read by `Abilities.Crit`.
+- `CritStats()`
+- `CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder, float VsSoakedAdder, float DamageMod, float DamageModVsSoaked)`
+- `Chance { get; init; } -> float` — Generic critical chance, already clamped by the game to its maximum before the adders.
+- `ChanceFor(bool melee, bool ranged, bool magic, bool soaked) -> float` — Adds the independently selected category and soaked bonuses to `CritStats.Chance`, without clamping.
+- `DamageMod { get; init; } -> float` — The game's generic raw critical factor, not a multiplier of the final hit.
+- `DamageModVsSoaked { get; init; } -> float` — Additional raw critical factor against a soaked target.
+- `FactorFor(bool soaked) -> float` — The game's raw critical factor: `CritStats.DamageMod` plus `CritStats.DamageModVsSoaked` when soaked.
+- `MagicAdder { get; init; } -> float` — Additional chance for a magic hit.
+- `MeleeAdder { get; init; } -> float` — Additional chance for a melee hit.
+- `RangedAdder { get; init; } -> float` — Additional chance for a ranged hit.
+- `VsSoakedAdder { get; init; } -> float` — Additional chance against a soaked target.
 
 ## DamageCall — A synchronous applyDamage call (job thread): change it before the game applies it, or cancel it.
 - `Attacker { get; } -> EntityId` — The attacker (argument 1).
@@ -846,7 +861,7 @@ enum: None, Waiting, Live, Refused, Dead
 - `HasValue { get; } -> bool` — The program connected the argument.
 - `Value { get; } -> T` — The value.
 
-## PreviewEffect `upcoming` — One input of a preview: included in its numbers, or named as left out with the reason.
+## PreviewEffect `0.2.34` — One input of a preview: included in its numbers, or named as left out with the reason.
 - `PreviewEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, PreviewEffectKind Kind, bool Included, string Detail)`
 - `Detail { get; init; } -> string` — What it adds, or why it is left out.
 - `DisplayName { get; init; } -> string` — Its name for players, never null or empty.
@@ -855,13 +870,13 @@ enum: None, Waiting, Live, Refused, Dead
 - `Included { get; init; } -> bool` — True when the numbers include it.
 - `Kind { get; init; } -> PreviewEffectKind` — What kind of input it is.
 
-## PreviewEffectKind `upcoming` — What a preview took into account, or names as left out.
+## PreviewEffectKind `0.2.34` — What a preview took into account, or names as left out.
 enum: Staff, Spell, Perk, Gem, CasterAttributes, Talent, Buff, Target
 
-## PreviewGap `upcoming` — Why a `PreviewValue` has no number.
+## PreviewGap `0.2.34` — Why a `PreviewValue` has no number.
 enum: None, NotMapped, NotApplicable
 
-## PreviewValue `upcoming` — One number of a preview with its unit, or the reason it has none.
+## PreviewValue `0.2.34` — One number of a preview with its unit, or the reason it has none.
 - `PreviewValue()`
 - `PreviewValue(double? Value, string Unit, PreviewGap Gap, string? Why)`
 - `Gap { get; init; } -> PreviewGap` — None, or why there is no number.
@@ -896,7 +911,7 @@ enum: None, NotMapped, NotApplicable
 - `Gem { get; init; } -> ItemId` — The gem item in the socket.
 - `Level { get; init; } -> int` — The gem's level.
 
-## SpellCombatPreview `upcoming` — What `CombatPreview.PreviewSpell` found: the numbers Kiln has mapped, each with its unit, and the others as gaps with their reason; the inputs it took into account...
+## SpellCombatPreview `0.2.34` — What `CombatPreview.PreviewSpell` found: the numbers Kiln has mapped, each with its unit, and the others as gaps with their reason; the inputs it took into account...
 - `SpellCombatPreview(SpellPreviewStatus Status, string? Reason, EntityId Actor, ulong ContextRevision, ItemInstanceRef Staff, string StaffDisplayName, DisplayNameSource StaffDisplayNameSource, int StaffLevel, int StaffPower, ItemId Spell, string SpellDisplayName, DisplayNameSource SpellDisplayNameSource, int SpellLevel, int SpellPower, IReadOnlyList<SpellDamagePart> HitDamage, PreviewValue BaseHitDamage, PreviewValue CritProbability, PreviewValue CritFactor, PreviewValue CritDamage, PreviewValue ExpectedDamagePerCycle, PreviewValue CastInterval, IReadOnlyList<PreviewEffect> Effects)`
 - `Actor { get; init; } -> EntityId` — The caster.
 - `BaseHitDamage { get; init; } -> PreviewValue` — Their sum, damage points per hit, before the caster's attributes, critical hits and the target.
@@ -922,19 +937,19 @@ enum: None, NotMapped, NotApplicable
 - `StaffPower { get; init; } -> int` — The staff's power at that level (the game's formula).
 - `Status { get; init; } -> SpellPreviewStatus` — Ok, or why not.
 
-## SpellDamagePart `upcoming` — The part of a hit of one kind of damage.
+## SpellDamagePart `0.2.34` — The part of a hit of one kind of damage.
 - `SpellDamagePart()`
 - `SpellDamagePart(GearDamageKind Kind, double Damage)`
 - `Damage { get; init; } -> double` — Damage points per hit of that kind.
 - `Kind { get; init; } -> GearDamageKind` — The kind (cut to poison).
 
-## SpellPreviewStatus `upcoming` — How a `CombatPreview.PreviewSpell` ended.
+## SpellPreviewStatus `0.2.34` — How a `CombatPreview.PreviewSpell` ended.
 enum: Ok, StaleContext, StaleStaff, NotOwned, NotAStaff, NotASpell, NotAPlayer
 
-## SpellTargetKind `upcoming` — The target a preview assumes.
+## SpellTargetKind `0.2.34` — The target a preview assumes.
 enum: Neutral
 
-## SpellTargetProfile `upcoming` — The target of a preview (only `SpellTargetProfile.Neutral` in this release).
+## SpellTargetProfile `0.2.34` — The target of a preview (only `SpellTargetProfile.Neutral` in this release).
 - `SpellTargetProfile(SpellTargetKind Kind)`
 - `Kind { get; init; } -> SpellTargetKind` — The kind of target.
 - `static Neutral { get; } -> SpellTargetProfile` — One eligible, dry, neutral target (no armour, no susceptibility).

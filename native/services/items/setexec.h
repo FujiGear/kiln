@@ -100,7 +100,8 @@ struct SetJob {
     std::vector<KilnLayoutSlotV1> layout;
     std::vector<uint64_t> empties;
     std::vector<uint32_t> roots;
-    bool is_layout() const { return !layout.empty(); }
+    KilnLayoutRangedV1 ranged{};  // copied request tail, including the expected and desired instance stamps
+    bool is_layout() const { return !layout.empty() || ranged.size != 0; }
 };
 
 // The game, for one program update of the player. false: the call faulted (nothing about the state is known after it).

@@ -348,6 +348,14 @@ public sealed unsafe class NpcDialogTests : IDisposable
         NpcSpeechEngine.ResendSweep();
         Assert.Empty(ToPeers);                                            // once per peer and player
 
+        // A reconnect can reuse both numeric ids between two sweeps.
+        Peers.RemoveAll(p => p.Id == 9);
+        Peers.Add(new SpeechPeer(9, P1, Dialog: true, Net: new object()));
+        NpcSpeechEngine.ResendSweep();
+        Assert.Single(ToPeers.Select(x => x.Msg).OfType<SpeechResetMsg>());
+        Assert.Single(ToPeers.Select(x => x.Msg).OfType<DialogResetMsg>());
+        ToPeers.Clear();
+
         player = P2;                                                      // the same peer id, another player: a new join
         NpcSpeechEngine.ResendSweep();
         Assert.Single(ToPeers.Select(x => x.Msg).OfType<SpeechResetMsg>());

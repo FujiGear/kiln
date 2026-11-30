@@ -394,7 +394,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         var id = ContentSync.Status.StateId;
         Later(11); Round(50);
         Assert.Equal(count, _applies);
-        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(id, ContentSync.AckedStateOf(peer));
     }
 
     [Fact]
@@ -409,11 +409,11 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Assert.Null(sent["balance"]);
         Assert.NotNull(sent["items"]);
         Assert.Equal(1, sent["@fields"]!.GetValue<int>());
-        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+        Assert.Null(ContentSync.AckedStateOf(peer));
         // An old receiver can ACK success after silently ignoring an unknown section; that proves no balance support.
         ContentChannel.SendToServer(new ContentSync.AckMsg(ContentSync.Serving!.Value.StateId, 0, 3, 0, 0, 0, ""));
         _loop.Pump();
-        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+        Assert.Null(ContentSync.AckedStateOf(peer));
         _registryGeneration++;
         Round(50); Round(75);
         lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("balance", StringComparison.Ordinal) && l.Contains("not synchronized", StringComparison.Ordinal));
@@ -448,7 +448,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Swap(typeof(ContentSync), "_exportAt", DateTime.MinValue);  // periodic server export, not a client-native generation change
         Round(50);
         Assert.Empty(BalanceNotSynchronizedPeers());
-        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(peer));
         Assert.Equal(count, _applies);
     }
 
@@ -488,7 +488,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         _registryExport = State(1);
         Round(25);
         Assert.Empty(BalanceNotSynchronizedPeers());
-        Assert.Equal(ContentSync.Status.StateId, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(ContentSync.Status.StateId, ContentSync.AckedStateOf(peer));
     }
 
     [Fact]
@@ -519,7 +519,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
         var id = ContentSync.Status.StateId;
         Assert.Contains(Acks(), a => a.StateId == id && a.Result == 0);
-        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(id, ContentSync.AckedStateOf(peer));
         Assert.True(Lines("sending it again"));
 
         // answered: never again
@@ -588,11 +588,11 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Round(25);
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
         var id = ContentSync.Status.StateId;
-        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+        Assert.Null(ContentSync.AckedStateOf(peer));
 
         Later(11);
         Round(50);
-        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(id, ContentSync.AckedStateOf(peer));
         Assert.Equal(2, Acks().Count(a => a.StateId == id && a.Result == 0));  // applied once, answered twice
         var parts = PartsSent();
         Later(120);
@@ -626,10 +626,161 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         // the player leaves and joins again before the next server tick; the game gives the new connection the same id
         NetEngine.OnPeer(NetNative.PeerServer, false);
         NetEngine.OnPeer(Peer, false);
-        Join();
+        var returning = Join();
+        Assert.Null(ContentSync.AckedStateOf(returning));
+        ServerTick(26);
+        Assert.Null(ContentSync.AckedStateOf(returning)); // the returning player has not received any parts yet
         Round(26);
         Assert.True(PartsSent() > parts, "the new connection got no content state");
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+    }
+
+    [Fact]
+    public void Turning_content_sync_back_on_answers_the_unchanged_document()
+    {
+        var peer = Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.SendContent;
+        try
+        {
+            _registryExport = State(40);
+            Round(25);
+            var id = ContentSync.Status.StateId;
+            settings.SendContent = false;
+            Round(50);
+            Assert.Equal(ContentSyncState.Failed, ContentSync.Status.State);
+            settings.SendContent = true;
+            Round(75);
+            Assert.Equal(id, ContentSync.AckedStateOf(peer));
+            Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        }
+        finally { settings.SendContent = previous; }
+    }
+
+    [Fact]
+    public void Refusing_a_new_document_does_not_apply_or_acknowledge_the_old_one_again()
+    {
+        Join();
+        _registryExport = State(40);
+        Round(25);
+        var oldApplies = _applies;
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            _registryGeneration++;
+            ServerTick(50);
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            ClientTick();
+            Assert.Equal(ContentSyncState.Failed, ContentSync.Status.State);
+            Assert.Equal(oldApplies, _applies);
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
+    public void The_client_refuses_a_document_over_its_limit_on_the_first_part()
+    {
+        Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) > 0;
+            ServerTick(25);
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            Assert.Contains(Acks(), a => a.Result == 3 && a.Detail.Contains("maxContentKiB"));
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
+    public void The_rest_of_an_older_servers_send_of_a_refused_document_is_not_answered_again()
+    {
+        // A server before 0.2.0-dev.32.1 sends every part once and does not stop at an answer.
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(ResendProperty, static () => "0");
+        HostAccess.Current = Mod;
+        Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) > 0;
+            ServerTick(25);
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            var id = Assert.Single(Acks(), a => a.Result == 3).StateId;
+            List<byte[]> rest;
+            lock (_loop.Sent) rest = _loop.Sent.Where(s => s.To == Peer && PartIndex(s.Frame) > 0).Select(s => s.Frame).ToList();
+            Assert.NotEmpty(rest);
+            foreach (var frame in rest)
+            {
+                Later(3);
+                NetEngine.OnFrame(NetNative.PeerServer, frame);
+            }
+            _loop.Pump();
+            Assert.Single(Acks(), a => a.StateId == id);
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
+    public void A_refusal_lost_on_its_way_is_given_again_when_the_server_sends_the_document_again()
+    {
+        var peer = Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            var acks = 0;
+            _loop.Lose = (to, frame) => to == NetNative.PeerServer && IsContent(frame, 1, out _) && acks++ == 0;  // the first ack
+            ServerTick(25);
+            var id = ContentSync.Serving!.Value.StateId;
+            settings.MaxContentKiB = 16;  // this game's limit; the server's export was made under the default
+            _loop.Pump();
+            settings.MaxContentKiB = previous;
+            Assert.Single(Acks(), a => a.StateId == id && a.Result == 3);
+
+            Later(11);
+            ServerTick(50);  // no answer came: the whole document again
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            settings.MaxContentKiB = previous;
+            Assert.Equal(2, Acks().Count(a => a.StateId == id && a.Result == 3));
+            Assert.Null(ContentSync.AckedStateOf(peer));
+            var parts = PartsSent();
+            Later(120);
+            ServerTick(75);
+            _loop.Pump();
+            Assert.Equal(parts, PartsSent());  // answered: not sent again
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
+    public void A_late_refusal_for_an_older_state_does_not_revoke_the_current_ack()
+    {
+        var peer = Join();
+        _registryExport = State(40);
+        Round(25);
+        var oldState = ContentSync.Status.StateId;
+        _registryExport = State(40, seed: 8);
+        _registryGeneration++;
+        Round(50);
+        var current = ContentSync.Status.StateId;
+        Assert.NotEqual(oldState, current);
+
+        var late = new ContentSync.AckMsg(oldState, 3, 0, 0, 1, 0, "older state refused");
+        Assert.True(ContentChannel.SendToServer(late));
+        _loop.Pump();
+        Assert.Equal(current, ContentSync.AckedStateOf(peer));
     }
 
     [Fact]

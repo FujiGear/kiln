@@ -4,6 +4,191 @@
   "extends": "server.d/rules.json",
   "comment": "kiln.rules client guards (the game client only; docs/re/client.md, 'The camera, health-bar line of sight, and a frozen client'). rules.healthbar_guard: fill_ui_healthbar's line of sight from the camera to each health bar (a camera 2^31 m off made every ray walk ~1.5e9 voxel cells). rules.camera_check: a read-only look at the camera ClientPlayerInput gets each frame. Found on client 26430625 (5d9ef2f1...); every pattern is pinned to its function (scoped) and its layout constants are fixed, so another build refuses them instead of hooking the wrong place.",
   "symbols": {
+    "rules/client.HudCompass": {
+      "comment": "doHudCompass entry, client 26430625 0xbe34c0; scopes the player compass threshold only.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 49 89 4B 08 55 41 55 41 57 49 8D AB A8 F5 FF FF 48 81 EC 40 0B 00 00 4C 8B 3D ?? ?? ?? ?? 4C 8B E9 41 B8 D3 02 00 00"
+        }
+      ]
+    },
+    "rules/client.PlayerNameplates": {
+      "comment": "Player-label drawing loop entry, client 26430625 0xb6d5b0; not the label distance fade.",
+      "find": [
+        {
+          "pattern": "40 55 41 54 41 56 41 57 48 81 EC B8 00 00 00 48 8B 15 ?? ?? ?? ?? 45 33 E4 4C 8B F9 45 8B F4"
+        }
+      ]
+    },
+    "rules/client.PlayerUi": {
+      "comment": "player_ui update entry, client 26430625 0x2b8430; the dedicated server descriptor has no update.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 38 2A FD FF B8 C8 D6 02 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 C8 03 00 00 48 8D 55 70 48 8B F9 E8"
+        }
+      ]
+    },
+    "rules/client.PlayerCompassDistance": {
+      "comment": "0xbe3915, after the 200^2 load: override only xmm7 scalar with the LOCAL viewer's compass radius squared.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.HudCompass",
+            "size": 1280
+          },
+          "pattern": "F3 0F 10 3D {rules/client.CompassLiteral:rel32} 33 DB 0F B6 74 24 41 0F 1F 40 00",
+          "offset": 8
+        }
+      ]
+    },
+    "rules/client.PlayerNameplateDistance": {
+      "comment": "0xb6d763, before mulss xmm6,xmm6: override only xmm6 scalar with the LOCAL viewer's nameplate radius; shared fade untouched.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerNameplates",
+            "size": 768
+          },
+          "pattern": "E8 {rules/client.NameplateBase:rel32} 0F 28 F0 48 C7 44 24 28 1B 00 00 00 F3 0F 58 35 {rules/client.NameplateExtraLiteral:rel32}",
+          "offset": 62
+        }
+      ]
+    },
+    "rules/client.PlayerNearDistance": {
+      "comment": "0x2bb577, before comiss xmm0,xmm6: override only xmm0 scalar with the LOCAL viewer's near radius squared; primary rows.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerUi",
+            "size": 13312
+          },
+          "pattern": "E8 {rules/client.NearSquared:rel32} 0F 2F C6 0F 93 C0 88 83 19 02 00 00",
+          "offset": 5
+        }
+      ]
+    },
+    "rules/client.PlayerNearDistanceExtra": {
+      "comment": "0x2bb7be, same comparison, additional rows; independent optional feature.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerUi",
+            "size": 13312
+          },
+          "pattern": "E8 {rules/client.NearExtraSquared:rel32} 0F 2F C6 0F 93 C0 88 87 19 02 00 00",
+          "offset": 5
+        }
+      ]
+    },
+    "@rules/client.CompassTarget": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.HudCompass",
+            "size": 1280
+          },
+          "pattern": "F3 0F 10 3D {rules/client.compass.literal_rel:s32} 33 DB 0F B6 74 24 41 0F 1F 40 00"
+        }
+      ]
+    },
+    "@rules/client.NameplateTargets": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerNameplates",
+            "size": 768
+          },
+          "pattern": "E8 {rules/client.nameplate.base_rel:s32} 0F 28 F0 48 C7 44 24 28 1B 00 00 00 F3 0F 58 35 {rules/client.nameplate.extra_rel:s32}"
+        }
+      ]
+    },
+    "@rules/client.NameplateSequence": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerNameplates",
+            "size": 768
+          },
+          "pattern": "E8 ?? ?? ?? ?? 0F 28 F0 48 C7 44 24 28 1B 00 00 00 F3 0F 58 35 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 44 24 20 48 8D 54 24 20 48 B8 04 01 41 3D 2C BA 3A 59 48 8D 4C 24 38 48 89 44 24 30 F3 0F 59 F6"
+        }
+      ]
+    },
+    "@rules/client.NameplateBase.check": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.NameplateBase",
+            "size": 9
+          },
+          "pattern": "F3 0F 10 05 {rules/client.NameplateBaseLiteral:rel32} C3"
+        },
+        {
+          "scope": {
+            "symbol": "rules/client.NameplateBase",
+            "size": 9
+          },
+          "pattern": "F3 0F 10 05 {rules/client.nameplate.base_literal_rel:s32} C3"
+        }
+      ]
+    },
+    "@rules/client.NearSquared.check": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.NearSquared",
+            "size": 9
+          },
+          "pattern": "F3 0F 10 05 {rules/client.NearLiteral:rel32} C3"
+        },
+        {
+          "scope": {
+            "symbol": "rules/client.NearSquared",
+            "size": 9
+          },
+          "pattern": "F3 0F 10 05 {rules/client.near.literal_rel:s32} C3"
+        }
+      ]
+    },
+    "@rules/client.NearTarget": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerUi",
+            "size": 13312
+          },
+          "pattern": "E8 {rules/client.near.helper_rel:s32} 0F 2F C6 0F 93 C0 88 83 19 02 00 00"
+        }
+      ]
+    },
+    "@rules/client.NearExtraSquared.check": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.NearExtraSquared",
+            "size": 9
+          },
+          "pattern": "F3 0F 10 05 {rules/client.NearExtraLiteral:rel32} C3"
+        },
+        {
+          "scope": {
+            "symbol": "rules/client.NearExtraSquared",
+            "size": 9
+          },
+          "pattern": "F3 0F 10 05 {rules/client.near_extra.literal_rel:s32} C3"
+        }
+      ]
+    },
+    "@rules/client.NearExtraTarget": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "rules/client.PlayerUi",
+            "size": 13312
+          },
+          "pattern": "E8 {rules/client.near_extra.helper_rel:s32} 0F 2F C6 0F 93 C0 88 87 19 02 00 00"
+        }
+      ]
+    },
     "rules/client.Healthbar": {
       "comment": "fill_ui_healthbar (client program) update: iterator setup (0xf0 bytes), the local player's entity from LocalPlayerData +4",
       "find": [
@@ -117,6 +302,30 @@
     }
   },
   "constants": {
+    "rules/client.compass.literal_rel": {
+      "value": 8336003
+    },
+    "rules/client.nameplate.base_rel": {
+      "value": 3314966
+    },
+    "rules/client.nameplate.extra_rel": {
+      "value": 10201178
+    },
+    "rules/client.nameplate.base_literal_rel": {
+      "value": 6821284
+    },
+    "rules/client.near.literal_rel": {
+      "value": 5498420
+    },
+    "rules/client.near.helper_rel": {
+      "value": 12433113
+    },
+    "rules/client.near_extra.literal_rel": {
+      "value": 5498420
+    },
+    "rules/client.near_extra.helper_rel": {
+      "value": 12432530
+    },
     "rules/client.hb.player_z": {
       "value": 632
     },
@@ -143,6 +352,62 @@
     }
   },
   "features": {
+    "rules.player_compass": {
+      "symbols": [
+        "rules/client.HudCompass",
+        "rules/client.PlayerCompassDistance",
+        "@rules/client.CompassTarget",
+        "rules/client.CompassLiteral"
+      ],
+      "constants": [
+        "rules/client.compass.literal_rel"
+      ]
+    },
+    "rules.player_nameplate": {
+      "symbols": [
+        "rules/client.PlayerNameplates",
+        "rules/client.PlayerNameplateDistance",
+        "@rules/client.NameplateTargets",
+        "@rules/client.NameplateSequence",
+        "rules/client.NameplateBase",
+        "@rules/client.NameplateBase.check",
+        "rules/client.NameplateBaseLiteral",
+        "rules/client.NameplateExtraLiteral"
+      ],
+      "constants": [
+        "rules/client.nameplate.base_rel",
+        "rules/client.nameplate.extra_rel",
+        "rules/client.nameplate.base_literal_rel"
+      ]
+    },
+    "rules.player_near": {
+      "symbols": [
+        "rules/client.PlayerUi",
+        "rules/client.PlayerNearDistance",
+        "@rules/client.NearTarget",
+        "rules/client.NearSquared",
+        "@rules/client.NearSquared.check",
+        "rules/client.NearLiteral"
+      ],
+      "constants": [
+        "rules/client.near.helper_rel",
+        "rules/client.near.literal_rel"
+      ]
+    },
+    "rules.player_near_extra": {
+      "symbols": [
+        "rules/client.PlayerUi",
+        "rules/client.PlayerNearDistanceExtra",
+        "@rules/client.NearExtraTarget",
+        "rules/client.NearExtraSquared",
+        "@rules/client.NearExtraSquared.check",
+        "rules/client.NearExtraLiteral"
+      ],
+      "constants": [
+        "rules/client.near_extra.helper_rel",
+        "rules/client.near_extra.literal_rel"
+      ]
+    },
     "rules.healthbar_guard": {
       "symbols": [
         "rules/client.Healthbar",

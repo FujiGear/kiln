@@ -20,6 +20,7 @@ public sealed partial class ChannelReadyTests : IDisposable
     private readonly bool _modsLoaded = Lifecycle.ModsLoaded;
     private readonly IKilnBackend _previousBackend = Backend.Current;
     private readonly List<NetChannel> _opened = [];
+    private readonly TickBackend _backend = new();
 
     /// <summary>The loopback; <see cref="Peer"/> is the client's machine as the server sees it: 0x80 is the hosting player's own
     /// game (machine slot 0), 0x81 a player on a dedicated server.</summary>
@@ -50,8 +51,9 @@ public sealed partial class ChannelReadyTests : IDisposable
 
     private sealed class TickBackend : IKilnBackend
     {
+        public bool OnTick = true;  // false: the calls come from another thread (a hosted world's main thread)
         public string Version => "0.2.0-dev.32";
-        public bool IsTickThread => true;
+        public bool IsTickThread => OnTick;
         public bool HasFeature(string name) => false;
         public void Log(ulong owner, LogLevel level, string text) { }
         public nint Service(string name, uint minVersion) => 0;
@@ -67,7 +69,7 @@ public sealed partial class ChannelReadyTests : IDisposable
     public ChannelReadyTests()
     {
         _loop = new Loop();
-        Backend.Current = new TickBackend();
+        Backend.Current = _backend;
         NetNative.TestTransport = _loop;
         NetEngine.TestServerRole = true;
         typeof(NetEngine).GetField("TestHosting", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, (bool?)true);

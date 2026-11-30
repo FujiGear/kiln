@@ -1181,6 +1181,12 @@ Hud.Show("mymod.status", () => $"temp {_temp:F1}", HudAnchor.TopRight, Color.Ora
 var line = Hud.Show("mymod.msg", "static text");  line.Text = "changed";  line.Dispose();
 Hud.Toast("Saved!", ToastKind.Success, seconds: 3);  // any thread
 ```
+**Only while playing** (since 0.2.0-dev.32.2): set `line.PlayHudOnly = true` and the line is left out while one of the
+game's menus covers the world (map, inventory, crafting, chests, character, journal, skill tree, NPC dialog, pause and
+settings, the main menu, loading and cinematic screens); in the text chat, on a screen Kiln does not know and while the
+screen is not known it shows. By default a line shows over the menus too. `GameScreen.CoversWorld`
+(`Ui.Screens.Current.CoversWorld`) is the same test for your own windows and `Ui.Frame` drawing.
+
 `Ui.Frame += ui => …` runs every overlay frame for custom drawing. For drawing shapes, text and images every frame,
 in pixels or at world positions with the game's camera, use `RenderFrameEvent` ([render.md](render.md)): it draws under
 Kiln's windows and turns off a handler that is too slow.
@@ -2172,3 +2178,57 @@ and captions use its bounded permanent text store. A budget/duplicate refusal th
 missing capability/layout/hooks throw `KilnUnavailableException`. Unload or five consecutive callback faults
 removes a button. Commerce and factory screens, an unknown chest target, or a missing client session draw no
 mod button. Actual row sizing, visual placement and controller navigation remain unverified in-game.
+
+## Questions in the game's confirmation dialog (since 0.2.0-dev.32.2)
+`await Ui.Confirm(title, body, yes, no, cancellationToken)` asks the player a yes/no question in the game's own
+confirmation dialog: the window the game opens for its destructive questions (a respec at the altar, ...), drawn by the
+game's renderer with the game's look, mouse, keyboard and controller input. It is not a Kiln overlay window. The task
+completes with `true` for the first button (`yes`) and `false` for the second (`no`) or the game's back/close. The texts
+are literal UTF-8 (not localization keys; localize them yourself): `title` and `body` may be empty, `yes` and `no` may
+not, each at most 4096 UTF-8 bytes without NUL.
+```csharp
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+try
+{
+    if (await Ui.Confirm("Burn the letter?", "It is gone for good.", "Burn", "Keep", timeout.Token))
+        Client.Post(BurnLetter);
+}
+catch (OperationCanceledException)
+{
+    // no answer in 30 seconds: the question is off the screen
+}
+catch (KilnUnavailableException e)
+{
+    AskInKilnsOwnWindow(e.Reason);  // another game build, a dedicated server, ...
+}
+```
+- **Capability** `ui.confirm`; `Ui.CanConfirm` says whether the dialog can ask now and `Ui.ConfirmUnavailableReason` why
+  not. The first read schedules Kiln's two hooks for the next post-frame UI tick; it never patches on the caller's
+  thread. Requests can queue while installation is pending; a refused install faults their tasks with the native
+  reason. Native: kiln-core's `kiln.ui.confirm` v1
+  (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on the client build
+  the dialog was measured on (26430625) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
+  `NotSupportedException`) with kiln-core's reason.
+- **One at a time.** The game's dialog is one window, so one question shows at a time; the others wait in order, at
+  most 64 waiting (every mod together; one more throws `InvalidOperationException`). A question waits while the game
+  shows a confirmation of its own (in that UI frame or the one before). The first frame after hook installation also
+  yields, because the previous frame's vanilla calls were not observed. It stays across a world change (the main menu
+  draws it too): cancel it when it no longer applies.
+- **Cancel and unload.** Canceling the token takes the question off the screen and cancels the task
+  (`TaskCanceledException`); an answer that came first wins. Unloading the mod cancels its questions; nothing is left
+  waiting.
+- **Threads.** Call it from any thread. kiln-core draws the question inside the game's UI frame and hands the answer
+  over after the frame, on the game's main thread, never inside the game's drawing. The task completes from there: in a
+  world through `Client.Post` (before the client world's next step), in the main menu through Kiln.Ui's UI dispatcher
+  (after the next UI frame). Its continuations never run inline: an `await` resumes on the caller's synchronization
+  context (the client thread's after `Client.Post` or `Client.Tick`, the mod's scheduler in a server tick); without
+  one, or with `ConfigureAwait(false)`, it resumes on a thread-pool thread, which is not a tick thread: hop with
+  `Client.Post` (as above) before touching the game.
+- **Faults.** A fault inside the game's renderer turns the dialog off for the session: open questions fault with
+  `KilnUnavailableException` and the game's frame goes on. Texts go into kiln.ui.values' permanent text store, charged
+  to the mod (its 8 MiB budget, 64 new texts a second); a refused text throws `InvalidOperationException`.
+- **Authority.** An answer is this player's wish, never authority: the server half checks whatever it triggers.
+
+Not verified in a real game yet (static analysis of client 26430625 and host tests only): the dialog's appearance with a
+mod's texts, long texts and non-Latin scripts (glyphs, wrapping), mouse, keyboard and controller input on it, back and
+close answering no, coexistence with the game's own confirmations and error popups, the main menu, and UI scales.

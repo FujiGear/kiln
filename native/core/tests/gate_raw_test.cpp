@@ -5,8 +5,11 @@
 // refused for class or coverage: risk R3) and generation 1 refused, revert/drift on removal, NOW writes on the world thread,
 // symbol refs resolved by the back-end, raw reads (classified, budgeted). G5a: raw rows named by the caller's ref, and
 // note_raw / raw_closed (an old kiln.hooks write or patch the back-end applied itself: queued without waiting for a turn,
-// recorded at the next turn, reverted at removal, a patch closed when the back-end restored it). Run by test-gate-raw.sh
-// (ASan/UBSan).
+// recorded at the next turn, reverted at removal, a patch closed when the back-end restored it). module-unload: the module
+// table forgets a module the loader unloads (a tombstone until a module loads there), reads in its old range asked of the
+// system, module_caller's memory dropped. Run by test-gate-raw.sh (ASan/UBSan).
+// raw_read_path.h ModuleTable counts an entry found under a live tombstone (broken()), as a KILN_DEBUG build does
+#define KILN_RAW_READ_HOST_TEST 1
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -967,6 +970,777 @@ void test_read_scratch_and_destination() {
     check(left() == 100 - 3, "strict budget: only the 3 reads that answered are counted (97 left)");
 }
 
+// ---- fix-read-perf: classify_live (raw_read_path.h), the page check without VirtualQuery's walk -------------------------
+// A model of Windows' pages behind the back-end's live classification: eight pages of one private allocation, each
+// committed or not, readable or no-access, guarded, executable, in the working set or not (trimmed), and an image or not
+// (another module mapped at addresses a freed allocation had). ws is QueryWorkingSetEx as win1 answers it (valid only in
+// the working set, never for a guard, no-access or uncommitted page; prot and shared then); query is VirtualQuery (the run
+// of pages like the asked one, and its allocation unless it is an image or free); copy is the guarded copy (it brings a
+// trimmed page back into the working set; touching a guard page clears its PAGE_GUARD and faults). Windows' own pages
+// are hooks_gate_test.exe's.
+struct LivePages {
+    static constexpr size_t kPage = kiln::hooks::kPageSize, kCount = 8;
+    struct Page {
+        bool allocated = true, committed = true, readable = true, guard = false, exec = false, resident = true, image = false;
+        bool combined = false;  // review: Windows' page combining shared it (private memory, in no image)
+    };
+    alignas(4096) uint8_t mem[kPage * kCount] = {};
+    Page page[kCount];
+    int queries = 0, ws_calls = 0, guard_touches = 0, image_calls = 0;
+    bool ws_fails = false;        // the QueryWorkingSetEx call fails
+    bool ws_valid_guard = false;  // a hypothetical Windows that says valid (with PAGE_GUARD) for a guard page
+    uint64_t gen = 1;             // the module count (a module loaded or went: it moves)
+    uintptr_t query_below = 0;    // Wine's short runs
+    kiln::hooks::RegionTypes<16> types;
+    KilnGateRawBackend backend{};
+    uintptr_t at(size_t p, size_t off = 0) const { return reinterpret_cast<uintptr_t>(mem) + p * kPage + off; }
+    bool inside(uintptr_t a) const { return a >= at(0) && a < at(kCount); }
+    size_t index(uintptr_t a) const { return (a - at(0)) / kPage; }
+    static bool same(const Page& x, const Page& y) {
+        return x.allocated == y.allocated && x.committed == y.committed && x.readable == y.readable && x.guard == y.guard &&
+               x.exec == y.exec && x.image == y.image;
+    }
+    bool ws(uintptr_t first, size_t count, kiln::hooks::PageNow* out) {
+        ++ws_calls;
+        if (ws_fails) return false;
+        for (size_t i = 0; i < count; ++i) {
+            const uintptr_t a = first + i * kPage;
+            out[i] = {};
+            if (!inside(a)) continue;
+            const Page& g = page[index(a)];
+            if (g.guard && ws_valid_guard && g.committed) {
+                out[i] = {true, 0x104, false};  // PAGE_READWRITE | PAGE_GUARD
+                continue;
+            }
+            if (!g.allocated || !g.committed || !g.readable || g.guard || !g.resident) continue;
+            out[i] = {true, g.exec ? 0x20u : 0x04u, g.image || g.combined};  // an image's untouched pages are shared
+        }
+        return true;
+    }
+    uint32_t query(uintptr_t a, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) {
+        ++queries;
+        if (!inside(a)) return *lo = a, *hi = a + kPage, KILN_GATE_RAW_UNMAPPED;
+        const size_t p = index(a);
+        size_t n = p + 1;
+        while (n < kCount && same(page[n], page[p])) ++n;
+        *lo = at(p), *hi = at(n);
+        const Page& g = page[p];
+        if (g.image) return KILN_GATE_RAW_OTHER_IMAGE;  // module_at keeps it in the module table
+        if (g.allocated) q->alloc = at(0), q->kind = kiln::hooks::RegionKind::private_memory;
+        if (!g.allocated || !g.committed || !g.readable || g.guard) return KILN_GATE_RAW_UNMAPPED;
+        return g.exec ? KILN_GATE_RAW_OTHER_IMAGE : KILN_GATE_RAW_GAME_DATA;
+    }
+    bool copy(void* dst, uintptr_t src, size_t n) {
+        auto* d = static_cast<uint8_t*>(dst);
+        for (size_t i = 0; i < n; ++i) {
+            if (!inside(src + i)) return false;
+            Page& g = page[index(src + i)];
+            if (g.guard) return ++guard_touches, g.guard = false, false;  // STATUS_GUARD_PAGE_VIOLATION: the guard is gone
+            if (!g.allocated || !g.committed || !g.readable) return false;
+            g.resident = true;  // a soft fault brings it back
+            d[i] = mem[src + i - at(0)];
+        }
+        return true;
+    }
+    uint32_t classify(uintptr_t a, size_t n) {
+        const uintptr_t stop = a + n;
+        return kiln::hooks::classify_span(a, n, [&](uintptr_t cur, uintptr_t* end) {
+            return kiln::hooks::classify_live(
+                cur, stop, end, types, gen, query_below,
+                [this](uintptr_t f, size_t c, kiln::hooks::PageNow* o) { return ws(f, c, o); },
+                [this](uintptr_t x, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) { return query(x, lo, hi, q); },
+                [this](uintptr_t x) { return ++image_calls, inside(x) ? page[index(x)].image : true; });
+        });
+    }
+    void build() {
+        for (size_t i = 0; i < sizeof mem; ++i) mem[i] = static_cast<uint8_t>(i * 7 + 1);
+        backend.size = sizeof backend;
+        backend.user = this;
+        backend.classify = [](void* u, uintptr_t a, size_t n) -> uint32_t { return static_cast<LivePages*>(u)->classify(a, n); };
+        backend.read = [](void* u, uintptr_t a, void* out, size_t n) -> KilnResult {
+            auto* m = static_cast<LivePages*>(u);
+            auto copy = [m](void* d, uintptr_t s, size_t k) { return m->copy(d, s, k); };
+            auto put = [](void* d, const unsigned char* t, size_t k) { return std::memcpy(d, t, k), true; };
+            return out && n && kiln::hooks::copy_whole(out, a, n, copy, put, kiln::hooks::heap_scratch) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        };
+        backend.write = [](void*, uintptr_t, const void*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    }
+};
+
+void test_read_live_pages() {
+    Fixture f;
+    auto pages = std::make_unique<LivePages>();
+    LivePages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    uint8_t b[16];
+    auto read = [&](uintptr_t a, size_t n) {
+        std::memset(b, 0xee, sizeof b);
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b, n);
+    };
+    auto untouched = [&] { return std::all_of(std::begin(b), std::end(b), [](uint8_t x) { return x == 0xee; }); };
+    auto holds = [&](uintptr_t a, size_t n) { return std::memcmp(b, reinterpret_cast<const void*>(a), n) == 0; };
+    f.turn();
+    // the first read asks VirtualQuery (the allocation is not an image); the next ones only the pages they touch
+    int ok = 0;
+    for (int i = 0; i < 10; ++i) ok += read(p.at(0, 8 * i), 8) == KILN_OK && holds(p.at(0, 8 * i), 8);
+    check(ok == 10 && p.queries == 1 && p.ws_calls == 9, "ten reads of one page: one VirtualQuery, then one QueryWorkingSetEx a read");
+    // every change since is seen at the next read: refused, nothing copied, no guard page ever touched
+    p.page[0].guard = true;
+    check(read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() &&
+              p.page[0].guard,
+          "a guard page since: refused twice, nothing copied, PAGE_GUARD kept");
+    p.page[0].guard = false;
+    p.page[1].readable = false;
+    check(read(p.at(1, 16), 8) == KILN_ERR_UNAVAILABLE && untouched(), "no-access since: refused, nothing copied");
+    p.page[1].readable = true, p.page[1].committed = false;
+    check(read(p.at(1, 16), 8) == KILN_ERR_UNAVAILABLE && untouched(), "decommitted since: refused, nothing copied");
+    p.page[1].committed = true;
+    // a region split: the middle page of three made no-access; the pages beside it still read without VirtualQuery
+    check(read(p.at(2, 8), 8) == KILN_OK && read(p.at(4, 8), 8) == KILN_OK, "pages 2 and 4 read");
+    p.page[3].readable = false;
+    int q0 = p.queries;
+    check(read(p.at(2, 8), 8) == KILN_OK && holds(p.at(2, 8), 8) && read(p.at(4, 8), 8) == KILN_OK && holds(p.at(4, 8), 8) && p.queries == q0,
+          "page 3 made no-access since: pages 2 and 4 still read, no VirtualQuery");
+    check(read(p.at(3, 8), 8) == KILN_ERR_UNAVAILABLE && untouched(), "...page 3 is refused");
+    check(read(p.at(3) - 4, 8) == KILN_ERR_UNAVAILABLE && untouched() && read(p.at(4) - 4, 8) == KILN_ERR_UNAVAILABLE && untouched(),
+          "...a read running into it from either side is refused, nothing copied");
+    p.page[3].readable = true;
+    check(read(p.at(3) - 4, 8) == KILN_OK && holds(p.at(3) - 4, 8), "readable again: a read across the boundary reads");
+    // a read across a page boundary whose second page turned guard: never touched
+    p.page[5].guard = true;
+    check(read(p.at(5) - 4, 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[5].guard, "the second page a guard page since: refused, PAGE_GUARD kept");
+    p.page[5].guard = false;
+    // trimmed (out of the working set): asked of VirtualQuery, read, back in the working set
+    p.page[6].resident = false;
+    q0 = p.queries;
+    check(read(p.at(6, 8), 8) == KILN_OK && holds(p.at(6, 8), 8) && p.queries == q0 + 1 && p.page[6].resident,
+          "a trimmed page: one VirtualQuery, read, back in the working set");
+    check(read(p.at(6, 16), 8) == KILN_OK && p.queries == q0 + 1, "...the next read asks only the page");
+    p.page[6].resident = false, p.page[6].guard = true;
+    check(read(p.at(6, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[6].guard, "a trimmed page made a guard page since: refused, PAGE_GUARD kept");
+    p.page[6].guard = false;
+    // a QueryWorkingSetEx that says valid for a guard page (no Windows seen does): its PAGE_GUARD flag still refuses it
+    p.ws_valid_guard = true, p.page[7].guard = true;
+    check(read(p.at(7, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[7].guard, "a guard page reported valid with PAGE_GUARD: refused, kept");
+    p.ws_valid_guard = false, p.page[7].guard = false;
+    // a failed QueryWorkingSetEx: VirtualQuery, as before
+    p.ws_fails = true;
+    q0 = p.queries;
+    check(read(p.at(7, 8), 8) == KILN_OK && p.queries == q0 + 1, "QueryWorkingSetEx failing: VirtualQuery answers");
+    p.ws_fails = false;
+    // freed since: refused (and the allocation forgotten), then allocated again as a guard page: never touched
+    for (auto& g : p.page) g.allocated = false, g.committed = false;
+    check(read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched(), "the allocation freed since: refused");
+    for (auto& g : p.page) g.allocated = true, g.committed = true, g.guard = true;
+    check(read(p.at(0, 8), 8) == KILN_ERR_UNAVAILABLE && untouched() && p.page[0].guard, "...its addresses a guard page now: refused, kept");
+    for (auto& g : p.page) g.guard = false;
+    check(p.guard_touches == 0, "no read touched a guard page");
+}
+
+// the class's name: game data, another module's when executable now, an image asked again when the memory turned shared,
+// everything asked again when a module loaded or went; Wine's short runs go to VirtualQuery; a long span in batches
+void test_read_live_classes() {
+    auto pages = std::make_unique<LivePages>();
+    LivePages& p = *pages;
+    p.build();
+    check(p.classify(p.at(0, 8), 8) == KILN_GATE_RAW_GAME_DATA && p.queries == 1, "private read/write memory: game data (one VirtualQuery)");
+    check(p.classify(p.at(0, 8), 8) == KILN_GATE_RAW_GAME_DATA && p.queries == 1 && p.ws_calls == 1, "...again: the page only");
+    p.page[0].exec = true;
+    check(p.classify(p.at(0, 8), 8) == KILN_GATE_RAW_OTHER_IMAGE && p.queries == 1, "made executable since: another module's (the page's protection now)");
+    p.page[0].exec = false;
+    check(p.classify(p.at(0, 4090), 12) == KILN_GATE_RAW_GAME_DATA, "a span over two pages: game data");
+    p.page[1].exec = true;
+    check(p.classify(p.at(0, 4090), 12) == KILN_GATE_RAW_OTHER_IMAGE, "...its second page executable: the more restrictive class");
+    p.page[1].exec = false;
+    // an image mapped where the private allocation was (another module's): its pages are shared, so asked again
+    for (auto& g : p.page) g.image = true;
+    const int q0 = p.queries;
+    check(p.classify(p.at(2, 8), 8) == KILN_GATE_RAW_OTHER_IMAGE && p.queries == q0 + 1, "an image where private memory was: asked again, another module's");
+    for (auto& g : p.page) g.image = false;
+    check(p.classify(p.at(2, 8), 8) == KILN_GATE_RAW_GAME_DATA, "private again: game data");
+    // a module loaded or went: what the thread remembered is dropped
+    const int q1 = p.queries;
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q1, "known memory: no VirtualQuery");
+    // review: Windows' page combining shares identical private pages (also ones read often): such a page in no image is
+    // game data without VirtualQuery (one image check), where the shared bit alone asked VirtualQuery's walk every read
+    p.page[2].combined = true;
+    const int ic = p.image_calls;
+    check(p.classify(p.at(2, 8), 8) == KILN_GATE_RAW_GAME_DATA && p.classify(p.at(2, 16), 8) == KILN_GATE_RAW_GAME_DATA &&
+              p.queries == q1 && p.image_calls == ic + 2,
+          "a combined private page (shared, in no image): game data, no VirtualQuery");
+    p.page[2].combined = false;
+    ++p.gen;
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q1 + 1, "a module loaded since: asked again once");
+    // Wine: a run shorter than query_below goes to VirtualQuery
+    p.query_below = uintptr_t{32} << 20;
+    const int q2 = p.queries, w2 = p.ws_calls;
+    p.classify(p.at(2, 8), 8);
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q2 + 2 && p.ws_calls == w2, "Wine, a short run: VirtualQuery each time, no QueryWorkingSetEx");
+    p.query_below = 0;
+    // a span over every page: one QueryWorkingSetEx call per kPageBatch pages, the most restrictive class
+    const int w3 = p.ws_calls;
+    check(p.classify(p.at(0), LivePages::kCount * LivePages::kPage) == KILN_GATE_RAW_GAME_DATA && p.ws_calls - w3 <= 2,
+          "eight pages: game data from one call (kPageBatch 16)");
+    p.page[6].readable = false;
+    check(p.classify(p.at(0), LivePages::kCount * LivePages::kPage) == KILN_GATE_RAW_UNMAPPED, "...one of them no-access: unmapped");
+    p.page[6].readable = true;
+    // RegionTypes: one allocation's runs merge; a freed allocation is forgotten
+    kiln::hooks::RegionTypes<2> t;
+    t.put(0x10000, 0x12000, true);
+    t.put(0x10000, 0x18000, true);
+    const auto* e = t.find(0x17000, 0);
+    check(e && e->lo == 0x10000 && e->hi == 0x18000 && e->priv, "RegionTypes: the same allocation keeps its longer run");
+    t.drop(0x11000);
+    check(!t.find(0x11000, 0), "...dropped when VirtualQuery finds it free or an image");
+    t.put(0x20000, 0x21000, false), t.put(0x30000, 0x31000, false), t.put(0x40000, 0x41000, false);
+    check(!t.find(0x20000, 0) && t.find(0x40000, 0), "...the oldest entry makes room");
+    check(!t.find(0x40000, 7), "...and a new module count drops everything");
+    // review: the least recently used entry makes room, not the oldest (a busy allocation, the game's item data, stays
+    // while the thread reads others: forgotten, its next read paid VirtualQuery's walk of the whole region)
+    kiln::hooks::RegionTypes<2> u;
+    u.put(0x10000, 0x11000, true);
+    u.put(0x20000, 0x21000, true);
+    u.find(0x10800, 0);  // the first one read again
+    u.put(0x30000, 0x31000, true);
+    check(u.find(0x10800, 0) && !u.find(0x20800, 0) && u.find(0x30800, 0), "RegionTypes: the least recently used entry makes room");
+    // an allocation whose addresses another one holds now is gone: its entry is dropped, never found before the new one
+    kiln::hooks::RegionTypes<4> w;
+    w.put(0x50000, 0x60000, true);
+    w.put(0x58000, 0x70000, false);
+    const auto* n = w.find(0x59000, 0);
+    check(!w.find(0x51000, 0) && n && n->lo == 0x58000 && !n->priv, "RegionTypes: a new allocation over a gone one's addresses drops it");
+    w.put(0x58000, 0x62000, false);
+    n = w.find(0x69000, 0);
+    check(n && n->lo == 0x58000 && n->hi == 0x70000, "...the same allocation again keeps its longer run");
+    // without the module count (the loader does not tell): nothing remembered, every read asks VirtualQuery
+    p.gen = 0;
+    const int q4 = p.queries, w4 = p.ws_calls;
+    p.classify(p.at(2, 8), 8);
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q4 + 2 && p.ws_calls == w4, "no module count: VirtualQuery each time, nothing remembered");
+    p.gen = 1;
+}
+
+// ---- module-unload: the module table forgets a module the loader unloads (raw_read_path.h ModuleTable) ------------------
+// A model of a process's images behind classify_one past the exe's sections, through the functions hooks_gate.cpp runs
+// (raw_read_path.h classify_outside, module_lookup, ModuleTable, CallerCache): 64 pages, each free, an image's, private
+// read/write memory or a guard page. `load` maps an image and the loader tells kDllLoaded; an unload tells kDllUnloaded
+// while the image is still mapped, then unmaps it (Windows and Wine: DllMain's detach, the notification, the unmap):
+// `tell_unload` and `unmap`, or `unload` for both. query is classify_queried (VirtualQuery; a guard page unmapped, an image's
+// too; for an image, module_at: the table's, else `ask`, the image's header now, kept unless the table refuses it, and
+// then only the run asked answers), ws QueryWorkingSetEx, image_now MemoryImageInformation, copy the guarded copy (a fault
+// counted; touching a guard page clears its PAGE_GUARD). Each system call holds `mu` (one answer at a time, as the kernel
+// gives it), and `epoch` moves with every change of the pages (the concurrency test: a class asked while it did not move
+// must be the pages' class). Windows' loader: hooks_gate_test.exe.
+struct Loader {
+    struct Mod {
+        uintptr_t lo = 0, hi = 0;
+        bool kiln = false;
+        std::string file;
+    };
+    enum class Kind : uint8_t { free, image, priv, guard };
+    static constexpr size_t kPage = kiln::hooks::kPageSize, kCount = 64;
+    struct Page {
+        Kind kind = Kind::free;
+        size_t image = 0;      // an image's page: its first page
+        bool guarded = false;  // an image's page made a guard page while mapped (VirtualProtect PAGE_GUARD)
+    };
+    struct Image {
+        size_t first = 0, count = 0;
+        std::string file;
+        bool kiln = false;
+    };
+    alignas(4096) uint8_t mem[kPage * kCount] = {};
+    Page page[kCount];
+    std::map<size_t, Image> images;  // by first page
+    kiln::hooks::ModuleTable<Mod> table;
+    kiln::hooks::RegionTypes<16> types;  // this thread's (a reader thread brings its own)
+    std::mutex mu;
+    std::atomic<uint64_t> epoch{0};
+    std::atomic<int> queries{0}, asks{0}, ws_calls{0}, faults{0}, guard_touches{0};
+    std::function<void()> between;  // once, between `ask`'s answer and the table's add: the loader meanwhile
+    KilnGateRawBackend backend{};
+
+    uintptr_t at(size_t p, size_t off = 0) const { return reinterpret_cast<uintptr_t>(mem) + p * kPage + off; }
+    bool inside(uintptr_t a) const { return a >= at(0) && a < at(kCount); }
+    size_t index(uintptr_t a) const { return (a - at(0)) / kPage; }
+
+    // LoadLibrary: the image mapped at page p (n pages), then the loader tells
+    void load(size_t p, size_t n, const std::string& file, bool kiln = false) {
+        {
+            std::lock_guard l(mu);
+            images[p] = Image{p, n, file, kiln};
+            for (size_t i = p; i < p + n; ++i) page[i] = Page{Kind::image, p};
+            ++epoch;
+        }
+        table.note(kiln::hooks::kDllLoaded, at(p), n * kPage, [this](uintptr_t lo) { return mapped_at(lo); });
+    }
+    // FreeLibrary: the loader tells (the image still mapped), then unmaps it
+    void tell_unload(size_t p) {
+        size_t n = 0;
+        {
+            std::lock_guard l(mu);
+            n = images.at(p).count;
+        }
+        table.note(kiln::hooks::kDllUnloaded, at(p), n * kPage, [this](uintptr_t lo) { return mapped_at(lo); });
+    }
+    void unmap(size_t p) {
+        std::lock_guard l(mu);
+        const size_t n = images.at(p).count;
+        images.erase(p);
+        for (size_t i = p; i < p + n; ++i) page[i] = Page{};
+        ++epoch;
+    }
+    void unload(size_t p) { tell_unload(p), unmap(p); }
+    // image_mapped_at: an image still at a tombstone's base
+    bool mapped_at(uintptr_t lo) {
+        std::lock_guard l(mu);
+        return inside(lo) && page[index(lo)].kind == Kind::image;
+    }
+    // VirtualAlloc / VirtualFree of n pages at page p (private memory, guard pages, freed): no loader
+    void set(size_t p, size_t n, Kind k) {
+        std::lock_guard l(mu);
+        for (size_t i = p; i < p + n; ++i) page[i] = Page{k, 0};
+        ++epoch;
+    }
+    Kind kind(uintptr_t a) {
+        std::lock_guard l(mu);
+        return inside(a) ? page[index(a)].kind : Kind::free;
+    }
+    // VirtualProtect of an image's page p: PAGE_GUARD on or off (the image stays mapped)
+    void guard_image_page(size_t p, bool on) {
+        std::lock_guard l(mu);
+        page[p].guarded = on;
+        ++epoch;
+    }
+    bool image_page_guarded(size_t p) {
+        std::lock_guard l(mu);
+        return page[p].kind == Kind::image && page[p].guarded;
+    }
+
+    // image_module: the image holding `a` as the system tells it now (its header's size, its file name)
+    bool ask(uintptr_t a, Mod* out) {
+        ++asks;
+        {
+            std::lock_guard l(mu);
+            if (!inside(a) || page[index(a)].kind != Kind::image) return false;
+            const Image& im = images.at(page[index(a)].image);
+            *out = Mod{at(im.first), at(im.first + im.count), im.kiln, im.file};
+        }
+        if (between) std::exchange(between, nullptr)();
+        return true;
+    }
+    // classify_queried: VirtualQuery (the run of pages like the asked one); an image: module_at's answer
+    uint32_t query(uintptr_t a, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) {
+        ++queries;
+        Kind k = Kind::free;
+        bool guarded = false;
+        size_t s = 0, n = 0;
+        {
+            std::lock_guard l(mu);
+            if (!inside(a)) return *lo = a, *hi = a + kPage, KILN_GATE_RAW_UNMAPPED;
+            const size_t p = index(a);
+            k = page[p].kind;
+            guarded = page[p].guarded;
+            auto same = [&](size_t i) {
+                return page[i].kind == k && page[i].guarded == guarded && (k != Kind::image || page[i].image == page[p].image);
+            };
+            for (s = p; s > 0 && same(s - 1);) --s;
+            for (n = p + 1; n < kCount && same(n);) ++n;
+        }
+        *lo = at(s), *hi = at(n);
+        if (k == Kind::image && !guarded) {  // the page's protection first, an image's too (review-mu)
+            Mod m;
+            bool kept = false;
+            if (kiln::hooks::module_lookup(table, a, &m, &kept, [this](uintptr_t x, Mod* o) { return ask(x, o); })) {
+                if (kept) *lo = m.lo, *hi = m.hi;  // the table's: its whole image
+                else *hi = std::min(*hi, m.hi);    // refused (unloading): only this run, as asked now
+                return m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+            }
+            return KILN_GATE_RAW_OTHER_IMAGE;  // gone meanwhile: what VirtualQuery said
+        }
+        if (k == Kind::priv || k == Kind::guard) q->alloc = at(s), q->kind = kiln::hooks::RegionKind::private_memory;
+        return k == Kind::priv ? KILN_GATE_RAW_GAME_DATA : KILN_GATE_RAW_UNMAPPED;
+    }
+    bool ws(uintptr_t first, size_t count, kiln::hooks::PageNow* out) {
+        ++ws_calls;
+        std::lock_guard l(mu);
+        for (size_t i = 0; i < count; ++i) {
+            const uintptr_t a = first + i * kPage;
+            out[i] = {};
+            if (!inside(a)) continue;
+            const Kind k = page[index(a)].kind;
+            if (k == Kind::priv) out[i] = {true, 0x04u, false};
+            if (k == Kind::image && !page[index(a)].guarded) out[i] = {true, 0x02u, true};  // an image's pages are shared
+        }
+        return true;
+    }
+    bool image_now(uintptr_t a) {
+        std::lock_guard l(mu);
+        return !inside(a) || page[index(a)].kind == Kind::image;
+    }
+    uint32_t classify(uintptr_t a, size_t n, kiln::hooks::RegionTypes<16>& t) {
+        const uintptr_t stop = a + n;
+        return kiln::hooks::classify_span(a, n, [&](uintptr_t cur, uintptr_t* end) {
+            return kiln::hooks::classify_outside(
+                cur, stop, end, table, t, table.gen(), 0, [this](uintptr_t f, size_t c, kiln::hooks::PageNow* o) { return ws(f, c, o); },
+                [this](uintptr_t x, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) { return query(x, lo, hi, q); },
+                [this](uintptr_t x) { return image_now(x); });
+        });
+    }
+    uint32_t classify(uintptr_t a, size_t n) { return classify(a, n, types); }
+    bool in_table(uintptr_t a) const {
+        return table.find(a, [](const Mod&) {});
+    }
+    bool copy(void* dst, uintptr_t src, size_t n) {
+        std::lock_guard l(mu);
+        auto* d = static_cast<uint8_t*>(dst);
+        for (size_t i = 0; i < n; ++i) {
+            if (!inside(src + i)) return ++faults, false;
+            Page& g = page[index(src + i)];
+            if (g.kind == Kind::guard) return ++faults, ++guard_touches, g.kind = Kind::priv, false;  // the guard is gone
+            if (g.guarded) return ++faults, ++guard_touches, g.guarded = false, false;
+            if (g.kind == Kind::free) return ++faults, false;
+            d[i] = mem[src + i - at(0)];
+        }
+        return true;
+    }
+    void build() {
+        for (size_t i = 0; i < sizeof mem; ++i) mem[i] = static_cast<uint8_t>(i * 7 + 1);
+        backend.size = sizeof backend;
+        backend.user = this;
+        backend.classify = [](void* u, uintptr_t a, size_t n) -> uint32_t { return static_cast<Loader*>(u)->classify(a, n); };
+        backend.read = [](void* u, uintptr_t a, void* out, size_t n) -> KilnResult {
+            auto* m = static_cast<Loader*>(u);
+            auto copy = [m](void* d, uintptr_t s, size_t k) { return m->copy(d, s, k); };
+            auto put = [](void* d, const unsigned char* t, size_t k) { return std::memcpy(d, t, k), true; };
+            return out && n && kiln::hooks::copy_whole(out, a, n, copy, put, kiln::hooks::heap_scratch) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        };
+        backend.write = [](void*, uintptr_t, const void*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    }
+};
+
+// FreeLibrary: the module leaves the table, and a read in its old range is asked of the system again (unmapped, then a guard
+// page there, then private memory there), never touched where nothing readable is
+void test_module_unload() {
+    Fixture f;
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    f.g->register_raw(f.svc, &L.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.turn();
+    uint8_t b[8];
+    auto read = [&](uintptr_t a) {
+        std::memset(b, 0xee, sizeof b);
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b, 8);
+    };
+    auto untouched = [&] { return std::all_of(std::begin(b), std::end(b), [](uint8_t x) { return x == 0xee; }); };
+    const uintptr_t x = L.at(9, 64);
+    L.load(8, 4, "gate-unload-mod.dll");
+    check(L.classify(x, 8) == KILN_GATE_RAW_OTHER_IMAGE && L.asks == 1 && L.table.size() == 1,
+          "a DLL's image: another module's, asked once and kept in the module table");
+    int q0 = L.queries;
+    check(L.classify(x, 8) == KILN_GATE_RAW_OTHER_IMAGE && read(x) == KILN_OK && L.queries == q0,
+          "...then answered from the table, no system call");
+    L.unload(8);
+    check(L.table.size() == 0 && !L.in_table(x) && L.table.tombstones() == 1, "FreeLibrary: the module leaves the table (a tombstone over its range)");
+    q0 = L.queries;
+    check(L.classify(x, 8) == KILN_GATE_RAW_UNMAPPED && L.queries == q0 + 1, "a read in its old range asks the system: unmapped");
+    check(L.classify(x, 8) == KILN_GATE_RAW_UNMAPPED && L.queries == q0 + 2, "...every time (nothing remembered)");
+    check(read(x) == KILN_ERR_UNAVAILABLE && untouched() && L.faults == 0, "...the read is refused without touching the memory");
+    L.set(8, 4, Loader::Kind::guard);  // its addresses taken by guard pages (a new thread's stack)
+    check(read(x) == KILN_ERR_UNAVAILABLE && untouched() && L.kind(x) == Loader::Kind::guard && L.guard_touches == 0 && L.faults == 0,
+          "...guard pages there now: refused, PAGE_GUARD kept, never touched");
+    L.set(8, 4, Loader::Kind::priv);  // private memory there now
+    check(L.classify(x, 8) == KILN_GATE_RAW_GAME_DATA && read(x) == KILN_OK && std::memcmp(b, reinterpret_cast<const void*>(x), 8) == 0,
+          "...private memory there now: game data, read");
+    check(L.faults == 0, "no read faulted");
+}
+
+// review-mu: between the notification and the unmap the image is tombstoned and asked of the system at every read. Only the
+// readable run the system tells now answers, never the image to its end: a guard page in it (VirtualProtect PAGE_GUARD) is
+// refused untouched, also by a read that starts on the readable page before it. A module the table keeps: its whole image
+void test_module_unload_window_guard() {
+    Fixture f;
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    f.g->register_raw(f.svc, &L.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.turn();
+    uint8_t b[8];
+    auto read = [&](uintptr_t a) {
+        std::memset(b, 0xee, sizeof b);
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b, 8);
+    };
+    auto untouched = [&] { return std::all_of(std::begin(b), std::end(b), [](uint8_t x) { return x == 0xee; }); };
+    L.load(8, 4, "gate-unload-mod.dll");
+    L.classify(L.at(9, 64), 8);
+    L.tell_unload(8);  // the image still mapped
+    L.guard_image_page(10, true);
+    check(L.classify(L.at(9, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE && read(L.at(9, 64)) == KILN_OK && L.table.size() == 0,
+          "unload window: a readable page of the image: another module's, read, not kept");
+    check(L.classify(L.at(10, 64), 8) == KILN_GATE_RAW_UNMAPPED && read(L.at(10, 64)) == KILN_ERR_UNAVAILABLE && untouched() &&
+              L.image_page_guarded(10) && L.guard_touches == 0,
+          "...a guard page of it: refused, PAGE_GUARD kept, never touched");
+    check(L.classify(L.at(10) - 4, 8) == KILN_GATE_RAW_UNMAPPED && read(L.at(10) - 4) == KILN_ERR_UNAVAILABLE && untouched() &&
+              L.image_page_guarded(10) && L.guard_touches == 0,
+          "...a read from the readable page before it into it: refused, never touched");
+    check(L.classify(L.at(11, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE && read(L.at(11, 64)) == KILN_OK,
+          "...the readable page after it: another module's, read");
+    L.guard_image_page(10, false);
+    L.unmap(8);
+    check(L.classify(L.at(9, 64), 8) == KILN_GATE_RAW_UNMAPPED && L.faults == 0, "...unmapped: unmapped; no read faulted");
+    // a module the table keeps is answered to its image's end (the table's fast path, as before)
+    L.load(20, 2, "kept.dll");
+    check(L.classify(L.at(20, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE && L.in_table(L.at(21)) && L.classify(L.at(21) - 4, 8) == KILN_GATE_RAW_OTHER_IMAGE,
+          "a module the table keeps: its whole image from the table");
+}
+
+// The loader tells the unload before it unmaps the image: a lookup in between finds an image there and must not add it to the
+// table again; nor may an answer asked before an unload (and a load at the same base) since
+void test_module_readd() {
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    const uintptr_t x = L.at(9, 64);
+    L.load(8, 4, "gate-unload-mod.dll");
+    L.classify(x, 8);
+    L.tell_unload(8);  // the notification: the image still mapped
+    const int a0 = L.asks;
+    check(L.classify(x, 8) == KILN_GATE_RAW_OTHER_IMAGE && L.asks == a0 + 1 && L.table.size() == 0,
+          "between the notification and the unmap: the image's class from the system, not kept in the table");
+    check(L.classify(x, 8) == KILN_GATE_RAW_OTHER_IMAGE && L.asks == a0 + 2 && L.table.size() == 0, "...asked again at the next read");
+    L.unmap(8);
+    check(L.classify(x, 8) == KILN_GATE_RAW_UNMAPPED && !L.in_table(x), "unmapped since: unmapped, no entry left behind");
+    // Kiln's own image keeps its class in that window (from the system now)
+    L.load(40, 2, "kiln-gate-own.dll", true);
+    const uintptr_t k = L.at(40, 64);
+    check(L.classify(k, 8) == KILN_GATE_RAW_KILN_IMAGE, "a Kiln image: Kiln's");
+    L.tell_unload(40);
+    check(L.classify(k, 8) == KILN_GATE_RAW_KILN_IMAGE && !L.in_table(k), "...told unloading, still mapped: still Kiln's, not kept");
+    L.unmap(40);
+    check(L.classify(k, 8) == KILN_GATE_RAW_UNMAPPED, "...unmapped: unmapped");
+    // an answer asked before the notification and added after it
+    L.load(20, 4, "b.dll");
+    const uintptr_t y = L.at(20, 64);
+    L.between = [&] { L.tell_unload(20); };
+    check(L.classify(y, 8) == KILN_GATE_RAW_OTHER_IMAGE && L.table.size() == 0,
+          "an image asked about before its unload was told, added after: not kept");
+    L.unmap(20);
+    check(L.classify(y, 8) == KILN_GATE_RAW_UNMAPPED && !L.in_table(y), "...unmapped: unmapped");
+    // the same with a load at that base since (the tombstone gone): the answer is the older image's
+    L.load(20, 4, "b.dll");
+    L.between = [&] { L.unload(20), L.load(20, 2, "c.dll"); };
+    L.classify(y, 8);
+    check(L.table.size() == 0, "an image asked about before an unload and a load at its base since: not kept");
+    uintptr_t hi = 0;
+    std::string file;
+    L.classify(y, 8);
+    L.table.find(y, [&](const Loader::Mod& m) { hi = m.hi, file = m.file; });
+    check(hi == L.at(22) && file == "c.dll", "...the image there now is kept at its next read (its own size and name)");
+    check(L.classify(L.at(23, 64), 8) == KILN_GATE_RAW_UNMAPPED, "...past its end: unmapped (not the older image's range)");
+}
+
+// a load over the range clears its tombstone: the new module's image is answered from the table again
+void test_module_load_again() {
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    const uintptr_t x = L.at(9, 64);
+    L.load(8, 4, "gate-unload-mod.dll");
+    L.classify(x, 8);
+    L.unload(8);
+    check(L.table.tombstones() == 1, "unloaded: one tombstone");
+    L.load(8, 4, "gate-unload-mod.dll");
+    check(L.table.tombstones() == 0, "loaded again at the same range: the tombstone is gone");
+    const int a0 = L.asks;
+    check(L.classify(x, 8) == KILN_GATE_RAW_OTHER_IMAGE && L.asks == a0 + 1 && L.table.size() == 1, "...its first read asks and keeps it");
+    const int q0 = L.queries;
+    check(L.classify(x, 8) == KILN_GATE_RAW_OTHER_IMAGE && L.queries == q0, "...the next ones are the table's again (no system call)");
+    // a module loaded over part of an unloaded one's range clears its tombstone too
+    L.unload(8);
+    L.load(10, 4, "d.dll");
+    check(L.table.tombstones() == 0, "a module loaded over part of the range: the tombstone is gone");
+    check(L.classify(L.at(8, 64), 8) == KILN_GATE_RAW_UNMAPPED && L.classify(L.at(11, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE &&
+              L.in_table(L.at(11)) && !L.in_table(L.at(8)),
+          "...its pages are its image, kept; the rest of the old range unmapped");
+}
+
+// at most 64 tombstones: the oldest makes room, which drops only the guard against an add, never brings an entry back
+void test_module_tombstones() {
+    using Table = kiln::hooks::ModuleTable<Loader::Mod>;
+    Table t;
+    auto gone = [](uintptr_t) { return false; };  // every unloaded image unmapped since
+    auto base = [](size_t i) { return uintptr_t{0x10000000} + i * 0x100000; };
+    for (size_t i = 0; i < 70; ++i) {
+        t.add(Loader::Mod{base(i), base(i) + 0x10000, false, "m.dll"}, t.gen());
+        t.note(kiln::hooks::kDllUnloaded, base(i), 0x10000, gone);
+    }
+    check(t.tombstones() == 64, "70 unloads: 64 tombstones");
+    check(!t.entombed(base(0)) && !t.entombed(base(5) + 8) && t.entombed(base(6)) && t.entombed(base(69) + 0xfff8),
+          "...the 6 oldest made room");
+    check(t.size() == 0 && !t.find(base(0), [](const Loader::Mod&) {}), "...no entry came back with them");
+    check(t.add(Loader::Mod{base(0), base(0) + 0x10000, false, "m.dll"}, t.gen()) == Table::Added::kept,
+          "an evicted tombstone no longer refuses an add over its range");
+    check(t.add(Loader::Mod{base(10), base(10) + 0x10000, false, "m.dll"}, t.gen()) == Table::Added::tombstoned &&
+              t.add(Loader::Mod{base(10) + 0xf000, base(10) + 0x20000, false, "m.dll"}, t.gen()) == Table::Added::tombstoned,
+          "...a live one still does, also for an image that overlaps part of it");
+    check(t.add(Loader::Mod{base(80), base(80) + 0x10000, false, "m.dll"}, t.gen() - 1) == Table::Added::moved,
+          "an answer asked before the last load or unload is not kept");
+    const uint64_t g = t.gen();
+    t.note(kiln::hooks::kDllLoaded, base(10), 0x10000, gone);
+    check(t.tombstones() == 63 && !t.entombed(base(10)) && t.gen() == g + 1, "a load clears the tombstones over its range and moves the generation");
+    t.note(0, 0, 0, gone);
+    check(t.gen() == g + 2 && t.tombstones() == 63, "a notification of anything else moves the generation only");
+    Table u;
+    u.note(kiln::hooks::kDllUnloaded, base(1), 0, gone);  // no size told
+    check(u.entombed(base(1)) && !u.entombed(base(1) + 1), "an unload without its size: a tombstone over its base");
+}
+
+// review-mu: the loader tells a FreeLibrary's dependencies before it unmaps the module itself (win1 probe, Windows 11: mshtml.dll's
+// 18 unloads, up to 4 images told and still mapped at once). With every tombstone slot in use the oldest tombstone whose
+// image is gone makes room (`mapped`: the image still at the tombstone's base, VirtualQuery on Windows), oldest first; only
+// when every image is still mapped does the oldest go. 65 unloads of images still mapped and 1 of an image gone since
+void test_module_tombstone_eviction() {
+    using Table = kiln::hooks::ModuleTable<Loader::Mod>;
+    Table t;
+    auto base = [](size_t i) { return uintptr_t{0x10000000} + i * 0x100000; };
+    std::set<uintptr_t> mapped;
+    int asked = 0;
+    auto still = [&](uintptr_t lo) { return ++asked, mapped.count(lo) != 0; };
+    auto unload = [&](size_t i) {
+        mapped.insert(base(i));  // told while still mapped
+        t.note(kiln::hooks::kDllUnloaded, base(i), 0x10000, still);
+    };
+    for (size_t i = 0; i < 64; ++i) unload(i);
+    mapped.erase(base(10));  // #10 unmapped since; the other 63 still mapped
+    check(t.tombstones() == 64 && asked == 0, "64 unloads: 64 tombstones, no image asked about while a slot was free");
+    unload(64);
+    check(t.tombstones() == 64 && !t.entombed(base(10)) && t.entombed(base(0)) && t.entombed(base(64)),
+          "a 65th unload: the tombstone whose image is gone makes room, not the oldest (still mapped)");
+    check(t.add(Loader::Mod{base(0), base(0) + 0x10000, false, "top.dll"}, t.gen()) == Table::Added::tombstoned,
+          "...so an add of the oldest image, still mapped, is still refused");
+    unload(65);
+    check(t.tombstones() == 64 && !t.entombed(base(0)) && t.entombed(base(1)) && t.entombed(base(65)),
+          "a 66th unload with every image still mapped: the oldest makes room");
+}
+
+// module_caller's memory (raw_read_path.h CallerCache): forgotten when the generation moves, never a module the table did
+// not keep
+void test_module_caller_cache() {
+    kiln::hooks::CallerCache<int> c;
+    int mod = 1, unknown = 2;
+    const uint64_t g = 5;
+    check(!c.find(0x1800, g), "nothing remembered at first");
+    c.found(0x1800, g, true, true, 0x1000, 0x2000, &mod);
+    check(c.find(0x1900, g) == &mod, "a module's caller remembered for its image");
+    check(!c.find(0x1900, g + 1), "...forgotten when the generation moves (a module loaded or went)");
+    c.found(0x1900, g + 1, true, false, 0x1000, 0x2000, &mod);
+    check(!c.find(0x1900, g + 1), "a module the table did not keep (unloading): not remembered");
+    c.found(0x9000, g + 1, false, false, 0, 0, &unknown);
+    check(c.find(0x9000, g + 1) == &unknown && !c.find(0x9008, g + 1), "code outside every module: that return address remembered");
+    check(!c.find(0x9000, g + 2), "...forgotten when the generation moves");
+    kiln::hooks::CallerCache<int> z;
+    z.find(0x1800, 0);
+    z.found(0x1800, 0, true, true, 0x1000, 0x2000, &mod);
+    z.found(0x9000, 0, false, false, 0, 0, &unknown);
+    check(z.find(0x1900, 0) == &mod && !z.find(0x9000, 0), "the loader not telling (generation 0): the module kept, code outside it not");
+    // module_caller's order through the model: the generation first, then the table; the unload told before the unmap
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    L.load(8, 4, "gate-native-mod.dll");
+    kiln::hooks::CallerCache<int> t;
+    auto caller = [&](uintptr_t a) {
+        const uint64_t gen = L.table.gen();
+        if (int* hit = t.find(a, gen)) return hit;
+        Loader::Mod m;
+        bool kept = false;
+        const bool known = kiln::hooks::module_lookup(L.table, a, &m, &kept, [&](uintptr_t x, Loader::Mod* o) { return L.ask(x, o); });
+        int* who = known ? &mod : &unknown;
+        t.found(a, gen, known, kept, m.lo, m.hi, who);
+        return who;
+    };
+    const uintptr_t ra = L.at(9, 16);
+    check(caller(ra) == &mod && caller(ra + 8) == &mod, "a return address in a DLL: its module's caller");
+    L.tell_unload(8);
+    check(caller(ra) == &mod, "...told unloading: still its module's (the image is still there)");
+    L.unmap(8);
+    L.set(8, 4, Loader::Kind::priv);  // JIT code there now
+    check(caller(ra) == &unknown, "...unmapped, other code there now: outside every module, not the gone module's");
+}
+
+// a reader against the loader: four threads classify addresses in and around a DLL's image while the loader loads it,
+// tells its unload, unmaps it and puts private memory or guard pages there, 300 times. A class asked while the pages did not
+// change must be theirs (an image's: another module's; private: game data; free or guard: unmapped), and once the image is
+// unmapped the table has no entry for it, then or later (an add in flight refused)
+void test_module_concurrency() {
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> reads{0}, checked{0}, wrong{0};
+    std::vector<std::thread> readers;
+    for (int r = 0; r < 4; ++r)
+        readers.emplace_back([&, r] {
+            kiln::hooks::RegionTypes<16> types;
+            std::mt19937 rng(1234u + static_cast<unsigned>(r));
+            while (!stop.load()) {
+                const size_t p = 6 + rng() % 12;  // pages 6-17: the image is 8-15
+                const uintptr_t a = L.at(p, (rng() % 500) * 8);
+                uint64_t e0 = 0;
+                Loader::Kind k = Loader::Kind::free;
+                {
+                    std::lock_guard l(L.mu);
+                    e0 = L.epoch.load();
+                    k = L.page[p].kind;
+                }
+                const uint32_t cls = L.classify(a, 8, types);
+                if (L.epoch.load() == e0) {
+                    const uint32_t want = k == Loader::Kind::image  ? KILN_GATE_RAW_OTHER_IMAGE
+                                          : k == Loader::Kind::priv ? KILN_GATE_RAW_GAME_DATA
+                                                                    : KILN_GATE_RAW_UNMAPPED;
+                    ++checked;
+                    if (cls != want) ++wrong;
+                }
+                ++reads;
+            }
+        });
+    auto settle = [&] {  // every reader gets a few reads in
+        const uint64_t r0 = reads.load();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (reads.load() < r0 + 16 && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+    };
+    int stale = 0;
+    for (int i = 0; i < 300; ++i) {
+        L.load(8, 8, "x.dll");
+        settle();
+        L.tell_unload(8);
+        settle();  // readers between the notification and the unmap
+        L.unmap(8);
+        stale += L.in_table(L.at(8)) || L.in_table(L.at(15, 4000));
+        settle();
+        stale += L.in_table(L.at(8)) || L.in_table(L.at(15, 4000));
+        L.set(8, 8, i % 2 ? Loader::Kind::priv : Loader::Kind::guard);
+        settle();
+        L.set(8, 8, Loader::Kind::free);
+    }
+    stop = true;
+    for (auto& t : readers) t.join();
+    check(stale == 0 && L.table.broken() == 0, "300 unloads under four readers: no entry for an unmapped image, then or later (" +
+                                                   std::to_string(stale) + "), none found under a tombstone (" +
+                                                   std::to_string(L.table.broken()) + ")");
+    check(wrong == 0 && checked > 1000, "...every class asked while the pages held still was theirs (" + std::to_string(wrong) + " of " +
+                                            std::to_string(checked.load()) + " wrong)");
+}
+
 // Codex R3-02: the strict budget checks for a free slot before a read takes one. Budget 1: worker A takes the slot and its
 // copy is held, then fails; worker B, tried while A holds the slot, is refused and counted only past the budget. Once A's
 // failed copy gave its slot back, a valid read answers (it was refused: B's refused try had taken a slot of its own, so
@@ -1587,6 +2361,16 @@ int main() {
     test_read_batches();
     test_read_page_changes();
     test_read_scratch_and_destination();
+    test_read_live_pages();
+    test_read_live_classes();
+    test_module_unload();
+    test_module_unload_window_guard();
+    test_module_readd();
+    test_module_load_again();
+    test_module_tombstones();
+    test_module_tombstone_eviction();
+    test_module_caller_cache();
+    test_module_concurrency();
     test_strict_slot_refund();
     test_strict_refused_query();
     test_soft_refund_keeps_others();

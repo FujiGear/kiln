@@ -67,11 +67,24 @@ pub fn from_value(v: Value) -> Result<Export> {
     Ok(e)
 }
 
-/// The entries that hold a field (`<registry>.<field>`): its value is there and not null. None when the export has no such
-/// registry (it cannot say).
+/// The entries that hold a field (`<registry>.<field>`): its value is there and not null. A list leaf returns one indexed
+/// id (`game:cast[2]`) per present element, so config-kind counts cover every event, not just every ability. None when the
+/// export has no such registry (it cannot say).
 pub fn holders(e: &Export, qualified: &str) -> Option<Vec<String>> {
     let (registry, field) = qualified.split_once('.')?;
     let entries = e.registries.get(registry)?;
+    if let Some((list, leaf)) = field.split_once("[].") {
+        let mut out = Vec::new();
+        for (id, fields) in entries {
+            let Some(elements) = fields.get(list).and_then(Value::as_array) else { continue };
+            for (index, element) in elements.iter().enumerate() {
+                if element.get(leaf).is_some_and(|x| !x.is_null()) {
+                    out.push(format!("{id}[{index}]"));
+                }
+            }
+        }
+        return Some(out);
+    }
     Some(entries.iter().filter(|(_, v)| v.get(field).is_some_and(|x| !x.is_null())).map(|(k, _)| k.clone()).collect())
 }
 
@@ -244,6 +257,19 @@ pub(crate) mod tests {
                            "game:b": {"size": 5, "tier": "high", "speed": 0.8, "glow": true},
                            "game:fresh": {"size": 3}},
                "balance": {"game:balance": {"gear.seed": 11, "gear.creep": 0.15, "gear.armorOffset": 23, "gear.armorGradient": 15, "mode": "x"}}})
+    }
+
+    #[test]
+    fn list_field_holders_are_present_indexed_elements() {
+        let e = export(NEW, "1", "none", json!({"abilities": {
+            "game:cast": {"length": 2.0, "buffs": [{"duration": 0}, {"duration": null}, {"duration": 3.0}],
+                          "impulses": [{"upright.y": 0.0}, {"upright.y": null}]},
+            "game:empty": {"buffs": []}, "game:none": {"buffs": [{"duration": null}]}
+        }}));
+        assert_eq!(holders(&e, "abilities.buffs[].duration").unwrap(), ["game:cast[0]", "game:cast[2]"]);
+        assert_eq!(holders(&e, "abilities.impulses[].upright.y").unwrap(), ["game:cast[0]"]);
+        assert_eq!(holders(&e, "abilities.length").unwrap(), ["game:cast"], "plain fields keep entry ids");
+        assert!(holders(&e, "unknown.buffs[].duration").is_none());
     }
 
     #[test]

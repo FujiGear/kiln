@@ -73,7 +73,7 @@ internal static partial class NpcSpeechEngine
     private static int _floodWarned;
     // Host: the peers whose snapshots went again once they had a player (peer id -> that player), and the tick count
     // the sweep runs on. A 31.33-31.35 or dev.32 beta client drops what arrives at Ready while it is still loading.
-    private static readonly Dictionary<uint, uint> Resent = new();
+    private static readonly Dictionary<uint, (object? Connection, uint Player)> Resent = new();
     private static ulong _ticks;
     internal const int ResendEvery = 25;
 
@@ -358,31 +358,23 @@ internal static partial class NpcSpeechEngine
     {
         if (!IsHost) return;
         IReadOnlyList<SpeechPeer> peers = DialogPeers();
-        List<uint> due;
+        var due = new List<SpeechPeer>();
         lock (Gate)
         {
             if (peers.Count == 0 && Resent.Count == 0) return;
-            due = ResendDue(peers.Select(p => (p.Id, (uint)PlayerOf(p).Value)), Resent);
+            var present = new HashSet<uint>();
+            foreach (var peer in peers)
+            {
+                present.Add(peer.Id);
+                var player = (uint)PlayerOf(peer).Value;
+                if (player == 0 || (Resent.TryGetValue(peer.Id, out var was) &&
+                    ReferenceEquals(was.Connection, peer.Net) && was.Player == player)) continue;
+                Resent[peer.Id] = (peer.Net, player);
+                due.Add(peer);
+            }
+            foreach (var gone in Resent.Keys.Where(k => !present.Contains(k)).ToList()) Resent.Remove(gone);
         }
-        foreach (var id in due)
-            if (peers.FirstOrDefault(p => p.Id == id) is { } peer) Resend(peer);
-    }
-
-    /// <summary>The peers due a resend: those with a player not served with that player yet (the same peer id with
-    /// another player is a new join); peers that are gone are forgotten.</summary>
-    internal static List<uint> ResendDue(IEnumerable<(uint Peer, uint Player)> peers, Dictionary<uint, uint> served)
-    {
-        var due = new List<uint>();
-        var present = new HashSet<uint>();
-        foreach (var (peer, player) in peers)
-        {
-            present.Add(peer);
-            if (player == 0 || (served.TryGetValue(peer, out var was) && was == player)) continue;
-            served[peer] = player;
-            due.Add(peer);
-        }
-        foreach (var gone in served.Keys.Where(k => !present.Contains(k)).ToList()) served.Remove(gone);
-        return due;
+        foreach (var peer in due) Resend(peer);
     }
 
     private static void Resend(SpeechPeer peer)

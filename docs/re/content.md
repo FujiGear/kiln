@@ -829,3 +829,53 @@ worldtables) can nevertheless have consumed definitions already; a later OnLoad 
 There is no demonstrated single hook after all live registries populate but before every cooker/resource consumer.
 ResourceInit return is too late for merges inside it. Hosted/joined ordering and first-start activation of every
 content kind were not run; the pre-entry definition-only barrier and commit protocol stay in dossier chapter 08.
+
+## Loot-roll context (EMBER #13, dev.32.2)
+
+**Static evidence only**, server 26430253 (`f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2`)
+and client 26430625 (`5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77`). Addresses below are RVAs.
+No executable was run for this qualification. `native/services/content/tests/loot_sigdb_test.py` checks both builds.
+
+| Operation | Server | Client |
+|---|---:|---:|
+| Accepted-interaction producer | `0x1ab520` | `0x40a220` |
+| Container generation | `0x16ccb0` | `0x3c9170` |
+| Context-built seam, container +0xdb | `0x16cd8b` | `0x3c924b` |
+| Shared context builder | `0x16c1d0` | `0x3c8690` |
+| Rolled-stack builder | `0x16b5f0` | `0x3c7ab0` |
+
+The completed context is inline at **RBP-0x80**, not the pointer stored in that first slot. Generation inputs are
+in R13; their first u32 is the scene-node id. Context fields +0x3c0/+0x3c4/+0x3c8/+0x3cc are float base, offset,
+range minimum and range maximum. The shared builder applies the scene-node, default-label and additional-label
+tables; its final merge call ends at +0x166, before its sole return to the seam. The stack builder reads those
+four fields at +0x23/+0x2f/+0x9b/+0xa4 and computes the randomized level before the item's own later level clamp.
+
+The producer retains the accepted event's **host-field pointer** in R13. Container generation saves that incoming
+R13 at **[game RSP+0x3508]** before reusing the register for generation inputs: source = u32[saved], guest/opener =
+u32[saved-4]. The event metadata places hostEntityId at +0xc and guestEntityId at +8. Guest need not be a player.
+The initial level in this path comes from the **host container's Level**, not an opener/flame query. Several
+tables may contribute; an incoming scene-node id is not the registry's world-table resource id.
+
+Server-only provenance: the producer retains its RCX ProgramContext in R14 at +0x25, calls IterBegin at +0x28 and
+keeps R14 through its direct container call at +0x731. Container generation does not overwrite R14 before the seam;
+the shared builder saves/restores it. kiln.loot reads that context's job, resolves `items/JobStorage`, and admits
+only storage.kind 0 (not prediction 1 or client 2), including on a hosting client. No process-side/session guess
+or unscoped global interaction origin is used. The static test checks this register chain on both pinned builds.
+
+The producer compares the current node-generation version with spawnedLootVersion and skips generation when
+equal. Therefore this is **new random-context generation**, not every inventory opening. Opened bodies carrying a
+RandomLootContainer share this path; fixed/default inventories, destruction loot and autonomous pickup spawners do
+not. Source is the rolling container, not automatically the original dead enemy.
+
+Implementation: sigdb's `content/LootContextBuilt` and `content.loot_roll` qualify the entry, immediate builder call,
+consumer reads and captured displacements. Missing/ambiguous patterns or a changed layout leave the capability off.
+`native/services/content/loot_roll.cpp` publishes kiln.loot v1; the empty path is one atomic load. The callback sees
+the final context after table composition and writes only changed floats, with ordered listeners, finite-value
+validation, SEH rollback per listener and owner retirement. Kiln.Content's `Content.OnRoll` uses a default-context
+unmanaged thunk with numeric subscription ids; successful handlers commit their copied values, and admission closes
+before unlisten/unload. The host's existing unload steps defer OnUnload while a job handler remains in flight.
+
+**Not established statically:** which corpse branches every enemy archetype selects, actual OS-thread scheduling,
+real chest/body level changes, replication/UI, multiplayer contention, or compatibility with other native hooks.
+Native host tests simulate listener faults; the Windows SEH boundary is cross-built, not exercised under Wine.
+Managed fake-table tests verify callback values, exceptions, capability reporting and unload races, not live play.

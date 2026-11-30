@@ -204,8 +204,10 @@ void registry_live_discard(uint64_t ticket);
 bool registry_live_build_report();
 // exclude_mod (kiln.internal.registry read_pass, review4 NS5): the value without that mod's own registry rows.
 // world (dev.32): a pass prepared off the world thread reads on any thread, in that world only (KILN_ERR_UNAVAILABLE in another).
+// null_reason (review-abil): for a null read, why it is null (an entry without the field; a timing moment every event of which
+// a list edit sets: "every event of this moment is set by a list edit (<mod>)").
 KilnResult registry_live_read(const std::string& registry, const std::string& id, const std::string& field, std::string* out,
-                              const std::string& exclude_mod = {}, uint64_t world = 0);
+                              const std::string& exclude_mod = {}, uint64_t world = 0, std::string* null_reason = nullptr);
 RegistryLiveStatus registry_live_status();
 // How many times the base's composition index for live changes was built in this process (tests: never at install, once at the
 // first live change's need).
@@ -228,6 +230,8 @@ extern uint64_t (*g_registry_now_ms)();
 // under it, so the game keeps the stacks a save holds whole (registry/saves.h "stackCut"); false + *why: not available
 // (the edit is refused for that entry). Tests replace it.
 extern bool (*g_registry_stack_guard)(std::string* why);
+// The independent item-level upper-clamp guard; the same refusal contract as the stack guard.
+extern bool (*g_registry_level_guard)(std::string* why);
 // The owner of the registry's layers (created on first use).
 KilnOwner registry_owner();
 // G4 (the Gate's Content front-ends, code_frontend.h): the Kiln field a member path of an entry of registry is one to one on this

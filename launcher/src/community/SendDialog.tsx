@@ -10,7 +10,7 @@ import * as api from "../api/commands";
 import type { KnownAction, ReportDraft, ReportPreview } from "../api/commands";
 import { useT } from "../i18n";
 import { Banner, Button, Cones, Field, KeyValue, Modal, Skeleton, StatusPill, TextArea, TextInput, fmtBytes, toast } from "../ui";
-import { INVITE, errKind, openInDiscord, refreshCommunity, useCommunity, useCommunityUi, useSendOpen } from "./state";
+import { INVITE, errKind, openInDiscord, refreshCommunity, sendsAnonymously, showReport, useCommunity, useCommunityUi, useSendOpen } from "./state";
 import { KINDS, discordWords, kindKey, rateText, versionsLine } from "./parts";
 import { ReportContentsView, SummaryText, leftOutText, replacedInAll, replacedText } from "../components/ReportContents";
 
@@ -35,6 +35,11 @@ export function SendDialog() {
   const d = s.draft;
   const st = useCommunity();
   const acct = st.data?.account ?? null;
+  const [forceAnon, setForceAnon] = useState(false);
+  const anon = forceAnon || sendsAnonymously(acct);
+  const [notify, setNotify] = useState(true);
+  useEffect(() => { if (anon && d.zip === "public") ui.setDraft({ zip: "team" }); }, [anon, d.zip]);
+  const signIn = () => { useSendOpen.setState({ open: false }); ui.openSignIn(true); };
   // other mods' logs the player left out ("What's in this report"): each change prepares the report again
   const [exclude, setExclude] = useState<string[]>([]);
   const prep = useQuery({ queryKey: ["community", "prepare", s.session, exclude], queryFn: () => api.communityReportPrepare(s.target, s.from, exclude), staleTime: Infinity, gcTime: 30 * 60_000,
@@ -54,13 +59,16 @@ export function SendDialog() {
   useEffect(() => { if (s.step === "write") setTimeout(() => lineRef.current?.focus(), 60); }, [s.step]);
   const draft = (x: Partial<ReportDraft>) => ui.setDraft(x);
   const close = () => ui.closeSend();
-  const send = async (zip = d.zip) => {
+  const send = async (zip = d.zip, withoutDiscord = anon) => {
     if (!p) return;
     setBusy(true); setErr(null);
     try {
-      const post = await api.communityReportSend(p.prepared, { ...d, zip });
-      ui.setDraft({ zip });
-      ui.setSend({ step: "sent", sentUrl: post.url });
+      const audience = withoutDiscord && zip === "public" ? "team" : zip;
+      const post = withoutDiscord
+        ? await api.communityReportSendAnonymous(p.prepared, { ...d, zip: audience }, notify)
+        : await api.communityReportSend(p.prepared, { ...d, zip: audience });
+      ui.setDraft({ zip: audience });
+      ui.setSend({ step: "sent", sentUrl: post.url, sentAnon: withoutDiscord ? post.id : null });
       void refreshCommunity(qc);
     } catch (e) {
       const kind = errKind(e) ?? "relay";
@@ -75,11 +83,16 @@ export function SendDialog() {
   if (s.step === "sent") {
     return (
       <Modal open onClose={close} title={t("community.send.sent.title")} width={560}
-        footer={<><Button onClick={close}>{t("common.close")}</Button><Button variant="primary" onClick={() => { if (s.sentUrl) openInDiscord(s.sentUrl); close(); }}>{t("community.send.sent.open")}</Button></>}>
+        footer={<><Button onClick={close}>{t("common.close")}</Button><Button variant="primary" onClick={() => { close(); if (s.sentAnon) showReport(s.sentAnon); else if (s.sentUrl) openInDiscord(s.sentUrl); }}>{t(s.sentAnon ? "community.send.sent.showReports" : "community.send.sent.open")}</Button></>}>
         <div className="k-stack" style={{ gap: 10 }} data-testid="kc-sent">
-          <p className="kc-p">{t("community.send.sent.text", { title: d.title })}</p>
+          <p className="kc-p">{t(s.sentAnon ? "community.send.sent.anonText" : "community.send.sent.text", { title: d.title })}</p>
           <p className="kc-p">{t(`community.send.sent.${d.zip === "team" ? "team" : d.zip === "public" ? "public" : "none"}`)}</p>
-          <p className="kc-p k-muted">{t("community.send.sent.replies")}</p>
+          <p className="kc-p k-muted">{t(s.sentAnon ? "community.send.sent.anonReplies" : "community.send.sent.replies")}</p>
+          {s.sentAnon && <>
+            {notify && <p className="kc-p k-muted">{t("community.send.sent.anonNotify")}</p>}
+            <p className="kc-p">{t("community.reports.noAnswer")}</p>
+            <Button onClick={() => open(INVITE)}>{t("community.join")}</Button>
+          </>}
         </div>
       </Modal>
     );
@@ -118,14 +131,13 @@ export function SendDialog() {
 
   // check what is sent
   const zipLabel = p ? t("community.send.check.zipHint", { size: fmtBytes(p.size), count: p.files.length }) : "";
-  const canSend = !!acct;
+  const off = anon && (st.data?.anonOff || err?.kind === "anon_off");
   return (
     <Modal open onClose={close} title={t("community.send.check.title")} width={680} locked={busy}
       footer={<>
         <Button onClick={() => { setErr(null); ui.setSend({ step: "write" }); }} disabled={busy}>{t("common.back")}</Button>
-        {canSend
-          ? <Button variant="primary" loading={busy} disabled={!st.data?.online || !p || stale} data-testid="kc-send-now" onClick={() => send()}>{t("community.send.check.send")}</Button>
-          : <Button variant="primary" data-testid="kc-send-signin" onClick={() => { useSendOpen.setState({ open: false }); ui.openSignIn(true); }}>{t("community.send.check.signInToSend")}</Button>}
+        {anon && !acct && <Button variant={off ? "primary" : "secondary"} disabled={busy} data-testid="kc-send-signin" onClick={signIn}>{t("community.send.check.signInInstead")}</Button>}
+        {!off && <Button variant="primary" loading={busy} disabled={!st.data?.online || !p || stale || !st.data} data-testid={anon ? "kc-send-anon" : "kc-send-now"} onClick={() => send()}>{t(anon ? "community.send.check.sendAnon" : "community.send.check.send")}</Button>}
       </>}>
       {prep.error ? <Banner tone="err" title={t("community.send.err.prepareTitle")}>{(prep.error as { message?: string }).message ?? ""}</Banner> : !p ? <Skeleton lines={5} /> : (
         <div className="k-stack kc-check" style={{ gap: 16 }} data-testid="kc-check">
@@ -141,7 +153,7 @@ export function SendDialog() {
                 [t("community.send.check.versions"), <span className="kc-versions">{versionsLine(p.versions)}</span>],
               ]} />
             </div>
-            <span className="k-hint">{acct ? `${t("community.send.check.as", { name: acct.name })}. ` : ""}{t("community.send.check.publicHint")}</span>
+            <span className="k-hint">{!anon && acct ? `${t("community.send.check.as", { name: acct.name })}. ` : ""}{t(anon ? "community.send.check.anonPublicHint" : "community.send.check.publicHint")}</span>
           </section>
           <section className="kc-block">
             <div className="kc-block-head">
@@ -162,7 +174,7 @@ export function SendDialog() {
             )}
             <div className="kc-who" role="radiogroup" aria-label={t("community.send.check.who")}>
               <div className="k-label">{t("community.send.check.who")}</div>
-              {(["team", "public", "none"] as const).map((z) => (
+              {(anon ? ["team", "none"] as const : ["team", "public", "none"] as const).map((z) => (
                 <label key={z} className={"kc-radio" + (d.zip === z ? " on" : "")}>
                   <input type="radio" name="kc-zip" value={z} checked={d.zip === z} onChange={() => draft({ zip: z })} />
                   <span><span className="kc-radio-title">{t(`community.send.check.${z === "team" ? "team" : z === "public" ? "everyone" : "noZip"}`)}</span>
@@ -173,9 +185,11 @@ export function SendDialog() {
             <span className="k-hint">{t("community.send.check.redacted")}</span>
           </section>
           <div ref={errRef} className="k-stack" style={{ gap: 8 }} data-testid="kc-send-state">
-            {!canSend && <Banner tone="info" title={t("community.account.out")}>{t("community.send.check.signInHint")}</Banner>}
+            {anon && !off && <Banner tone="info" title={t("community.send.check.anonTitle")} actions={<Button size="s" onClick={() => open(INVITE)}>{t("community.join")}</Button>}>{t(acct ? "community.send.check.anonMember" : "community.send.check.anonText")}</Banner>}
+            {anon && <label className="kc-tick"><input type="checkbox" className="k-check" data-testid="kc-anon-notify" checked={notify} disabled={busy} onChange={(e) => setNotify(e.target.checked)} /> {t("community.send.check.notify")}</label>}
+            {off && <SendError err={{ kind: "anon_off", detail: {} }} anon size={p.size} retry={() => {}} sendWithout={() => {}} sendAnon={() => {}} save={save} recheck={() => {}} signIn={!acct ? signIn : undefined} />}
             {!err && st.data && !st.data.online && <Banner tone="warn" title={t("community.send.err.offlineTitle")} actions={<Button size="s" onClick={save}>{t("community.send.err.saveReport")}</Button>}>{t("community.send.err.offline")}</Banner>}
-            {err && <SendError err={err} size={p.size} retry={() => send()} sendWithout={() => send("none")} save={save} recheck={async () => {
+            {err && !off && <SendError err={err} anon={anon} signIn={!acct ? signIn : undefined} sendAnon={() => { setForceAnon(true); setErr(null); }} size={p.size} retry={() => send()} sendWithout={() => send("none")} save={save} recheck={async () => {
               const a = await api.communityCheckMember().catch(() => null);
               await refreshCommunity(qc);
               if (a?.member) setErr(null); else toast.info(t("community.send.err.stillNot"));
@@ -205,10 +219,16 @@ function Known({ known, onAction }: { known: NonNullable<ReportPreview["known"]>
   );
 }
 
-function SendError({ err, size, retry, sendWithout, save, recheck }: { err: NonNullable<SendErr>; size: number; retry: () => void; sendWithout: () => void; save: () => void; recheck: () => void }) {
+function SendError({ err, size, retry, sendWithout, sendAnon, save, recheck, signIn, anon }: { err: NonNullable<SendErr>; size: number; retry: () => void; sendWithout: () => void; sendAnon: () => void; save: () => void; recheck: () => void; signIn?: () => void; anon: boolean }) {
   const t = useT();
   const d = err.detail;
   switch (err.kind) {
+    case "anon_off":
+      return <Banner tone="info" title={t("community.send.err.anonOffTitle")} actions={<>
+        <Button size="s" onClick={() => open(INVITE)}>{t("community.join")}</Button>
+        {signIn && <Button size="s" onClick={signIn}>{t("community.account.signIn")}</Button>}
+        <Button size="s" onClick={save}>{t("community.send.err.saveReport")}</Button>
+      </>}>{t("community.send.err.anonOff")}</Banner>;
     case "offline":
       return <Banner tone="warn" title={t("community.send.err.offlineTitle")} actions={<Button size="s" onClick={save}>{t("community.send.err.saveReport")}</Button>}>{t("community.send.err.offline")}</Banner>;
     case "signin":
@@ -216,11 +236,12 @@ function SendError({ err, size, retry, sendWithout, save, recheck }: { err: NonN
     case "not_member":
       return <Banner tone="info" title={t("community.send.err.notMemberTitle")} actions={<>
         <Button size="s" onClick={() => open(INVITE)}>{t("community.join")}</Button>
+        <Button size="s" onClick={sendAnon}>{t("community.send.check.sendAnon")}</Button>
         <button type="button" className="k-link" onClick={recheck}>{t("community.send.err.joined")}</button>
       </>}>{t("community.send.err.notMember")}</Banner>;
     case "rate_limited":
       return <Banner tone="warn" title={t("community.send.err.rateTitle")} actions={d.last ? <Button size="s" onClick={() => openInDiscord(String(d.last))}>{t("community.send.err.openLast")}</Button> : undefined}>
-        {rateText(d)}</Banner>;
+        {rateText(d, anon)}</Banner>;
     case "too_big":
       return <Banner tone="warn" title={t("community.send.err.bigTitle")} actions={<>
         <Button size="s" onClick={sendWithout}>{t("community.send.err.sendWithout")}</Button>

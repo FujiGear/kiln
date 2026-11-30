@@ -14,7 +14,7 @@ bool valid_identifier(const char* p, size_t n) {
     return true;
 }
 
-const char* text_problem(const char* p, size_t n, size_t max) {
+const char* text_problem(const char* p, size_t n, size_t max, bool allow_controls) {
     if (n > max) return "text is longer than 128 bytes of UTF-8";
     if (n && !p) return "text has a length but no bytes";
     size_t i = 0;
@@ -45,7 +45,7 @@ const char* text_problem(const char* p, size_t n, size_t max) {
         }
         if ((len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000)) return "text is not UTF-8 (overlong form)";
         if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return "text is not UTF-8 (no such code point)";
-        if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) return "text has a control character (one line, no U+0000-001F or U+007F-009F)";
+        if (!allow_controls && (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f))) return "text has a control character (one line, no U+0000-001F or U+007F-009F)";
         i += len;
     }
     return nullptr;
