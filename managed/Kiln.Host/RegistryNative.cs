@@ -39,6 +39,8 @@ internal unsafe struct RegistryLiveReply
         fixed (byte* p = Reason)
         {
             var length = 0; while (length < 192 && p[length] != 0) ++length;
+            // A successful opposite-side-only submission is a no-op: native retired its empty draft, not a retained change.
+            if (Outcome == 0 && Accepted == 0 && Refused == 0 && Skipped == 0) handle = 0;
             return new(Outcome, Accepted, Refused, Skipped, World, Generation, handle, Encoding.UTF8.GetString(p, length));
         }
     }
