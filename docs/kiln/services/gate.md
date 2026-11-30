@@ -262,6 +262,12 @@ kiln.world registers the Gate's frame back-end (frame leases read its component 
 - **A declared ECS program is its mod's write slot** (owner answer Q6): its writes inside its update (declared write slots,
   `write_other`, the command buffer) apply in the step as they always did, never queued again; kiln.world counts them per
   program, read through `frame[world].programSlots`.
+- **An unmarked write is the same slot's.** `EntityView.WriteUnmarked<T>` (since 0.2.0-dev.32.2) writes a component of a
+  program's write list inside a wrap's or a declared program's stage without the game's save and replication mark: the
+  kind of write the game's own programs make to components that are neither saved nor sent (`HookShotTargeting`,
+  `HookShot`). It is a one-time write in the step like every other write of that stage (decision 9: the game carries on
+  from it), with nothing journaled, held or reverted, because nothing of it is saved; `ComponentWrittenEvent` still names
+  the mod. Components the game saves or sends take `Write<T>`, which marks them.
 - **Old paths** keep their behaviour and are told to the Gate under their owner: a tracked write of CurrentTransform (World.Write*,
   World.SetTransformScale, a native write_submit) is noted (ONCE, revertible with compare-before-write) for each typed field
   whose bytes it named and changed; a mod's `teleport()` is a noted action.

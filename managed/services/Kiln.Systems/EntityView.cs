@@ -77,6 +77,22 @@ public unsafe ref struct EntityView
     public readonly ref T Write<T>(string component) where T : unmanaged =>
         ref Unsafe.AsRef<T>(Need(component, true, sizeof(T), out _, out _, out _));
 
+    /// <summary>The entity's <paramref name="component"/> to write (a write list of the program) without the save and
+    /// replication mark: a reference into the game's storage, as <see cref="Write{T}"/> gives, but the game's MarkWritten is
+    /// never asked for, in any world. For the components the game's own programs write unmarked, which are neither saved nor
+    /// sent to players (their write record has no tracker; in the server world <c>HookShotTargeting</c> and
+    /// <c>HookShot</c>, for instance, where <see cref="Write{T}"/> throws because the write cannot be marked). It is a one-time
+    /// write in the step, like any write of a stage: the game's programs carry on from the new bytes, nothing is kept or put
+    /// back, and the stage's change still raises <see cref="ComponentWrittenEvent"/> in the next step. On a component the
+    /// game saves or sends, the change reaches neither the save nor the players until the next marked write of that
+    /// component (a <see cref="Write{T}"/> of it, also later in the same stage, or the game's own): use
+    /// <see cref="Write{T}"/> there. Since 0.2.0-dev.32.2.</summary>
+    /// <typeparam name="T">The component's layout; at most the component's reflected size.</typeparam>
+    /// <exception cref="InvalidOperationException">The program does not write it; an optional one the entity lacks;
+    /// <typeparamref name="T"/> is larger than the component on this build.</exception>
+    public readonly ref T WriteUnmarked<T>(string component) where T : unmanaged =>
+        ref Unsafe.AsRef<T>(Need(component, true, sizeof(T), out _, out _, out _, mark: false));
+
     /// <summary>An attribute component the program writes (<c>"Fuel"</c>, <c>"Health"</c>, <c>"Stamina"</c>): its slots,
     /// written like <see cref="Write{T}"/>; <see cref="Attribute32.Changed"/> runs the game's formulas after a change.</summary>
     /// <exception cref="ArgumentException">Not an attribute write slot, or its value storage is outside the component.</exception>
@@ -151,7 +167,7 @@ public unsafe ref struct EntityView
         return new Attribute32(p, size, _slice, _iter, list, index, component).Values;
     }
 
-    private readonly byte* Need(string component, bool write, int want, out int list, out int index, out int size)
+    private readonly byte* Need(string component, bool write, int want, out int list, out int index, out int size, bool mark = true)
     {
         ArgumentException.ThrowIfNullOrEmpty(component);
         var t = SystemsNative.T;
@@ -162,10 +178,10 @@ public unsafe ref struct EntityView
                 : $"{_ctx.Program} does not list {component} (its lists: {_ctx.Lists.Describe(false)})");
         list = at >> 16;
         index = at & 0xFFFF;
-        return Slot(list, index, component, write, want, out size);
+        return Slot(list, index, component, write, want, out size, mark);
     }
 
-    private readonly byte* Slot(int list, int index, string component, bool write, int want, out int size)
+    private readonly byte* Slot(int list, int index, string component, bool write, int want, out int size, bool mark = true)
     {
         var t = SystemsNative.T;
         if (t == null) throw new InvalidOperationException($"{_ctx.Program}: kiln.world is not here");
@@ -183,7 +199,7 @@ public unsafe ref struct EntityView
         if (want > reflected)
             throw new InvalidOperationException($"{component} is {reflected} bytes on this build; the layout asked is {want}");
         size = reflected != 0 ? (int)reflected : want;
-        if (write) _ctx.Touch(t, _slice, _iter, _entity, list, index, p, size, component);
+        if (write) _ctx.Touch(t, _slice, _iter, _entity, list, index, p, size, component, mark);
         return p;
     }
 }
@@ -382,6 +398,7 @@ internal sealed unsafe class ViewContext
         public byte* Ptr;
         public string Component;
         public bool Kept;      // its bytes before are in _before
+        public bool Marked;    // the save and replication mark was asked for (false: only WriteUnmarked wrote it so far)
         public uint WatchIndex;  // 07 S7: a component a watch may cover on this entity (kiln_component_changes.h index), 0 none
     }
 
@@ -425,9 +442,10 @@ internal sealed unsafe class ViewContext
         _spare = this;
     }
 
-    // A write through a view: mark once per entity and component, keep the bytes before.
+    // A write through a view: mark once per entity and component (unless an unmarked write, WriteUnmarked), keep the bytes
+    // before. A marked write of a slot an unmarked one touched first in the stage is marked then.
     internal void Touch(SystemsNative.Table* t, SystemsNative.Slice* s, ulong* iter, uint entity, int list, int index,
-        byte* p, int size, string component)
+        byte* p, int size, string component, bool mark = true)
     {
         if (entity != _entity || _count == 0)
         {
@@ -435,17 +453,16 @@ internal sealed unsafe class ViewContext
             _entity = entity;
         }
         for (var i = 0; i < _count; i++)
-            if (_recs[i].List == list && _recs[i].Index == index) return;
-        var rc = t->GameSliceMark(s, iter, list, index);
-        if (rc == SystemsNative.InvalidArgument)
-            throw new InvalidOperationException($"{Program}: {component} is not one of its write slots");
-        // The prediction storage and a client world (since 0.2.0-dev.29.18): kiln.world answers Unavailable for a write
-        // record without a tracker. The engine builds the prediction storage's records without one, and the game's own
-        // update there writes without MarkWritten when the record has none; nothing there is saved or sent. So the write
-        // goes ahead unmarked, as the game's own (docs/re/world.md, "The prediction storage recomputes the stance").
-        // The server world is unchanged: a write it cannot mark is refused.
-        if (rc != SystemsNative.Ok && !(_local && rc == SystemsNative.Unavailable))
-            throw new InvalidOperationException($"{Program}: {component} could not be marked for save and replication (result {rc})");
+            if (_recs[i].List == list && _recs[i].Index == index)
+            {
+                if (mark && !_recs[i].Marked)
+                {
+                    Mark(t, s, iter, list, index, component);
+                    _recs[i].Marked = true;
+                }
+                return;
+            }
+        if (mark) Mark(t, s, iter, list, index, component);
         if (_count == _recs.Length) Array.Resize(ref _recs, _count * 2);
         var at = _used;
         var watchIndex = _watching ? ComponentChanges.WatchedIndex(entity, component) : 0u;
@@ -456,7 +473,28 @@ internal sealed unsafe class ViewContext
             new ReadOnlySpan<byte>(p, size).CopyTo(_before.AsSpan(_used));
             _used += size;
         }
-        _recs[_count++] = new Rec { List = list, Index = index, Size = size, At = at, Ptr = p, Component = component, Kept = keep, WatchIndex = watchIndex };
+        _recs[_count++] = new Rec
+        {
+            List = list, Index = index, Size = size, At = at, Ptr = p, Component = component, Kept = keep, Marked = mark,
+            WatchIndex = watchIndex,
+        };
+    }
+
+    // The game's MarkWritten for the slot (kiln.world's game_slice_mark): throws when it cannot be marked in the server world.
+    private void Mark(SystemsNative.Table* t, SystemsNative.Slice* s, ulong* iter, int list, int index, string component)
+    {
+        var rc = t->GameSliceMark(s, iter, list, index);
+        if (rc == SystemsNative.InvalidArgument)
+            throw new InvalidOperationException($"{Program}: {component} is not one of its write slots");
+        // The prediction storage and a client world (since 0.2.0-dev.29.18): kiln.world answers Unavailable for a write
+        // record without a tracker. The engine builds the prediction storage's records without one, and the game's own
+        // update there writes without MarkWritten when the record has none; nothing there is saved or sent. So the write
+        // goes ahead unmarked, as the game's own (docs/re/world.md, "The prediction storage recomputes the stance").
+        // The server world is unchanged: a write it cannot mark is refused (WriteUnmarked, since 0.2.0-dev.32.2, is the
+        // explicit write without the mark: it never comes here).
+        if (rc != SystemsNative.Ok && !(_local && rc == SystemsNative.Unavailable))
+            throw new InvalidOperationException($"{Program}: {component} could not be marked for save and replication (result {rc}); " +
+                "WriteUnmarked writes a component that is neither saved nor sent without the mark");
     }
 
     // The stage is done with the entity: its changed components go to the tick thread.

@@ -657,6 +657,18 @@ writing its `SlotAttachment`, and a server wrap of `equipment_visuals`). **[seen
   program in the same process reported no fault. Since then Kiln.Systems writes such a slot unmarked outside the
   server world, as the game's own update does there. **[seen]**
 
+### The server world's write records without a tracker (0.2.0-dev.32.2, EMBER #17; server 26430253) [static] [seen]
+- The server's IterNext (`0x65e610`, the same code as the client's `0x9c2780`: the pattern at server `0x65e73b` / client
+  `0x9c28ab` matches once in each exe) fills a write record's `[5]`, the tracker `MarkWritten` takes, with
+  `storage + 0x7bc030` only when the job's write entry has byte `+0xc` or `+0xd` set (and the job's tracking context is
+  not null); otherwise `[5]` is 0 (`0x65e7dc`..`0x65e7f3`). So in the server world too, a component whose write entry
+  sets neither byte has no tracker: the game's own write helpers then skip `MarkWritten`, and nothing of that write is
+  saved or sent. **[static]**
+- EMBER (JaceTheGrayOne, dev.30.4, a hosted world) saw kiln.world answer `KILN_ERR_UNAVAILABLE` for a server-world wrap's
+  writes of `HookShotTargeting` and `HookShot`, its answer for exactly such a record; other components marked in the same
+  process. **[seen]** `EntityView.WriteUnmarked<T>` (Kiln.Systems) writes such a slot without asking for the mark;
+  `Write<T>` still refuses a server-world write it cannot mark.
+
 ### Only a real client proves
 - That a mod's managed client program registers into a client world, runs, and its `SlotAttachment` write moves a
   weapon on screen for its first time (guided checks `programs.client-visual`, `14-client-world-programs`).

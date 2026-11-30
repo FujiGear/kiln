@@ -287,6 +287,75 @@ public sealed unsafe class SystemsTests
         wrap.Dispose();
     }
 
+    // EMBER #17 (0.2.0-dev.32.2): a server-world wrap of the hookshot's programs writes HookShotTargeting and HookShot, which
+    // the game's own programs write unmarked (their write records have no tracker: neither saved nor sent). Write<T> refuses
+    // there ("could not be marked ... (result 3)"); WriteUnmarked<T> is the explicit write without the save and replication
+    // mark: never asks for it, so nothing can refuse it, and the stage's change is still raised as ComponentWrittenEvent.
+    [Theory]
+    [InlineData(SystemsNative.Unavailable)]
+    [InlineData(SystemsNative.Ok)]
+    public void An_unmarked_write_in_the_server_world_never_asks_for_the_mark_and_still_raises_the_change(int markResult)
+    {
+        using var w = new FakeWorld();
+        w.MarkResult = markResult;
+        var mod = NewMod("hookshot");
+        var events = new List<ComponentWrittenEvent>();
+        using var sub = Events.On<ComponentWrittenEvent>(events.Add);
+        var wrap = InMod(mod, () => Systems.Wrap("fuel_setup").Wrap!);
+        wrap.AfterEach((ref EntityView e) =>
+        {
+            e.WriteUnmarked<FuelBlock>("Fuel").Current = 7;
+            e.WriteUnmarked<FuelBlock>("keen::ecs::Fuel").Current += 1;  // the same slot
+        });
+        w.Call(w.Wraps[0]);
+        for (var r = 0; r < 3; r++) Assert.Equal(8, *(int*)(w.Fuel + 16 * r + 8));
+        Assert.False(w.Wraps[0].Gone);
+        Assert.Equal(0, wrap.Stats.Faults);
+        Assert.Equal(0, w.MarkCalls);  // never asked: no save or replication mark
+        Assert.Empty(w.Marks);
+        ProgramWrap.Poll();
+        Assert.Equal(3, events.Count);
+        Assert.All(events, e => Assert.Equal("hookshot/wrap:fuel_setup", e.Writer));
+        Assert.Equal(8, BitConverter.ToInt32(events[0].Result.After.Span[8..]));
+        wrap.Dispose();
+    }
+
+    [Fact]
+    public void A_marked_write_after_an_unmarked_one_of_the_same_slot_still_marks_it_once()
+    {
+        using var w = new FakeWorld();
+        var wrap = Systems.Wrap("fuel_setup").Wrap!;
+        wrap.AfterEach((ref EntityView e) =>
+        {
+            e.WriteUnmarked<FuelBlock>("Fuel").Current = 1;
+            e.Write<FuelBlock>("Fuel").Current += 1;           // marked now
+            e.Write<FuelBlock>("Fuel").Current += 1;           // once per entity and component
+            e.WriteUnmarked<FuelBlock>("Fuel").Current += 1;   // stays marked
+        });
+        w.Call(w.Wraps[0]);
+        Assert.Equal(new (ulong, int, int)[] { (0, 4, 0), (1, 4, 0), (2, 4, 0) }, w.Marks);
+        for (var r = 0; r < 3; r++) Assert.Equal(4, *(int*)(w.Fuel + 16 * r + 8));
+        Assert.Equal(0, wrap.Stats.Faults);
+        wrap.Dispose();
+    }
+
+    [Fact]
+    public void An_unmarked_write_of_a_slot_the_program_only_reads_is_refused_as_a_write()
+    {
+        using var w = new FakeWorld();
+        var wrap = Systems.Wrap("fuel_setup").Wrap!;
+        string? why = null;
+        wrap.AfterEach((ref EntityView e) =>
+        {
+            try { e.WriteUnmarked<long>("CurrentTransform"); }
+            catch (InvalidOperationException x) { why ??= x.Message; }
+        });
+        w.Call(w.Wraps[0]);
+        Assert.Contains("does not write CurrentTransform", why);
+        Assert.Equal(0, w.MarkCalls);
+        wrap.Dispose();
+    }
+
     [Fact]
     public void A_prediction_write_with_a_tracker_is_marked_and_other_mark_failures_still_refuse_it()
     {
