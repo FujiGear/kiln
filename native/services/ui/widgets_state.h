@@ -6,6 +6,7 @@
 // widgets_core.cpp draws with these, tests/widgets_test.cpp checks them.
 #pragma once
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -39,7 +40,7 @@ inline constexpr float kCompactControlH = 38;
 // tabs (.demo-tabs, .tab)
 inline constexpr float kTabsH = 46, kTabsPadX = 8, kTabGap = 20, kTabPadX = 4, kTabRule = 2;
 // badge (.badge)
-inline constexpr float kBadgePadX = 9, kBadgePadY = 4, kBadgeGap = 7, kBadgeText = 17, kBadgeGlyph = 11;
+inline constexpr float kBadgePadX = 9, kBadgePadY = 4, kBadgeGap = 7, kBadgeText = 17, kBadgeLine = 1.12f, kBadgeGlyph = 11;
 // key / value pair (.pair)
 inline constexpr float kPairH = 42, kPairGap = 18;
 // divider (.divider)
@@ -192,29 +193,41 @@ inline float step_by(float v, int n, float lo, float hi, float step) {
 }
 inline float fraction(float v, float lo, float hi) {
     sane_range(lo, hi);
-    return hi > lo ? std::clamp((v - lo) / (hi - lo), 0.0f, 1.0f) : 0.0f;
+    if (std::isnan(v) || !(hi > lo)) return 0.0f;  // a NaN value: the knob at the start, never NaN coordinates
+    const float f = (v - lo) / (hi - lo);
+    return std::isnan(f) ? 0.0f : std::clamp(f, 0.0f, 1.0f);
 }
 inline float at_fraction(float f, float lo, float hi, float step) {
     sane_range(lo, hi);
     return snap(lo + std::clamp(f, 0.0f, 1.0f) * (hi - lo), lo, hi, step);
 }
-// A printf format with exactly one float conversion (%f %F %e %E %g %G %a %A, flags, width, precision; no '*') and any
-// "%%": the slider's value text. Anything else is refused (a mod's format string never reaches snprintf unchecked).
+// A printf format with exactly one float conversion (%f %F %e %E %g %G %a %A; flags; a width and a precision of at most
+// two digits each; no '*', no length modifier) and any "%%", shorter than kFormatMax bytes, no NUL anywhere: the slider's
+// value text. Anything else is refused (a mod's format string never reaches snprintf unchecked: an invalid one ends the
+// game's process through the CRT's invalid parameter handler, a huge width or precision stalls the frame). Kiln.Ui's
+// wrapper applies the same rule; native plugins reach this one.
+inline constexpr size_t kFormatMax = 64;
 inline bool format_ok(const char* f, size_t n) {
-    if (!f) return false;
+    if (!f || !n || n >= kFormatMax) return false;
+    if (std::memchr(f, '\0', n)) return false;
+    auto is = [](char c, const char* set) { return c != '\0' && std::strchr(set, c) != nullptr; };
+    auto digits = [&](size_t& i) {  // at most two
+        size_t k = 0;
+        while (i < n && f[i] >= '0' && f[i] <= '9') ++i, ++k;
+        return k <= 2;
+    };
     int conversions = 0;
     for (size_t i = 0; i < n; ++i) {
-        if (f[i] == '\0') return false;
         if (f[i] != '%') continue;
         if (++i >= n) return false;
         if (f[i] == '%') continue;
-        while (i < n && std::strchr("-+ #0", f[i])) ++i;
-        while (i < n && f[i] >= '0' && f[i] <= '9') ++i;
+        while (i < n && is(f[i], "-+ #0")) ++i;  // repeated flags are harmless; the length bounds them
+        if (!digits(i)) return false;
         if (i < n && f[i] == '.') {
             ++i;
-            while (i < n && f[i] >= '0' && f[i] <= '9') ++i;
+            if (!digits(i)) return false;
         }
-        if (i >= n || !std::strchr("fFeEgGaA", f[i])) return false;
+        if (i >= n || !is(f[i], "fFeEgGaA")) return false;
         ++conversions;
     }
     return conversions == 1;
@@ -223,8 +236,8 @@ inline bool format_ok(const char* f, size_t n) {
 inline size_t format_value(char* out, size_t cap, const char* fmt, size_t fmt_len, float v, float step) {
     if (!out || !cap) return 0;
     int r = -1;
-    if (fmt && fmt_len && fmt_len < 64 && format_ok(fmt, fmt_len)) {
-        char f[64];
+    if (fmt && fmt_len && format_ok(fmt, fmt_len)) {
+        char f[kFormatMax];  // format_ok: fmt_len < kFormatMax
         std::memcpy(f, fmt, fmt_len);
         f[fmt_len] = '\0';
 #if defined(__GNUC__)
@@ -269,8 +282,9 @@ inline bool parse_number(const char* s, size_t n, float* out) {
         while (i < n && k < sizeof buf - 1 && s[i] >= '0' && s[i] <= '9') buf[k++] = s[i++];
     }
     buf[k] = '\0';
-    const double v = std::strtod(buf, nullptr);
-    if (!std::isfinite(v)) return false;
+    double v = std::strtod(buf, nullptr);  // an overflow is HUGE_VAL: the end of a float's range below
+    if (std::isnan(v)) return false;
+    v = std::clamp(v, -static_cast<double>(FLT_MAX), static_cast<double>(FLT_MAX));  // a double past FLT_MAX is not cast
     *out = static_cast<float>(v);
     return true;
 }
@@ -369,6 +383,8 @@ inline const char* hint_key(uint32_t action) {
 }
 // The game's glyph field for an action (inputAssets.gamepadButtons.<family>.<field>; the D-pad and sticks are the
 // xbox family's, shared by all).
+// TODO(integration): only the flat stand-in (widgets_list_flat.cpp) still uses hint_pad_field / hint_art_path; B2's hint
+// bar draws kiln.ui.theme's pad_glyph. Delete both (and their widgets_test.cpp checks) with the stand-in.
 inline const char* hint_pad_field(uint32_t action, bool* shared) {
     if (shared) *shared = false;
     switch (action) {

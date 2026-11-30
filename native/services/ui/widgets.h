@@ -31,6 +31,37 @@ void widgets_note_scroll(uint32_t region);
 enum class Specimen : int { None = 0, Hover, Pressed, Focused };
 void widgets_specimen(Specimen s, bool open = false);
 
+// ---- unwinding what a callback left open ----
+// A mod that throws (or returns) between panel_begin and panel_end, or list_begin and list_end, leaves a child window open:
+// Kiln's End() for its window would then end that child instead, and the next window would draw inside the wrong one.
+// widgets_mark() notes what is open now; widgets_unwind(mark) ends, innermost first, the lists and panels opened since and
+// still open (each as list_end / panel_end would), and the plain child windows (kiln.ui's begin_child) left open above the
+// mark's window, so the mark's window is the current one again when it can be. A mark is for the frame it was taken in
+// (another frame's does nothing). Render thread, inside the overlay frame.
+struct WidgetsMark {
+    int frame = -1;             // ImGui's frame count when taken
+    uint64_t panel_serial = 0;  // panels opened after it have a larger serial
+    int lists = 0;              // lists_open() then
+    const void* window = nullptr;  // the current ImGuiWindow then
+    size_t windows = 0;         // kiln.ui windows begun then (widgets_window_begun)
+};
+WidgetsMark widgets_mark();
+void widgets_unwind(const WidgetsMark& mark);
+// kiln.ui's native window begin and end (draw_slots.h t_begin / t_end, which Kiln.Ui's windows and screens use): a mark
+// taken after ImGui::Begin, unwound before ImGui::End. ui.cpp also unwinds around each frame callback (guarded_frame).
+void widgets_window_begun();
+void widgets_window_ending();
+
+// ---- lane B2's list stack, for widgets_unwind (widgets_list.cpp; trivial stand-ins in widgets_list_flat.cpp) ----
+// lists_open: how many lists are open now: list_begin answered true and list_end has not been called, in this frame (a
+//   list of an earlier frame never counts). Render thread; 0 outside a frame.
+// lists_end_to: ends open lists, innermost first, until `depth` remain open, each exactly as list_end(nullptr) ends it
+//   (its child window and everything list_begin pushed), but only while that list's child window is the current window:
+//   it stops at the first one that is not (widgets_unwind then ends the child window in the way and calls it again).
+//   depth >= lists_open(): nothing. Render thread.
+int lists_open();
+void lists_end_to(int depth);
+
 // ---- the toolkit the widgets draw with (widgets_core.cpp) ----
 namespace w {
 

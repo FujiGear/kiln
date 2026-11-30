@@ -115,6 +115,16 @@ bool guarded_frame(KilnUiFrameFn fn, const KilnUiFrame* f, void* user) {
         return false;
     }
 }
+// What a frame callback left open (kiln.ui.widgets' panels and lists, child windows; widgets.h), ended after it, under the
+// same guard: after a faulted callback ImGui's state is whatever the fault left.
+bool guarded_unwind(const WidgetsMark* m) {
+    __try {
+        widgets_unwind(*m);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 
 void apply_style(float scale) {
     style_apply_base(scale);  // the looks at this scale (style.cpp); windows that push nothing get the player's
@@ -325,7 +335,9 @@ bool build_frame(float width, float height, float dpi) {
         CallbackLifetime::Invocation invocation(s.get());
         auto* outer = t_callback;
         t_callback = s.get();
-        const bool ok = guarded_frame(s->fn, &f, s->user);
+        const WidgetsMark mark = widgets_mark();
+        const bool ran = guarded_frame(s->fn, &f, s->user);
+        const bool ok = guarded_unwind(&mark) && ran;  // unwound after a fault too
         t_callback = outer;
         if (!ok) {
             s->active.store(false, std::memory_order_release);
@@ -646,6 +658,18 @@ KilnResult KILN_CALL t_chat_search(KilnUiChatSearch* io) {
     if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
     return chat_search_io(io);
 }
+// A window's begin and end (Kiln.Ui's windows and screens, native plugins): kiln.ui.widgets' mark after the begin, unwound
+// before the end, so a callback that threw with a panel, a list or a child window open does not make this End() end that
+// child instead of the window, nor the next window draw inside it (widgets.h, 0.2.0-dev.32.2).
+bool KILN_CALL t_window_begin(KilnStr title, bool* open, uint32_t flags) {
+    const bool shown = t_begin(title, open, flags);
+    if (in_frame()) widgets_window_begun();
+    return shown;
+}
+void KILN_CALL t_window_end() {
+    if (in_frame()) widgets_window_ending();
+    t_end();
+}
 // The Kiln shell's Back stack (0.2.0-dev.32.2, back_key.h): Kiln.Ui's call only, renewed each frame.
 KilnResult KILN_CALL t_claim_back() {
     if (caller_is_plugin(_ReturnAddress())) return KILN_ERR_UNAVAILABLE;
@@ -769,7 +793,7 @@ const KilnUiApi kTable = {
     {sizeof(KilnUiApi), KILN_UI_VERSION},
     &t_status, &t_subscribe_frame, &t_subscribe_key, &t_unsubscribe, &t_set_demand, &t_set_capture, &t_set_menu,
     &t_set_menu_key, &t_key_name,
-    &t_begin, &t_end, &t_text, &t_text_colored, &t_text_wrapped, &t_text_disabled, &t_button, &t_small_button,
+    &t_window_begin, &t_window_end, &t_text, &t_text_colored, &t_text_wrapped, &t_text_disabled, &t_button, &t_small_button,
     &t_checkbox, &t_slider_float, &t_slider_int, &t_input_text, &t_collapsing_header, &t_tree_node, &t_tree_pop,
     &t_selectable, &t_separator, &t_separator_text, &t_same_line, &t_spacing, &t_push_id, &t_pop_id,
     &t_set_next_window_pos, &t_set_next_window_size, &t_set_next_window_bg_alpha, &t_progress_bar, &t_begin_table,

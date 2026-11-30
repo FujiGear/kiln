@@ -25,6 +25,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "font_metrics.h"
 #include "game_art.h"
 #include "text_glyphs.h"
 #include "theme.h"
@@ -54,9 +55,13 @@ ws::Anim& anim_of(ImGuiID id) {
     return a;
 }
 
+// place()'s rectangle, for the next widget of the same frame and window only: one a mod set and never used (it threw, or
+// drew nothing) does not move another window's widget, nor the next frame's
 struct Place {
     bool on = false;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    int frame = -1;
+    ImGuiWindow* window = nullptr;
 };
 Place g_place;
 Specimen g_specimen = Specimen::None;
@@ -69,6 +74,7 @@ int g_pointer_frame = -1;
 struct Seen {
     float y = 0;
     double moved = -1e9;
+    int frame = 0;  // the frame it was last looked at
 };
 std::unordered_map<ImGuiID, Seen> g_scrolls;
 std::unordered_map<uint32_t, double> g_noted;
@@ -77,8 +83,23 @@ std::unordered_map<uint32_t, double> g_noted;
 int g_find_frame = -1;
 // a slider's value being typed (one at a time)
 char g_edit_buf[64];
-// panels open now (panel_end without a begin does nothing)
-int g_panels = 0;
+// The panels open now: the child window each panel_begin opened, innermost last, this frame only. panel_end closes the
+// innermost one only while it is the current window, so an unbalanced pair (a mod that threw between them, Kiln having
+// ended its window) never ends another window's child or a window itself; entries whose window has ended are dropped.
+// widgets_unwind ends the ones a callback left open (serial: the order they opened in; lists: lists_open() then).
+struct Panel {
+    ImGuiWindow* window;
+    uint64_t serial;
+    int lists;
+};
+std::vector<Panel> g_panels;
+int g_panels_frame = -1;
+uint64_t g_panel_serial = 0;
+constexpr size_t kMaxPanels = 32;  // nested panels in one frame; deeper ones draw nothing (panel_begin false)
+// kiln.ui's native windows begun this frame (t_begin), each with the mark its t_end unwinds to
+std::vector<WidgetsMark> g_window_marks;
+// the scroll clocks' entries are pruned once a frame (the rule looks back 200 ms; a closed window's entry goes)
+int g_scrolls_frame = -1;
 
 double ui_ms() { return ImGui::GetTime() * 1000.0; }  // ImGui time: the harness steps it too
 
@@ -98,8 +119,15 @@ ImU32 im(uint32_t rgba, float alpha) {
     return IM_COL32((rgba >> 24) & 0xffu, (rgba >> 16) & 0xffu, (rgba >> 8) & 0xffu, static_cast<int>(a + 0.5f));
 }
 
+// An id's bytes up to its first NUL (a NUL-terminated copy hashes no further).
+size_t id_bytes(KilnStr s) {
+    if (!s.ptr || !s.len) return 0;
+    const void* nul = std::memchr(s.ptr, '\0', s.len);
+    return nul ? static_cast<size_t>(static_cast<const char*>(nul) - s.ptr) : s.len;
+}
+
 const char* zstr(KilnStr s, std::string& buf) {
-    buf.assign(s.ptr && s.len ? s.ptr : "", s.ptr ? s.len : 0);
+    buf.assign(s.ptr ? s.ptr : "", id_bytes(s));
     return buf.c_str();
 }
 
@@ -110,9 +138,19 @@ void watch_scroll(ImGuiWindow* win) {
     if (g_pointer_frame != g.FrameCount) {
         g_pointer_frame = g.FrameCount;
         if (g.IO.MouseDelta.x != 0 || g.IO.MouseDelta.y != 0) g_pointer_moved = now;
+        // ImGui's stationary clock runs in every frame, also those that drew no slider: a pointer that moved while no slider
+        // was on screen (a page change under it) has not rested
+        g_pointer_moved = std::max(g_pointer_moved, now - static_cast<double>(std::max(0.0f, g.MouseStationaryTimer)) * 1000.0);
+    }
+    if (g_scrolls_frame != g.FrameCount) {  // forget what the rule no longer looks at: closed windows, old list scrolls
+        g_scrolls_frame = g.FrameCount;
+        if (g_scrolls.size() > 64)
+            std::erase_if(g_scrolls, [&](const auto& e) { return g.FrameCount - e.second.frame > 600; });
+        std::erase_if(g_noted, [&](const auto& e) { return now - e.second > 10 * ws::kWheelQuietMs; });
     }
     for (ImGuiWindow* w = win; w; w = w->ParentWindow) {
         Seen& s = g_scrolls[w->ID];
+        s.frame = g.FrameCount;
         if (s.y != w->Scroll.y) {
             s.y = w->Scroll.y;
             s.moved = now;
@@ -132,10 +170,12 @@ double region_moved(ImGuiWindow* win) {
     return t;
 }
 
-// A font at exactly `px` pixels (PushFont multiplies its size by the style's and the window's scales).
-bool push_font_px(ImFont* font, float px) {
+// A font at `em_px` pixels per em, as the styled text sizes it (ImGui sizes a font by its height: font_metrics.h), whatever
+// the style's and the window's scales (PushFont multiplies by them).
+bool push_font_em(ImFont* font, float em_px) {
     if (!font) font = ImGui::GetFont();
-    if (!font || !(px > 0)) return false;
+    if (!font || !(em_px > 0)) return false;
+    const float px = em_px * font_em(font);
     ImGuiContext& g = *GImGui;
     float k = g.Style.FontScaleMain * g.Style.FontScaleDpi;
     if (g.CurrentWindow) k *= g.CurrentWindow->FontWindowScale;
@@ -148,6 +188,12 @@ bool push_font_px(ImFont* font, float px) {
 }
 float type_px(const w::Env& e, uint32_t style, float size_units = 0) {
     return theme::type_pixels(e.t, style, size_units, e.s);
+}
+// One line of text `units` UI units per em (at the text scale) tall, pixels: the game's face is font_em ems tall (1.2 for
+// Harmonique Display), CSS's "normal" line height.
+float line_px(const w::Env& e, float units) {
+    ImFont* f = style_font(KILN_UI_FONT_GAME);
+    return units * e.text_scale * e.s * font_em(f ? f : ImGui::GetFont());
 }
 
 // The text of a small inline label before a control (slider, drop-down, text field): drawn and laid out, then the
@@ -197,7 +243,7 @@ void record(const w::Item& it) {
 
 // The line an error message takes under a control (with the edge's offset and the gap), pixels.
 float error_height(const w::Item& it, const w::Env& e) {
-    return (it.error && it.error_len) ? (geo::kErrorEdgeOut + geo::kErrorGap) * e.s + geo::kErrorText * 1.26f * e.s * e.text_scale : 0.0f;
+    return (it.error && it.error_len) ? (geo::kErrorEdgeOut + geo::kErrorGap) * e.s + line_px(e, geo::kErrorText) : 0.0f;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -205,11 +251,11 @@ float error_height(const w::Item& it, const w::Env& e) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 void KILN_CALL t_place(float x0, float y0, float x1, float y1) {
-    if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1) || x1 < x0 || y1 < y0) {
+    if (!ready() || !std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1) || x1 < x0 || y1 < y0) {
         g_place.on = false;
         return;
     }
-    g_place = {true, x0, y0, x1, y1};
+    g_place = {true, x0, y0, x1, y1, ImGui::GetFrameCount(), ImGui::GetCurrentWindowRead()};
 }
 
 KilnResult KILN_CALL t_state(KilnUiWidgetState* out) {
@@ -236,9 +282,19 @@ bool from_plugin(void* ret) {
 #endif
 }
 
+// kiln.ui.theme's pad glyph families are this header's numbers: CURRENT is the snapshot's family (theme_set_pad_family)
+static_assert(int{KILN_UI_PAD_CURRENT} == int{KILN_UI_PAD_GLYPHS_AUTO} && int{KILN_UI_PAD_XBOX} == int{KILN_UI_PAD_GLYPHS_XBOX} &&
+                  int{KILN_UI_PAD_PLAYSTATION} == int{KILN_UI_PAD_GLYPHS_PLAYSTATION} &&
+                  int{KILN_UI_PAD_SWITCH} == int{KILN_UI_PAD_GLYPHS_SWITCH} && int{KILN_UI_PAD_FAMILY_COUNT} == int{KILN_UI_PAD_GLYPHS_SWITCH},
+              "kiln_ui_theme.h's KILN_UI_PAD_<family> = kiln_ui_widgets.h's KILN_UI_PAD_GLYPHS_<family>");
+
 KilnResult KILN_CALL t_set_glyphs(uint32_t family) {
     if (from_plugin(KILN_WIDGETS_RETURN_ADDRESS())) return KILN_ERR_UNAVAILABLE;
-    return input_set_glyphs(family);  // INVALID_ARGUMENT above KILN_UI_PAD_GLYPHS_SWITCH
+    const KilnResult r = input_set_glyphs(family);  // INVALID_ARGUMENT above KILN_UI_PAD_GLYPHS_SWITCH
+    // the family the hints draw from now on is kiln.ui.theme's CURRENT too (pad_glyph, B2's hint bar), at once; input.cpp
+    // keeps them in step each overlay frame
+    if (r == KILN_OK) theme_set_pad_family(input_now().glyphs);
+    return r;
 }
 
 // ---- button ----
@@ -263,7 +319,8 @@ uint32_t KILN_CALL t_button(KilnStr id, KilnStr label, uint32_t kind, float widt
     // the back glow (hover and focus): the game's glow mask in gold
     if (glow > 0.001f)
         w::art(d, e, plain ? KILN_UI_ART_BUTTON_PLAIN_GLOW : KILN_UI_ART_BUTTON_GLOW, x0 - out, y0 - out, x1 + out, y1 + out,
-               w::color(e, KILN_UI_TOKEN_GOLD), it.alpha * 0.45f * glow, nullptr, nullptr, KILN_UI_NINE_STRETCH);
+               ws::mix(w::color(e, KILN_UI_TOKEN_GOLD), w::color(e, KILN_UI_TOKEN_CAPTION_GOLD), 0.5f), it.alpha * 0.4f * glow, nullptr, nullptr,
+               KILN_UI_NINE_STRETCH);
     // the stone: the caps kept, the gold rail stretched; pressed darkens it
     const float ax0 = x0 - geo::kButtonArtOutX * s, ax1 = x1 + geo::kButtonArtOutX * s;
     const float ay0 = y0 - geo::kButtonArtOutY * s, ay1 = y1 + geo::kButtonArtOutY * s;
@@ -395,7 +452,7 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
         total = nw;
         track_w = std::max(geo::kKnobW * s * 2, total - 2 * pad - gap - vw);
     }
-    const float hpx = std::max(geo::kKnobH * s, type_px(e, KILN_TEXT_STYLE_UI_CONTROL) * 1.26f) + 2 * pad;
+    const float hpx = std::max(geo::kKnobH * s, line_px(e, e.t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size)) + 2 * pad;
     std::string idz;
     zstr(id, idz);
     // while its value is typed the number field has the item (ImGui's button behaviour would end the edit)
@@ -452,9 +509,16 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
                     const float nv = ws::step_by(v, n, lo, hi, step);
                     if (nv != v) v = nv, stepped = true;
                 }
-            } else if (ImGuiWindow* win = g.HoveredWindow) {  // claimed, but the pointer moved since: scroll as the page would
-                const float step_px = ImTrunc(ImMin(2 * win->FontRefSize, win->InnerRect.GetHeight() * 0.67f));
-                ImGui::SetScrollY(win, win->Scroll.y - g.IO.MouseWheel * step_px);
+            } else {  // claimed, but the pointer moved since: scroll what the page's wheel would (ImGui's choice: the hovered
+                      // window, else the first parent that can scroll)
+                ImGuiWindow* win = g.HoveredWindow;
+                while (win && (win->ScrollMax.y == 0.0f || (win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) &&
+                       (win->Flags & ImGuiWindowFlags_ChildWindow))
+                    win = win->ParentWindow;
+                if (win && win->ScrollMax.y != 0.0f && !(win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) {
+                    const float step_px = ImTrunc(ImMin(2 * win->FontRefSize, win->InnerRect.GetHeight() * 0.67f));
+                    ImGui::SetScrollY(win, win->Scroll.y - g.IO.MouseWheel * step_px);
+                }
             }
         }
         if (rule) ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, it.id);  // this frame's and the next frame's wheel are the slider's
@@ -494,7 +558,7 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
     if (start_edit || editing || typing) {
         const ImRect vb(ImVec2(vx0 - 4 * s, it.y0 + pad * 0.5f), ImVec2(vx1 + 4 * s, it.y1 - pad * 0.5f));
         const float fpx = type_px(e, KILN_TEXT_STYLE_UI_CONTROL);
-        const bool font = push_font_px(style_font(KILN_UI_FONT_GAME), fpx);
+        const bool font = push_font_em(style_font(KILN_UI_FONT_GAME), fpx);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6 * s, std::max(0.0f, (vb.GetHeight() - ImGui::GetFontSize()) * 0.5f)));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD), 1)));
@@ -541,7 +605,7 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
 int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr* choices, uint32_t count, int32_t current, float alpha,
                     bool interactive, bool appearing) {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    const float s = e.s, rh = (geo::kChoiceText * 1.26f + 2 * geo::kChoicePadY) * s * std::max(1.0f, e.text_scale);
+    const float s = e.s, rh = line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * s;
     int32_t chosen = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const float ry0 = y0 + rh * static_cast<float>(i), ry1 = ry0 + rh;
@@ -551,11 +615,10 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
             const ImGuiID rid = win->GetID(static_cast<int>(i));
             const ImRect bb(ImVec2(x0, ry0), ImVec2(x0 + w, ry1));
             ImGui::ItemSize(bb.GetSize());
-            if (ImGui::ItemAdd(bb, rid)) {
-                if (ImGui::ButtonBehavior(bb, rid, &hovered, &held)) chosen = static_cast<int32_t>(i);
-                if (appearing && static_cast<int32_t>(i) == current) ImGui::SetItemDefaultFocus();
-                focused = GImGui->NavId == rid && GImGui->NavCursorVisible;
-            }
+            if (!ImGui::ItemAdd(bb, rid)) continue;  // scrolled out of a cut list: laid out (and navigable), not drawn
+            if (ImGui::ButtonBehavior(bb, rid, &hovered, &held)) chosen = static_cast<int32_t>(i);
+            if (appearing && static_cast<int32_t>(i) == current) ImGui::SetItemDefaultFocus();
+            focused = GImGui->NavId == rid && GImGui->NavCursorVisible;
         }
         const bool cur = static_cast<int32_t>(i) == current;
         if (cur) w::rect(d, x0, ry0, x0 + w, ry1, w::color(e, KILN_UI_TOKEN_HOVER), alpha);
@@ -572,7 +635,7 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
     return chosen;
 }
 float choices_height(const w::Env& e, uint32_t count) {
-    return (geo::kChoiceText * 1.26f + 2 * geo::kChoicePadY) * e.s * std::max(1.0f, e.text_scale) * static_cast<float>(count) +
+    return (line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * e.s) * static_cast<float>(count) +
            2 * e.t.metrics[KILN_UI_METRIC_HAIRLINE] * e.s;
 }
 
@@ -616,10 +679,17 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
         w::rect(d, x0, ly0, x1, ly0 + list_h, w::color(e, KILN_UI_TOKEN_FIELD), it.alpha);
         choice_rows(e, x0 + hl, ly0 + hl, x1 - x0 - 2 * hl, choices, count, *index, it.alpha, false, false);
         w::rect(d, x0, ly0, x1, ly0 + list_h, w::color(e, KILN_UI_TOKEN_FIELD_EDGE), it.alpha, hl);
-    } else if (open) {  // the pop-up: the game's fancy box under the box, as wide
+    } else if (open) {  // the pop-up: the game's fancy box under the box, as wide; above it when the screen has more room
+                        // there, and never taller than the room (a long list scrolls)
         const float hl = e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s;
-        ImGui::SetNextWindowPos(ImVec2(x0, y1));
-        ImGui::SetNextWindowSize(ImVec2(x1 - x0, choices_height(e, count)));
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        const float full = choices_height(e, count), row = choices_height(e, 1);
+        const float below = vp->Pos.y + vp->Size.y - y1, above = y0 - vp->Pos.y;
+        const bool up = full > below && above > below;
+        const float lh = std::min(full, std::max(row, up ? above : below));
+        const bool cut = lh < full;
+        ImGui::SetNextWindowPos(ImVec2(x0, up ? y0 - lh : y1));
+        ImGui::SetNextWindowSize(ImVec2(x1 - x0, lh));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(hl, hl));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
         ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, hl);
@@ -627,10 +697,11 @@ uint32_t KILN_CALL t_dropdown(KilnStr id, KilnStr label, int32_t* index, const K
         ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD), it.alpha)));
         ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD_EDGE), it.alpha)));
         if (ImGui::BeginPopupEx(popup, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                           ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar)) {
+                                           ImGuiWindowFlags_NoSavedSettings | (cut ? 0 : ImGuiWindowFlags_NoScrollbar))) {
             const bool appearing = ImGui::IsWindowAppearing();
             const ImVec2 at = ImGui::GetCursorScreenPos();
-            const int32_t chosen = choice_rows(e, at.x, at.y, x1 - x0 - 2 * hl, choices, count, *index, it.alpha, true, appearing);
+            const float rw = cut ? std::max(1.0f, ImGui::GetContentRegionAvail().x) : x1 - x0 - 2 * hl;  // beside its scrollbar
+            const int32_t chosen = choice_rows(e, at.x, at.y, rw, choices, count, *index, it.alpha, true, appearing);
             if (chosen >= 0) {
                 if (chosen != *index) it.result |= KILN_UI_W_CHANGED;
                 *index = chosen;
@@ -667,7 +738,7 @@ struct FieldStyle {
 };
 FieldStyle push_field(const w::Env& e, float pad_x, float h) {
     FieldStyle f;
-    f.font = push_font_px(style_font(KILN_UI_FONT_GAME), type_px(e, KILN_TEXT_STYLE_UI_CONTROL));
+    f.font = push_font_em(style_font(KILN_UI_FONT_GAME), type_px(e, KILN_TEXT_STYLE_UI_CONTROL));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad_x, std::max(0.0f, (h - ImGui::GetFontSize()) * 0.5f)));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
@@ -761,9 +832,11 @@ void settle(w::Item& it, const w::Env& e, const FieldRun& r) {
                 w::on(r.cancelled, KILN_UI_W_CANCELLED);
 }
 
+// The InputText's label: the id with "##" in front (nothing drawn beside the field; a "name###id" keeps its id, as "###"
+// starts the hash again), up to a NUL as begin() hashes it.
 std::string field_label(KilnStr id) {
-    std::string s(id.ptr && id.len ? id.ptr : "", id.ptr ? id.len : 0);
-    return s.rfind("##", 0) == 0 || s.find("###") != std::string::npos ? s : "##" + s;
+    std::string s(id.ptr ? id.ptr : "", id_bytes(id));
+    return s.rfind("##", 0) == 0 ? s : "##" + s;
 }
 
 // After a field: the error message's line under it (InputText laid out only the field).
@@ -1016,7 +1089,7 @@ uint32_t KILN_CALL t_badge(KilnStr text, uint32_t tone, uint32_t flags) {
     w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, text.len, geo::kBadgeText, &tw, &th);
     const float g = geo::kBadgeGlyph * s;
     const float wpx = 2 * geo::kBadgePadX * s + g + geo::kBadgeGap * s + tw;
-    const float hpx = 2 * geo::kBadgePadY * s + std::max(th * 1.12f, g);
+    const float hpx = 2 * geo::kBadgePadY * s + std::max(geo::kBadgeText * geo::kBadgeLine * e.text_scale * s, g);
     w::Item it;
     if (!w::begin(it, e, KilnStr{nullptr, 0}, wpx, hpx, flags & ~static_cast<uint32_t>(KILN_UI_W_ERROR), KilnStr{nullptr, 0}, -1, false)) return 0;
     if (flags & KILN_UI_W_ERROR) it.error = true;
@@ -1056,7 +1129,7 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
     const float s = e.s;
     float tw = 0, th = 0;
     w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, text.ptr, text.len, geo::kTipText, &tw, &th);
-    const float bw = tw + 2 * geo::kTipPadX * s, bh = th * 1.26f + 2 * geo::kTipPadY * s;
+    const float bw = tw + 2 * geo::kTipPadX * s, bh = th + 2 * geo::kTipPadY * s;  // th: one line (the face's height)
     if (flags & KILN_UI_W_INLINE) {
         w::Item it;
         if (!w::begin(it, e, KilnStr{nullptr, 0}, bw, bh, flags, error, -1, false)) return 0;
@@ -1091,13 +1164,13 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
         ImDrawList* d = ImGui::GetWindowDrawList();
         const ImVec2 at = ImGui::GetCursorScreenPos();
         w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, at.x, at.y, text.ptr, text.len, w::color(e, KILN_UI_TOKEN_INK), e.alpha, 0, geo::kTipText);
-        float hgt = th * 1.26f;
+        float hgt = th;
         if (err && error.len) {
             std::string msg = "! ";
             msg.append(error.ptr, error.len);
             w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, at.x, at.y + hgt, msg.data(), msg.size(), w::color(e, KILN_UI_TOKEN_BAD), e.alpha, 0,
                     geo::kErrorText);
-            hgt += eh * 1.26f;
+            hgt += eh;
         }
         ImGui::Dummy(ImVec2(std::max(tw, ew + 2 * s), hgt));
         ImGuiWindow* tipw = ImGui::GetCurrentWindow();
@@ -1116,8 +1189,29 @@ void KILN_CALL t_focus_ring(float x0, float y0, float x1, float y1) {
     w::focus_outline(ImGui::GetWindowDrawList(), e, x0, y0, x1, y1, e.alpha);
 }
 
+// The panel stack of this frame, without the entries whose child window is no longer open (ended by Kiln when a mod's
+// window callback threw, or left by an earlier window).
+bool window_open(const ImGuiWindow* w) {
+    for (const ImGuiWindowStackData& s : GImGui->CurrentWindowStack)
+        if (s.Window == w) return true;
+    return false;
+}
+void panels_sync() {
+    ImGuiContext& g = *GImGui;
+    if (g_panels_frame != g.FrameCount) {
+        g_panels.clear();
+        g_panels_frame = g.FrameCount;
+    }
+    std::erase_if(g_panels, [](const Panel& p) { return !window_open(p.window); });
+}
+
 bool KILN_CALL t_panel_begin(KilnStr id, uint32_t style, float width_units, float height_units) {
     if (!ready()) return false;
+    panels_sync();
+    if (g_panels.size() >= kMaxPanels) {
+        w::take_place(nullptr, nullptr, nullptr, nullptr);  // place() was for this panel
+        return false;
+    }
     const w::Env e = w::env();
     const float s = e.s;
     std::string idz;
@@ -1171,13 +1265,17 @@ bool KILN_CALL t_panel_begin(KilnStr id, uint32_t style, float width_units, floa
         ImGui::EndChild();
         return false;
     }
-    ++g_panels;
+    g_panels.push_back(Panel{ImGui::GetCurrentWindow(), ++g_panel_serial, lists_open()});
     return true;
 }
 
 void KILN_CALL t_panel_end() {
-    if (!ready() || g_panels <= 0) return;
-    --g_panels;
+    if (!ready()) return;
+    panels_sync();
+    // only the innermost open panel, and only while it is the current window (else an unbalanced call would end a mod's own
+    // child, or the window itself)
+    if (g_panels.empty() || g_panels.back().window != GImGui->CurrentWindow) return;
+    g_panels.pop_back();
     ImGui::EndChild();
 }
 
@@ -1207,6 +1305,75 @@ void widgets_specimen(Specimen s, bool open) {
     g_specimen_open = open;
 }
 
+WidgetsMark widgets_mark() {
+    WidgetsMark m;
+    if (!ImGui::GetCurrentContext()) return m;
+    panels_sync();
+    m.frame = ImGui::GetFrameCount();
+    m.panel_serial = g_panel_serial;
+    m.lists = lists_open();
+    m.window = GImGui->CurrentWindow;
+    m.windows = g_window_marks.size();
+    return m;
+}
+
+void widgets_unwind(const WidgetsMark& m) {
+    if (!ImGui::GetCurrentContext() || m.frame != ImGui::GetFrameCount()) return;
+    ImGuiContext& g = *GImGui;
+    panels_sync();
+    const ImGuiWindow* home = static_cast<const ImGuiWindow*>(m.window);
+    const bool home_open = home && window_open(home);
+    // innermost first: the lists inside the innermost panel left open, then that panel; a child window a callback left open
+    // through kiln.ui's begin_child inside them is ended on the way; bounded (each step ends one window or one list)
+    for (int step = 0; step < 512; ++step) {
+        const bool panel = !g_panels.empty() && g_panels.back().serial > m.panel_serial;
+        const int inner = std::max(m.lists, panel ? g_panels.back().lists : m.lists);
+        const int open_lists = lists_open();
+        if (open_lists > inner) {
+            lists_end_to(open_lists - 1);
+            if (lists_open() < open_lists) continue;
+        }
+        if (panel && g.CurrentWindow == g_panels.back().window) {
+            g_panels.pop_back();
+            ImGui::EndChild();
+            continue;
+        }
+        ImGuiWindow* cur = g.CurrentWindow;
+        const ImGuiWindowFlags not_plain = ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_ChildMenu;
+        if (home_open && cur && cur != home && (cur->Flags & ImGuiWindowFlags_ChildWindow) && !(cur->Flags & not_plain)) {
+            // a plain child window above the mark's window (the current one is the stack's top): one the callback opened
+            // through kiln.ui's begin_child and left open, inside a panel or list or not
+            ImGui::EndChild();
+            panels_sync();
+            if (!window_open(home)) break;
+            continue;
+        }
+        break;
+    }
+    // what could not be ended (a window the callback left open between them) is forgotten here; ImGui ends it at the frame's end
+    std::erase_if(g_panels, [&](const Panel& p) { return p.serial > m.panel_serial && !window_open(p.window); });
+    if (g_window_marks.size() > m.windows) g_window_marks.resize(m.windows);
+}
+
+void widgets_window_begun() {
+    if (!ImGui::GetCurrentContext()) return;
+    if (!g_window_marks.empty() && g_window_marks.back().frame != ImGui::GetFrameCount()) g_window_marks.clear();
+    g_window_marks.push_back(widgets_mark());
+}
+
+void widgets_window_ending() {
+    if (!ImGui::GetCurrentContext()) return;
+    const int f = ImGui::GetFrameCount();
+    // the marks of windows already ended (a mod's begin without its end, ended by ImGui or an outer end) go first
+    while (!g_window_marks.empty() &&
+           (g_window_marks.back().frame != f || !window_open(static_cast<const ImGuiWindow*>(g_window_marks.back().window))))
+        g_window_marks.pop_back();
+    if (g_window_marks.empty()) return;
+    const WidgetsMark m = g_window_marks.back();
+    g_window_marks.pop_back();
+    widgets_unwind(m);
+}
+
 namespace w {
 
 Env env() {
@@ -1226,6 +1393,9 @@ uint32_t color(const Env& e, int token) {
 bool take_place(float* x0, float* y0, float* x1, float* y1) {
     if (!g_place.on) return false;
     g_place.on = false;
+    if (!ImGui::GetCurrentContext() || g_place.frame != ImGui::GetFrameCount() || g_place.window != ImGui::GetCurrentWindowRead())
+        return false;  // set in another frame or window: not this widget's
+    if (!x0 || !y0 || !x1 || !y1) return true;  // consumed only
     *x0 = g_place.x0, *y0 = g_place.y0, *x1 = g_place.x1, *y1 = g_place.y1;
     return true;
 }
@@ -1248,7 +1418,9 @@ bool begin(Item& it, const Env& e, KilnStr id, float wpx, float hpx, uint32_t fl
     it.selected = (flags & KILN_UI_W_SELECTED) != 0;
     const bool outer_disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     it.disabled = (flags & KILN_UI_W_DISABLED) != 0 || outer_disabled;
-    it.id = id.ptr && id.len ? win->GetID(id.ptr, id.ptr + id.len) : 0;
+    // the id up to a NUL, as the NUL-terminated copies the text fields, the slider's number field and panels hash
+    const size_t id_len = id.ptr ? id_bytes(id) : 0;
+    it.id = id_len ? win->GetID(id.ptr, id.ptr + id_len) : 0;
     ImVec2 pos = win->DC.CursorPos;
     if (placed) {
         pos = ImVec2(px0, py0);
