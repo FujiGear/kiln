@@ -334,6 +334,7 @@ internal static unsafe class UiEngine
         // (kiln.ui draws no frame without demand, and the backdrop would stay on the world with nothing open)
         if (UiBackdrop.Holding) demand++;
         demand += KilnShell.Demand;  // the shell's closing motion, and its re-open after kiln.ui closed the menu on Escape
+        demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
@@ -419,6 +420,7 @@ internal static unsafe class UiEngine
         ChatCompletionPanel.Draw(ui); // non-focusable suggestions over native HUD/Social chat
         ChatSearchPanel.Draw(ui); // Ctrl+R history query and matches; native chat retains edit focus
         DrawScreens(ui);
+        ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
         foreach (var (h, owner) in FrameHandlers.Snapshot())
         {
             var looks = ui.LookDepth;
@@ -817,6 +819,7 @@ internal static unsafe class UiEngine
         // A text field blocks presses, but a hold that started before it still needs its release.
         if (k.TextInput != 0 && down) return false;
         if (KilnShell.Key(k.Vk, mods, down, k.Repeat != 0, pad)) return true;  // the Kiln shell: Q / E, letters for its pages
+        if (k.Vk == 0x1B && down && k.Repeat == 0 && ConfirmPanel.KeyBack()) return true;  // a confirmation over a screen first
         // Escape closes the top Kiln screen (the game does not see it: Kiln has the keyboard while a screen is open)
         if (k.Vk == 0x1B && down && k.Repeat == 0 && !Ui.MenuOpen)
         {

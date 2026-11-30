@@ -132,6 +132,18 @@ internal static partial class KilnShell
     static partial void BackdropFlat(ref bool flat);
     // The world's name for the header (the Server page's lane may know it), or null.
     static partial void WorldName(ref string? name);
+    // Ui.Confirm's game dialog (lane C5, UiConfirm.cs; PLAN.md 5.2: the shell does not open over it): hold = true while a
+    // question shows or waits there; the shell stays closed, the input goes back to the game, and kiln.ui's menu opens again
+    // right after the answer (the open is not dropped).
+    static partial void GameDialogHolds(MenuHost host, ref bool hold);
+
+    /// <summary>The game's confirmation dialog keeps the shell from opening this frame (<see cref="GameDialogHolds"/>).</summary>
+    internal static bool HeldByGameDialog(MenuHost host)
+    {
+        var hold = false;
+        GameDialogHolds(host, ref hold);
+        return hold;
+    }
 
     /// <summary>The navigation model (sections, routes, focus memory, back order).</summary>
     internal static readonly ShellNav Nav = new();
@@ -328,7 +340,7 @@ internal static partial class KilnShell
         if (nativeOpen && !Nav.IsOpen)
         {
             if (_leaving) GamePageHost.ShellFrame(page, out _);  // the page's watchdog: a host is here while it leaves
-            else OpenNow(now, host);
+            else if (!HeldByGameDialog(host)) OpenNow(now, host);
         }
         else if (!nativeOpen && Nav.IsOpen)
         {
