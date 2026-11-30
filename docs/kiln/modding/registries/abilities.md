@@ -126,7 +126,8 @@ edits every existing hit's duration. Events have no registry ids of their own.
 
 These lists keep the ability's existing events: adding, removing or changing membership is refused, including `Clear` and
 `AppendNew` through the generic C# list API. Use an indexed leaf or wildcard leaf edit, not a whole-list replacement that also
-touches optional values you did not mean to change.
+touches optional values you did not mean to change. A whole element or list may leave out (or null) a cost or buff duration an
+event does not carry; giving one a value is refused.
 
 An impulse moves the character itself (a lunge, a leap, the glider's updraft). Its vectors are approximately the push distance in
 metres: `upright` follows the character's facing with y always up; `oriented` follows its whole orientation or the ability's aim.
@@ -143,13 +144,17 @@ most cost events carry none and use the item instead.
 A list time edit takes that event **out of** the matching `timing.*` moment, including when another mod made the list edit.
 `releases[0].time` claims only that release; `releases[*].time` claims every release. A whole-element edit claims that element's
 time, and a whole-list edit claims all its times. Editing only `costs[0].ignore`, a duration or an impulse vector does not claim
-the event's time.
+the event's time. A list edit Kiln refuses (one that adds or removes events, or gives an event a cost or buff duration it does
+not carry) claims nothing.
 
-`timing.release` then moves only the unclaimed releases at the **original first release moment**. If none remain, the timing
-edit is refused: it does not jump to a later moment. Its read and relative operations use the first remaining event's time below
-the registry layer. The same rule applies to hit, cost, buff, sound, effect, shake and noise moments. For example, with two
-releases originally at 0.65 s, setting `releases[0].time` to 0.5 s and `timing.release` to 0.45 s leaves the first at 0.5 s and
-moves the second to 0.45 s, whichever mod is applied first. That example crosses their order; see the multiplayer limitation below.
+`timing.release` then moves only the unclaimed releases at the **original first release moment**; it never jumps to a later
+moment. Its read and relative operations use the first remaining event's time below the registry layer. If list edits claim
+every event of the moment, the timing edit **waits**: it is not refused and stays applied, but writes nothing, reads null, and
+registry.json says why (`every event of this moment is set by a list edit (<mod>)`). As soon as a claim ends (the list edit
+is reverted or removed, or its mod unloads), the timing edit applies again in the same world, with no restart. The same rule
+applies to hit, cost, buff, sound, effect, shake and noise moments. For example, with two releases originally at 0.65 s, setting
+`releases[0].time` to 0.5 s and `timing.release` to 0.45 s leaves the first at 0.5 s and moves the second to 0.45 s, whichever
+mod is applied first. That example crosses their order; see the multiplayer limitation below.
 
 ## Edit it from C#
 
