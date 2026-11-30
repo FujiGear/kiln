@@ -63,7 +63,7 @@ internal static class TemplateRegistryNames
         return ids;
     }
 
-    private static string Plain(TemplateInfo t) => t.Name.Length > 0 ? "game:" + t.Name.ToLowerInvariant() : $"game:template_{t.Id.ToString("N")[..8]}";
+    private static string Plain(TemplateInfo t) => t.Name.Length > 0 ? "game:" + DisplayNames.StableName(t.Name) : $"game:template_{t.Id.ToString("N")[..8]}";
 
     /// <summary>Tests: forget the index.</summary>
     internal static void ResetForTests()

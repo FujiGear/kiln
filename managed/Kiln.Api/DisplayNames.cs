@@ -462,8 +462,8 @@ public static class DisplayNames
 
     private static readonly HashSet<string> EntryProvidersTried = new(StringComparer.Ordinal);
 
-    // one answer per (registry, id): a known source's for good, a derived one for EntryRetryMs (a table not read yet, a
-    // service not started yet: asked again then); nothing is kept of a resolver that threw
+    // one answer per (registry, id): the game's text for good, any other for EntryRetryMs (a table not read yet, a service
+    // not started yet, a game client's texts not loaded yet: asked again then); nothing is kept of a resolver that threw
     private static readonly Dictionary<(string Registry, string Id), (string Name, DisplayNameSource Source, long At)> EntryCache = new();
     internal const int MaxEntryCache = 16_384;
     internal const long EntryRetryMs = 10_000;
@@ -490,7 +490,8 @@ public static class DisplayNames
     /// <summary>The name of an entry of a registry or a view (Kiln.Registry's entries' and views' <c>DisplayName</c>, since
     /// 0.2.0-dev.32): what the registry's resolver knows (<see cref="EntryResolver"/>: the service of the thing, or the skill
     /// tree's names), else a name made from the id (<see cref="FromId"/>). Never null or empty, never throws, never waits;
-    /// one dictionary read for an id answered before.</summary>
+    /// one dictionary read for an id answered before (the game's text for good; another answer for <see cref="EntryRetryMs"/>,
+    /// then the resolver is asked again).</summary>
     internal static (string Name, DisplayNameSource Source) Entry(string? registry, string? id)
     {
         if (string.IsNullOrEmpty(id)) return (Unnamed, DisplayNameSource.Derived);
@@ -500,7 +501,7 @@ public static class DisplayNames
         lock (EntryCache)
         {
             if (EntryCache.TryGetValue((registry, id), out var known) &&
-                (known.Source != DisplayNameSource.Derived || now - known.At < EntryRetryMs))
+                (known.Source == DisplayNameSource.Game || now - known.At < EntryRetryMs))
                 return (known.Name, known.Source);
             EntryResolvers.TryGetValue(registry, out resolver);
         }
@@ -573,6 +574,18 @@ public static class DisplayNames
         var tilde = name.IndexOf('~');
         if (tilde > 0) name = name[..tilde];
         return Derived(name.ToString(), id);
+    }
+
+    /// <summary>A game debug name as the registries' ids have it (README "Ids"): lower case, each character other than
+    /// a-z, 0-9, '_', '.' and '-' as '_' (<c>Material_T1_Wood_Logs</c> is <c>material_t1_wood_logs</c>).</summary>
+    internal static string StableName(string debugName)
+    {
+        var lower = debugName.ToLowerInvariant();
+        if (lower.AsSpan().IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyz0123456789_.-") < 0) return lower;
+        var chars = lower.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+            if (chars[i] is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '.' or '-')) chars[i] = '_';
+        return new string(chars);
     }
 
     /// <summary>The 32-bit hex id of a Kiln id <c>game:&lt;prefix&gt;&lt;8 hex digits&gt;</c> (<c>game:skill_4475e8dd</c>),

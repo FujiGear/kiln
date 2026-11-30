@@ -99,12 +99,12 @@ internal static class ItemRegistryNames
         foreach (var (item, name, _) in all)
         {
             if (item == 0) continue;
-            var key = name.Length > 0 ? "game:" + name.ToLowerInvariant() : $"game:item_{item:x8}";
+            var key = name.Length > 0 ? "game:" + DisplayNames.StableName(name) : $"game:item_{item:x8}";
             if (!ids.TryAdd(key, item)) shared.Add(key);
         }
         foreach (var (item, name, guid) in all)
-            if (item != 0 && name.Length > 0 && guid != Guid.Empty && shared.Contains("game:" + name.ToLowerInvariant()))
-                ids.TryAdd($"game:{name.ToLowerInvariant()}~{guid.ToString("N")[..8]}", item);
+            if (item != 0 && name.Length > 0 && guid != Guid.Empty && shared.Contains("game:" + DisplayNames.StableName(name)))
+                ids.TryAdd($"game:{DisplayNames.StableName(name)}~{guid.ToString("N")[..8]}", item);
         return ids;
     }
 

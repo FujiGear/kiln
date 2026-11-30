@@ -93,11 +93,17 @@ internal static class ContentRegistryNames
         bool now;
         lock (Gate)
         {
-            if (_pending is not null || _read && Clock() - _readAt < RereadMs) return;
-            _read = true;
-            _readAt = Clock();
             now = TickOverride?.Invoke() ?? Game.IsTickThread;
-            if (!now)
+            if (now)
+            {
+                // the game's thread reads at once, also while a read waits for a service tick (none runs without a loaded mod)
+                if (_pending is null && _read && Clock() - _readAt < RereadMs) return;
+                _pending?.Dispose();
+                _pending = null;
+            }
+            else
+            {
+                if (_pending is not null || _read && Clock() - _readAt < RereadMs) return;
                 _pending = ServiceTick.Add("kiln.content registry names", static (in TickInfo _) =>
                 {
                     ReadNow();
@@ -107,6 +113,9 @@ internal static class ContentRegistryNames
                         _pending = null;
                     }
                 });
+            }
+            _read = true;
+            _readAt = Clock();
         }
         if (now) ReadNow();
     }
@@ -161,7 +170,7 @@ internal static class ContentRegistryNames
     {
         var ids = new Dictionary<string, T>(list.Count, StringComparer.Ordinal);
         var shared = new HashSet<string>(StringComparer.Ordinal);
-        string Plain((string Name, uint Id, Guid Guid, T Entry) x) => "game:" + (x.Name.Length > 0 ? x.Name.ToLowerInvariant() : unnamed(x.Id, x.Guid));
+        string Plain((string Name, uint Id, Guid Guid, T Entry) x) => "game:" + (x.Name.Length > 0 ? DisplayNames.StableName(x.Name) : unnamed(x.Id, x.Guid));
         foreach (var x in list)
             if (!ids.TryAdd(Plain(x), x.Entry)) shared.Add(Plain(x));
         foreach (var x in list)

@@ -91,6 +91,27 @@ public sealed class RegistryEntryNamesTests : IDisposable
     }
 
     [Fact]
+    public void A_name_not_from_the_game_s_text_is_asked_again_later()
+    {
+        var calls = 0;
+        DisplayNames.RegisterEntries("items", _ => { calls++; return calls == 1 ? ("Wood Logs", DisplayNameSource.Catalog) : ("Holzscheite", DisplayNameSource.Game); });
+        Assert.Equal(("Wood Logs", DisplayNameSource.Catalog), DisplayNames.Entry("items", "game:material_t1_wood_logs"));
+        Assert.Equal(("Wood Logs", DisplayNameSource.Catalog), DisplayNames.Entry("items", "game:material_t1_wood_logs"));
+        Assert.Equal(1, calls);
+        _now += DisplayNames.EntryRetryMs;                  // a game client's texts were read meanwhile
+        Assert.Equal(("Holzscheite", DisplayNameSource.Game), DisplayNames.Entry("items", "game:material_t1_wood_logs"));
+        Assert.Equal(2, calls);
+    }
+
+    [Theory]
+    [InlineData("Material_T1_Wood_Logs", "material_t1_wood_logs")]
+    [InlineData("Spawnpoints_Enemy_Wolf_1-3", "spawnpoints_enemy_wolf_1-3")]
+    [InlineData("NPC Bard's Hut", "npc_bard_s_hut")]                   // other characters are '_' (README "Ids")
+    [InlineData("Prop_Käse.v2", "prop_k_se.v2")]
+    public void A_debug_name_reads_as_the_registries_stable_name(string debugName, string expected) =>
+        Assert.Equal(expected, DisplayNames.StableName(debugName));
+
+    [Fact]
     public void Skill_nodes_are_named_by_kiln_api_itself()
     {
         GameNameTags.Skills.UseForTests(new() { [0x4475e8dd] = 77 });

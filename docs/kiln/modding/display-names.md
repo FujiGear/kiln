@@ -148,8 +148,8 @@ name made from the id: its part after the colon, without a clash suffix (`my-mod
 | balance, world, difficulty, limits, lootRules | Kiln.Registry | the registry's name as words ("Loot Rules"): one entry, no game thing |
 | abilities, randomLoot, a declared registry, another advanced view | - | derived from the id (the game has no names for players for them) |
 
-A name is asked of its service once per id and kept (a name made from the id is asked again after 10 s, so a list the
-service has not read yet is caught up). A service whose lookup fails gives the name made from the id for that read, and
+A name is asked of its service once per id and kept: the game's text for good, any other name for 10 s (then asked again,
+so a list the service has not read yet, or a game client's texts that load later, are caught up). A service whose lookup fails gives the name made from the id for that read, and
 nothing is kept of it. Nothing runs per tick: kiln.content's lists are read by a service-tick handler that removes itself.
 
 ## Other languages
