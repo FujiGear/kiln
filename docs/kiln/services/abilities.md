@@ -105,8 +105,9 @@ active gear, talents and buffs. It returns null if any of the seven reads fails.
 | `DamageModVsSoaked` | Additional raw critical factor against a soaked target |
 
 `ChanceFor(melee, ranged, magic, soaked)` returns `Chance + (melee ? MeleeAdder : 0) + (ranged ? RangedAdder : 0) +
-(magic ? MagicAdder : 0) + (soaked ? VsSoakedAdder : 0)`, **without clamping**. The game compares that sum to its roll:
-1 or more always crits, 0 or less never. This does not override a hit's own critical-hit eligibility.
+(magic ? MagicAdder : 0) + (soaked ? VsSoakedAdder : 0)`, **without clamping**. For an eligible hit the roll succeeds when
+`chance >= roll`: 1 or more always passes, negative never passes, and zero passes only on a zero roll. This does not
+override a hit's own critical-hit eligibility, and a successful roll need not produce a damaging critical hit.
 
 `FactorFor(soaked)` returns `DamageMod + (soaked ? DamageModVsSoaked : 0)`. This is the game's **raw critical factor**:
 a critical hit adds `(factor - 1) * reference damage`. It is **not a multiplier of the final hit**, which can include

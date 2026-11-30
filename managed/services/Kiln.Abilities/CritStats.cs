@@ -14,8 +14,10 @@ public readonly record struct CritStats(float Chance, float MeleeAdder, float Ra
     float VsSoakedAdder, float DamageMod, float DamageModVsSoaked)
 {
     /// <summary>Adds the independently selected category and soaked bonuses to <see cref="Chance"/>, without clamping.
-    /// The game compares this sum to its roll: 1 or more always crits, 0 or less never; <see cref="Chance"/> itself is
-    /// already clamped by the game to its maximum. Since 0.2.0-dev.32.2.</summary>
+    /// For an eligible hit the roll succeeds when this sum is greater than or equal to the game's roll: 1 or more
+    /// always passes, negative never passes, and zero passes only on a zero roll. A successful roll need not produce
+    /// a damaging critical hit. <see cref="Chance"/> itself is already clamped by the game to its maximum.
+    /// Since 0.2.0-dev.32.2.</summary>
     public float ChanceFor(bool melee, bool ranged, bool magic, bool soaked) =>
         Chance + (melee ? MeleeAdder : 0) + (ranged ? RangedAdder : 0) + (magic ? MagicAdder : 0) +
         (soaked ? VsSoakedAdder : 0);
