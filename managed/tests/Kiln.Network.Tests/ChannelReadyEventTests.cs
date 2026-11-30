@@ -8,6 +8,29 @@ namespace Kiln.Network.Tests;
 public sealed partial class ChannelReadyTests
 {
     [Fact]
+    public void A_subscription_finishing_after_unload_does_not_keep_the_owner_or_handler_alive()
+    {
+        var ch = Open("ember:unload");
+        var mod = HostAccess.CreateContext(new ModInfo("finished", "finished", "1.0.0", Path.GetTempPath()), 5165, Path.GetTempPath());
+        var outer = ModContext.CurrentMod;
+        Action<NetPeer> handler = _ => { };
+        try
+        {
+            mod.Retire();
+            ModContext.CurrentMod = mod;
+            ch.Ready += handler;
+            var field = typeof(NetChannelReady).GetField("_items", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            var items = ((NetChannel Channel, Action<NetPeer> Handler, ModContext? Owner)[])field.GetValue(null)!;
+            Assert.DoesNotContain(items, i => ReferenceEquals(i.Owner, mod));
+        }
+        finally
+        {
+            ch.Ready -= handler;
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    [Fact]
     public void Ready_comes_after_the_welcome_for_every_shared_channel_on_both_sides()
     {
         Hosting(false, 0x81);

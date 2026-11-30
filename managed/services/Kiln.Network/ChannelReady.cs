@@ -20,7 +20,10 @@ internal static class NetChannelReady
         if (handler is null || channel.Closed) return;
         var owner = NetModCalls.Caller;
         NetModCalls.Watch(owner);
-        lock (Gate) _items = [.. _items, (channel, handler, owner)];
+        lock (Gate)
+        {
+            if (!channel.Closed && owner is not { Alive: false }) _items = [.. _items, (channel, handler, owner)];
+        }
     }
 
     public static void Remove(NetChannel channel, Action<NetPeer>? handler)

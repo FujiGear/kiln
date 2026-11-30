@@ -63,7 +63,7 @@ internal static class NetEngine
         NetModCalls.Watch(caller);
         lock (Lock)
         {
-            if (on) ReplaySyncRequests.Add((object?)caller ?? KilnItself);
+            if (on && caller is not { Alive: false }) ReplaySyncRequests.Add((object?)caller ?? KilnItself);
             else ReplaySyncRequests.Remove((object?)caller ?? KilnItself);
         }
     }
@@ -149,9 +149,11 @@ internal static class NetEngine
         if (name.Length > 128 || version.Length > 64) throw new ArgumentException("channel name or version too long");
         EnsureStarted();
         var owner = NetModCalls.Caller;
+        NetModCalls.Watch(owner);
         NetChannel ch;
         lock (Lock)
         {
+            if (owner is { Alive: false }) throw new ObjectDisposedException(owner.Info.Id);
             var existing = Open_.FirstOrDefault(c => c.Name == name);
             if (existing != null)
             {
@@ -162,7 +164,6 @@ internal static class NetEngine
             ch = new NetChannel(name, version, required, owner, limit) { ServerId = _nextChannelId++ };
             Open_.Add(ch);
         }
-        NetModCalls.Watch(owner);
         Log(LogLevel.Info, $"channel {name} v{version} open (id {ch.ServerId}, {owner?.Info.Id ?? "kiln"})");
         OnChannelsChanged();
         return ch;
@@ -202,7 +203,10 @@ internal static class NetEngine
         ArgumentNullException.ThrowIfNull(provider);
         var owner = NetModCalls.Caller;
         NetModCalls.Watch(owner);
-        lock (Lock) Properties[key] = (provider, owner);
+        lock (Lock)
+        {
+            if (owner is not { Alive: false }) Properties[key] = (provider, owner);
+        }
     }
 
     private static Dictionary<string, string> PropertyValues(bool hello = false)
