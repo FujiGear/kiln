@@ -789,8 +789,10 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
     settings_walk(&cdir, "", 0, &mut files);
     files.sort();
     for rel in files {
-        crate::engine_mods::refuse_symlink_path(&dirs.root, &crate::config::snapshot_path(&cdir, &rel))?;
-        let snap_mod = crate::config::read_snapshot(&cdir, &rel).ok().flatten().map(|s| s.mod_id);
+        let snap = if settings_file(&dirs.root, &crate::config::snapshot_path(&cdir, &rel))? {
+            crate::config::read_snapshot(&cdir, &rel).ok().flatten()
+        } else { None };
+        let snap_mod = snap.as_ref().map(|s| s.mod_id.clone());
         let f = File { file: rel, mod_id: snap_mod };
         let path = cdir.join(&f.file);
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -823,7 +825,6 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
                 continue;
             }
         };
-        let snap = crate::config::read_snapshot(&cdir, &f.file).ok().flatten();
         let defaults: BTreeMap<String, Value> = snap.as_ref().map(|s| s.entries.iter().map(|e| (e.path.clone(), e.default.clone())).collect()).unwrap_or_default();
         cf.defaults = snap.is_some();
         for (k, v) in leaves {

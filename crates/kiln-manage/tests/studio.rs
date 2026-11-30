@@ -99,6 +99,18 @@ fn a_pack_starts_from_a_profile_or_empty_and_ids_stay_unique() {
 }
 
 #[test]
+fn capture_refuses_a_non_regular_schema_snapshot() {
+    let t = tmp("schema-file");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let cfg = studio::config_dir(&dirs, &st.source.profile);
+    let path = kiln_manage::config::snapshot_path(&cfg, "alpha.json");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(studio::capture_report(&dirs, &st.dir, None).unwrap_err().code, kiln_manage::ErrorCode::Refused);
+}
+
+#[test]
 fn settings_are_captured_from_the_profile_against_the_mods_defaults() {
     let t = tmp("capture");
     let dirs = DataDirs::at(t.0.join("data"));
