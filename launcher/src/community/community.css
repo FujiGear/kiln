@@ -107,10 +107,3 @@
 
 /* the QR picture (both UIs) */
 .kc-qr { display: block; border-radius: 6px; box-shadow: 0 0 0 6px #f5e9db; }
-
-/* Reports sent without Discord: name and facts, with the team's plain-text replies below. */
-.kc-report { border-radius: var(--k-radius-s); box-shadow: inset 0 0 0 1px var(--k-line); }
-.kc-report.hot { box-shadow: inset 0 0 0 1px var(--k-ember-400); }
-.kc-report-body { display: flex; flex-direction: column; gap: 14px; padding: 8px 14px 14px; }
-.kc-reply-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.kc-reply { display: flex; flex-direction: column; gap: 6px; }

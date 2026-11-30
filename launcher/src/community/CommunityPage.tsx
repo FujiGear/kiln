@@ -2,7 +2,7 @@
 // Get help (send a report), your support posts and their replies, the tester programme, news and events, the Discord
 // account, Rich Presence with a preview card, links, and "What is sent and kept".
 // Opening the page reads the public news (and the known-problems list) from frostdev.io; signed in, also the account
-// and the posts. Reports sent without Discord are read with their own keys, kept only in the backend.
+// and the posts. Nothing about the player is sent while signed out.
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
@@ -16,7 +16,6 @@ import { GUILD, INVITE, LINKS, ago, clockTime, cq, eventTime, openSendReport, re
 import { statusWord } from "./parts";
 import { PresenceSection } from "./Presence";
 import { TesterSection } from "./Testers";
-import { ReportsCard } from "./Reports";
 import "./community.css";
 
 export const openUrl = (url: string) => { api.appOpenUrl(url).catch((e) => toast.error(e)); };
@@ -85,17 +84,16 @@ export default function CommunityPage() {
           <div className="k-row" style={{ gap: 12 }}>
             <Button variant="primary" data-testid="kc-send" onClick={() => openSendReport("community", game ? { game: game.id } : null)}>{t("community.help.send")}</Button>
             <NavSave />
-            {<span className="k-hint">{t("community.help.noSignIn")}</span>}
+            {!acct && <span className="k-hint">{t("community.help.needsSignIn")}</span>}
           </div>
         </Card>
 
-        {acct && <Card title={t("community.posts.title")} sub={acct && s && !net && s.postsAsOf ? t("community.posts.asOf", { time: clockTime(s.postsAsOf) }) : undefined} data-testid="kc-posts">
+        <Card title={t("community.posts.title")} sub={acct && s && !net && s.postsAsOf ? t("community.posts.asOf", { time: clockTime(s.postsAsOf) }) : undefined} data-testid="kc-posts">
           {!acct ? <EmptyState title={t("community.posts.emptyOut")} />
             : posts.isLoading ? <Skeleton lines={2} />
             : !(posts.data ?? []).length ? <EmptyState title={t("community.posts.empty")} />
             : <div className="kc-posts">{posts.data!.map((p) => <PostRow key={p.id} p={p} net={net} />)}</div>}
-        </Card>}
-        <ReportsCard signedIn={!!acct} net={net} />
+        </Card>
 
         <TesterSection signedIn={!!acct} net={net} />
 

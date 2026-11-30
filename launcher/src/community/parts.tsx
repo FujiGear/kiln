@@ -126,14 +126,9 @@ export function waitWords(minutes: number): string {
 
 /** The words for a report the relay's sending limits refused (`detail` of a `rate_limited` error): the hour's and the
  *  day's limits per account, or the network's (docs/relay-api.md). */
-export function rateText(d: Record<string, unknown>, anon = false): string {
+export function rateText(d: Record<string, unknown>): string {
   const wait = waitWords(typeof d.waitMin === "number" ? d.waitMin : 60);
   if (d.limit === "network") return t("community.send.err.rateNetwork", { wait });
-  if (anon) {
-    if (d.limit === "anonymous") return t("community.send.err.rateAnonAll", { wait });
-    if (d.limit === "day") return t("community.send.err.rateAnonDay", { sent: typeof d.sent === "number" ? d.sent : 5, wait });
-    return t("community.send.err.rateAnon", { sent: typeof d.sent === "number" ? d.sent : 2, wait });
-  }
   if (d.limit === "day") return t("community.send.err.rateDay", { sent: typeof d.sent === "number" ? d.sent : 10, wait });
   return t("community.send.err.rate", { sent: typeof d.sent === "number" ? d.sent : 3, wait });
 }

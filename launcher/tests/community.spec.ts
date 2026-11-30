@@ -31,9 +31,8 @@ test.describe("desktop", () => {
 
   test("signed out: the page says what it is, Join opens the invite, signing in is in the aside", async ({ page }) => {
     await open(page, "/?mock=1#/community");
-    await expect(page.getByTestId("kc-posts")).toHaveCount(0);
-    await expect(page.getByTestId("kc-reports")).toContainText("Reports you send show here with Kiln support's replies.");
-    await expect(page.getByTestId("kc-help")).toContainText("No sign-in needed: Kiln support's replies show here.");
+    await expect(page.getByTestId("kc-posts")).toContainText("Sign in to see your posts and their replies here.");
+    await expect(page.getByTestId("kc-help")).toContainText("Sending needs a Discord sign-in. You can write the report first.");
     await expect(page.getByTestId("kc-account")).toContainText("Not signed in.");
     await expect(page.getByTestId("kc-signin")).toBeEnabled();
     await expect(page.getByTestId("nav-community-count")).toHaveCount(0);
