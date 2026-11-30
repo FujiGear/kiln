@@ -756,6 +756,7 @@ void layout_gate_notes(const SetFinished& f, const KilnSetResultV1& r) {
         uint64_t from = 0, to = 0;
         for (const KilnLayoutSlotV1& e : f.req.job.layout)
             if (e.equipment_slot == c.equipment_slot) from = e.incoming_kind ? e.source_cell : 0, to = e.worn_kind ? e.return_cell : 0;
+        if (c.equipment_slot == 12 && f.req.job.ranged.size) from = f.req.job.ranged.final_cell, to = f.req.job.ranged.old_return;
         char args[160], receipt[96];
         if (off) std::snprintf(args, sizeof args, "{\"equipmentSlot\":%u,\"returnCell\":%llu}", c.equipment_slot, static_cast<unsigned long long>(to));
         else
@@ -1400,7 +1401,7 @@ namespace {
 // player's storage is not added (the planner then answers NotHere); a storage that cannot be changed now is the planner's
 // Unavailable result (layout_writable_now, asked again in the program), as a single equip from it. False: more than
 // kMaxRoots storages (a refusal, a result).
-bool layout_roots(const KilnLayoutRequestV1& r, std::vector<uint32_t>* roots, char* why, size_t cap) {
+bool layout_roots(const KilnLayoutRequestV1& r, const KilnLayoutRangedV1& ranged, std::vector<uint32_t>* roots, char* why, size_t cap) {
     auto add = [&](uint64_t cell) {
         const uint32_t page = KILN_SLOT_INVENTORY(cell);
         if (!storage_contains(page) || !storage_actor(page, r.player)) return;
@@ -1412,6 +1413,9 @@ bool layout_roots(const KilnLayoutRequestV1& r, std::vector<uint32_t>* roots, ch
         if (e.incoming_kind) add(e.source_cell);
     }
     for (uint32_t k = 0; k < r.empty_count; ++k) add(r.empty_cells[k]);
+    if (ranged.size) {
+        add(ranged.expect_cell), add(ranged.source_cell), add(ranged.final_cell), add(ranged.old_return);
+    }
     std::sort(roots->begin(), roots->end());
     roots->erase(std::unique(roots->begin(), roots->end()), roots->end());
     if (roots->size() > sets::kMaxRoots) return std::snprintf(why, cap, "a layout names cells of at most %u storages", sets::kMaxRoots), false;
@@ -1432,10 +1436,9 @@ bool layouts_available(char* why, size_t cap) {
 
 KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, KilnLayoutDoneV1 done, void* user, uint64_t* out_ticket) {
     if (out_ticket) *out_ticket = 0;
-    if (!r || r->size < sizeof(KilnLayoutRequestV1) || r->player == 0 || (r->flags & ~KILN_LAYOUT_REQUEST_DRY_RUN) || r->reserved)
-        return KILN_ERR_INVALID_ARGUMENT;
     char why[256] = "";
-    if (!sets::valid_layout(r->slots, r->slot_count, r->empty_cells, r->empty_count, why, sizeof why)) return KILN_ERR_INVALID_ARGUMENT;
+    KilnLayoutRangedV1 ranged{};
+    if (!sets::valid_layout_request(r, &ranged, why, sizeof why)) return KILN_ERR_INVALID_ARGUMENT;
     KilnOwner origin = r->origin_owner;
     if (owner != 0) {
         if (origin != 0 && origin != owner) return KILN_ERR_INVALID_ARGUMENT;
@@ -1451,7 +1454,7 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
     }
     std::vector<uint32_t> roots;
     char roots_why[160] = "";
-    const bool roots_ok = layout_roots(*r, &roots, roots_why, sizeof roots_why);
+    const bool roots_ok = layout_roots(*r, ranged, &roots, roots_why, sizeof roots_why);
     if (!roots_ok) roots.clear();  // refused below as a result, after the thread and scope checks of the capture
     sets::SnapEntry snap;
     sets::SnapStatus shape = sets::SnapStatus::Ok;
@@ -1474,10 +1477,11 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
     q.job.ticket = q.ticket;
     q.job.player = r->player;
     q.job.flags = (r->flags & KILN_LAYOUT_REQUEST_DRY_RUN) ? sets::kRequestDryRun : 0;
-    q.job.layout.assign(r->slots, r->slots + r->slot_count);
-    q.job.empties.assign(r->empty_cells, r->empty_cells + r->empty_count);
+    if (r->slot_count) q.job.layout.assign(r->slots, r->slots + r->slot_count);
+    if (r->empty_count) q.job.empties.assign(r->empty_cells, r->empty_cells + r->empty_count);
     q.job.roots = roots;
-    q.job.count = sets::layout_set_ops(r->slots, r->slot_count, q.job.entries);  // the decision's view: what each slot gets
+    q.job.ranged = ranged;
+    q.job.count = sets::layout_set_ops(r->slots, r->slot_count, q.job.entries, &ranged);  // the decision's view: what each slot gets
     q.job.prefix = snap.prefix;
     q.job.baseline = std::move(snap.bytes);
     q.captured = snap.prefix;
@@ -1498,7 +1502,7 @@ KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, Ki
         rules.slot_type = &sets_slot_type;
         rules.accepts = &layout_accepts_now;
         rules.writable = &layout_writable_now;
-        plan = sets::plan_layout(q.model, r->slots, r->slot_count, r->empty_cells, r->empty_count, rules);
+        plan = sets::plan_layout(q.model, r->slots, r->slot_count, r->empty_cells, r->empty_count, rules, sets::ranged_intent(ranged));
     }
     {
         std::lock_guard lock(g_mu);

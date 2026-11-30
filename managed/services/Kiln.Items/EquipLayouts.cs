@@ -43,6 +43,28 @@ public sealed record GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, Sl
 }
 
 /// <summary>
+/// A staff/bow selection (slot 12) inside a layout, not a worn-gear slot. Wands use main hand (25) and are not covered.
+/// Deselects first, moves explicitly named cells, then selects in place in a linked backpack cell, all in one transaction.
+/// Since 0.2.0-dev.32.2.
+/// </summary>
+/// <param name="Selected">The currently selected stamped item, or none.</param>
+/// <param name="SelectedCell">Its raw selection cell, or none when nothing is selected.</param>
+/// <param name="Incoming">The desired stamped item, or none to clear.</param>
+/// <param name="Source">The incoming item's cell (or its final cell when already there).</param>
+/// <param name="FinalCell">A linked backpack cell, never PlayerStorage; none clears the selection.</param>
+/// <param name="ReturnTo">Optional return cell for the old weapon; none leaves it in place.</param>
+public sealed record RangedLayout(ItemInstanceRef Selected, SlotId SelectedCell, ItemInstanceRef Incoming, SlotId Source, SlotId FinalCell, SlotId ReturnTo)
+{
+    /// <summary>Selects the incoming item at finalCell, returning the old item when returnTo is given. Since 0.2.0-dev.32.2.</summary>
+    public static RangedLayout Select(ItemInstanceRef selected, SlotId selectedCell, ItemInstanceRef incoming, SlotId source, SlotId finalCell, SlotId returnTo = default) =>
+        new(selected, selectedCell, incoming, source, finalCell, returnTo);
+
+    /// <summary>Clears the selection, optionally returning the old weapon to returnTo. Since 0.2.0-dev.32.2.</summary>
+    public static RangedLayout Clear(ItemInstanceRef selected, SlotId selectedCell, SlotId returnTo = default) =>
+        new(selected, selectedCell, ItemInstanceRef.None, default, default, returnTo);
+}
+
+/// <summary>
 /// A player's gear and the player's own backpack and storage cells, changed together: up to 20 gear slots
 /// (<see cref="GearLayoutSlot"/>) and up to 32 cells that must be empty now (<see cref="ExpectEmpty"/>). Applied
 /// with <see cref="Items.EquipLayout"/> in one inventory transaction: either every slot and cell is as the layout says,
@@ -56,6 +78,9 @@ public sealed record GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, Sl
 /// <param name="ExpectEmpty">Cells that must be empty now (a copy is kept; null: none).</param>
 public sealed record GearLayout(EquipmentSetScope Scope, IReadOnlyList<GearLayoutSlot> Slots, IReadOnlyList<SlotId>? ExpectEmpty = null)
 {
+    /// <summary>Optional staff/bow selection in the same transaction. Since 0.2.0-dev.32.2.</summary>
+    public RangedLayout? Ranged { get; init; }
+
     /// <summary>The gear slots (a copy of the list it was made with).</summary>
     public IReadOnlyList<GearLayoutSlot> Slots { get; init; } = EquipmentLists.Freeze(Slots);
 
@@ -93,6 +118,8 @@ public enum GearLayoutStatus
     /// changed now (player storage persistence is unavailable, or the storage is going away; checked at the call and again
     /// inside the transaction's program).</summary>
     Unavailable = 9,
+    /// <summary>The native service or capability does not support ranged layouts; nothing ran. Since 0.2.0-dev.32.2.</summary>
+    Unsupported = 10,
 }
 
 /// <summary>One backpack or storage cell a committed layout changed. Since 0.2.0-dev.32.1.</summary>
@@ -127,6 +154,11 @@ public sealed record GearLayoutResult(GearLayoutStatus Status, string? Reason, E
     /// <summary>The backpack and storage cells a commit changed (a copy).</summary>
     public IReadOnlyList<GearLayoutCellChange> Cells { get; init; } = EquipmentLists.Freeze(Cells);
 
+    /// <summary>The selected ranged cell after the layout; guaranteed by the executor's final check on Done.
+    /// For Simulated this is the requested final cell (the dry run was rolled back); default for other outcomes or no
+    /// ranged intent, and for a clear. Since 0.2.0-dev.32.2.</summary>
+    public SlotId RangedCell { get; init; }
+
     /// <summary>True for Done, NoChange and Simulated.</summary>
     public bool Ok => Status is GearLayoutStatus.Done or GearLayoutStatus.NoChange or GearLayoutStatus.Simulated;
 
@@ -160,8 +192,9 @@ internal static class GearLayoutRules
         EquipmentSetRules.CheckScope(layout.Scope, param);
         var slots = layout.Slots?.ToArray() ?? throw new ArgumentException("the layout has no slot list", param);
         var empties = layout.ExpectEmpty?.ToArray() ?? [];
-        if (slots.Length is 0 or > MaxSlots) throw new ArgumentException($"a layout names 1 to {MaxSlots} slots, not {slots.Length}", param);
+        if ((slots.Length == 0 && layout.Ranged is null) || slots.Length > MaxSlots) throw new ArgumentException($"a layout names 1 to {MaxSlots} slots, not {slots.Length}", param);
         if (empties.Length > MaxEmpties) throw new ArgumentException($"a layout names at most {MaxEmpties} empty cells, not {empties.Length}", param);
+        _ = CheckRanged(layout.Ranged, param);
         var wire = new LayoutNative.Slot[slots.Length];
         var seen = new HashSet<EquipmentSlot>();
         for (var i = 0; i < slots.Length; i++)
@@ -229,6 +262,43 @@ internal static class GearLayoutRules
         return (wire, cells);
     }
 
+    internal static LayoutNative.Ranged CheckRanged(RangedLayout? r, string param)
+    {
+        if (r is null) return default;
+        var wire = new LayoutNative.Ranged { Size = 72 };
+        if (r.Selected.IsNone)
+        {
+            if (!r.SelectedCell.IsNone || !r.ReturnTo.IsNone) throw new ArgumentException("no selected item has no selected cell or return cell", param);
+        }
+        else
+        {
+            CheckRef(r.Selected, "selected ranged item", param);
+            if (!Cell(r.SelectedCell)) throw new ArgumentException("the selected item needs its selected cell", param);
+            if (!r.ReturnTo.IsNone && !Cell(r.ReturnTo)) throw new ArgumentException("the ranged return cell is not a cell", param);
+            wire.ExpectEntity = r.Selected.Entity.Id.Value;
+            wire.ExpectItem = r.Selected.Item.Value;
+            wire.ExpectStamp = EquipmentSetRules.StampOf(r.Selected);
+            wire.ExpectCell = r.SelectedCell.Value;
+            wire.OldReturn = r.ReturnTo.Value;
+        }
+        if (r.Incoming.IsNone)
+        {
+            if (!r.Source.IsNone || !r.FinalCell.IsNone) throw new ArgumentException("a ranged clear has no incoming source or final cell", param);
+        }
+        else
+        {
+            CheckRef(r.Incoming, "incoming ranged item", param);
+            if (!Cell(r.Source)) throw new ArgumentException("the incoming ranged item needs a source cell", param);
+            if (!Cell(r.FinalCell)) throw new ArgumentException("the incoming ranged item needs a linked backpack final cell", param);
+            wire.WantEntity = r.Incoming.Entity.Id.Value;
+            wire.WantItem = r.Incoming.Item.Value;
+            wire.WantStamp = EquipmentSetRules.StampOf(r.Incoming);
+            wire.SourceCell = r.Source.Value;
+            wire.FinalCell = r.FinalCell.Value;
+        }
+        return wire;
+    }
+
     private static readonly int sizeof_slot = Unsafe.SizeOf<LayoutNative.Slot>();
 
     private static bool Cell(SlotId c) => !c.IsNone && (c.Value >> 40) == 0 && !c.Inventory.IsNone && c.Index <= 7;
@@ -248,7 +318,7 @@ internal static unsafe class LayoutNative
 {
     public const string Service = "kiln.items.layout";
     public const uint Version = 1;
-    public const uint RequestDryRun = 1;
+    public const uint RequestDryRun = 1, RequestRanged = 2, RequestV1Size = 112;
     public const int MaxCells = 64;
 
     /// <summary><c>KilnLayoutSlotV1</c>, 56 bytes.</summary>
@@ -263,7 +333,17 @@ internal static unsafe class LayoutNative
         public ulong IncomingStamp, SourceCell;
     }
 
-    /// <summary><c>KilnLayoutRequestV1</c>, 112 bytes.</summary>
+    /// <summary><c>KilnLayoutRangedV1</c>, 72 bytes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Ranged
+    {
+        public uint Size, Reserved, ExpectEntity, ExpectItem;
+        public ulong ExpectStamp, ExpectCell;
+        public uint WantEntity, WantItem;
+        public ulong WantStamp, SourceCell, FinalCell, OldReturn;
+    }
+
+    /// <summary><c>KilnLayoutRequestV1</c>, 120 bytes; its original 112-byte prefix is unchanged.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Request
     {
@@ -274,6 +354,7 @@ internal static unsafe class LayoutNative
         public ulong OriginOwner, WorldEpoch;
         public fixed byte ProcessSession[16];
         public DecisionsNative.EntityKey Identity;
+        public Ranged* Ranged;
     }
 
     /// <summary><c>KilnLayoutCellChangeV1</c>, 72 bytes.</summary>
@@ -301,6 +382,17 @@ internal static unsafe class LayoutNative
         public delegate* unmanaged[Cdecl]<ItemsNative.SetStatus*, int> GetStatus;
         public delegate* unmanaged[Cdecl]<ulong, Request*, delegate* unmanaged[Cdecl]<Result*, void*, void>, void*, ulong*, int> Apply;
     }
+
+    /// <summary>The dev.32.2 table extension; the original 24-byte table is still served by older runtimes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RangedTable
+    {
+        public Table Base;
+        public uint RequestSize;
+    }
+
+    internal static bool SupportsRanged(Table* t) => t != null && t->Header.Size >= (uint)sizeof(RangedTable) &&
+        ((RangedTable*)t)->RequestSize >= (uint)sizeof(Request);
 
     private static Table* _table;
     private static readonly object Lock = new();
@@ -367,7 +459,9 @@ public static unsafe partial class Items
     /// of the character's inventory captured in the same save, so both halves of a layout are captured at the next save from
     /// the same state; after a rejoin <see cref="PlayerStorageStatus.Paired"/> says whether the storage copy matched the
     /// character (docs/kiln/services/items.md "Equipment layouts"). Layouts are for the current session: a layout of
-    /// another session is <see cref="GearLayoutStatus.Stale"/>.</remarks>
+    /// another session is <see cref="GearLayoutStatus.Stale"/>. Since 0.2.0-dev.32.2, <see cref="GearLayout.Ranged"/>
+    /// adds staff/bow selection in the same transaction. It requires <c>items.equip_layouts.ranged</c>; an older native
+    /// service or an off capability returns <see cref="GearLayoutStatus.Unsupported"/>, never a gear-only partial apply.</remarks>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none or not the layout's player, unknown options, or
     /// the layout breaks its rules (<see cref="GearLayoutSlot"/>).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, inside the server world's step, or the calling
@@ -392,6 +486,10 @@ public static unsafe partial class Items
         if (layout.Scope.Player.Entity != player.Value) throw new ArgumentException($"the layout is player {layout.Scope.Player.Entity}'s, not {player}'s", nameof(layout));
         CheckOptions(options);
         var dry = options.HasFlag(EquipOptions.DryRun);
+        var ranged = GearLayoutRules.CheckRanged(layout.Ranged, nameof(layout));
+        if (layout.Ranged != null && (!LayoutNative.SupportsRanged(LayoutNative.T) || !Can(Caps.EquipLayoutsRanged)))
+            return Task.FromResult(GearLayoutResult.NotRun(GearLayoutStatus.Unsupported,
+                "Unsupported: items.equip_layouts.ranged is off or the native service has no ranged request tail (update Kiln)", player, dry));
         var t = RequireLayouts();
         var w = WindowNow("Items.EquipLayout");
         var mod = ModContext.CurrentMod;
@@ -404,14 +502,14 @@ public static unsafe partial class Items
         lock (LayoutGate)
         {
             key = ++_nextLayout;
-            LayoutsInFlight[key] = new PendingLayout(tcs, mod, player, dry, w.Step);
+            LayoutsInFlight[key] = new PendingLayout(tcs, mod, player, dry, w.Step, layout.Ranged?.FinalCell ?? default);
             if (mod != null && LayoutsWatched.Add(mod)) mod.Retiring += () => RetireLayouts(mod);
         }
         var req = new LayoutNative.Request
         {
-            Size = (uint)sizeof(LayoutNative.Request),
+            Size = layout.Ranged is null ? LayoutNative.RequestV1Size : (uint)sizeof(LayoutNative.Request),
             Player = player.Value,
-            Flags = dry ? LayoutNative.RequestDryRun : 0,
+            Flags = (dry ? LayoutNative.RequestDryRun : 0) | (layout.Ranged is null ? 0 : LayoutNative.RequestRanged),
             SlotCount = (uint)wire.Length,
             EmptyCount = (uint)empties.Length,
             OriginOwner = mod?.Owner ?? 0,
@@ -424,6 +522,7 @@ public static unsafe partial class Items
         fixed (LayoutNative.Slot* s = wire)
         fixed (ulong* e = empties)
         {
+            req.Ranged = layout.Ranged is null ? null : &ranged;
             req.Slots = s;
             req.EmptyCells = empties.Length > 0 ? e : null;
             rc = t->Apply(0, &req, &OnLayoutDone, (void*)key, &ticket);  // Kiln's own owner: the report survives the mod's unload
@@ -448,13 +547,14 @@ public static unsafe partial class Items
 
     // ---- the bridge ----
 
-    private sealed class PendingLayout(TaskCompletionSource<GearLayoutResult> tcs, ModContext? mod, EntityId player, bool dry, ulong step)
+    private sealed class PendingLayout(TaskCompletionSource<GearLayoutResult> tcs, ModContext? mod, EntityId player, bool dry, ulong step, SlotId rangedCell)
     {
         public readonly TaskCompletionSource<GearLayoutResult> Tcs = tcs;
         public readonly ModContext? Mod = mod;
         public readonly EntityId Player = player;
         public readonly bool DryRun = dry;
         public readonly ulong SubmittedStep = step;
+        public readonly SlotId RangedCell = rangedCell;
         public ulong Ticket;
         public bool Retired;
     }
@@ -511,7 +611,7 @@ public static unsafe partial class Items
     }
 
     /// <summary>The managed result of a native one (pure: the unit tests build native results by hand).</summary>
-    internal static GearLayoutResult ToLayoutResult(in LayoutNative.Result n)
+    internal static GearLayoutResult ToLayoutResult(in LayoutNative.Result n, SlotId rangedCell = default)
     {
         var set = ToSetResult(n.Set);
         var mayHaveMutated = (n.Set.Flags & ItemsNative.SetResultMayHaveMutated) != 0;
@@ -546,7 +646,7 @@ public static unsafe partial class Items
                 cells[i] = new GearLayoutCellChange(new SlotId(raw.Cell), ValueOf(raw.Before), ValueOf(raw.After));
             }
         return new GearLayoutResult(status, reason, set.Player, set.Ticket, set.Decision, set.DryRun, set.Committed, set.FailedOperation, set.GameError,
-            set.Changes, cells);
+            set.Changes, cells) { RangedCell = status is GearLayoutStatus.Done or GearLayoutStatus.Simulated ? rangedCell : default };
     }
 
     private static string LayoutReasonOf(uint refusal, string text) => refusal switch
@@ -562,7 +662,9 @@ public static unsafe partial class Items
         ModContext.CurrentMod = null;
         try
         {
-            CompleteLayout((long)user, ToLayoutResult(*r));
+            SlotId rangedCell;
+            lock (LayoutGate) rangedCell = LayoutsInFlight.TryGetValue((long)user, out var pending) ? pending.RangedCell : default;
+            CompleteLayout((long)user, ToLayoutResult(*r, rangedCell));
         }
         catch (Exception e)
         {
@@ -606,16 +708,25 @@ public static unsafe partial class Items
         : !available ? (CapabilityState.Unavailable, CapabilityReason.SymbolMissing, detail.Length > 0 ? detail : "kiln.items turned equipment layouts off (see kiln.log)")
         : (CapabilityState.Available, CapabilityReason.None, "");
 
-    private static (CapabilityState, CapabilityReason, string)? _layoutsRow;
+    private static (CapabilityState, CapabilityReason, string)? _layoutsRow, _rangedLayoutsRow;
 
     internal static void RefreshEquipLayouts()
     {
         var t = LayoutNative.T;
         var s = t == null ? null : LayoutStatusOf(t);
         var now = DecideEquipLayouts(t != null, s?.Available ?? false, s?.Detail ?? "", Capabilities.Get(Caps.EquipSets));
-        if (now == _layoutsRow) return;
-        _layoutsRow = now;
-        Capabilities.Report(Caps.EquipLayouts, now.Item1, now.Item2, now.Item3);
+        if (now != _layoutsRow)
+        {
+            _layoutsRow = now;
+            Capabilities.Report(Caps.EquipLayouts, now.Item1, now.Item2, now.Item3);
+        }
+        var ranged = LayoutNative.SupportsRanged(t) ? now : (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+            "the native layout table has no ranged request tail (update Kiln)");
+        if (ranged != _rangedLayoutsRow)
+        {
+            _rangedLayoutsRow = ranged;
+            Capabilities.Report(Caps.EquipLayoutsRanged, ranged.Item1, ranged.Item2, ranged.Item3);
+        }
     }
 
     private static LayoutNative.Table* RequireLayouts()
