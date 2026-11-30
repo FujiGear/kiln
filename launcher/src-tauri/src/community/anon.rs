@@ -125,11 +125,13 @@ pub fn refresh(app: &AppHandle) -> Result<Vec<ReportView>, Error> {
     let _g = LOCK.lock().unwrap();
     let s = store()?;
     let now = kiln_manage::util::now_unix();
-    let before = s.load();
-    let keys = followed::due(&before, now);
+    let mut before = s.load();
+    let keys = followed::begin_poll(&mut before, now);
     if keys.is_empty() {
         return Ok(views(&before));
     }
+    // Persist the attempt before networking: errors and restarts must not turn page opens into rapid retries.
+    s.save(&before)?;
     let answer = crate::commands::community::relay_open(|r| r.anonymous_posts(&keys));
     note(&answer);
     let answer = answer?;
@@ -238,7 +240,7 @@ mod tests {
             post: AnonPost { id: "1".into(), title: "t".into(), url: "https://discord.com/channels/1/1".into(), created: "2026-11-18T12:00:00Z".into(),
                 status: PostStatus::Replied, report_id: "KR-7F3Q".into(), zip: ZipAudience::Team,
                 replies: vec![TeamReply { id: "9".into(), name: "Rowan".into(), at: "2026-11-18T12:05:00Z".into(), edited: None, text: Some("Try this.".into()), attachments: 0 }], others: 2 },
-            seen: vec![], notify: true, gone: false, checked: None, status_at: None };
+            seen: vec![], notify: true, gone: false, checked: None, asked: None, status_at: None };
         let v = serde_json::to_value(ReportView::from(&f)).unwrap();
         assert!(!v.to_string().contains(&f.key), "{v}");
         assert_eq!((v["unread"].as_u64(), v["reportId"].as_str(), v["replies"][0]["text"].as_str()), (Some(1), Some("KR-7F3Q"), Some("Try this.")));

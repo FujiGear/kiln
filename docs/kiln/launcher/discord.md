@@ -97,8 +97,10 @@ record, then removes the local entry; it needs the service to be available. Remo
 key, stops following replies, and leaves the Discord post alone, without a request. On the Deck the report's dialog
 has the notification switch, Remove from this list and a hold to delete. Reports the relay no longer knows stay as
 last read, marked "No longer followed", without their key. The launcher keeps the newest 20 reports, asks when the
-page opens and every 5 minutes while the Community page is shown in Settings (not necessarily open). Reports no more
-than 90 days old are asked about while open, and for 7 days after Solved or Closed.
+page opens and every 5 minutes while the Community page is shown in Settings (not necessarily open), never less than
+5 minutes after the report was sent, last read or last asked about. Attempts are kept before the request, so errors,
+page opens and launcher restarts do not bypass that wait. Reports no more than 90 days old are asked about while open,
+and for 7 days after Solved or Closed.
 
 **Availability and limits. Since 0.2.0-dev.32.2.** The relay can keep reports without Discord switched off. Its
 `403 anonymous-off` means **"Reports without Discord aren't available yet"**, not a broken connection. The draft

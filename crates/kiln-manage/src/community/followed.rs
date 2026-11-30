@@ -22,6 +22,8 @@ pub const KEEP_MAX: usize = 20;
 pub const AFTER_CLOSED_DAYS: i64 = 7;
 /// The relay keeps a report 30 days after the launcher last asked: one older than this is not asked about again.
 pub const ASK_MAX_DAYS: i64 = 90;
+/// Minimum time between reply reads, including page opens, background wakes and failed attempts.
+pub const POLL_EVERY_SECS: i64 = 5 * 60;
 
 /// One followed report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +45,9 @@ pub struct Followed {
     /// When the relay last answered for it (RFC 3339).
     #[serde(default)]
     pub checked: Option<String>,
+    /// When a reply read last started, including one that failed (RFC 3339).
+    #[serde(default)]
+    pub asked: Option<String>,
     /// When its status last changed (RFC 3339): a week after Solved or Closed it is no longer asked about.
     #[serde(default)]
     pub status_at: Option<String>,
@@ -103,7 +108,7 @@ impl FollowedStore {
     /// A report just sent: first in the list (the oldest beyond [`KEEP_MAX`] go).
     pub fn add(&self, key: String, post: AnonPost, notify: bool, now: i64) -> Result<Followed> {
         super::relay::check_session(&key).map_err(|_| Error::new(crate::ErrorCode::Parse, "Kiln support sent a key the launcher cannot keep."))?;
-        let f = Followed { key, post, seen: Vec::new(), notify, gone: false, checked: Some(crate::util::rfc3339(now)), status_at: Some(crate::util::rfc3339(now)) };
+        let f = Followed { key, post, seen: Vec::new(), notify, gone: false, checked: Some(crate::util::rfc3339(now)), asked: None, status_at: Some(crate::util::rfc3339(now)) };
         let mut list = self.load();
         list.retain(|x| x.post.id != f.post.id);
         list.insert(0, f.clone());
@@ -122,12 +127,14 @@ impl FollowedStore {
 }
 
 /// The keys to ask the relay about now: reports it still knows, open, or solved or closed within
-/// [`AFTER_CLOSED_DAYS`], sent within [`ASK_MAX_DAYS`]. At most the relay's 20 at once.
+/// [`AFTER_CLOSED_DAYS`], sent within [`ASK_MAX_DAYS`], not asked about within [`POLL_EVERY_SECS`]. At most the relay's
+/// 20 at once. A recent successful send or read also starts the wait (including files written before `asked` existed).
 pub fn due(list: &[Followed], now: i64) -> Vec<String> {
     let day = 86_400;
     let at = |s: &Option<String>| s.as_deref().and_then(crate::util::parse_rfc3339);
     list.iter()
         .filter(|f| !f.gone && !f.key.is_empty())
+        .filter(|f| at(&f.asked).into_iter().chain(at(&f.checked)).max().is_none_or(|t| now - t >= POLL_EVERY_SECS))
         .filter(|f| crate::util::parse_rfc3339(&f.post.created).is_none_or(|c| now - c <= ASK_MAX_DAYS * day))
         .filter(|f| match f.post.status {
             PostStatus::Waiting | PostStatus::Replied => true,
@@ -136,6 +143,16 @@ pub fn due(list: &[Followed], now: i64) -> Vec<String> {
         .map(|f| f.key.clone())
         .take(20)
         .collect()
+}
+
+/// Starts one reply read. Save the list before making the request, so a failed read or a restart cannot bypass the
+/// five-minute wait. `checked` still means the last successful answer, not the attempt.
+pub fn begin_poll(list: &mut [Followed], now: i64) -> Vec<String> {
+    let keys = due(list, now);
+    for f in list.iter_mut().filter(|f| keys.contains(&f.key)) {
+        f.asked = Some(crate::util::rfc3339(now));
+    }
+    keys
 }
 
 /// The relay's answer for `keys` (in their order) into the list: the posts as they are now, `None` as gone (its key
@@ -212,8 +229,8 @@ mod tests {
     #[test]
     fn new_replies_are_the_ones_not_heard_of_before_an_edit_is_not_new_and_a_report_the_relay_forgot_is_gone() {
         let mut list = vec![
-            Followed { key: key(1), post: post("1", PostStatus::Waiting, vec![]), seen: vec![], notify: true, gone: false, checked: None, status_at: None },
-            Followed { key: key(2), post: post("2", PostStatus::Replied, vec![reply("10", "first")]), seen: vec!["10".into()], notify: false, gone: false, checked: None, status_at: None },
+            Followed { key: key(1), post: post("1", PostStatus::Waiting, vec![]), seen: vec![], notify: true, gone: false, checked: None, asked: None, status_at: None },
+            Followed { key: key(2), post: post("2", PostStatus::Replied, vec![reply("10", "first")]), seen: vec!["10".into()], notify: false, gone: false, checked: None, asked: None, status_at: None },
         ];
         let keys = due(&list, NOW);
         assert_eq!(keys, [key(1), key(2)]);
@@ -223,7 +240,7 @@ mod tests {
         assert_eq!((list[0].unread(), list[0].post.status), (1, PostStatus::Replied));
         assert!(list[1].gone && list[1].key.is_empty(), "the relay no longer knows it: no key kept, not asked again");
         assert_eq!(list[1].post.replies.len(), 1, "what it said last stays to read");
-        assert_eq!(due(&list, NOW), [key(1)]);
+        assert_eq!(due(&list, NOW + POLL_EVERY_SECS), [key(1)]);
         // the same reply edited: not new; the words change
         let mut edited = reply("11", "Try this first.");
         edited.edited = Some("2025-11-18T12:30:00Z".into());
@@ -237,13 +254,54 @@ mod tests {
     }
 
     #[test]
+    fn a_recent_send_or_refresh_waits_five_minutes_even_after_restart() {
+        let t = tmp("followed-poll-spacing");
+        let s = FollowedStore::new(&DataDirs::at(t.path()));
+        s.add(key(1), post("1", PostStatus::Waiting, vec![]), true, NOW).unwrap();
+        assert!(due(&s.load(), NOW + 20).is_empty(), "the first background wake must not repeat a recent send or page refresh");
+        assert!(due(&s.load(), NOW + 299).is_empty());
+        let keys = due(&s.load(), NOW + 300);
+        assert_eq!(keys, [key(1)]);
+        let answer = post("1", PostStatus::Replied, vec![reply("11", "Try this.")]);
+        let (list, fresh) = s.update(|l| merge(l, &keys, vec![Some(answer.clone())], NOW + 300)).unwrap();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(list[0].unread(), 1);
+        // Reloading the persisted list is the restart path; neither a page open nor the background wake can poll early.
+        let s = FollowedStore::new(&DataDirs::at(t.path()));
+        assert!(due(&s.load(), NOW + 301).is_empty());
+        let keys = due(&s.load(), NOW + 600);
+        let (_, fresh) = s.update(|l| merge(l, &keys, vec![Some(answer)], NOW + 600)).unwrap();
+        assert!(fresh.is_empty(), "an unread reply already notified before restart is not new again");
+    }
+
+    #[test]
+    fn failed_attempts_wait_five_minutes_and_removed_reports_stay_out_after_restart() {
+        let t = tmp("followed-poll-failure");
+        let s = FollowedStore::new(&DataDirs::at(t.path()));
+        s.add(key(1), post("1", PostStatus::Waiting, vec![]), true, NOW).unwrap();
+        let mut list = s.load();
+        assert_eq!(begin_poll(&mut list, NOW + 300), [key(1)]);
+        s.save(&list).unwrap();
+        // The request fails: no merge. Page remounts and the next wake still have to wait.
+        let mut list = s.load();
+        assert_eq!(list[0].checked.as_deref(), Some(crate::util::rfc3339(NOW).as_str()));
+        assert!(begin_poll(&mut list, NOW + 599).is_empty());
+        assert_eq!(begin_poll(&mut list, NOW + 600), [key(1)]);
+        merge(&mut list, &[key(1)], vec![None], NOW + 600);
+        s.save(&list).unwrap();
+        assert!(due(&s.load(), NOW + 900).is_empty(), "gone reports are not asked about");
+        s.save(&[]).unwrap();
+        assert!(due(&s.load(), NOW + 1200).is_empty(), "forgotten or deleted reports are not asked about");
+    }
+
+    #[test]
     fn solved_or_closed_is_asked_about_for_a_week_and_an_old_report_not_at_all() {
         let day = 86_400;
-        let mut list = vec![Followed { key: key(1), post: post("1", PostStatus::Replied, vec![]), seen: vec![], notify: true, gone: false, checked: None, status_at: None }];
+        let mut list = vec![Followed { key: key(1), post: post("1", PostStatus::Replied, vec![]), seen: vec![], notify: true, gone: false, checked: None, asked: None, status_at: None }];
         merge(&mut list, &[key(1)], vec![Some(post("1", PostStatus::Solved, vec![]))], NOW);
         assert_eq!(due(&list, NOW + 6 * day), [key(1)]);
         assert!(due(&list, NOW + 8 * day).is_empty());
-        let open = vec![Followed { key: key(2), post: post("2", PostStatus::Waiting, vec![]), seen: vec![], notify: true, gone: false, checked: None, status_at: None }];
+        let open = vec![Followed { key: key(2), post: post("2", PostStatus::Waiting, vec![]), seen: vec![], notify: true, gone: false, checked: None, asked: None, status_at: None }];
         assert_eq!(due(&open, NOW + 80 * day).len(), 1);
         assert!(due(&open, NOW + 91 * day).is_empty(), "the relay forgets a report 30 days after the last ask; 90 days is the most");
     }
