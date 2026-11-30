@@ -1904,7 +1904,7 @@ export interface ChainOverlap {
   /** refused: the hosted engine's name for the hook ("game-thread"), which labels a row without a symbol. */
   hook?: string | null;
   kind: OverlapKind;
-  foreign: { module: string; offset: string; own?: boolean } | null;
+  foreign: { module: string; offset: string; own?: boolean; game?: boolean } | null;
   owners: string[];
   /** The chain entry that loads the foreign module (null: another loader loaded it). */
   entry: string | null;

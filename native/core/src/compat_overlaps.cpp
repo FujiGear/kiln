@@ -96,6 +96,10 @@ std::string module_at(const ojson& f) {
     const std::string module = json_text(f, "module");
     if (module.empty()) {
         const std::string address = hex_text(f.value("address", ojson()));
+        // hooks.json "game": the other module's jump goes into the game's own code (hooks_foreign.h)
+        if (json_flag(f, "game"))
+            return address.empty() ? "an unnamed module (its jump goes into the game's own code)"
+                                   : "an unnamed module (its jump goes into the game's own code at " + address + ")";
         return address.empty() ? "an unnamed module" : "an unnamed module (jump target " + address + ")";
     }
     return module + "+" + hex_text(f.value("offset", ojson())) + module_place_suffix(json_text(f, "path"));
@@ -255,6 +259,7 @@ ojson compute_overlaps(const ojson& map, const std::vector<ChainRow>& chain, con
             fo["offset"] = f.contains("offset") && f["offset"].is_string() ? f["offset"] : ojson(nullptr);
             if (f.contains("address")) fo["address"] = f["address"];
             if (json_flag(f, "inPlace")) fo["inPlace"] = true;
+            if (json_flag(f, "game")) fo["game"] = true;
             if (!path.empty()) fo["path"] = path;
             o["foreign"] = fo;
             o["owners"] = owners;

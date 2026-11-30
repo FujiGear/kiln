@@ -114,9 +114,9 @@ export function ChainCard({ profile, update }: { profile: Profile; update: (edit
                             <span className="k-mono">{o.symbol || o.rva || o.hook || "?"}</span>
                             <Badge tone={kind.tone} title={kind.title}>{kind.word}</Badge>
                           </div>
-                          <span className="k-hint">
+                          {!o.foreign?.game && <span className="k-hint">
                             {o.library ? rich("profiles.chain.overlapWhoLib", { module, library: o.library.name, owners }) : rich("profiles.chain.overlapWho", { module, owners })}
-                          </span>
+                          </span>}
                           <span className="k-hint">{o.hint}</span>
                         </div>
                         {o.fix === "late" && entry && (

@@ -541,30 +541,6 @@ void notify_changed() {
 
 bool read_guarded(uintptr_t a, void* out, size_t n) { return seh::copy(out, reinterpret_cast<const void*>(a), n); }
 
-// The destination of the jump instruction in `b` (found at `at`), or 0.
-uintptr_t first_hop(uintptr_t at, const uint8_t* b) {
-    int32_t d = 0;
-    if (b[0] == 0xE9 || b[0] == 0xE8) return std::memcpy(&d, b + 1, 4), at + 5 + d;
-    if (b[0] == 0xEB) return at + 2 + static_cast<int8_t>(b[1]);
-    if (b[0] == 0xFF && (b[1] == 0x25 || b[1] == 0x15)) {
-        std::memcpy(&d, b + 2, 4);
-        uint64_t t = 0;
-        if (!read_guarded(at + 6 + d, &t, 8)) return 0;
-        return static_cast<uintptr_t>(t);
-    }
-    if (b[0] == 0x48 && b[1] == 0xB8 && b[10] == 0xFF && b[11] == 0xE0) {  // mov rax, imm64; jmp rax
-        uint64_t t = 0;
-        std::memcpy(&t, b + 2, 8);
-        return static_cast<uintptr_t>(t);
-    }
-    if (b[0] == 0x49 && b[1] == 0xBB && b[10] == 0x41 && b[11] == 0xFF && b[12] == 0xE3) {  // mov r11, imm64; jmp r11
-        uint64_t t = 0;
-        std::memcpy(&t, b + 2, 8);
-        return static_cast<uintptr_t>(t);
-    }
-    return 0;
-}
-
 bool module_of(uintptr_t a, Dest& d) {
     HMODULE mod = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -610,70 +586,36 @@ Place place_of(uintptr_t a) {
     return p;
 }
 
+// The length of the x64 instruction at b (0: not decodable).
+size_t insn_len(const uint8_t* b, size_t n) {
+    ZydisDecoder dec{};
+    if (!ZYAN_SUCCESS(ZydisDecoderInit(&dec, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64))) return 0;
+    ZydisDecodedInstruction in{};
+    if (!ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&dec, nullptr, b, n, &in))) return 0;
+    return in.length;
+}
+
+// How the foreign-hook analysis (hooks_foreign.h) sees this process.
+foreign::Probe probe() {
+    foreign::Probe p;
+    p.image_lo = S().env.image_lo;
+    p.image_hi = S().env.image_hi;
+    p.read = &read_guarded;
+    p.module_of = &module_of;
+    p.file = S().env.file_bytes;
+    p.insn_len = &insn_len;
+    return p;
+}
+
 }  // namespace
 
-Dest analyze(uintptr_t at, const uint8_t* bytes) {
-    Dest d;
-    uintptr_t t = first_hop(at, bytes);
-    if (!t) {
-        d.in_place = true;
-        return d;
-    }
-    d.present = true;
-    for (int hop = 0; hop < 5; ++hop) {
-        if (outside_exe(t) && module_of(t, d)) {
-            d.address = t;
-            return d;
-        }
-        uint8_t nb[16];
-        if (!read_guarded(t, nb, sizeof nb)) break;
-        const uintptr_t next = first_hop(t, nb);
-        if (!next) break;
-        t = next;
-    }
-    // A relay or trampoline outside any module (saves registers, then calls the hook). The module it belongs to is the
-    // first one named by an absolute `mov r64, imm64` in its first 64 bytes, or by an indirect `call/jmp [rip+disp32]`
-    // in its first 512 (safetyhook's mid-hook trampoline calls its handler that way).
-    uint8_t stub[512];
-    size_t got = 0;
-    if (outside_exe(t))
-        for (size_t n : {sizeof stub, size_t{128}, size_t{64}})
-            if (read_guarded(t, stub, n)) {
-                got = n;
-                break;
-            }
-    for (size_t i = 0; i + 10 <= got && i + 10 <= 64; ++i) {
-        if ((stub[i] & 0xF0) != 0x40 || stub[i + 1] < 0xB8 || stub[i + 1] > 0xBF) continue;
-        uint64_t imm = 0;
-        std::memcpy(&imm, stub + i + 2, 8);
-        Dest m;
-        if (module_of(static_cast<uintptr_t>(imm), m)) {
-            m.present = true;
-            m.address = static_cast<uintptr_t>(imm);
-            return m;
-        }
-    }
-    for (size_t i = 0; i + 6 <= got; ++i) {
-        if (stub[i] != 0xFF || (stub[i + 1] != 0x15 && stub[i + 1] != 0x25)) continue;
-        int32_t disp = 0;
-        std::memcpy(&disp, stub + i + 2, 4);
-        uint64_t slot = 0;
-        if (!read_guarded(t + i + 6 + disp, &slot, 8) || !outside_exe(static_cast<uintptr_t>(slot))) continue;
-        Dest m;
-        if (module_of(static_cast<uintptr_t>(slot), m)) {
-            m.present = true;
-            m.address = static_cast<uintptr_t>(slot);
-            return m;
-        }
-    }
-    d.address = t;
-    return d;
-}
+Dest analyze(uintptr_t at, const uint8_t* bytes) { return foreign::analyze(probe(), at, bytes); }
 
 namespace {
 
 std::string dest_text(const Dest& d) {
     if (!d.module.empty()) return d.module + "+" + hex(d.offset) + module_place_suffix(d.path);
+    if (d.game) return foreign::game_code_text(rva_of(d.address));
     if (d.address) return "an unnamed jump target " + hex(d.address);
     return "patched bytes";
 }
@@ -685,6 +627,7 @@ json dest_json(const Dest& d) {
     if (!d.path.empty()) j["path"] = d.path;
     if (d.address) j["address"] = hex(d.address);
     if (d.in_place) j["inPlace"] = true;
+    if (d.game) j["game"] = true;
     j["own"] = d.own;
     return j;
 }
@@ -1113,13 +1056,20 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     };
     // install() took code::registry()'s lock before this reads the old bytes and before enable_detour stops threads: a
     // code_state call is never stopped while it holds a lock this install needs (and it never takes the chain mutex).
-    // Foreign hook already there? Compare the live bytes with the exe file's (the file is never patched).
+    // Foreign hook already there? Compare the live bytes with the exe file's (the file is never patched). A difference
+    // Kiln made itself is not one: its own detours and patches are taken out by the code registry's records (a
+    // call-site pair: the game's `call` at X, Kiln's detour at X + 5). Another module's patch is followed from its own
+    // first instruction, never through the game's call in front of it (hooks_foreign.h).
     uint8_t live[kFootprint] = {}, file[kFootprint] = {};
     const bool have_live = read_guarded(addr, live, sizeof live);
     if (have_live && s.env.file_bytes && s.env.file_bytes(addr, file, sizeof file) &&
         std::memcmp(live, file, sizeof live) != 0) {
-        t->before = analyze(addr, live);
-        t->before_present = true;
+        const size_t first = code::registry().first_foreign_locked(addr, file, live, sizeof live);
+        const foreign::Before b = foreign::before(probe(), addr, live, file, sizeof live, first);
+        if (b.foreign) {
+            t->before = b.dest;
+            t->before_present = true;
+        }
     }
 
     // Entry stub.

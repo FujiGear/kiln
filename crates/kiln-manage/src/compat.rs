@@ -705,7 +705,7 @@ fn kind_or_other<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Overlap
     Ok(Option::<OverlapKind>::deserialize(d)?.unwrap_or(OverlapKind::Other))
 }
 
-/// A jump destination in another module.
+/// A foreign patch's jump destination, including unchanged code in the game image.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ForeignDest {
@@ -721,6 +721,9 @@ pub struct ForeignDest {
     /// A `kiln-*.dll` (not foreign for overlaps).
     #[serde(default, deserialize_with = "null_bool")]
     pub own: bool,
+    /// The jump ends in the game's unchanged code; `offset` is its RVA, not an unnamed DLL's offset.
+    #[serde(default, deserialize_with = "null_bool", skip_serializing_if = "std::ops::Not::not")]
+    pub game: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_place: bool,
     /// dev.29.19: the module's file, relative to the game folder ("kiln/chain/xhl-core/xhl-core.dll"), else its full path;
@@ -1279,6 +1282,10 @@ pub(crate) fn gated_addon_at(path: &Path) -> bool {
 
 /// `gated`: the entry is a DLL Kiln's start waits for ([`is_gated_addon`]); it is never offered "late".
 fn overlap_view(o: Overlap, entries: &[ChainViewEntry], lib: &[crate::library::LibraryEntry], gated: &dyn Fn(&PlanEntry) -> bool) -> OverlapView {
+    if let Some(dest) = o.foreign.as_ref().filter(|f| f.game) {
+        let hint = format!("A jump into the game's own code at rva {}.", dest.offset);
+        return OverlapView { overlap: o, entry: None, section: None, library: None, late: false, fix: "none".into(), hint };
+    }
     let module = o.foreign.as_ref().map(|f| f.module.clone()).unwrap_or_default();
     // hooks.json names the module by file name only: two entries with that name cannot be told apart
     let named: Vec<&ChainViewEntry> = if module.is_empty() {
@@ -1735,6 +1742,28 @@ mod tests {
         let view = overlap_view(overlap, &[v(loader), v(other)], &[], &|_| false);
         assert_eq!(view.fix, "none");
         assert!(view.hint.contains("EMF's loader"), "{}", view.hint);
+    }
+
+    #[test]
+    fn game_code_jump_is_named_without_module_or_load_order_advice() {
+        let state = parse_hooks(br#"{
+            "format": 1, "targets": [{ "rva": "0x28bf28", "symbol": "Plant",
+                "links": [{ "owner": "kiln.test" }],
+                "foreignBefore": { "module": "", "offset": "0x95f7f0", "game": true },
+                "foreignOver": { "module": "", "offset": "0x95f7f0", "game": true }
+            }]
+        }"#).unwrap();
+        let rows = overlaps(&state);
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            let view = overlap_view(row, &[], &[], &|_| false);
+            assert_eq!(view.hint, "A jump into the game's own code at rva 0x95f7f0.");
+            assert_eq!(view.fix, "none");
+            assert!(view.entry.is_none() && view.library.is_none());
+            assert_eq!(serde_json::to_value(&view).unwrap()["foreign"]["game"], true);
+        }
+        let old: ForeignDest = serde_json::from_str(r#"{"module": "hook.dll"}"#).unwrap();
+        assert_eq!(serde_json::to_value(old).unwrap().get("game"), None, "older cores have no game marker");
     }
 
     #[test]

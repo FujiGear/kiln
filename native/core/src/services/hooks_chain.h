@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "services/kiln_hooks.h"
+#include "hooks_foreign.h"
 #include "hooks_timing.h"
 
 namespace kiln::hooks::chain {
@@ -44,16 +45,7 @@ struct Order {
     std::string label, before, after;
 };
 
-// Where a foreign hook goes (module + offset), when it could be followed.
-struct Dest {
-    bool present = false;       // a jump/patch was found
-    bool in_place = false;      // bytes changed but no jump decoded
-    uintptr_t address = 0;      // final destination reached (0 when none)
-    std::string module;         // file name of the module containing it ("" = none/unknown)
-    std::string path;           // its file (module_place.h): relative to the game folder, else the full path ("" = unknown)
-    uintptr_t offset = 0;       // address - module base
-    bool own = false;           // the module is one of Kiln's ("kiln-*.dll")
-};
+// Dest (where a foreign hook goes) and the analysis behind it: hooks_foreign.h.
 
 // Everything the engine takes from its host. Production wires these to sigdb and the owner registry; the test fakes
 // them. All may be null (the feature just reports nothing).
