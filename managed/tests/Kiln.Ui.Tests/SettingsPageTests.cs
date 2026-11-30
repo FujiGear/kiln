@@ -98,6 +98,17 @@ public sealed class TextTests
         Assert.Equal(words, SettingsText.Reason(error, "flame-altars-client", "mapAndCompass.trackingRadius", "Tracking radius"));
 
     [Fact]
+    public void A_value_typed_past_a_soft_end_is_kept_and_a_slider_value_snaps_to_the_step()
+    {
+        // [Range(0, 1, 0.05, SoftMax = true)] on a double: the inspector's exact value may pass the soft end
+        var haze = new ConfigEntry("haze", "float", null, 0.5, 0.5, 0.5, 0, 1, [], false, false) { Step = 0.05, SoftMax = true };
+        Assert.Equal(1.5, ConfigFields.FromSetting(haze, 1.5));
+        Assert.Equal(0.35, ConfigFields.FromSetting(haze, 0.33));
+        var pages = new ConfigEntry("pages", "int", null, 3, 3, 3, 1, 10, [], false, false) { SoftMax = true };
+        Assert.Equal(25, ConfigFields.FromSetting(pages, 25.0));
+    }
+
+    [Fact]
     public void Numbers_ranges_and_the_slider_format_carry_the_unit()
     {
         var f = new SettingField { Key = "r", Label = "Radius", Kind = SettingControl.Slider, Min = 40, Max = 240, Step = 10, Unit = " m" };

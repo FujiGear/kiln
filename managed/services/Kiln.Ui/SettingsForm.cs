@@ -662,6 +662,8 @@ internal static class ConfigFields
                                                    d >= int.MinValue && d <= int.MaxValue
             ? (int)d
             : d.ToString("R", CultureInfo.InvariantCulture),  // a long entry past a soft side: as text, which TrySet reads
+        // a value past a soft end (the inspector's exact value) as typed: SliderValue would put it back inside the range
+        SettingControl.Slider when Convert.ToDouble(value, CultureInfo.InvariantCulture) is var x && (x < e.Min || x > e.Max) => x,
         SettingControl.Slider => ConfigScreens.SliderValue(e, Convert.ToDouble(value, CultureInfo.InvariantCulture)),
         _ => value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
     };
