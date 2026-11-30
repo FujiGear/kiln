@@ -6,11 +6,13 @@
 // and the parts (anchors, surfaces, link) the world lifecycle and each world's Post, and delivers the queued notifications
 // at each step (and on the stopping thread when a world stops).
 //
-// The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of two kinds (client_gate.h):
+// The Gate (lane G15; DESIGN 2.6, owner decision 12): kiln.markers is the binder of three kinds (client_gate.h):
 //  - localMarkers (client-owned, the client world): the local store's records as a view, remove and clear as actions for
 //    Kiln.Gate under the calling mod's owner at the client turn (set stays Kiln.Markers': a spec is more than a JSON line);
 //  - playerMarkers (server-owned, keyed by the recipient; e:0 is the broadcast layer): what the server sends one player;
-//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers').
+//    unsend, clear and suppress as actions under the calling mod's owner at the server turn (send stays Kiln.Markers');
+//  - personalPins (client-owned, the client world; EMBER #15 step 4, pins_gate.h): the player's own map pins through
+//    kiln.pins' table: count as a view, remove queued under the calling mod's owner (create stays Kiln.Markers' Pins).
 // The table keeps its immediate behaviour and records each call with the Gate under its caller, on the kind of its layer.
 #include <windows.h>
 
@@ -36,6 +38,8 @@
 #include "events.h"
 #include "glue.h"
 #include "map_hits.h"
+#include "pins_gate.h"
+#include "pins_watch.h"
 #include "store.h"
 
 namespace {
@@ -82,6 +86,7 @@ void log_line(int level, const char* text) {
 }
 
 const KilnAssetsApi* g_assets = nullptr;
+bool g_client_pre = false;
 bool g_client_post = false;  // the client world's Post is ours
 bool g_server_post = false;  // the server world's Post is ours
 
@@ -158,6 +163,7 @@ void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr) {
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || (e->kind != KILN_WORLD_SERVER && e->kind != KILN_WORLD_CLIENT)) return;
     const uint32_t role = e->kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer;
+    kmk::pins_world(*e);
     if (e->event == KILN_WORLD_STARTED) {
         g_store.world_started(e->kind);
         kmk::anchors_world(*e);
@@ -203,6 +209,7 @@ void post_catalog(uint32_t ready, uint32_t count, uint64_t generation, const std
 
 // when_resources_ready: on the game's thread, once its resource service is up (before the game read anything).
 void KILN_CALL on_resources_ready(void*) {
+    kmk::pins_types(&read_asset, nullptr);
     std::string why;
     auto c = kmk::read_catalog(&read_asset, nullptr, &why);
     if (!c) {
@@ -235,6 +242,7 @@ void recheck_catalog() {
     const auto now = std::chrono::steady_clock::now();
     if (now < g_next_check) return;
     g_next_check = now + std::chrono::seconds(1);
+    if (g_assets) kmk::pins_types(&read_asset, nullptr);
     const auto c = g_catalog.get();
     if (!c || g_catalog.changed()) return;
     std::string why;
@@ -246,7 +254,10 @@ void recheck_catalog() {
     logf(KILN_LOG_WARN, "markers: %s", reason.c_str());
 }
 
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { kmk::pins_pre(); }
+
 void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
+    kmk::pins_post();  // sampled reads and the queued pin events after the game's update
     recheck_catalog();
     kmk::anchors_post(KILN_WORLD_CLIENT);
     kmk::link_client_post();
@@ -374,6 +385,11 @@ cg::Kind& player_kind() {
     }();
     return k;
 }
+// personalPins: the player's own map pins, answered through kiln.pins' own table (pins_gate.h)
+kmk::pins::GateKind& pins_kind() {
+    static kmk::pins::GateKind k(&kmk::kPinsTable);
+    return k;
+}
 // one old call, recorded under its caller: refusals carry the store's words
 void record(cg::Kind& k, KilnOwner owner, uint32_t act, const KilnGateKey& key, const char* source, KilnResult rc, const KilnMarkerResult* r) {
     const bool ok = rc == KILN_OK && r && r->status == KILN_MARKER_ACCEPTED;
@@ -419,10 +435,16 @@ void attach_gate() {
     const auto* gate = static_cast<const KilnGateInternalApi*>(g.api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         g.api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));
-    std::string a, b;
-    const bool l = local_kind().attach(gate, acts, g.owner, &a), p = player_kind().attach(gate, acts, g.owner, &b);
-    if (l && p) logf(KILN_LOG_INFO, "markers: localMarkers (client-owned) and playerMarkers are kinds of the Gate");
-    else logf(KILN_LOG_INFO, "markers: not on the Gate (%s%s%s)", a.c_str(), a.empty() || b.empty() ? "" : "; ", b.c_str());
+    std::string a, b, c;
+    const bool l = local_kind().attach(gate, acts, g.owner, &a), p = player_kind().attach(gate, acts, g.owner, &b),
+               n = pins_kind().kind.attach(gate, acts, g.owner, &c);
+    if (l && p && n) logf(KILN_LOG_INFO, "markers: localMarkers and personalPins (client-owned) and playerMarkers are kinds of the Gate");
+    else {
+        std::string why;
+        for (const std::string* w : {&a, &b, &c})
+            if (!w->empty() && why.find(*w) == std::string::npos) why += (why.empty() ? "" : "; ") + *w;
+        logf(KILN_LOG_INFO, "markers: not on the Gate (%s)", why.c_str());
+    }
 }
 
 KilnResult KILN_CALL t_set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMarkerResult* r) {
@@ -503,6 +525,7 @@ void KILN_CALL on_ready(void*) {
     kmk::anchors_ready();
     kmk::surfaces_ready();
     kmk::link_ready();
+    kmk::pins_ready();
     // Only a game client reads the catalog from its own resources (g_assets is set in its branch above). A dedicated
     // server's catalog reader is the marker link: g_catalog_reader is on there with g_assets null, nothing to register.
     if (g_assets && g_catalog_reader && g_assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
@@ -562,6 +585,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.lifecycle = api->feature && api->feature(KM_STR("world.lifecycle")) && api->subscribe_world(owner, &on_world, nullptr, &h) == KILN_OK;
     if (!g.lifecycle) logf(KILN_LOG_WARN, "markers: the world lifecycle is unavailable on this build: markers.local and markers.send are off");
     if (g.side == KILN_SIDE_CLIENT) {
+        KilnHandle pre = 0;
+        g_client_pre = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &pre) == KILN_OK;
         KilnHandle p = 0;
         g_client_post = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &p) == KILN_OK;
         g.client_post = g_client_post;
@@ -575,8 +600,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.server_post = g_server_post;
     g_switches.local = g.side == KILN_SIDE_CLIENT && g.lifecycle && g_client_post;
     kmk::anchors_start();
+    kmk::pins_start(g_client_pre);
     attach_gate();  // the Gate's localMarkers and playerMarkers (a core without the Gate: nothing changes)
     KilnResult rc = api->register_service(owner, KM_STR(KILN_MARKERS_SERVICE), &kTable);
+    if (rc != KILN_OK) return rc;
+    rc = api->register_service(owner, KM_STR(KILN_PINS_SERVICE), &kmk::kPinsTable);
     if (rc != KILN_OK) return rc;
     rc = api->register_service(owner, KM_STR(KILN_MARKERS_BRIDGE_SERVICE), &kmk::kBridgeTable);
     if (rc != KILN_OK) logf(KILN_LOG_WARN, "markers: kiln.markers.bridge was not registered (%d): the built-in receiver cannot attach", rc);

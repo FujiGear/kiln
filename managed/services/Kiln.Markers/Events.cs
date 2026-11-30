@@ -143,11 +143,12 @@ public static unsafe partial class Markers
 }
 
 /// <summary>Handlers owned by mods: run as the mod's code, removed when it unloads or when one throws (logged).</summary>
-internal sealed class MarkerHandlers<T>(string name) where T : Delegate
+internal sealed class MarkerHandlers<T>(string name, bool logFaultOncePerMod = false) where T : Delegate
 {
     private readonly object _lock = new();
     private (T Handler, ModContext? Owner)[] _items = [];
     private readonly HashSet<ModContext> _watched = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<ModContext> _loggedFaults = new(ReferenceEqualityComparer.Instance);
 
     public int Count
     {
@@ -158,13 +159,17 @@ internal sealed class MarkerHandlers<T>(string name) where T : Delegate
     {
         if (handler is null) return;
         var owner = ModContext.CurrentMod;
-        bool watch;
         lock (_lock)
         {
             _items = [.. _items, (handler, owner)];
-            watch = owner is not null && _watched.Add(owner);
+            if (owner is not null)
+            {
+                if (_watched.Add(owner)) owner.Retiring += () => Drop(owner);
+                // A retiring mod may have captured its callbacks before ours was attached. Drop here as well;
+                // otherwise a late subscription roots its handler and load context for the process lifetime.
+                if (!owner.Alive) Drop(owner);
+            }
         }
-        if (watch) owner!.Retiring += () => Drop(owner);
     }
 
     public void Remove(T? handler)
@@ -177,12 +182,24 @@ internal sealed class MarkerHandlers<T>(string name) where T : Delegate
         }
     }
 
+    /// <summary>Tests: every handler goes (the next test's fake table starts clean).</summary>
+    public void Clear()
+    {
+        lock (_lock)
+        {
+            _items = [];
+            _watched.Clear();
+            _loggedFaults.Clear();
+        }
+    }
+
     private void Drop(ModContext mod)
     {
         lock (_lock)
         {
             _items = _items.Where(i => !ReferenceEquals(i.Owner, mod)).ToArray();
             _watched.Remove(mod);
+            _loggedFaults.Remove(mod);
         }
     }
 
@@ -219,9 +236,18 @@ internal sealed class MarkerHandlers<T>(string name) where T : Delegate
         }
         catch (Exception e)
         {
-            var text = $"{name} handler threw and was removed: {e}";
-            if (mod is not null) mod.Log.Error(e, $"{name} handler threw and was removed");
-            else Backend.Current.Log(0, LogLevel.Error, "kiln.markers: " + text);
+            var log = true;
+            if (logFaultOncePerMod && mod is not null)
+                lock (_lock) log = mod.Alive && _loggedFaults.Add(mod);
+            try
+            {
+                if (log)
+                {
+                    if (mod is not null) mod.Log.Error(e, $"{name} handler threw and was removed");
+                    else Backend.Current.Log(0, LogLevel.Error, $"kiln.markers: {name} handler threw and was removed: {e}");
+                }
+            }
+            catch { /* logging must not keep the faulting handler or stop the other handlers */ }
             return false;
         }
         finally

@@ -135,6 +135,7 @@ to the server or to another player, and the server has no view of it), `serverOn
 | `localAudio` | sounds, voice-over, narration | [localAudio.md](localAudio.md) |
 | `localMarkers` | local markers | [localMarkers.md](localMarkers.md) |
 | `playerMarkers` | markers the server sends to a player | [playerMarkers.md](playerMarkers.md) |
+| `personalPins` | the player's own map pins, which the game saves with the character (a count view; remove by pin id; since 0.2.0-dev.32.2; calls through Kiln.Markers' Pins are not recorded) | [personalPins.md](personalPins.md) |
 | `localUi` | the game's UI as mods change it (providers, the Gem Forge's grid, the details window) | [localUi.md](localUi.md) |
 | `localMap` | the world map as the client draws it | [localMap.md](localMap.md) |
 | `localRender` | outlines, the overlay, Kiln's menu lines | [localRender.md](localRender.md) |
