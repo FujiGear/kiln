@@ -247,6 +247,39 @@ docs/kiln/services/content.md "Rarity, level and perks of new gear").
 `PerkContainerNew` unchanged, after a restart under a one-level definition. The clamp above fits, but its other write (attribute
 `0x638a979a`) did not show in `Level`'s second slot (still 55), so which function did it was not confirmed.
 
+### Levels the game keeps (the Save Editor's rule; report KR-G6JR, 2026-11-30) **[dis] [data] [rt]**
+A player set custom levels on crafted armour and eternal spells in the Save Editor (Kiln 31.29); the editor saved them and
+the game reset them at once. Server 26430253 `f0d824be…` and client 26430625 `5d9ef2f1…` (the player's build), static reads
+of the exes only; listings in `dev32/out/fix-save-levels/re/` (`srv_rebalance.asm`, `cli_rebalance.asm`).
+- **The rule** is `rebalance_perks_and_level` (`0x1acba0` [`0x40b8a0`]), the same code in both exes: current = Level's
+  `0x724bf568` value (`r12d`), unlocked = `PerkContainerNew.unlockedPerks`; `base = current - unlocked` (unsigned `sub`),
+  `cmp base, ItemInfo+0x674; jb` → minLevel, else `cmova` maxLevel (`+0x678`); **level = unlocked + clamp(base, minLevel,
+  maxLevel)** (`0x1ace43`..`0x1ace65` [`0x40bb43`..]). Only when that differs from the current value it writes current
+  (`0x1acee8`) and Level's second slot (`0x638a979a`) = availablePerks + the unclamped base (`0x1acf6b`): that is why the lab
+  above saw the second slot stay. Then it adds `PideRebalanced` (`0xD0E95C4A`, a 1-byte tag, `0x1acfb4`). A level below
+  the upgrades wraps (unsigned) and ends at maxLevel + upgrades.
+- **When:** for every item entity with `ItemState` and without `PideRebalanced`. A character's gear is a new entity at every
+  join: the character file's item record (Record56, docs/re/player-storage.md: count, level, slot, upgrades max/applied,
+  item, durability, liquid, appearance, socket) has no `PideRebalanced`, so the saved level is re-levelled as the character
+  joins; a world's chest items after a load as section 20's control boot showed (**[rt]**: a 10..10 armour piece saved at 40
+  read 10). The join's page builder (`0x7b1ea0`) reads no level range: of the exe's instructions that read `+0x674`/`+0x678`
+  of an `ItemInfo`, only createPide (`0x1b1983`, `0x1b1a64`) and this function clamp; `0x936580`/`0x9365c0` are getters
+  of the type's level (an Opt of minLevel), `0x7ac350` fills a new Level's second slot with maxLevel, the rest are other
+  structs' fields.
+- **The data** (Kiln's KFC reader, tools/kfc, every `keen::ItemInfo` of the client's `enshrouded.kfc`, part 0: 4,268 items;
+  script `dev32/out/fix-save-levels/scripts/item_levels.py`): every one of the 52 eternal spells and arrows
+  (`Ammo_*_Eternal*`, HasPIDE, stack 1) has ONE level (`Ammo_T7_Spell_Fire_Ball_lvl45_Eternal` 45..45); of 600 HasPIDE
+  `Armor_*` pieces 585 have one level (the Brazen Bull set 30..30) and 15 loot pieces 30..55. By category (HasPIDE): Equipment
+  686 one level, 23 ranges, 154 no level (min 0: no `Level` component); Weapons 165 one level, 332 ranges; Ammunition 52 one
+  level; Tools 8 and BuildTools 12 one level; WeaponGem 29 ranges (1..105). The ranges: 1..55 (340), 1..105 (29), 30..55 (15).
+- **The Save Editor's catalog** (`launcher/src/editor/data/items.json`, upstream 1.0.2) has the same `minLevel`/`maxLevel` as
+  the game for all 4,261 items both have (0 differences); the game has 7 the catalog lacks (six `Craft_Weapon_T*_Lore_*_ministory_33`
+  and a hair colour icon). So the editor applies this rule from its catalog (`launcher/src/editor/kiln/levels.js`).
+- **Not known / guessed:** a mod can change an item's range (data packs, `GearStats`); the editor cannot see that and uses
+  the game's own range. Whether a socketed gem's PIDE (the 5 socket bytes' level) goes through the same function was not
+  traced (it needs `ItemState`), so the editor leaves socket levels at the byte bound. Not watched in a real game: the reset
+  of an edited character's gear at its join (inferred from the code and the record format, and the player's report).
+
 ### Rarity rolls at creation (kiln.items v8, package P5) **[dis]**
 Server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…` in brackets; listing `dev29/out/eq-p5/scratch/srv_createpide.asm`.
 - createPide's sixth argument (`[rbp+0x108]`, the stack slot at entry `rsp+0x30`) points at the op's optionals: `+0` OptU32 level
