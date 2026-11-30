@@ -159,7 +159,7 @@ public sealed class ZoneTests : AdminTest
     [Fact]
     public void Zones_add_without_deny_keeps_the_zone_s_deny_list()
     {
-        // K3 (Kilnwarden kw-zones): an edit that leaves deny out (the map's radius edit, a preset's heal/calm switch) kept
+        // K3 (Kilnwarden kw-zones): an edit that leaves deny out (a client that sends only what it changes, a preset's switch) kept
         // nothing: the zone went back to the five default denies
         Ops.ZonesAdd(J.O("""{"name":"Shop","x":0,"y":0,"z":0,"radius":10,"deny":["loot","transfer"]}"""), Log);
         Ops.ZonesAdd(J.O("""{"name":"Shop","x":0,"y":0,"z":0,"radius":25}"""), Log);
