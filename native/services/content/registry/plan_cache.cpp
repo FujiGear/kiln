@@ -469,7 +469,7 @@ OldWrite old_from(const json& j) {
 
 void spec_digest(std::string* out, const FieldSpec& f) {
     json j = {f.name, static_cast<int>(f.type), static_cast<int>(f.element), opt_json(f.min), opt_json(f.max), f.max_items, f.enum_values,
-              f.read_only, static_cast<int>(f.applies), f.ref, static_cast<int>(f.ops), f.fixed_length, f.length_field, f.length_offset, f.optional};
+              f.read_only, static_cast<int>(f.applies), f.ref, static_cast<int>(f.ops), f.fixed_length, f.length_field, f.length_offset, f.optional, f.side, f.joined_client};
     *out += j.dump() + "\n";
     for (const FieldSpec& leaf : f.element_fields) spec_digest(out, leaf);
 }

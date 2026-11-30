@@ -244,6 +244,61 @@ std::string ids_of(model::Model& m, const std::string& reg) {
     return out;
 }
 
+void client_only_source(const std::string& dir) {
+    Fixture f(dir);
+    auto& entries = f.rm.registries.at("balance").entries;
+    entries.side = "client";
+    entries.resource_type = "keen::MissingClientTable";
+    std::string why;
+    const auto* es = f.m->entries("balance", &why);
+    check(es && es->empty(), "a client-only source on the server is intentionally empty: " + why);
+    check(why == "client-only: not on this side", "empty source status: " + why);
+    why.clear();
+    check(f.m->entries("balance", &why) == es && why == "client-only: not on this side", "cached empty source retains its status");
+    model::Need need; need.registries.insert("balance");
+    BaseModel base; f.m->fill(need, &base);
+    check(base.registries.count("balance") && base.registries.at("balance").empty(), "empty registry is present in the base");
+    check(f.m->take_notes().empty(), "intentional source absence is not a failed read");
+    Fixture client(dir);
+    client.rm.side = "client";
+    client.rm.registries.at("balance").entries = entries;
+    check(!client.m->entries("balance", &why) && why.find("has no") != std::string::npos, "missing applicable client resource still fails: " + why);
+}
+
+void client_only_field(const std::string& dir) {
+    Fixture f(dir);
+    f.schema.registries.at("balance").fields.at("skillPointsPerLevel").side = "client";
+    f.schema.registries.at("balance").fields.at("skillPointsPerLevel").joined_client = "localOnly";
+    std::string why;
+    auto value = f.m->value("balance", 0, "skillPointsPerLevel", &why);
+    check(!value && why == "client-only: not on this side", "server does not read a client-owned field: " + why);
+    check(!f.m->decoded().count("balance.skillPointsPerLevel"), "skipped fields are not decoded");
+    model::Need need; need.fields["balance"] = {"levelCap", "skillPointsPerLevel"};
+    BaseModel base; f.m->fill(need, &base);
+    check(base.registries.at("balance")[0].fields.count("levelCap") &&
+          !base.registries.at("balance")[0].fields.count("skillPointsPerLevel"), "shared fields remain, client fields are absent");
+    check(f.m->take_notes().empty(), "client-owned field has no missing-value warning");
+    Fixture client(dir); client.rm.side = "client";
+    client.schema = f.schema;
+    client.view.values[client.rm.registries.at("balance").entries.resource_guid]["skillPointsPerLevel"] = 2;
+    check(client.val("balance", "game:balance", "skillPointsPerLevel") == Value::integer(2), "client reads its own field normally");
+}
+
+void client_only_list_leaf(const std::string& dir) {
+    Fixture f(dir);
+    auto& spec = f.schema.registries.at("recipes").fields.at("inputs");
+    for (auto& leaf : spec.element_fields) if (leaf.name == "count") leaf.side = "client", leaf.joined_client = "localOnly";
+    const auto server = f.val("recipes", "game:craft_planks", "inputs");
+    check(server.list.size() == 1 && !server.list[0].leaf("count") && server.list[0].leaf("item"), "shared list does not decode a client-only leaf on server");
+    Fixture c(dir); c.rm.side = "client"; c.schema = f.schema;
+    const auto client = c.val("recipes", "game:craft_planks", "inputs");
+    check(client.list[0].leaf("count") && *client.list[0].leaf("count") == Value::integer(3), "client decodes its local list leaf");
+    const auto& map = f.rm.registries.at("recipes");
+    std::vector<std::pair<std::string, json>> writes; std::string why;
+    check(model::encode(map, map.rows.at("inputs"), spec, client, server, &writes, &why, "server") && writes.empty(),
+          "whole-list writes do not write a client-only leaf on server: " + why);
+}
+
 void entries_and_ids(const std::string& dir) {
     Fixture f(dir);
     check(ids_of(*f.m, "items") == "game:material_t1_wood_logs,game:sword_t1,game:material_t1_wood_logs~00000003,game:item_000003ec",
@@ -285,6 +340,7 @@ void entries_and_ids(const std::string& dir) {
 
 void values(const std::string& dir) {
     Fixture f(dir);
+    f.rm.side = "client";  // this group also reads recipes.unlock, which only a client owns
     check(f.val("items", "game:material_t1_wood_logs", "maxStack") == Value::integer(10), "int");
     check(f.val("items", "game:sword_t1", "rarity") == Value::text("rare"), "enum: the game's name as Kiln's");
     // G11b: items.toolWear is Kiln's value (no game member): every item's base is the game's own one-point debit
@@ -1216,7 +1272,7 @@ int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, void (*)(const std::string&)> groups[] = {
-        {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
+        {"client_only_list_leaf", client_only_list_leaf}, {"client_only_source", client_only_source}, {"client_only_field", client_only_field}, {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},

@@ -78,6 +78,11 @@ struct FieldSpec {
     }
 };
 
+// Empty process side is an unknown-side offline caller; real stages always supply client or server.
+inline bool side_available(const std::string& availability, const std::string& process) {
+    return process.empty() || availability == "both" || availability == process;
+}
+
 // "inputs[3].count" and "inputs[*].count" as the schema names them: "inputs[].count"; a raw map's key ("configs.0x765574f2",
 // dev.32 R2d) as its map: "configs".
 std::string generic_path(const std::string& path);
@@ -274,6 +279,15 @@ struct Refusal {
     std::string registry, id, field;  // where it was refused, when known: the registry, the entry, the Kiln field or raw path
     bool raw = false;                  // field is a raw path (the Advanced tier), not a Kiln field: readers hide it
 };
+
+// A deliberate opposite-side no-op, carried alongside admission results and cached without becoming an error.
+inline constexpr const char* CLIENT_ONLY_SKIP_REASON = "client-only field: it applies on each player's own game";
+inline bool client_only_skip(const Refusal& row) { return row.reason == CLIENT_ONLY_SKIP_REASON; }
+inline size_t refusal_count(const std::vector<Refusal>& rows) {
+    size_t errors = 0;
+    for (const Refusal& row : rows) errors += !client_only_skip(row);
+    return errors;
+}
 
 // One IR document. false: the document itself is unusable (*err: why; nothing of it is taken): not JSON, nested deeper than
 // 32 levels, larger than 16 MiB, no usable ir / mod / stage / edits. true: *out holds every edit that passed validation; each
