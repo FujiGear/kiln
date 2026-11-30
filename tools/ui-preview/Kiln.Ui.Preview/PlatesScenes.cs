@@ -36,6 +36,46 @@ internal static unsafe class PlateScenes
         ["default-icons"] = DefaultIcons,
     };
 
+    // ---- a lane's own scenes: its own file, so no two lanes edit this one ----
+
+    private static readonly Dictionary<string, Action<PlateRun>> Baseline = new(All, StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> Lanes = new(StringComparer.Ordinal);
+    private static readonly List<string> Clashes = [];
+
+    /// <summary>A lane's scene for its plates, replacing the baseline above. Call it from a [ModuleInitializer] in the lane's
+    /// own file (Plates&lt;Page&gt;.cs, e.g. <c>PlateScenes.Use("settings", "C3", r => ...)</c>). Two lanes giving the same
+    /// scene, or a scene no plate of plates.json has, stop the run (<see cref="Problems"/>) instead of one quietly losing.</summary>
+    public static void Use(string scene, string lane, Action<PlateRun> draw)
+    {
+        lock (Lanes)
+        {
+            if (Lanes.TryGetValue(scene, out var other) && other != lane) Clashes.Add($"scene \"{scene}\" is drawn by both {other} and {lane}");
+            Lanes[scene] = lane;
+            All[scene] = draw;
+        }
+    }
+
+    /// <summary>Who draws <paramref name="scene"/>: the lane that gave it (<see cref="Use"/>), the baseline here, or a lane
+    /// file that set All[...] directly.</summary>
+    public static string DrawnBy(string scene)
+    {
+        lock (Lanes)
+        {
+            if (Lanes.TryGetValue(scene, out var lane)) return lane;
+            return Baseline.TryGetValue(scene, out var first) && All.TryGetValue(scene, out var now) && ReferenceEquals(first, now)
+                ? "baseline (PlatesScenes.cs)" : "a lane's file (PlateScenes.All set directly)";
+        }
+    }
+
+    /// <summary>What stops the run: two lanes on one scene, a scene name no plate has (a typo would leave the plate on its
+    /// baseline, every region "not implemented").</summary>
+    public static List<string> Problems(IEnumerable<string> plateScenes)
+    {
+        var known = plateScenes.ToHashSet(StringComparer.Ordinal);
+        lock (Lanes)
+            return [.. Clashes, .. All.Keys.Where(k => !known.Contains(k)).Select(k => $"scene \"{k}\" ({DrawnBy(k)}) is no plate's scene in plates.json")];
+    }
+
     // ---- the fixture catalog ----
 
     private static void Catalog(PlateRun r)
@@ -89,8 +129,9 @@ internal static unsafe class PlateScenes
     private static void ModWindow(PlateRun r)
     {
         var t = PlatesWidgets.T;
-        var rows = PlatesWidgets.Has(nameof(PlatesWidgets.Table.ListRow));
-        var buttons = PlatesWidgets.Has(nameof(PlatesWidgets.Table.Button));
+        var place = PlatesWidgets.Has(nameof(PlatesWidgets.Table.Place));
+        var rows = place && PlatesWidgets.Has(nameof(PlatesWidgets.Table.ListRow));
+        var buttons = place && PlatesWidgets.Has(nameof(PlatesWidgets.Table.Button));
         var win = Ui.Window("Flame Altars", ui =>
         {
             using var look = ui.TokenLook();
@@ -279,7 +320,10 @@ internal static unsafe class PlateScenes
         var rows = t == null ? [] : Rows(t);
         var region = r.Spec.Regions.ToDictionary(x => x.Name);
         var have = new bool[rows.Length];
-        for (var i = 0; i < rows.Length; i++) have[i] = PlatesWidgets.Has(rows[i].Member);
+        var place = PlatesWidgets.Has(nameof(PlatesWidgets.Table.Place));
+        for (var i = 0; i < rows.Length; i++)
+            have[i] = place && PlatesWidgets.Has(rows[i].Member)
+                && (rows[i].Member != nameof(PlatesWidgets.Table.ListBegin) || PlatesWidgets.Has(nameof(PlatesWidgets.Table.ListEnd)));
         var labels = new[]
         {
             "Primary button", "Secondary button", "Destructive button", "Toggle · off", "Toggle · on", "Checkbox · clear", "Checkbox · checked",
@@ -329,7 +373,8 @@ internal static unsafe class PlateScenes
         });
         for (var i = 0; i < rows.Length; i++)
             if (!have[i]) r.NotImplemented(rows[i].Region, $"kiln.ui.widgets has no {rows[i].Member} yet ({region[rows[i].Region].Owner})");
-        foreach (var name in region.Keys.Skip(rows.Length)) r.NotImplemented(name, "no widget call for this row");
+        foreach (var name in region.Keys.Except(rows.Select(x => x.Region)))
+            r.NotImplemented(name, t == null ? "kiln.ui.widgets is not linked into the preview (widgets: false)" : "no widget call for this row");
         if (t == null) r.Notes.Add("kiln.ui.widgets is not in this tree (no widgets table): every row is not implemented");
         r.Settle();
         if (!have.Any(h => h)) return;

@@ -24,6 +24,9 @@ internal sealed record PlateSpec(
     /// <summary>Pixels per UI unit the plate is drawn at (null: the game's rule for the window size).</summary>
     [JsonPropertyName("ui_scale")] public float? UiScale { get; init; }
     [JsonPropertyName("what")] public string What { get; init; } = "";
+    /// <summary>The input the widgets see while the plate is drawn: keyboard (default), xbox, playstation or switch (a pad
+    /// with those glyphs). preview.sh --glyphs overrides it for every plate.</summary>
+    [JsonPropertyName("input")] public string? Input { get; init; }
 }
 
 internal sealed record PlateConfig([property: JsonPropertyName("plates")] PlateSpec[] Plates)
@@ -127,6 +130,19 @@ internal static unsafe class Plates
 
     public static int Ready() => _ready == null ? 1 : _ready();
 
+    /// <summary>The input the widgets see (the shim's kiln.ui.widgets input snapshot): "keyboard" (keyboard and mouse), or a
+    /// pad with "xbox", "playstation" or "switch" glyphs.</summary>
+    public static void SetInput(nint lib, string input)
+    {
+        var (device, glyphs) = input switch
+        {
+            "keyboard" => (0u, 0u), "xbox" => (1u, 1u), "playstation" => (1u, 2u), "switch" => (1u, 3u),
+            _ => throw new ArgumentException($"input \"{input}\": keyboard, xbox, playstation or switch"),
+        };
+        var f = (delegate* unmanaged[Cdecl]<uint, uint, int>)NativeLibrary.GetExport(lib, "kiln_preview_input");
+        if (f(device, glyphs) != 0) throw new ArgumentException($"the shim refused input {input}");
+    }
+
     private static string ThemeStatus()
     {
         var f = (delegate* unmanaged[Cdecl]<byte*, int, int>)Export("kiln_preview_theme_status");
@@ -135,27 +151,44 @@ internal static unsafe class Plates
         return System.Text.Encoding.UTF8.GetString(buf, Math.Clamp(n, 0, 511));
     }
 
-    /// <summary>Renders the plates of plates.json at this size (or the one named) into outDir. 0: at least one rendered.</summary>
-    public static int Run(string config, string outDir, int w, int h, string? only)
+    /// <summary>A plate id names files and the plate's work folder (deleted and rewritten each run): a plain name only.</summary>
+    internal static bool SafeId(string? id) =>
+        id is { Length: > 0 and <= 64 } && char.IsAsciiLetterOrDigit(id[0]) && !id.Contains("..", StringComparison.Ordinal)
+        && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+
+    /// <summary>Renders the plates of plates.json at this size (or the one named) into outDir. 0: at least one rendered.
+    /// <paramref name="runId"/> goes into every status.json, so compare.py can tell this run's pictures from older ones.</summary>
+    public static int Run(string config, string outDir, int w, int h, string? only, string? runId, string? glyphs)
     {
         var cfg = JsonSerializer.Deserialize<PlateConfig>(File.ReadAllText(config)) ?? throw new InvalidDataException(config);
+        if (cfg.Plates.FirstOrDefault(p => !SafeId(p.Id)) is { } bad)
+            throw new InvalidDataException($"{config}: plate id \"{bad.Id}\" is not a plain name (letters, digits, '.', '_', '-')");
+        if (PlateScenes.Problems(cfg.Plates.Select(p => p.Scene)) is { Count: > 0 } problems)
+        {
+            foreach (var p in problems) Console.Error.WriteLine($"plates: {p}");
+            return 1;
+        }
         var mock = Environment.GetEnvironmentVariable("KILN_UI_MOCK") is { Length: > 0 } m ? m : cfg.MockDir;
         Directory.CreateDirectory(outDir);
+        var works = Path.GetFullPath(Path.Combine(outDir, "work"));
         var rendered = 0;
         foreach (var spec in cfg.Plates)
         {
             if (spec.Size[0] != w || spec.Size[1] != h) continue;
             if (only is not null && only != "all" && only != spec.Id && only != spec.Scene && !spec.Id.StartsWith(only + "-", StringComparison.Ordinal)) continue;
-            var work = Path.Combine(outDir, "work", spec.Id);
+            var work = Path.GetFullPath(Path.Combine(works, spec.Id));
+            if (Path.GetDirectoryName(work) != works) throw new InvalidDataException($"plate {spec.Id}: work folder {work} is outside {works}");
             if (Directory.Exists(work)) Directory.Delete(work, true);
             Directory.CreateDirectory(work);
             using var run = new PlateRun(spec, work, w, h, mock);
             string state;
             string? failure = null;
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            var input = glyphs ?? spec.Input ?? "keyboard";
             try
             {
                 Reset(spec);
+                SetInput(Lib, input);
                 if (!PlateScenes.All.TryGetValue(spec.Scene, out var scene))
                 {
                     run.NotImplementedAll($"no scene \"{spec.Scene}\" in PlateScenes.All");
@@ -175,7 +208,7 @@ internal static unsafe class Plates
             Program.WritePng(png, run.Pixels, w, h);
             var status = new Dictionary<string, object?>
             {
-                ["id"] = spec.Id, ["scene"] = spec.Scene, ["size"] = new[] { w, h }, ["state"] = state, ["seconds"] = Math.Round(sw.Elapsed.TotalSeconds, 1),
+                ["id"] = spec.Id, ["scene"] = spec.Scene, ["run"] = runId, ["drawn_by"] = PlateScenes.DrawnBy(spec.Scene), ["input"] = input, ["size"] = new[] { w, h }, ["state"] = state, ["seconds"] = Math.Round(sw.Elapsed.TotalSeconds, 1),
                 ["regions"] = spec.Regions.ToDictionary(r => r.Name, r => run.Missing.TryGetValue(r.Name, out var why)
                     ? new { implemented = false, why } : new { implemented = true, why = "" }),
                 ["notes"] = run.Notes, ["failure"] = failure, ["theme"] = JsonDocument.Parse(ThemeStatus()).RootElement,
