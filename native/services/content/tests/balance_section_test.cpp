@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <sanitizer/asan_interface.h>
 #include "../gamedata.h"
 
 // Only the diagnostic VirtualQuery in gd_world_ready uses Windows here; the fake has no template resources.
@@ -142,6 +143,11 @@ void new_world() {
           "the new client world uses its new resident table");
     check(singleton_calls == 2, "every world resolves its singleton anew");
 }
+void registry_global_bounds() {
+    // Section 8 grew a global array: keep its actual production redzones enabled, not just stack/heap checks.
+    const uintptr_t end = reinterpret_cast<uintptr_t>(&kc::gd::greg(kBalance)) + sizeof(kc::gd::GRegistry);
+    check(__asan_address_is_poisoned(reinterpret_cast<const void*>(end)), "ASan guards after the balance section registry");
+}
 void section_identity() {
     check(kc::gd::valid_section(kBalance), "section 8 is valid");
     check(std::strcmp(kc::gd::section_name(kBalance), "balance") == 0, "section 8 is named balance");
@@ -215,7 +221,7 @@ int main() {
         {"resident A, asset B", resident_not_asset}, {"singleton missing", missing_singleton}, {"pointer null", null_pointer},
         {"type hash wrong", wrong_hash}, {"type size wrong", wrong_size}, {"reflection missing", missing_type},
         {"offset unavailable", missing_offset}, {"pointer unreadable", unreadable_pointer}, {"world end and new world", new_world},
-        {"section identity and kind", section_identity},
+        {"section identity and kind", section_identity}, {"section registry global ASan bounds", registry_global_bounds},
     };
     int failed = 0;
     for (const auto& t : tests) {
