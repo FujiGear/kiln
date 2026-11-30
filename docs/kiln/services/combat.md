@@ -591,7 +591,14 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   ended.
 - **Limits.** An `EntityHurtEvent` handler may still see an enemy's hit on a sheltered player: the hit is held for the
   handlers first and dropped when it applies (as for a civilian villager). Fall, drowning and Shroud damage are not
-  covered; god mode (`SetInvulnerable`) is the tool for those.
+  covered; god mode (`SetInvulnerable`) is the tool for those. Nor are the status effects an enemy's attack puts on its
+  targets (poison, fire, acid, frost: 62 enemy impact templates carry a buff config): the attack's impact program applies
+  them with `applyBuff` beside `applyDamage`, before and apart from the hit Kiln drops, so an area attack or a lingering
+  zone aimed at someone else can still poison or burn a sheltered player, and a debuff's own damage over time lands
+  unless its hit names the enemy as its source (not checked). With aggro on, enemies don't attack the sheltered player
+  themselves. What a dropped hit does not do: the hit's HitEvent is sent inside applyHitToEntity (the `+0x14C` test at
+  server `0x1916d4`, the sends at `0x191736` and `0x19181f`), so a hit dropped before it brings no stagger, push-back
+  or hit reaction.
 - **C table** `kiln.combat.shelter` v1 (`native/core/abi/services/kiln_combat_shelter.h`): `hold(owner, player, &id)`
   (tick), `release(id)`, `release_owner(owner)`, `sheltered(entity)`, `list(out, capacity)`, `status`
   (`hits`, `aggro`, `players`, `holds`, the counters `dropped_hits`, `cleared_slots`, `dropped_targets`, `kept_targets`,

@@ -11,8 +11,10 @@
  *    a pet's, an ally's or a villager's hit is unchanged (player against player is kiln.combat.hostility's), and so is
  *    a hit without a creature behind it: a source without a Faction, or a trap's or hazard's (Faction Environment,
  *    HitAll or HitOthers without an enemy's DynamicAggro: spike and wall traps, saw blades, mines, fog barrels). Fall,
- *    drowning and Shroud damage are no hits: not covered. Cost per hit while any player is sheltered: a bit test, and
- *    for a sheltered target one Faction read of the attacker (and for a trap's faction one DynamicAggro lookup);
+ *    drowning and Shroud damage are no hits: not covered. Neither are the status effects (poison, fire, acid, frost) an
+ *    enemy's attack applies beside its hit (its impact program's applyBuff, not a hit). Cost per hit while any player is
+ *    sheltered: a bit test, and for a sheltered target one Faction read of the attacker (and for a trap's faction one
+ *    DynamicAggro lookup);
  *  - aggro (status.aggro): kiln.npcai answers "not hostile" for the player in the game's Hostile(Faction*, Faction*)
  *    leaf, so enemies' target gather and alarm events skip them (the villager shield), and about every 5th Pre
  *    kiln.combat clears every aggro slot of an enemy (a creature with DynamicAggro, not on the players' side) that
