@@ -48,7 +48,10 @@ function ZonesPage() {
   const [tiles, setTiles] = useState(true);
   // what the safe tile's heal switch gives: the preset's rate, or a changed zone's own
   const healRate = useRef(SAFE_HEAL);
-  const blank = () => { setForm(blankZone()); setKind(null); setTiles(true); healRate.current = SAFE_HEAL; };
+  // a changed zone's radius as zones_list gave it: the form shows whole metres (its slider and box take integers), and a
+  // save that leaves them as shown sends the zone's own radius back (a zone made on the map may be 25.5 m)
+  const keptRadius = useRef<number | null>(null);
+  const blank = () => { setForm(blankZone()); setKind(null); setTiles(true); healRate.current = SAFE_HEAL; keptRadius.current = null; };
   useEffect(() => {
     if (!draft.draft) return;
     setForm((f) => ({ ...(f.editing ? blankZone() : f), x: String(round1(draft.draft!.x)), y: String(round1(draft.draft!.y)), z: String(round1(draft.draft!.z)) }));
@@ -70,14 +73,16 @@ function ZonesPage() {
   const save = async () => {
     const r = zoneArgs(form, extended, effects.list);
     if (r.error) return toastError({ message: r.error });
+    const kept = keptRadius.current;
+    if (form.editing && kept !== null && typeof r.args!.radius === "number" && form.radius === String(Math.round(kept))) r.args!.radius = kept;
     // a zone that refuses nothing (a PvP or safe zone) keeps nobody from anything: no owners to ask about
     if (!form.owners.length && form.deny.length && !(await confirm({ title: t("admin.zones.noOwnersTitle"), body: <p>{form.allowAdmins ? t("admin.zones.noOwnersAdmins") : t("admin.zones.noOwnersBody")}</p>, ok: t("admin.zones.addAnyway") }))) return;
     add.mutate(r.args!);
   };
   const edit = (zone: Zone) => {
     const z = zone as ZoneRow;
-    // (the radius as it is: a zone made on the map may be 25.5 m, and a save that changes something else keeps it)
-    setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(z.radius), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, heal: z.heal ?? null, calm: !!z.calm });
+    keptRadius.current = z.radius;
+    setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(Math.round(z.radius)), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, heal: z.heal ?? null, calm: !!z.calm });
     const k = zoneKind(z);
     setKind(k);
     setTiles(k !== "custom");

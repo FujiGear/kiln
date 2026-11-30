@@ -318,11 +318,21 @@ test.describe("the Zones page", () => {
     await expect(form.getByTestId("zone-safe-heal")).toContainText("10 % of their health every 2 s");
     await expect(form.getByTestId("zone-safe-heal").getByRole("switch")).toBeChecked();
     await expect(form.getByTestId("zone-safe-calm").getByRole("switch")).not.toBeChecked();
+    // the radius box takes whole metres: it shows the zone's 25.5 m as 26, and is not marked wrong
+    const radius = form.getByRole("textbox", { name: "Radius in metres, 1 to 2000" });
+    await expect(radius).toHaveValue("26");
+    await expect(radius).not.toHaveAttribute("aria-invalid", "true");
     await form.getByTestId("zone-safe-calm").click();
     await form.getByRole("button", { name: "Save zone" }).click();
     await expect(page.getByText("Saved Spring")).toBeVisible();
     // what the form did not change goes back as it was: the radius too (the map takes 25.5 m; it is not rounded to 26)
     expect(sent(kap.frames, "zones_add")[0]).toMatchObject({ name: "Spring", x: AT.x, y: AT.y, z: AT.z, radius: 25.5, deny: [], owners: [], pvp: "safe", heal: 10, calm: true });
+    // a radius that is changed is sent as it was set
+    await page.getByRole("row", { name: /Spring/ }).click();
+    await radius.fill("40");
+    await radius.blur();
+    await form.getByRole("button", { name: "Save zone" }).click();
+    await expect.poll(() => sent(kap.frames, "zones_add")[1]).toMatchObject({ name: "Spring", radius: 40, calm: true });
 
     // a zone that refuses something (or follows a base, has owners): the full form, no tiles to turn it into a preset
     await page.getByRole("row", { name: /Hall grounds/ }).click();
