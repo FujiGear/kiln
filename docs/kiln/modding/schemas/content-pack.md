@@ -329,7 +329,7 @@ A new recipe: base (a recipe to copy) and/or station (hand, 0x<workshop id>, or 
 | `guid` | [fixedGuid](#fixedguid) | yes |  |
 | `inputs` | array of [definitionStack](#definitionstack) | yes | min items 1 max items 32 |
 | `menu` | [hexId](#hexid) |  | The workshop ("0x<workshop id>") whose crafting menu lists the recipe, when that is not its own station's. At a "workshop:<guid>" station a player's game gives that workshop a menu of its own, listing only its recipes under this menu's tabs. Names a **workshops** entry (checked against the catalog). |
-| `menuGroup` | string |  | Since 0.2.0-dev.30.5: the tab of the game's crafting menu that lists the recipe, "0x<workshop>/<tab GUID>", and optionally its subcategory ("/<subcategory GUID>"); its workshop must be the menu the recipe shows in. A menu without that tab lists it where Kiln's own rules put it, with a warning on the definition. |
+| `menuGroup` | string |  | Since 0.2.0-dev.30.5: the tab of the game's crafting menu that lists the recipe, "0x<workshop>/<tab GUID>" (never all zeros), and optionally its subcategory ("/<subcategory GUID>"; all zeros: the tab's first); its workshop must be the menu the recipe shows in. A menu without that tab lists it where Kiln's own rules put it, with a warning on the definition. |
 | `name` | [itemName](#itemname) | yes |  |
 | `outputs` | array of [definitionStack](#definitionstack) | yes | min items 1 max items 32 |
 | `placeholder` |  |  | "placeholder" is written by Kiln for missing content Kiln warns (not refused). |

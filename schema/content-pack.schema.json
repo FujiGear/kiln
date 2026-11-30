@@ -457,9 +457,9 @@
         },
         "menuGroup": {
           "type": "string",
-          "pattern": "^0[xX][0-9a-fA-F]{1,8}/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+          "pattern": "^0[xX][0-9a-fA-F]{1,8}/(?!0{8}-0{4}-0{4}-0{4}-0{12}(/|$))[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
           "x-kiln-message": "\"menuGroup\" is \"0x<workshop>/<tab GUID>\" or \"0x<workshop>/<tab GUID>/<subcategory GUID>\": a tab of a crafting menu the game has (a CraftingGroups constant)",
-          "description": "Since 0.2.0-dev.30.5: the tab of the game's crafting menu that lists the recipe, \"0x<workshop>/<tab GUID>\", and optionally its subcategory (\"/<subcategory GUID>\"); its workshop must be the menu the recipe shows in. A menu without that tab lists it where Kiln's own rules put it, with a warning on the definition."
+          "description": "Since 0.2.0-dev.30.5: the tab of the game's crafting menu that lists the recipe, \"0x<workshop>/<tab GUID>\" (never all zeros), and optionally its subcategory (\"/<subcategory GUID>\"; all zeros: the tab's first); its workshop must be the menu the recipe shows in. A menu without that tab lists it where Kiln's own rules put it, with a warning on the definition."
         },
         "trackCrafted": {
           "type": "boolean",
@@ -489,12 +489,24 @@
         "fields": { "$ref": "#/$defs/fields", "x-kiln-fields": "recipes" },
         "placeholder": { "x-kiln-severity": "warning", "not": {}, "x-kiln-message": "\"placeholder\" is written by Kiln for missing content" }
       },
-      "if": { "required": ["stationItem"], "properties": { "stationItem": { "minLength": 1 } } },
-      "then": {
-        "properties": {
-          "station": { "pattern": "^workshop:", "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+      "allOf": [
+        {
+          "if": { "required": ["stationItem", "station"], "properties": { "stationItem": { "minLength": 1 } } },
+          "then": {
+            "properties": {
+              "station": { "pattern": "^workshop:", "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["stationItem"], "properties": { "stationItem": { "minLength": 1 } }, "not": { "required": ["station"] } },
+          "then": {
+            "properties": {
+              "stationItem": { "not": {}, "x-kiln-message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"" }
+            }
+          }
         }
-      },
+      ],
       "x-kiln-unknownKeys": "warning",
       "x-kiln-unknownKeysMessage": "unknown key in a recipe definition (kiln.content ignores it)"
     },

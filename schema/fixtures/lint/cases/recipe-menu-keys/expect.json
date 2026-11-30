@@ -43,8 +43,8 @@
       "severity": "error"
     },
     {
-      "code": "KL106",
-      "col": 7,
+      "code": "KL109",
+      "col": 146,
       "file": "content/recipes.json",
       "line": 11,
       "message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"",
