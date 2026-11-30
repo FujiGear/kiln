@@ -449,6 +449,40 @@ lives 20 s of wall time, and under load (about 90) those steps took 29.5 s, so b
 check needs the wary alive: in 1 of 10 runs the level-60 Scavenger killed it (566 hp at step 100, dead at step 200) faster than its 0.5 s
 last-stand rule could act, and the check read a dead creature.
 
+### 3.7 Who an enemy targets: the aggro slots, and how a target is let go **[dis]** (dev32/sheltered, 2026-11-30)
+Static, server 26430253 (`enshrouded_server.exe` `f0d824be…`, the lab's SteamCMD install), capstone; layouts from the type
+dump of that exe (`keen::ecs::DynamicAggro` 0xb20, `AggroTarget` 0x1b0, `SelectedTargets` 0x888 with `TargetInfo` 0x88). For
+`Combat.Shelter` (docs/kiln/services/combat.md "Shelter"): which of an enemy's ways to a target go through the pointer `Hostile`
+leaf, and what to write so it lets go of one it has. No new hook: kiln.npcai's leaf hook (3.6) and Pre-time writes.
+
+`enemy_combat_targets` `0x13e580`, per enemy and step:
+- **The slots.** `DynamicAggro.targets` is 6 `AggroTarget` {`state` +0x30 (Unknown, Aborted, Noticed, Alarmed), `entityId` +0x34,
+  `faction` +0x50 (cached), `aggro` +0x68, damage states, `flags` +0x1a8}; `pathQueries` +0xa20 (6 x 0x28), `nextAllowedTargetChangeTime`
+  +0xb10, `allowTargetSwitches` +0xb18. Each step clears every slot's `flags`, then merges a candidate list into them (`0x13e010`: the
+  slot with that entity, else a free one, else the one with the least aggro that is not the current target, reset first).
+- **Candidates come from four places.** (1) The sight gather `0x13fdf0` (call `0x13e7e4`): its filter `0x13c9e0` asks
+  `Hostile(own Faction*, candidate Faction*)` (`0x94a0a0` at `0x13ca17`). (2) Alarm events, the second stream of `0x13f8f0`: each entity's
+  Faction through the program's accessor, then `Hostile` (`0x13fd66`) before `0x13cab0` adds it. (3) Hit events, the first stream of
+  `0x13f8f0`: only update the slot the hit's entity already has (damage states; aggro from the attack only when that slot exists). (4) The
+  threat events (`AddThreatTargetEvent`: attacker, target, threat), the loop at `0x13e84f`: added with `0x13cab0` with no faction test.
+  So kiln.npcai's per-entity "not hostile" answer keeps a player out of (1) and (2), (3) never makes a new slot, and only (4) can put
+  them back: Kiln clears those in Pre.
+- **The slot cleanup** `0x13dbd0` (after the sort's bookkeeping): a slot whose entity is gone, or fails its component and distance tests,
+  is reset by `0x167e80(DynamicAggro*, i)`: `memset(&targets[i], 0, 0x1b0)` and `pathQueries[i].nextCheckTime (+0xa28 + i x 0x28) = 0`.
+  It never asks `Hostile` again: a target that turned non-hostile keeps its slot while its aggro lasts.
+- **The choice.** The sort `0x13be50` takes the Alarmed slots with an entity. With `allowTargetSwitches` 0, the current target
+  (`SelectedTargets.targets[0].targetEntityId` +0x64) is kept while it has a slot. Then: no Alarmed slot and a current target: the
+  target is dropped at once (`0x13f0ff`: +0x64 = 0, `changeCounter` +0x80 + 1, `flags` +0x82 = 0); a best slot that is another entity:
+  switched to only when now has passed `nextAllowedTargetChangeTime` (then that time = now + 2 s + a random 0-0.5 s), otherwise the
+  current target stays, slot or not; the same entity with its aggro below a threshold: dropped as above. With the enemy's AI off
+  (`DynamicEnemy01BehaviorState.enabled` 0) the pass only drops the target, the same three writes (`0x13e711`).
+
+What Kiln writes for a sheltered player (kiln.combat `shelter.cpp`, Pre, every 5th step, enemies only: a creature with DynamicAggro
+whose Faction is not on the players' side): every slot naming them as `0x167e80` resets it, and, when they are the current target, the
+three writes of `0x13f0ff` and `nextAllowedTargetChangeTime` = 0, so the next pass picks its best other Alarmed slot at once or stays
+without a target. A target held by kiln.creatures' `target_prefer` (that time = INT64_MAX, "never") is left as it is. Not checked in a
+running game yet: whether a client shows anything odd for an enemy that drops a target this way (the AI-off path already does it).
+
 ## 4. BehaviourBlock: what it decides to do
 
 ### 4.1 Is there a behaviour tree? **[data] [dis]**
