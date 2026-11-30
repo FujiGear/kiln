@@ -90,7 +90,7 @@ public sealed class TamingViewV2Tests
     public void The_server_names_the_target_in_v2_only_to_a_game_that_reads_it()
     {
         var f = new TamingFixture().With(Def(new FeedStep(Bait, 1), new FeedStep(Bait, 1)));
-        f.World.Targets[Wolf.Id] = f.World.Targets[Wolf.Id] with { DisplayName = "Wolf", DisplayNameSource = DisplayNameSource.Catalog };
+        f.World.Targets[f.Wolf.Id] = f.World.Targets[f.Wolf.Id] with { DisplayName = "Wolf", DisplayNameSource = DisplayNameSource.Catalog };
         Assert.True(f.Begin().Ok);
         var mine = Assert.Single(f.Engine.ViewsOf(f.A));
         Assert.Equal(("Wolf", DisplayNameSource.Catalog), (mine.DisplayName, mine.DisplayNameSource));
@@ -100,7 +100,7 @@ public sealed class TamingViewV2Tests
         new TamingViewPublisher { NewToken = () => 1 }.Step([(f.A, 5)], f.Engine.ViewsOf, 1, 100, (_, b) => { sent.Add(b); return true; });
         Assert.Equal([2, 1], sent.Select(b => (int)b[0]));
         Assert.Equal("Wolf", TamingViewCodec.Read(sent[0], out _)!.Attempts[0].DisplayName);
-        Assert.Equal("Entity " + Wolf.Id.Value.ToString("x8"), TamingViewCodec.Read(sent[1], out _)!.Attempts[0].DisplayName);
+        Assert.Equal("Entity " + f.Wolf.Id.Value.ToString("x8"), TamingViewCodec.Read(sent[1], out _)!.Attempts[0].DisplayName);
     }
 
     [Fact]
