@@ -29,6 +29,7 @@ internal static unsafe class CountingRender
         Table->Triangle = &Triangle;
         Table->Polyline = &Polyline;
         Table->Text = &Text;
+        Table->TextSize = &TextSize;
         Table->Image = &Image;
         Clear();
     }
@@ -62,6 +63,14 @@ internal static unsafe class CountingRender
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Text(float x, float y, uint rgba, float size, uint flags, NativeStr s) => Texts++;
+
+    // measuring is not drawing: counted nowhere (PlayHudTests: a hidden view measures as a shown one)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void TextSize(NativeStr s, float size, float* w, float* h)
+    {
+        *w = 7 * (float)s.Len;
+        *h = 14;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Image(ulong h, float a, float b, float c, float d, float e, float f, float g, float i, uint rgba) => Images++;

@@ -1,1 +1,6 @@
 #nullable enable
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreOccupied -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreSurfaceAngle -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreTerrainMaterial -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreTooFar -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreWater -> Kiln.GateField<bool>!

@@ -17,6 +17,7 @@ bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memc
 }
 
 int main() {
+    check(sizeof(KilnRulesPlayer) == 68, "player rules ABI appends three view distances after the 56-byte layout");
     KilnRulesPlayer input = kDefault, out;
     input.size = 24;
     input.glide_sink = 0;

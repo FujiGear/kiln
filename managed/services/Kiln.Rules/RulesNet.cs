@@ -9,6 +9,7 @@
 // older server has no handler for it and drops it unread; dev.27 adds the NoClip hook's bit, which an older server
 // ignores and an older game never sets). 0.2.0-dev.31.33 appends the skill cost factor and the server's count of the
 // player's paid record to message 0 (an older server's message ends before them: the game's price, nothing paid).
+// 0.2.0-dev.32.2 appends the viewer's compass, nameplate and near distances; missing / invalid fields keep vanilla.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -101,25 +102,32 @@ internal static unsafe class RulesNet
     // fields, and since dev.24 the glider steering limit at the end (an older server's message ends before it: 0)
     internal readonly record struct RulesMsg(uint Flags, float BuildCost, float BuildRefund, float DigDamage, float ShroudFloor,
         float GlideSink, float GlideThrust, float GlideMaxSpeed, float GlideLift, float GlideCoast, float GlideClimb,
-        float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0);
+        float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0,
+        float? PlayerCompassDistance = null, float? PlayerNameplateDistance = null, float? PlayerNearDistance = null);
 
     internal static void WriteRules(RulesMsg m, NetWriter w) => w.UInt32(m.Flags).Single(m.BuildCost).Single(m.BuildRefund)
         .Single(m.DigDamage).Single(m.ShroudFloor).Single(m.GlideSink).Single(m.GlideThrust).Single(m.GlideMaxSpeed).Single(m.GlideLift)
-        .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit).Single(m.SkillCost).Int32(m.SkillDiscount);
+        .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit).Single(m.SkillCost).Int32(m.SkillDiscount)
+        .Single(m.PlayerCompassDistance ?? 0).Single(m.PlayerNameplateDistance ?? 0).Single(m.PlayerNearDistance ?? 0);
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
     internal static RulesMsg ReadRules(ref NetReader r) => new(r.UInt32(), r.Single(), r.Single(), r.Single(), r.Single(), r.Single(),
         r.Single(), r.Single(), r.Single(), r.Single(), r.Single(), r.Remaining >= 4 ? r.Single() : 0f,
-        r.Remaining >= 4 ? r.Single() : 1f, r.Remaining >= 4 ? r.Int32() : 0);
+        r.Remaining >= 4 ? r.Single() : 1f, r.Remaining >= 4 ? r.Int32() : 0,
+        ReadDistance(ref r), ReadDistance(ref r), ReadDistance(ref r));
+
+    private static float? ReadDistance(ref NetReader r) => r.Remaining >= 4 ? PlayerRules.CleanViewDistance(r.Single()) : null;
 
     internal static RulesMsg MessageOf(RulesNativePart p) => new(p.Flags, p.BuildCost, p.BuildRefund, p.DigDamage, p.ShroudFloor,
         p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
-        p.SkillDiscount);
+        p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
         Clean(m.GlideCoast, 0f), Clean(m.GlideClimb, 0f), Clean(m.GlideSteerLimit, 0f),
-        m.SkillCost is >= 0f and <= 1f ? m.SkillCost : 1f, Math.Max(0, m.SkillDiscount));
+        m.SkillCost is >= 0f and <= 1f ? m.SkillCost : 1f, Math.Max(0, m.SkillDiscount),
+        PlayerRules.CleanViewDistance(m.PlayerCompassDistance), PlayerRules.CleanViewDistance(m.PlayerNameplateDistance),
+        PlayerRules.CleanViewDistance(m.PlayerNearDistance));
 
     public static bool Open => _channel is not null;
 

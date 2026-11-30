@@ -6,8 +6,9 @@ struct Xmm {
     float f32[4]{};
 };
 struct Context {
-    uintptr_t rbp = 0, rdi = 0, rsp = 0, rsi = 0, rax = 0, rbx = 0;
-    Xmm xmm2, xmm6, xmm14;
+    uintptr_t rbp = 0, rdi = 0, rsp = 0, rsi = 0, rax = 0, rbx = 0, rcx = 0, rdx = 0;
+    uintptr_t r8 = 0, r9 = 0, r10 = 0, r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, rflags = 0;
+    Xmm xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15;
 };
 struct InlineHook {
     void* target = nullptr;

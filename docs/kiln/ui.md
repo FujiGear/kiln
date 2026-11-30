@@ -1181,6 +1181,12 @@ Hud.Show("mymod.status", () => $"temp {_temp:F1}", HudAnchor.TopRight, Color.Ora
 var line = Hud.Show("mymod.msg", "static text");  line.Text = "changed";  line.Dispose();
 Hud.Toast("Saved!", ToastKind.Success, seconds: 3);  // any thread
 ```
+**Only while playing** (since 0.2.0-dev.32.2): set `line.PlayHudOnly = true` and the line is left out while one of the
+game's menus covers the world (map, inventory, crafting, chests, character, journal, skill tree, NPC dialog, pause and
+settings, the main menu, loading and cinematic screens); in the text chat, on a screen Kiln does not know and while the
+screen is not known it shows. By default a line shows over the menus too. `GameScreen.CoversWorld`
+(`Ui.Screens.Current.CoversWorld`) is the same test for your own windows and `Ui.Frame` drawing.
+
 `Ui.Frame += ui => …` runs every overlay frame for custom drawing. For drawing shapes, text and images every frame,
 in pixels or at world positions with the game's camera, use `RenderFrameEvent` ([render.md](render.md)): it draws under
 Kiln's windows and turns off a handler that is too slow.

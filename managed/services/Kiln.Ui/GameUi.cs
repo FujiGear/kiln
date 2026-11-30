@@ -328,6 +328,14 @@ public readonly record struct GameScreen(GameUiState State, HudScreen Hud, Scree
     /// <summary>True while a world is played: <see cref="State"/> is <see cref="GameUiState.Play"/>, whatever screen is open.</summary>
     public bool InGame => State == GameUiState.Play;
 
+    /// <summary>True when one of the game's menus covers the world, so the play HUD is not shown: the map, the inventory, a
+    /// crafting menu, a chest, the character screen, the journal, the skill tree, an NPC dialog, the pause and settings menus,
+    /// and the title, main menu, loading, cinematic and credits screens. False on the HUD, in the text chat and on a screen
+    /// Kiln does not name (<see cref="ScreenKind.Other"/>, <see cref="ScreenKind.None"/>). The rule
+    /// <see cref="RenderFrameEvent.World"/>, <see cref="RenderFrameEvent.PlayHud"/> and <see cref="HudLine.PlayHudOnly"/> follow:
+    /// test it in your own windows or <c>Ui.Frame</c> handlers to show them only while playing. Since 0.2.0-dev.32.2.</summary>
+    public bool CoversWorld => WorldDraw.HiddenOn(Kind);
+
     internal static ScreenKind KindOf(GameUiState s, HudScreen h, byte crafting) => s switch
     {
         GameUiState.None => ScreenKind.None,

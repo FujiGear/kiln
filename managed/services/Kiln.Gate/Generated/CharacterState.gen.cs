@@ -38,6 +38,16 @@ public static class CharacterState
         public static readonly global::Kiln.GateField<bool> IgnoreShroud = new("playerState", "rules.ignoreShroud");
         /// <summary>Build in other players' bases (IGNORE_BASE_PERMISSIONS). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> IgnoreBasePermissions = new("playerState", "rules.ignoreBasePermissions");
+        /// <summary>Build farther away than the game's reach (IGNORE_TOO_FAR, the cursor's "too far"). (holds pin (step))</summary>
+        public static readonly global::Kiln.GateField<bool> IgnoreTooFar = new("playerState", "rules.ignoreTooFar");
+        /// <summary>Place where something already is (IGNORE_OCCUPIED, the cursor's "not enough free space"). (holds pin (step))</summary>
+        public static readonly global::Kiln.GateField<bool> IgnoreOccupied = new("playerState", "rules.ignoreOccupied");
+        /// <summary>Place on surfaces of any angle (IGNORE_SURFACE_ANGLE, the cursor's "surface angle not suitable"). (holds pin (step))</summary>
+        public static readonly global::Kiln.GateField<bool> IgnoreSurfaceAngle = new("playerState", "rules.ignoreSurfaceAngle");
+        /// <summary>Place on any terrain material (IGNORE_TERRAIN_MATERIAL, the cursor's "terrain material unsuited"). (holds pin (step))</summary>
+        public static readonly global::Kiln.GateField<bool> IgnoreTerrainMaterial = new("playerState", "rules.ignoreTerrainMaterial");
+        /// <summary>Build in water (IGNORE_WATER, the cursor's "cannot be placed in water"). (holds pin (step))</summary>
+        public static readonly global::Kiln.GateField<bool> IgnoreWater = new("playerState", "rules.ignoreWater");
         /// <summary>The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE). (holds pin (step))</summary>
         public static readonly global::Kiln.GateField<bool> ShroudFreeze = new("playerState", "rules.shroudFreeze");
         /// <summary>Gliding costs no stamina (GLIDE_UNLIMITED). (holds pin (step))</summary>

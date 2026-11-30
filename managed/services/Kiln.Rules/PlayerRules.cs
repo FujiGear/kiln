@@ -19,6 +19,7 @@ namespace Kiln;
 /// <item><see cref="GlideBoost"/>, <see cref="GlideSteer"/>: the most generous wins (each value separately).</item>
 /// <item><see cref="CharacterFlight"/>: an explicit <see cref="CharacterFlightMode.Off"/> wins, then the widest mode.</item>
 /// <item><see cref="SkillCost"/>: the smallest wins (the server's <c>minSkillCost</c> is its floor).</item>
+/// <item>Player view distances: the smallest explicitly set value wins; unset contributes nothing.</item>
 /// <item><see cref="NoClip"/>: a switch like the others (an explicit false wins), and each rule set's request is used up
 /// by a death or a teleport of the player (see the member).</item>
 /// </list>
@@ -55,6 +56,23 @@ public sealed record PlayerRules
 
     /// <summary>Build in other players' bases without their permission. Off unless the server's rules.json allows it.</summary>
     public bool? IgnoreBasePermissions { get; init; }
+
+    /// <summary>Build farther away than the game's reach (the cursor's "too far"). Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreTooFarAway { get; init; }
+
+    /// <summary>Place where something already is: blocks and props go into terrain, other blocks and props (the cursor's "not
+    /// enough free space"). Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreAreaOccupied { get; init; }
+
+    /// <summary>Place on surfaces of any angle (the cursor's "surface angle not suitable"). The player's game reports this
+    /// one: a game without Kiln still shows it, and the server's answer follows the rule. Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreSurfaceAngle { get; init; }
+
+    /// <summary>Place on any terrain material (the cursor's "terrain material unsuited"). Since 0.2.0-dev.32.2.</summary>
+    public bool? IgnoreTerrainMaterial { get; init; }
+
+    /// <summary>Build in water (the cursor's "cannot be placed in water"). Since 0.2.0-dev.32.2.</summary>
+    public bool? BuildInWater { get; init; }
 
     /// <summary>Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln
     /// adds those places to its kept regions (Kiln.Build). Default: on wherever <see cref="BuildOutsideBases"/> is.</summary>
@@ -161,6 +179,59 @@ public sealed record PlayerRules
     /// <summary>The player's water containers get water back (Kiln.Items' refill policies).</summary>
     public WaterRule? Water { get; init; }
 
+    // ---- player HUD distances (server-selected per viewer; client-only hooks) ----
+
+    private readonly float? _playerCompassDistance, _playerNameplateDistance, _playerNearDistance;
+
+    /// <summary>Other players' compass marks within this horizontal distance, in metres. Null keeps the game's
+    /// 200 m default. The smallest explicitly set value wins across rule sets. Needs Kiln's client hook.
+    /// Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public float? PlayerCompassDistance
+    {
+        get => _playerCompassDistance;
+        init => _playerCompassDistance = ViewDistance(value, nameof(PlayerCompassDistance));
+    }
+
+    /// <summary>Other players' nameplates within this three-axis distance, in metres. Null keeps the game's
+    /// 70 m default. Does not change the nameplate fade or inventory-transfer range. The smallest explicitly set
+    /// value wins across rule sets. Needs Kiln's client hook. Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public float? PlayerNameplateDistance
+    {
+        get => _playerNameplateDistance;
+        init => _playerNameplateDistance = ViewDistance(value, nameof(PlayerNameplateDistance));
+    }
+
+    /// <summary>The client UI's near-player flag within this three-axis distance, in metres. Null keeps the game's
+    /// 50 m default. Does not change inventory-transfer range. The smallest explicitly set value wins across rule sets.
+    /// Needs Kiln's client hooks. Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public float? PlayerNearDistance
+    {
+        get => _playerNearDistance;
+        init => _playerNearDistance = ViewDistance(value, nameof(PlayerNearDistance));
+    }
+
+    internal static float? CleanViewDistance(float? value) =>
+        value is { } v && float.IsFinite(v) && v > 0 && v <= 100000 ? v : null;
+
+    private static float? ViewDistance(float? value, string name) => value is not null && CleanViewDistance(value) is null
+        ? throw new ArgumentOutOfRangeException(name, value, "player view distance must be finite and in (0, 100000] metres; null keeps vanilla")
+        : value;
+
+    /// <summary>These rules with the compass distance replaced (null clears this request). Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public PlayerRules WithPlayerCompassDistance(float? distance) => this with { PlayerCompassDistance = distance };
+
+    /// <summary>These rules with the nameplate distance replaced (null clears this request). Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public PlayerRules WithPlayerNameplateDistance(float? distance) => this with { PlayerNameplateDistance = distance };
+
+    /// <summary>These rules with the near-flag distance replaced (null clears this request). Since 0.2.0-dev.32.2.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is outside (0, 100000].</exception>
+    public PlayerRules WithPlayerNearDistance(float? distance) => this with { PlayerNearDistance = distance };
+
     // ---- skills ----
 
     private readonly double? _skillCost;
@@ -239,6 +310,9 @@ public sealed record PlayerRules
         BuildOutsideBases = other.BuildOutsideBases ?? BuildOutsideBases, IgnoreNoBuildZones = other.IgnoreNoBuildZones ?? IgnoreNoBuildZones,
         IgnoreEnemiesNearby = other.IgnoreEnemiesNearby ?? IgnoreEnemiesNearby, BuildInShroud = other.BuildInShroud ?? BuildInShroud,
         IgnoreBasePermissions = other.IgnoreBasePermissions ?? IgnoreBasePermissions,
+        IgnoreTooFarAway = other.IgnoreTooFarAway ?? IgnoreTooFarAway, IgnoreAreaOccupied = other.IgnoreAreaOccupied ?? IgnoreAreaOccupied,
+        IgnoreSurfaceAngle = other.IgnoreSurfaceAngle ?? IgnoreSurfaceAngle, IgnoreTerrainMaterial = other.IgnoreTerrainMaterial ?? IgnoreTerrainMaterial,
+        BuildInWater = other.BuildInWater ?? BuildInWater,
         KeepBuildsOutsideBases = other.KeepBuildsOutsideBases ?? KeepBuildsOutsideBases,
         BuildCost = other.BuildCost ?? BuildCost, BuildRefund = other.BuildRefund ?? BuildRefund,
         FreeCrafting = other.FreeCrafting ?? FreeCrafting, KeepConsumables = other.KeepConsumables ?? KeepConsumables, DigDamage = other.DigDamage ?? DigDamage,
@@ -251,6 +325,9 @@ public sealed record PlayerRules
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         NoClip = other.NoClip ?? NoClip,
         SkillCost = other.SkillCost ?? SkillCost,
+        PlayerCompassDistance = other.PlayerCompassDistance ?? PlayerCompassDistance,
+        PlayerNameplateDistance = other.PlayerNameplateDistance ?? PlayerNameplateDistance,
+        PlayerNearDistance = other.PlayerNearDistance ?? PlayerNearDistance,
     };
 
     /// <summary>Out-of-range values, by member name; empty when the rules are fine.</summary>
@@ -414,6 +491,16 @@ public sealed record EffectiveRules
     public bool BuildInShroud { get; init; }
     /// <summary>The player may build in other players' bases without their permission (<see cref="PlayerRules.IgnoreBasePermissions"/>).</summary>
     public bool IgnoreBasePermissions { get; init; }
+    /// <summary>The player may build farther away than the game's reach (<see cref="PlayerRules.IgnoreTooFarAway"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreTooFarAway { get; init; }
+    /// <summary>The player may place where something already is (<see cref="PlayerRules.IgnoreAreaOccupied"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreAreaOccupied { get; init; }
+    /// <summary>The player may place on surfaces of any angle (<see cref="PlayerRules.IgnoreSurfaceAngle"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreSurfaceAngle { get; init; }
+    /// <summary>The player may place on any terrain material (<see cref="PlayerRules.IgnoreTerrainMaterial"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool IgnoreTerrainMaterial { get; init; }
+    /// <summary>The player may build in water (<see cref="PlayerRules.BuildInWater"/>). Since 0.2.0-dev.32.2.</summary>
+    public bool BuildInWater { get; init; }
     /// <summary>What the player builds outside bases is kept in the save (<see cref="PlayerRules.KeepBuildsOutsideBases"/>).</summary>
     public bool KeepBuildsOutsideBases { get; init; }
     /// <summary>The multiplier on what placing takes from the inventory (<see cref="PlayerRules.BuildCost"/>). 1 is the game's own cost.</summary>
@@ -460,6 +547,16 @@ public sealed record EffectiveRules
     /// <summary>The factor of the game's price that unlocking a skill node costs, 0 to 1 (<see cref="PlayerRules.SkillCost"/>);
     /// 1 when no rule set says. Since mod API 0.2.30.</summary>
     public double SkillCost { get; init; } = 1;
+    /// <summary>The local viewer's compass radius in metres; null keeps vanilla (200 m).
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float? PlayerCompassDistance { get; init; }
+    /// <summary>The local viewer's nameplate radius in metres; null keeps vanilla (70 m).
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float? PlayerNameplateDistance { get; init; }
+    /// <summary>The local viewer's near-flag radius in metres; null keeps vanilla (50 m).
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float? PlayerNearDistance { get; init; }
+
     // Authored by the server from real altar bounds, then sent as the same flight bit to prediction. The actor's
     // IsNearBuildingZone is unsuitable: BuildOutsideBases can force it, and the client does not query server bases.
     internal bool FlightAreaAllowed { get; init; }
@@ -476,15 +573,20 @@ public sealed record EffectiveRules
 
     /// <summary>True when nothing differs from the game's own rules.</summary>
     public bool IsDefault => !FlyAnywhere && !BuildOutsideBases && !IgnoreNoBuildZones && !IgnoreEnemiesNearby && !BuildInShroud &&
-                             !IgnoreBasePermissions && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
+                             !IgnoreBasePermissions && !IgnoreTooFarAway && !IgnoreAreaOccupied && !IgnoreSurfaceAngle &&
+                             !IgnoreTerrainMaterial && !BuildInWater && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null && Water is null &&
-                             CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1;
+                             CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
+                             PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null;
 
     internal RulesNativePart Native => new(
         (FlyAnywhere ? RulesNative.FlyAnywhere : 0) | (BuildOutsideBases ? RulesNative.BuildOutsideBases : 0) |
         (IgnoreNoBuildZones ? RulesNative.IgnoreNoBuildZones : 0) | (IgnoreEnemiesNearby ? RulesNative.IgnoreEnemies : 0) |
         (BuildInShroud ? RulesNative.IgnoreShroud : 0) | (IgnoreBasePermissions ? RulesNative.IgnoreBasePermissions : 0) |
+        (IgnoreTooFarAway ? RulesNative.IgnoreTooFar : 0) | (IgnoreAreaOccupied ? RulesNative.IgnoreOccupied : 0) |
+        (IgnoreSurfaceAngle ? RulesNative.IgnoreSurfaceAngle : 0) | (IgnoreTerrainMaterial ? RulesNative.IgnoreTerrainMaterial : 0) |
+        (BuildInWater ? RulesNative.IgnoreWater : 0) |
         (FreezeShroudTimer ? RulesNative.ShroudFreeze : 0) | (UnlimitedGliding ? RulesNative.GlideUnlimited : 0) |
         (GlideBoost is not null ? RulesNative.GlideBoost : 0) | (GlideSteer is not null ? RulesNative.GlideSteer : 0) |
         (FreeCrafting ? RulesNative.FreeCrafting : 0) | (KeepConsumables ? RulesNative.KeepConsumables : 0) |
@@ -493,7 +595,8 @@ public sealed record EffectiveRules
         (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
-        (float)SkillCost);
+        (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
+        PlayerNearDistance: PlayerNearDistance);
 
     /// <summary>The same values, ignoring <see cref="From"/>.</summary>
     public bool SameAs(EffectiveRules o) => this with { From = o.From, Denied = o.Denied } == o;
@@ -509,6 +612,11 @@ public sealed record EffectiveRules
         if (IgnoreEnemiesNearby) parts.Add("build near enemies");
         if (BuildInShroud) parts.Add("build in the Shroud");
         if (IgnoreBasePermissions) parts.Add("build in others' bases");
+        if (IgnoreTooFarAway) parts.Add("build too far away");
+        if (IgnoreAreaOccupied) parts.Add("build in occupied space");
+        if (IgnoreSurfaceAngle) parts.Add("any surface angle");
+        if (IgnoreTerrainMaterial) parts.Add("any terrain material");
+        if (BuildInWater) parts.Add("build in water");
         if (BuildCost != 1) parts.Add(BuildCost == 0 ? "free building" : $"building x{BuildCost:0.##}");
         if (BuildRefund != 1) parts.Add($"refunds x{BuildRefund:0.##}");
         if (FreeCrafting) parts.Add("free crafting");
@@ -531,6 +639,9 @@ public sealed record EffectiveRules
             parts.Add(CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas)" : "character flight");
         if (NoClip) parts.Add("NoClip");
         if (SkillCost != 1) parts.Add(SkillCost == 0 ? "free skills" : $"skills x{SkillCost:0.##}");
+        if (PlayerCompassDistance is { } compass) parts.Add($"player compass {compass:0.##} m");
+        if (PlayerNameplateDistance is { } nameplate) parts.Add($"player nameplate {nameplate:0.##} m");
+        if (PlayerNearDistance is { } near) parts.Add($"player near {near:0.##} m");
         return string.Join(", ", parts);
     }
 }
@@ -565,6 +676,13 @@ internal static class RulesMath
                 if (get(r) is { } v && double.IsFinite(v)) m = Math.Min(m, Math.Clamp(v, 0, 1));
             return m;
         }
+        float? Distance(Func<PlayerRules, float?> get)
+        {
+            float? smallest = null;
+            foreach (var (_, r) in sets)
+                if (get(r) is { } v) smallest = smallest is { } m ? Math.Min(m, v) : v;
+            return smallest;
+        }
         double Floor(Func<PlayerRules, double?> get)
         {
             var f = 0.0;
@@ -585,6 +703,11 @@ internal static class RulesMath
             IgnoreEnemiesNearby = Switch(r => r.IgnoreEnemiesNearby),
             BuildInShroud = Switch(r => r.BuildInShroud),
             IgnoreBasePermissions = Switch(r => r.IgnoreBasePermissions),
+            IgnoreTooFarAway = Switch(r => r.IgnoreTooFarAway),
+            IgnoreAreaOccupied = Switch(r => r.IgnoreAreaOccupied),
+            IgnoreSurfaceAngle = Switch(r => r.IgnoreSurfaceAngle),
+            IgnoreTerrainMaterial = Switch(r => r.IgnoreTerrainMaterial),
+            BuildInWater = Switch(r => r.BuildInWater),
             KeepBuildsOutsideBases = Switch(r => r.KeepBuildsOutsideBases, fallback: outside),
             BuildCost = Product(r => r.BuildCost),
             BuildRefund = Product(r => r.BuildRefund),
@@ -606,6 +729,9 @@ internal static class RulesMath
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             NoClip = Switch(r => r.NoClip),
             SkillCost = Smallest(r => r.SkillCost),
+            PlayerCompassDistance = Distance(r => r.PlayerCompassDistance),
+            PlayerNameplateDistance = Distance(r => r.PlayerNameplateDistance),
+            PlayerNearDistance = Distance(r => r.PlayerNearDistance),
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
         return limits.Hold(e);
@@ -681,7 +807,8 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     double MaxShroudFloor = 1, bool AllowUnlimitedGliding = true, bool AllowGlideBoost = true, double MaxGlideSpeed = 60,
     bool AllowNoFallDamage = true, bool AllowFreeCrafting = true, bool AllowKeepConsumables = true, bool AllowCharacterFlight = false,
     bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false,
-    double MinSkillCost = 0)
+    double MinSkillCost = 0, bool AllowIgnoreTooFarAway = true, bool AllowIgnoreAreaOccupied = true, bool AllowIgnoreSurfaceAngle = true,
+    bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true)
 {
     public static readonly RulesLimits Default = new();
 
@@ -706,6 +833,11 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             IgnoreEnemiesNearby = Cap(e.IgnoreEnemiesNearby, AllowIgnoreEnemiesNearby, "ignoreEnemiesNearby"),
             BuildInShroud = Cap(e.BuildInShroud, AllowBuildInShroud, "buildInShroud"),
             IgnoreBasePermissions = Cap(e.IgnoreBasePermissions, AllowIgnoreBasePermissions, "ignoreBasePermissions"),
+            IgnoreTooFarAway = Cap(e.IgnoreTooFarAway, AllowIgnoreTooFarAway, "ignoreTooFarAway"),
+            IgnoreAreaOccupied = Cap(e.IgnoreAreaOccupied, AllowIgnoreAreaOccupied, "ignoreAreaOccupied"),
+            IgnoreSurfaceAngle = Cap(e.IgnoreSurfaceAngle, AllowIgnoreSurfaceAngle, "ignoreSurfaceAngle"),
+            IgnoreTerrainMaterial = Cap(e.IgnoreTerrainMaterial, AllowIgnoreTerrainMaterial, "ignoreTerrainMaterial"),
+            BuildInWater = Cap(e.BuildInWater, AllowBuildInWater, "buildInWater"),
             Invulnerable = Cap(e.Invulnerable, AllowInvulnerable, "invulnerable"),
             NoFallDamage = Cap(e.NoFallDamage, AllowNoFallDamage, "noFallDamage"),
             FreeCrafting = Cap(e.FreeCrafting, AllowFreeCrafting, "freeCrafting"),
