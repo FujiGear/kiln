@@ -207,6 +207,308 @@ void scene_components() {
     ImGui::End();
 }
 
+// ---- kiln.ui.widgets' checks (harness --check): what a mod can get wrong must not reach another window or the next frame,
+// a cut list stays on screen, and what a page of widgets costs ----
+
+void set_size(int w, int h, float game_ui_scale);  // harness.cpp
+
+// A window for one check at (x, y), size (w, h), no decorations.
+inline bool check_window(const char* name, float x, float y, float w = 600, float h = 400) {
+    ImGui::SetNextWindowPos(ImVec2(x, y));
+    ImGui::SetNextWindowSize(ImVec2(w, h));
+    return ImGui::Begin(name, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+}
+
+template <class Req>
+void widgets_check(Req&& req) {
+    const KilnUiWidgetsApi* w = W();
+    ImGuiIO& io = ImGui::GetIO();
+    const bool assert_before = io.ConfigErrorRecoveryEnableAssert, log_before = io.ConfigErrorRecoveryEnableDebugLog,
+               tip_before = io.ConfigErrorRecoveryEnableTooltip;
+    char what[200];
+
+    // place(): a rectangle set and never used goes with its frame and window
+    KilnUiWidgetState st{};
+    st.size = sizeof st;
+    float later_x = -1, other_x = -1, cursor_x = -1, later_cursor = -2;
+    auto drawn_x = [&](float* x) {  // the widget drawn last, when the last call drew one
+        st = KilnUiWidgetState{};
+        st.size = sizeof st;
+        if (w->state(&st) == KILN_OK && st.x1 > st.x0) *x = st.x0;
+    };
+    frame([&] {
+        check_window("place.a", 0, 0);
+        w->place(300, 300, 500, 360);  // ... and nothing drawn after it here
+        ImGui::End();
+        check_window("place.b", 0, 0);
+        cursor_x = ImGui::GetCursorScreenPos().x;
+        w->button(ks("b"), ks("Other"), KILN_UI_BUTTON_SECONDARY, 0, 0, KilnStr{});
+        drawn_x(&other_x);
+        ImGui::End();
+        check_window("place.c", 0, 0);
+        w->place(300, 300, 500, 360);
+        ImGui::End();
+    });
+    frame([&] {
+        check_window("place.c", 0, 0);
+        later_cursor = ImGui::GetCursorScreenPos().x;
+        w->button(ks("b"), ks("Later"), KILN_UI_BUTTON_SECONDARY, 0, 0, KilnStr{});
+        drawn_x(&later_x);
+        ImGui::End();
+    });
+    req(other_x == cursor_x, "place(): another window's widget is not moved by it");
+    req(later_x == later_cursor, "place(): the next frame's widget is not moved by it");
+
+    // panels: a mod that threw between panel_begin and panel_end (Kiln ends its window: ImGui::End on the panel's child) leaves
+    // nothing behind; a stray panel_end ends neither another window's child nor a window
+    io.ConfigErrorRecoveryEnableAssert = io.ConfigErrorRecoveryEnableTooltip = false;  // the game's build: no asserts
+    io.ConfigErrorRecoveryEnableDebugLog = true;
+    bool stray_kept = false, own_kept = false, balanced = false, next_frame = false;
+    frame([&] {
+        check_window("panel.a", 0, 0);
+        if (w->panel_begin(ks("p"), KILN_UI_PANEL_PLAIN, 200, 100)) ImGui::End();  // the throw: Kiln's EndWindow
+        ImGui::End();
+        check_window("panel.b", 0, 450);
+        ImGuiWindow* b = ImGui::GetCurrentWindow();
+        ImGui::BeginChild("own", ImVec2(100, 50));  // the mod's own child (kiln.ui's begin_child)
+        ImGuiWindow* own = ImGui::GetCurrentWindow();
+        w->panel_end();  // not a panel: left alone
+        own_kept = ImGui::GetCurrentWindow() == own;
+        if (own_kept) ImGui::EndChild();
+        w->panel_end();  // a stray one in another window
+        stray_kept = ImGui::GetCurrentWindow() == b;
+        if (w->panel_begin(ks("q"), KILN_UI_PANEL_FRAMED, 200, 100)) {
+            w->panel_end();
+            balanced = ImGui::GetCurrentWindow() == b;
+        }
+        ImGui::End();
+    });
+    frame([&] {
+        check_window("panel.c", 0, 0);
+        ImGuiWindow* c = ImGui::GetCurrentWindow();
+        w->panel_end();
+        if (w->panel_begin(ks("p"), KILN_UI_PANEL_BOOK, 0, 0)) {
+            w->panel_end();
+            next_frame = ImGui::GetCurrentWindow() == c;
+        }
+        ImGui::End();
+    });
+    req(own_kept, "panel_end: a mod's own child is not ended");
+    req(stray_kept, "panel_end: a stray call after a faulted window ends nothing");
+    req(balanced && next_frame, "panels: balanced pairs work after a fault, in the frame and the next");
+
+    // kiln.ui's window begin / end (ui.cpp t_window_begin / t_window_end: the mark after ImGui::Begin, the unwind before
+    // ImGui::End): a window callback that returns with a panel, a list in it and its own child open leaves ImGui's
+    // window and style stacks as they were, and the next window draws in itself
+    auto window_begin = [&](const char* name, float x, float y) {
+        check_window(name, x, y);
+        kui::widgets_window_begun();
+    };
+    auto window_end = [&] {
+        kui::widgets_window_ending();
+        ImGui::End();
+    };
+    int stack_before = -1, stack_after = -2, vars_before = -1, vars_after = -2, lists_after = -1;
+    bool next_in_itself = false, ended_right = false;
+    frame([&] {
+        ImGuiContext& g = *GImGui;
+        stack_before = g.CurrentWindowStack.Size, vars_before = g.StyleVarStack.Size;
+        window_begin("unwind.a", 0, 0);
+        ImGuiWindow* a = ImGui::GetCurrentWindow();
+        KilnUiListState ls{};
+        ls.size = sizeof ls;
+        if (w->panel_begin(ks("p"), KILN_UI_PANEL_PLAIN, 300, 200) && w->list_begin(ks("l"), 20, 30, &ls))
+            ImGui::BeginChild("own", ImVec2(50, 50));  // ... and the callback returns (it threw)
+        ImGuiWindow* before_end = nullptr;
+        kui::widgets_window_ending();
+        before_end = ImGui::GetCurrentWindow();
+        ImGui::End();
+        ended_right = before_end == a;
+        stack_after = g.CurrentWindowStack.Size, vars_after = g.StyleVarStack.Size;
+        lists_after = kui::lists_open();
+        window_begin("unwind.b", 700, 0);
+        w->button(ks("b"), ks("Next"), KILN_UI_BUTTON_SECONDARY, 0, 0, KilnStr{});
+        st = KilnUiWidgetState{};
+        st.size = sizeof st;
+        ImGuiWindow* b = ImGui::GetCurrentWindow();
+        next_in_itself = w->state(&st) == KILN_OK && st.x0 >= b->Pos.x && st.y0 >= b->Pos.y && b->ParentWindow == nullptr;
+        window_end();
+    });
+    std::snprintf(what, sizeof what, "window end: the panel, list and child a callback left open are ended (stack %d -> %d, style %d -> %d)",
+                  stack_before, stack_after, vars_before, vars_after);
+    req(ended_right && stack_after == stack_before && vars_after == vars_before && lists_after == 0, what);
+    req(next_in_itself, "window end: the next window draws in itself");
+    // ui.cpp's unwind around a frame callback: a panel left open outside any window of its own
+    int around_before = -1, around_after = -2;
+    frame([&] {
+        ImGuiContext& g = *GImGui;
+        around_before = g.CurrentWindowStack.Size;
+        const kui::WidgetsMark mark = kui::widgets_mark();
+        w->panel_begin(ks("loose"), KILN_UI_PANEL_PLAIN, 100, 100);  // the callback returns here
+        kui::widgets_unwind(mark);
+        around_after = g.CurrentWindowStack.Size;
+    });
+    std::snprintf(what, sizeof what, "frame callback: a panel it left open is ended after it (stack %d -> %d)", around_before, around_after);
+    req(around_after == around_before, what);
+    // a window's begin and end with nothing left open change nothing (and an end without a begin is harmless)
+    bool plain_ok = false;
+    frame([&] {
+        window_begin("unwind.c", 0, 0);
+        ImGuiWindow* c = ImGui::GetCurrentWindow();
+        if (w->panel_begin(ks("p"), KILN_UI_PANEL_PLAIN, 100, 100)) w->panel_end();
+        plain_ok = ImGui::GetCurrentWindow() == c;
+        window_end();
+        kui::widgets_window_ending();
+    });
+    req(plain_ok, "window end: a balanced window is left alone");
+    // deep nesting stops at a bound (each level an ImGui child window)
+    int depth = 0;
+    frame([&] {
+        check_window("panel.deep", 0, 0);
+        while (depth < 1000 && w->panel_begin(ks("n"), KILN_UI_PANEL_PLAIN, 0, 0)) ++depth;
+        for (int i = 0; i < depth; ++i) w->panel_end();
+        ImGui::End();
+    });
+    std::snprintf(what, sizeof what, "panels nest to a bound (%d)", depth);
+    req(depth >= 8 && depth <= 64, what);
+    io.ConfigErrorRecoveryEnableAssert = assert_before, io.ConfigErrorRecoveryEnableDebugLog = log_before;
+    io.ConfigErrorRecoveryEnableTooltip = tip_before;
+
+    // a slider fed nonsense draws in its box (no NaN coordinates), its text from a refused format at the step's decimals
+    float nan_v = NAN;
+    bool slider_in_box = true;
+    frame([&] {
+        check_window("slider.nan", 0, 0);
+        ImDrawList* d = ImGui::GetWindowDrawList();
+        const int v0 = d->VtxBuffer.Size;
+        w->slider(ks("s"), KilnStr{}, &nan_v, 10, -10, -1, KilnStr{"%5\0", 3}, 0, KilnStr{});
+        for (int i = v0; i < d->VtxBuffer.Size; ++i)
+            if (!std::isfinite(d->VtxBuffer[i].pos.x) || !std::isfinite(d->VtxBuffer[i].pos.y)) slider_in_box = false;
+        ImGui::End();
+    });
+    req(slider_in_box, "slider: a NaN value, a reversed range, a negative step and a bad format draw finite geometry");
+
+    // the drop-down's list stays on the screen: under the box when there is room, above it near the bottom, cut (and
+    // scrolling) when it is longer than the room
+    static const char* const kNames[] = {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"};
+    KilnStr many[60];
+    for (int i = 0; i < 60; ++i) many[i] = ks(kNames[i % 8]);
+    float box_y0 = -1;  // the box of the drop-down opened last
+    auto open_list = [&](float y, uint32_t count) -> ImRect {
+        int32_t pick = 0;
+        float cx = 0, cy = 0;
+        box_y0 = -1;
+        auto draw = [&] {
+            check_window("drop", 100, y - 10, 400, 120);
+            w->dropdown(ks("d"), KilnStr{}, &pick, many, count, 0, KilnStr{});
+            if (w->state(&st) == KILN_OK) cx = (st.x0 + st.x1) * 0.5f, cy = (st.y0 + st.y1) * 0.5f, box_y0 = st.y0;
+            ImGui::End();
+        };
+        frame(draw);
+        io.AddMousePosEvent(cx, cy);
+        frame(draw);
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frame(draw);
+        frame(draw);
+        ImRect r;
+        ImGuiContext& g = *GImGui;
+        if (!g.OpenPopupStack.empty() && g.OpenPopupStack.back().Window) {
+            ImGuiWindow* p = g.OpenPopupStack.back().Window;
+            r = ImRect(p->Pos, ImVec2(p->Pos.x + p->Size.x, p->Pos.y + p->Size.y));
+        }
+        io.AddKeyEvent(ImGuiKey_Escape, true);
+        frame(draw);
+        io.AddKeyEvent(ImGuiKey_Escape, false);
+        frame(draw);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame(draw);
+        return r;
+    };
+    const float H = kui::g_h;
+    const ImRect top = open_list(100, 4), low = open_list(H - 80, 4);
+    const float low_box = box_y0;
+    const ImRect tall = open_list(H * 0.5f, 60);
+    std::snprintf(what, sizeof what, "drop-down: a short list opens under the box (%.0f..%.0f)", top.Min.y, top.Max.y);
+    req(top.GetHeight() > 0 && top.Min.y >= 100, what);
+    std::snprintf(what, sizeof what, "drop-down: near the bottom it opens above the box, on screen (%.0f..%.0f of %.0f)", low.Min.y,
+                  low.Max.y, H);
+    req(low.GetHeight() > 0 && low.Max.y <= low_box + 0.5f && low.Min.y >= 0, what);
+    std::snprintf(what, sizeof what, "drop-down: 60 choices are cut to the screen (%.0f..%.0f of %.0f)", tall.Min.y, tall.Max.y, H);
+    req(tall.GetHeight() > 0 && tall.Min.y >= 0 && tall.Max.y <= H + 0.5f, what);
+
+    // what a page costs: 300 widgets on screen (60 lines of a button, a toggle, a check box, a slider and a value row), per
+    // widget and frame, next to plain ImGui widgets on the same page (a tall picture at UI scale 1 so none is clipped)
+    static bool flags[300];
+    static float values[300];
+    int visible = 0;
+    auto page = [&](bool kiln) {
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(kui::g_w, kui::g_h));
+        ImGui::Begin("bench", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        visible = 0;
+        for (int i = 0; i < 300; ++i) {
+            ImGui::PushID(i);
+            const int k = i % 5;
+            if (k) ImGui::SameLine();
+            if (k == 4) ImGui::SetNextItemWidth(250);
+            uint32_t r = 1;
+            if (kiln) {
+                if (k == 0) r = w->button(ks("b"), ks("Open ledger"), KILN_UI_BUTTON_PRIMARY, 0, 0, KilnStr{});
+                else if (k == 1) r = w->toggle(ks("t"), KilnStr{}, &flags[i], 0, KilnStr{});
+                else if (k == 2) r = w->check(ks("c"), ks("Show pins"), &flags[i], 0, KilnStr{});
+                else if (k == 3) r = w->slider(ks("s"), KilnStr{}, &values[i], 0, 100, 1, ks("%.0f m"), 0, KilnStr{});
+                else w->value_row(ks("Radius"), ks("160 m"), 0);
+                if (w->state(&st) == KILN_OK && st.x1 > st.x0 && st.y1 <= kui::g_h && st.x1 <= kui::g_w) ++visible;
+                (void)r;
+            } else {
+                if (k == 0) ImGui::Button("Open ledger");
+                else if (k == 1 || k == 2) ImGui::Checkbox("Show pins", &flags[i]);
+                else if (k == 3) ImGui::SliderFloat("##s", &values[i], 0, 100, "%.0f m");
+                else ImGui::Text("Radius 160 m");
+            }
+            ImGui::PopID();
+        }
+        ImGui::End();
+    };
+    const float bench_w = kui::g_w, bench_h = kui::g_h;
+    set_size(1920, 4400, 1);
+    auto time_page = [&](bool kiln) {
+        for (int i = 0; i < 5; ++i) frame([&] { page(kiln); });
+        double best = 1e30;
+        for (int i = 0; i < 40; ++i) {
+            double spent = 0;
+            frame([&] {
+                const auto t0 = std::chrono::steady_clock::now();
+                page(kiln);
+                spent = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+            });
+            best = std::min(best, spent);
+        }
+        return best / 300.0;
+    };
+    const double kiln_us = time_page(true);
+    const int kiln_visible = visible;
+    const double imgui_us = time_page(false);
+    set_size(static_cast<int>(bench_w), static_cast<int>(bench_h), 1);
+    double env_us = 0;
+    frame([&] {
+        check_window("bench.env", 0, 0);
+        const auto t0 = std::chrono::steady_clock::now();
+        float sink = 0;
+        for (int i = 0; i < 3000; ++i) sink += kui::w::env().s;
+        env_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 3000.0;
+        ImGui::End();
+        if (sink < 0) std::printf("%f\n", sink);
+    });
+    std::snprintf(what, sizeof what,
+                  "a page of 300 widgets (%d on screen): %.2f us per widget, %.2f ms a frame (plain ImGui %.2f us; the tokens and scale "
+                  "%.2f us)",
+                  kiln_visible, kiln_us, kiln_us * 0.3, imgui_us, env_us);
+    req(kiln_visible == 300 && kiln_us < 60, what);
+}
+
 // The `hints` scene: kiln.ui.widgets' key hints for the keyboard and the three pad families (the hint bar's pieces,
 // plate 12's footer), with the game's glyphs where the game data has them (else the drawn fallback).
 void scene_hints() {

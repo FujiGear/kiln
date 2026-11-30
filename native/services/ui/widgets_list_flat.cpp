@@ -31,7 +31,12 @@ void image(ImDrawList* d, KilnHandle h, float x0, float y0, float x1, float y1, 
     d->AddImage(tex, ImVec2(x0, y0), ImVec2(x1, y1), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, static_cast<int>(255 * alpha)));
 }
 
-int g_list_depth = 0;
+// the stand-in's open lists: each one's child window, this frame (lists_open / lists_end_to, widgets.h)
+std::vector<ImGuiWindow*> g_lists;
+int g_lists_frame = -1;
+void lists_sync() {
+    if (g_lists_frame != ImGui::GetFrameCount()) g_lists.clear(), g_lists_frame = ImGui::GetFrameCount();
+}
 
 ImU32 imc(uint32_t rgba, float alpha) {
     const float a = static_cast<float>(rgba & 0xffu) * std::clamp(alpha, 0.0f, 1.0f);
@@ -139,8 +144,9 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
         ImGui::EndChild();
         return false;
     }
-    ++g_list_depth;
     ImGuiWindow* win = ImGui::GetCurrentWindow();
+    lists_sync();
+    g_lists.push_back(win);
     if (st->request & KILN_UI_LIST_REQ_TOP) ImGui::SetScrollY(0);
     if ((st->request & KILN_UI_LIST_REQ_REVEAL) && ws::valid_index(st->selected, count))
         ImGui::SetScrollY(std::clamp(rh * static_cast<float>(st->selected) - win->InnerRect.GetHeight() * 0.5f, 0.0f, std::max(0.0f, rh * count - win->InnerRect.GetHeight())));
@@ -166,14 +172,32 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
 }
 
 void KILN_CALL w_list_end(KilnUiListState* st) {
-    if (!ready() || g_list_depth <= 0) return;
+    if (!ready()) return;
+    lists_sync();
+    if (g_lists.empty() || g_lists.back() != ImGui::GetCurrentWindow()) return;
+    g_lists.pop_back();
     ImGui::PopStyleVar();
     if (st && st->size >= sizeof(KilnUiListState) && st->count && st->row_height > 0) {
         ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), st->row_height * static_cast<float>(st->count)));
         ImGui::Dummy(ImVec2(0, 0));
     }
-    --g_list_depth;
     ImGui::EndChild();
+}
+
+// widgets.h's contract for widgets_unwind (B2's widgets_list.cpp implements it for the real lists)
+int lists_open() {
+    if (!ImGui::GetCurrentContext()) return 0;
+    lists_sync();
+    return static_cast<int>(g_lists.size());
+}
+void lists_end_to(int depth) {
+    if (!ImGui::GetCurrentContext()) return;
+    lists_sync();
+    while (static_cast<int>(g_lists.size()) > std::max(depth, 0) && g_lists.back() == ImGui::GetCurrentWindow()) {
+        const size_t before = g_lists.size();
+        w_list_end(nullptr);
+        if (g_lists.size() == before) break;
+    }
 }
 
 uint32_t KILN_CALL w_list_row(KilnStr id, const KilnUiRow* row, uint32_t flags) {

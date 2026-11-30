@@ -750,6 +750,7 @@ int check() {
         std::snprintf(what, sizeof what, "game style text is the font's em (%.1f = %.1f x %.3f)", gc, gplain, gem);
         req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
     }
+    widgets_check(req);  // kiln.ui.widgets (scene_components.h)
     return fail;
 }
 

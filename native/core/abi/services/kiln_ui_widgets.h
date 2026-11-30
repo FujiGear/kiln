@@ -239,7 +239,8 @@ typedef struct KilnUiWidgetsApi {
     /* ---- layout, state, input ---- */
 
     /* place: the next widget of this service fills this rectangle (screen pixels) instead of going at the cursor (a
-     *   page that lays out by hand); the cursor does not move. Only for the next widget. */
+     *   page that lays out by hand); the cursor does not move. Only for the next widget, in the same window and frame (one
+     *   not used by then is dropped); outside a frame callback it does nothing. */
     void(KILN_CALL* place)(float x0, float y0, float x1, float y1);
     /* state: the widget drawn last (KilnUiWidgetState; set out->size first). INVALID_ARGUMENT: NULL or too small;
      *   UNAVAILABLE: outside a frame callback. */
