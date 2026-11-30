@@ -33,3 +33,31 @@ catch (KilnUnavailableException e)
         }
     }
 }
+
+namespace DocSnippets.docs_ui_29
+{
+    using static DocSnippets.docs_ui_29.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId villager => default!;
+        public static void TellPlayer(string? text) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 2243 "docs/kiln/ui.md"
+try
+{
+    var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
+    if (!result.Opened)
+        TellPlayer(result.Reason);  // TargetGone: not in this client's world; NoWorkshop: not a crafter; ...
+}
+catch (KilnUnavailableException e)
+{
+    TellPlayer(e.Reason);  // a dedicated server, another game build, ...
+}
+#line default
+        }
+    }
+}

@@ -418,13 +418,15 @@ Related pages:
 
 ## Limits
 
-What the game's UI cannot do, and how a mod works within it instead of around it:
+What the game's UI cannot do, or Kiln has no API for yet (the second column says which), and how a mod works within
+it instead of around it:
 
 | It cannot | Why | Do this |
 |---|---|---|
 | More than one knowledge check on a line | the data format | nothing to do: anything more becomes a computed object, about a second behind |
 | Nested menus: a node's options replacing the list | one flat topic list | `goto` adds the node's topics to the list from then on. `once` removes a topic, `if` keeps it for its moment, `close` ends the talk |
-| Open the NPC menu from the server | the client opens it when the player talks | a marker on the NPC, a `hint` over its head, a greeting that wins while a step is active. `{"talk": …}` stays a chat conversation |
+| Open the NPC's talk menu (its topics) from a mod | no Kiln API yet, not a game limit: the client builds the talk window's record when the player talks to the NPC, and Kiln has not traced building it without the talk | a marker on the NPC, a `hint` over its head, a greeting that wins while a step is active. `{"talk": …}` stays a chat conversation |
+| Open the NPC's crafting screen from the server | the game can (the client opens it without the talk; its open path tests no distance, not yet seen far away in a real game), but a server cannot draw a client's UI | since 0.2.0-dev.32.2: message that player's client, which calls `Ui.OpenEntityScreen(npc, EntityScreenKind.NpcCrafting)` ([ui.md](../ui.md#the-games-screens-about-an-entity-since-020-dev322)); every craft is still the server's decision |
 | A free-text notification | its notifications come from journal knowledge | a step's text, an NPC's reply. `{"toast": …}` is a chat line now, and lint warns |
 | A give-up button | the journal has none | a topic: `"if": {"quest": "q", "is": "active"}, "do": [{"reset": "q"}]` |
 | Show rewards in the journal | filling `QuestRewardResource` makes the game pay them too, and its item claim path was not traced | the engine pays at completion: the game's XP path and item popup. Say it in the text |

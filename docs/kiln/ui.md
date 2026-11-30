@@ -2226,3 +2226,77 @@ catch (KilnUnavailableException e)
 Not verified in a real game yet (static analysis of client 26430625 and host tests only): the dialog's appearance with a
 mod's texts, long texts and non-Latin scripts (glyphs, wrapping), mouse, keyboard and controller input on it, back and
 close answering no, coexistence with the game's own confirmations and error popups, the main menu, and UI scales.
+
+## The game's screens about an entity (since 0.2.0-dev.32.2)
+`await Ui.OpenEntityScreen(target, screen, cancellationToken)` opens one of the game's own screens about an entity for
+the local player: the screen the game opens itself when the player talks to that NPC or uses that station, drawn by the
+game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Two screens in this version:
+
+| `EntityScreenKind` | The game's screen | The entity |
+|---|---|---|
+| `NpcCrafting` | an NPC's crafting screen (what he crafts at his workshop) | a crafting NPC: a survivor with a workshop |
+| `StationCrafting` | a crafting station's crafting screen | a crafting station: a workbench, a forge, ... |
+
+The result is an `EntityScreenOpenResult` (an `IKilnResult`): `Opened` (and `Ok`) when the game shows the screen about
+the entity; otherwise `Refusal` and `Reason` say why and nothing is shown.
+```csharp
+try
+{
+    var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
+    if (!result.Opened)
+        TellPlayer(result.Reason);  // TargetGone: not in this client's world; NoWorkshop: not a crafter; ...
+}
+catch (KilnUnavailableException e)
+{
+    TellPlayer(e.Reason);  // a dedicated server, another game build, ...
+}
+```
+- **Capability** `ui.entity_screens`; `Ui.CanOpenEntityScreen(screen)` says whether a screen can be asked for now and
+  `Ui.EntityScreenUnavailableReason(screen)` why not. The first read schedules Kiln's one hook (in the game's player-UI
+  update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
+  `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
+  `native/core/src/services/ui_native_entity_screens.cpp`), on the client build it was measured on (26430625) only.
+  Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
+  check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
+- **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server
+  world's. It must be in the client's world now. Kiln adds no distance limit, and the game's own path to these screens
+  has none: an entity the client has opens near or far. An entity the client does not have (gone, never there, or
+  outside what the client has of the world) is `TargetGone`; one without a crafting workshop is `NoWorkshop`. The game
+  does not check that an NPC's crafting screen is about an NPC: pick the kind that fits the entity.
+- **Refusals** (`EntityScreenRefusal`): `NotInWorld` (asked with no local player in a world), `WorldChanged`,
+  `HudHidden` (the game showed no HUD the whole wait: loading, its UI hidden), `NoUpdate` (the local player's HUD did
+  not update during the wait), `TargetGone`, `NoWorkshop`, `Replaced` (another screen or entity took the HUD first: the
+  player closed it, another interaction), `NotSeen` (asked, but no later update came to see it), `Busy` (16 requests
+  open). They are results, not exceptions. `target` `EntityId.None` throws `ArgumentException`, a value that is not an
+  `EntityScreenKind` `ArgumentOutOfRangeException`.
+- **One at a time.** The HUD shows one screen, so one request is asked at a time for the whole client, in order, at most
+  16 open (every mod together). Kiln asks in the local player's next player-UI update (the entity becomes the screen's
+  target, the last station's workshop is cleared, the screen is selected; the game then reads the entity's own workshop)
+  and looks in the first such update after a UI frame. Each step may take 30 UI frames (about half a second at 60 fps).
+- **The screen is the game's.** Once open, the player closes it with the game's back, another screen replaces it, and the
+  game closes it when the entity leaves the client's world, as for a screen the player opened himself.
+- **Cancel and unload.** Canceling the token cancels the task (`TaskCanceledException`) and the request; a result that
+  arrived first wins; a request the game was asked already is not taken back (the screen stays as the game has it).
+  Unloading the mod cancels its requests.
+- **Threads.** Call it from any thread. The task completes on the game's main thread, never inside the game's update or
+  drawing: in a world through `Client.Post` (before the client world's next step), else after the next UI frame. Its
+  continuations never run inline: an `await` resumes on the caller's synchronization context; without one, or with
+  `ConfigureAwait(false)`, on a thread-pool thread, which is not a tick thread: hop with `Client.Post` before touching
+  the game.
+- **Faults.** A fault of the game's code Kiln calls (the HUD screen setter) or writes turns the feature off for the
+  session: open requests fault with `KilnUnavailableException` and the game's update goes on.
+- **Authority.** Opening a screen grants nothing and supplies nothing: every craft from it is decided by the server, as
+  for a screen the player opened himself (the game's craft request names the station and the recipe; the server checks
+  the workshop, the shelter, the level, the materials).
+- **From a server mod.** A server cannot draw a client's UI. Send the intended player's client a message (a Kiln.Network
+  channel your mod declares) and call `Ui.OpenEntityScreen` there, with the entity's id in that client's world.
+- **Not in this version:** a storage chest's, a factory's (a kiln, a smelter, a loom) and the Flame Altar's screens. The
+  game opens them the same way, but their server-side actions were not traced, so Kiln does not offer them yet.
+
+Not verified in a real game yet (static analysis of client 26430625 and host tests only):
+- an NPC's and a station's crafting screen opened by a mod, standing at them;
+- the same far away (out of the game's interaction range) and at the edge of what the client has of the world;
+- the recipes shown after switching between survivors, and between an NPC and a station;
+- crafts from a screen opened this way accepted (and refused) by a joined server;
+- the screen closing when its entity disappears;
+- the game's own interactions and screens taking over while a request waits.

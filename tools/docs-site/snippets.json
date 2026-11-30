@@ -51,7 +51,8 @@
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
-      "28": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] }
+      "28": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "29": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] }
     } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
