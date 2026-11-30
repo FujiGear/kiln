@@ -152,48 +152,84 @@ internal static class CommandBrowser
         for (var col = 0; col < 3; col++)
         {
             var r = columns[col];
-            if (backed) ui.DrawRect(UiLayer.Window, r.X, r.Y, r.Right, r.Bottom, GameColors.Tile);
-            ui.SetCursor(r.X - ui.Cursor.WindowX, r.Y - ui.Cursor.WindowY);
-            if (ui.BeginChild("##commands.column." + col, r.Width, r.Height, UiChildFlags.Padding))
+            if (backed)
             {
-                if (col == 0) Groups(ui);
+                ui.DrawRect(UiLayer.Window, r.X, r.Y, r.Right, r.Bottom, GameColors.Night.WithAlpha((byte)(110 * GameColors.Backdrop)), 2 * scale);
+                ui.DrawRect(UiLayer.Window, r.X, r.Y, r.Right, r.Bottom, GameColors.Tile.WithAlpha(GameColors.PanelAlpha), 2 * scale);
+            }
+            using var bg = ui.PushColor(UiColorSlot.ChildBg, backed ? Color.FromRgba(0x00000000) : GameColors.Tile.WithAlpha(115));
+            using var pad = ui.PushVar(UiStyleVar.WindowPadding, 14 * scale, 12 * scale);
+            using var spacing = ui.PushVar(UiStyleVar.ItemSpacing, 8 * scale, 4 * scale);
+            ui.SetCursor(r.X - ui.Cursor.WindowX, r.Y - ui.Cursor.WindowY);
+            if (ui.BeginChild("##commands.column." + col, r.Width, r.Height, UiChildFlags.NavFlattened | UiChildFlags.Padding))
+            {
+                if (col == 0) Groups(ui, scale);
                 else if (col == 1) Results(ui, scale);
                 else Details(ui, scale, backed);
             }
             ui.EndChild();
         }
     }
-    private static void Groups(UiDraw ui)
+    private static void Groups(UiDraw ui, float scale)
     {
-        ui.Text(KilnText.T("commands.mods"));
+        Heading(ui, "commands.mods");
         var groups = CommandBrowserModel.Groups(Model.Reply);
         if (_mod is not null && !groups.Any(g => g.Id == _mod)) _mod = null;
-        if (PlainRow(ui, "##commands.all", KilnText.T("commands.all") + " (" + (Model.Reply?.Commands.Length ?? 0) + ")", _mod is null)) _mod = null;
+        if (PlainRow(ui, "##commands.all", KilnText.T("commands.all") + " (" + (Model.Reply?.Commands.Length ?? 0) + ")", _mod is null, scale)) _mod = null;
         for (var i = 0; i < groups.Length; i++)
         {
             var g = groups[i];
-            if (PlainRow(ui, "##commands.mod." + i, g.Name + " (" + g.Count + ")", _mod == g.Id)) _mod = g.Id;
+            if (PlainRow(ui, "##commands.mod." + i, g.Name + " (" + g.Count + ")", _mod == g.Id, scale)) _mod = g.Id;
         }
     }
-    // Keep all server text out of ImGui labels: even ## and ### must be displayed literally.
-    private static bool PlainRow(UiDraw ui, string id, string text, bool selected, float height = 0)
+    private static void Heading(UiDraw ui, string key)
     {
-        var clicked = ui.Selectable(id, selected, 0, height);
+        using (ui.PushColor(UiColorSlot.Text, GameColors.Gold.WithAlpha(210)))
+            ui.Text(KilnText.T(key));
+        ui.Separator();
+    }
+
+    // Keep all server text out of ImGui labels, and draw both lines inside one selection target.
+    private static bool PlainRow(UiDraw ui, string id, string text, bool selected, float scale, string description = "")
+    {
+        var font = ui.Cursor.FontSize;
+        var width = Math.Max(1, ui.Cursor.AvailWidth - 20 * scale);
+        var nameHeight = ui.MeasureText(text, font, width).Height;
+        var detailFont = font * 0.85f;
+        var detailHeight = description.Length == 0 ? 0 : ui.MeasureText(description, detailFont, width).Height + 3 * scale;
+        var height = nameHeight + detailHeight + 12 * scale;
+        using var chosen = ui.PushColor(UiColorSlot.Header, GameColors.TileLight.WithAlpha(235));
+        using var hover = ui.PushColor(UiColorSlot.HeaderHovered, GameColors.TileLight.WithAlpha(150));
+        var clicked = ui.Selectable(id, selected, ui.Cursor.AvailWidth, height);
         var item = ui.LastItem;
-        ui.DrawText(UiLayer.Window, item.MinX, item.MinY, text, GameColors.Text);
+        if (!item.Visible) return clicked;
+        if (selected) ui.DrawRect(UiLayer.Window, item.MinX, item.MinY, item.MinX + 3 * scale, item.MaxY, GameColors.Gold);
+        ui.DrawText(UiLayer.Window, item.MinX + 10 * scale, item.MinY + 6 * scale, text, GameColors.Text, font, width);
+        if (description.Length != 0)
+            ui.DrawText(UiLayer.Window, item.MinX + 10 * scale, item.MinY + 9 * scale + nameHeight,
+                description, GameColors.Muted, detailFont, width);
         return clicked;
+    }
+
+    private static bool ActionButton(UiDraw ui, string label, bool enabled)
+    {
+        if (enabled) return ui.SmallButton(label);
+        // No disabled-button scope in the current drawing interface; retain a noninteractive muted label.
+        ui.TextDisabled(label);
+        return false;
     }
     private static void Results(UiDraw ui, float scale)
     {
-        ui.Text(KilnText.T("commands.search"));
+        Heading(ui, "commands.search");
         if ((ui.HeldMods & KeyMods.Ctrl) != 0 && ui.KeyPressed(UiKey.F)) ui.FocusKeyboardHere();
         ui.NextItemWidth(-1);
         ui.InputText("##commands.search", ref _search, 256);
         if (ui.LastItem.Active) _typingFrame = ui.FrameNumber;
         var now = Environment.TickCount64;
         var can = Model.CanRefresh(now);
-        if (ui.Selectable(KilnText.T(Model.Status == CommandIndexStatus.NoAnswer ? "commands.retry" : "commands.refresh"), false, 0, 0,
-            can ? UiSelectableFlags.None : UiSelectableFlags.Disabled)) Model.Refresh(now, CommandIndexNetwork.Ask);
+        if (ActionButton(ui, KilnText.T(Model.Status == CommandIndexStatus.NoAnswer ? "commands.retry" : "commands.refresh"), can))
+            Model.Refresh(now, CommandIndexNetwork.Ask);
+        ui.Separator();
         if (Model.Reply?.Truncated == true) ui.TextWrapped(KilnText.T("commands.truncated"));
         if (Model.Status != CommandIndexStatus.Ready)
         {
@@ -206,22 +242,22 @@ internal static class CommandBrowser
         for (var i = 0; i < rows.Length; i++)
         {
             var c = rows[i];
-            if (PlainRow(ui, "##commands.row." + i, CommandBrowserModel.RowText(c, Model.Reply!.Prefix), c.Name == _selected, 28 * scale)) _selected = c.Name;
-            ui.Text(c.Description);
+            if (PlainRow(ui, "##commands.row." + i, CommandBrowserModel.RowText(c, Model.Reply!.Prefix), c.Name == _selected, scale, c.Description)) _selected = c.Name;
         }
     }
     private static void Details(UiDraw ui, float scale, bool backed)
     {
         if (Model.Status != CommandIndexStatus.Ready || Model.Reply is not { } reply ||
             reply.Commands.FirstOrDefault(c => c.Name == _selected) is not { } command) return;
-        ui.Text(reply.Prefix + command.Name);
+        using (ui.FontSize(ui.Cursor.FontSize * 1.35f))
+            ui.TextWrapped(reply.Prefix + command.Name);
         ui.TextWrapped(command.Description);
         if (command.Aliases.Length > 0)
         {
-            ui.Text(KilnText.T("commands.aliases"));
+            Heading(ui, "commands.aliases");
             ui.TextWrapped(string.Join(", ", command.Aliases.Select(a => reply.Prefix + a)));
         }
-        ui.Text(KilnText.T("commands.usage"));
+        Heading(ui, "commands.usage");
         // Operation 2 with no candidates is safe while the menu owns input, and returns unavailable when completion
         // is disabled. This reads the effective native switch (including environment overrides), without a new ABI.
         var completion = UiNative.ChatCandidates(false, false);
@@ -233,22 +269,25 @@ internal static class CommandBrowser
             if (ui.SmallButton(KilnText.T("commands.copy")))
                 Hud.Toast(KilnText.T(Copy(reply.Prefix, usage) ? "commands.copied" : "commands.copy_failed"));
             var enabled = completion && PendingCommandUse.LiteralPrefix(reply.Prefix, usage).Length > 0;
-            if (ui.Selectable(KilnText.T("commands.use"), false, 0, 0, enabled ? UiSelectableFlags.None : UiSelectableFlags.Disabled)
+            ui.SameLine();
+            if (ActionButton(ui, KilnText.T("commands.use"), enabled)
                 && Pending.Prepare(reply.Prefix, usage, completion, Environment.TickCount64))
             {
                 Ui.MenuOpen = false;
                 if (backed) GamePageHost.Leave();
                 Hud.Toast(KilnText.T("commands.open_chat"));
             }
+            ui.Space(1, 5 * scale);
         }
         if (!completion || reply.Prefix != "/") ui.TextWrapped(KilnText.T("commands.use_disabled"));
-        if (command.Arguments.Length > 0) ui.Text(KilnText.T("commands.arguments"));
+        if (command.Arguments.Length > 0) Heading(ui, "commands.arguments");
         foreach (var a in command.Arguments)
         {
-            ui.TextWrapped("<" + a.Name + "> " + (a.Options.Length == 0 ? a.Kind : KilnText.T("commands.choice")));
-            if ((a.Flags & 1) != 0) ui.Text(KilnText.T("commands.optional"));
-            if ((a.Flags & 2) != 0) ui.Text(KilnText.T("commands.greedy"));
-            if (a.Default.Length > 0) ui.TextWrapped(KilnText.T("commands.default", ("value", a.Default)));
+            var facts = new List<string> { "<" + a.Name + "> " + (a.Options.Length == 0 ? a.Kind : KilnText.T("commands.choice")) };
+            if ((a.Flags & 1) != 0) facts.Add(KilnText.T("commands.optional"));
+            if ((a.Flags & 2) != 0 && a.Kind != KilnText.T("commands.greedy")) facts.Add(KilnText.T("commands.greedy"));
+            if (a.Default.Length > 0) facts.Add(KilnText.T("commands.default", ("value", a.Default)));
+            ui.TextWrapped(string.Join(" · ", facts));
             if (a.Description.Length > 0) ui.TextWrapped(a.Description);
             foreach (var option in a.Options)
             {
