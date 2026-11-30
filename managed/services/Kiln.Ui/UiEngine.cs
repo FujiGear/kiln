@@ -492,6 +492,15 @@ internal static unsafe class UiEngine
     /// <summary>The id of the armed capture box, or null.</summary>
     internal static string? CaptureId => _box?.Id;
 
+    /// <summary>Tests: no capture box armed, no rebind waiting, and no press that just ended one (CaptureJustEnded's 300 ms).</summary>
+    internal static void ResetCaptureForTests()
+    {
+        _remapping = null;
+        _box = null;
+        _boxDrawn = false;
+        _boxEnded = null;
+    }
+
     /// <summary>A "press a key" waits (the Keys tab's rebind or a capture box): its key, Escape and B are its own (the Kiln
     /// shell's pages hold the keys meanwhile, so the press that ends it is not also Back).</summary>
     internal static bool WaitsForKey => _remapping is not null || _box is not null;

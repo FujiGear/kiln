@@ -313,9 +313,11 @@ public sealed class LegacyModsTypingTests : IDisposable
         Kiln.FakeUi.FakeUiTable.Install();
         Backend.Current = new Kiln.FakeUi.FakeUiTable.Backend();
         UiNative.ResetForTests();
-        // Typing also reads ShroudForge's text fields and the Server page: a field an earlier test of the collection left active at
-        // a low frame number (this test's frames are 1 and 2) would read as typing here
+        // Typing also reads ShroudForge's text fields (and its shortcut capture) and the Server page: a field an earlier test of the
+        // collection left active at a low frame number (this test's frames are 1 and 2), or a capture it ended a moment ago, would
+        // read as typing here
         ShroudForgeUi.ResetForTests();
+        UiEngine.ResetCaptureForTests();  // a ShroudForge shortcut capture an earlier test ended < 300 ms ago reads as typing
         _serverTyping = ServerSection.Typing;
         ServerSection.Typing = null;
         _ui.Frame.DpiScale = 1;
@@ -329,6 +331,7 @@ public sealed class LegacyModsTypingTests : IDisposable
     {
         ServerSection.Typing = _serverTyping;
         ShroudForgeUi.ResetForTests();
+        UiEngine.ResetCaptureForTests();
         Backend.Current = _previous;
         UiNative.ResetForTests();
         Kiln.FakeUi.FakeUiTable.Free();
