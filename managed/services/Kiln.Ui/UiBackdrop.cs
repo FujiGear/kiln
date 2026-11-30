@@ -111,6 +111,10 @@ internal static unsafe class UiBackdrop
     /// the world is to be calmed and kiln.screen does not do it (the setting Off, kiln.screen absent, refused or unable here).</summary>
     internal static bool FlatDim { get; private set; }
 
+    /// <summary>kiln.screen is asked for the backdrop: Kiln.Ui keeps the overlay's frames coming (UiEngine.Recount counts it), so
+    /// that the frame after the last window or the menu closes lets go of it. Any thread.</summary>
+    internal static bool Holding => Volatile.Read(ref _asked) != None;
+
     /// <summary>Whether Kiln's windows and screens want the world calmed: a window that takes input, or a screen that dims its
     /// background, is open.</summary>
     internal static bool Wanted(IReadOnlyList<UiWindow> windows, IReadOnlyList<UiScreen> screens)
@@ -183,6 +187,7 @@ internal static unsafe class UiBackdrop
         }
         if (mode != _asked)
         {
+            var was = _asked;
             int rc;
             if (mode == None)
             {
@@ -193,8 +198,10 @@ internal static unsafe class UiBackdrop
                 var r = Defaults(mode);
                 rc = t->Backdrop(Owner, &r);
             }
-            // refused (kiln.screen off or unable here): Kiln dims itself, and asks again next frame
-            _asked = rc == 0 ? mode : None;
+            // refused (kiln.screen off or unable here): Kiln dims itself, and asks again next frame. Let go: nothing is asked any
+            // more, whatever it answered
+            Volatile.Write(ref _asked, mode != None && rc == 0 ? mode : None);
+            if ((was == None) != (_asked == None)) UiEngine.Recount();  // the overlay's demand: Holding
         }
         var s = new Status { Size = (uint)sizeof(Status) };
         var available = t->BackdropStatus(&s) == 0 && s.Available != 0;

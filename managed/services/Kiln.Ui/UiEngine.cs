@@ -330,6 +330,9 @@ internal static unsafe class UiEngine
         lock (Toasts) demand += (uint)Toasts.Count;
         demand += (uint)FrameHandlers.Count;
         demand += SfiSafetyNotice.Demand;
+        // kiln.screen's backdrop, asked for by Kiln.Ui: one more frame after the last window or the menu closes, which lets go of it
+        // (kiln.ui draws no frame without demand, and the backdrop would stay on the world with nothing open)
+        if (UiBackdrop.Holding) demand++;
         demand += (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
         var hover = (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)

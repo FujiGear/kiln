@@ -123,6 +123,38 @@ public sealed unsafe class UiBackdropTests : IDisposable
     }
 
     [Fact]
+    public void WhileItAsksTheOverlayKeepsDrawingSoTheMenuClosingLetsGo()
+    {
+        // kiln.ui calls no frame without demand: the frame after the last window or the menu closed must still come to let go
+        var demands = new List<uint>();
+        _demands = demands;
+        FakeUiTable.Table->Base.Base.Base.SetDemand = &RecordDemand;
+        try
+        {
+            UiEngine.Recount();
+            var before = demands.Count > 0 ? demands[^1] : (uint?)null;
+            UiBackdrop.Frame(true);
+            Assert.True(UiBackdrop.Holding);
+            Assert.NotEmpty(demands);
+            var held = demands[^1];
+            Assert.True(before is null || held == before + 1, $"demand {before} -> {held}");
+            UiBackdrop.Frame(false);
+            Assert.False(UiBackdrop.Holding);
+            Assert.Equal(held - 1, demands[^1]);
+            Assert.Equal(new[] { UiBackdrop.Blur, 0u }, Calls());
+        }
+        finally
+        {
+            _demands = null;
+        }
+    }
+
+    private static List<uint>? _demands;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void RecordDemand(uint n) => _demands?.Add(n);
+
+    [Fact]
     public void AsksOnceWhileWantedAndLetsGo()
     {
         UiBackdrop.Frame(true);
