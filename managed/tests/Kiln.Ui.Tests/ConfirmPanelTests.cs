@@ -39,11 +39,11 @@ public sealed class ConfirmPanelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ConfirmHost.Shell)]
-    [InlineData(ConfirmHost.Screens)]
-    public void WhileAKilnSurfaceIsOpenThePanelTakesIt(ConfirmHost host)
+    [InlineData((int)ConfirmHost.Shell)]
+    [InlineData((int)ConfirmHost.Screens)]
+    public void WhileAKilnSurfaceIsOpenThePanelTakesIt(int host)
     {
-        ConfirmPanel.Observe(host);
+        ConfirmPanel.Observe((ConfirmHost)host);
         Assert.True(ConfirmPanel.SurfaceOpen);
         var (r, answers) = Req();
         Assert.True(ConfirmPanel.TryPresent(r));
@@ -135,12 +135,12 @@ public sealed class ConfirmPanelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ConfirmTone.Destructive, UiButtonKind.Destructive)]
-    [InlineData(ConfirmTone.Main, UiButtonKind.Primary)]  // gold trim only for a main non-destructive action
-    [InlineData(ConfirmTone.Plain, UiButtonKind.Secondary)]
-    public void TheActionGetsItsTonesStone(ConfirmTone tone, UiButtonKind kind)
+    [InlineData((int)ConfirmTone.Destructive, UiButtonKind.Destructive)]
+    [InlineData((int)ConfirmTone.Main, UiButtonKind.Primary)]  // gold trim only for a main non-destructive action
+    [InlineData((int)ConfirmTone.Plain, UiButtonKind.Secondary)]
+    public void TheActionGetsItsTonesStone(int tone, UiButtonKind kind)
     {
-        var buttons = ConfirmPanel.Buttons(Q(tone: tone));
+        var buttons = ConfirmPanel.Buttons(Q(tone: (ConfirmTone)tone));
         Assert.Equal(kind, buttons[1].Kind);
         Assert.Equal(UiButtonKind.Secondary, buttons[0].Kind);
         Assert.True(buttons[0].DefaultFocus);
