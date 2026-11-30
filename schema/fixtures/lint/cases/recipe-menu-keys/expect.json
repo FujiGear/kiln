@@ -1,6 +1,6 @@
 {
   "catalog": true,
-  "description": "recipe-menu-keys: the recipe keys kiln.content reads (nc_define): menu, menuGroup (a tab, or a tab and its subcategory), trackCrafted, stationItem (with a \"workshop:<guid>\" station) and props are no unknown keys (no KL103); a menu that is no workshop id, a menuGroup without a tab GUID, a trackCrafted that is no bool, a stationItem at a station that is no workshop of the mod's own and a prop index past 63 are the schema's errors, as kiln.content refuses them.",
+  "description": "recipe-menu-keys: the recipe keys kiln.content reads (nc_define): menu, menuGroup (a tab, or a tab and its subcategory), trackCrafted, stationItem (with a \"workshop:<guid>\" station) and props are no unknown keys (no KL103); a menu that is no workshop id, a menuGroup without a tab GUID, a trackCrafted that is no bool, a stationItem at a station that is no workshop of the mod's own (or without a station), a menuGroup whose tab GUID is all zeros and a prop index past 63 are the schema's errors, as kiln.content refuses them; a zero subcategory GUID is fine (the tab's first list).",
   "diagnostics": [
     {
       "code": "KL106",
@@ -40,6 +40,22 @@
       "file": "content/recipes.json",
       "line": 10,
       "message": "64 is above the maximum 63",
+      "severity": "error"
+    },
+    {
+      "code": "KL106",
+      "col": 7,
+      "file": "content/recipes.json",
+      "line": 11,
+      "message": "\"stationItem\" names the item that places a workshop of a mod's own: the recipe's \"station\" is \"workshop:<guid>\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL106",
+      "col": 112,
+      "file": "content/recipes.json",
+      "line": 12,
+      "message": "\"menuGroup\" is \"0x<workshop>/<tab GUID>\" or \"0x<workshop>/<tab GUID>/<subcategory GUID>\": a tab of a crafting menu the game has (a CraftingGroups constant)",
       "severity": "error"
     }
   ]
