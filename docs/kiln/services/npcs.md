@@ -683,6 +683,7 @@ Villagers.Watch(v.Entity);                    // VillagerStateEvent about 4x a s
 v.HoldAt(stationSpot, TimeSpan.FromSeconds(90));        // walk there and wait there 90 s; home stays where it is
 bool held = v.IsHeld;                                  // a HoldAt or a Follow runs
 v.Release();                                           // the game decides for it again, where it stands
+[Subscribe] void OnMoved(VillagerHoldMovedEvent e) { } // since 0.2.0-dev.32: the game teleported a held villager off his spot
 VillagerRanges? r = v.Ranges;                          // its bed and work radius (50 m and 8 m for the vanilla villagers)
 v.SetRanges(bed: 120, work: 30);                       // this villager's only; the calling mod's layer
 
@@ -761,6 +762,32 @@ widens that leash for this villager while the hold lasts, as `Follow` and `Stay`
 Kiln's own on his private template copy (never saved; `Ranges` shows it), put back on top when a mod's `SetRanges` is
 written over it. When the hold ends there, the game takes him home, with his home and bed as they were. Kiln does not
 send the GoTo again while he walks (the game's GoTo walks in state Roam).
+
+**The game's unstuck step** (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #44). Whatever holds him, a villager whose
+walk makes no headway for about a second is teleported by the game itself: where he stands, then **home**, then **to his
+bed** (`NpcCommon.unstuckTries`, static RE: docs/re/creatures.md §18 "The unstuck step"). A spot his walk cannot reach
+(a cellar, behind a wall, another floor) does that within seconds, and every GoTo Kiln sends again continues it: this,
+not the leash, is the "back home mid-hold" of a station spot 38 m from home (Kiln had widened the leash to 256 m there).
+Since 0.2.0-dev.32 Kiln watches for it: at each look (once a second) a teleport (his `TeleportCount` changed; without
+one, a jump of more than 12 m) that moved him at least 4 m and off the spot posts **`VillagerHoldMovedEvent`**
+(`Villager`, `Spot`, `From`, `To`, `Reason`: `Home` within 4 m of his home, else `Elsewhere`; `Owner`, the hold's mod),
+then Kiln takes him back to the spot with the engine's teleport (fast travel's: his home stays), at most once every
+10 s. A handler sets `Return = false` to leave him there (the hold's GoTo then walks him back, at once), or may
+`Release` him or give him another hold. The hold goes on either way: `IsHeld` stays true. Where Kiln's teleport lands
+(the game's ground search: the nearest walkable floor within about 10 m) counts as the spot from then on, also for a
+`HoldAt` at the same spot again, so no new walk of the unreachable spot starts the steps again. A teleport that leaves
+him on the spot, or moves him less than 4 m (the step's first, where he stands), is no move. Without kiln.world's
+teleport (`Teleport.Available` false) the event comes and the GoTo walks him back.
+
+```csharp
+[Subscribe]
+void OnMoved(VillagerHoldMovedEvent e)
+{
+    if (e.Owner?.Id != Info.Id) return;                       // another mod's hold
+    Log.Info($"{e.Villager}: moved {e.Reason} ({e.From} -> {e.To}); Kiln takes him back to {e.Spot}");
+    // e.Return = false;                                      // or: let him walk back; e.Villager.Release() to let go
+}
+```
 
 Capability `villagers.hold` (kiln.routines 0.2.0-dev.31.33 with `routines.decisions` on): off, `HoldAt(spot, hold)`
 throws `KilnUnavailableException` and nothing is sent. Server side: a dedicated server, a co-op host and a solo world

@@ -27,9 +27,45 @@ public sealed class VillagerHoldTests
         public readonly List<double> Widens = [];
         public int Narrows, NarrowAlls;
         public readonly List<string> Warnings = [];
+        // since 0.2.0-dev.32 (Living Legends #44): the game's teleports, Kiln's teleport back, the event
+        public readonly Dictionary<EntityId, int> Teleports = [];      // TeleportCount.counter
+        public bool CanTeleport = true;
+        public readonly List<WorldPosition> Returns = [];             // Kiln's own teleports (the engine's)
+        public TaskCompletionSource<TeleportResult>? Returning;
+        public readonly List<VillagerHoldMovedEvent> Moved = [];
+        public Action<VillagerHoldMovedEvent>? OnMoved;
+
+        /// <summary>The game's teleport (its unstuck step, its leash): he is there, his counter goes up.</summary>
+        public void GameTeleports(WorldPosition to)
+        {
+            Positions[E] = to;
+            Teleports[E] = Teleports.GetValueOrDefault(E) + 1;
+        }
+
+        /// <summary>Kiln's teleport back lands at <paramref name="at"/> (the ground search's choice).</summary>
+        public void Lands(WorldPosition at)
+        {
+            GameTeleports(at);
+            Returning!.SetResult(new TeleportResult(TeleportStatus.Moved, E, at, Returns[^1], at.DistanceTo(Returns[^1]),
+                TeleportFlags.None, 3, ""));
+        }
 
         public VillagerHolds Holds() => new()
         {
+            TeleportsOf = e => Teleports.TryGetValue(e, out var c) ? c : null,
+            MoveTo = (_, at) =>
+            {
+                if (!CanTeleport) return null;
+                Returns.Add(at);
+                Returning = new TaskCompletionSource<TeleportResult>();
+                return Returning.Task;
+            },
+            Post = ev =>
+            {
+                if (ev is not VillagerHoldMovedEvent m) return;
+                Moved.Add(m);
+                OnMoved?.Invoke(m);
+            },
             Clock = () => Now,
             PositionOf = e => Positions.TryGetValue(e, out var p) ? p : null,
             StateOf = e => States.TryGetValue(e, out var s) ? s : VillagerState.Invalid,
@@ -382,5 +418,199 @@ public sealed class VillagerHoldTests
         h.Clear();
         Assert.Equal(1, g.NarrowAlls);
         Assert.Empty(g.Released);
+    }
+
+    // ---- Living Legends #44 (0.2.0-dev.32): the game's unstuck step teleports a held villager home ----
+
+    // alchemist01 at a spot 38 m from his home, inside the game's 51 m leash
+    private static readonly WorldPosition Basement = new(3229.4, 829.0, 2063.9), HisHome = new(3196.8, 833.4, 2083.6);
+
+    private static (Game G, VillagerHolds H) Held(WorldPosition spot)
+    {
+        var g = new Game { Home = HisHome };
+        g.Positions[E] = spot;
+        g.States[E] = VillagerState.Idle;
+        g.Teleports[E] = 7;
+        var h = g.Holds();
+        h.Start(V(), spot, TimeSpan.FromMinutes(10));
+        g.GoTos.Clear();
+        return (g, h);
+    }
+
+    private static void Look(Game g, VillagerHolds h, int times = 1)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            g.Now += VillagerHolds.PumpMs;
+            h.Pump();
+        }
+    }
+
+    [Fact]
+    public void ASpotInsideTheGamesLeashButNearItsEdgeWidensItAnyway()
+    {
+        // the issue's first question: 38 m + HoldRadius is within LeashTrigger of the 51 m leash, so it widens (guard test)
+        var (g, h) = Held(Basement);
+        Assert.Equal([256.0], g.Widens);
+        Assert.Equal(256.0, h.Widened(E));
+    }
+
+    [Fact]
+    public void TheGamesTeleportHomeOfAHeldVillagerIsToldAndKilnTakesHimBack()
+    {
+        var (g, h) = Held(Basement);
+        Look(g, h, 3);
+        Assert.Empty(g.Moved);
+        g.GameTeleports(HisHome);           // the unstuck step's second teleport: home
+        Look(g, h);
+        var m = Assert.Single(g.Moved);
+        Assert.Equal(VillagerHoldMove.Home, m.Reason);
+        Assert.Equal(Basement, m.Spot);
+        Assert.Equal(Basement, m.From);
+        Assert.Equal(HisHome, m.To);
+        Assert.True(m.Return);
+        Assert.Equal([Basement], g.Returns);  // the engine's teleport, at once
+        Assert.True(h.IsHeld(E));
+        Assert.Empty(g.GoTos);               // no walk while the teleport is on its way
+        Look(g, h, 2);
+        Assert.Single(g.Returns);
+        Assert.Empty(g.GoTos);
+        g.Lands(Basement);                   // Kiln's own teleport counts up too: no move of the game's
+        Look(g, h, 5);
+        Assert.Single(g.Moved);
+        Assert.Single(g.Returns);
+        Assert.Empty(g.GoTos);
+        Assert.Empty(g.Released);
+    }
+
+    [Fact]
+    public void TheUnstucksOtherTeleportsAreMovesElsewhere()
+    {
+        var (g, h) = Held(Basement);
+        var bed = HisHome with { X = HisHome.X - 9 };
+        g.GameTeleports(bed);
+        Look(g, h);
+        Assert.Equal(VillagerHoldMove.Elsewhere, Assert.Single(g.Moved).Reason);
+        Assert.Equal([Basement], g.Returns);
+    }
+
+    [Fact]
+    public void ATeleportThatLeavesHimOnTheSpotOrBarelyMovesHimIsNoMove()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(Basement with { X = Basement.X + 1 });   // on the spot
+        Look(g, h);
+        // walking back after a chat, 20 m off: the unstuck step's first teleport, where he stands
+        var stuck = Basement with { X = Basement.X - 20 };
+        g.Positions[E] = stuck;
+        Look(g, h);
+        g.GameTeleports(stuck with { Z = stuck.Z + 0.5 });
+        Look(g, h);
+        Assert.Empty(g.Moved);
+        Assert.Empty(g.Returns);
+    }
+
+    [Fact]
+    public void AModThatSaysNoReturnGetsTheHoldsWalkBack()
+    {
+        var (g, h) = Held(Basement);
+        g.OnMoved = m => m.Return = false;
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Moved);
+        Assert.Empty(g.Returns);
+        Assert.Equal([(Npc, Basement)], g.GoTos);
+        Assert.True(h.IsHeld(E));
+    }
+
+    [Fact]
+    public void AModThatReleasesHimInTheEventGetsNothingMore()
+    {
+        var (g, h) = Held(Basement);
+        g.OnMoved = m => h.End(m.Villager.Entity);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Moved);
+        Assert.Empty(g.Returns);
+        Assert.Empty(g.GoTos);
+        Assert.False(h.IsHeld(E));
+        Assert.Equal([Npc], g.Released);
+    }
+
+    [Fact]
+    public void WithoutTheEnginesTeleportTheHoldWalksHimBack()
+    {
+        var (g, h) = Held(Basement);
+        g.CanTeleport = false;
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        Assert.Single(g.Moved);
+        Assert.Equal([(Npc, Basement)], g.GoTos);
+    }
+
+    [Fact]
+    public void KilnTakesHimBackAtMostOnceInTenSeconds()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        g.Lands(Basement);
+        Look(g, h);
+        g.GameTeleports(HisHome);            // again, 2 s later
+        Look(g, h);
+        Assert.Equal(2, g.Moved.Count);
+        Assert.Single(g.Returns);            // not yet: the hold's GoTo meanwhile
+        Assert.Equal([(Npc, Basement)], g.GoTos);
+        Look(g, h, 7);
+        Assert.Single(g.Returns);
+        Look(g, h);                          // 10 s after the first
+        Assert.Equal(2, g.Returns.Count);
+        // he walked back meanwhile: nothing is due any more
+        var (g2, h2) = Held(Basement);
+        g2.GameTeleports(HisHome);
+        Look(g2, h2);
+        g2.Lands(Basement);
+        Look(g2, h2);
+        g2.GameTeleports(HisHome);
+        Look(g2, h2);
+        g2.Positions[E] = Basement;
+        Look(g2, h2, 12);
+        Assert.Single(g2.Returns);
+    }
+
+    [Fact]
+    public void WhereKilnsTeleportLandedCountsAsTheSpot()
+    {
+        var (g, h) = Held(Basement);
+        g.GameTeleports(HisHome);
+        Look(g, h);
+        var landing = Basement with { Y = Basement.Y + 5.5 };  // the ground search found the floor above
+        g.Lands(landing);
+        Look(g, h, 10);
+        Assert.Empty(g.GoTos);               // no walk that would get stuck again
+        Assert.Single(g.Moved);
+        // the same spot again (Living Legends' next station cycle): the landing still counts
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));
+        g.GoTos.Clear();
+        Look(g, h, 10);
+        Assert.Empty(g.GoTos);
+        // off it by a chat: walked back to the spot itself
+        g.Positions[E] = landing with { X = landing.X + 12 };
+        Look(g, h);
+        Assert.Equal([(Npc, Basement)], g.GoTos);
+    }
+
+    [Fact]
+    public void WithoutATeleportCountAJumpCountsAsATeleport()
+    {
+        var (g, h) = Held(Basement);
+        g.Teleports.Clear();
+        h.Start(V(), Basement, TimeSpan.FromMinutes(10));  // no counter from the start
+        g.Positions[E] = Basement with { X = Basement.X + 6 };  // walked a little: no move
+        Look(g, h);
+        Assert.Empty(g.Moved);
+        g.Positions[E] = HisHome;            // 38 m in a second
+        Look(g, h);
+        Assert.Equal(VillagerHoldMove.Home, Assert.Single(g.Moved).Reason);
     }
 }

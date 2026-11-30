@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+// Since 0.2.0-dev.32 (mod API 0.2.33; Living Legends #44): the game moved a villager Kiln holds at a spot. The game's
+// own unstuck step teleports a villager whose walk makes no headway (in place, then home, then to his bed: npc_active_behavior,
+// NpcCommon.unstuckTries; docs/re/creatures.md §18), whatever holds him. VillagerHolds.cs sees it and posts this event.
+namespace Kiln;
+
+/// <summary>Where the game took a held villager (<see cref="VillagerHoldMovedEvent.Reason"/>). Since mod API 0.2.33.</summary>
+public enum VillagerHoldMove
+{
+    /// <summary>To his home (within 4 m of <see cref="Villager.Home"/>): the game's unstuck step after a walk that made no
+    /// headway (the usual case: a spot his walk cannot reach), or the game's way home (its leash).</summary>
+    Home,
+    /// <summary>Somewhere else: the unstuck step's later teleports (to his bed, ...), or another mod's teleport.</summary>
+    Elsewhere,
+}
+
+/// <summary>A teleport took a villager Kiln holds at a spot (<see cref="Villager.HoldAt"/>) off it: mostly the game's own
+/// unstuck step, which teleports a villager whose walk makes no headway for about a second (in place, then home, then to
+/// his bed), whatever holds him; also the game's way home, or another mod's teleport. The hold goes on
+/// (<see cref="Villager.IsHeld"/> stays true). Unless a handler sets <see cref="Return"/> to false, Kiln then takes him back
+/// to the spot with the engine's teleport (fast travel's, which leaves his home alone), at most once every 10 s (a move in
+/// between waits for that, the hold's GoTo meanwhile); where it lands (the game's ground search) counts as the spot from
+/// then on. Posted on the tick thread at Kiln's next look at the hold (about once a second), before Kiln acts. A handler
+/// may also <see cref="Villager.Release"/> him or give him another hold. Server side. Since mod API 0.2.33.</summary>
+[ServerOnly, TickThreadOnly]
+public sealed class VillagerHoldMovedEvent : KilnEvent
+{
+    internal VillagerHoldMovedEvent(Villager villager, WorldPosition spot, WorldPosition from, WorldPosition to, VillagerHoldMove reason,
+        ModInfo? owner)
+    {
+        Villager = villager;
+        Spot = spot;
+        From = from;
+        To = to;
+        Reason = reason;
+        Owner = owner;
+    }
+
+    /// <summary>The villager.</summary>
+    public Villager Villager { get; }
+    /// <summary>The spot his hold keeps him at.</summary>
+    public WorldPosition Spot { get; }
+    /// <summary>Where he stood at Kiln's look before (up to about a second before the teleport).</summary>
+    public WorldPosition From { get; }
+    /// <summary>Where the teleport put him.</summary>
+    public WorldPosition To { get; }
+    /// <summary>Where that is: home, or somewhere else.</summary>
+    public VillagerHoldMove Reason { get; }
+    /// <summary>The mod whose hold it is (null: none, Kiln's own).</summary>
+    public ModInfo? Owner { get; }
+    /// <summary>Kiln takes him back to <see cref="Spot"/> with the engine's teleport (default true). False: he stays where the
+    /// game put him for now, and the hold's GoTo walks him back as it does after any interruption.</summary>
+    public bool Return { get; set; } = true;
+    /// <summary>The villager and the move, for a log line.</summary>
+    public override string ToString() => $"{Villager}: moved off his spot {Spot} from {From} to {To} ({Reason})";
+}

@@ -1,1 +1,14 @@
 #nullable enable
+Kiln.VillagerHoldMove
+Kiln.VillagerHoldMove.Elsewhere = 1 -> Kiln.VillagerHoldMove
+Kiln.VillagerHoldMove.Home = 0 -> Kiln.VillagerHoldMove
+Kiln.VillagerHoldMovedEvent
+Kiln.VillagerHoldMovedEvent.From.get -> Kiln.WorldPosition
+Kiln.VillagerHoldMovedEvent.Owner.get -> Kiln.ModInfo?
+Kiln.VillagerHoldMovedEvent.Reason.get -> Kiln.VillagerHoldMove
+Kiln.VillagerHoldMovedEvent.Return.get -> bool
+Kiln.VillagerHoldMovedEvent.Return.set -> void
+Kiln.VillagerHoldMovedEvent.Spot.get -> Kiln.WorldPosition
+Kiln.VillagerHoldMovedEvent.To.get -> Kiln.WorldPosition
+Kiln.VillagerHoldMovedEvent.Villager.get -> Kiln.Villager!
+override Kiln.VillagerHoldMovedEvent.ToString() -> string!

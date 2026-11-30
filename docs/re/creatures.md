@@ -1308,6 +1308,50 @@ private ActiveNpcState copy moves this limit at once for that villager alone: a 
 own wider bed radius while a Follow or a Stay (0.2.0-dev.31.32, which keep the old home) or a `HoldAt` at a far spot
 (0.2.0-dev.31.33) needs it. Before 0.2.0-dev.31.32 a Follow's catch-up was a Reset, which moved the home along instead.
 
+**The unstuck step: why a held villager ends up home (0.2.0-dev.32, Living Legends #44) [dis] [refl] [data].** Static
+reading with capstone of the same server exe (and the client 26430625 for the match); no run. Alchemist01's template
+(`NPC_Workshop_Alchemist01`, `7456862b…`, decoded with `tools/kfc`) has `searchTargetSetup` targetRadius 8, bedRadius 50:
+the game's 51 m leash, so a spot 38 m from home is inside it, and Kiln's `HoldAt` widens it anyway (38 + 4 m is within 20 m
+of 51 m: Kiln's own layer reads 256 m). The leash was not what took him home. What did is the worker's last call,
+`0x1f4dd0` (after the FSM), which runs the walker step `0x1eb050` for every state but Start:
+
+- **The watch.** While the path walker has a walk (its status byte not 0), each update stores a timed sample of his
+  position in `NpcCommon.history` (`+0xd8`, 60 `NPCMovement` of 24 B, index `historyIndex +0x678`). With at least 0.75 s of
+  samples (`0x2cb41780` ns) his average speed is compared with 0.2 x his movement speed attribute (hash `0xb5c249d3`);
+  slower, `NpcCommon.stuckTime` (`+0x20`) grows by the step's time. In InsideWater it grows anyway.
+- **The steps.** Past 0.25 s (`0xee6b280` ns at `0x1eb678`) the step `NpcCommon.unstuckTries` (`+0x68f`) acts and the
+  samples and timer restart (`0x1ea9b0`): 0 -> 1 nothing; 1 -> 2 a teleport where he stands (`CurrentTransform`); 2 -> 3
+  **a teleport to the context's copy of his home** (worker ctx `+0x14`, the float3 the Start state refreshes from
+  `ActiveNpcStateSaved.spawnPosition` after it writes it, `0x1fe3c5`); 3 -> 4 **a teleport to his bed** (`NpcCommon.bedId`
+  `+0x48`'s transform; none: on to 4); 4 a teleport to a position of a component the worker ctx points to at `+0xb0`
+  (`+0x5d8`, when its byte `+0x65a` has bit 2; not identified), then back to 0 (without that position: one step more,
+  then back to 0, or in InsideWater a call of `0x5fbe20` on his entity, not identified).
+  Every teleport is the engine's (`0x1ed610`: a Teleport component op, hash `0x23384d40`, with the ground search), so his
+  `TeleportCount` counts it. `unstuckTries` goes back to 0 only when a walk reaches its target (walker status 8): the
+  steps carry over from one walk to the next.
+- **So:** a walk that cannot reach its point (a cellar, a spot behind a wall or on another floor) makes no headway, and
+  within a few seconds he is teleported home, then to his bed. `HoldAt` sends the GoTo again every 4 s while he stands off
+  the spot, so every new walk of an unreachable spot continues the steps; his kiln.routines hold (Idle at decisions) does
+  not touch any of it. The same hits a follower (Follow's catch-up then brings him back) and a villager the game itself
+  sends somewhere.
+- **Client 26430625:** the same code at `0x44d7a0` (the 0.25 s compare at `0x44ddc8`, `unstuckTries` `+0x68f`, four calls
+  of its teleport `0x44fd60`), so a solo or hosted world does the same.
+- **Fix (0.2.0-dev.32, managed/services/Kiln.Creatures/VillagerHolds.cs):** at each look at a hold (once a second) Kiln
+  reads `TeleportCount.counter`; a change that moved him at least 4 m and off his spot posts `VillagerHoldMovedEvent`
+  (`Home` when he is within 4 m of his home) and, unless a handler says no, Kiln's own engine teleport takes him back to
+  the spot (at most once every 10 s); where it lands counts as the spot, so no new walk feeds the steps. Without a
+  readable counter, a jump of more than 12 m between two looks counts.
+
+**FinishTask's teleport (the same reading).** `ActiveNpcStateSaved.teleportPositionAfterFinishing` (`+0x18`, a
+`WorldPosition`) is written by the Sleep state alone (`0x1fe02d`: where he stood when he got into bed, before the teleport
+into it, `0x1f7580`) and read by the FinishTask state (17, handler `0x1fc3e0`): when its sequence is over and the field is
+set, a teleport there (`0x1f7470`) and the field cleared; previous state Sitting then goes on in Roam, else FinishState.
+The game's transition table (runtime-initialized in `0x1f86b0`, at `0x14c6420`, two bytes per state: success, failure)
+sends Sleep, Sitting and Interacting to FinishTask, FinishTask to DecideTask. A GoTo that takes a villager out of bed
+(Kiln's wake of a sleeper) goes through Sleep's exit, which re-rolls his sleep and wake hours and leaves the field set, so
+the next sit, inspect or sleep he finishes teleports him back to that bedside. Not changed by Kiln (no hold sits or
+sleeps); a mod that wakes villagers should know it.
+
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,
 AncientLand 8 (nine; the map has eight). The resource as kiln.assets reads it on the server (lab, 0.2.0-dev.31.33):
