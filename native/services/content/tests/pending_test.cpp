@@ -113,8 +113,16 @@ int main() {
   check(cap::pending_store_write(cap::pending_io::TrustedBase{service},service/"pending",service/"pending"/"mod"/"a.json","first",&why),"the first write creates the store");
   check(said==0,"the first write into a fresh store says nothing");
   if(said) std::cerr<<"  said: "<<what<<'\n';
+  // EMBER #4: a mod's second new definition, beside its first in the folder that now exists, warned "refused:
+  // unavailable: open file for size (code 2)" (the probe of the old size found no file), though nothing was refused
+  check(cap::pending_store_write(cap::pending_io::TrustedBase{service},service/"pending",service/"pending"/"mod"/"b.json","second",&why),
+        "a new definition beside an earlier one of the same mod is written");
+  check(said==0,"a definition written for the first time says nothing, also beside an earlier one (EMBER #4)");
+  if(said) std::cerr<<"  said: "<<what<<'\n';
+  check(cap::pending_store_write(cap::pending_io::TrustedBase{service},service/"pending",service/"pending"/"mod"/"b.json","again",&why) && said==0,
+        "rewriting a stored definition says nothing");
   cap::PendingScan after;
-  check(cap::pending_files_bounded(cap::pending_io::TrustedBase{service},service/"pending",&after).size()==1 && after.complete,"and the store then holds the one file");
+  check(cap::pending_files_bounded(cap::pending_io::TrustedBase{service},service/"pending",&after).size()==2 && after.complete,"and the store then holds the two files");
   // a link where the store root should be is still a refusal, with its line
   fs::remove_all(service/"pending"); fs::create_directories(base/"elsewhere"); fs::create_directory_symlink(base/"elsewhere",service/"pending");
   cap::PendingScan linked; cap::pending_files_bounded(cap::pending_io::TrustedBase{service},service/"pending",&linked);
