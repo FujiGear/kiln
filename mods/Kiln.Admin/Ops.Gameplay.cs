@@ -76,14 +76,17 @@ internal static partial class Ops
     {
         var name = req["name"]?.GetValue<string>()?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 64) throw new AdminError("name required (up to 64 characters)");
-        var deny = req["deny"] is JsonArray d ? d.Select(n => n?.GetValue<string>() ?? "").ToArray()
-            : ["build", "break", "terraform", "interact", "loot"];
-        var owners = req["owners"] is JsonArray o ? o.Select(n => ParseSteamId(n)).ToArray() : [];
-        if (owners.Length > 64) throw new AdminError("at most 64 owners");
         // On a zone that is there already, a key the request leaves out keeps what the zone had (null clears): the Kiln
         // Launcher's Zones page and the map's radius edit send only the older fields, and must not turn a safe zone into
         // a plain one, or a base's zone into a sphere.
         var had = AdminZones.TryGetValue(name, out var existing) ? existing.Saved : null;
+        // deny left out: the zone's own list (before 0.2.0-dev.32's next patch it went back to the five defaults); a new
+        // zone gets the defaults
+        string[] deny = req["deny"] is JsonArray d ? [.. d.Select(n => n?.GetValue<string>() ?? "")]
+            : !req.ContainsKey("deny") && had is not null ? had.Deny
+            : ["build", "break", "terraform", "interact", "loot"];
+        var owners = req["owners"] is JsonArray o ? o.Select(n => ParseSteamId(n)).ToArray() : [];
+        if (owners.Length > 64) throw new AdminError("at most 64 owners");
         string[]? kinds = !req.ContainsKey("kinds") && had is not null ? had.Kinds : req["kinds"] switch
         {
             null => null,

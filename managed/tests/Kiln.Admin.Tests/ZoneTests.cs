@@ -157,6 +157,28 @@ public sealed class ZoneTests : AdminTest
     }
 
     [Fact]
+    public void Zones_add_without_deny_keeps_the_zone_s_deny_list()
+    {
+        // K3 (Kilnwarden kw-zones): an edit that leaves deny out (the map's radius edit, a preset's heal/calm switch) kept
+        // nothing: the zone went back to the five default denies
+        Ops.ZonesAdd(J.O("""{"name":"Shop","x":0,"y":0,"z":0,"radius":10,"deny":["loot","transfer"]}"""), Log);
+        Ops.ZonesAdd(J.O("""{"name":"Shop","x":0,"y":0,"z":0,"radius":25}"""), Log);
+        var shop = Assert.Single(Ops.ZonesJson())!;
+        Assert.Equal(["loot", "transfer"], shop["deny"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(25, shop["radius"]!.GetValue<double>());
+        Assert.Equal(GameplayActions.Loot | GameplayActions.Transfer, Live("Shop").Deny);
+        // a zone with an empty deny list (a safe zone) keeps it empty
+        Ops.ZonesAdd(J.O("""{"name":"Town","x":50,"y":0,"z":0,"radius":10,"deny":[],"pvp":"safe"}"""), Log);
+        Ops.ZonesAdd(J.O("""{"name":"Town","x":50,"y":0,"z":0,"radius":12}"""), Log);
+        Assert.Empty(Ops.ZonesJson().Single(z => z!["name"]!.GetValue<string>() == "Town")!["deny"]!.AsArray());
+        Assert.Single(_made.Live);  // still no Kiln.Gameplay zone for Town
+        // a new zone without deny still gets the defaults
+        Ops.ZonesAdd(J.O("""{"name":"Fresh","x":100,"y":0,"z":0,"radius":10}"""), Log);
+        Assert.Equal(GameplayActions.Build | GameplayActions.Break | GameplayActions.Terraform | GameplayActions.Interact | GameplayActions.Loot,
+            Live("Fresh").Deny);
+    }
+
+    [Fact]
     public void A_client_that_sends_only_the_older_fields_keeps_a_zone_s_kinds_pvp_and_base()
     {
         _boxes[Altar] = (new WorldPosition(0, 0, 0), new WorldPosition(40, 20, 40));
