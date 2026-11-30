@@ -130,6 +130,32 @@ int main() {
         const std::string preparing = record("preparing", std::to_string(kStart + 1));
         check(classify(preparing, preparing, kStart).kind == Kind::Unknown, "preparing: unknown");
     }
+    {
+        // A pass with no startup mod on (all of them switched off after an earlier pass): ShroudForge puts the clean copy
+        // back and records "applied" with no mods; the line says so, not that startup mods wrote the game data
+        std::string none = record("applied", std::to_string(kStart + 2));
+        none.replace(none.find(R"("mods":[)"), std::string(R"("mods":[{"id":"xhl-workshop-speed-20x","version":"1.1.0"}])").size(), R"("mods":[])");
+        const auto p = classify(record("applied", std::to_string(kPass)), none, kStart);
+        check(p.kind == Kind::Ran && p.mods == 0, "no startup mod: ran, 0 mods", word(p.kind));
+        const auto text = line(p, 2100);
+        check(text.find("no startup mod") != std::string::npos && text.find("clean copy") != std::string::npos,
+              "no startup mod: the line says the clean copy is back", text);
+        check(text.find("startup mods and their settings wrote") == std::string::npos, "no startup mod: not 'wrote'", text);
+        const auto again = line(classify(none, none, kStart + 600), 400);
+        check(again.find("did not run") != std::string::npos && again.find("clean copy") != std::string::npos,
+              "no startup mod, reused: the clean copy", again);
+        // the usual pass names how many startup mods it ran
+        const auto one = line(classify(record("applied", std::to_string(kPass)), record("applied", std::to_string(kStart + 41)), kStart), 41250);
+        check(one.find("1 startup mod)") != std::string::npos, "ran: the line counts the mods", one);
+        const auto kept = line(classify(record("applied", std::to_string(kPass)), record("applied", std::to_string(kPass)), kStart), 487);
+        check(kept.find("pass of 2026-11-28 18:06 UTC (1 startup mod)") != std::string::npos, "reused: the line counts the mods", kept);
+        // a failed record has no mods list (apply_asset_mods.rs, recover_failed_startup_assets.rs): no count
+        const std::string failed = R"({"assets":{"schemaVersion":1,"status":"failed","phase":"startup","target":"enshrouded","completedAt":)" +
+                                   std::to_string(kStart + 3) + R"(,"error":"x"}})";
+        const auto f = classify(failed, kStart);
+        check(f.kind == Kind::Ran && f.mods == -1, "failed: ran, no count", word(f.kind));
+        check(line(f, 3000).find("startup mod") == std::string::npos, "failed: the line counts nothing", line(f, 3000));
+    }
     if (failures) return 1;
     std::printf("sf startup pass: all records as expected\n");
     return 0;

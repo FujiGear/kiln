@@ -41,6 +41,7 @@ struct Pass {
     Kind kind = Kind::Unknown;
     int64_t completed_at = 0;  // the pass's end, unix seconds (Ran, Reused)
     std::string status;        // the record's "status"
+    int mods = -1;             // how many startup mods the pass ran (the record's "mods"); -1: not said
 };
 
 // shroudforge.json "startupPass"
@@ -66,6 +67,7 @@ inline Pass classify(std::optional<std::string_view> state_json, int64_t started
     if (assets == doc.end()) return pass.kind = Kind::None, pass;
     if (!assets->is_object()) return pass;
     if (const auto s = assets->find("status"); s != assets->end() && s->is_string()) pass.status = s->get<std::string>();
+    if (const auto m = assets->find("mods"); m != assets->end() && m->is_array()) pass.mods = static_cast<int>(m->size());
     const auto at = assets->find("completedAt");
     if ((pass.status != "applied" && pass.status != "failed") || at == assets->end() || !at->is_number_integer())
         return pass;
@@ -124,6 +126,12 @@ inline std::string took(double ms) {
     return text;
 }
 
+// ", 8 startup mods" for a record that lists them ("" when it does not)
+inline std::string counted(int mods) {
+    if (mods < 0) return {};
+    return ", " + std::to_string(mods) + (mods == 1 ? " startup mod" : " startup mods");
+}
+
 // kiln.log's line for the pass; `ms`: how long shroudforge_prepare_startup took.
 inline std::string line(const Pass& pass, double ms) {
     switch (pass.kind) {
@@ -132,12 +140,22 @@ inline std::string line(const Pass& pass, double ms) {
                 return "ShroudForge's startup asset pass ran in this start and failed (" + took(ms) + ", finished " +
                        utc(pass.completed_at) + "): the game data went back to the clean copy, and the [sf] lines and "
                        "shroudforge/state.json \"assets\" say why";
+            // all startup mods switched off after an earlier pass: ShroudForge puts the clean copy back, mods []
+            if (pass.mods == 0)
+                return "ShroudForge's startup asset pass ran in this start with no startup mod on (" + took(ms) +
+                       ", finished " + utc(pass.completed_at) + "): it put the clean copy of the game data back";
             return "ShroudForge's startup asset pass ran in this start (" + took(ms) + ", finished " +
-                   utc(pass.completed_at) + "): this start's startup mods and their settings wrote the game data now";
+                   utc(pass.completed_at) + counted(pass.mods) +
+                   "): this start's startup mods and their settings wrote the game data now";
         case Kind::Reused:
+            if (pass.mods == 0)
+                return "ShroudForge's startup asset pass did not run in this start (" + took(ms) +
+                       "): no startup mod is on, as at its pass of " + utc(pass.completed_at) +
+                       ", which put the clean copy of the game data back: this start uses that clean copy";
             return "ShroudForge's startup asset pass did not run in this start (" + took(ms) +
                    "): no startup mod, none of their files (config.txt and other settings files included) and no game "
                    "file changed since its pass of " + utc(pass.completed_at) +
+                   (pass.mods > 0 ? " (" + counted(pass.mods).substr(2) + ")" : std::string()) +
                    ", so this start uses the game data of that pass. Files the startup mods exported in their pass are "
                    "from that start too";
         case Kind::None:

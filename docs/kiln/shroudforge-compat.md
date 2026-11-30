@@ -515,11 +515,15 @@ or `failed` with `completedAt`, the pass's end in unix seconds), a reuse leaves 
 pass of this start whatever the PC's clock did (set back between starts by a dual boot or a fixed clock, or during the
 pass by a time sync). Only when the record before cannot be read does `completedAt` against the second of the call
 decide. kiln.log says one of:
-- `ShroudForge's startup asset pass ran in this start (41 s, finished ...)`: this start's startup mods and their
-  settings wrote the game data now (`... ran in this start and failed ...` when the record says `failed`);
+- `ShroudForge's startup asset pass ran in this start (41 s, finished ..., 8 startup mods)`: this start's startup mods
+  and their settings wrote the game data now (`... ran in this start and failed ...` when the record says `failed`;
+  `... ran in this start with no startup mod on ...: it put the clean copy of the game data back` when the record lists
+  no mods, ShroudForge's pass after every startup mod was switched off);
 - `ShroudForge's startup asset pass did not run in this start (487 ms): no startup mod, none of their files
-  (config.txt and other settings files included) and no game file changed since its pass of 2026-11-28 18:06 UTC, so
-  this start uses the game data of that pass. Files the startup mods exported in their pass are from that start too`;
+  (config.txt and other settings files included) and no game file changed since its pass of 2026-11-28 18:06 UTC (8
+  startup mods), so this start uses the game data of that pass. Files the startup mods exported in their pass are from
+  that start too` (with no mods in the record: `no startup mod is on, as at its pass of ..., which put the clean copy of
+  the game data back: this start uses that clean copy`);
 - `ShroudForge ran no startup asset pass` (no state file, or no `assets` record in it: no startup asset mod and no
   earlier pass), or that the record `cannot tell` (`preparing`, no time, or a state file that is there but empty or
   could not be read: never taken for "no pass").
