@@ -1,0 +1,1200 @@
+{
+ "about": "The design's plates and the regions the visual gate scores (tools/ui-preview/README.md 'Plates'). rect: [x0, y0, x1, y1] in the plate's pixels; owner: the lane that draws it (PLAN.md section 3). An implemented region passes when its colour score (mean CIE76 delta E after a Gaussian blur of `blur` pixels at 1080p) is at most `limit` and its structure score (edge difference 0..1 after `structure_blur`) at most `structure_limit`; a region may set its own `limit` / `structure_limit`. With the harness's placeholders instead of the game's data the limits are `limit` x `placeholder_factor` and `structure_limit` + `placeholder_structure`.",
+ "plates_dir": "/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock/renders",
+ "mock_dir": "/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock",
+ "limit": 6.0,
+ "structure_limit": 0.55,
+ "placeholder_factor": 1.5,
+ "placeholder_structure": 0.1,
+ "blur": 2.0,
+ "structure_blur": 3.0,
+ "plates": [
+  {
+   "id": "01-mods",
+   "file": "01-mods.png",
+   "scene": "mods",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Mods: library, icons, states, detail",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "library",
+     "rect": [
+      356,
+      154,
+      1152,
+      958
+     ],
+     "owner": "C2"
+    },
+    {
+     "name": "detail",
+     "rect": [
+      1174,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C2"
+    }
+   ]
+  },
+  {
+   "id": "02-settings",
+   "file": "02-settings.png",
+   "scene": "settings",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Settings directory",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "directory",
+     "rect": [
+      543,
+      154,
+      1663,
+      958
+     ],
+     "owner": "C3"
+    }
+   ]
+  },
+  {
+   "id": "03-keys",
+   "file": "03-keys.png",
+   "scene": "keys",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Keys: groups, both devices, capture",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "bindings",
+     "rect": [
+      356,
+      154,
+      1277,
+      958
+     ],
+     "owner": "C4"
+    },
+    {
+     "name": "inspector",
+     "rect": [
+      1299,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C4"
+    }
+   ]
+  },
+  {
+   "id": "04-server",
+   "file": "04-server.png",
+   "scene": "server",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Server: world, players, windows",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "world",
+     "rect": [
+      356,
+      154,
+      1277,
+      958
+     ],
+     "owner": "C4"
+    },
+    {
+     "name": "windows",
+     "rect": [
+      1299,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C4"
+    }
+   ]
+  },
+  {
+   "id": "05-conflicts",
+   "file": "05-conflicts.png",
+   "scene": "conflicts",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Conflicts: the Gate's records",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "gate",
+     "rect": [
+      356,
+      154,
+      1277,
+      958
+     ],
+     "owner": "C4"
+    },
+    {
+     "name": "history",
+     "rect": [
+      1299,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C4"
+    }
+   ]
+  },
+  {
+   "id": "06-tools",
+   "file": "06-tools.png",
+   "scene": "tools",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Developer tools",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "log",
+     "rect": [
+      356,
+      154,
+      1277,
+      958
+     ],
+     "owner": "C4"
+    },
+    {
+     "name": "status",
+     "rect": [
+      1299,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C4"
+    }
+   ]
+  },
+  {
+   "id": "07-mods-ultrawide",
+   "file": "07-mods-ultrawide.png",
+   "scene": "mods-ultrawide",
+   "size": [
+    3440,
+    1440
+   ],
+   "what": "Mods at 3440x1440: bounded work area",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      3440,
+      149
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      392,
+      205,
+      731,
+      1277
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      1328,
+      3440,
+      1440
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "library",
+     "rect": [
+      771,
+      205,
+      1987,
+      1277
+     ],
+     "owner": "C2"
+    },
+    {
+     "name": "detail",
+     "rect": [
+      2017,
+      205,
+      3048,
+      1277
+     ],
+     "owner": "C2"
+    }
+   ]
+  },
+  {
+   "id": "08-settings-4k",
+   "file": "08-settings-4k.png",
+   "scene": "settings-4k",
+   "size": [
+    3840,
+    2160
+   ],
+   "what": "Settings form at 4K",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      3840,
+      224
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      144,
+      308,
+      652,
+      1916
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      1992,
+      3840,
+      2160
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "form",
+     "rect": [
+      712,
+      308,
+      2580,
+      1916
+     ],
+     "owner": "C3"
+    },
+    {
+     "name": "inspector",
+     "rect": [
+      2624,
+      308,
+      3696,
+      1916
+     ],
+     "owner": "C3"
+    }
+   ]
+  },
+  {
+   "id": "09-flame-altars",
+   "file": "09-flame-altars.png",
+   "scene": "mod-window",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "A mod's window, default chrome",
+   "regions": [
+    {
+     "name": "frame",
+     "rect": [
+      546,
+      250,
+      1374,
+      827
+     ],
+     "owner": "B4"
+    },
+    {
+     "name": "header",
+     "rect": [
+      575,
+      270,
+      1345,
+      430
+     ],
+     "owner": "B4"
+    },
+    {
+     "name": "ledger",
+     "rect": [
+      575,
+      430,
+      1345,
+      740
+     ],
+     "owner": "B2"
+    },
+    {
+     "name": "actions",
+     "rect": [
+      1040,
+      740,
+      1345,
+      815
+     ],
+     "owner": "B1"
+    }
+   ]
+  },
+  {
+   "id": "10-notices-hud",
+   "file": "10-notices-hud.png",
+   "scene": "notices",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Toasts, server notice, HUD line (game backdrop not scored)",
+   "regions": [
+    {
+     "name": "toasts",
+     "rect": [
+      72,
+      508,
+      541,
+      970
+     ],
+     "owner": "B4"
+    },
+    {
+     "name": "server-notice",
+     "rect": [
+      724,
+      72,
+      1195,
+      166
+     ],
+     "owner": "B4"
+    },
+    {
+     "name": "hud-line",
+     "rect": [
+      72,
+      232,
+      351,
+      279
+     ],
+     "owner": "B4"
+    }
+   ]
+  },
+  {
+   "id": "11-confirmation",
+   "file": "11-confirmation.png",
+   "scene": "confirm",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Kiln's confirmation over Settings",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "dialog",
+     "rect": [
+      644,
+      342,
+      1276,
+      738
+     ],
+     "owner": "C5"
+    }
+   ]
+  },
+  {
+   "id": "12-controller",
+   "file": "12-controller.png",
+   "scene": "controller",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Mods with pad focus and glyphs",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "library",
+     "rect": [
+      356,
+      154,
+      1152,
+      958
+     ],
+     "owner": "C2"
+    },
+    {
+     "name": "detail",
+     "rect": [
+      1174,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C2"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "D1"
+    }
+   ]
+  },
+  {
+   "id": "13-components",
+   "file": "13-components.png",
+   "scene": "components",
+   "size": [
+    2400,
+    2520
+   ],
+   "what": "Default components: 20 widgets x 6 states (label column not scored)",
+   "regions": [
+    {
+     "name": "primary-button",
+     "rect": [
+      346,
+      177,
+      2344,
+      283
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "secondary-button",
+     "rect": [
+      346,
+      283,
+      2344,
+      389
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "destructive-button",
+     "rect": [
+      346,
+      389,
+      2344,
+      495
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "toggle-off",
+     "rect": [
+      346,
+      495,
+      2344,
+      601
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "toggle-on",
+     "rect": [
+      346,
+      601,
+      2344,
+      707
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "check-clear",
+     "rect": [
+      346,
+      707,
+      2344,
+      813
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "check-checked",
+     "rect": [
+      346,
+      813,
+      2344,
+      919
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "slider",
+     "rect": [
+      346,
+      919,
+      2344,
+      1025
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "dropdown-closed",
+     "rect": [
+      346,
+      1025,
+      2344,
+      1131
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "dropdown-open",
+     "rect": [
+      346,
+      1131,
+      2344,
+      1303
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "text-field",
+     "rect": [
+      346,
+      1303,
+      2344,
+      1409
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "search",
+     "rect": [
+      346,
+      1409,
+      2344,
+      1515
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "tabs",
+     "rect": [
+      346,
+      1515,
+      2344,
+      1621
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "list-row",
+     "rect": [
+      346,
+      1621,
+      2344,
+      1727
+     ],
+     "owner": "B2"
+    },
+    {
+     "name": "card",
+     "rect": [
+      346,
+      1727,
+      2344,
+      1851
+     ],
+     "owner": "B2"
+    },
+    {
+     "name": "tooltip",
+     "rect": [
+      346,
+      1851,
+      2344,
+      1957
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "scrollbar",
+     "rect": [
+      346,
+      1957,
+      2344,
+      2076
+     ],
+     "owner": "B2"
+    },
+    {
+     "name": "badge",
+     "rect": [
+      346,
+      2076,
+      2344,
+      2182
+     ],
+     "owner": "B1"
+    },
+    {
+     "name": "progress",
+     "rect": [
+      346,
+      2182,
+      2344,
+      2288
+     ],
+     "owner": "B2"
+    },
+    {
+     "name": "item-slot",
+     "rect": [
+      346,
+      2288,
+      2344,
+      2394
+     ],
+     "owner": "B2"
+    }
+   ],
+   "ui_scale": 1.0
+  },
+  {
+   "id": "14-server-setup",
+   "file": "14-server-setup.png",
+   "scene": "server-setup",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "A server window dialog",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "dialog",
+     "rect": [
+      645,
+      335,
+      1277,
+      743
+     ],
+     "owner": "C4"
+    }
+   ]
+  },
+  {
+   "id": "15-mods-scrolled",
+   "file": "15-mods-scrolled.png",
+   "scene": "mods-scrolled",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Mods scrolled: rows 12-19 of 46, thumb, cut fades",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "library",
+     "rect": [
+      356,
+      154,
+      1152,
+      958
+     ],
+     "owner": "C2"
+    },
+    {
+     "name": "detail",
+     "rect": [
+      1174,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C2"
+    }
+   ]
+  },
+  {
+   "id": "16-focused-setting",
+   "file": "16-focused-setting.png",
+   "scene": "focused-setting",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Flame Altars settings, radius focused",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "form",
+     "rect": [
+      356,
+      154,
+      1290,
+      958
+     ],
+     "owner": "C3"
+    },
+    {
+     "name": "inspector",
+     "rect": [
+      1312,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C3"
+    }
+   ]
+  },
+  {
+   "id": "17-mod-actions",
+   "file": "17-mod-actions.png",
+   "scene": "mod-actions",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Lantern Keeper's own action buttons",
+   "regions": [
+    {
+     "name": "mast",
+     "rect": [
+      0,
+      0,
+      1920,
+      112
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "nav",
+     "rect": [
+      72,
+      154,
+      326,
+      958
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "hints",
+     "rect": [
+      0,
+      996,
+      1920,
+      1080
+     ],
+     "owner": "C1"
+    },
+    {
+     "name": "form",
+     "rect": [
+      356,
+      154,
+      1290,
+      958
+     ],
+     "owner": "C3"
+    },
+    {
+     "name": "inspector",
+     "rect": [
+      1312,
+      154,
+      1848,
+      958
+     ],
+     "owner": "C3"
+    }
+   ]
+  },
+  {
+   "id": "18-default-icons",
+   "file": "18-default-icons.png",
+   "scene": "default-icons",
+   "size": [
+    1920,
+    1080
+   ],
+   "what": "Default emblems at 32/56/128/256",
+   "regions": [
+    {
+     "name": "emblem-kiln",
+     "rect": [
+      187,
+      234,
+      522,
+      854
+     ],
+     "owner": "modicons"
+    },
+    {
+     "name": "emblem-shroudforge",
+     "rect": [
+      522,
+      234,
+      857,
+      854
+     ],
+     "owner": "modicons"
+    },
+    {
+     "name": "emblem-eml",
+     "rect": [
+      857,
+      234,
+      1192,
+      854
+     ],
+     "owner": "modicons"
+    },
+    {
+     "name": "emblem-xhl",
+     "rect": [
+      1192,
+      234,
+      1529,
+      854
+     ],
+     "owner": "modicons"
+    },
+    {
+     "name": "emblem-other",
+     "rect": [
+      1529,
+      234,
+      1864,
+      854
+     ],
+     "owner": "modicons"
+    }
+   ]
+  }
+ ]
+}

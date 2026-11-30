@@ -5,6 +5,10 @@
 #                               [--language TAG --locales DIR]  (Kiln's texts in that language, e.g. zh-CN with a stub
 #                               translation in DIR; the game's own fonts are read with game_fonts.py, outside the
 #                               tree: the default group's (Cyrillic, Thai) and a Chinese, Japanese or Korean group's)
+#   tools/ui-preview/preview.sh --plates [--plate ID] [--no-game] [--report-only]
+#                               the visual gate (README.md "Plates"): one scene per plate of the approved design, drawn
+#                               with kiln.ui.theme / kiln.ui.widgets over the render harness's game data (or its
+#                               placeholders), scored against the plates by compare.py: $KILN_OUT/preview/plates/report.md
 # (--no-game-font also leaves the game's colours out: the game look is then its neutral stand-in)
 # Output: $KILN_OUT/preview/*.png (KILN_OUT default: <repo>/.out). Builds the shim and the preview app first.
 set -euo pipefail
@@ -13,7 +17,7 @@ repo=$(cd "$here/../.." && pwd)
 : "${KILN_OUT:=$repo/.out}"
 out=$KILN_OUT/preview
 mkdir -p "$out" "$KILN_OUT/ui-preview"
-font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales=""
+font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales="" plates=0 plate="" reportonly=0
 while (($#)); do
   case $1 in
     --font) font=$2; shift 2 ;;
@@ -25,6 +29,10 @@ while (($#)); do
     --check-text) checktext=1; shift ;;
     --language) language=$2; shift 2 ;;
     --locales) locales=$2; shift 2 ;;
+    --plates) plates=1; shift ;;
+    --plate) plates=1; plate=$2; shift 2 ;;
+    --no-game) gamefont=0; shift ;;
+    --report-only) reportonly=1; shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -38,11 +46,33 @@ for f in imgui imgui_draw imgui_tables imgui_widgets; do
   [[ $b/$f.o -nt $imgui/$f.cpp ]] || g++ -std=c++20 -O2 -fPIC -w -I"$imgui" -c "$imgui/$f.cpp" -o "$b/$f.o" &
 done
 wait
-inc=(-I"$repo/native/services/ui/tests/stubs" -I"$repo/native/services/ui" -I"$repo/native/core/abi" -I"$imgui" -I"$repo/native/third_party")
-g++ -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -c "$here/shim.cpp" "${inc[@]}" -o "$b/shim.o"
-g++ -std=c++20 -O2 -fPIC -w -c "$repo/native/services/ui/style.cpp" "${inc[@]}" -o "$b/style.o"
-g++ -shared -pthread "$b/shim.o" "$b/style.o" "$b"/imgui*.o -o "$b/libkiln_ui_preview.so"
+for f in bc7decomp rgbcx; do  # kiln.assets' texture decoding (the render harness's fake_game.h), for the theme's art
+  [[ $b/$f.o -nt $repo/native/third_party/bc7enc/$f.cpp ]] || g++ -std=c++20 -O2 -fPIC -w -c "$repo/native/third_party/bc7enc/$f.cpp" -o "$b/$f.o" &
+done
+wait
+harness=$repo/native/services/ui/tests/render_harness
+inc=(-I"$repo/native/services/ui/tests/stubs" -I"$repo/native/services/ui" -I"$repo/native/core/abi" -I"$imgui" -I"$repo/native/third_party"
+     -I"$repo/native/services" -I"$harness")
+pids=()
+g++ -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -c "$here/shim.cpp" "${inc[@]}" -o "$b/shim.o" & pids+=($!)
+g++ -std=c++20 -O2 -fPIC -w -c "$here/theme_shim.cpp" "${inc[@]}" -o "$b/theme_shim.o" & pids+=($!)
+# kiln.ui's own code: the looks and fonts, kiln.ui.theme (tokens, look, styled text, game art, scale) and the widget set
+# (kiln.ui.widgets: whatever widgets*.cpp this tree has; none yet is fine, the scenes say "not implemented")
+srcs=(style theme game_art ui_scale render)
+for f in "$repo"/native/services/ui/widgets*.cpp; do [[ -f $f ]] && srcs+=("$(basename "$f" .cpp)"); done
+for f in "${srcs[@]}"; do
+  g++ -std=c++20 -O2 -fPIC -w -c "$repo/native/services/ui/$f.cpp" "${inc[@]}" -o "$b/ui-$f.o" & pids+=($!)
+done
+failed=0
+for p in "${pids[@]}"; do wait "$p" || failed=1; done
+((failed == 0)) || { echo "preview: the shim did not build (above)" >&2; exit 1; }
+rm -f "$b/style.o"  # (built as ui-style.o now)
+objs=()
+for f in "${srcs[@]}"; do objs+=("$b/ui-$f.o"); done
+g++ -shared -pthread "$b/shim.o" "$b/theme_shim.o" "${objs[@]}" "$b/bc7decomp.o" "$b/rgbcx.o" "$b"/imgui*.o -lz -o "$b/libkiln_ui_preview.so"
 
+pgame=$gamefont
+((plates)) && gamefont=0  # the plates take the theme's game data instead (below)
 # the game's UI font, read from the local game at run time (never copied into the tree)
 if [[ -z $font && $gamefont == 1 ]]; then
   font=$(python3 -I "$here/game_font.py" "$KILN_OUT/ui-preview/game-ui-font.ttf" 2>/dev/null || true)
@@ -71,8 +101,38 @@ if [[ $gamefont == 1 && ( -z $userfont || $lid != 0 ) ]]; then
   else echo "the game's fonts were not found: a CJK or Cyrillic language's texts stay English in the preview" >&2; fi
 fi
 
+gamefont=$pgame
 dotnet build "$here/Kiln.Ui.Preview/Kiln.Ui.Preview.csproj" --artifacts-path "$KILN_OUT/dotnet" -v q -nologo | grep -E "error|Error" || true
 app=$KILN_OUT/dotnet/bin/Kiln.Ui.Preview/debug/Kiln.Ui.Preview.dll
+
+if ((plates)); then
+  # the theme's game data as the render harness reads it (game_ui_data.py, outside the tree), else its placeholders
+  pout=$out/plates
+  mkdir -p "$pout"
+  data=()
+  if ((gamefont)) && [[ -f $harness/game_ui_data.py ]]; then
+    python3 -c 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).kiln_preview_theme_paths(sys.argv[2].encode()))' \
+      "$b/libkiln_ui_preview.so" "$b/theme-paths.txt"
+    if dir=$(python3 -I "$harness/game_ui_data.py" "$KILN_OUT/ui-preview/game" "$b/theme-paths.txt" 2>/dev/null) && [[ -n $dir ]]; then
+      data=(--theme-data "$dir")
+    fi
+  fi
+  ((${#data[@]})) || echo "plates: the game's UI data is not read here (no game, or --no-game): the render harness's placeholders" >&2
+  # one run per plate size (the shim's window has one size per process)
+  sel=()
+  [[ -n $plate ]] && sel=(--only "$plate")
+  mapfile -t psizes < <(python3 -I "$here/compare.py" --plates "$here/plates.json" --sizes "${sel[@]}")
+  ((${#psizes[@]})) || { echo "plates: no plate $plate in plates.json" >&2; exit 2; }
+  for s in "${psizes[@]}"; do
+    args=(--shim "$b/libkiln_ui_preview.so" --out "$pout" --size "$s" --plates "$here/plates.json" "${data[@]}")
+    [[ -n $plate ]] && args+=(--scene "$plate")
+    dotnet "$app" "${args[@]}" || true
+  done
+  cmp=(python3 -I "$here/compare.py" --plates "$here/plates.json" --renders "$pout")
+  cmp+=("${sel[@]}")
+  ((reportonly)) && cmp+=(--report-only)
+  exec "${cmp[@]}"
+fi
 if ((checkz)); then exec dotnet "$app" --shim "$b/libkiln_ui_preview.so" --out "$out" --size 1920x1080 --check-z; fi
 if ((checktext)); then exec dotnet "$app" --shim "$b/libkiln_ui_preview.so" --out "$out" --size 1920x1080 --check-text; fi
 for s in "${sizes[@]}"; do
