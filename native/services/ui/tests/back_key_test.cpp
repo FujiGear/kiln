@@ -51,7 +51,10 @@ int main() {
         CHECK(l.held(1000));
         CHECK(l.held(1000 + kLeaseMs));
         CHECK(!l.held(1000 + kLeaseMs + 1));  // the host stopped renewing (unloaded, faulted): Escape is kiln.ui's again
-        CHECK(!l.held(999));                  // a clock that went backwards: not held
+        // dispatch_key reads the clock, then the lease: the render thread's renewal in between is stamped a tick later.
+        // That claim holds (it used to read as "not held", and kiln.ui closed the whole menu under the shell's Back)
+        CHECK(l.held(1000 - 16));
+        CHECK(l.held(1000 - kLeaseMs) && !l.held(1000 - kLeaseMs - 1));  // never further apart than the lease
         l.claim(5000);                        // renewed each frame
         CHECK(l.held(5016) && l.held(5400));
         l.clear();

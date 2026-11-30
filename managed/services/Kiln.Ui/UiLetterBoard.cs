@@ -88,7 +88,8 @@ public sealed class UiLetterBoard
     /// True: the text changed; false: not a key of the board, or no room left.</summary>
     public bool Press(char key)
     {
-        if (key != ' ' && Keys.IndexOf(char.ToUpperInvariant(key)) < 0) return false;
+        // ASCII only: a dotless i or a long s upper-cases to a board letter but is neither one key nor one byte
+        if (key != ' ' && (!char.IsAscii(key) || Keys.IndexOf(char.ToUpperInvariant(key)) < 0)) return false;
         if (char.IsAsciiLetter(key)) key = Capitals ? char.ToUpperInvariant(key) : char.ToLowerInvariant(key);
         if (Encoding.UTF8.GetByteCount(_text) + 1 > MaxBytes) return false;
         _text += key;
@@ -191,11 +192,12 @@ public sealed class UiLetterBoard
     {
         if (Encoding.UTF8.GetByteCount(s) <= maxBytes) return s;
         var starts = StringInfo.ParseCombiningCharacters(s);
-        var end = 0;
+        int end = 0, bytes = 0;  // one pass: a character's bytes added to the ones before it (never the prefix again)
         for (var i = 0; i < starts.Length; i++)
         {
             var next = i + 1 < starts.Length ? starts[i + 1] : s.Length;
-            if (Encoding.UTF8.GetByteCount(s.AsSpan(0, next)) > maxBytes) break;
+            bytes += Encoding.UTF8.GetByteCount(s.AsSpan(starts[i], next - starts[i]));
+            if (bytes > maxBytes) break;
             end = next;
         }
         return s[..end];

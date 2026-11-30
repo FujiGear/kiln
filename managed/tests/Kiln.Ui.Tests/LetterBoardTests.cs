@@ -64,6 +64,31 @@ public sealed class LetterBoardTests : IDisposable
     }
 
     [Fact]
+    public void Letters_that_upper_case_to_a_key_are_not_keys()
+    {
+        // the dotless i and the long s upper-case (invariant) to I and S; each is two UTF-8 bytes, so typing one into a
+        // one-byte board would have gone past MaxBytes
+        var b = new UiLetterBoard(1);
+        Assert.False(b.Press('ı'));
+        Assert.False(b.Press('ſ'));
+        Assert.Equal("", b.Text);
+        Assert.True(b.Press('i'));
+        Assert.Equal("I", b.Text);
+    }
+
+    [Fact]
+    public void A_long_text_is_cut_in_one_pass()
+    {
+        // 420 000 bytes for a 65 536-byte board (the old cut measured every prefix again: seconds on the render thread).
+        // 7 bytes a group (é 2, the emoji 4, a 1): 9362 groups are 65 534 bytes, then é fits and the emoji does not
+        var b = new UiLetterBoard(1 << 16);
+        b.Text = string.Concat(Enumerable.Repeat("\u00E9\U0001F525a", 60_000));
+        Assert.Equal(1 << 16, System.Text.Encoding.UTF8.GetByteCount(b.Text));
+        Assert.EndsWith("a\u00E9", b.Text);
+        Assert.Equal("\u00E9\U0001F525", UiLetterBoard.Fit("\u00E9\U0001F525a", 6));  // 2 + 4 bytes, the a does not fit
+    }
+
+    [Fact]
     public void A_key_that_does_not_fit_does_nothing()
     {
         var b = new UiLetterBoard(3);
