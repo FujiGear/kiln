@@ -17,6 +17,7 @@ pub mod kiln_client_crosshair;
 pub mod kiln_client_game_input;
 pub mod kiln_combat;
 pub mod kiln_combat_hostility;
+pub mod kiln_combat_shelter;
 pub mod kiln_component_changes;
 pub mod kiln_content;
 pub mod kiln_creature_control;

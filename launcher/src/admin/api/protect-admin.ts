@@ -144,7 +144,9 @@ export interface Base {
   present: boolean;
   /** the altar id its record is kept by (bases_set's altar) */
   key: string;
-  altars: { entity: number | null; id: string }[];
+  /** its Flame Altars; since 0.2.0-dev.32's next patch each also has altars_list's pos, level (null: not known) and
+   *  name (when a player named it), where Kiln.Admin reads them (kiln.build) */
+  altars: { entity: number | null; id: string; pos?: AdminPos | null; level?: number | null; name?: string | null }[];
   min?: AdminPos;
   max?: AdminPos;
   /** the name a player gave its (first) Flame Altar */
@@ -196,12 +198,33 @@ export type ObjectProtectArgs = ({ entity: number } | { template: string; x: num
   allowAdmins?: boolean;
 };
 
-/** zones_add's fields since 0.2.0-dev.31.33 (on top of name, x, y, z, radius, deny, owners, allowAdmins). */
+/** zones_add's fields since 0.2.0-dev.31.33 (on top of name, x, y, z, radius, deny, owners, allowAdmins), and the zone
+ *  effects of 0.2.0-dev.32's next patch (heal, calm). On a zone that is there already, a key the request leaves out keeps
+ *  what the zone had; null clears it. */
 export interface ZoneExtra {
   kinds?: Kind[] | null;
+  /** a safe zone (no PvP inside, whatever the mode) or a PvP zone ("arena": players can fight inside when PvP is set to PvP zones only) */
   pvp?: "safe" | "arena" | null;
   /** an altar id: the zone follows that base's box (x, y, z and radius are then not needed) */
   base?: string | null;
+  /** percent of their maximum health the players inside regain every 2 s (1 to 25); null: none. Only where
+   *  gameplay_status.zoneEffects lists "heal" */
+  heal?: number | null;
+  /** enemies leave the players inside alone. Only where gameplay_status.zoneEffects lists "calm" */
+  calm?: boolean;
+}
+
+/** What zones_list adds to a zone's own fields. */
+export interface ZoneShown {
+  /** a base zone's base is there now */
+  baseFound?: boolean | null;
+  shape?: "sphere" | "box";
+  min?: AdminPos | null;
+  max?: AdminPos | null;
+  /** the zone is calm and calm works here now (false on a zone that is not calm) */
+  calmActive?: boolean;
+  /** why a calm zone's calmActive is false; null otherwise */
+  calmReason?: string | null;
 }
 
 // ---------------------------------------------------------------- typed calls

@@ -206,6 +206,7 @@
       "radiusRange": "半径须为 1～2000 米。",
       "pickDeny": "选择要禁止的操作：{actions}。",
       "ownersMax": "最多可设 64 位所有者。",
+      "healRange": "治疗量须为每 2 秒恢复玩家生命值的 {min}～{max} %。",
       "centreFromMap": "已选取地图上的中心点",
       "centreFromMapDetail": "请为区域命名并选择要禁止的操作。",
       "saved": "已保存 {name}",
@@ -256,7 +257,47 @@
       "addOwner": "用 SteamID64 添加所有者",
       "adminsToo": "允许管理员在区域内操作",
       "saveZone": "保存区域",
-      "addZone": "添加区域"
+      "addZone": "添加区域",
+      "pvp": {
+        "safe": "安全区",
+        "arena": "PvP 区"
+      },
+      "kind": {
+        "label": "区域类型",
+        "pvpText": "玩家可以在这里互相战斗，其他一切不变。",
+        "safeBoth": "禁止 PvP。治疗区域内的玩家，敌人不会攻击他们。",
+        "safeHeal": "禁止 PvP。治疗区域内的玩家。",
+        "safeCalm": "禁止 PvP。敌人不会攻击区域内的玩家。",
+        "safePlain": "禁止 PvP：玩家在这里无法互相伤害。",
+        "custom": "自定义",
+        "customText": "自行设置区域禁止的操作、所有者和其他选项。",
+        "advanced": "高级…"
+      },
+      "fx": {
+        "title": "对区域内玩家的效果",
+        "heal": "治疗区域内的玩家",
+        "healHint": "每 2 秒恢复生命值的 {n} %",
+        "healRate": "每 2 秒恢复的生命值",
+        "calm": "敌人不攻击玩家",
+        "calmHint": "首领也一样。敌人仍会生成。",
+        "calmOff": "目前此处无法阻止敌人攻击。",
+        "calmOffWhy": "目前此处无法阻止敌人攻击：{reason}",
+        "heals": "治疗",
+        "healsRate": "治疗 {n} %",
+        "calms": "安宁",
+        "calmIdle": "安宁（未生效）",
+        "followsBase": "跟随基地",
+        "refuses": "禁止：{deny}",
+        "refusesNothing": "无"
+      },
+      "pvpNote": {
+        "off": "此服务器已关闭 PvP，所以这里暂时无人可以战斗。",
+        "offAsk": "此服务器已关闭 PvP，所以这里暂时无人可以战斗。管理员可以在「{page}」页面允许。",
+        "allow": "允许在 PvP 区内 PvP",
+        "allowed": "现已允许在 PvP 区内 PvP。",
+        "everywhere": "PvP 已在所有地方开启，所以这个区域目前没有影响。当 PvP 设为「{mode}」时它才有意义。",
+        "unavailable": "此处无法开启 PvP：{reason}"
+      }
     },
     "history": {
       "waypointName": "路标名称须为 1～40 个字符。",
@@ -627,7 +668,11 @@
       "showEnemies": "显示每位玩家周围 80 米内的敌人（每 5 秒向服务器查询一次）",
       "route": "路线",
       "clearRoute": "清除路线",
-      "routeEmpty": "点击标记或地图上的点，通过路线选项测量玩家或指定地点到目标的距离。"
+      "routeEmpty": "点击标记或地图上的点，通过路线选项测量玩家或指定地点到目标的距离。",
+      "altarOfBase": "{base} · 祭坛 {n}/{of}",
+      "showBase": "显示基地",
+      "altarsOther": "其他火焰祭坛",
+      "dragHandle": "也可以拖动地图上的控制点。"
     },
     "pick": {
       "rawToggle": "高级：粘贴原始 ID",
@@ -1232,6 +1277,16 @@
       "what": "用途",
       "checkMore": "检查…",
       "noNodes": "尚未注册节点"
+    },
+    "bases": {
+      "altarsCount": {
+        "other": "{count} 座祭坛"
+      },
+      "altarsOf": "{name} 的火焰祭坛",
+      "altarN": "火焰祭坛 {n}/{of}",
+      "altarLevel": "等级 {level}",
+      "altarsNoList": "位置和等级来自火焰祭坛列表：服务器需运行 Kiln {version} 或更高版本，且当前角色须有权读取该列表。",
+      "sortByName": "按名称排序"
     }
   },
   "deck": {

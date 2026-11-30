@@ -46,25 +46,48 @@ export interface AltarShape {
   sub: string;
   /** the tooltip's last lines (position, base, abandoned) */
   more: string[];
+  /** the name a player gave the altar, if any (the title is then that name) */
+  name?: string;
   /** the base's team colour ("#rrggbb"; Kilnwarden's bases_list and teams_list, baseOverlay) */
   color?: string;
   /** the base is protected (bases_list): the box is drawn heavier */
   guarded?: boolean;
+  /** its base's record (bases_list's key) and which of the base's altars it is (1 to `of`); baseOverlay */
+  base?: { key: string; index: number; of: number };
+}
+
+/** One Flame Altar of a base in bases_list: its entity and id, and since 0.2.0-dev.32's next patch altars_list's pos,
+ *  level and name for it (where Kiln.Admin can read them). */
+export interface BaseAltar {
+  /** null while the altar is not in the world */
+  entity: number | null;
+  id?: string;
+  pos?: AdminPos | null;
+  level?: number | null;
+  name?: string | null;
 }
 
 /** The part of bases_list the overlay reads. */
 export interface OverlayBase {
   present: boolean;
-  altars: { entity: number | null }[];
+  /** the altar id the base's record is kept by */
+  key?: string;
+  /** the name a player gave its (first) Flame Altar */
+  name?: string | null;
+  altars: BaseAltar[];
   team: string | null;
   protect: { on: boolean };
+  min?: AdminPos;
+  max?: AdminPos;
 }
 export interface OverlayTeam { id: string; name: string; color: string }
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 
-/** The altars with their base's owner team and protection (Kilnwarden only: bases_list and teams_list are its protection ops):
- *  the box takes the team's colour, the tooltip says "Team: name" and "Protected". Altars without a base record stay as they are. */
+/** The altars with their base (Kilnwarden only: bases_list and teams_list are its protection ops): the box takes the
+ *  owner team's colour, the tooltip says "Team: name" and "Protected", and where the base has more than one altar the
+ *  pin names its base and says which of its altars it is ("Brannoc's hall · altar 2 of 2": the title, or a tooltip
+ *  line under an altar's own name). Altars without a base record stay as they are. */
 export function baseOverlay(shapes: AltarShape[], bases: readonly OverlayBase[] | null | undefined, teams: readonly OverlayTeam[] | null | undefined): AltarShape[] {
   if (!bases?.length) return shapes;
   return shapes.map((a) => {
@@ -72,9 +95,93 @@ export function baseOverlay(shapes: AltarShape[], bases: readonly OverlayBase[] 
     if (!base) return a;
     const team = base.team ? teams?.find((x) => x.id === base.team) : undefined;
     const more = [...a.more];
+    const of = base.altars.length, index = base.altars.findIndex((x) => x.entity === a.entity) + 1;
+    const baseName = base.name?.trim();
+    let title = a.title;
+    if (of > 1 && baseName) {
+      const which = t("admin.map.altarOfBase", { base: baseName, n: index, of });
+      if (a.name && a.name !== baseName) more.push(which);
+      else title = which;
+    }
     if (team) more.push(t("admin.map.baseTeam", { name: team.name }));
     if (base.protect.on) more.push(t("admin.map.baseProtected"));
-    return { ...a, more, color: team && COLOR.test(team.color) ? team.color : a.color, guarded: base.protect.on };
+    return { ...a, title, more, color: team && COLOR.test(team.color) ? team.color : a.color, guarded: base.protect.on, ...(base.key ? { base: { key: base.key, index, of } } : {}) };
+  });
+}
+
+/** A box on the map (x and z). */
+export interface MapBox { min: { x: number; z: number }; max: { x: number; z: number } }
+
+/** A base's box to show on the map: its own (bases_list's min and max), else the box around its altars' build zones;
+ *  null when neither is known. */
+export function baseBox(base: Pick<OverlayBase, "altars" | "min" | "max">, shapes: readonly AltarShape[]): MapBox | null {
+  if (okPos(base.min) && okPos(base.max)) return { min: { x: Math.min(base.min.x, base.max.x), z: Math.min(base.min.z, base.max.z) }, max: { x: Math.max(base.min.x, base.max.x), z: Math.max(base.min.z, base.max.z) } };
+  const mine = shapes.filter((a) => base.altars.some((x) => x.entity === a.entity));
+  if (!mine.length) return null;
+  return {
+    min: { x: Math.min(...mine.map((a) => a.cx - a.hx)), z: Math.min(...mine.map((a) => a.cz - a.hz)) },
+    max: { x: Math.max(...mine.map((a) => a.cx + a.hx)), z: Math.max(...mine.map((a) => a.cz + a.hz)) },
+  };
+}
+
+/** The Live tab's altars, by base. */
+export interface AltarGroup {
+  /** the base's record key; null: the altars no listed base has */
+  key: string | null;
+  name: string | null;
+  box: MapBox | null;
+  altars: AltarShape[];
+}
+
+/** The altars by base, in bases_list's order, each base's altars in the base's own order; the altars no listed base
+ *  has come last, in one group without a key. Without base records (the Kiln Launcher, a role without bases_list) that
+ *  one group is every altar, as the list was before. */
+export function altarGroups(shapes: AltarShape[], bases: readonly OverlayBase[] | null | undefined): AltarGroup[] {
+  const out: AltarGroup[] = [];
+  const taken = new Set<number>();
+  for (const b of bases ?? []) {
+    if (!b.present || !b.key) continue;
+    const mine = b.altars.map((x) => shapes.find((a) => a.entity === x.entity && !taken.has(a.entity))).filter((a): a is AltarShape => !!a);
+    if (!mine.length) continue;
+    for (const a of mine) taken.add(a.entity);
+    out.push({ key: b.key, name: b.name?.trim() || null, box: baseBox(b, shapes), altars: mine });
+  }
+  const rest = shapes.filter((a) => !taken.has(a.entity));
+  if (rest.length) out.push({ key: null, name: null, box: null, altars: rest });
+  return out;
+}
+
+/** One altar of a base, as the Bases page lists it. */
+export interface BaseAltarLine {
+  entity: number | null;
+  id: string;
+  /** the altar's own name, else "Flame Altar 2/3" (or "Flame Altar" for a base's only altar) */
+  name: string;
+  /** a player gave it that name */
+  named: boolean;
+  level: number | null;
+  /** null: not known (no altars_list here, and bases_list does not say) */
+  pos: AdminPos | null;
+  abandoned: boolean;
+}
+
+/** A base's altars as lines: bases_list's altars joined to altars_list by entity (name, level, position, abandoned).
+ *  Where altars_list is not there (a role that may not read it, a Kiln older than ALTARS_KILN) a line has what
+ *  bases_list itself says of the altar (pos, level and name since 0.2.0-dev.32's next patch), else its name only. */
+export function baseAltarLines(base: { altars: readonly BaseAltar[] }, altars: AltarsResult | null | undefined): BaseAltarLine[] {
+  const of = base.altars.length;
+  return base.altars.map((b, i) => {
+    const a = b.entity != null ? altars?.altars?.find((x) => x && x.entity === b.entity) : undefined;
+    const own = (a?.name ?? b.name)?.trim();
+    const pos = okPos(a?.pos) ? a!.pos : okPos(b.pos) ? b.pos : null;
+    const level = a ? a.level : b.level;
+    return {
+      entity: b.entity, id: b.id ?? "",
+      name: own || (of > 1 ? t("admin.bases.altarN", { n: i + 1, of }) : t("admin.map.altar")), named: !!own,
+      level: fin(level) && level > 0 ? level : null,
+      pos: pos ? { x: pos.x, y: fin(pos.y) ? pos.y : 0, z: pos.z } : null,
+      abandoned: !!a?.abandoned,
+    };
   });
 }
 
@@ -98,7 +205,7 @@ export function altarShapes(r: AltarsResult | null | undefined): AltarShape[] {
     if (a.abandoned) more.push(t("admin.map.altarAbandoned"));
     return {
       entity: a.entity, x: p.x, z: p.z, y: fin(p.y) ? p.y : 0, cx: c.x, cz: c.z, hx, hz, abandoned: !!a.abandoned,
-      title: a.name?.trim() ? a.name.trim() : t("admin.map.altar"), sub, more,
+      title: a.name?.trim() ? a.name.trim() : t("admin.map.altar"), sub, more, ...(a.name?.trim() ? { name: a.name.trim() } : {}),
     };
   });
 }

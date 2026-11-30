@@ -624,7 +624,13 @@ internal static partial class Ops
             log.Info($"kiln-admin: raid {r.Id} '{r.Name}' set: group '{r.Group}' at {r.Target}, " +
                 (r.EveryMinutes is { } m ? $"every {m} min{(r.OnlyWhenOccupied ? " while someone is there" : "")}" : "no schedule") +
                 $", warning {r.WarnSeconds} s, {(r.Enabled ? "on" : "off")}");
-            return store.RaidsJson();
+            var list = store.RaidsJson();
+            if (CalmRaidWarning(r.Zone) is { } warn)
+            {
+                log.Warn("kiln-admin: raid " + r.Id + ": " + warn);
+                list["warning"] = warn;
+            }
+            return list;
         });
         bridge.Register("raids_remove", req =>
         {

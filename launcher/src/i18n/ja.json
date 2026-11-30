@@ -206,6 +206,7 @@
       "radiusRange": "半径: 1～2000 m。",
       "pickDeny": "ゾーンで拒否するものを選んでください: {actions}。",
       "ownersMax": "所有者は最大 64 人です。",
+      "healRange": "回復: 2 秒ごとにプレイヤーの体力の {min}～{max} %。",
       "centreFromMap": "マップから中心を取得しました",
       "centreFromMapDetail": "ゾーンに名前を付け、拒否するものを選んでください。",
       "saved": "{name} を保存しました",
@@ -256,7 +257,47 @@
       "addOwner": "SteamID64 で所有者を追加",
       "adminsToo": "管理者も内部で操作可能",
       "saveZone": "ゾーンを保存",
-      "addZone": "ゾーンを追加"
+      "addZone": "ゾーンを追加",
+      "pvp": {
+        "safe": "安全ゾーン",
+        "arena": "PvPゾーン"
+      },
+      "kind": {
+        "label": "ゾーンの種類",
+        "pvpText": "ここではプレイヤー同士が戦えます。ほかは何も変わりません。",
+        "safeBoth": "PvP なし。中のプレイヤーを回復し、敵は手を出しません。",
+        "safeHeal": "PvP なし。中のプレイヤーを回復します。",
+        "safeCalm": "PvP なし。敵は中のプレイヤーに手を出しません。",
+        "safePlain": "PvP なし: ここではプレイヤー同士は傷つけ合えません。",
+        "custom": "カスタム",
+        "customText": "ゾーンが拒否すること、所有者、その他を自分で決めます。",
+        "advanced": "詳細設定…"
+      },
+      "fx": {
+        "title": "中のプレイヤーへの効果",
+        "heal": "中のプレイヤーを回復",
+        "healHint": "2 秒ごとに体力の {n} %",
+        "healRate": "2 秒ごとの回復量",
+        "calm": "敵はプレイヤーに手を出さない",
+        "calmHint": "ボスも同様です。敵のスポーンは止まりません。",
+        "calmOff": "現在、ここでは敵を遠ざけられません。",
+        "calmOffWhy": "現在、ここでは敵を遠ざけられません: {reason}",
+        "heals": "回復",
+        "healsRate": "回復 {n} %",
+        "calms": "平穏",
+        "calmIdle": "平穏（無効）",
+        "followsBase": "拠点に追従",
+        "refuses": "拒否: {deny}",
+        "refusesNothing": "なし"
+      },
+      "pvpNote": {
+        "off": "このサーバーでは PvP がオフのため、まだここでは誰も戦えません。",
+        "offAsk": "このサーバーでは PvP がオフのため、まだここでは誰も戦えません。管理者が「{page}」ページで許可できます。",
+        "allow": "PvPゾーンで PvP を許可",
+        "allowed": "PvPゾーンで PvP が許可されました。",
+        "everywhere": "PvP はどこでも有効なため、このゾーンは今は何も変えません。PvP が「{mode}」のときに意味を持ちます。",
+        "unavailable": "ここでは PvP を有効にできません: {reason}"
+      }
     },
     "history": {
       "waypointName": "ウェイポイント名: 1～40 文字。",
@@ -627,7 +668,11 @@
       "showEnemies": "各プレイヤーの 80 m 以内の敵を表示（5 秒ごとにサーバーに問い合わせ）",
       "route": "ルート",
       "clearRoute": "ルートを消去",
-      "routeEmpty": "マーカーかマップをクリックして「ルート …」を選ぶと、プレイヤーや地点からの距離を測れます。"
+      "routeEmpty": "マーカーかマップをクリックして「ルート …」を選ぶと、プレイヤーや地点からの距離を測れます。",
+      "altarOfBase": "{base} · 祭壇 {n}/{of}",
+      "showBase": "拠点を表示",
+      "altarsOther": "その他の炎の祭壇",
+      "dragHandle": "またはマップ上のハンドルをドラッグします。"
     },
     "pick": {
       "rawToggle": "詳細: ID をそのまま貼り付け",
@@ -1232,6 +1277,16 @@
       "what": "内容",
       "checkMore": "確認…",
       "noNodes": "登録済みのノードはありません"
+    },
+    "bases": {
+      "altarsCount": {
+        "other": "祭壇 {count} 基"
+      },
+      "altarsOf": "{name} の炎の祭壇",
+      "altarN": "炎の祭壇 {n}/{of}",
+      "altarLevel": "レベル {level}",
+      "altarsNoList": "位置とレベルは炎の祭壇の一覧から取得します。サーバーに Kiln {version} 以降と、一覧を読める役割が必要です。",
+      "sortByName": "名前で並べ替え"
     }
   },
   "deck": {

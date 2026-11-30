@@ -6,6 +6,7 @@ import type { Json } from "../../api/commands";
 import type { AdminState } from "../../api/admin";
 import { installCreatures } from "./creatures";
 import { installGameData } from "./gamedata";
+import { installProtect } from "./protect";
 import { installStats } from "./stats";
 
 type Obj = Record<string, unknown>;
@@ -26,7 +27,11 @@ export interface Fixture {
 export class OpError extends Error {}
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const ACTIONS = ["build", "break", "terraform", "interact", "loot", "craft", "spawn"];
+// zones_add's actions and host kinds (Kiln.Admin Ops.Gameplay.cs since 0.2.0-dev.31.33: transfer and altar, kinds)
+const ACTIONS = ["build", "break", "terraform", "interact", "loot", "craft", "spawn", "transfer", "altar"];
+const ZONE_KINDS = ["container", "door", "station", "altar", "bed", "switch", "portal", "npc", "creature", "other"];
+const DEFAULT_DENY = ["build", "break", "terraform", "interact", "loot"];
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE = /^(\*|[a-z0-9_:-]+(\.[a-z0-9_:-]+)*(\.\*)?)$/;
 const SLOW: Record<string, number> = { mod_test: 1500, backup_create: 800, save_now: 500, mod_reload: 600, mod_unload: 400, mod_load: 600, teleport: 300, teleport_to_player: 300, give_item: 200, spawn: 400, kill: 200 };
 
@@ -59,6 +64,11 @@ export class MockWorld {
   log: string[] = [];
   /** the data topics this server offers besides state and log (installStats: "tally") */
   topics: string[] = [];
+  /** the zone effects this Kiln.Admin has (gameplay_status.zoneEffects, 0.2.0-dev.32's next patch); null: an older
+   *  Kiln.Admin, which lists none and keeps no heal or calm */
+  zoneEffects: string[] | null = ["heal", "calm"];
+  /** why calm zones do nothing here (no combat.shelter); null: they work */
+  calmOff: string | null = null;
 
   constructor(fx: Fixture) {
     this.fx = fx;
@@ -87,6 +97,7 @@ export class MockWorld {
     installCreatures(this);
     installGameData(this);
     installStats(this);
+    installProtect(this);
     this.tick();
   }
 
@@ -435,24 +446,82 @@ export class MockWorld {
     this.save.pendingRestore = null;
     return { canceled: had };
   }
+  /** A zone as zones_list shows it: its own fields, Kilnwarden's (0.2.0-dev.31.33: kinds, pvp, base and the base's box)
+   *  and, where this Kiln.Admin has the zone effects, heal and calm with whether calm works here now. */
+  zoneRow(z: Any) {
+    const calm = !!z.calm;
+    return clone({
+      name: z.name, id: z.id, active: z.active, pos: z.pos, radius: z.radius, deny: z.deny, owners: z.owners, allowAdmins: z.allowAdmins,
+      kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, baseFound: z.base ? !!this.baseBox(z.base) : null,
+      shape: z.min ? "box" : "sphere", min: z.min ?? null, max: z.max ?? null,
+      ...(this.zoneEffects ? { heal: z.heal ?? null, calm, calmActive: calm && !this.calmOff, calmReason: calm && this.calmOff ? this.calmOff : null } : {}),
+    });
+  }
+  /** The box of the base that has this Flame Altar now (mock/protect.ts's bases), or null. */
+  baseBox(altar: string): { min: Any; max: Any } | null {
+    const bases = ((this as unknown as { op_bases_list?: () => Any[] }).op_bases_list?.() ?? []) as Any[];
+    const b = bases.find((x) => x.present && x.min && x.max && x.altars.some((a: Any) => String(a.id).toLowerCase() === altar.toLowerCase()));
+    return b ? { min: b.min, max: b.max } : null;
+  }
   op_zones_list() {
-    return clone(this.zones);
+    return this.zones.map((z) => this.zoneRow(z));
   }
   op_gameplay_status() {
-    return { ...(this.r.gameplay_status ?? { available: true }), zones: this.zones.length };
+    return {
+      ...(this.r.gameplay_status ?? { available: true }), zones: this.zones.filter((z) => z.deny.length).length,
+      ...(this.zoneEffects ? { zoneEffects: [...this.zoneEffects], calmActive: !this.calmOff, calmReason: this.calmOff } : {}),
+    };
   }
+  // As Kiln.Admin's zones_add (docs/kiln/launcher/admin-protocol.md): on a zone that is there already (by name), every
+  // key the request leaves out keeps what the zone had and null clears it; a new zone needs its centre and radius (or a
+  // base) and gets the five default denies; a zone must refuse an action, be a safe or arena zone, heal or be calm.
   op_zones_add(req: Obj) {
     const name = typeof req.name === "string" ? req.name.trim() : "";
     if (!name || name.length > 64) throw new OpError("name required (up to 64 characters)");
-    const radius = num(req, "radius");
-    if (radius < 1 || radius > 2000) throw new OpError("radius must be 1 to 2000 metres");
-    const deny = Array.isArray(req.deny) ? (req.deny as string[]) : ["build", "break", "terraform", "interact", "loot"];
-    for (const a of deny) if (!ACTIONS.includes(a)) throw new OpError(`unknown action '${a}' (build, break, terraform, interact, loot, craft, spawn)`);
-    const owners = (Array.isArray(req.owners) ? req.owners : []).map(String);
+    const had = this.zones.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const kept = (key: string) => !!had && !(key in req);
+    const deny: string[] = Array.isArray(req.deny) ? (req.deny as unknown[]).map(String) : kept("deny") ? had.deny : DEFAULT_DENY;
+    for (const a of deny) if (!ACTIONS.includes(a)) throw new OpError(`unknown action '${a}' (${ACTIONS.join(", ")})`);
+    if (!kept("owners") && req.owners != null && !Array.isArray(req.owners)) throw new OpError("owners must be a list of SteamID64s");
+    const owners: string[] = kept("owners") ? had.owners : ((req.owners as unknown[] | null | undefined) ?? []).map(String);
     for (const o of owners) if (!/^\d+$/.test(o) || BigInt(o) <= 76561197960265728n) throw new OpError("owners must be SteamID64s");
-    const z = { name, id: 100 + this.zones.length + 1, active: true, pos: { x: num(req, "x"), y: num(req, "y"), z: num(req, "z") }, radius, deny, owners, allowAdmins: req.allowAdmins !== false };
-    this.zones = [...this.zones.filter((x) => x.name.toLowerCase() !== name.toLowerCase()), z];
-    this.say(`zone '${name}' set: radius ${radius} m`);
+    if (owners.length > 64) throw new OpError("at most 64 owners");
+    if (!kept("allowAdmins") && req.allowAdmins != null && typeof req.allowAdmins !== "boolean") throw new OpError("allowAdmins must be true or false");
+    const allowAdmins: boolean = kept("allowAdmins") ? had.allowAdmins : req.allowAdmins !== false;
+    if (!kept("kinds") && req.kinds != null && !Array.isArray(req.kinds)) throw new OpError("kinds must be a list");
+    const kinds: string[] | null = kept("kinds") ? had.kinds ?? null : ((req.kinds as unknown[] | null | undefined)?.map((k) => String(k).trim().toLowerCase()) ?? null);
+    for (const k of kinds ?? []) if (!ZONE_KINDS.includes(k)) throw new OpError(`unknown kind '${k}' (${ZONE_KINDS.join(", ")})`);
+    const pvp: string | null = kept("pvp") ? had.pvp ?? null : req.pvp == null || req.pvp === "" ? null : (req.pvp as string);
+    if (pvp !== null && pvp !== "safe" && pvp !== "arena") throw new OpError('pvp must be "safe", "arena" or null');
+    // the zone effects: an older Kiln.Admin (zoneEffects null) reads neither key
+    let heal: number | null = null, calm = false;
+    if (this.zoneEffects) {
+      heal = kept("heal") ? had.heal ?? null : ((req.heal ?? null) as number | null);
+      if (heal !== null && !(typeof heal === "number" && heal >= 1 && heal <= 25)) throw new OpError("heal must be a number from 1 to 25 (percent of the maximum health every 2 s), or null");
+      if (!kept("calm") && req.calm != null && typeof req.calm !== "boolean") throw new OpError("calm must be true or false");
+      calm = kept("calm") ? !!had.calm : req.calm === true;
+    }
+    const keptBase = !("base" in req) && !!had?.base;
+    const altar: string | null = keptBase ? had.base : req.base == null || req.base === "" ? null : String(req.base);
+    if (altar !== null && !GUID.test(altar)) throw new OpError("base must be a Flame Altar's id (a GUID)");
+    let where: Any;
+    if (altar !== null) {
+      // a kept base that is not there now: the zone stays on its last box
+      const box = this.baseBox(altar) ?? (keptBase && had.min && had.max ? { min: had.min, max: had.max } : null);
+      if (!box) throw new OpError(`no base has the Flame Altar ${altar} now`);
+      const { min, max } = box;
+      where = { pos: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 }, radius: Math.max(1, Math.hypot(max.x - min.x, max.z - min.z) / 2), min: clone(min), max: clone(max) };
+    } else {
+      const radius = kept("radius") ? had.radius : num(req, "radius");
+      if (radius < 1 || radius > 2000) throw new OpError("radius must be 1 to 2000 metres");
+      where = { pos: { x: kept("x") ? had.pos.x : num(req, "x"), y: kept("y") ? had.pos.y : num(req, "y"), z: kept("z") ? had.pos.z : num(req, "z") }, radius };
+    }
+    if (!deny.length && pvp === null && heal === null && !calm) throw new OpError("a zone refuses at least one action, is a safe or arena zone, heals or is calm");
+    // a zone that refuses nothing has no zone in Kiln.Gameplay: id 0
+    const id = deny.length ? (had?.id || 100 + this.zones.length + 1) : 0;
+    const z = { name, id, active: true, ...where, deny, owners, allowAdmins, kinds, pvp, base: altar, heal, calm };
+    this.zones = had ? this.zones.map((x) => (x === had ? z : x)) : [...this.zones, z];
+    this.say(`zone '${name}' set: ${altar ? `on the base of altar ${altar}` : `radius ${z.radius} m`}${pvp ? `, pvp ${pvp}` : ""}${heal !== null ? `, heals ${heal}% every 2 s` : ""}${calm ? ", calm" : ""}`);
     return this.op_zones_list();
   }
   op_zones_remove(req: Obj) {

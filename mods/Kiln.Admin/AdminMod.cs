@@ -76,6 +76,7 @@ public sealed class AdminMod : Mod
         if (_postOn) Context.Tick.Post -= OnPost;
         Ops.CreaturesUnload();  // the spawners' and raids' creatures go
         Ops.ProtectUnload();
+        Ops.ZoneEffectsUnload();  // calm zones' shelters end
         if (_restart is { Busy: true, Stopping: false })
         {
             Log.Warn("restart dropped: Kiln.Admin unloads before the countdown and the save were over");

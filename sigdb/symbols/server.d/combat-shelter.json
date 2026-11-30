@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.combat.shelter's buffs (dev.32 next patch) on enshrouded_server.exe (server 26430253, f0d824be...), shared with the client (26430625, 5d9ef2f1...: the same server-world code; its applyBuff is instruction for instruction the server's). Kiln's Before attachment on the game's applyBuff native (kiln.abilities' native_attach, no hook of its own) answers 'not applied' for an enemy's buff on a sheltered player. The native is found where the server world's setup registers it by hash (RegisterNative: lea r8 fn, mov edx 0x91f30b26, argc 5 at [rsp+0x20]); its body pins what the attachment reads and answers: the target is args[1] (a variable of the program's ImpactVariable layout, u16 offset at +0x0e, into the instance's data at NativeCtx+0x10), the source applyBuffCore gets is the iterator's entity (IterSelf of NativeCtx+0x30), and the value is 1 only when applyBuffCore applied (0 when it did not, error 0). Static RE only: docs/re/abilities.md section 13.",
+  "symbols": {
+    "@combat/shelter.ApplyBuff.register": {
+      "comment": "applyBuff (0x91f30b26, argc 5): server-world setup S 0x2371db (fn 0x17cb50), client 0x49f10b (fn 0x3db990)",
+      "find": [
+        {
+          "pattern": "48 8B 8F ?? ?? ?? ?? 4C 8D 05 {combat/shelter.ApplyBuff:rel32} BA 26 0B F3 91 C6 44 24 20 05"
+        }
+      ]
+    },
+    "@combat/shelter.ApplyBuff.args": {
+      "comment": "the arguments (S 0x17cb6c..0x17cc96): args = [rdx] (r9), the layout = [ctx] (r10), args[0] the buff reference and args[1] the target, each 0 when not connected (then error 0x18), else the variable at data ([ctx + ctx_data]) + layout[low 16 bits].offset (+var_offset); target 0 answers value 0 with no buff",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/shelter.ApplyBuff",
+            "size": 1072
+          },
+          "pattern": "4C 8B 0A 45 33 F6 4D 8B 10 49 8B F8 41 B8 18 00 00 00 4C 8B E1 41 8B F0 41 8B 01 85 C0 41 0F 45 F6"
+        },
+        {
+          "scope": {
+            "symbol": "combat/shelter.ApplyBuff",
+            "size": 1072
+          },
+          "pattern": "41 8B 41 {combat/shelter.target_arg:d8} 45 8B D8 85 C0 48 89 9C 24 ?? ?? ?? ?? 45 0F 45 DE 75 05 49 8B DE EB 14 0F B7 C0 48 8D 0C 40 41 0F B7 5C CA {combat/shelter.var_offset:d8} 48 03 5F {combat/shelter.ctx_data:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "combat/shelter.ApplyBuff",
+            "size": 1072
+          },
+          "pattern": "40 84 F6 0F 85 ?? ?? ?? ?? 45 84 DB 0F 85 ?? ?? ?? ?? 8B 1B 85 DB 0F 84"
+        }
+      ]
+    },
+    "@combat/shelter.ApplyBuff.core": {
+      "comment": "the application (S 0x17cef0..0x17cf3f): applyBuffCore(out, target (ebx), source = *IterSelf([[ctx + ctx_iter]]), BuffType*, context); error 0, value 1 when its result byte is 0 (applied), value 0 otherwise",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/shelter.ApplyBuff",
+            "size": 1072
+          },
+          "pattern": "48 8B 4F {combat/shelter.ctx_iter:d8} 48 8D 95 ?? ?? ?? ?? 48 8B 09 E8 {combat/shelter.IterSelf:rel32} 48 8D 4D ?? 4C 8B CE 48 89 4C 24 20 8B D3 48 8D 4C 24 ?? 44 8B 00 E8 {combat/shelter.ApplyBuffCore:rel32} 0F B6 44 24 ?? 85 C0 45 88 34 24 49 8B C4 45 89 74 24 04 74 07 45 88 74 24 08 EB ?? 41 C6 44 24 08 {combat/shelter.applied:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "combat/shelter.target_arg": {
+      "min_votes": 1
+    },
+    "combat/shelter.var_offset": {
+      "min_votes": 1
+    },
+    "combat/shelter.ctx_data": {
+      "min_votes": 1
+    },
+    "combat/shelter.ctx_iter": {
+      "min_votes": 1
+    },
+    "combat/shelter.applied": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "combat.shelter.buffs": {
+      "comment": "kiln.combat.shelter: a Before attachment on applyBuff (kiln.abilities) drops a buff whose creature (the source's ImpactHierarchy root, else the source) is not on the players' side on a sheltered player; kiln.combat checks the captured layout (target_arg 4, var_offset 0x0e, ctx_data 0x10, ctx_iter 0x30, applied 1) at its load",
+      "symbols": [
+        "combat/shelter.ApplyBuff",
+        "combat/shelter.IterSelf",
+        "combat/shelter.ApplyBuffCore",
+        "@combat/shelter.ApplyBuff.args",
+        "@combat/shelter.ApplyBuff.core"
+      ],
+      "constants": [
+        "combat/shelter.target_arg",
+        "combat/shelter.var_offset",
+        "combat/shelter.ctx_data",
+        "combat/shelter.ctx_iter",
+        "combat/shelter.applied"
+      ]
+    }
+  }
+}

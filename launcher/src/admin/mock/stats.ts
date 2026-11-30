@@ -85,14 +85,8 @@ export function installStats(w: MockWorld) {
     },
     op_progression_rules_get: () => ({ ...rules, running: { levelCap: 40, skillPointsPerLevel: 1 }, skillCostNote: "" }),
     op_progression_rules_set: (req: Obj) => { for (const k of ["levelCap", "skillPointsPerLevel", "skillCost"]) if (k in req) rules[k] = req[k]; return (W as Any).op_progression_rules_get(req); },
+    // (bases_list and PvP: ./protect.ts)
     op_teams_list: () => [{ id: "t-ember", name: "Ember Guard", color: "#e5530a", friendlyFire: false, members: ["76561198000000102"], leaders: ["76561198000000102"], names: {}, online: null, createdBy: null }],
-    // the fixture's first base (two altars, one base) belongs to that team and is protected
-    op_bases_list: () => [{
-      id: "6f1c2a90-0000-4000-8000-000000000001", present: true, key: "6f1c2a90-0000-4000-8000-000000000001", name: "Brannoc's hall",
-      altars: [{ entity: 5101, id: "6f1c2a90-0000-4000-8000-000000000001" }, { entity: 5102, id: "6f1c2a90-0000-4000-8000-000000000002" }],
-      team: "t-ember", players: [], founder: null, zone: null,
-      protect: { on: true, build: true, kinds: ["door", "container"], transfer: true, altar: true, allowAdmins: true },
-    }],
     tallyTopic: () => ({ at: Date.now(), since, rows: JSON.parse(JSON.stringify(rows)) }),
   });
   // the players op and the state push carry the new fields: a user group with its rights, the second player in a team with a power on

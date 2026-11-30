@@ -72,6 +72,7 @@ const MAY_NAME: Record<string, string> = {
   "admin/pages/AdminBasesPage.tsx": "a Kilnwarden-only page: routed only where pageListed(\"bases\")",
   "admin/map/MapView.tsx": "the map's places, base overlay and team dots: each asks useHostOp / hostHasFeature first",
   "admin/pages/AdminZonesPage.tsx": "its new fields come only from useProtectFeatures (the host's setProtectFeaturesShown)",
+  "admin/pages/zones/ZoneKinds.tsx": "the zone presets' tiles: mounted by the Zones page and the map's zone form only where useProtectFeatures() says so; its PvP note asks useHostOp(\"pvp_get\") and (\"pvp_set\")",
   "admin/pages/AdminPlayersPage.tsx": "useHostOp(\"powers_get\") with hostHasFeature(\"powers\") mounts the Powers panel",
   "admin/pages/AdminItemsPage.tsx": "useHostOp(\"item_edits_list\") / (\"progression_rules_get\") with hostHasFeature decide the Edits and Progression tabs",
   "admin/pages/players/PowersPanel.tsx": "mounted by the Players page only for hostHasFeature(\"powers\")",
@@ -125,6 +126,31 @@ describe("no page reaches a Kilnwarden-only op around the gate", () => {
     expect(source("admin/pages/AdminZonesPage.tsx")).toContain("useProtectFeatures()");
     expect(source("admin/api/protect-admin.ts")).toContain("let featuresShown = false;");
     expect(source("admin/api/protect-admin.ts")).toMatch(/return featuresShown && has;/);
+  });
+
+  test("the zone presets, kinds and effects wait for the host too: the Kiln Launcher's zone forms are as they were", () => {
+    // the Zones page: the tiles, the kinds' badges and the heal and calm fields only where `extended`
+    const zones = source("admin/pages/AdminZonesPage.tsx");
+    expect(zones).toContain("const extended = useProtectFeatures();");
+    expect(zones).toContain('kind={extended ? kind : "custom"} tiles={extended && tiles}');
+    expect(zones).toContain("zoneEffectsOf(extended ? g : null)");
+    expect(zones).toContain("zoneArgs(form, extended, effects.list)");
+    // the map: the preset form, the kinds' colours and words, no radius to change on a base's zone
+    const map = source("admin/map/MapView.tsx");
+    expect(map).toContain("const zoneKinds = useProtectFeatures();");
+    expect(map).toMatch(/form: zoneKinds\s*\? <ZonePresetForm /);
+    expect(map).toContain(": <ZoneMapForm ");
+    expect(map).toContain("sub: zoneKinds ? zoneSummary(z) : t(\"admin.map.zoneSub\"");
+    expect(map).toContain("...(zoneKinds && z.base ? [] : [{ t: t(\"admin.map.changeRadius\")");
+    // only those two mount the tiles; the tiles' PvP note asks the session for both of its ops
+    const users = files.filter(([, text]) => /<ZoneKindTiles\b/.test(text)).map(([p]) => p).sort();
+    expect(users).toEqual(["admin/map/MapView.tsx", "admin/pages/AdminZonesPage.tsx"]);
+    const kinds = source("admin/pages/zones/ZoneKinds.tsx");
+    expect(kinds).toContain('useHostOp("pvp_get")');
+    expect(kinds).toContain('useHostOp("pvp_set")');
+    expect(kinds).toContain("enabled: has");
+    // the altars by base on the map come from bases_list, which only Kilnwarden asks for
+    expect(map).toContain("altarGroups(altars, hasBases ? basesQ.data : null)");
   });
 
   // A moderator's session lists the deck-out's lists and none of its changes (Kilnwarden's KapPolicy: views Moderator, writes

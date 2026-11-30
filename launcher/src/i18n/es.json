@@ -207,6 +207,7 @@
       "radiusRange": "Radio: de 1 a 2000 m.",
       "pickDeny": "Elige lo que la zona prohíbe: {actions}.",
       "ownersMax": "Como máximo 64 propietarios.",
+      "healRange": "Curación: de {min} a {max} % de la salud de un jugador cada 2 s.",
       "centreFromMap": "Centro tomado del mapa",
       "centreFromMapDetail": "Ponle nombre a la zona y elige lo que prohíbe.",
       "saved": "{name} guardada",
@@ -257,7 +258,47 @@
       "addOwner": "Añadir un propietario por SteamID64",
       "adminsToo": "Los administradores también pueden actuar dentro",
       "saveZone": "Guardar zona",
-      "addZone": "Añadir zona"
+      "addZone": "Añadir zona",
+      "pvp": {
+        "safe": "Zona segura",
+        "arena": "Zona PvP"
+      },
+      "kind": {
+        "label": "Tipo de zona",
+        "pvpText": "Los jugadores pueden luchar entre sí aquí. Nada más cambia.",
+        "safeBoth": "Sin PvP. Cura a los jugadores dentro; los enemigos los dejan en paz.",
+        "safeHeal": "Sin PvP. Cura a los jugadores dentro.",
+        "safeCalm": "Sin PvP. Los enemigos dejan en paz a los jugadores dentro.",
+        "safePlain": "Sin PvP: los jugadores no pueden hacerse daño aquí.",
+        "custom": "Personalizada",
+        "customText": "Elige tú qué prohíbe la zona, de quién es y todo lo demás.",
+        "advanced": "Avanzado…"
+      },
+      "fx": {
+        "title": "Para los jugadores dentro",
+        "heal": "Curar a los jugadores dentro",
+        "healHint": "{n} % de su salud cada 2 s",
+        "healRate": "Salud recuperada cada 2 s",
+        "calm": "Los enemigos dejan en paz a los jugadores",
+        "calmHint": "También los jefes. Los enemigos siguen apareciendo.",
+        "calmOff": "Ahora mismo no se mantiene alejados a los enemigos aquí.",
+        "calmOffWhy": "Ahora mismo no se mantiene alejados a los enemigos aquí: {reason}",
+        "heals": "cura",
+        "healsRate": "cura {n} %",
+        "calms": "tranquila",
+        "calmIdle": "tranquila (no funciona)",
+        "followsBase": "sigue una base",
+        "refuses": "prohíbe {deny}",
+        "refusesNothing": "Nada"
+      },
+      "pvpNote": {
+        "off": "El PvP está desactivado en este servidor, así que aquí aún no puede luchar nadie.",
+        "offAsk": "El PvP está desactivado en este servidor, así que aquí aún no puede luchar nadie. Un administrador puede permitirlo en la página “{page}”.",
+        "allow": "Permitir PvP en las zonas PvP",
+        "allowed": "El PvP ya está permitido en las zonas PvP.",
+        "everywhere": "El PvP está activado en todas partes, así que esta zona no cambia nada ahora. Cuenta cuando el PvP está en “{mode}”.",
+        "unavailable": "El PvP no se puede activar aquí: {reason}"
+      }
     },
     "history": {
       "waypointName": "Nombres de puntos de ruta: de 1 a 40 caracteres.",
@@ -629,7 +670,11 @@
       "showEnemies": "Mostrar enemigos a menos de 80 m de cada jugador (consulta al servidor cada 5 s)",
       "route": "Ruta",
       "clearRoute": "Borrar ruta",
-      "routeEmpty": "Haz clic en un marcador o en el mapa y elige “Ruta …” para medir la distancia desde un jugador o un punto."
+      "routeEmpty": "Haz clic en un marcador o en el mapa y elige “Ruta …” para medir la distancia desde un jugador o un punto.",
+      "altarOfBase": "{base} · altar {n} de {of}",
+      "showBase": "Mostrar base",
+      "altarsOther": "Otros Altares de la Llama",
+      "dragHandle": "O arrastra el tirador en el mapa."
     },
     "pick": {
       "rawToggle": "Avanzado: pegar un id sin procesar",
@@ -1239,6 +1284,17 @@
       "what": "Qué",
       "checkMore": "Comprobar…",
       "noNodes": "No hay nodos registrados"
+    },
+    "bases": {
+      "altarsCount": {
+        "one": "{count} altar",
+        "other": "{count} altares"
+      },
+      "altarsOf": "Altares de la Llama de {name}",
+      "altarN": "Altar de la Llama {n}/{of}",
+      "altarLevel": "Nivel {level}",
+      "altarsNoList": "Las posiciones y los niveles vienen con la lista de Altares de la Llama: hace falta Kiln {version} o posterior en el servidor y un rol que pueda leerla.",
+      "sortByName": "Ordenar por nombre"
     }
   },
   "deck": {

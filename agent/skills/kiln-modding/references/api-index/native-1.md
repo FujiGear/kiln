@@ -283,6 +283,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat_hostility.h `KilnCombatHostilityApi.census` @56 `0.2.30` — Census of the wrapped natives' callers (labs, docs/re/admin-protect.md 1.2): on = 1 starts it (clears the...
 - kiln_combat_hostility.h `KilnCombatHostilityApi.census_rows` @64 `0.2.30` — Copies up to 'capacity' rows; *out_count = how many there are (BUFFER_TOO_SMALL when more than capacity).
 
+## services/kiln_combat_shelter.h — service `kiln.combat.shelter`
+### KilnCombatShelterApi — 56 bytes
+- kiln_combat_shelter.h `KilnCombatShelterApi.hold` @8 `upcoming` — tick.
+- kiln_combat_shelter.h `KilnCombatShelterApi.release` @16 `upcoming` — any thread.
+- kiln_combat_shelter.h `KilnCombatShelterApi.release_owner` @24 `upcoming` — any thread.
+- kiln_combat_shelter.h `KilnCombatShelterApi.sheltered` @32 `upcoming` — any thread.
+- kiln_combat_shelter.h `KilnCombatShelterApi.list` @40 `upcoming` — any thread.
+- kiln_combat_shelter.h `KilnCombatShelterApi.status` @48 `upcoming` — any thread.
+
 ## services/kiln_component_changes.h — service `kiln.component_changes`
 ### KilnComponentChangesApiV1 — 144 bytes
 - kiln_component_changes.h `KilnComponentChangesApiV1.attach` @8 `0.2.4`

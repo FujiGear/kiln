@@ -145,6 +145,14 @@
 .ka-grave svg { width: 100%; height: 100%; fill: none; stroke: #d9ccef; stroke-width: 1.8; padding: 3px; }
 .ka-zone span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 500 15px var(--k-font-ui); color: var(--k-ok); cursor: pointer;
   text-shadow: 0 0 3px #000, 0 0 6px #000; }
+/* Kilnwarden: a zone in its kind's colour, its kind's mark before its name (engine.ts ZONE_COLOR, ZONE_MARK): a PvP
+   zone's ember, a safe zone's green, any other protection zone's blue; one that is not active in ash */
+.ka-zone-pvp span { color: #ffb27a; }
+.ka-zone-safe span { color: #a5ecbd; }
+.ka-zone-plain span { color: #b4d5f2; }
+.ka-zone.off span { color: var(--k-text-2); }
+.ka-zone svg { display: inline-block; width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round;
+  stroke-linejoin: round; filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000); }
 /* Flame Altars (altars_list): a flame in ember with its name in the build zones' blue; abandoned ones in ash. The Live
    tab's legend uses the same marks. */
 .ka-altar svg { width: 20px; height: 20px; fill: #ff9a3c; stroke: #1a0a04; stroke-width: 1.6; filter: drop-shadow(0 0 4px rgba(255, 140, 60, .7)); }
@@ -159,9 +167,30 @@
 .ka-key-zone { display: inline-block; width: 12px; height: 12px; flex: none; border: 1.5px solid #7cc6ff; background: rgba(124, 198, 255, .12); }
 .ka-key-zone.off { border: 1.5px dashed #94857a; background: rgba(148, 133, 122, .12); }
 .ka-map-warn { color: var(--k-warn); }
-/* a zone draft's radius handle (MapEngine.setDraft): drag it to size the zone */
-.ka-zone-handle { border-radius: 50%; background: #f9c74f; box-shadow: 0 0 0 2px #0b0806, 0 0 8px rgba(249, 199, 79, .8); cursor: ew-resize; }
+/* a zone draft's radius handle (MapEngine.setDraft): drag it to size the zone; in the picked kind's colour (--zc) */
+.ka-zone-handle { --zc: #f9c74f; border-radius: 50%; background: var(--zc); box-shadow: 0 0 0 2px #0b0806, 0 0 8px color-mix(in srgb, var(--zc) 80%, transparent); cursor: ew-resize;
+  transition: background .2s, box-shadow .2s; }
 .ka-map-draghint { margin: 0; font-size: 14px; }
+/* Kilnwarden's zone form in a spot's menu: wide enough for the kinds' tiles, never wider than the map; a picked tile's
+   switches start at its edge (no room to stand under its words) */
+.ka-map-menu:has(.ka-map-zoneform) { width: 364px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.ka-map-zoneform .ka-zkind-head { padding: 9px 10px; gap: 10px; }
+.ka-map-zoneform .ka-zkind-icon { width: 38px; height: 38px; border-radius: 11px; }
+.ka-map-zoneform .ka-zkind-text b { font-size: 17.5px; }
+.ka-map-zoneform .ka-zkind-text small { font-size: 14.5px; }
+.ka-map-zoneform .ka-zkind-more { padding: 0 10px 10px; }
+.ka-map-advanced, .ka-map-zonego { animation: ka-rise .18s var(--k-out) backwards; }
+/* the Live tab's altars by base (Kilnwarden): the base's name, how many altars, "Show base"; its altars under it */
+.ka-map-base { margin-top: 8px; border-radius: var(--k-radius-s); box-shadow: inset 0 0 0 1px var(--k-line); padding: 2px 6px 2px 8px; }
+.ka-map-basehead { display: flex; align-items: center; gap: 8px; min-height: 32px; min-width: 0; }
+.ka-map-basehead b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 16px; color: var(--k-head); }
+.ka-map-basehead small { flex: none; color: var(--k-text-2); font-size: 14px; }
+.ka-map-base .ka-map-lrow:last-child { box-shadow: none; }
+/* a Flame Altar asked for from the Bases page ("Show on the map"): its flame beats for a few seconds */
+.ka-altar.flash svg { animation: ka-altar-flash .8s ease-in-out 5; }
+.ka-altar.flash span { color: #fff3e4; }
+@keyframes ka-altar-flash { 50% { transform: scale(1.7); filter: drop-shadow(0 0 10px #ffd08a) drop-shadow(0 0 4px #ff9a3c); } }
+@media (prefers-reduced-motion: reduce) { .ka-altar.flash svg, .ka-map-advanced, .ka-map-zonego, .ka-zone-handle { animation: none; transition: none; } }
 .ka-flash { animation: ka-flash 1s ease-in-out infinite; }
 @keyframes ka-flash { 50% { stroke-opacity: .25; } }
 @media (max-width: 1000px) { .ka-map-side { width: 270px; } .ka-map-results { right: 0; } }
