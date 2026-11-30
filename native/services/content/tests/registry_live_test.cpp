@@ -174,6 +174,8 @@ struct GdSectionFake {
     std::map<std::pair<uint32_t, std::string>, std::vector<GdValueSlot>> events;
 };
 std::map<uint32_t, GdSectionFake> g_gd_sections;  // by section
+// gd_value_slot records the game's per-leaf path for gd_export (gamedata_packs.cpp value_slot / SlotInfo).
+std::map<uintptr_t, std::string> g_gd_slot_paths;
 bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, Entry* out) {
     const auto s = g_gd_sections.find(section);
     if (s == g_gd_sections.end()) return false;
@@ -186,6 +188,7 @@ bool gd_value_slot(uint32_t section, const Entry& e, const std::string& path, Gd
     if (f.absent.count({e.id, path})) return out->absent = true, *why = "no component " + path, false;
     const auto it = f.slots.find({e.id, path});
     if (it == f.slots.end()) return *why = "the template has no member " + path, false;
+    g_gd_slot_paths[it->second.addr] = path;
     return *out = it->second, true;
 }
 bool gd_shown_config(uint32_t section, const Entry& e, const std::string& configs, std::string* path, std::string* why) {
@@ -318,6 +321,7 @@ void world() {
     g_runtime_asked = 0;
     g_stage_extra = {};
     g_generations.clear();
+    g_gd_slot_paths.clear();
     g_write_limits.clear(); g_before_write = {}; g_after_each_write = {}; g_fail_addrs.clear(); g_integer_impacts.clear();
     g_registry_type_size = [](const char* q) -> uint32_t { return std::string(q) == "keen::KnowledgeQueryData" ? 12u : 0u; };
     std::string e;

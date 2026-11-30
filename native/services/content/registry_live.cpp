@@ -278,6 +278,7 @@ uint32_t gd_section_of(const std::string& registry) {
     if (registry == "storage") return KILN_GD_TEMPLATES;    // dev.32 R3c: a container's template (areaDeposit)
     if (registry == "spawns") return KILN_GD_TEMPLATES;     // round 3 (the Gate, G11): a natural spawner's template (RandomSpawner)
     if (registry == "movement") return KILN_GD_TEMPLATES;   // 0.2.0-dev.32.1: a player template (step heights, fall damage, discovery range)
+    if (registry == "balance") return KILN_GD_BALANCE;      // the world's resident BalancingTable, never an asset override
     return 0;
 }
 const char* entry_word(const std::string& registry) {
@@ -291,6 +292,7 @@ const char* entry_word(const std::string& registry) {
     if (registry == "storage") return "container";
     if (registry == "spawns") return "spawner";  // round 3 (G11)
     if (registry == "movement") return "player template";  // 0.2.0-dev.32.1
+    if (registry == "balance") return "balance table";
     return "entry";
 }
 // the entries of a registry, said in a refusal ("only some <entries> have one"): its name, or the word for one entry in plural
@@ -1601,6 +1603,64 @@ void bind_section_impact(const std::shared_ptr<Binding>& b, const GdValueSlot& s
     put_at(b, s.kind, s.id, -1, -1, s.tip, 4, std::move(tip));
 }
 
+// balance's scalar lists (inline u32 XP values, BlobArray u8 altar limits): only indexed values change, never a header.
+// Project each element's chain onto its own scalar: the store supplies its below-band bytes, and scalar range/encoding
+// failures refuse rather than being silently skipped by evaluate's whole-list element_step.
+void bind_section_scalar_list(const std::shared_ptr<Binding>& b, uint32_t section, const std::vector<const ChainRow*>& rows) {
+    const std::string& path = b->row->paths[0];
+    uint32_t n = 0;
+    std::string why;
+    if (!gd_list_size(section, b->entry, path, &n, &why)) {
+        LOGD("registry (live): %s: %s", b->ref.text().c_str(), why.c_str());
+        return refuse_mapping(b->ref, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, path);
+    }
+    for (const ChainRow& row : b->rows) {
+        if (!g.reading && (!row.element.on || !row.element.leaf.empty()))
+            return (void)fail(b, std::string("the ") + entry_word(b->ref.registry) + " keeps its " + b->ref.field + " (only indexed values change)");
+        if (row.element.on && !row.element.all && row.element.index >= n)
+            return (void)fail(b, b->ref.field + " has no element " + std::to_string(row.element.index) + " here (it has " + std::to_string(n) + ")");
+    }
+    std::vector<GdValueSlot> slots(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        if (!section_slot(b, section, rows, path + "[" + std::to_string(i) + "]", &slots[i])) return;
+        if (slots[i].f.ref || slots[i].f.vt == KILN_CV_GUID)
+            return refuse_mapping(b->ref, rows, std::string("the game's value of this field is not a plain value on this game build") + kMappingUpdate, path);
+    }
+    FieldSpec element = b->spec;
+    element.type = b->spec.element, element.name = b->ref.field + "[]", element.element_fields.clear();
+    std::vector<LiveSlot> live;
+    std::vector<Field> fs;
+    for (uint32_t i = 0; i < n; ++i) {
+        const GdValueSlot& s = slots[i];
+        std::vector<ChainRow> projected;
+        for (const ChainRow& row : b->rows) {
+            if (!row.element.on || (!row.element.all && row.element.index != i)) continue;
+            ChainRow scalar = row;
+            scalar.element = {}, scalar.element_spec.reset();
+            if (scalar.game_base.kind == Value::List && i < scalar.game_base.list.size()) {
+                Value base = scalar.game_base.list[i];
+                scalar.game_base = std::move(base);
+            }
+            projected.push_back(std::move(scalar));
+        }
+        const Field f = s.f;
+        LayerEval ev = [b, f, element, projected = std::move(projected)](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+            const Value v = registry::evaluate(projected, to_kiln(f, nullptr, element, below), element);
+            if (!in_range(element, v, why) || !to_game(f, nullptr, element, v, out, why, kiln_field_name(b->ref) + "[]")) return fail(b, *why);
+            return true;
+        };
+        // A leaf slot (sub -1), named by gd_value_slot's exact [i] path, so gd_export emits scalar metadata, not a list header.
+        if (!put_at(b, s.kind, s.id, s.field, -1, s.addr, f.bytes, std::move(ev))) return (void)fail(b, "an element is not readable");
+        live.push_back({s.addr, f.bytes}), fs.push_back(f);
+    }
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, std::move(live),
+        [fs = std::move(fs), element](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> {
+            std::vector<Value> values;
+            for (size_t i = 0; i < fs.size(); ++i) values.push_back(to_kiln(fs[i], nullptr, element, bytes[i].data()));
+            return Value::of_list(std::move(values));
+        }});
+}
+
 // arsenals.attacks: a list of structs whose leaves are the element rows ("attacks[].chance"); the list keeps its elements
 // (an arsenal's attacks are not added or removed live), each leaf a slot of its own.
 void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, const rmap::RegistryMap& rm, const std::vector<const ChainRow*>& rows) {
@@ -2112,7 +2172,10 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
             return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build: it is not a number there") + kMappingUpdate, member0);
         return bind_section_impact(b, s);
     }
-    if (rw.conv == "list") return bind_section_list(b, section, rm->second, rows);
+    if (rw.conv == "list") {
+        if (section == KILN_GD_BALANCE && b->spec.element != FieldType::Struct) return bind_section_scalar_list(b, section, rows);
+        return bind_section_list(b, section, rm->second, rows);
+    }
     if (rw.conv == "eventTime") {  // abilities.timing.*: the first event of a kind and every event of that kind at its moment
         std::vector<GdValueSlot> slots;
         std::string why;

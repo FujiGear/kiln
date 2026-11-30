@@ -699,6 +699,261 @@ void ability_length_read_write_revert() {
     check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(CAST_LENGTH) == 2'083'000'000ll, "revert");
 }
 
+// live-balance 2: synthetic now-timing schema/mappings only. The committed balance rows remain boot/restart.
+constexpr size_t BALANCE_AT = 0x58000, ALTARS_AT = BALANCE_AT + 0x300;
+constexpr uint32_t BALANCE_ID = 0xba1a0001, GD_BALANCE = 16 + KILN_GD_BALANCE;
+const std::string balance = R"("registry":"balance","select":"game:balance",)";
+struct BalanceScalar { const char* field; size_t offset; bool floating; };
+const BalanceScalar balance_scalars[] = {
+    {"xpCurve.start", 0x74, false}, {"xpCurve.end", 0x78, false}, {"xpCurve.levelMax", 0x0c, false},
+    {"xpCurve.seed", 0xd4, false}, {"xpCurve.fromKnowledge", 0x80, false}, {"levelCap", 0x10, false},
+    {"skillPointsPerLevel", 0xb4, false}, {"fogResistance.base", 0x64, false}, {"fogResistance.perFlameLevel", 0x68, false},
+    {"durability.start", 0x234, true}, {"durability.growth", 0x238, true},
+    {"rarityDurability.common", 0x220, true}, {"rarityDurability.uncommon", 0x224, true}, {"rarityDurability.rare", 0x228, true},
+    {"rarityDurability.epic", 0x22c, true}, {"rarityDurability.legendary", 0x230, true},
+    {"socketChance.common", 0x1ec, true}, {"socketChance.uncommon", 0x1f0, true}, {"socketChance.rare", 0x1f4, true},
+    {"socketChance.epic", 0x1f8, true}, {"socketChance.legendary", 0x1fc, true},
+    {"unlockCost.seed", 0xe0, false}, {"unlockCost.creep", 0xe4, true}, {"unlockCost.weapons", 0xf0, true},
+    {"unlockCost.armor", 0xf4, true}, {"unlockCost.rings", 0xf8, true},
+};
+std::vector<uint8_t> balance_bytes() { return {g_arena + BALANCE_AT, g_arena + BALANCE_AT + 0x400}; }
+std::string balance_edit(const std::string& field, const std::string& op) {
+    return "[{" + balance + "\"field\":\"" + field + "\",\"op\":" + op + "}]";
+}
+void balance_fresh() {
+    gd_world();
+    auto schema = std::make_shared<registry::Schema>(registry_schema());
+    auto maps = std::make_shared<registry::map::RegMap>(*g_regmap);
+    RegistryLive in;
+    in.schema = schema, in.regmap = maps;
+    in.on_world_thread = [](uint32_t) { return true; };
+    in.generations = {{"new", 1}};
+    in.base = gd_base();
+    in.ids["balance|game:balance"] = "82706b40-61b1-4b8f-8b23-dcec6971bda1";
+    registry::BaseModel::Entry base_balance;
+    base_balance.id = "game:balance";
+    GdSectionFake& B = g_gd_sections[KILN_GD_BALANCE];
+    B = {};
+    Entry entry;
+    entry.id = BALANCE_ID, entry.addr = A(BALANCE_AT), entry.name = "Balance";
+    B.entries[in.ids.at("balance|game:balance")] = entry;
+    int32_t field_index = 100;
+    auto activate = [&](const std::string& field) -> registry::FieldSpec& {
+        auto& spec = schema->registries.at("balance").fields.at(field);
+        spec.applies = registry::Applies::Now;
+        maps->registries.at("balance").rows.at(field).backend = registry::map::Backend::Live;
+        in.decoded.insert("balance." + field);
+        return spec;
+    };
+    for (const auto& leaf : balance_scalars) {
+        activate(leaf.field);
+        const auto& row = maps->registries.at("balance").rows.at(leaf.field);
+        Field f = fld(row.paths.at(0).c_str(), 0, 4, leaf.floating ? KILN_CV_FLOAT : KILN_CV_INT);
+        B.slots[{BALANCE_ID, row.paths.at(0)}] = slot(A(BALANCE_AT + leaf.offset), f, GD_BALANCE, BALANCE_ID, field_index++);
+        if (leaf.floating) mem<float>(BALANCE_AT + leaf.offset, 1.0f);
+        else mem<uint32_t>(BALANCE_AT + leaf.offset, 10);
+        base_balance.fields[leaf.field] = leaf.floating ? registry::Value::number(1) : registry::Value::integer(10);
+    }
+    for (const auto& [field, path, n, data, width] : {
+             std::tuple{"xpPerLevel", "experienceNeedPerLevel", 5u, BALANCE_AT + 0x1d8, uint8_t(4)},
+             std::tuple{"altarsPerFlameLevel", "altarsPerFlameLevel", 8u, ALTARS_AT, uint8_t(1)}}) {
+        auto& spec = activate(field);
+        // Broader synthetic constraints exercise the live binder's physical bounds and length checks, not the IR's guards.
+        spec.ops = registry::FieldOps::Any, spec.fixed_length = 0, spec.length_field.clear(), spec.min.reset(), spec.max.reset();
+        B.lists[{BALANCE_ID, path}] = n;
+        std::vector<registry::Value> values;
+        for (uint32_t i = 0; i < n; ++i) {
+            const std::string member = std::string(path) + "[" + std::to_string(i) + "]";
+            Field f = fld(member.c_str(), 0, width, KILN_CV_INT);
+            B.slots[{BALANCE_ID, member}] = slot(A(data + i * width), f, GD_BALANCE, BALANCE_ID, field_index++);
+            if (width == 4) mem<uint32_t>(data + i * width, 100 * (i + 1));
+            else mem<uint8_t>(data + i, i);
+            values.push_back(registry::Value::integer(width == 4 ? 100 * (i + 1) : i));
+        }
+        base_balance.fields[field] = registry::Value::of_list(std::move(values));
+    }
+    mem<int32_t>(BALANCE_AT + 0x1b8, ALTARS_AT - (BALANCE_AT + 0x1b8));
+    mem<uint32_t>(BALANCE_AT + 0x1bc, 8);
+    in.base.registries["balance"] = {base_balance};
+    // Reload replaces content of mods known at the start; adding a previously unknown mod correctly needs a restart.
+    for (const char* mod : {"old", "new"}) {
+        registry::ModInput input;
+        input.id = mod, input.generation = std::string(mod) == "new" ? 1 : 0;
+        in.mods.push_back(std::move(input));
+    }
+    in.result = registry::compose(*schema, in.base, {}, in.mods);
+    in.report = [](const registry::Result& r, bool) { g_last_report = r, ++g_reports; };
+    registry_live_install(std::move(in));
+    registry_live_world_begin();
+    apply_registry_files({});  // the first pack application consumes the staged result; later calls are reloads
+}
+void balance_all_scalar_rows_read_write_revert() {
+    for (const auto& leaf : balance_scalars) {
+        balance_fresh();
+        const auto original = balance_bytes();
+        check(num(read("balance", "game:balance", leaf.field)) == (leaf.floating ? 1 : 10), std::string(leaf.field) + " reads the resident scalar");
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "old", balance_edit(leaf.field, leaf.floating ? "0.5" : "20"));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied &&
+                  (leaf.floating ? at<float>(BALANCE_AT + leaf.offset) == 0.5f : at<uint32_t>(BALANCE_AT + leaf.offset) == 20),
+              std::string(leaf.field) + " writes its scalar: " + reply.reason);
+        registry_live_revert(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && balance_bytes() == original, std::string(leaf.field) + " restores every table byte");
+    }
+}
+void balance_scalar_set_add_mul() {
+    for (const auto& [field, offset, floating] : {std::tuple{"durability.start", size_t(0x234), true}, std::tuple{"levelCap", size_t(0x10), false},
+                                                std::tuple{"skillPointsPerLevel", size_t(0xb4), false}})
+        for (const auto& [op, expected] : {std::pair{"3", 3.0}, {R"({"add":2})", floating ? 3.0 : 12.0}, {R"({"mul":4})", floating ? 4.0 : 40.0}}) {
+            balance_fresh();
+            const bool byte_scalar = std::string(field) == "skillPointsPerLevel";
+            if (byte_scalar) {
+                // A synthetic u8 scalar checks the existing scalar binder's reflected width too.
+                g_gd_sections[KILN_GD_BALANCE].slots.at({BALANCE_ID, "skillPointsPerLevel"}).f.bytes = 1;
+                mem<uint8_t>(BALANCE_AT + offset + 1, 0xa5);
+            }
+            RegistryLiveReply reply;
+            const auto h = begin_change(71, "old", balance_edit(field, op));
+            registry_live_commit(71, h, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Applied &&
+                      (floating ? at<float>(BALANCE_AT + offset) == expected : byte_scalar ? at<uint8_t>(BALANCE_AT + offset) == expected :
+                                                                                         at<uint32_t>(BALANCE_AT + offset) == expected),
+                  std::string(field) + " set/add/mul: " + reply.reason);
+            if (byte_scalar) check(at<uint8_t>(BALANCE_AT + offset + 1) == 0xa5, "a u8 scalar does not overwrite its neighbor");
+            registry_live_revert(71, h, &reply);
+        }
+}
+void balance_scalar_lists_and_export_paths() {
+    balance_fresh();
+    const auto original = balance_bytes();
+    RegistryLiveReply reply;
+    const auto h = begin_change(71, "old", "[{" + balance + R"("field":"xpPerLevel[2]","op":1234},{)" + balance +
+                                          R"("field":"altarsPerFlameLevel[3]","op":200}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<uint32_t>(BALANCE_AT + 0x1e0) == 1234 && at<uint8_t>(ALTARS_AT + 3) == 200,
+          "both scalar list element widths are written by index: " + reply.reason);
+    check(read("balance", "game:balance", "xpPerLevel") == "[100,200,1234,400,500]" &&
+              read("balance", "game:balance", "altarsPerFlameLevel[3]") == "200", "the decoded scalar lists read live");
+    check(at<int32_t>(BALANCE_AT + 0x1b8) == ALTARS_AT - (BALANCE_AT + 0x1b8) && at<uint32_t>(BALANCE_AT + 0x1bc) == 8,
+          "the blob header and length stay unchanged");
+    check(!store_has(A(BALANCE_AT + 0x1b8)) && !store_has(A(BALANCE_AT + 0x1bc)), "no header slot was created");
+    for (const auto& [at, path] : {std::pair{BALANCE_AT + 0x1e0, "experienceNeedPerLevel[2]"}, std::pair{ALTARS_AT + 3, "altarsPerFlameLevel[3]"}}) {
+        Slot s;
+        check(store_slot_copy(A(at), &s) && s.kind == GD_BALANCE && s.id == BALANCE_ID && s.field >= 0 && s.sub == -1 &&
+                  g_gd_slot_paths[A(at)] == path, std::string("per-leaf export metadata: ") + path);
+    }
+    registry_live_revert(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && balance_bytes() == original, "revert restores the table and list bytes");
+}
+void balance_generation_bands_and_removal() {
+    balance_fresh();
+    const auto original = balance_bytes();
+    RegistryLiveReply reply;
+    const auto high = begin_change(72, "new", "[{" + balance + R"("field":"levelCap","op":90},{)" + balance + R"("field":"xpPerLevel[1]","op":{"mul":2}}])");
+    registry_live_commit(72, high, &reply);
+    const auto low = begin_change(71, "old", "[{" + balance + R"("field":"levelCap","op":20},{)" + balance + R"("field":"xpPerLevel[1]","op":{"add":10}}])");
+    registry_live_commit(71, low, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<uint32_t>(BALANCE_AT + 0x10) == 90 && at<uint32_t>(BALANCE_AT + 0x1dc) == 420,
+          "the higher generation wins even when the older mod writes later: " + reply.reason);
+    Slot s;
+    check(store_slot_copy(A(BALANCE_AT + 0x1dc), &s) && s.layers.size() == 2 && is_registry_seq(s.layers[0].seq) && is_stack_seq(s.layers[1].seq),
+          "the scalar element has one evaluated layer in each band");
+    registry_live_revert(72, high, &reply);
+    check(at<uint32_t>(BALANCE_AT + 0x10) == 20 && at<uint32_t>(BALANCE_AT + 0x1dc) == 210, "removing the higher band restores the lower band");
+    registry_live_owner_gone(71);
+    registry_live_publish();
+    check(balance_bytes() == original, "owner removal restores the resident table's original bytes");
+}
+void balance_foreign_writer_is_kept_and_reported() {
+    balance_fresh();
+    RegistryLiveReply reply;
+    const auto h = begin_change(71, "old", "[{" + balance + R"("field":"levelCap","op":20},{)" + balance + R"("field":"xpPerLevel[2]","op":1234}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied, "the registry writes before the foreign writer");
+    mem<uint32_t>(BALANCE_AT + 0x10, 77), mem<uint32_t>(BALANCE_AT + 0x1e0, 7777);
+    registry_live_revert(71, h, &reply);
+    registry_live_publish();
+    check(at<uint32_t>(BALANCE_AT + 0x10) == 77 && at<uint32_t>(BALANCE_AT + 0x1e0) == 7777, "compare-before-write keeps the foreign scalar and list bytes");
+    check(reported("balance[game:balance].levelCap was written by another writer") && reported("balance[game:balance].xpPerLevel was written by another writer"),
+          "the foreign writes are reported in Kiln field names");
+}
+void balance_scalar_list_bounds() {
+    for (const auto& [field, at, wide, maximum] : {std::tuple{"xpPerLevel[0]", BALANCE_AT + 0x1d8, true, "4294967295"},
+                                                 std::tuple{"altarsPerFlameLevel[0]", ALTARS_AT, false, "255"}}) {
+        balance_fresh();
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "old", balance_edit(field, maximum));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && (wide ? ::at<uint32_t>(at) == UINT32_MAX : ::at<uint8_t>(at) == 255),
+              std::string(field) + " accepts the exact upper bound: " + reply.reason);
+        registry_live_revert(71, h, &reply);
+        const auto zero = begin_change(71, "old", balance_edit(field, "0"));
+        registry_live_commit(71, zero, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && (wide ? ::at<uint32_t>(at) == 0 : ::at<uint8_t>(at) == 0),
+              std::string(field) + " accepts zero: " + reply.reason);
+        registry_live_revert(71, zero, &reply);
+        for (const std::string& op : {std::string("-1"), std::string(wide ? "4294967296" : "256"), std::string(R"({"add":4294967296})")}) {
+            const auto original = balance_bytes();
+            const auto bad = begin_change(72, "bad", balance_edit(field, op));
+            registry_live_commit(72, bad, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("storage") != std::string::npos && balance_bytes() == original,
+                  std::string(field) + " refuses out-of-range values, never clamps: " + reply.reason);
+            registry_live_revert(72, bad, &reply);
+        }
+        const auto original = balance_bytes();
+        const auto huge = begin_change(72, "bad", balance_edit(field, R"({"add":1e100})"));
+        registry_live_commit(72, huge, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && balance_bytes() == original,
+              std::string(field) + " refuses arithmetic beyond even int64, never silently keeps the old value: " + reply.reason);
+        registry_live_revert(72, huge, &reply);
+    }
+}
+void balance_scalar_list_bad_index_and_length() {
+    for (const char* field : {"xpPerLevel", "altarsPerFlameLevel"}) {
+        balance_fresh();
+        const auto original = balance_bytes();
+        RegistryLiveReply reply;
+        const auto index = begin_change(71, "old", balance_edit(std::string(field) + "[99]", "42"));
+        registry_live_commit(71, index, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("element 99") != std::string::npos && balance_bytes() == original,
+              std::string(field) + " refuses an index past the end: " + reply.reason);
+        registry_live_revert(71, index, &reply);
+        const auto resize = begin_change(72, "bad", "[{" + balance + "\"field\":\"" + field + R"(","list":"clear"}])");
+        registry_live_commit(72, resize, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("keeps its " + std::string(field)) != std::string::npos &&
+                  balance_bytes() == original, std::string(field) + " refuses length changes in the binder: " + reply.reason);
+        registry_live_revert(72, resize, &reply);
+    }
+}
+void balance_manual_rollback_and_reload() {
+    balance_fresh();
+    const auto original = balance_bytes();
+    RegistryLiveReply reply;
+    const auto bad = begin_change(71, "old", "[{" + balance + R"("field":"levelCap","op":20},{)" + balance + R"("field":"altarsPerFlameLevel[0]","op":256}])");
+    registry_live_commit(71, bad, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && balance_bytes() == original, "a Manual refusal rolls back the other valid scalar too");
+    registry_live_revert(71, bad, &reply);
+    // A prior boot patch is the live original, and an older pack below the registry is the relative op's base.
+    mem<uint32_t>(BALANCE_AT + 0x1d8, 321);
+    uint8_t bytes[4]; const uint32_t packed = 400; std::memcpy(bytes, &packed, 4);
+    store_put(PACK, kPackSeq, GD_BALANCE, BALANCE_ID, 126, -1, A(BALANCE_AT + 0x1d8), 4, bytes, "older balance pack");
+    store_flush(nullptr);
+    g_files = {{"old/content/balance.json", R"({"registry":{"alter":[{"registry":"balance","select":"game:balance","field":"xpPerLevel[0]","op":{"add":10}}]}})"}};
+    const auto files = files_of({{"old", "old/content/balance.json"}});
+    apply_registry_files(files);
+    check(at<uint32_t>(BALANCE_AT + 0x1d8) == 410, "the indexed edit evaluates over the older pack");
+    g_files["old/content/balance.json"] = R"({"registry":{"alter":[{"registry":"balance","select":"game:balance","field":"xpPerLevel[0]","op":{"mul":2}}]}})";
+    apply_registry_files(files);
+    check(at<uint32_t>(BALANCE_AT + 0x1d8) == 800, "a changed pack reloads over the value below the band");
+    g_files["old/content/balance.json"] = "{}";
+    apply_registry_files(files);
+    check(at<uint32_t>(BALANCE_AT + 0x1d8) == 400, "removing the registry section restores the older pack");
+    store_drop_owner(PACK); store_flush(nullptr);
+    check(at<uint32_t>(BALANCE_AT + 0x1d8) == 321, "removing the older pack restores the prior boot-patched original");
+    g_files.clear();
+}
+
 // (R2b's "without the hooks": on the one writer kiln.gamedata is always linked; what it can lack is this world's entries)
 void without_gamedata_entries_refused() {
     g_hooks = false;
@@ -719,6 +974,14 @@ int main() {
     if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errs)) return 2;
     int failed = 0;
     const std::pair<const char*, void (*)()> tests[] = {
+        {"balance_all_scalar_rows_read_write_revert", balance_all_scalar_rows_read_write_revert},
+        {"balance_scalar_set_add_mul", balance_scalar_set_add_mul},
+        {"balance_scalar_lists_and_export_paths", balance_scalar_lists_and_export_paths},
+        {"balance_generation_bands_and_removal", balance_generation_bands_and_removal},
+        {"balance_foreign_writer_is_kept_and_reported", balance_foreign_writer_is_kept_and_reported},
+        {"balance_scalar_list_bounds", balance_scalar_list_bounds},
+        {"balance_scalar_list_bad_index_and_length", balance_scalar_list_bad_index_and_length},
+        {"balance_manual_rollback_and_reload", balance_manual_rollback_and_reload},
         {"buff_duration_read_write_revert", buff_duration_read_write_revert},
         {"buff_stacking_enum", buff_stacking_enum},
         {"buff_pack_below_and_foreign_writer", buff_pack_below_and_foreign_writer},
