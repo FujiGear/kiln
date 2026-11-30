@@ -906,8 +906,8 @@ void test_read_page_changes() {
         read(p.at(2, 8), 8);
         p.page[2].readable = true;
     }
-    f.turn();
-    read(p.at(2, 8), 8);  // settles this thread's reads of the last step
+    uint8_t x[8];
+    f.g->raw_read(f.core.make("mod:new"), KilnStr{nullptr, 0}, p.at(2, 8), x, 8);  // another owner's read settles this thread's batch
     check(frame_over(*f.g, "old") - over0 == 1, "soft budget: of four reads one answered, one counted past a budget of 0");
 }
 
@@ -1005,6 +1005,36 @@ void test_strict_slot_refund() {
     check(rd == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 2, "...then the step's one slot is spent: the next read refused");
 }
 
+// Codex R3-05: a worker's first soft-budget read counts in the owner's step at once (as before fix-r2-raw), so a worker that
+// ends after one read loses nothing: two one-read workers in a step with a budget of 1 leave one read past it (it was 0:
+// each read waited in its thread's batch and went with the thread). A first read whose copy fails gives its count back
+// (Codex R2-01: only a read that answers counts)
+void test_short_workers() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().frame_reads = 1;  // soft (the default)
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    auto one_read = [&] {
+        std::thread t([&] {
+            uint64_t v = 0;
+            f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &v, 8);
+        });
+        t.join();
+    };
+    one_read();
+    one_read();
+    check(frame_over(*f.g, "old") - over0 == 1, "soft budget 1: two one-read workers that ended leave one read past it");
+    p.between = [&] { p.page[0].readable = false; };
+    one_read();
+    p.page[0].readable = true;
+    check(frame_over(*f.g, "old") - over0 == 1, "...a third whose copy failed counts nothing (its first read given back)");
+}
+
 int main() {
     test_int3_raw_index();
     test_classification();
@@ -1023,6 +1053,7 @@ int main() {
     test_read_page_changes();
     test_read_scratch_and_destination();
     test_strict_slot_refund();
+    test_short_workers();
     test_batches_across_steps();
     test_note_raw_bound();
     return finish("gate_raw_test");
