@@ -438,8 +438,9 @@ pub fn decode_mesh_skin(info: &RenderModelInfo, blob: &[u8], i: usize) -> Result
         return Err(format!("the skinning data runs to {} of {} bytes", info.skinning_data.end, blob.len()));
     }
     let m = info.meshes.get(i).ok_or_else(|| format!("no mesh {i}"))?;
-    let total: usize = info.meshes.iter().map(|m| m.skin_vertex_offset + m.vertex_count).max().unwrap_or(0);
-    if total * 8 != info.skinning_data.len() {
+    let ends: Option<Vec<usize>> = info.meshes.iter().map(|m| m.skin_vertex_offset.checked_add(m.vertex_count)).collect();
+    let total = ends.ok_or("a mesh's skinned vertices run past any skinning data")?.into_iter().max().unwrap_or(0);
+    if total.checked_mul(8) != Some(info.skinning_data.len()) {
         return Err(format!("{} bytes of skinning data for {total} vertices: not 8 a vertex", info.skinning_data.len()));
     }
     super::pose::decode_skin(&blob[info.skinning_data.clone()], m.skin_vertex_offset, m.vertex_count).map(Some)
