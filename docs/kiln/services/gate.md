@@ -289,6 +289,14 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
   lets the switching go and keeps the selection), and `Kiln.Combat`'s shelter (an enemy forgets a sheltered player: the
   threat it had of them and a selection of them; one effect per enemy shared by every mod sheltering that player, noted
   under each, never restored when sheltering ends). Their notes are KEEP: the service ends them itself.
+  `CreatureRef.PreferTarget` now selects and reasserts after the game's programs, normally one step later than the
+  former direct Pre write (a busy tracked-write queue can defer it further). Its public timer and expiry are unchanged;
+  the managed call still sends `Command.Attack(target, threat)` before asking for the preference. A Gate pin wins the
+  selection while both share the hold of target switching.
+- **KEEP note side effect**: these internal notes use `set_removal(KEEP)` for the same mod on the same cell
+  (`frame[e:<creature>].ai.target`). That also changes that mod's other ONCE rows and active Gate pins on that cell to
+  KEEP, not only the service's note; their default release/removal will therefore leave the selection. Other mods and
+  other keys/fields are unaffected. This is a cell-wide removal policy, not a separate policy per writer API.
 - **Availability**: the field is writable only where kiln.world could declare tracked writes of the two components it
   changes when it loaded (else `gate:unmapped`, with that reason; transform fields are unaffected). Not yet proven in a
   real game: the mapping is the static analysis of the server and client builds and Kiln's host tests.
