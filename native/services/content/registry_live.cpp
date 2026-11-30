@@ -43,6 +43,7 @@ uint64_t steady_ms() {
 }
 uint64_t (*g_registry_now_ms)() = &steady_ms;
 bool (*g_registry_stack_guard)(std::string* why) = [](std::string* why) { return guard_set(true, why); };
+bool (*g_registry_level_guard)(std::string* why) = [](std::string* why) { return level_guard_set(true, why); };
 
 namespace {
 
@@ -591,13 +592,32 @@ void track_scalar(const std::shared_ptr<Binding>& b, uintptr_t addr, const Field
 }
 
 // ---- saves (registry/saves.h): a write that would change what existing saves hold ----
-// Refuse: the layer is not written (the value under it stays), the edit refused for this entry with why. Guard: the stack
-// guard goes on before the lowered max stack is written; where it cannot, the edit is refused for this entry. A read (no
+// Refuse: the layer is not written (the value under it stays), the edit refused for this entry with why. Guard: the matching
+// stack or level guard goes on before the lowered maximum is written; where it cannot, the edit is refused for this entry. A read (no
 // write) only evaluates.
 bool save_check(const std::shared_ptr<Binding>& b, const Value& under, const Value& v, std::string* why) {
     if (!b->row) return true;  // a raw member (Advanced tier): composed with its field or refused at composition
     // review: a new entry's first values (its add's "fields", over the bytes of the entry it is like) are not an edit of
     // anything a save holds; a refusal here would refuse the whole entry. Its later edits are checked like any other.
+    if (b->ref.registry == "items" && (b->ref.field == "levels.min" || b->ref.field == "levels.max")) {
+        const bool is_min = b->ref.field == "levels.min";
+        const std::string sibling = is_min ? "levels.max" : "levels.min";
+        const Field* other = reg(b->kind).schema.find(is_min ? "itemLevelRange.maxLevel" : "itemLevelRange.minLevel");
+        uint8_t bytes[kSlotBytes] = {};
+        if (other && below_band(b->band, b->entry.addr + other->offset, other->bytes, bytes)) {
+            Value bound = Value::number(as_double(decode(*other, bytes)));
+            const registry::FieldRef ref{b->ref.registry, b->ref.id, sibling};
+            if (const auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) {
+                std::vector<ChainRow> rows;
+                for (const auto& row : it->second.chain)
+                    if (row.kind == registry::WriterKind::Registry && row.generation == b->band) rows.push_back(row);
+                if (const auto* rs = registry_schema().registry("items"))
+                    if (const auto* fs = rs->field(sibling)) bound = registry::evaluate(rows, bound, *fs);
+            }
+            if (const auto invalid = registry::saves::level_range(is_min ? v : bound, is_min ? bound : v))
+                return *why = "saves: " + b->ref.text() + " " + invalid->text, false;
+        }
+    }
     if (g.initializing_entry) return true;
     const auto verdict = registry::saves::judge(b->ref.registry, b->ref.field, under, v);
     if (!verdict) return true;
@@ -605,7 +625,8 @@ bool save_check(const std::shared_ptr<Binding>& b, const Value& under, const Val
     if (verdict->decision != registry::saves::Decision::Guard || g.reading) return true;
     if (g.planning) return g.planning->guard = true;  // the turn lands the classic way, which switches the guard on first
     std::string w;
-    if (g_registry_stack_guard && g_registry_stack_guard(&w)) return true;
+    const auto guard = verdict->guard == registry::saves::GuardKind::Level ? g_registry_level_guard : g_registry_stack_guard;
+    if (guard && guard(&w)) return true;
     return *why = "saves: " + b->ref.text() + " " + verdict->unguarded + (w.empty() ? "" : " (" + w + ")"), false;
 }
 
@@ -2496,7 +2517,8 @@ bool withdrawal_safe(const std::string& mod, const std::vector<registry::FieldRe
         if (v->decision == registry::saves::Decision::Refuse) return *why = ref.text() + " " + v->text, false;
         if (v->decision != registry::saves::Decision::Guard) continue;
         std::string w;
-        if (g_registry_stack_guard && g_registry_stack_guard(&w)) continue;
+        const auto guard = v->guard == registry::saves::GuardKind::Level ? g_registry_level_guard : g_registry_stack_guard;
+        if (guard && guard(&w)) continue;
         std::string text = v->unguarded;
         if (const size_t at = text.rfind("; this edit was not applied"); at != std::string::npos) text.erase(at);
         return *why = ref.text() + " " + text + (w.empty() ? "" : " (" + w + ")"), false;

@@ -69,6 +69,13 @@ Value of_json(const json& j) {
     return Value{};
 }
 
+std::optional<Verdict> level_range(const Value& minimum, const Value& maximum) {
+    if (minimum.numeric() && maximum.numeric() && minimum.as_double() > maximum.as_double())
+        return Verdict{"levelRange", Decision::Refuse,
+            "the game makes no item with a level range whose minimum is above its maximum"};
+    return std::nullopt;
+}
+
 std::optional<Verdict> judge(const std::string& registry, const std::string& field, const Value& before, const Value& after) {
     if (after == before) return std::nullopt;
     if (registry == "items") {
@@ -78,7 +85,12 @@ std::optional<Verdict> judge(const std::string& registry, const std::string& fie
                     " at its next move; Kiln's stack guard keeps such stacks whole (new stacks hold at most " + text(after) + ")",
                 "lowers the largest stack " + text(before) + " -> " + text(after) + " and Kiln's stack guard is not available here: the game would delete the " +
                     "part of a saved stack above " + text(after) + " at its next move; this edit was not applied"};
-        if ((field == "levels.max" && lower(after, before)) || (field == "levels.min" && higher(after, before)))
+        if (field == "levels.max" && lower(after, before))
+            return Verdict{"levelRange", Decision::Guard,
+                "lowers the highest item level " + text(before) + " -> " + text(after) + ": Kiln's level guard keeps saved items above the new maximum at their level",
+                "lowers the highest item level " + text(before) + " -> " + text(after) + "; Kiln's level guard is not available here: saved items above it would lose their level; this edit was not applied",
+                GuardKind::Level};
+        if (field == "levels.min" && higher(after, before))
             return Verdict{"levelRange", Decision::Refuse,
                 "narrows the level range (" + field + " " + text(before) + " -> " + text(after) +
                     "): a world load clamps saved copies outside it and the save keeps the clamped level; this edit was not applied"};

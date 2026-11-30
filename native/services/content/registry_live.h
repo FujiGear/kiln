@@ -228,6 +228,8 @@ extern uint64_t (*g_registry_now_ms)();
 // under it, so the game keeps the stacks a save holds whole (registry/saves.h "stackCut"); false + *why: not available
 // (the edit is refused for that entry). Tests replace it.
 extern bool (*g_registry_stack_guard)(std::string* why);
+// The independent item-level upper-clamp guard; the same refusal contract as the stack guard.
+extern bool (*g_registry_level_guard)(std::string* why);
 // The owner of the registry's layers (created on first use).
 KilnOwner registry_owner();
 // G4 (the Gate's Content front-ends, code_frontend.h): the Kiln field a member path of an entry of registry is one to one on this

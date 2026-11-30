@@ -993,6 +993,14 @@ void level_guard_cases() {
           fake::mem[fake::kLevelClamp + 1] == 0x44 && g_clamp_byte == 0x76,
           "level guard: surrounding instructions and independent stack guard are unchanged");
 
+    Field max_level;
+    max_level.bytes = 4, max_level.vt = KILN_CV_INT;
+    uint32_t original = 15, raised = 20;
+    level_guard_maybe(max_level, reinterpret_cast<const uint8_t*>(&original), reinterpret_cast<const uint8_t*>(&raised));
+    check(level_guard_on() && fake::mem[fake::kLevelClamp] == 0xc9, "level guard: an observed non-registry maximum raise enables protection");
+    level_guard_set(false, &why);
+    level_guard_maybe(max_level, reinterpret_cast<const uint8_t*>(&raised), reinterpret_cast<const uint8_t*>(&original));
+    check(!level_guard_on(), "level guard: a non-registry lowering is not mistaken for a raise");
     const auto resolved_calls = fake::level_patch_calls;
     fake::level_symbol = 0;
     resolve();

@@ -520,9 +520,10 @@ constexpr int32_t kSubUnlock = 101;  // Slot.sub of a recipe's knowledgeRequirem
 bool guard_on();
 bool guard_set(bool on, std::string* why);
 void guard_maybe(const Field& f, uint32_t kind, const uint8_t* orig, const uint8_t* now);
-// Internal only: availability is resolved at boot, but nothing automatically enables the level guard yet.
+// Internal only: availability is resolved at boot; save checks, history and observed maximum raises enable it.
 bool level_guard_on();
 bool level_guard_set(bool on, std::string* why);
+void level_guard_maybe(const Field& f, const uint8_t* orig, const uint8_t* now);
 
 // ============================================================================================= packs ==========
 struct ApplyResult {

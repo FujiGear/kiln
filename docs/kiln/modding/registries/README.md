@@ -1107,17 +1107,17 @@ decision D6: mechanism, not policy).
   next start tries again).
 - **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
   restart and live, at the stage (since 0.2.0-dev.32; before, a live field only at the world's load, field by field): a field
-  whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
+  whose edit would change what saves hold in a way Kiln refuses (a raised minimum item level) refuses the package whole. At
   each world's load its live fields are judged again, whole: a field of it the saves check refuses there, a lowered max
-  stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
+  stack or maximum item level where its own guard is unavailable, or a field this world cannot write (an entry it lacks, a value that no
   longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
   ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
   fields keep what the start wrote until the next start, which judges the package again. Those words say so ("its 1
   restart field(s) keep what this start wrote until the next start"), and the Conflicts page still names the package, with
   the value the game has, on those fields. A drop table the world loads later, after the package's other values are in the
   game, can refuse it too (its recorded stacks no longer fit the table): taking those values off a running world is then
-  judged as any write is. Where it would lower what saves hold (a max stack, without Kiln's stack guard) or narrow a level
-  range, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
+  judged as any write is. Where it would lower a stack or maximum item level without its matching guard, or raise a minimum
+  item level, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
   say "the package stays replayed in this world"); otherwise the guard goes on first where needed and the package comes off
   whole.
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
@@ -1237,11 +1237,11 @@ there and writes none, so it removes none either). `kilnctl registry rollback --
 only a plan that is still there (a removed one is refused: "not in kiln/data/content/registry/plans").
 
 **The last good plan** is the last one a world started on without a refused edit (`plans/index.json` keeps it, the good one
-before it, the plan the last world ran on, and the highest max stack a world started with per item); a start whose stage had
+before it, the plan the last world ran on, and the highest stack and item-level maxima a world started with per item); a start whose stage had
 no base to read applied nothing and is never good. registry.json `plan.previous` names the last good plan that is not this
 start's: what a rollback goes back to. On a rolled-back start it is the `previous` that plan was written with. An index that
 cannot be read is kept as `plans/index.unreadable.json` with a kiln.log warning; that start has no previous plan, and since
-the highest stacks are unknown Kiln's stack guard goes on. An index entry that names no plan hash is ignored.
+the highest stacks and item levels are unknown Kiln asks both guards to turn on, warning separately if either is unavailable. An index entry that names no plan hash is ignored.
 
 **Rollback.** `kilnctl registry rollback <server instance>` (a client: `--dir <game folder>`, or the client Steam knows with
 `--real`) says what changes back, then writes `kiln/data/content/registry/rollback.json`. From the next start on, until
@@ -1260,15 +1260,14 @@ reason, and a kiln.log warning), when the request cannot be read, the plan file 
 its version (`<mod> changed (1.0.0, now 1.1.0)`), or one of its edits is refused on this start (a field this build does not
 map, an entry this build does not have, a save check below). The save checks judge every value of the plan twice: against
 the value without the registry (as for any edit) and against the plan it rolls away from (the request's `from`; without one,
-the plan the last world ran on), since a world ran on those values and its saves can hold them. A narrower level range or a
-shorter build-zone list than that plan's refuses the rollback whole; a lower max stack needs the stack guard at the stage. It
+the plan the last world ran on), since a world ran on those values and its saves can hold them. A raised minimum item level or a
+shorter build-zone list than that plan's refuses the rollback whole; lower stack and item-level maxima need their matching guards at the stage. It
 is never half-applied. Refusals that only a world's load can make (an entry that world lacks) stay per entry, as on any start.
 A plan made on another game build may start when every edit of it maps there (`rollback.madeOnExe` says so); schema
 migrations apply to it like to any edit.
 
 A rollback **never touches saves**: it writes one file beside the plans. When it gives an item a lower max stack than a world
-already started with, or than the value under it, Kiln's stack guard keeps the bigger stacks a save holds whole; where the guard is not available the
-rollback is refused. `kilnctl registry status` shows the plan of the last start, the previous one and any rollback. The
+already started with, or than the value under it, Kiln's stack guard keeps the bigger stacks a save holds whole. A lower maximum item level similarly needs Kiln's separate level guard so saved items keep their level. Where the required guard is unavailable the rollback is refused. `kilnctl registry status` shows the plan of the last start, the previous one and any rollback. The
 launcher's Conflicts view has the same as its **Registry plan** card (since 0.2.0-dev.31.17): the plans, the last start's
 rollback and a waiting request; **Roll back** shows the dry run's changes first and writes the request only on confirm,
 **Clear** removes it ([launcher/registry-conflicts.md](../../launcher/registry-conflicts.md)).
@@ -1282,7 +1281,8 @@ edit of them against the value without it (the game's, or what an older path wro
 |---|---|---|---|
 | `stackCut` | `items.maxStack` lower | the game deletes the part of a saved stack above the new cap at its next move | **guard**: applied, the stack guard keeps such stacks whole (new stacks hold at most the new cap); refused for that entry where the guard is not available |
 | `stackCut` | any start (or rollback) giving an item a lower max stack than a world already started with (`plans/index.json` `stacks`: the highest per item, never lowered) | the same, for stacks such a world saved | **guard**; where the guard is not available, a warning (nothing is left to refuse), and a rollback is refused whole |
-| `levelRange` | `items.levels.max` lower, `items.levels.min` higher | a world load clamps saved copies into the range and the save keeps the clamped level | **refused** for that entry |
+| `levelRange` | `items.levels.max` lower | saved items above the new maximum would lose their level | **guard**: allowed; saved items above the new maximum keep their level (Kiln turns off the game's upper level clamp while needed); refused for that entry if level protection is unavailable |
+| `levelRange` | `items.levels.min` higher, or a resulting minimum above the maximum | the upper-clamp guard cannot protect against a raised minimum; the game makes no item with an inverted range | **refused** for that entry |
 | `listShape` | `balance.buildzoneSizesPerAltarLevel` shorter | a saved altar at a higher level has no build-zone size | **refused** |
 | `perkSlots` | `items.perks`: a filled slot changed or emptied | saved copies keep rarity and unlocked count, and have the slot's new perk (perks are read from the item's slots while it is used) | **warning**, applied |
 | `progressionCap` | `balance.levelCap`, `balance.skillPointsPerLevel` lower | saved characters keep their level and spent points; what the game does past the new cap is not traced | **warning**, applied |
@@ -1299,13 +1299,14 @@ Refusals are in registry.json `refused` and kiln.log (`saves: ...; this edit was
 fields at each write over the value under them (an older pack's included), so a ModLoad, WorldLoad or Manual edit is checked
 too. A new entry's first values (its add's `fields`, over the entry it is like) are not checked: no save holds a copy of it
 yet; its later edits are. The value under an edit is the game's (or an older path's), not what an earlier start gave it, so
-a mod that lowers its own earlier raise of `items.levels.max` is not refused (without the edit the game's value applies,
-lower still); a start whose level range is narrower, or whose build-zone list is shorter, than the plan the last world ran on
-gets a `levelRange` or `listShape` warning in `saves` instead. A warning class is judged against that plan too, where this
+a mod that lowers its own earlier raise of `items.levels.max` is protected by the level guard. Kiln keeps the
+highest applied maximum per item in `plans/index.json` `levels`, never lowered, and enables level protection when a
+raising mod is removed, even if no registry mod remains. Unavailable protection warns on such a start (there is no
+edit left to refuse), and refuses a rollback whole. Raising `levels.min` is still refused; a start whose minimum is
+higher, or whose build-zone list is shorter, than the last world's plan gets a warning in `saves` instead. A warning class is judged against that plan too, where this
 start's own value gets no warning against the value without the registry (since 0.2.0-dev.32): a skill node's cost lowered to 1
 for that world and 2 now is a `skillTree` warning (characters spent their points at 1), though 2 is below the game's 3; so is a
-level cap lower than that world's (`progressionCap`). A start where no mod has registry content reads no base and judges
-nothing. A rollback is judged against the plan it rolls away from and
+level cap lower than that world's (`progressionCap`). A start where no mod has registry content reads no base unless a stack or level high-water mark still needs protection. A rollback is judged against the plan it rolls away from and
 refused whole ("Plans and rollback"). Balance fields stay restart-only.
 
 ## Ids

@@ -904,6 +904,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     // What is in memory now, whatever happened.
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
+    const Field* max_level = items.schema.find("itemLevelRange.maxLevel");
     for (auto& it : dirty) {
         Slot& s = it->second;
         uint8_t now[kSlotBytes] = {};
@@ -911,6 +912,8 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         s.dirty = false;
         if (max_stack && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_stack)
             guard_maybe(*max_stack, s.kind, s.original, s.current);
+        if (max_level && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_level)
+            level_guard_maybe(*max_level, s.original, s.current);
         // a slot that is clean and back to the original goes (only a written slot can have become so)
         if (s.layers.empty() && std::memcmp(s.current, s.original, s.n) == 0) {
             pristine_erase(it->first);
@@ -1387,6 +1390,14 @@ bool level_guard_set(bool on, std::string* why) {
     LOGI("level guard %s: the game %s cut existing item levels down to their item's max level", on ? "on" : "off",
          on ? "no longer" : "again");
     return true;
+}
+
+void level_guard_maybe(const Field& f, const uint8_t* orig, const uint8_t* now) {
+    if (g_level_guard || !E.level_guard) return;
+    if (decode(f, now).i > decode(f, orig).i) {
+        std::string why;
+        if (!level_guard_set(true, &why)) LOGW("level guard: %s (reverting a raised maximum item level later lowers saved items)", why.c_str());
+    }
 }
 
 void guard_maybe(const Field& f, uint32_t kind, const uint8_t* orig, const uint8_t* now) {

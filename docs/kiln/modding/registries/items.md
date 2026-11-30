@@ -20,7 +20,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 Groups of fields:
 
-- `levels`: The item's level range. New copies are made inside it; a save load clamps existing copies into it.
+- `levels`: The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.
 - `damage`: The kinds of damage a hit deals. The hit kinds (cut to poison) are shares that should add up to 1; wood, stone, metal and explosion are whole numbers.
 - `armor`: The armour of each kind the tooltip shows at levels.min. Kiln solves the game's share for it with the balance table's constants.
 - `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.
@@ -236,7 +236,7 @@ and `mod` for assets of your own ([choosing clients](README.md#registry-only-pac
   shows the game's. Which of the heal-over-time potions' two `restore.health` configs their heal reads is not traced (the first
   one is the field).
 - `perks` and `socket` reach new copies only; a copy that exists keeps its rarity, perks and socket. A lower `maxStack`
-  is guarded (stacks a save holds stay whole), a lower `levels.max` or a higher `levels.min` is refused for that entry
+  is guarded (stacks a save holds stay whole). Lowering `levels.max` is allowed: saved items above the new maximum keep their level (Kiln turns off the game's upper level clamp while needed); raising `levels.min` is still refused. A level lowering is refused if its guard is unavailable, and any resulting minimum above the maximum is refused for that entry
   ([edits that change existing saves](README.md#edits-that-change-existing-saves)).
 - `toolWear` is Kiln's own value (no game member holds it): kiln.items' per-use debit applies it to axes, pickaxes and the
   other tools with an item entity of their own; other items are refused per entry, and kiln.items keeps values for 256 items

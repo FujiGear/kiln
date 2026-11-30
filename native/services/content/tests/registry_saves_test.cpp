@@ -37,6 +37,13 @@ int main() {
     CHECK(is(stack, "stackCut", sv::Decision::Guard) && stack->text.find("250 -> 100") != std::string::npos &&
               stack->unguarded.find("this edit was not applied") != std::string::npos, "a lower max stack: guard (refused without the guard)");
     CHECK(!sv::judge("items", "maxStack", I(250), I(1000)), "a higher max stack changes nothing a save holds");
+    CHECK(stack->guard == sv::GuardKind::Stack, "existing guards remain Stack");
+    const auto level = sv::judge("items", "levels.max", I(55), I(30));
+    CHECK(level && level->guard == sv::GuardKind::Level, "a max-level lowering needs Level, not Stack");
+    const auto invalid = sv::level_range(I(30), I(20));
+    CHECK(is(invalid, "levelRange", sv::Decision::Refuse) && invalid->text ==
+          "the game makes no item with a level range whose minimum is above its maximum", "inverted range: technical refusal");
+    CHECK(!sv::level_range(I(1), I(20)) && !sv::level_range(I(20), I(20)), "ordinary and fixed ranges are valid");
     // dev.32 (adding-a-registry 2.8a): no buffs or abilities field changes what a save holds. A saved buff keeps its end time and
     // its id (buffs.duration and stacking are read when a buff is applied; kind and saved are read-only), and an ability's timing
     // is read while it plays. Pinned so a later save class is a decision, not an accident.
@@ -45,8 +52,8 @@ int main() {
               (std::string("buffs.") + f + ": no save class").c_str());
     for (const char* f : {"timing.release", "timing.hit", "timing.cost", "timing.buff"})
         CHECK(!sv::judge("abilities", f, Value::number(0.65), Value::number(0.1)), (std::string("abilities.") + f + ": no save class").c_str());
-    // levelRange: a narrower range clamps saved copies at load and the save keeps it: refused
-    CHECK(is(sv::judge("items", "levels.max", I(55), I(30)), "levelRange", sv::Decision::Refuse), "levels.max lowered: refused");
+    // levelRange: lower maxima use Level protection; raised minima remain refused
+    CHECK(is(sv::judge("items", "levels.max", I(55), I(30)), "levelRange", sv::Decision::Guard), "levels.max lowered: level guard");
     CHECK(is(sv::judge("items", "levels.min", I(1), I(5)), "levelRange", sv::Decision::Refuse), "levels.min raised: refused");
     CHECK(!sv::judge("items", "levels.max", I(30), I(55)) && !sv::judge("items", "levels.min", I(5), I(1)), "a wider range: applied");
     // settingsRange (R3b): a difficulty setting's narrower bounds clamp a world's Custom setting at start: warn; wider: nothing
@@ -126,10 +133,10 @@ int main() {
     only_pack.base = I(50), only_pack.chain = {pack}, only_pack.result = I(300);
     r.fields[{"balance", "game:balance", "levelCap"}] = only_pack;
     const auto notes = sv::notes(r);
-    CHECK(notes.size() == 1 && notes[0].cls == "stackCut" && notes[0].decision == "guard" && notes[0].field.id == "game:logs",
-          "one note: the stack cut (the refused level range is a refusal, the pack-only field no registry edit)");
+    CHECK(notes.size() == 2 && notes[1].cls == "levelRange" && notes[1].decision == "guard" && notes[0].cls == "stackCut" && notes[0].decision == "guard" && notes[0].field.id == "game:logs",
+          "two guard notes: stack and level, no pack-only note");
     const json j = sv::notes_json(notes);
-    CHECK(j.size() == 1 && j[0]["field"] == "items[game:logs].maxStack" && j[0]["class"] == "stackCut" && j[0]["decision"] == "guard",
+    CHECK(j.size() == 2 && j[0]["field"] == "items[game:logs].maxStack" && j[0]["class"] == "stackCut" && j[0]["decision"] == "guard",
           "registry.json rows name the field, class and decision");
 
     std::printf("registry-saves-test: %d passed, %d failed\n", g_pass, g_fail);
