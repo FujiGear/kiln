@@ -189,7 +189,8 @@ pub fn mirror(inp: &MirrorInputs, when: &str) -> Proof {
     // client-only step 3: a client-local row the offline client proof proved on this exact client exe, regmap/common and
     // archive (client_offline::judge); a proof that does not hold refuses the record and proves nothing
     if let Some(cb) = &inp.client_offline {
-        let want = client_offline::Expected { client_sha: inp.client_sha.clone(), regmap_digest: inp.regmap_digest.clone(), archive: inp.archive.clone() };
+        let want = client_offline::Expected { client_sha: inp.client_sha.clone(), regmap_digest: inp.regmap_digest.clone(), archive: inp.archive.clone(),
+                                             refl_sha256: inp.client_refl.as_ref().map(|d| d.sha256.clone()).unwrap_or_default() };
         let j = client_offline::judge(&inp.map, cb, &want);
         p.blockers.extend(j.blockers.iter().map(|b| format!("client offline: {b}")));
         p.rows.extend(j.rows);

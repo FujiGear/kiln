@@ -106,6 +106,8 @@ pub struct Proof {
     #[serde(default)]
     pub archive: Option<Archive>,
     #[serde(default)]
+    pub refl_sha256: String,
+    #[serde(default)]
     pub samples: Vec<Sample>,
     #[serde(default)]
     pub unsampled: BTreeMap<String, String>,
@@ -144,6 +146,7 @@ pub struct Expected {
     pub client_sha: String,
     pub regmap_digest: String,
     pub archive: Option<Archive>,
+    pub refl_sha256: String,
 }
 
 /// The rows a proof proves (or disproves), and what refuses it whole.
@@ -182,6 +185,10 @@ pub fn judge(map: &RegMap, p: &Proof, want: &Expected) -> Judged {
     if !p.regmap_digest.eq_ignore_ascii_case(&want.regmap_digest) {
         j.blockers.push(format!("the client offline proof was made on another regmap/common ({}, this tree's is {})", short(&p.regmap_digest),
                                 short(&want.regmap_digest)));
+    }
+    if want.refl_sha256.is_empty() || !p.refl_sha256.eq_ignore_ascii_case(&want.refl_sha256) {
+        j.blockers.push(format!("the client offline proof is of another reflection dump (reflSha256 {}, this client's is {})",
+                                short(&p.refl_sha256), short(&want.refl_sha256)));
     }
     match (&p.archive, &want.archive) {
         (_, None) => j.blockers.push("the client offline proof cannot be tied to an archive: pass --archive (the client's game folder, only read)".into()),
@@ -328,12 +335,12 @@ mod tests {
     }
 
     fn want() -> Expected {
-        Expected { client_sha: CLIENT.into(), regmap_digest: crate::regproof::regmap::tests::DIGEST.into(), archive: Some(archive()) }
+        Expected { client_sha: CLIENT.into(), regmap_digest: crate::regproof::regmap::tests::DIGEST.into(), archive: Some(archive()), refl_sha256: "aa".repeat(32) }
     }
 
     fn proof(samples: Value) -> Proof {
         serde_json::from_value(json!({"format": 1, "kind": KIND, "side": "client", "exeSha256": CLIENT, "regmapDigest": crate::regproof::regmap::tests::DIGEST,
-                                      "archive": archive(), "samples": samples})).unwrap()
+                                      "archive": archive(), "reflSha256": "aa".repeat(32), "samples": samples})).unwrap()
     }
 
     fn cap(extra: Value) -> Value {

@@ -269,7 +269,8 @@ fn client_offline_proof(t: &Path, tree: &Path, archive: &Value) -> (PathBuf, Val
                      "readBack": 2.5, "rawBefore": [1.5], "rawAfter": [2.5], "reverted": true, "bytesBefore": b, "bytesAfter": b,
                      "allowed": [[4, 4]], "touched": [[6, 2]]});
     let p = json!({"format": 1, "kind": "registry-client-offline", "side": "client", "exeSha256": CLIENT, "regmapDigest": digest(tree),
-                   "archive": archive, "reflSha256": "aa".repeat(32), "resources": [], "samples": [cap], "unsampled": {}});
+                   "archive": archive, "reflSha256": kiln_manage::hash::sha256_hex(&std::fs::read(t.join("inputs/refl-client.json")).unwrap()),
+                   "resources": [], "samples": [cap], "unsampled": {}});
     let path = t.join("inputs/client-offline.json");
     put(&path, &p);
     (path, p)
@@ -344,6 +345,8 @@ fn a_client_offline_proof_of_another_identity_is_refused() {
         (|p| p["exeSha256"] = json!("dd".repeat(32)), "client exe"),
         (|p| p["regmapDigest"] = json!("ee".repeat(32)), "regmap/common"),
         (|p| p["side"] = json!("server"), "client's"),
+        (|p| p["reflSha256"] = json!("ff".repeat(32)), "reflection dump"),
+        (|p| { p.as_object_mut().unwrap().remove("reflSha256"); }, "reflection dump"),
     ];
     for (change, word) in cases {
         let (proof, mut p) = client_offline_proof(&t, &tree, &id);
