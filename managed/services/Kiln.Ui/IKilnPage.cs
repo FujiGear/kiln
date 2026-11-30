@@ -146,12 +146,20 @@ internal sealed class ShellPageContext
     public double NowMs { get; internal set; }
 
     /// <summary>True when the letter key <paramref name="letter"/> (A to Z, no modifier) was pressed since the last frame,
-    /// outside a text field and while the page did not hold the keys (Mods' S for a mod's settings). Q and E are the shell's.</summary>
+    /// outside a text field, while the page did not hold the keys (last frame, nor this frame before this call:
+    /// <see cref="HoldKeys"/>) and while no confirmation of the shell was up (<see cref="ModalUp"/>): Mods' S for a mod's
+    /// settings. Q and E are the shell's.</summary>
     public bool Letter(char letter)
     {
+        if (HoldsKeys) return false;
         var i = char.ToUpperInvariant(letter) - 'A';
         return i is >= 0 and < 26 && (_letters & (1 << i)) != 0;
     }
+
+    /// <summary>The shell's modal (a confirmation) is up over the page this frame and has the input: the page draws behind
+    /// it but acts on no key or controller button it reads itself (<see cref="UiDraw.KeyPressed"/>: X / Square, Y / Triangle).
+    /// <see cref="Letter"/> already answers false then; Back, Q / E and LB / RB go to the modal or wait.</summary>
+    public bool ModalUp { get; internal set; }
 
     private int _letters;
 
@@ -199,6 +207,7 @@ internal sealed class ShellPageContext
     internal void BeginFrame(ShellEntry entry)
     {
         Entry = entry;
+        ModalUp = false;
         HoldsKeys = false;
         Requested = null;
         CloseRequested = false;

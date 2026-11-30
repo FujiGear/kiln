@@ -98,4 +98,27 @@ public sealed class ShroudForgeMenuTests : IDisposable
         ShroudForgeMenu.Toggle();
         Assert.False(FakeUiTable.MenuOpen);
     }
+
+    [Fact]
+    public void In_the_Kiln_shell_on_another_section_the_press_shows_ShroudForge_instead_of_closing()
+    {
+        try
+        {
+            ShroudForgeMenu.Toggle();
+            Page.Update(CatalogSnapshot.Empty, false);
+            Page.TakeRequest();  // the shell's Mods page showed ShroudForge's mods
+            KilnShell.SetForTests(open: true, section: ShellSection.Settings);  // then the player went to Settings
+            ShroudForgeMenu.Toggle();
+            Assert.True(FakeUiTable.MenuOpen);
+            Assert.Equal("shroudforge", Page.PendingRequest);  // the shell takes it to Mods (TakeRequests)
+            KilnShell.SetForTests(open: true, section: ShellSection.Mods);
+            Page.TakeRequest();
+            ShroudForgeMenu.Toggle();  // now it shows ShroudForge: the press closes
+            Assert.False(FakeUiTable.MenuOpen);
+        }
+        finally
+        {
+            KilnShell.ResetForTests();
+        }
+    }
 }

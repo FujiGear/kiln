@@ -52,6 +52,48 @@ public sealed class LayoutTests
     }
 
     [Theory]
+    // odd displays at the game's pixels per unit (and a large Kiln size): nothing negative, nothing overlapping
+    [InlineData(1280, 720, 1280f / 1920)]
+    [InlineData(1366, 768, 1366f / 1920)]
+    [InlineData(2560, 1080, 1)]
+    [InlineData(5120, 1440, 4f / 3)]
+    [InlineData(1920, 1080, 1.4f)]
+    [InlineData(3840, 2160, 2.5f)]
+    [InlineData(800, 600, 800f / 1920)]
+    [InlineData(320, 200, 1)]
+    [InlineData(1, 1, 1)]
+    public void OddDisplaysGiveNoNegativeOrOverlappingRectangles(float w, float h, float scale)
+    {
+        var l = ShellLayout.Compute(w, h, scale, T);
+        foreach (var r in new[] { l.Header, l.Footer, l.Rail, l.Content })
+            Assert.True(r.Width >= 0 && r.Height >= 0, $"{r} at {w}x{h}");
+        Assert.True(l.Rail.Y >= l.Header.Bottom - 0.01f && l.Rail.Bottom <= l.Footer.Y + 0.01f);
+        Assert.True(l.Content.Y >= l.Header.Bottom - 0.01f && l.Content.Bottom <= l.Footer.Y + 0.01f);
+        Assert.True(l.Content.X >= l.Rail.Right - 0.01f);
+        // the rail's rows (and its profile, when shown) stay inside the rail
+        var (k, profile) = ShellLayout.RailFit(l.Rail.Height / l.Scale, ShellNav.Count, developer: true);
+        Assert.InRange(k, 0, 1);
+        var used = (ShellLayout.RailTop + ShellNav.Count * ShellLayout.RailRow + ShellLayout.RailDeveloper) * k +
+                   (profile ? ShellLayout.RailProfile : 0);
+        Assert.True(used <= l.Rail.Height / l.Scale + 0.01f, $"{used} units in a {l.Rail.Height / l.Scale}-unit rail");
+    }
+
+    [Fact]
+    public void TheRailKeepsItsRowsAndProfileAt1080pAndGivesWayOnAShortCanvas()
+    {
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, ShellNav.Count, true));  // plate 01
+        // a Kiln size of 1.2 at 1080p (a 900-unit canvas): the rows fit, the profile has no room
+        var (k, profile) = ShellLayout.RailFit(900 - 154 - 122, ShellNav.Count, true);
+        Assert.Equal(1f, k);
+        Assert.False(profile);
+        // the smallest canvas (720 units): the rows get shorter so the last one ends at the rail's foot
+        (k, profile) = ShellLayout.RailFit(444, ShellNav.Count, true);
+        Assert.False(profile);
+        Assert.Equal(444, (ShellLayout.RailTop + 6 * ShellLayout.RailRow + ShellLayout.RailDeveloper) * k, 2);
+        Assert.Equal((0f, false), ShellLayout.RailFit(0, ShellNav.Count, true));
+    }
+
+    [Theory]
     // a large Kiln size on a small display: the canvas keeps the shell's minimum
     [InlineData(1920, 1080, 1.5f, 1.5f)]
     [InlineData(1280, 720, 1.5f, 1f)]
@@ -125,6 +167,17 @@ public sealed class KeyTests : IDisposable
         Assert.False(ctx.Letter('1'));
     }
 
+    [Fact]
+    public void APageThatHoldsTheKeysReadsNoLettersThatFrame()
+    {
+        var ctx = new ShellPageContext(new ShellNav());
+        ctx.BeginFrame(ShellEntry.None);
+        ctx.SetLetters(1 << ('S' - 'A'));
+        Assert.True(ctx.Letter('S'));
+        ctx.HoldKeys();  // a text field or a capture has the keyboard: S is typing, not the page's shortcut
+        Assert.False(ctx.Letter('S'));
+    }
+
     [Theory]
     [InlineData(0, "xbox")]
     [InlineData(1, "xbox")]
@@ -196,6 +249,25 @@ public sealed class PageTests
         Assert.Equal(12.5f, new ShellPageContext(nav) { Scale = 1.25f }.U(10), 3);
     }
 
+    [Fact]
+    public void AShellThatThrowsIsOffAndAsksForNoMoreFrames()
+    {
+        try
+        {
+            KilnShell.SetForTests(open: true);
+            Assert.Equal(1u, KilnShell.Demand);
+            KilnShell.TurnOff(new InvalidOperationException("test"));
+            Assert.Equal(0u, KilnShell.Demand);  // kiln.ui would otherwise draw every frame for the rest of the session
+            Assert.False(KilnShell.Visible);
+            Assert.False(KilnShell.Nav.IsOpen);
+            Assert.False(KilnShell.Key(0x45, KeyMods.None, true, false, false));  // E reaches the game's keys again
+        }
+        finally
+        {
+            KilnShell.ResetForTests();
+        }
+    }
+
     [Theory]
     [InlineData(1 /* Modal */, true)]
     [InlineData(2 /* Page */, true)]
@@ -204,4 +276,142 @@ public sealed class PageTests
     [InlineData(5 /* Close */, false)]
     [InlineData(0 /* None */, false)]
     public void OnlyAnUnwindingStepKeepsTheShellOpen(int step, bool unwound) => Assert.Equal(unwound, ShellNav.Unwound((ShellBackStep)step));
+}
+
+// Today's Mods page inside the shell holds the keys only while its search box has them: a search box no longer drawn (the
+// player chose Kiln's settings or the menu entries in the engines column while typing) does not keep Escape, B, Q / E and
+// LB / RB from the shell. Drawn through the real code against a fake kiln.ui table.
+[Collection(Kiln.FakeUi.UiSerial.Name)]
+public sealed class LegacyModsTypingTests : IDisposable
+{
+    private readonly IKilnBackend _previous;
+    private readonly UiDraw _ui = new();
+
+    public LegacyModsTypingTests()
+    {
+        _previous = Backend.Current;
+        Kiln.FakeUi.FakeUiTable.Install();
+        Backend.Current = new Kiln.FakeUi.FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        _ui.Frame.DpiScale = 1;
+        _ui.Frame.Width = 1920;
+        _ui.Frame.Height = 1080;
+    }
+
+    public void Dispose()
+    {
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        Kiln.FakeUi.FakeUiTable.Free();
+    }
+
+    [Fact]
+    public void TheSearchBoxHoldsTheKeysOnlyWhileItIsDrawn()
+    {
+        var page = new ModManagerPage
+        {
+            Source = () => new CatalogSnapshot { Version = 1 },
+            MenuSource = () => [new GameMenuRow(41, MenuLocation.PauseMenu, "Talents", "Some mod", false, false)],
+        };
+        Kiln.FakeUi.FakeUiTable.FieldLabel = "##kiln.search";
+        Kiln.FakeUi.FakeUiTable.Item = new UiNative.Item { Active = 1 };  // the player types in the search box
+        _ui.Frame.Number++;
+        page.DrawSection(_ui, new PageRect(0, 0, 1800, 900), 1, ModManagerSection.Mods);
+        Assert.True(page.Typing(_ui.Frame.Number));
+        page.Filter = EngineFilter.Menus;  // and clicks the menu entries row: the search box goes
+        _ui.Frame.Number++;
+        page.DrawSection(_ui, new PageRect(0, 0, 1800, 900), 1, ModManagerSection.Mods);
+        Assert.Equal(EngineFilter.Menus, page.Filter);
+        Assert.False(page.Typing(_ui.Frame.Number));
+    }
+
+    [Fact]
+    public void APressAKeyHoldsTheKeysOnEveryOfTodaysPages()
+    {
+        // the Keys tab's rebind or a mod's shortcut box waits: the Escape that cancels it (taken on the window thread, but in
+        // ImGui's keys too) or the B it binds must not also be the shell's Back
+        try
+        {
+            UiEngine.ArmCapture(new UiEngine.CaptureBox("test", (_, _, _) => UiEngine.CaptureResult.Done));
+            foreach (var section in new[] { ShellSection.Keys, ShellSection.Conflicts })
+            {
+                var ctx = new ShellPageContext(new ShellNav()) { Content = new PageRect(356, 154, 1492, 804) };
+                ctx.BeginFrame(ShellEntry.None);
+                _ui.Frame.Number++;
+                ShellLegacyPages.For(section).Draw(_ui, ctx);
+                Assert.True(ctx.HoldsKeys, section.ToString());
+            }
+            UiEngine.ArmCapture(null);
+            var free = new ShellPageContext(new ShellNav()) { Content = new PageRect(356, 154, 1492, 804) };
+            free.BeginFrame(ShellEntry.None);
+            ShellLegacyPages.For(ShellSection.Conflicts).Draw(_ui, free);
+            Assert.False(free.HoldsKeys);
+        }
+        finally
+        {
+            UiEngine.ArmCapture(null);
+        }
+    }
+}
+
+// Who gets this frame's keys (KilnShell's Body and Input): a modal traps them, a page that holds the keys keeps Escape, B,
+// Q / E and LB / RB, and the press that closed the game's error popup on the main-menu page is not Back too.
+public sealed class ShellKeyTests
+{
+    private const int S = 1 << ('S' - 'A');
+
+    [Fact]
+    public void AModalKeepsLettersAndSectionKeysFromThePageAndStillAnswersBack()
+    {
+        Assert.Equal(0, ShellKeys.ForPage(S, modal: true));
+        Assert.Equal(S, ShellKeys.ForPage(S, modal: false));
+        var ctx = new ShellPageContext(new ShellNav());
+        ctx.BeginFrame(ShellEntry.None);
+        ctx.SetLetters(ShellKeys.ForPage(S, modal: true));
+        Assert.False(ctx.Letter('S'));  // the page behind the confirmation does not open a mod's settings
+        Assert.Equal(0, ShellKeys.Steps(queued: 2, lb: false, rb: true, hintClicked: false, modal: true, pageHolds: false));
+        // Escape / B still reach the shell, and the modal takes them first (its safe choice)
+        Assert.True(ShellKeys.Back(hintClicked: false, claimed: true, pageHeld: false, pageHolds: false, gameDialogWas: false,
+            escape: true, padB: false));
+        var nav = new ShellNav();
+        nav.Open();
+        Assert.Equal(ShellBackStep.Modal, nav.Back(modalTookIt: true, pageTookIt: false, navVisible: true));
+        Assert.True(nav.IsOpen);
+    }
+
+    [Theory]
+    [InlineData(true, false)]  // held last frame: the field Escape left, the capture Escape or B cancelled
+    [InlineData(false, true)]  // holds this frame: the letter board still shown
+    public void APageThatHoldsTheKeysKeepsBackAndTheSectionKeys(bool held, bool holds)
+    {
+        Assert.False(ShellKeys.Back(false, true, held, holds, false, escape: true, padB: false));
+        Assert.False(ShellKeys.Back(false, true, held, holds, false, escape: false, padB: true));
+        // Q / E were not queued while the page held the keys last frame (KilnShell.Key); LB / RB and queued steps wait while it
+        // holds them this frame
+        if (holds) Assert.Equal(0, ShellKeys.Steps(1, lb: false, rb: true, hintClicked: false, modal: false, pageHolds: true));
+        // the Back hint is a click: it still works
+        Assert.True(ShellKeys.Back(hintClicked: true, true, held, holds, false, false, false));
+    }
+
+    [Fact]
+    public void ThePressThatClosedTheGamesErrorPopupIsNotBack()
+    {
+        Assert.False(ShellKeys.Back(false, true, false, false, gameDialogWas: true, escape: true, padB: false));
+        Assert.False(ShellKeys.Back(false, true, false, false, gameDialogWas: true, escape: false, padB: true));
+        Assert.True(ShellKeys.Back(false, true, false, false, gameDialogWas: false, escape: false, padB: true));
+    }
+
+    [Fact]
+    public void WithoutTheClaimKilnUiHasEscapeAndOnlyTheHintIsTheShells()
+    {
+        Assert.False(ShellKeys.Back(false, claimed: false, false, false, false, escape: true, padB: true));
+        Assert.True(ShellKeys.Back(true, claimed: false, false, false, false, false, false));
+    }
+
+    [Fact]
+    public void SectionStepsAddUp()
+    {
+        Assert.Equal(1, ShellKeys.Steps(queued: 1, lb: true, rb: false, hintClicked: true, modal: false, pageHolds: false));
+        Assert.Equal(-2, ShellKeys.Steps(queued: -1, lb: true, rb: false, hintClicked: false, modal: false, pageHolds: false));
+    }
 }
