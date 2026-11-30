@@ -21,7 +21,8 @@
 // fix-views-perf (dev.32, INT3b's lab: the views route took 31.6 s for the bosses where the byte reader took 0.33 s, 2.06 s for the
 // places against 0.06 s, one kiln.registry.view call per field, ~110k of them): the reads are batches (RegistryReads.AdvancedMany,
 // read_many_json), each answer parsed once:
-//  - the GUID map: one call, every template's id and GUID (each part 0 template key's GUID; one in parts by guid:, Codex R2-10);
+//  - the GUID map: one call, every template's id and GUID (each part 0 template key's GUID; one in parts by guid:, Codex R2-10;
+//    a view over one call's 65,536 entries: every part 0 GUID by guid:, 65,536 a call, Codex R3-06);
 //  - the templates, 2,048 a call: each one's name and the seven components it is looked at for (the view reads a template's
 //    components once and refuses the kinds it does not hold without walking to them);
 //  - a chunk part: one call for its templates, each entity's template index and position halves and each spawn data entry's start
@@ -95,8 +96,10 @@ internal sealed class RawWorldData(IGameResources source) : IWorldData
     }
 }
 
-/// <summary>The registry views (kiln.registry.view through Kiln.Api's RegistryReads): the route of a server.</summary>
-internal sealed class ViewWorldData(IGameResources keys) : IWorldData
+/// <summary>The registry views (kiln.registry.view through Kiln.Api's RegistryReads): the route of a server.
+/// <paramref name="mapPage"/>: how many GUIDs one guid: batch of the template map asks (a test's smaller one; at most the
+/// view's entries a call).</summary>
+internal sealed class ViewWorldData(IGameResources keys, int mapPage = RegistryReads.MaxManyIds) : IWorldData
 {
     internal const string QueryView = "gameKnowledgeQueryResourceDb", TemplateView = "template", ChunkView = "sceneEntityChunk";
 
@@ -172,7 +175,10 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
     // every template's id by its GUID, as the template view's guid: names it (the entry that names the resource: part 0, the id a
     // template reference names), for each GUID of kiln.assets' part 0 template keys, in their order: the view's every entry with its
     // GUID in one call, and a GUID that has more than one entry (a resource in parts) by guid: in one more (Codex R2-10: each GUID's
-    // first entry listed was taken, which need not be part 0, and a GUID with no part 0 was a template)
+    // first entry listed was taken, which need not be part 0, and a GUID with no part 0 was a template).
+    // Codex R3-06: a view of more entries than one batch reads (65,536, every part counted: a bigger catalog, a mod's many
+    // templates) refuses that one call, and the map threw (the world index had no templates, where the per-GUID map of before read
+    // them): then every part 0 GUID is named by guid: instead, a page of them a call, in kiln.assets' order
     private (Dictionary<Guid, string> Ids, Dictionary<string, Guid> Guids) Map()
     {
         lock (_gate)
@@ -182,17 +188,31 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
             var seen = new HashSet<Guid>();
             foreach (var k in keys.List(GameLayout.TemplateType))
                 if (k.Part == 0 && seen.Add(k.Guid)) whole.Add(k.Guid);
-            var batch = RegistryReads.AdvancedMany(TemplateView, null, [], out var why)
-                        ?? throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why})");
-            var only = new Dictionary<Guid, string?>(batch.Rows.Count);   // a GUID's one entry; null: it has several
-            foreach (var row in batch.Rows)
-                if (row.Missing is null && Guid.TryParse(row.Guid, out var g) && !only.TryAdd(g, row.Id)) only[g] = null;
-            var parts = whole.Where(g => only.TryGetValue(g, out var id) && id is null).ToList();
-            for (var at = 0; at < parts.Count; at += RegistryReads.MaxManyIds)
+            var batch = RegistryReads.AdvancedMany(TemplateView, null, [], out var why);
+            var only = new Dictionary<Guid, string?>(batch?.Rows.Count ?? whole.Count);   // a GUID's one entry; null: it has several
+            List<Guid> parts;
+            var every = "";
+            if (batch is not null)
             {
-                var page = parts.GetRange(at, Math.Min(RegistryReads.MaxManyIds, parts.Count - at));
+                foreach (var row in batch.Rows)
+                    if (row.Missing is null && Guid.TryParse(row.Guid, out var g) && !only.TryAdd(g, row.Id)) only[g] = null;
+                parts = whole.Where(g => only.TryGetValue(g, out var id) && id is null).ToList();
+            }
+            else if (whole.Count > 0)
+            {
+                parts = whole;   // each by guid: (the entry that names it), in pages
+                every = $"; every entry in one call was refused: {why}";
+            }
+            else
+            {
+                throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why})");
+            }
+            var size = Math.Clamp(mapPage, 1, RegistryReads.MaxManyIds);
+            for (var at = 0; at < parts.Count; at += size)
+            {
+                var page = parts.GetRange(at, Math.Min(size, parts.Count - at));
                 var named = RegistryReads.AdvancedMany(TemplateView, page.ConvertAll(g => "guid:" + g.ToString("D")), [], out why)
-                            ?? throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why})");
+                            ?? throw new InvalidDataException($"the {TemplateView} view's entries did not read ({why}{every})");
                 if (named.Rows.Count != page.Count) throw new InvalidDataException($"the {TemplateView} view answered {named.Rows.Count} GUIDs for {page.Count}");
                 for (var i = 0; i < page.Count; i++)
                     if (named.Rows[i].Missing is null) only[page[i]] = named.Rows[i].Id;

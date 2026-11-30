@@ -22,11 +22,16 @@
 #include <vector>
 
 #include "../../../core/abi/kiln_api.h"
+#include "model_bytes.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_registry_view.h"
 #include "views.h"
 
 namespace kc::registry::views {
+
+// Codex R3-03: what a read may still make of a batch's answer (rbytes::Budget: bytes of compact JSON text, charged as the value is
+// made; over it the read stops, sets over and returns false). The env's reads below take one; nullptr: unbounded (a single read).
+using Budget = rbytes::Budget;
 
 struct ServiceEnv {
     // The game's resources are resident (the registry stage ran); false + *why while they are not.
@@ -46,18 +51,20 @@ struct ServiceEnv {
     // are parts), for the build's catalog file (views_check.py); unset: not named there
     std::function<uint32_t(uint32_t type_hash)> parts;
     // One member of a resource (path "" = the whole resource) as rbytes::member_typed gives it (each variant with its "$type");
-    // false + *why.
-    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why)> member;
+    // false + *why. budget (Codex R3-03, member_object's and column's too): what the value may take of a batch's answer; a value that
+    // would take more stops being made: false and budget->over. nullptr: unbounded.
+    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why, Budget* budget)> member;
     // dev.32 J1d: the same, a struct the path names given as the object of its members with its "$type" (a variant's kind, a list's
     // element), never the one scalar it may hold (rbytes::member_typed object). Unset: member.
-    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why)> member_object;
+    std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why, Budget* budget)>
+        member_object;
     // fix-views-perf: one member of every element of a list (a column: "entities" and "templateIndex" give each entity's template
     // index, in the list's order; rest "" each element whole; "$type" each variant element's qualified type, null for an empty
     // one), as a read of the list whole gives each element's, without reading the elements' other members: *out a JSON array, one
     // value per element. rest is a dotted member path (no brackets). Unset: the list read whole through member and each element's
     // member picked out of it.
     std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, json* out,
-                       std::string* why)>
+                       std::string* why, Budget* budget)>
         column;
     // The regmap of the running build (the registries' rows: coveredBy) and the alias table (regmap/views.json; missing: none).
     std::function<bool(map::RegMap* out)> regmap;
@@ -77,11 +84,17 @@ struct ServiceEnv {
     std::function<void(const json& catalog)> exported;
     // Codex R2-04: what the game's data is at now, for an answer a short buffer sends its caller back for (the table keeps it for the
     // retry): the registry's report number (a live edit, a world's registry load) and the session's world generation (a world
-    // started or stopped). A kept answer serves the retry only while both are what they were when it was made, and the views are
-    // ready. Unset: the registry generation (ServiceEnv::generation) and no world.
-    std::function<void(uint64_t* content, uint64_t* world)> revision;
+    // started or stopped). A kept answer serves the retry only while all three are what they were when it was made, and the views
+    // are ready. Unset: the registry generation (ServiceEnv::generation) and no world.
+    // Codex R3-04: and *live, the data as it is committed: the live registry's epoch (registry_live_epoch, sampled under
+    // kiln.content's store lock that the bytes a read decodes are written under: one more at every composition the live back-end
+    // lands, a Registry.Reauthor turn's install included, and at a world's begin and end). An applied change moves it as its bytes
+    // are written, before the report that names it is published (the report number moves only then, and a stable view's values
+    // with it).
+    std::function<void(uint64_t* content, uint64_t* world, uint64_t* live)> revision;
     // Codex R2-03: read_many's bounds, checked while its answer is made (0: kiln_registry_view.h's, 65,536 entries, a selector's
-    // too, 1,048,576 values (entries x fields), 64 MiB of answer); a test sets smaller ones.
+    // too, 1,048,576 values (entries x fields), 64 MiB of answer); a test sets smaller ones. Codex R3-03: the bytes hold while each
+    // value is made too: its read (the env's budget), its conversion and its text get what the answer has left.
     size_t many_entries = 0, many_values = 0, many_bytes = 0;
 };
 
@@ -112,7 +125,7 @@ class Service {
     // Codex R2-04: what the game's data is at now (ServiceEnv::revision); false: the views are not ready (an answer the table kept
     // serves no retry then).
     struct Stamp {
-        uint64_t content = 0, world = 0;
+        uint64_t content = 0, world = 0, live = 0;  // Codex R3-04: live, ServiceEnv::revision's
         bool operator==(const Stamp&) const = default;
     };
     bool stamp(Stamp* out);
@@ -167,8 +180,10 @@ class Service {
     KilnResult prepare(std::string* why);  // the catalog (under mu_); KILN_OK: catalog_ is built and never changes again
     Listing entries(const View& v, std::string* why);  // the current listing (listed again when the type's resources changed)
     KilnResult read_one(const View& v, const Listing& es, size_t i, const std::string& field, Taken* taken, json* out, std::string* why);
+    // budget (Codex R3-03): what the value may take of a batch's answer, its read's and its conversion's (nullptr: unbounded);
+    // over it, KILN_ERR_INVALID_ARGUMENT and budget->over
     KilnResult read_plan(const View& v, const Plan& p, const std::string& field, const Listing& es, size_t i, Taken* taken, Conv* conv, json* out,
-                         std::string* why);
+                         std::string* why, Budget* budget = nullptr);
     static std::string filled(const Plan& p, const std::string& field);
     static std::string no_value(const View& v, const Plan& p, const Listing& es, size_t i);  // a refusal of an entry without the value
     // the kinds the entry's list of kinds holds (by type, how many of each); false: they did not read (each kind then read as asked)

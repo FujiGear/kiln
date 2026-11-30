@@ -3,6 +3,7 @@
 #include "view_service.h"
 #include "declared.h"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -40,42 +41,47 @@ constexpr size_t kMaxNotes = 256;
 // fix-views-perf: a value appended as json::dump() writes it (compact), without a string of its own per value: numbers and plain
 // ASCII text written directly, anything else (a float, text that needs escaping or is not ASCII) through dump() itself, so the
 // text is the same. A chunk part's lists or a batch of reads are megabytes of small values.
-void append_json(std::string& o, const json& v) {
-    const auto text = [&o](const std::string& s) {
+// Codex R3-03: limit, the length o may reach (a batch's answer): false as soon as o is longer, the rest of the value never written
+// (a value longer than the answer has left was written whole before its length was looked at); a text that cannot fit is not
+// copied at all.
+bool append_json(std::string& o, const json& v, size_t limit = SIZE_MAX) {
+    const auto text = [&o, limit](const std::string& s) {
+        if (s.size() + 2 > limit || o.size() > limit - s.size() - 2) return false;  // escaped, it is longer still
         for (const char c : s)
             if (c == '"' || c == '\\' || static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) >= 0x7f) {
                 o += json(s).dump();
-                return;
+                return o.size() <= limit;
             }
         o += '"';
         o += s;
         o += '"';
+        return true;
     };
     char b[24];
     switch (v.type()) {
-        case json::value_t::null: o += "null"; return;
-        case json::value_t::boolean: o += v.get<bool>() ? "true" : "false"; return;
+        case json::value_t::null: o += "null"; break;
+        case json::value_t::boolean: o += v.get<bool>() ? "true" : "false"; break;
         case json::value_t::number_integer: {
             const auto r = std::to_chars(b, b + sizeof b, v.get<int64_t>());
             o.append(b, r.ptr);
-            return;
+            break;
         }
         case json::value_t::number_unsigned: {
             const auto r = std::to_chars(b, b + sizeof b, v.get<uint64_t>());
             o.append(b, r.ptr);
-            return;
+            break;
         }
-        case json::value_t::string: text(v.get_ref<const std::string&>()); return;
+        case json::value_t::string: return text(v.get_ref<const std::string&>());
         case json::value_t::array: {
             o += '[';
             bool first = true;
             for (const json& x : v) {
                 if (!first) o += ',';
                 first = false;
-                append_json(o, x);
+                if (!append_json(o, x, limit)) return false;
             }
             o += ']';
-            return;
+            break;
         }
         case json::value_t::object: {
             o += '{';
@@ -83,14 +89,41 @@ void append_json(std::string& o, const json& v) {
             for (auto it = v.begin(); it != v.end(); ++it) {
                 if (!first) o += ',';
                 first = false;
-                text(it.key());
+                if (!text(it.key())) return false;
                 o += ':';
-                append_json(o, it.value());
+                if (!append_json(o, it.value(), limit)) return false;
             }
             o += '}';
-            return;
+            break;
         }
-        default: o += v.dump(); return;  // a float, binary
+        default: o += v.dump(); break;  // a float, binary
+    }
+    return o.size() <= limit;
+}
+
+// Codex R3-03: the bytes of compact text a converted value takes (as append_json writes it; a float at least one digit), counted no
+// further than limit (more: limit + 1): a column's conversion stops where its values go over what the answer has left
+size_t text_size(const json& v, size_t limit) {
+    switch (v.type()) {
+        case json::value_t::null:
+        case json::value_t::boolean: return v.is_null() || v.get<bool>() ? 4 : 5;
+        case json::value_t::number_integer:
+        case json::value_t::number_unsigned: {
+            char b[24];
+            const auto r = v.is_number_integer() ? std::to_chars(b, b + sizeof b, v.get<int64_t>()) : std::to_chars(b, b + sizeof b, v.get<uint64_t>());
+            return static_cast<size_t>(r.ptr - b);
+        }
+        case json::value_t::string: return v.get_ref<const std::string&>().size() + 2;
+        case json::value_t::array:
+        case json::value_t::object: {
+            size_t n = 2 + (v.empty() ? 0 : v.size() - 1);
+            for (auto it = v.begin(); it != v.end() && n <= limit; ++it) {
+                if (v.is_object()) n += it.key().size() + 3;
+                n += text_size(*it, limit - std::min(n, limit));
+            }
+            return std::min(n, limit + 1);
+        }
+        default: return 1;  // a float
     }
 }
 
@@ -127,7 +160,7 @@ bool Service::stamp(Stamp* out) {
     std::string why;
     if (env_.ready && !env_.ready(&why)) return false;
     *out = Stamp{};
-    if (env_.revision) env_.revision(&out->content, &out->world);
+    if (env_.revision) env_.revision(&out->content, &out->world, &out->live);
     else if (env_.generation) out->content = env_.generation();
     return true;
 }
@@ -247,7 +280,7 @@ Service::Listing Service::entries(const View& v, std::string* why) {
         if (it && !v.name_member.empty()) {
             json n;
             std::string ignored;
-            if (env_.member && env_.member(k, v.type, v.name_member, &n, &ignored) && n.is_string()) e.name = n.get<std::string>();
+            if (env_.member && env_.member(k, v.type, v.name_member, &n, &ignored, nullptr) && n.is_string()) e.name = n.get<std::string>();
         }
         es->names.push_back(e.name);
         es->guids.push_back(e.guid);
@@ -519,10 +552,10 @@ bool Service::kinds_held(const View& v, const Listing& es, size_t i, const std::
     json types;
     std::string err;
     if (env_.column) {
-        if (!env_.column(es->keys[i], v.type, list, "$type", &types, &err) || !types.is_array()) return false;
+        if (!env_.column(es->keys[i], v.type, list, "$type", &types, &err, nullptr) || !types.is_array()) return false;
     } else {  // the list read whole, each element's type picked out (a fake game's member read)
         json whole;
-        if (!env_.member || !env_.member(es->keys[i], v.type, list, &whole, &err) || !whole.is_array()) return false;
+        if (!env_.member || !env_.member(es->keys[i], v.type, list, &whole, &err, nullptr) || !whole.is_array()) return false;
         types = json::array();
         for (const json& x : whole) types.push_back(x.is_object() && x.contains("$type") ? x["$type"] : json(nullptr));
     }
@@ -532,17 +565,24 @@ bool Service::kinds_held(const View& v, const Listing& es, size_t i, const std::
 }
 
 KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& field, const Listing& es, size_t i, Taken* taken, Conv* conv,
-                              json* out, std::string* why) {
+                              json* out, std::string* why, Budget* budget) {
     if (p.rc != KILN_OK) return *why = p.why, p.rc;
     const auto& object = env_.member_object ? env_.member_object : env_.member;
     const auto no_value = [&] {
         *why = this->no_value(v, p, es, i);
         return KILN_ERR_UNAVAILABLE;
     };
+    // Codex R3-03: the value's read stopped, or its conversion would go, over what the answer has left (a batch's caller refuses
+    // the whole call); budget->over says which refusal it is
+    const auto too_long = [&] {
+        if (budget) budget->over = true, budget->left = 0;
+        *why = v.name + "[" + es->ids[i] + "]." + (p.kind || p.column ? p.generic : p.one.path) + ": its value is more than the answer may still take";
+        return KILN_ERR_INVALID_ARGUMENT;
+    };
     std::string err;
-    for (const TypeCheck& c : p.checks) {  // one member holding a kind: it must hold that kind
+    for (const TypeCheck& c : p.checks) {  // one member holding a kind: it must hold that kind (the check's read is not the answer)
         json held;
-        if (!object || !object(es->keys[i], v.type, c.path, &held, &err) || !held.is_object() || held.value("$type", std::string()) != c.type)
+        if (!object || !object(es->keys[i], v.type, c.path, &held, &err, nullptr) || !held.is_object() || held.value("$type", std::string()) != c.type)
             return no_value();
     }
     const RefFn refs = refs_of(taken);
@@ -560,11 +600,18 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
     };
     if (p.column) {  // fix-views-perf: every element's member, in the list's order
         json values;
+        // Codex R3-03: the column's read gets what the answer has left (a million elements were decoded before the answer's length was
+        // looked at); the list read whole (no column read here) gets it too
+        Budget read = budget ? *budget : Budget{};
         if (env_.column) {
-            if (!env_.column(es->keys[i], v.type, p.game, p.rest, &values, &err) || !values.is_array()) return no_value();
+            const bool ok = env_.column(es->keys[i], v.type, p.game, p.rest, &values, &err, budget ? &read : nullptr);
+            if (read.over) return too_long();
+            if (!ok || !values.is_array()) return no_value();
         } else {
             json whole;  // the list read whole, each element's member picked out (a fake game's member read)
-            if (!env_.member || !env_.member(es->keys[i], v.type, p.game, &whole, &err) || !whole.is_array()) return no_value();
+            const bool ok = env_.member && env_.member(es->keys[i], v.type, p.game, &whole, &err, budget ? &read : nullptr);
+            if (read.over) return too_long();
+            if (!ok || !whole.is_array()) return no_value();
             values = json::array();
             for (const json& x : whole) {
                 const json* cur = &x;
@@ -579,30 +626,39 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
                 values.push_back(cur ? *cur : json(nullptr));
             }
         }
+        // Codex R3-03: and its conversion (a second array of every element) stops where the converted text goes over it
+        size_t room = budget ? budget->left : SIZE_MAX, used = values.empty() ? 2 : values.size() + 1;
+        if (used > room) return too_long();
         json a = json::array();
         a.get_ref<json::array_t&>().reserve(values.size());
         for (const json& x : values) {
             if (p.kinds) {  // each element's kind: its Kiln name (null: an empty variant)
                 if (x.is_null()) {
+                    if ((used += 4) > room) return too_long();
                     a.push_back(nullptr);
                     continue;
                 }
                 const Kind* k = x.is_string() ? kind_typed(conv, p.one, x.get_ref<const std::string&>()) : nullptr;
                 if (!k) return err = v.name + "." + p.one.path + ": the game holds a kind of value Kiln has no name for on this build", refused();
+                if ((used += k->name.size() + 2) > room) return too_long();
                 a.push_back(k->name);
                 continue;
             }
             auto val = convert(x);
             if (!val) return refused();
+            if (budget && (used += text_size(*val, room - used)) > room) return too_long();
             a.push_back(std::move(*val));
         }
         *out = std::move(a);
         return KILN_OK;
     }
     json game;
-    const auto& read = p.object ? object : env_.member;
-    if (!read || !read(es->keys[i], v.type, p.fill ? filled(p, field) : p.game, &game, &err)) return no_value();
-    auto val = convert(game);
+    const auto& member = p.object ? object : env_.member;
+    Budget read = budget ? *budget : Budget{};
+    const bool ok = member && member(es->keys[i], v.type, p.fill ? filled(p, field) : p.game, &game, &err, budget ? &read : nullptr);
+    if (read.over) return too_long();
+    if (!ok) return no_value();
+    auto val = convert(game);  // at most a few times the text of the value read (its text is written within the answer's bound)
     if (!val) return refused();
     *out = std::move(*val);
     return KILN_OK;
@@ -955,10 +1011,12 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
                 std::string text;
                 rc = read_stable(*v, id, fields[k], &text);
                 if (rc == KILN_OK) {
+                    // Codex R3-03: the registry's text (compact, as its value is written here) longer than the answer has left is never
+                    // parsed (a second copy of it as values)
+                    if (o.size() > max_bytes || text.size() > max_bytes - o.size()) return too_long();
                     json val = json::parse(text, nullptr, false);
                     if (!val.is_discarded()) {
-                        append_json(o, val);
-                        if (o.size() > max_bytes) return too_long();
+                        if (!append_json(o, val, max_bytes)) return too_long();
                         continue;
                     }
                     rc = KILN_ERR_UNAVAILABLE, text = view + "[" + id + "]." + fields[k] + ": the registry's answer is not JSON";
@@ -983,10 +1041,14 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
                         continue;
                     }
                 }
+                // Codex R3-03: the value's read, its conversion and its text get what the answer has left, each stopping where it would go
+                // over (one long column was decoded, converted and written whole before the answer's length was looked at)
                 json val;
-                if ((rc = read_plan(*v, pk, fields[k], es, i, &taken, &conv, &val, &r)) == KILN_OK) {
-                    append_json(o, val);
-                    if (o.size() > max_bytes) return too_long();
+                Budget left{o.size() < max_bytes ? max_bytes - o.size() : 0};
+                rc = read_plan(*v, pk, fields[k], es, i, &taken, &conv, &val, &r, &left);
+                if (left.over) return too_long();
+                if (rc == KILN_OK) {
+                    if (!append_json(o, val, max_bytes)) return too_long();
                     continue;
                 }
             }
