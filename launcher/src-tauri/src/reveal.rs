@@ -20,8 +20,10 @@
 //! in Dolphin, the button says open) opens the file itself in the desktop's default app for its type: on Linux
 //! xdg-open, kde-open/kde-open5 (KDE) and gio open with the file, on Windows ShellExecuteEx "open" (not
 //! `explorer /select`), on macOS `open`. When no app took it (none is set for the type, or each failed) the file is
-//! shown selected in its folder the way "Show in folder" ([`Ask::Show`]) shows it, and the player is told so. Only
-//! settings and text files are opened in an app ([`opens_in_app`]): the path comes from the window.
+//! shown selected in its folder the way "Show in folder" ([`Ask::Show`]) shows it, and the player is told so. Windows
+//! is the exception for a type with no app: its "open" then asks which app to use ("How do you want to open this?",
+//! as a double-click in Explorer does) and that is no error to ShellExecuteEx, so the folder is shown only when the call
+//! fails. Only settings and text files are opened in an app ([`opens_in_app`]): the path comes from the window.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -202,8 +204,8 @@ pub enum Run {
     /// Windows: `explorer` with its own command line ([`explorer_line`]); started, never waited for (Explorer's exit
     /// code is the same whether it showed the target or not).
     Explorer(String),
-    /// Windows: ShellExecuteEx's "open" of the file, without dialogs of its own: the default app for the file's type
-    /// starts; an error when there is none.
+    /// Windows: ShellExecuteEx's "open" of the file, without the shell's error dialogs: the default app for the file's
+    /// type starts. A type with no app is not an error to it: Windows asks which app to use (see `windows::shell_open`).
     ShellOpen(PathBuf),
 }
 
@@ -535,8 +537,15 @@ mod windows {
         fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
         fn CoUninitialize();
     }
-    /// Return only when the app is started (the thread ends right after), and show none of the shell's dialogs: a type
-    /// with no app is an error here (ERROR_NO_ASSOCIATION), then shown in its folder ([`super::attempt`]).
+    /// Return only when the app is started (the thread ends right after; the docs ask for NOASYNC on a thread without a
+    /// message loop), and show none of the shell's error dialogs (the docs: "Do not display user interface (UI) error
+    /// dialogs"; security prompts still show): a failure (a missing file, a broken association, ERROR_NO_ASSOCIATION
+    /// e.g. for an association without "open") comes back as an error, then the file is shown in its folder
+    /// ([`super::attempt`]). FLAG_NO_UI does not cover the "How do you want to open this?" picker: a type with no app
+    /// falls back to Windows' "Unknown" file type, whose verbs start that picker (AssocQueryString's
+    /// ASSOCF_INIT_IGNOREUNKNOWN, "the Unknown ProgID should be ignored; instead, fail", exists for that), the shell
+    /// takes that for no error, and ShellExecuteEx succeeds: Windows asks the player which app to use, as a double-click
+    /// in Explorer does. Kept on purpose: the player picks an editor once, and nothing guesses at associations.
     const SEE_MASK_NOASYNC: u32 = 0x0000_0100;
     const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
     const SW_SHOWNORMAL: i32 = 1;
@@ -854,7 +863,8 @@ mod tests {
         assert_eq!(out.error(&file).as_deref(), Some("Could not open /home/p/mods/x/extended.mod.json: xdg-open: exit status: 1; gio open: exit status: 1; \
             then in its folder: gdbus FileManager1.ShowItems: not installed; xdg-open: exit status: 1; gio open: exit status: 1."));
 
-        // Windows: no app for the type (ShellExecuteEx's error) -> explorer /select
+        // Windows: ShellExecuteEx failed (e.g. ERROR_NO_ASSOCIATION; a type with no app at all gets Windows' own "How do
+        // you want to open this?" and is no error) -> explorer /select
         let wf = PathBuf::from(r"C:\Games\Enshrouded\mods\x\extended.mod.json");
         let mut asked = Vec::new();
         let out = attempt(&Target::File(wf.clone()), Ask::Open, Desktop::Windows, |o| {

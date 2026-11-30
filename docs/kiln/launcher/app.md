@@ -93,7 +93,8 @@ text is about Kiln's own kind it says "Kiln mods".
   0.2.0-dev.31.25, opens the file the engine reads (`EngineSettings.openFile`): Shroudtopia's in the profile's config
   folder once it exists, ShroudForge's copy in the game's mods folder, never the Library's; while there is none, a line
   says so. Since 0.2.0-dev.32.1 it opens the file in the desktop's app for its type (`app_open_file`; when no app takes it,
-  the file is shown in its folder and a toast says so), and "Show in folder" beside it shows the file selected in its
+  the file is shown in its folder and a toast says so; on Windows a type with no app gets
+  Windows' own "How do you want to open this?" picker instead), and "Show in folder" beside it shows the file selected in its
   folder (`app_open_path`)), Configs (when the mod wrote a config:
   the profile's config editor, opened on its file), Use <version> (the Library's other versions), Roll back to <version>
   (dev.29: an earlier version an update kept, with its settings; `library_rollback`, Undo in the toast is
