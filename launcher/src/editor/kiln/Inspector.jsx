@@ -75,7 +75,8 @@ function ItemForm({ entry, onChange, onRemove, onDuplicate, disabled }) {
         <span className="ke-insp-icon" style={{ '--r': rarityColor(r) }}><img src={iconOf(entry.itemId)} alt="" /></span>
         <div className="ke-insp-titles">
           {r >= 1 && r <= 5 && <span className="k-sc ke-insp-rar" style={{ color: rarityColor(r) }}>{rarityWord(r)}</span>}
-          <h2 className="ke-insp-name">{itemName(entry.itemId)}</h2>
+          {/* the game's internal name (Armor_T5_..._Helmet) only on a hover: no id line under names (owner rule) */}
+          <h2 className="ke-insp-name" title={it?.debug || undefined}>{itemName(entry.itemId)}</h2>
           <span className="ke-insp-kind">{kind}</span>
         </div>
       </header>
@@ -174,7 +175,6 @@ function ItemForm({ entry, onChange, onRemove, onDuplicate, disabled }) {
           {onDuplicate && <Button disabled={disabled} size="s" onClick={onDuplicate} title={`${t('editor.inspector.duplicateHint')} (Ctrl+D)`} data-deck-id="item-duplicate">{t('editor.inspector.duplicate')}</Button>}
           {onRemove && <Button disabled={disabled} size="s" variant="danger" onClick={onRemove} title="Delete" data-deck-id="item-remove">{t('editor.common.remove')}</Button>}
         </span>
-        <span className="k-mono ke-debug" title={it?.debug}>{it?.debug}</span>
       </footer>
     </>
   );
