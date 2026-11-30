@@ -155,7 +155,11 @@ target's live bytes with the exe file's before it hooks:
 ```
 
 Kiln's detour sits in front of the other module's jump and the call goes on into it. The map records it as
-`foreignBefore`. These lines name Kiln's hooks on the function by their labels and owners (`<label> (<owner>)`, the
+`foreignBefore`. Only a difference Kiln did not make counts (since 0.2.0-dev.32.2): Kiln's own detours and patches nearby
+are taken out by its record of what it wrote (two hooks on one call site: the game's `call` at X and Kiln's hook at
+X + 5 leave nothing foreign at X). Another module's patch is followed from its own first instruction, never through a
+game `call` in front of it, so the owner of the called function is not named for an unchanged call. A jump into the game's
+unchanged code is reported as `a jump into the game's own code at rva 0x...` (`"game": true` in the map). These lines name Kiln's hooks on the function by their labels and owners (`<label> (<owner>)`, the
 owner `service:kiln-chat.dll` as `kiln-chat`), not by the sigdb name of the address: several symbols can name one
 function, and the map's `label` is the alphabetically first of them (dev.29, GitHub issue 39: `build/ItemFind` for
 kiln-content's `content/ItemRegistryFind`).
@@ -321,7 +325,8 @@ returns the same text; `buf` may be null to ask for the length. Offsets and RVAs
 - `kind` is `raw`, `structured`, `v1` or `mid`. `links` are in chain order: the first one runs first.
 - `symbol` is the sigdb name of the address, or null. `label` is the symbol name, else the first link's label.
 - `foreignBefore` and `foreignOver` are `{module, offset, address, own}` or null. `module` is empty when the jump goes
-  to memory outside any module (a relay stub); `"inPlace": true` means bytes were changed but no jump was found.
+  to memory outside any module (a relay stub); `"inPlace": true` means bytes were changed but no jump was found;
+  `"game": true` means the jump goes into the game's own unchanged code (`address`; since 0.2.0-dev.32.2).
   `own: true` means the module is one of Kiln's own (`kiln-*.dll`).
 - `foreign` is sigdb's list of every symbol whose live bytes differed from the exe file's before Kiln hooked
   anything (the `code.live_differs_symbols` of `sigdb-report.json`), with the module each one jumps into.

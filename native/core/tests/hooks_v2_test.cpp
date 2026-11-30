@@ -395,6 +395,10 @@ int game_asm_code_hold(int);
 int game_asm_code_stop(int);
 extern char game_code_many[];
 int game_asm_fo(int);
+int game_asm_cs(int);
+extern char game_asm_cs_call[];
+extern char game_asm_cs_next[];
+int game_asm_cs_callee(int);
 int game_asm_mid(int);
 int game_asm_mid2(int);
 int game_asm_mid3(int);
@@ -435,6 +439,20 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_ASM(game_asm_er1)
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_ASM(game_asm_fb) GAME_ASM(game_asm_fo)
             GAME_ASM(game_asm_mid) GAME_ASM(game_asm_mid2) GAME_ASM(game_asm_mid3) GAME_ASM(game_asm_mix)
                 GAME_ASM(game_asm_code) GAME_ASM(game_asm_code_hold) GAME_ASM(game_asm_code_stop) ".text\n");
+
+// A game call site with Kiln's paired call-site hooks (test_callsite_neighbour; XHL Planting Assistant's sites, as at the
+// client's rva 0x28bf28): game_asm_cs_call is `call game_asm_cs_callee` (E8 rel32), game_asm_cs_next the 5-byte
+// `mov edx, 1` after it. game_asm_cs(x) = game_asm_cs_callee(x) + 1 = x + 2.
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
+        ".globl game_asm_cs\n.def game_asm_cs; .scl 2; .type 32; .endef\ngame_asm_cs:\n"
+        "  sub rsp, 0x28\n"
+        ".globl game_asm_cs_call\ngame_asm_cs_call:\n"
+        "  call game_asm_cs_callee\n"
+        ".globl game_asm_cs_next\ngame_asm_cs_next:\n"
+        "  mov edx, 1\n  add eax, edx\n  add rsp, 0x28\n  ret\n"
+        "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
+        "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
+        GAME_ASM(game_asm_cs_callee) ".text\n");
 
 // 16 more of them for test_code_lock_order: first installs while other threads poll code_state.
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
@@ -618,6 +636,11 @@ int foreign_detour_fb(int x) {
 int foreign_detour_fo(int x) {
     ran('F');
     return reinterpret_cast<int (*)(int)>(g_fo_tramp)(x);
+}
+uint8_t* g_cs_tramp = nullptr;
+int foreign_detour_cs(int x) {
+    ran('F');
+    return reinterpret_cast<int (*)(int)>(g_cs_tramp)(x);
 }
 
 // Hooks `func` the way Enshwick does (5-byte E9 to a nearby relay; its trampoline relocates an E9 already there).
@@ -1542,6 +1565,37 @@ void test_foreign() {
         FlushInstructionCache(GetCurrentProcess(), f, 16);
         check(chain::check_foreign() == 0 && log_has("no longer hooked over"), "the foreign hook goes away: check_foreign clears the record");
     }
+}
+
+// The game's own `call` at X, Kiln's own hook at X + 5 installed first, then Kiln's hook at X: the bytes at X differ from
+// the file's only by Kiln's own detour, so nothing is "chained over". The call's callee is hooked by another module,
+// which the old diagnosis named as the hooker of X (ewabsgm's report: creative.dll, "an unnamed jump target").
+void test_callsite_neighbour() {
+    std::puts("-- Kiln's own hook next to a game call is not another module's hook");
+    auto* x = reinterpret_cast<uint8_t*>(game_asm_cs_call);
+    auto* next = reinterpret_cast<uint8_t*>(game_asm_cs_next);
+    auto* callee = reinterpret_cast<uint8_t*>(&game_asm_cs_callee);
+    check(x[0] == 0xE8 && next == x + 5 && next[0] == 0xBA, "the call site: E8 rel32 at X, `mov edx, 1` at X + 5");
+    g_file[reinterpret_cast<uintptr_t>(x)] = std::vector<uint8_t>(x, x + 32);  // the exe file's bytes, before any hook
+    snapshot_file(callee);
+    foreign_hook(callee, reinterpret_cast<void*>(&foreign_detour_cs), &g_cs_tramp);
+    static auto cb_next = +[](KilnRegisters*, void*) { ran('n'); };
+    static auto cb_call = +[](KilnRegisters*, void*) { ran('c'); };
+    const auto on = ord(0, "t/cs-next"), oc = ord(0, "t/cs-call");
+    KilnHandle hn = 0, hc = 0;
+    check(A->mid2(6, reinterpret_cast<uintptr_t>(next), &on, cb_next, nullptr, &hn) == KILN_OK, "Kiln's hook at X + 5 first");
+    check(A->mid2(6, reinterpret_cast<uintptr_t>(x), &oc, cb_call, nullptr, &hc) == KILN_OK, "then Kiln's hook on the call at X");
+    take_order();
+    const int v = game_asm_cs(1);
+    check(v == 3 && take_order() == "cFn", "both run around the callee's foreign hook", std::to_string(v));
+    check(!log_has("t/cs-call (test) chained over") && !log_has("t/cs-call (test): the bytes at"),
+          "kiln.log names no hook clash at X", log_line("t/cs-call (test) chained over"));
+    bool clean = false;
+    for (const auto& ti : chain::targets())
+        if (ti.address == reinterpret_cast<uintptr_t>(x)) clean = !ti.has_before && !ti.has_over && ti.links.size() == 1;
+    check(clean, "the map records no foreignBefore at X");
+    A->revoke(hc);
+    A->revoke(hn);
 }
 
 void test_analyze() {
@@ -3308,6 +3362,7 @@ int main(int argc, char** argv) {
     test_continuation_after_revoke();
     test_faults_and_exceptions();
     test_foreign();
+    test_callsite_neighbour();
     test_analyze();
     test_map_file_and_extension();
     test_threads();
