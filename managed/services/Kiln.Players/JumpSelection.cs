@@ -171,14 +171,16 @@ internal static unsafe class JumpDispatch
         var state = mod is null ? NoMod : States.GetValue(mod, _ => new ModState());
         lock (Gate)
         {
-            if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0)
-                throw new InvalidOperationException("Players.OnJumpSelecting: the calling mod is unloading");
             if (mod is not null && !state.Watched)
             {
                 state.Watched = true;
                 mod.UnloadStarting += () => Close(state);
                 mod.Retiring += () => Retire(mod, state);
             }
+            // Watch before checking admission: BeginUnload may otherwise finish its snapshot before we subscribe.
+            // If it raced the subscriptions, reject here before publishing any callback into the mod.
+            if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0)
+                throw new InvalidOperationException("Players.OnJumpSelecting: the calling mod is unloading");
             var entry = new Entry { Id = Interlocked.Increment(ref _ids), Handler = handler, Mod = mod, State = state, Table = table };
             Entries[entry.Id] = entry;
             ulong handle = 0;

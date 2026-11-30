@@ -233,6 +233,109 @@ public sealed unsafe class JumpSelectionTests : IDisposable
         Assert.True(Capabilities.Is("players.jump_selection"));
     }
 
+    // Job-thread admission and the first-registration/unload race must keep the host's unload wait accurate.
+    [Fact]
+    public void InflightJobCallbackDefersUnloadUntilItLeaves()
+    {
+        var mod = Mod(80);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var calls = 0;
+        using var sub = Subscribe(mod, (ref JumpSelection jump) =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            jump.Chosen = JumpType.Default;
+        });
+        JumpNative.Choice result = default;
+        var worker = new Thread(() => result = Fire()) { IsBackground = true };
+        worker.Start();
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+            Assert.Contains("kiln.jump", mod.BeginUnload());
+            Assert.Contains("kiln.jump", mod.UnloadWaitsFor());
+            Assert.Equal((byte)14, Fire().Chosen);
+            Assert.Equal(1, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+        }
+        Assert.Equal((byte)1, result.Chosen);
+        Assert.Null(mod.UnloadWaitsFor());
+        mod.Retire();
+        Assert.Empty(_listeners);
+    }
+
+    [Fact]
+    public void SuccessfulDispatchDoesNotAllocate()
+    {
+        using var sub = Subscribe(Mod(81), (ref JumpSelection jump) => jump.Chosen = JumpType.Default);
+        var listener = Assert.Single(_listeners);
+        var fn = (delegate* unmanaged[Cdecl]<JumpNative.Choice*, void*, void>)listener.Fn;
+        var choice = new JumpNative.Choice { Size = 12, Original = 14, Chosen = 14 };
+        for (var i = 0; i < 1000; i++) fn(&choice, (void*)listener.User);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10000; i++) fn(&choice, (void*)listener.User);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+#pragma warning disable xUnit1051 // Both workers must finish every barrier phase, even if the test is cancelled.
+    [Fact]
+    public void FirstRegistrationRacingUnloadDoesNotAdmitCallsAfterUnload()
+    {
+        const int iterations = 20000;
+        using var barrier = new Barrier(3);
+        ModContext mod = null!;
+        IDisposable? subscription = null;
+        Exception? error = null;
+        var calls = 0;
+        var lateCalls = 0;
+        var register = new Thread(() =>
+        {
+            for (var i = 0; i < iterations; i++)
+            {
+                barrier.SignalAndWait();
+                try { subscription = Subscribe(mod, (ref JumpSelection jump) => calls++); }
+                catch (InvalidOperationException) { }
+                catch (Exception e) { error = e; }
+                barrier.SignalAndWait();
+            }
+        }) { IsBackground = true };
+        var unload = new Thread(() =>
+        {
+            for (var i = 0; i < iterations; i++)
+            {
+                barrier.SignalAndWait();
+                try { mod.BeginUnload(); }
+                catch (Exception e) { error = e; }
+                barrier.SignalAndWait();
+            }
+        }) { IsBackground = true };
+        register.Start();
+        unload.Start();
+        for (var i = 0; i < iterations; i++)
+        {
+            mod = Mod((ulong)(1000 + i));
+            subscription = null;
+            calls = 0;
+            barrier.SignalAndWait();
+            barrier.SignalAndWait();
+            Fire();
+            lateCalls += calls;
+            mod.Retire();
+            subscription?.Dispose();
+        }
+        Assert.True(register.Join(TimeSpan.FromSeconds(5)));
+        Assert.True(unload.Join(TimeSpan.FromSeconds(5)));
+        Assert.Null(error);
+        Assert.Equal(0, lateCalls);
+    }
+#pragma warning restore xUnit1051
+
     [Fact]
     public void NullHandlersAreRejected()
     {
