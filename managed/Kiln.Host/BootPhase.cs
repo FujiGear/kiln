@@ -675,6 +675,7 @@ internal sealed partial class ModManager
             var instance = (Kiln.Mod)Activator.CreateInstance(type)!;
             var context = HostAccess.CreateContext(Info(manifest, directory), owner, System.IO.Path.Combine(_dataDirectory, manifest.Id));
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
+            context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             HostAccess.Bind(instance, context);
             var previous = ModContext.CurrentMod;
             BootFrame.Current = boot;
