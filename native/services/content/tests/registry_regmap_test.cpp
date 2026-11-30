@@ -446,8 +446,25 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            // unproven: items.fuel.burnTime and the five perks.damage rows the game never reads from a perk (G11: the other nine traced)
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 6 && unproven == 6);
+            // 0.2.0-dev.32.1 (NEXT's regproof on f0d824be, mirrored): the movement registry's read rows, and jace-b1's items and balance
+            // rows (the glider, the altar slot, what an item places, its ammunition; gem salvage and the fishing settings per difficulty)
+            for (const auto& [reg, field] : {std::pair{"movement", "stepHeight.voxels"}, {"movement", "stepHeight.props"},
+                                             {"movement", "fallDamage.start"}, {"movement", "fallDamage.lethal"}, {"movement", "discoveryRange"},
+                                             {"movement", "slope.sliding"}, {"movement", "slope.fallDamage"}, {"movement", "slope.slidingMaterial"},
+                                             {"items", "glider.acceleration"}, {"items", "glider.dragVertical"}, {"items", "glider.yawSpeed"},
+                                             {"items", "altarSlot"}, {"items", "placedMaterial"}, {"items", "placedTerrain"}, {"items", "ammunition"},
+                                             {"balance", "gemSalvage"}, {"balance", "fishing.normal.rodStrength"},
+                                             {"balance", "fishing.veryHard.advancedMinigame"}}) {
+                const bool ok = one.mapping(reg, field, &why) == Mapping::Mapped;
+                if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
+                CHECK(ok);
+            }
+            // the movement rows no game code reads on this build stay off with that reason (the five slide values and the steep floor angle)
+            CHECK(one.mapping("movement", "slide.downhillFactor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
+            CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
+            // unproven: items.fuel.burnTime, the five perks.damage rows the game never reads from a perk (G11: the other nine traced),
+            // and the six movement rows no game code reads (five slide values, slope.steepFloor)
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 && unproven == 12);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
