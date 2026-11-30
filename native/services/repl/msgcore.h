@@ -226,6 +226,26 @@ inline uint32_t rx_peer_key(const KilnRegisters* r, const RxSite& s) {
 }
 inline void rx_set_size(KilnRegisters* r, const RxSite& s, uint64_t n) { *reinterpret_cast<uint64_t*>(r->rbp + s.size_off) = n; }
 inline void rx_drop(KilnRegisters* r, const RxSite& s) { r->rip = s.free_site; }
+// After kiln.hooks put its mid hook on a dispatch site: the bytes its jump covers. 5: E9 rel32 (memory near the game);
+// 14: FF 25 00000000 + an absolute address (no memory near the game); 0: anything else. The dispatch sites hold nothing
+// IP-relative, so kiln.hooks may write the long one there.
+inline uint32_t rx_jump_bytes(const uint8_t* head) {
+    if (head[0] == 0xE9) return 5;
+    if (head[0] == 0xFF && head[1] == 0x25 && head[2] == 0 && head[3] == 0 && head[4] == 0 && head[5] == 0) return 14;
+    return 0;
+}
+// The room before the site's next branch target: each site is `mov ecx, [table + rax*4]; add rcx, base; jmp rcx` and a
+// case starts right after the jmp: channel 0's on the machine loops (client 0x874f7e -> 0x874f8b, server 0x7bdc54 ->
+// 0x7bdc61, host 0xe61757 -> 0xe61764: 13 bytes), channel 8's on the player loops (client 0x875704 -> 0x875711: 13;
+// server 0x7be252 -> 0x7be25e and host 0xe61cd6 -> 0xe61ce2, a 7-byte mov: 12). A jump longer than that overwrites the
+// start of that case, which the game's jmp rcx still lands on. messages.cpp protects the byte kRxJumpRoom past each site
+// before hooking it: every 14-byte jump covers it, a 5-byte one (over the 7- or 8-byte mov) never does.
+constexpr uint32_t kRxJumpRoom = 12;
+// true when the hook may stay: a jump of a known kind that ends before the next branch target.
+inline bool rx_jump_ok(const uint8_t* head, uint32_t room = kRxJumpRoom) {
+    const uint32_t n = rx_jump_bytes(head);
+    return n != 0 && n <= room;
+}
 
 // ---- the handler chain ----
 constexpr uint8_t kSideServer = 1, kSideClient = 2;

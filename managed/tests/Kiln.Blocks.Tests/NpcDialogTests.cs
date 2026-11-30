@@ -322,6 +322,108 @@ public sealed unsafe class NpcDialogTests : IDisposable
     }
 
     [Fact]
+    public void A_ready_peer_gets_both_snapshots_again_once_when_it_first_has_a_player()
+    {
+        // 31.33-31.35 and dev.32 beta clients drop what lands at Ready while they load: the host sends it again
+        Npcs.Speech(Ramone).Replace("No food, no work.");
+        NpcSpeechEngine.Tick();
+        var player = EntityId.None;
+        NpcSpeechEngine.PlayerOfHook = p => p.Id == 9 ? player : p.Player;
+        Peers.Add(new SpeechPeer(9, EntityId.None, Dialog: true));
+        ToPeers.Clear();
+        NpcSpeechEngine.ResendSweep();
+        Assert.Empty(ToPeers);                                            // still loading: nothing yet
+
+        player = P1;
+        NpcSpeechEngine.ResendSweep();
+        var got = ToPeers.Where(x => x.Peer == 9).Select(x => x.Msg).ToArray();
+        Assert.IsType<SpeechResetMsg>(got[0]);                            // kiln:npcspeech, Reset first
+        Assert.Contains(got, m => m is SpeechMsg { Mode: SpeechMode.Replace });
+        Assert.Single(got.OfType<DialogResetMsg>());                      // kiln:npcdialog, Reset first
+        Assert.Contains(got, m => m is LinesMsg { Kind: NpcLineKind.Greeting });
+        Assert.True(Array.IndexOf(got, got.OfType<DialogResetMsg>().First()) < Array.IndexOf(got, got.OfType<LinesMsg>().First()));
+
+        ToPeers.Clear();
+        NpcSpeechEngine.ResendSweep();
+        NpcSpeechEngine.ResendSweep();
+        Assert.Empty(ToPeers);                                            // once per peer and player
+
+        player = P2;                                                      // the same peer id, another player: a new join
+        NpcSpeechEngine.ResendSweep();
+        Assert.Single(ToPeers.Select(x => x.Msg).OfType<SpeechResetMsg>());
+
+        ToPeers.Clear();
+        Peers.Clear();
+        NpcSpeechEngine.ResendSweep();                                    // gone: forgotten
+        Peers.Add(new SpeechPeer(9, EntityId.None, Dialog: true));
+        NpcSpeechEngine.ResendSweep();
+        Assert.Single(ToPeers.Select(x => x.Msg).OfType<SpeechResetMsg>());
+
+        ToPeers.Clear();
+        Peers.Add(new SpeechPeer(11, P1, Dialog: false));                 // a 31.16-31.21 client: kiln:npcspeech only
+        NpcSpeechEngine.ResendSweep();
+        var old = ToPeers.Where(x => x.Peer == 11).Select(x => x.Msg).ToArray();
+        Assert.IsType<SpeechResetMsg>(old[0]);
+        Assert.DoesNotContain(old, m => m is DialogResetMsg or LinesMsg);
+    }
+
+    [Fact]
+    public void The_service_tick_runs_the_resend_sweep_and_a_client_never()
+    {
+        Npcs.Speech(Ramone).Replace("No food, no work.");
+        Peers.Add(new SpeechPeer(9, P1, Dialog: true));
+        ToPeers.Clear();
+        for (var i = 1; i < NpcSpeechEngine.ResendEvery; i++) NpcSpeechEngine.Tick();
+        Assert.DoesNotContain(ToPeers, x => x.Msg is SpeechResetMsg);
+        NpcSpeechEngine.Tick();
+        Assert.Single(ToPeers.Select(x => x.Msg).OfType<SpeechResetMsg>());
+
+        NpcSpeechEngine.ResetForTests();
+        ToPeers.Clear();
+        _host = false;
+        NpcSpeechEngine.ResendSweep();
+        Assert.Empty(ToPeers);
+    }
+
+    [Fact]
+    public void A_client_applies_a_repeated_snapshot_to_the_same_state()
+    {
+        Npcs.Speech(Ramone).Replace("No food, no work.");
+        Npcs.Farewells(Ramone).Replace("Bring bread next time.");
+        Peers.Add(new SpeechPeer(9, P1, Dialog: true));
+        ToPeers.Clear();
+        NpcSpeechEngine.ResendSweep();
+        var snapshot = ToPeers.Select(x => x.Msg).ToArray();
+        Assert.NotEmpty(snapshot);
+
+        NpcSpeechEngine.ResetForTests();
+        _host = false;
+        void Apply()
+        {
+            foreach (var m in snapshot)
+                switch (m)
+                {
+                    case SpeechResetMsg: NpcSpeechEngine.ReceivedReset(); break;
+                    case SpeechMsg s: NpcSpeechEngine.Received(s); break;
+                    case SayMsg s: NpcSpeechEngine.Received(s); break;
+                    case DialogResetMsg: NpcSpeechEngine.ReceivedDialogReset(); break;
+                    case LinesMsg s: NpcSpeechEngine.Received(s); break;
+                    case TopicsMsg s: NpcSpeechEngine.Received(s); break;
+                }
+        }
+        string Last(int kind) => Snapshot().Last(c => c.StartsWith($"lines {Ramone.Value} {kind} ", StringComparison.Ordinal));
+        Apply();
+        var greeting = Last(0);
+        var farewell = Last(1);
+        var mode = Npcs.SpeechOf(Ramone);
+        Apply();                                                          // the resend
+        Assert.Equal(greeting, Last(0));
+        Assert.Equal(farewell, Last(1));
+        Assert.Equal(mode, Npcs.SpeechOf(Ramone));
+        Assert.Equal(SpeechMode.Replace, mode);
+    }
+
+    [Fact]
     public void A_peer_without_its_player_yet_gets_its_pick_when_the_player_comes_and_never_for_no_one()
     {
         // lab run2: a ready peer without a player got a Next, the callback asked for EntityId.None

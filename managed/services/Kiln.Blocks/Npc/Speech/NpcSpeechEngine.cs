@@ -7,7 +7,8 @@
 //   2 Say     ToClient  u32 npc, string (text JSON; "" ends it), u32 ms left
 //   3 Reset   ToClient  bool: forget everything the server sent (the snapshot's first message)
 // Since 0.2.0-dev.32 the greetings' picks, farewells, the menu's line and topics travel on kiln:npcdialog
-// (NpcDialogEngine.cs); this channel stays as 31.16-31.21 clients know it.
+// (NpcDialogEngine.cs); this channel stays as 31.16-31.21 clients know it. Both snapshots go once more when a ready
+// client first has a player (ResendSweep): an older client drops what lands while it loads.
 namespace Kiln;
 
 internal sealed record SpeechMsg(uint Npc, SpeechMode Mode, string[] Lines);
@@ -305,16 +306,22 @@ internal static partial class NpcSpeechEngine
     internal static void Snapshot(NetPeer peer)
     {
         if (!IsHost || _channel is not { } channel || !peer.HasChannel(ChannelName)) return;
+        SnapshotCore(m => SendTo(channel, peer, m));
+    }
+
+    private static void SnapshotCore(Action<object> send)
+    {
+        if (!IsHost) return;
         lock (Order)
         {
             var now = Clock();
-            SendTo(channel, peer, new SpeechResetMsg(true));
+            send(new SpeechResetMsg(true));
             foreach (var npc in Book.Npcs())
             {
                 var eff = Book.Effective(npc, now);
-                if (eff.Mode != SpeechMode.Game) SendTo(channel, peer, new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
+                if (eff.Mode != SpeechMode.Game) send(new SpeechMsg(npc, eff.Mode, eff.Lines.Select(SpeechText.Json).ToArray()));
                 if (eff.Say is { } s && eff.SayUntilMs > now)
-                    SendTo(channel, peer, new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds)));
+                    send(new SayMsg(npc, SpeechText.Json(s), (uint)Math.Clamp(eff.SayUntilMs - now, 1, (long)Npcs.MaxSay.TotalMilliseconds)));
             }
         }
     }

@@ -21,12 +21,14 @@
 #include <mutex>
 #include <new>
 
+#include "../../core/src/hooks_protect_internal.h"
 #include "kiln_hook.hpp"
 #include "msgcore.h"
 #include "repl.h"
 #include "services/kiln_hooks.h"
 
 namespace repl {
+bool (*t_read_site)(uintptr_t, void*, size_t) = nullptr;
 namespace {
 
 constexpr uint32_t kMaxHooks = 64;
@@ -35,11 +37,17 @@ uint64_t g_serial = 0;
 std::mutex g_mu;  // registration (two threads in a hosted world)
 
 const KilnHooksApi* g_hooks_api = nullptr;
-bool g_recv_server = false, g_recv_client = false, g_send = false, g_inject = false;  // resolved
+const KilnHooksInternalApi* g_protect = nullptr;  // kiln.internal.hooks: the byte past each dispatch site (guard_site)
+// resolved; a side's receive also goes off for the process when its sites cannot take a 5-byte jump (apply_hooks, under
+// g_mu; t_message_hook and messages_caps read them on any world thread)
+std::atomic<bool> g_recv_server{false}, g_recv_client{false};
+bool g_send = false, g_inject = false;
 msg::RxSite g_sites[4];   // server machine, server player, client machine, client player
 uintptr_t g_site_at[4] = {};
 KilnHandle g_mid[4] = {};
 bool g_mid_in[4] = {};
+enum Guard : uint8_t { kGuardUntried = 0, kGuardOn, kGuardOff };
+Guard g_guard[4] = {};
 
 // ---- send: SessionAlloc / SessionCommit / SessionAbort ----
 struct AllocRes {
@@ -245,6 +253,53 @@ void KILN_CALL mid_rx(KilnRegisters* r, void* user) {
     else if (cr.action == KILN_REPL_REWRITE) msg::rx_set_size(r, *site, cr.length);
 }
 
+// Before the first hook on site i: the byte kRxJumpRoom past it protected through kiln.internal.hooks, so kiln.hooks
+// refuses a 14-byte jump there (no memory near the game) before it writes a byte. A jump that landed could not be taken
+// out again: kiln.hooks keeps every detour it wrote, a revoke only leaves the trampoline. A 5-byte jump covers the site's
+// first mov (7 or 8 bytes) and never reaches the byte. Best effort: without the table, or when the byte is not the
+// game's own any more (another module's patch), the hook goes in as before and site_jump_ok() checks what landed.
+void guard_site(int i, const char* label) {
+    if (g_guard[i] != kGuardUntried) return;
+    g_guard[i] = kGuardOff;
+    if (!g_protect) return;
+    static const char reason[] = "kiln.repl: the jmp rcx of a message receive dispatch site and the case after it (a 14-byte "
+                                 "jump at the site would cover them)";
+    const KilnCodeRange r{g_site_at[i] + msg::kRxJumpRoom, 1};
+    const KilnResult rc = g_protect->protect_code_ranges(g_owner, &r, 1, KilnStr{reason, sizeof reason - 1});
+    g_guard[i] = rc == KILN_OK ? kGuardOn : kGuardOff;
+    if (rc != KILN_OK)
+        logf(KILN_LOG_INFO, "repl: %s: the code after the site could not be protected (result %d); the hook's jump is "
+                            "checked after it is written", label, static_cast<int>(rc));
+}
+
+// The first bytes at a dispatch site after kiln.hooks wrote its jump (game code: read inside a guard).
+bool site_jump_ok(uintptr_t site) {
+    uint8_t head[6] = {};
+    if (t_read_site) return t_read_site(site, head, sizeof head) && msg::rx_jump_ok(head);
+    __try {
+        std::memcpy(head, reinterpret_cast<const void*>(site), sizeof head);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return msg::rx_jump_ok(head);
+}
+
+// Both sites of site i's side out, and that side's receive off for the process.
+void refuse_side(int i) {
+    const int first = i < 2 ? 0 : 2;
+    for (int k = first; k < first + 2; ++k)
+        if (g_mid_in[k]) {
+            g_hooks_api->revoke(g_mid[k]);
+            g_mid_in[k] = false;
+            g_mid[k] = 0;
+        }
+    (i < 2 ? g_recv_server : g_recv_client) = false;
+}
+
+bool receive_on(uint8_t sides) {
+    return ((sides & msg::kSideServer) && g_recv_server) || ((sides & msg::kSideClient) && g_recv_client);
+}
+
 void apply_hooks() {
     // receive: the sites of a side are in while a receive hook of that side exists
     const bool want_server = any_hook(KILN_REPL_RECEIVE, msg::kSideServer), want_client = any_hook(KILN_REPL_RECEIVE, msg::kSideClient);
@@ -257,7 +312,30 @@ void apply_hooks() {
             order.size = sizeof order;
             order.priority = -100;  // after other observers of the same site
             order.label = KilnStr{labels[i], std::strlen(labels[i])};
-            g_mid_in[i] = g_hooks_api->mid2(g_owner, g_site_at[i], &order, &mid_rx, &g_sites[i], &g_mid[i]) == KILN_OK;
+            guard_site(i, labels[i]);
+            const KilnResult rc = g_hooks_api->mid2(g_owner, g_site_at[i], &order, &mid_rx, &g_sites[i], &g_mid[i]);
+            g_mid_in[i] = rc == KILN_OK;
+            const char* side_name = i < 2 ? "server" : "client";
+            if (!g_mid_in[i] && g_guard[i] == kGuardOn) {
+                // kiln.hooks refused it over the protected byte (a 14-byte jump: no memory near the game) or for a
+                // reason of its own; nothing was written. That side's receive hooks go out and stay out.
+                refuse_side(i);
+                logf(KILN_LOG_WARN, "repl: %s hook refused by kiln.hooks (result %d), nothing written: without memory near "
+                                    "the game its jump would cover the next case; %s message receive hooks are off",
+                     labels[i], static_cast<int>(rc), side_name);
+                continue;  // the side's other site: no longer wanted
+            }
+            if (g_mid_in[i] && !site_jump_ok(g_site_at[i])) {
+                // the byte was not protected and a 14-byte jump landed (no memory near the game): it covers the next
+                // case after the site's jmp rcx and stays (kiln.hooks keeps its detours). That side's receive hooks go
+                // out and stay out
+                refuse_side(i);
+                logf(KILN_LOG_WARN, "repl: %s hook refused: kiln.hooks wrote a 14-byte jump over the dispatch (no memory near "
+                                    "the game), which covers the next case and stays in for the process; %s message "
+                                    "receive hooks are off",
+                     labels[i], side_name);
+                continue;
+            }
             logf(g_mid_in[i] ? KILN_LOG_INFO : KILN_LOG_WARN, "repl: %s hook %s", labels[i], g_mid_in[i] ? "installed" : "refused by kiln.hooks");
         } else if (!want && g_mid_in[i]) {
             g_hooks_api->revoke(g_mid[i]);
@@ -336,6 +414,13 @@ void messages_start() {
     auto cst = [](const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; };
     auto feat = [](const char* name) { return g_api->feature(KilnStr{name, std::strlen(name)}); };
     g_hooks_api = static_cast<const KilnHooksApi*>(g_api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
+    const auto* internal = static_cast<const KilnHooksInternalApi*>(
+        g_api->service(KilnStr{KILN_HOOKS_INTERNAL_SERVICE, sizeof(KILN_HOOKS_INTERNAL_SERVICE) - 1}, KILN_HOOKS_INTERNAL_VERSION));
+    g_protect = internal && internal->header.size >= offsetof(KilnHooksInternalApi, protect_code_ranges) + sizeof(internal->protect_code_ranges) &&
+                        internal->protect_code_ranges
+                    ? internal
+                    : nullptr;
+    for (auto& g : g_guard) g = kGuardUntried;
     const bool mid_ok = g_hooks_api && g_hooks_api->header.size >= offsetof(KilnHooksApi, mid2) + sizeof(g_hooks_api->mid2) && g_hooks_api->mid2;
     // server loops (a dedicated server, or a hosting client's own server)
     uintptr_t free_m = 0, free_p = 0;
@@ -427,8 +512,7 @@ KilnResult KILN_CALL t_message_hook(KilnOwner owner, uint8_t channel, uint32_t d
     const uint8_t sides = side_here();
     if (!sides) return KILN_ERR_WRONG_THREAD;
     if ((directions & KILN_REPL_SEND) && !g_send) return KILN_ERR_UNAVAILABLE;
-    if ((directions & KILN_REPL_RECEIVE) && !(((sides & msg::kSideServer) && g_recv_server) || ((sides & msg::kSideClient) && g_recv_client)))
-        return KILN_ERR_UNAVAILABLE;
+    if ((directions & KILN_REPL_RECEIVE) && !receive_on(sides)) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
     for (auto& e : g_hooks) {
         if (e.handle.load(std::memory_order_relaxed)) continue;
@@ -446,6 +530,12 @@ KilnResult KILN_CALL t_message_hook(KilnOwner owner, uint8_t channel, uint32_t d
         const KilnHandle h = kMessageTag | (++g_serial & ~kTagMask);
         e.handle.store(h, std::memory_order_release);
         apply_hooks();
+        if ((directions & KILN_REPL_RECEIVE) && !receive_on(sides)) {
+            // its receive sites could not take a 5-byte jump just now: that direction is off here (freed at the next Pre)
+            e.removed.store(true, std::memory_order_release);
+            apply_hooks();
+            return KILN_ERR_UNAVAILABLE;
+        }
         *out = h;
         return KILN_OK;
     }
