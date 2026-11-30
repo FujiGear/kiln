@@ -636,9 +636,11 @@ void test_entity_ref_keys() {
     const uint64_t t2 = f.put(a, GF::kScaleX, 5000, 3.0, s1);
     f.tick();
     f.tick();
-    check(res(*f.g, t2).outcome == KILN_GATE_DROPPED && has(res(*f.g, t2).reason, "gate:stale_key") && f.world.get(5000, GF::kScaleX) == 1.0 &&
+    // Terminal results retire after two reads. Read once: check's diagnostic argument may be evaluated first.
+    const auto stale = res(*f.g, t2);
+    check(stale.outcome == KILN_GATE_DROPPED && has(stale.reason, "gate:stale_key") && f.world.get(5000, GF::kScaleX) == 1.0 &&
               f.world.get(5000, GF::kScaleY) == 1.0,
-          std::string("a stale EntityRef key: DROPPED gate:stale_key, the new entity untouched (") + res(*f.g, t2).reason + ")");
+          std::string("a stale EntityRef key: DROPPED gate:stale_key, the new entity untouched (") + stale.reason + ")");
     // a player's: the session in its slot decides, not the generation
     const uint64_t p1 = 1ull << 60 | 0x0800015400001b5bull;
     f.world.spawn(16, 1.0, 1);
