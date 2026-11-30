@@ -151,7 +151,10 @@ public static class ModIcons
         {
             var path = System.IO.Path.Combine(folder, file);
             if (!File.Exists(path)) return null;
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(path), new JsonDocumentOptions
+            // a UTF-8 byte order mark (Windows editors write one) is no JSON: skip it, as kiln_manage's reader and Kiln.Host do
+            var bytes = File.ReadAllBytes(path);
+            var json = bytes.AsMemory(bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0);
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
