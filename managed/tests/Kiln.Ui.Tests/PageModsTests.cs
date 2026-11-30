@@ -610,8 +610,9 @@ public sealed class ShroudForgeKeyTests : IDisposable
     private void ShellTakesRequest()
     {
         KilnShell.SetForTests(open: true, section: ShellSection.Mods);
-        Assert.True(ModManagerHost.Page.TakeRequestTarget() is { } t);
-        _page.Library.Want(t.Engine, t.Mod);
+        var t = ModManagerHost.Page.TakeRequestTarget();
+        Assert.NotNull(t);
+        _page.Library.Want(t.Value.Engine, t.Value.Mod);
     }
 
     [Fact]
