@@ -35,6 +35,11 @@
 #include "ui.h"
 #include "ui_text.h"
 
+// kiln.ui.theme / kiln.ui.widgets and the render harness's game for them (theme_shim.cpp)
+extern "C" const void* kiln_preview_theme_service(KilnStr name);
+extern "C" void kiln_preview_theme_frame();
+extern "C" int kiln_preview_theme_backdrop(uint8_t* rgba, int width, int height);
+
 namespace kui {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -174,6 +179,7 @@ KilnAssetsApi g_assets{};
 KilnApi g_kapi{};
 
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
+    if (const void* t = kiln_preview_theme_service(name)) return t;
     if (std::string_view(name.ptr, name.len) == KILN_ASSETS_SERVICE) return &g_assets;
     if (std::string_view(name.ptr, name.len) == KILN_TYPES_SERVICE && !g_fake_types.empty()) return &g_types;
     return nullptr;
@@ -666,7 +672,7 @@ void update_textures(ImDrawData* dd) {
 }
 
 void rasterise(ImDrawData* dd) {
-    paint_backdrop();
+    if (!kiln_preview_theme_backdrop(g_pixels.data(), static_cast<int>(g_w), static_cast<int>(g_h))) paint_backdrop();
     for (ImDrawList* dl : dd->CmdLists) {
         const ImDrawVert* vb = dl->VtxBuffer.Data;
         const ImDrawIdx* ib = dl->IdxBuffer.Data;
@@ -833,6 +839,7 @@ __attribute__((visibility("default"))) const uint8_t* kiln_preview_frame(int men
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(g_w, g_h);
     io.DeltaTime = 1.0f / 60.0f;
+    kiln_preview_theme_frame();
     ++g_ui_frame;
     const float dpi = g_scale * kui::user_scale();  // as ui.cpp's build_frame: the player's scale on top
     if (dpi != g_applied_scale) {

@@ -62,3 +62,53 @@ its yes), `checks-note` (the fail note being typed, with a guard warning).
 
 Limits: the backdrop is not the game's picture; ImGui is rasterised on the CPU (close to the GPU result, not equal); the
 game's own menu entries and transitions are not drawn; the gamepad is not simulated (keys are: `Scene.Keys`).
+
+## Plates: the visual gate of the in-game UI redesign
+
+One scene per plate of the approved design (the private mock, `/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock/renders`,
+plates 01-18), drawn by Kiln.Ui's real code with the real `kiln.ui.theme` and `kiln.ui.widgets`, then scored against the
+plates region by region. Every lane of the redesign runs it:
+
+```sh
+tools/ui-preview/gate.sh                                      # this tree: every plate (about 3 minutes), the report
+tools/ui-preview/gate.sh --plate 13                           # one plate (its id, number or scene)
+tools/ui-preview/gate.sh --no-game                            # the placeholders even when the game is installed
+tools/ui-preview/gate.sh --report-only                        # exit 0 even when a region is over its limit
+tools/ui-preview/gate.sh --branch dev32/ui-b1                 # another branch, untouched: a temporary worktree of it
+tools/ui-preview/gate.sh --branch dev32/ui-b1 --branch dev32/ui-b2   # ... or a merge of several (and the gate)
+```
+(`gate.sh` = `preview.sh --plates` plus `--branch`.) Output in `$KILN_OUT/preview/plates/` (`$KILN_OUT/gate/<branches>/...`
+with `--branch`): `report.md` (per plate: state, data source, per region colour and structure scores, limits, verdict and
+a reading such as "darker by 6 L, much less detail"), `report.json`, and per plate `<id>.png` (the render),
+`<id>.status.json` (what the scene could draw), `<id>.diff.png` (the colour difference as a heat map over the render, the
+regions outlined with their scores) and `<id>.side.png` (plate | preview | difference). Exit 1 when a region the scene
+drew is over its limits or a scene failed. Needs g++, zlib, the .NET SDK, python3 with numpy and Pillow.
+
+How it works:
+- `theme_shim.cpp` links kiln.ui's own `theme.cpp`, `game_art.cpp`, `ui_scale.cpp`, `render.cpp` and every
+  `widgets*.cpp` the tree has into the shim and serves `kiln.ui.theme` and `kiln.ui.widgets` from them (shim.cpp asks it
+  first). Their game comes from the offline render harness (`native/services/ui/tests/render_harness`, used as is):
+  `fake_game.h` serves kiln.types, kiln.assets (with `texture_rgba`) and kiln.audio from what the harness's
+  `game_ui_data.py` read from the local game into `$KILN_OUT/ui-preview/game/` (never the tree), or from its
+  `placeholders.h` (grey art, the system's serif faces) when the game is not installed: the gate runs without it. The game
+  UI system's canvas for the window size is fed before every frame (the one UI scale). Behind the plates the shim paints
+  a dark, soft stand-in for the dimmed game.
+- `plates.json`: per plate its file, size, scene, pixels per unit (`ui_scale`, plate 13 is drawn at 1 px per unit) and
+  the regions scored (`rect` in the plate's pixels, `owner` = the lane that draws it), with the limits.
+- `Kiln.Ui.Preview/Plates*.cs`: the runner (`--plates`), the design's 46-mod review profile as the files the real
+  ModCatalog reads (`PlatesFixture.cs`; the mock's icons copied into the work folder when the mock is there), the scenes
+  (`PlatesScenes.cs`) and the preview's view of the `kiln.ui.widgets` table (`PlatesWidgets.cs`). A scene marks every
+  region it cannot draw with code that exists as not implemented (reported with its score as a baseline, never failed):
+  plate 13 asks the widgets table for each row's member (hover, pressed and focused cells are each drawn in their own
+  frames with the pointer or focus on them, reduced motion on); plate 18 looks for the modicons lane's `ModIcons`; the
+  shell plates draw today's Kiln menu as their baseline until C1's shell and the C pages exist.
+- `compare.py`: per region a colour score (mean CIE76 delta E after a 2 px blur: the plate shifted 3 px scores 2, 15 %
+  darker 4, another page of the design 10, today's menu 10-16; limit 6) and a structure score (how far the edges differ
+  after a 3 px blur, 0..1: a 3 px shift 0.25-0.4, today's menu 0.8-0.95; limit 0.55). With the placeholders the limits
+  are 1.5 x and + 0.1. The blur scales with the plate's pixels per unit.
+
+For a lane: when your widget or page lands, replace the baseline in your plate's scene in `PlatesScenes.cs` with your
+code and drop its `NotImplemented` calls; add regions or tighten limits in `plates.json` if a plate needs it. Limits:
+the backdrop is a stand-in (regions are Kiln's surfaces only); CPU rasterised (close to the GPU, not equal); the
+placeholders' grey art and serif faces score worse than the game's (hence the looser limits); a plate's own state (a
+hovered row, a focused field) needs the scene to drive input.
