@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: MIT
+// The Mods page's detail pane (lane C2; DESIGN.md "Reading the screen", "Information architecture"; plates 01, 12, 15; the
+// mock's style.css .framed / .art / .orbit / .artwork / .artlabel / .detailbody / .eyeline / .byline / .description /
+// .divider / .pair / .actions). The framed pane, top to bottom:
+//  - the art header (239 units): the mod's icon, or its engine's emblem, in the orbit ring over the warm glow and the panels'
+//    pattern, "MOD DETAILS" at its foot;
+//  - the body (scrolls when it is long): the eyeline (KILN MOD and the state badge), the name, "By ... · Version ...", the
+//    do-not-save warning of a package kiln-sfi flags (with the banner's Hide), the problem and what to do about it, the
+//    description, INSTALLATION (Runs on, Load order or the missing requirement), the ids and paths on demand, the mod's
+//    other entries in the game's menu, its status lines, ShroudForge's own block (news, waits, switch and settings) and
+//    SET's tools button;
+//  - the actions, pinned (18 / 32 / 24 units): the gold main action (the mod's menu entry, ShroudForge's Enable / Disable,
+//    else View installation / View error), the stone Settings (the Settings page's form of the mod: S, X / Square), and
+//    the installation toggle when the main action is something else.
+// The menu entries' directory (route "entries", the list's foot button) takes the pane's place: every entry mods added to
+// the menu the player can open here, each doing what its row in the menu does (hidden ones included).
+// Render thread only.
+
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+namespace Kiln;
+
+internal sealed partial class PageMods
+{
+    // style.css .art 239, .detailbody 26 / 37, .actions 18 / 32 / 24, .orbit 255, .artlabel 31 / 16
+    private const float ArtH = 239, BodyTop = 26, BodyX = 37, ActionsTop = 18, ActionsX = 32, ActionsBottom = 24, Orbit = 255,
+        ArtLabelX = 31, ArtLabelBottom = 16, ActionGap = 12;
+
+    private bool _focusPrimary;
+    private string? _rawKey;  // the mod whose ids and paths show (the installation action)
+    private ModDetail? _detail;
+    private (string? Key, long Snap, long Facts, int Text, bool Raw, bool? Switch, int Entries, bool Settings) _detailOf;
+
+    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    private void DrawDetail(UiDraw ui, ShellPageContext ctx, PageRect r, CatalogSnapshot snap)
+    {
+        Place(ui, r.X, r.Y);
+        if (!ui.BeginGamePanel("##kiln.mods.detail", UiPanelStyle.Framed, r.Width / _s, r.Height / _s)) return;
+        try
+        {
+            if (ctx.Route == EntriesRoute)
+            {
+                EntriesDirectory(ui, ctx, r);
+                return;
+            }
+            var row = _lib.Selected;
+            Art(ui, r, row?.Mod);
+            if (row is null)
+            {
+                var x = r.X + U(BodyX);
+                var y = r.Y + U(ArtH + BodyTop);
+                Text(ui, x, y, KilnText.T("modspage.detail.caption"), GameTextStyle.UiCaption, 0, UiToken.CaptionGold);
+                y += LineHeight(ui, GameTextStyle.UiCaption, 0) + U(9);
+                Paragraph(ui, x, y, r.Width - U(2 * BodyX), KilnText.T("modspage.detail.pick"), GameTextStyle.UiSubsection, 0, UiToken.Ink);
+                return;
+            }
+            var d = DetailOf(row, snap);
+            var actionsH = U(ActionsTop + _t.Metric(UiMetric.ButtonHeight) + ActionsBottom);
+            var body = new PageRect(r.X + U(BodyX), r.Y + U(ArtH + BodyTop), r.Width - U(2 * BodyX),
+                Math.Max(0, r.Height - U(ArtH + BodyTop) - actionsH));
+            Place(ui, body.X, body.Y);
+            if (ui.BeginChild("##kiln.mods.body", body.Width, body.Height, UiChildFlags.NavFlattened, UiWindowFlags.NoBackground))
+                Body(ui, ctx, row, d);
+            ui.EndChild();
+            Actions(ui, ctx, r, row, d);
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
+
+    // The detail of the selected row, made again only when something it says changed.
+    private ModDetail DetailOf(ModsRow row, CatalogSnapshot snap)
+    {
+        var m = row.Mod;
+        bool? on = null;
+        if (m.Engine == "shroudforge" && m.Folder is { } folder)
+        {
+            var p = ShroudForgeUi.Get(folder, out var error);  // the last read (a worker refreshes it); never a file read here
+            if (p is not null && error is null && !ShroudForgeUi.IsLibraryCopy(folder)) on = p.Enabled;
+        }
+        var entries = EntriesOf(m);
+        var settings = SettingsOf(row) is not null;
+        var raw = _rawKey == row.Key;
+        var of = (row.Key, snap.Version, _facts.Stamp, KilnText.Generation, raw, on, entries.Count == 0 ? 0 : HashOf(entries), settings);
+        if (_detail is not null && of == _detailOf) return _detail;
+        _detailOf = of;
+        return _detail = ModDetail.For(row, About.Get(m), new ModDetailFacts(snap.Side, snap, entries, settings, on, raw));
+    }
+
+    private static int HashOf(IReadOnlyList<GameMenuRow> rows)
+    {
+        var h = new HashCode();
+        foreach (var r in rows) h.Add(r);
+        return h.ToHashCode();
+    }
+
+    // The mod's own entries in the menu the player can open here (a Kiln mod's: Ui.Menus names their owner by its name).
+    private IReadOnlyList<GameMenuRow> EntriesOf(CatalogMod m)
+    {
+        if (m.Engine != "kiln" || _menuRows.Count == 0) return [];
+        List<GameMenuRow>? mine = null;
+        foreach (var e in _menuRows)
+            if (e.Mod is { } owner && string.Equals(owner, m.Name, StringComparison.Ordinal)) (mine ??= []).Add(e);
+        return mine is null ? [] : mine;
+    }
+
+    // ---- the art header ----
+
+    private void Art(UiDraw ui, PageRect r, CatalogMod? m)
+    {
+        float x0 = r.X, y0 = r.Y, x1 = r.Right, y1 = r.Y + U(ArtH);
+        var w = x1 - x0;
+        ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, _t[UiToken.PanelDark]);
+        // the warm glow low in the middle (style.css: a radial ember-brown at 52 % 85 %) and the panels' ring pattern
+        var glow = UiGameLook.Art(UiArt.SoftGlow);
+        if (glow.State == UiArtState.Ready)
+        {
+            var gx = x0 + w * 0.52f;
+            var gy = y0 + U(ArtH) * 0.85f;
+            ui.NineSlice(glow, gx - w * 0.55f, gy - U(ArtH) * 0.95f, gx + w * 0.55f, gy + U(ArtH) * 0.55f,
+                _t[UiToken.Ember].WithAlpha(78), UiLayer.Window, Stretched);
+        }
+        var pattern = UiGameLook.Art(UiArt.PanelPattern);
+        if (pattern.State == UiArtState.Ready)
+        {
+            var side = MathF.Max(w, U(660));
+            var cy = y0 + U(ArtH) * 0.57f;
+            ui.NineSlice(pattern, x0 + w / 2 - side / 2, cy - side / 2, x0 + w / 2 + side / 2, cy + side / 2, _t[UiToken.Pattern],
+                UiLayer.Window, Stretched);
+        }
+        // the orbit: a thin gold ring, a fainter one 11 units out, a fading line at each side
+        var ox = x0 + w / 2;
+        var oy = y0 + U(ArtH) * 0.55f;
+        var ring = UiGameLook.Art(UiArt.CircleOutline);
+        var trim = _t[UiToken.Trim];
+        if (ring.State == UiArtState.Ready)
+        {
+            var rr = U(Orbit) / 2;
+            ui.NineSlice(ring, ox - rr, oy - rr, ox + rr, oy + rr, trim.WithAlpha(54), UiLayer.Window, Stretched);
+            var ro = rr + U(11);
+            ui.NineSlice(ring, ox - ro, oy - ro, ox + ro, oy + ro, trim.WithAlpha(28), UiLayer.Window, Stretched);
+        }
+        var line = UiGameLook.Art(UiArt.GradientRight);
+        var lx = U(Orbit) / 2;
+        if (line.State == UiArtState.Ready)
+        {
+            ui.NineSlice(line, ox - lx - U(55), oy, ox - lx, oy + MathF.Max(1, U(1)), trim.WithAlpha(94), UiLayer.Window, Stretched);
+            ui.NineSlice(line, ox + lx, oy, ox + lx + U(55), oy + MathF.Max(1, U(1)), trim.WithAlpha(94), UiLayer.Window,
+                new UiNineSliceOptions { Stretch = true, FlipX = true });
+        }
+        // the mod's icon (or its engine's emblem) at the art's size
+        if (m is not null && IconOf(m) is { } icon)
+        {
+            var side = MathF.Min(w * 0.85f, U(ArtH) * 0.97f);
+            var cy = y0 + U(ArtH) / 2;
+            ui.NineSliceImage(icon, ox - side / 2, cy - side / 2, ox + side / 2, cy + side / 2, Stretched);
+        }
+        ui.DrawRect(UiLayer.Window, x0, y1 - MathF.Max(1, U(1)), x1, y1, _t[UiToken.Divider]);
+        // MOD DETAILS at the foot
+        var label = KilnText.T("modspage.detail.caption");
+        var (lw, lh) = Measure(ui, label, GameTextStyle.UiMark);
+        float bx = x0 + U(ArtLabelX), by1 = y1 - U(ArtLabelBottom), by0 = by1 - lh - U(8);
+        ui.DrawRect(UiLayer.Window, bx, by0, bx + lw + U(16), by1, _t[UiToken.Panel]);
+        Text(ui, bx + U(8), by0 + U(4), label, GameTextStyle.UiMark, 0, UiToken.Sub);
+    }
+
+    // ---- the body ----
+
+    private void Body(UiDraw ui, ShellPageContext ctx, ModsRow row, ModDetail d)
+    {
+        var m = row.Mod;
+        var c = ui.Cursor;
+        var w = c.AvailWidth;
+        using (ui.PushVar(UiStyleVar.ItemSpacing, 0, 0))
+        {
+            // the eyeline: KILN MOD and the badge
+            var x = c.ScreenX;
+            var y = c.ScreenY;
+            var capH = LineHeight(ui, GameTextStyle.UiCaption, 0);
+            var badgeW = Measure(ui, d.Badge, GameTextStyle.UiSecondary, 17).W + U(9 * 2 + 7 + 12);
+            var badgeH = U(29);
+            var eyeH = MathF.Max(capH, badgeH);
+            Text(ui, x, y + (eyeH - capH) / 2, Fit(ui, d.Caption, GameTextStyle.UiCaption, 0, w - badgeW - U(12)), GameTextStyle.UiCaption, 0,
+                UiToken.CaptionGold);
+            ui.PlaceNextWidget(x + w - badgeW, y + (eyeH - badgeH) / 2, x + w, y + (eyeH + badgeH) / 2);
+            ui.StateBadge(d.Badge, d.Tone);
+            y += eyeH + U(9);
+            // the name and the byline
+            y += Paragraph(ui, x, y, w, d.Title, GameTextStyle.UiWindowTitle, 0, UiToken.Ink);
+            if (d.Byline.Length > 0) y += U(8) + Paragraph(ui, x, y + U(8), w, d.Byline, GameTextStyle.UiSecondary, 20, UiToken.Sub);
+            Advance(ui, c, y);
+            if (d.DoNotSave is { } warning) Safety(ui, ctx, warning, w);
+            if (d.Problem is not null) Problem(ui, d);
+            // the description
+            c = ui.Cursor;
+            y = c.ScreenY + U(21);
+            y += Paragraph(ui, c.ScreenX, y, w, d.Description, GameTextStyle.UiBody, 0, UiToken.Ink) + U(14);
+            Advance(ui, c, y);
+            // INSTALLATION: where it runs, its load order or the missing requirement; the ids and paths on demand
+            ui.SectionDivider(KilnText.T("modspage.detail.installation"));
+            foreach (var (key, value) in d.Pairs) ui.ValueRow(key, value);
+            if (_rawKey == row.Key) Raw(ui, d, w);
+            if (d.MoreEntries.Count > 0)
+            {
+                Gap(ui, 16);
+                ui.SectionDivider(KilnText.T("modspage.detail.entries"));
+                foreach (var e in d.MoreEntries) EntryRow(ui, ctx, e, false, w);
+            }
+            if (m.Engine == "kiln") Status(ui, m, w);
+        }
+        // the engines' own blocks keep their drawing (plain ImGui in the player's look): ShroudForge's news, waits, switch
+        // and settings; SET's tools button
+        var k = _s / (ui.Scale > 0 ? ui.Scale : 1);
+        if (m.Engine == "shroudforge")
+        {
+            Gap(ui, 16);
+            using (ui.FontSize(17 * k)) ShroudForgeUi.Draw(ui, m, _s, k, Caption);
+        }
+        if (m.Engine == "set")
+        {
+            Gap(ui, 16);
+            using (ui.FontSize(17 * k)) SetTools.Draw(ui, m);
+        }
+        Gap(ui, 12);
+    }
+
+    // The cursor of the body to `y` (screen pixels): what was drawn by hand above it takes its room.
+    private static void Advance(UiDraw ui, in UiCursor from, float y)
+    {
+        var h = y - from.ScreenY;
+        if (h > 0) ui.Space(1, h);
+    }
+
+    private void Gap(UiDraw ui, float units) => ui.Space(1, U(units));
+
+    // A section caption for the engines' own blocks (ShroudForgeUi's label callback): the design's divider.
+    private void Caption(UiDraw ui, string text, float s)
+    {
+        Gap(ui, 8);
+        ui.SectionDivider(text);
+    }
+
+    // kiln-sfi's warning for this package: the whole text, and the banner's Hide (DESIGN: kept with its package).
+    private void Safety(UiDraw ui, ShellPageContext ctx, SfiWarning w, float width)
+    {
+        var tone = w.MustNotSave ? UiToken.Bad : UiToken.Warn;
+        var hidden = !SfiSafetyNotice.Model.BannerUp;
+        (string Text, GameTextStyle Style, float Size, UiToken Ink)[] lines =
+        [
+            (w.MustNotSave ? KilnText.T("modspage.safety.do_not_save") : KilnText.T("modspage.safety.off_this_start"), GameTextStyle.UiCaption, 0, tone),
+            (SfiSafetyNotice.StatusLine(w), GameTextStyle.UiSecondary, 18, tone),
+            (w.Text, GameTextStyle.UiSecondary, 18, UiToken.Ink),
+            (hidden ? KilnText.T("modspage.safety.hidden") : "", GameTextStyle.UiSecondary, 17, UiToken.Muted),
+        ];
+        var buttonH = hidden ? 0 : U(_t.Metric(UiMetric.ButtonHeight) * 0.8f) + U(12);
+        var (x, y) = Box(ui, width, tone, lines, buttonH);
+        if (hidden) return;
+        var c = ui.Cursor;
+        Place(ui, x, y);
+        if (ui.ActionButton(KilnText.T("modspage.safety.hide") + "##kiln.mods.sfi.hide", UiButtonKind.Secondary,
+                new UiWidgetOptions { Compact = true }))
+            SfiSafetyNotice.Model.Dismiss();
+        if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        Place(ui, c.ScreenX, c.ScreenY);  // after the box, where Box left the cursor
+    }
+
+    // The player-facing issue and what to do about it, before the diagnostics: a tinted box with its tone's edge.
+    private void Problem(UiDraw ui, ModDetail d)
+    {
+        var tone = d.ProblemTone switch { UiTone.Bad => UiToken.Bad, UiTone.Warn => UiToken.Warn, UiTone.Ok => UiToken.Ok, _ => UiToken.Info };
+        Box(ui, ui.Cursor.AvailWidth, tone,
+            [(d.Problem ?? "", GameTextStyle.UiControl, 0, UiToken.Ink), (d.Help ?? "", GameTextStyle.UiSecondary, 18, UiToken.Sub)], 0);
+    }
+
+    // A tinted box with its tone's edge 16 units under the cursor, holding `lines` (empty ones left out) and `extra` pixels
+    // after them (a button the caller places there): the box first, then the text over it. The cursor goes after the box;
+    // returns where the extra room starts.
+    private (float X, float Y) Box(UiDraw ui, float width, UiToken tone,
+        IReadOnlyList<(string Text, GameTextStyle Style, float Size, UiToken Ink)> lines, float extra)
+    {
+        var c = ui.Cursor;
+        var top = c.ScreenY + U(16);
+        float x = c.ScreenX + U(16), inner = width - U(28);
+        var h = U(12);
+        foreach (var l in lines)
+            if (l.Text.Length > 0) h += Wrap(ui, l.Text, l.Style, l.Size, inner).Length * LineHeight(ui, l.Style, l.Size) + U(6);
+        var extraAt = top + h;
+        h += extra + U(6);
+        ui.DrawRect(UiLayer.Window, c.ScreenX, top, c.ScreenX + width, top + h, _t[tone].WithAlpha(24));
+        ui.DrawRect(UiLayer.Window, c.ScreenX, top, c.ScreenX + MathF.Max(2, U(3)), top + h, _t[tone]);
+        var y = top + U(12);
+        foreach (var l in lines)
+            if (l.Text.Length > 0) y += Paragraph(ui, x, y, inner, l.Text, l.Style, l.Size, l.Ink) + U(6);
+        Advance(ui, c, top + h);
+        return (x, extraAt);
+    }
+
+    // The ids and paths, shown on demand (the installation action): the id and engine as pairs, the folder wrapped, the
+    // dependencies with their state.
+    private void Raw(UiDraw ui, ModDetail d, float width)
+    {
+        foreach (var (key, value) in d.Raw)
+        {
+            var c = ui.Cursor;
+            var kw = Measure(ui, key, GameTextStyle.UiControl).W;
+            if (Measure(ui, value, GameTextStyle.UiControl).W <= width - kw - U(18))
+            {
+                ui.ValueRow(key, value);
+                continue;
+            }
+            // a long value (a folder): the key, then the value wrapped under it
+            var y = c.ScreenY + U(10);
+            y += Paragraph(ui, c.ScreenX, y, width, key, GameTextStyle.UiControl, 0, UiToken.Sub) + U(4);
+            y += Paragraph(ui, c.ScreenX, y, width, value, GameTextStyle.UiSecondary, 17, UiToken.Ink) + U(10);
+            ui.DrawRect(UiLayer.Window, c.ScreenX, y - MathF.Max(1, U(1)), c.ScreenX + width, y, _t[UiToken.Rule]);
+            Advance(ui, c, y);
+        }
+        if (d.EngineNotes.Length > 0)
+        {
+            var en = ui.Cursor;
+            Advance(ui, en, en.ScreenY + U(10) + Paragraph(ui, en.ScreenX, en.ScreenY + U(10), width, d.EngineNotes, GameTextStyle.UiSecondary, 17,
+                UiToken.Muted) + U(4));
+        }
+        if (d.Needs.Count == 0) return;
+        var at = ui.Cursor;
+        var ny = at.ScreenY + U(12);
+        ny += Paragraph(ui, at.ScreenX, ny, width, KilnText.T("modspage.detail.needs"), GameTextStyle.UiControl, 0, UiToken.Sub) + U(4);
+        foreach (var (text, tone) in d.Needs)
+        {
+            var ink = tone switch { UiTone.Bad => UiToken.Bad, UiTone.Info => UiToken.Muted, _ => UiToken.Ink };
+            ny += Paragraph(ui, at.ScreenX + U(12), ny, width - U(12), text, GameTextStyle.UiSecondary, 18, ink) + U(2);
+        }
+        Advance(ui, at, ny + U(8));
+    }
+
+    // What a Kiln mod says about itself (StatusLines: a worker refreshes them; never on the render thread).
+    private void Status(UiDraw ui, CatalogMod m, float width)
+    {
+        IReadOnlyList<ModStatus> status;
+        try { status = StatusLines.Snapshot(TimeSpan.FromMilliseconds(500)); }
+        catch (Exception) { status = []; }
+        var mine = status.FirstOrDefault(x => x.ModId == m.Id);
+        if (mine is not { Lines.Count: > 0 }) return;
+        Gap(ui, 16);
+        ui.SectionDivider(KilnText.T("modspage.detail.status"));
+        var c = ui.Cursor;
+        var y = c.ScreenY + U(8);
+        foreach (var line in mine.Lines) y += Paragraph(ui, c.ScreenX, y, width, line, GameTextStyle.UiSecondary, 18, UiToken.Ink) + U(4);
+        Advance(ui, c, y);
+    }
+
+    // One entry of the game's menu: its Open button, its words, and (in the directory) its mod and whether the menu shows it.
+    private void EntryRow(UiDraw ui, ShellPageContext ctx, GameMenuRow e, bool owner, float width)
+    {
+        var c = ui.Cursor;
+        var bh = U(_t.Metric(UiMetric.ButtonHeight) * 0.8f);
+        var open = KilnText.T("mods.menus.open");
+        var bw = Measure(ui, open, GameTextStyle.UiButton).W + U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
+        var y = c.ScreenY + U(8);
+        ui.PlaceNextWidget(c.ScreenX, y, c.ScreenX + bw, y + bh);
+        if (ui.ActionButton(open + "##kiln.mods.entry." + e.Handle, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
+            Activate(ctx, e);
+        if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        var tx = c.ScreenX + bw + U(16);
+        var tw = width - bw - U(16);
+        var th = LineHeight(ui, GameTextStyle.UiControl, 0);
+        var sub = owner ? e.Drawn ? e.Mod ?? KilnText.T("mods.menus.plugin") : KilnText.T("mods.menus.hidden", ("mod", e.Mod ?? KilnText.T("mods.menus.plugin"))) : "";
+        var sh = sub.Length > 0 ? LineHeight(ui, GameTextStyle.UiSecondary, 17) : 0;
+        var ty = y + (bh - th - sh) / 2;
+        Text(ui, tx, ty, Fit(ui, e.Text, GameTextStyle.UiControl, 0, tw), GameTextStyle.UiControl, 0, UiToken.Ink);
+        if (sub.Length > 0) Text(ui, tx, ty + th, Fit(ui, sub, GameTextStyle.UiSecondary, 17, tw), GameTextStyle.UiSecondary, 17, UiToken.Muted);
+        Advance(ui, c, y + MathF.Max(bh, th + sh) + U(4));
+    }
+
+    // Does what choosing the entry in its menu does: out of the entry's way first (its action runs after the next game UI
+    // frame and may open a view of its own that a later close would shut again).
+    private static void Activate(ShellPageContext ctx, GameMenuRow e)
+    {
+        ctx.Close();
+        if (!GameMenuEntries.Activate(e.Handle)) Hud.Toast(KilnText.T("mods.menus.unavailable", ("entry", e.Text)), ToastKind.Warning);
+    }
+
+    // ---- the actions ----
+
+    private void Actions(UiDraw ui, ShellPageContext ctx, PageRect r, ModsRow row, ModDetail d)
+    {
+        var bh = U(_t.Metric(UiMetric.ButtonHeight));
+        var y = r.Bottom - U(ActionsBottom) - bh;
+        Place(ui, r.X + U(ActionsX), y);
+        if (_focusPrimary)
+        {
+            ui.FocusKeyboardHere();
+            _focusPrimary = false;
+        }
+        if (ui.ActionButton(d.PrimaryLabel + "##kiln.mods.primary", UiButtonKind.Primary)) Primary(ctx, row, d);
+        if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        if (d.Settings)
+        {
+            ui.SameLine(0, U(ActionGap));
+            if (ui.ActionButton(KilnText.T("modspage.detail.settings") + "##kiln.mods.settings", UiButtonKind.Secondary))
+                OpenSettings(ctx, row.Mod.Id);
+            if (ui.LastWidget.Focused) Reported(ctx, FocusSettings, true);
+        }
+        if (d.InstallationAction)
+        {
+            ui.SameLine(0, U(ActionGap));
+            if (ui.ActionButton(d.InstallationLabel + "##kiln.mods.installation", UiButtonKind.Secondary)) ToggleRaw(row);
+            if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
+        }
+    }
+
+    private void Primary(ShellPageContext ctx, ModsRow row, ModDetail d)
+    {
+        switch (d.Primary)
+        {
+            case ModPrimaryAction.MenuEntry when d.PrimaryEntry is { } e:
+                Activate(ctx, e);
+                break;
+            case ModPrimaryAction.Enable or ModPrimaryAction.Disable when row.Mod.Folder is { } folder:
+                Switch(folder, d.Primary == ModPrimaryAction.Enable);
+                break;
+            default:
+                ToggleRaw(row);
+                break;
+        }
+    }
+
+    private void ToggleRaw(ModsRow row) => _rawKey = _rawKey == row.Key ? null : row.Key;
+
+    // ---- the menu entries' directory ----
+
+    private void EntriesDirectory(UiDraw ui, ShellPageContext ctx, PageRect r)
+    {
+        var x = r.X + U(BodyX);
+        var w = r.Width - U(2 * BodyX);
+        var y = r.Y + U(BodyX);
+        var pause = GameMenuEntries.Here() == MenuLocation.PauseMenu;
+        Text(ui, x, y, KilnText.T(pause ? "mods.captions.pause_entries" : "mods.captions.main_entries"), GameTextStyle.UiCaption, 0,
+            UiToken.CaptionGold);
+        y += LineHeight(ui, GameTextStyle.UiCaption, 0) + U(12);
+        var summary = GameMenuEntries.Summary(GameMenuEntries.Mode, _menuRows,
+            pause && GameMenuEntries.ScrollStatus() == GameMenuEntries.ScrollOn);
+        y += Paragraph(ui, x, y, w, summary, GameTextStyle.UiSecondary, 19, UiToken.Sub) + U(16);
+        Place(ui, x, y);
+        if (ui.BeginChild("##kiln.mods.entries", w, Math.Max(0, r.Bottom - U(BodyX) - y), UiChildFlags.NavFlattened, UiWindowFlags.NoBackground))
+        {
+            using (ui.PushVar(UiStyleVar.ItemSpacing, 0, 0))
+                foreach (var e in _menuRows) EntryRow(ui, ctx, e, true, ui.Cursor.AvailWidth);
+        }
+        ui.EndChild();
+    }
+}
