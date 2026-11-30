@@ -179,6 +179,59 @@ public sealed class ZoneTests : AdminTest
     }
 
     [Fact]
+    public void Zones_add_on_a_zone_that_is_there_keeps_every_key_the_request_leaves_out()
+    {
+        // after K3 (deny), the same class of bug: owners went back to none and allowAdmins to true when an edit left them
+        // out, and the centre and radius had to be sent again. A partial edit (a preset's switch, the radius alone) must
+        // never change the rest of the zone.
+        const string Ann = "76561198000000001", Bo = "76561198000000002";
+        Ops.ZonesAdd(J.O($$"""{"name":"Shop","x":5,"y":6,"z":7,"radius":15,"deny":["loot"],"owners":["{{Ann}}","{{Bo}}"],"allowAdmins":false,"kinds":["container"],"pvp":"safe"}"""), Log);
+        // an edit with the centre and radius only (an older client's radius edit, a preset's switch)
+        Ops.ZonesAdd(J.O("""{"name":"Shop","x":5,"y":6,"z":7,"radius":20}"""), Log);
+        var shop = Assert.Single(Ops.ZonesJson())!;
+        Assert.Equal([Ann, Bo], shop["owners"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.False(shop["allowAdmins"]!.GetValue<bool>());
+        // the radius alone keeps the centre too
+        Ops.ZonesAdd(J.O("""{"name":"Shop","radius":25}"""), Log);
+        shop = Assert.Single(Ops.ZonesJson())!;
+        Assert.Equal([Ann, Bo], shop["owners"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.False(shop["allowAdmins"]!.GetValue<bool>());
+        Assert.Equal((5.0, 6.0, 7.0, 25.0), (shop["pos"]!["x"]!.GetValue<double>(), shop["pos"]!["y"]!.GetValue<double>(),
+            shop["pos"]!["z"]!.GetValue<double>(), shop["radius"]!.GetValue<double>()));
+        Assert.Equal(["loot"], shop["deny"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(("safe", "container"), (shop["pvp"]!.GetValue<string>(), shop["kinds"]![0]!.GetValue<string>()));
+        var z = Live("Shop");
+        Assert.Equal([ulong.Parse(Ann), ulong.Parse(Bo)], z.AllowedSteamIds);
+        Assert.Equal((new WorldPosition(5, 6, 7), 25.0, false), (z.Center, z.Radius, z.AllowAdmins));
+        // a move alone keeps the height, the radius, the owners and the admins switch
+        Ops.ZonesAdd(J.O("""{"name":"Shop","x":50,"z":60}"""), Log);
+        z = Live("Shop");
+        Assert.Equal((new WorldPosition(50, 6, 60), 25.0, false, 2), (z.Center, z.Radius, z.AllowAdmins, z.AllowedSteamIds.Count));
+        // null or an empty list clears the owners; allowAdmins null is the default (true)
+        Ops.ZonesAdd(J.O("""{"name":"Shop","owners":null,"allowAdmins":null}"""), Log);
+        z = Live("Shop");
+        Assert.Equal((0, true), (z.AllowedSteamIds.Count, z.AllowAdmins));
+        Ops.ZonesAdd(J.O($$"""{"name":"Shop","owners":["{{Ann}}"],"allowAdmins":false}"""), Log);
+        Ops.ZonesAdd(J.O("""{"name":"Shop","owners":[]}"""), Log);
+        Assert.Equal((0, false), (Live("Shop").AllowedSteamIds.Count, Live("Shop").AllowAdmins));
+        // a value the key does not take is refused (it cleared the owners, or failed without saying why); the zone stays
+        Assert.Contains("owners must be", Assert.Throws<AdminError>(() => Ops.ZonesAdd(J.O($$"""{"name":"Shop","owners":"{{Ann}}"}"""), Log)).Message);
+        Assert.Contains("allowAdmins must be", Assert.Throws<AdminError>(() => Ops.ZonesAdd(J.O("""{"name":"Shop","allowAdmins":"yes"}"""), Log)).Message);
+        Assert.False(Live("Shop").AllowAdmins);
+        // a base zone's edit without owners keeps them too
+        _boxes[Altar] = (new WorldPosition(0, 0, 0), new WorldPosition(40, 20, 40));
+        Ops.ZonesAdd(J.O($$"""{"name":"Home","base":"{{Altar}}","deny":["build"],"owners":["{{Bo}}"],"allowAdmins":false}"""), Log);
+        Ops.ZonesAdd(J.O("""{"name":"Home","pvp":"safe"}"""), Log);
+        Assert.Equal([ulong.Parse(Bo)], Live("Home").AllowedSteamIds);
+        Assert.Equal((false, ZoneShape.Box, "safe"), (Live("Home").AllowAdmins, Live("Home").Shape,
+            Ops.ZonesJson().Single(x => x!["name"]!.GetValue<string>() == "Home")!["pvp"]!.GetValue<string>()));
+        // a new zone still needs its centre and radius, and gets no owners with admins allowed
+        Assert.Throws<AdminError>(() => Ops.ZonesAdd(J.O("""{"name":"Fresh","radius":10}"""), Log));
+        Ops.ZonesAdd(J.O("""{"name":"Fresh","x":0,"y":0,"z":0,"radius":10}"""), Log);
+        Assert.Equal((0, true), (Live("Fresh").AllowedSteamIds.Count, Live("Fresh").AllowAdmins));
+    }
+
+    [Fact]
     public void A_client_that_sends_only_the_older_fields_keeps_a_zone_s_kinds_pvp_and_base()
     {
         _boxes[Altar] = (new WorldPosition(0, 0, 0), new WorldPosition(40, 20, 40));

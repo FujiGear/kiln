@@ -83,24 +83,38 @@ internal static partial class Ops
     {
         var name = req["name"]?.GetValue<string>()?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 64) throw new AdminError("name required (up to 64 characters)");
-        // On a zone that is there already, a key the request leaves out keeps what the zone had (null clears): the Kiln
-        // Launcher's Zones page and the map's radius edit send only the older fields, and must not turn a safe zone into
-        // a plain one, or a base's zone into a sphere.
+        // On a zone that is there already, EVERY key the request leaves out keeps what the zone had (null clears): the
+        // Kiln Launcher's Zones page and the map's radius edit send only the older fields, and a Kilnwarden preset's
+        // switch may send only that switch; none of them may change the rest of the zone (turn a safe zone into a plain
+        // one, a base's zone into a sphere, or drop its deny list, owners or admins switch). Before 0.2.0-dev.32's next
+        // patch deny went back to the five defaults, owners to none and allowAdmins to true, and x, y, z and radius had
+        // to be sent again.
         var had = AdminZones.TryGetValue(name, out var existing) ? existing.Saved : null;
-        // deny left out: the zone's own list (before 0.2.0-dev.32's next patch it went back to the five defaults); a new
-        // zone gets the defaults
+        bool Kept(string key) => had is not null && !req.ContainsKey(key);
+        // deny left out: the zone's own list; a new zone, or null, gets the defaults
         string[] deny = req["deny"] is JsonArray d ? [.. d.Select(n => n?.GetValue<string>() ?? "")]
-            : !req.ContainsKey("deny") && had is not null ? had.Deny
+            : Kept("deny") ? had!.Deny
             : ["build", "break", "terraform", "interact", "loot"];
-        var owners = req["owners"] is JsonArray o ? o.Select(n => ParseSteamId(n)).ToArray() : [];
+        var owners = Kept("owners") ? had!.Owners ?? [] : req["owners"] switch
+        {
+            null => [],
+            JsonArray o => [.. o.Select(n => ParseSteamId(n))],
+            _ => throw new AdminError("owners must be a list of SteamID64s"),
+        };
         if (owners.Length > 64) throw new AdminError("at most 64 owners");
-        string[]? kinds = !req.ContainsKey("kinds") && had is not null ? had.Kinds : req["kinds"] switch
+        var allowAdmins = Kept("allowAdmins") ? had!.AllowAdmins : req["allowAdmins"] switch
+        {
+            null => true,
+            JsonValue v when v.TryGetValue<bool>(out var b) => b,
+            _ => throw new AdminError("allowAdmins must be true or false"),
+        };
+        string[]? kinds = Kept("kinds") ? had!.Kinds : req["kinds"] switch
         {
             null => null,
             JsonArray k => [.. k.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim().ToLowerInvariant() : "")],
             _ => throw new AdminError("kinds must be a list"),
         };
-        var pvp = !req.ContainsKey("pvp") && had is not null ? had.Pvp : req["pvp"] switch
+        var pvp = Kept("pvp") ? had!.Pvp : req["pvp"] switch
         {
             null => null,
             JsonValue v when v.TryGetValue<string>(out var s) && s is "safe" or "arena" => s,
@@ -124,15 +138,17 @@ internal static partial class Ops
             var box = BaseBoxOfAltar(altar) ?? (keptBase && had!.Min is { Length: 3 } mn && had.Max is { Length: 3 } mx
                 ? (new WorldPosition(mn[0], mn[1], mn[2]), new WorldPosition(mx[0], mx[1], mx[2]))
                 : throw new AdminError($"no base has the Flame Altar {altar} now"));
-            saved = WithBox(new SavedZone(name, 0, 0, 0, 1, deny, owners, req["allowAdmins"]?.GetValue<bool>() ?? true), box.Min, box.Max)
+            saved = WithBox(new SavedZone(name, 0, 0, 0, 1, deny, owners, allowAdmins), box.Min, box.Max)
                 with { Kinds = kinds, Pvp = pvp, Base = altar, Heal = heal, Calm = calm };
         }
         else
         {
-            var radius = Number(req, "radius");
+            // a centre or radius left out: the zone's (for a base zone turned into a sphere: its box's centre and reach,
+            // as zones_list showed them)
+            var radius = Kept("radius") ? had!.Radius : Number(req, "radius");
             if (radius is < 1 or > 2000) throw new AdminError("radius must be 1 to 2000 metres");
-            saved = new SavedZone(name, Number(req, "x"), Number(req, "y"), Number(req, "z"), radius, deny, owners,
-                req["allowAdmins"]?.GetValue<bool>() ?? true) { Kinds = kinds, Pvp = pvp, Heal = heal, Calm = calm };
+            saved = new SavedZone(name, Kept("x") ? had!.X : Number(req, "x"), Kept("y") ? had!.Y : Number(req, "y"),
+                Kept("z") ? had!.Z : Number(req, "z"), radius, deny, owners, allowAdmins) { Kinds = kinds, Pvp = pvp, Heal = heal, Calm = calm };
         }
         if (deny.Length == 0 && pvp is null && heal is null && !calm)
             throw new AdminError("a zone refuses at least one action, is a safe or arena zone, heals or is calm");
