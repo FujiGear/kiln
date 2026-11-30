@@ -12,6 +12,8 @@ g++ "${flags[@]}" "$here/client_leases_test.cpp" -o "$out/client_leases_test"
 "$out/client_leases_test"
 g++ "${flags[@]}" "$here/held_inputs_test.cpp" -o "$out/held_inputs_test"
 "$out/held_inputs_test"
+g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" "$here/jump_test.cpp" -o "$out/jump_test"
+"$out/jump_test"
 # These are static input files, never launched. Follow the optional exe-dependent items/skills gates.
 fail=0
 echo "== jump_sigdb_test.py"

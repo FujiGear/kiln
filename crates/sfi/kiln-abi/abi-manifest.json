@@ -5106,6 +5106,51 @@
       },
       "sha256": "35c5ad11a21a3f990b706089900762d8897c876910051c38667cb85352c8a920"
     },
+    "native/core/abi/services/kiln_jump.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnJumpApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "listen": 8,
+            "status": 24,
+            "unlisten": 16
+          },
+          "size": 32
+        },
+        "KilnJumpChoice": {
+          "align": 4,
+          "fields": {
+            "chosen": 10,
+            "entity": 4,
+            "original": 9,
+            "reserved": 11,
+            "size": 0,
+            "world": 8
+          },
+          "size": 12
+        },
+        "KilnJumpStatus": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "calls": 16,
+            "changed": 24,
+            "faults": 40,
+            "installed": 5,
+            "listeners": 8,
+            "reason": 48,
+            "refused": 32,
+            "reserved": 6,
+            "size": 0
+          },
+          "size": 176
+        }
+      },
+      "sha256": "b49b7422eeba698c7673e43d343622d3c6e7c181e739160155fe90a0c60c277c"
+    },
     "native/core/abi/services/kiln_labbot.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -11498,7 +11543,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "18fd204db5517c7ea837eac2c9b1016255d622a0c9aa43f7a53e00577066b55b",
+    "src/layout.rs": "5eec2eaf49429770f909d41da0945dcca06770da422765c4f6fc4639c79037f3",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -11540,6 +11585,7 @@
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "11dabea2ea7aad0827d32646f0141fbf1291dc010d2003b77508a3074b782e25",
     "src/services/kiln_items_storage.rs": "391c254d91450e0f3c935d59c3d4917ce6aafe49fd7b645d1de00ee38f6d1c07",
+    "src/services/kiln_jump.rs": "1de9fa65e87f6ab41c5cc7baad26de58a6ab0c3a096eab8bc4ede344dc2702dc",
     "src/services/kiln_labbot.rs": "0c8e5c497330252ee83e0b866da9ca6f01814b0e61145a677774d256554a82ce",
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
@@ -11601,7 +11647,7 @@
     "src/services/kiln_world.rs": "44098b84c8f7fb60fa61c35cb71aab364cfe9006efd6d760eae72b3a3cfacabd",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "56fd9aedbe5ad25c538b7a2e97f5a1ba30c6c12adbe468cf5e126ad85ca5a6e3"
+    "src/services/mod.rs": "705b37a636db44bb1452f3453ab2eaa557e9db0c7f9a2c1a9c720cc2024d10ee"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
