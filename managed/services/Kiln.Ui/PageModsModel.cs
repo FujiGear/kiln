@@ -244,6 +244,9 @@ internal sealed class ModsLibrary
     /// <summary>Every installed mod (the counter "46 mods": the catalog, not the filters).</summary>
     public int Total { get; private set; }
 
+    /// <summary>The names of every Kiln mod in the catalog (whose menu entries their details offer).</summary>
+    public IReadOnlyList<string> AllKiln { get; private set; } = [];
+
     /// <summary>The selected mod's key (<see cref="ModManagerLogic.KeyOf"/>), or null with no rows.</summary>
     public string? SelectedKey { get; private set; }
 
@@ -325,6 +328,7 @@ internal sealed class ModsLibrary
         _factsStamp = stamp;
         _generation = generation;
         Total = snap.Mods.Count;
+        AllKiln = snap.Mods.Where(m => m.Engine == "kiln").Select(m => m.Name).ToArray();
 
         var rows = new List<ModsRow>();
         foreach (var m in snap.Mods)
@@ -424,7 +428,7 @@ internal sealed record ModDetail
     public GameMenuRow? PrimaryEntry { get; init; }
     /// <summary>The mod's other entries in the game's menu (each with an Open button).</summary>
     public IReadOnlyList<GameMenuRow> MoreEntries { get; init; } = [];
-    /// <summary>The installation action shows besides the main action (the main action is something else).</summary>
+    /// <summary>The installation's own toggle shows (a quiet line under the pairs) because the main action is something else.</summary>
     public bool InstallationAction { get; init; }
     public string InstallationLabel { get; init; } = "";
     public bool Settings { get; init; }
@@ -458,12 +462,7 @@ internal sealed record ModDetail
             problem = m.Reason;
             problemTone = UiTone.Warn;
         }
-        else if (row.State == ModPackageState.NeedsRestart)
-        {
-            problem = KilnText.T("modspage.detail.restart");
-            problemTone = UiTone.Warn;
-        }
-        else if (m.Reason is not null) problem = m.Reason;
+        else if (m.Reason is not null) problem = m.Reason;  // (a restart the badge says: no box, plate 01)
         if (problem is null && help is not null) problem = "";
 
         // dependencies (Kiln mods): the first required one that is not loaded names the error

@@ -28,7 +28,9 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>The mods' entries in the menu the player can open where they are.</summary>
     internal Func<IReadOnlyList<GameMenuRow>> MenuSource = () => GameMenuEntries.Listed(GameMenuEntries.List(), GameMenuEntries.Here());
     /// <summary>A Kiln mod has a settings form (its Settings action).</summary>
-    internal Func<string, bool> HasSettings = ConfigScreens.HasConfigs;
+    internal Func<string, bool> HasSettings = HasSettingsFor;
+    /// <summary>The Kiln mods with a launch-time setting saved but not running yet (asked once a second).</summary>
+    internal Func<HashSet<string>> RestartSource = () => ModsRules.RestartPending(Config.All.Select(f => (f.ModId, f.Entries)));
 
     /// <summary>The mods' authors and descriptions (one cache for the session).</summary>
     internal static readonly ModAboutCache About = new();
@@ -49,7 +51,7 @@ internal sealed partial class PageMods : IKilnPage
 
     private readonly ModsLibrary _lib = new();
     private readonly UiScrollList _list = new();
-    private readonly LiveFacts _facts = new();
+    private readonly LiveFacts _facts;
     private IReadOnlyList<GameMenuRow> _menuRows = [];
     private ulong _menuFrame;
     private long _wantedVersion = long.MinValue;
@@ -63,11 +65,28 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>The library's model (tests, the preview).</summary>
     internal ModsLibrary Library => _lib;
 
+    /// <summary>The library's scroll list (the preview reads where it is).</summary>
+    internal UiScrollList ScrollList => _list;
+
+    /// <summary>Where the rows' list was drawn last, screen pixels (its rail at the right end; the preview drives it).</summary>
+    internal PageRect ListRect { get; private set; }
+
     public ShellSection Section => ShellSection.Mods;
 
     public int Badge => 0;
 
     private static IKilnPage Legacy => ShellLegacyPages.For(ShellSection.Mods);
+
+    public PageMods() => _facts = new LiveFacts(this);
+
+    /// <summary>Asks the sources again at the next frame (the menu entries, the settings forms, the restart facts): the
+    /// preview's scenes after they set their own.</summary>
+    internal void Invalidate()
+    {
+        _menuFrame = 0;
+        _settingsId = null;
+        _facts.Invalidate();
+    }
 
     // ---- IKilnPage ----
 
@@ -198,6 +217,10 @@ internal sealed partial class PageMods : IKilnPage
 
     private static void OpenSettings(ShellPageContext ctx, string owner) => ctx.Go(ShellSection.Settings, "owner:" + owner);
 
+    // TODO(integration): UiEngine.HasSettingsFor(modId) (lane C3, dev32/ui-c3 a3eef459: typed configs, Ui.AddConfigPage
+    // pages and settings action rows); until it is in the tree, the typed configs alone.
+    private static bool HasSettingsFor(string modId) => ConfigScreens.HasConfigs(modId);
+
     // ---- the library ----
 
     private float U(float units) => units * _s;
@@ -219,6 +242,7 @@ internal sealed partial class PageMods : IKilnPage
             Filters(ui, ctx, r, snap);
             var list = new PageRect(r.X + U(ListLeft), r.Y + U(ListTop), r.Width - U(ListLeft + ListRight),
                 Math.Max(0, r.Height - U(ListTop + FootH + ListBottomGap)));
+            ListRect = list;
             Place(ui, list.X, list.Y);
             if (ui.BeginChild("##kiln.mods.rows", list.Width, list.Height, UiChildFlags.NavFlattened,
                     UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
@@ -240,13 +264,16 @@ internal sealed partial class PageMods : IKilnPage
     {
         var title = KilnText.T("modspage.title");
         var (_, th) = Measure(ui, title, GameTextStyle.UiScreenTitle);
-        Text(ui, r.X + U(HeadPadX), r.Y + U(HeadPadTop), title, GameTextStyle.UiScreenTitle);
+        // the title's line box starts above its capitals (the font's ascent): 7 units up puts the capitals where
+        // .panelhead's 31-unit padding puts them in the mock; the count shares its baseline
+        var ty = r.Y + U(HeadPadTop - 7);
+        Text(ui, r.X + U(HeadPadX), ty, title, GameTextStyle.UiScreenTitle);
         var count = KilnText.Plural("modspage.count", _lib.Total);
         var (cw, ch) = Measure(ui, count, GameTextStyle.UiSecondary, CounterSize);
-        Text(ui, r.Right - U(HeadPadX) - cw, r.Y + U(HeadPadTop) + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize,
-            UiToken.CaptionGold);
+        Text(ui, r.Right - U(HeadPadX) - cw, ty + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize, UiToken.CaptionGold);
     }
 
+    private readonly UiHint[] _legend = new UiHint[1];
     private int _labelsGeneration = int.MinValue;
     private string[] _engines = [], _tabs = [];
 
@@ -265,7 +292,7 @@ internal sealed partial class PageMods : IKilnPage
         Labels();
         var y = r.Y + U(SearchTop);
         var selectW = U(SelectMinW);
-        foreach (var e in _engines) selectW = Math.Max(selectW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(64));
+        foreach (var e in _engines) selectW = Math.Max(selectW, Measure(ui, e, GameTextStyle.UiControl, 20).W + U(40));  // .select: 13 + 16 + chevron
         var x1 = r.Right - U(LineX);
 
         var search = _lib.Search;
@@ -390,10 +417,10 @@ internal sealed partial class PageMods : IKilnPage
         var range = _lib.Rows.Count == 0 ? ModsRules.RangeText(-1, -1, 0)
             : ModsRules.RangeText(_list.Visible.First, _list.Visible.Last, _lib.Rows.Count);
         var (_, rh) = Measure(ui, range, GameTextStyle.UiSecondary, FootSize);
-        var mid = y + U(FootH) / 2 + U(1);
+        var mid = y + U(27);  // .listfoot: 17 units over the text, 18 under
         Text(ui, x0, mid - rh / 2, range, GameTextStyle.UiSecondary, FootSize, UiToken.Muted);
 
-        if (_menuRows.Count > 0)
+        if (DirectoryWanted())
         {
             var label = KilnText.T("modspage.list.entries", ("count", _menuRows.Count));
             var bw = Measure(ui, label, GameTextStyle.UiButton).W + U(2 * _t.Metric(UiMetric.ButtonEdge) + 16);
@@ -407,15 +434,32 @@ internal sealed partial class PageMods : IKilnPage
         }
         if (_lib.Rows.Count > 0 && !_list.Fits && !_list.AtTop)
         {
-            var legend = KilnText.T("modspage.list.scroll");
-            var lw = Measure(ui, legend, GameTextStyle.UiSecondary, FootSize).W + U(44);
-            ui.PlaceNextWidget(x1 - lw, mid - U(14), x1, mid + U(14));
-            ui.KeyHint(UiHintAction.Scroll, legend);
+            // plate 15: "Wheel / (R) Scroll list", right-aligned (the hint bar right-aligns in its place)
+            _legend[0] = new UiHint(UiHintAction.Scroll, KilnText.T("modspage.list.scroll"), KilnText.T("modspage.list.wheel"));
+            ui.PlaceNextWidget(x0 + (x1 - x0) / 2, mid - U(15), x1, mid + U(15));
+            ui.HintBar(_legend);
             return;
         }
         var device = KilnText.T("modspage.list.device");
         var (dw, dh) = Measure(ui, device, GameTextStyle.UiSecondary, FootSize);
         Text(ui, x1 - dw, mid - dh / 2, device, GameTextStyle.UiSecondary, FootSize, UiToken.Muted);
+    }
+
+    // The menu entries' directory is for the entries no mod's detail offers: one the game's menu does not show now (its
+    // mode, or its mod hid it), one of a native plugin or Kiln's own, one whose mod is not listed here (DESIGN.md
+    // "Information architecture": retain the entry directory for hidden main/pause actions).
+    private bool DirectoryWanted()
+    {
+        if (_menuRows.Count == 0) return false;
+        foreach (var e in _menuRows)
+        {
+            if (!e.Drawn || e.Mod is null) return true;
+            var owned = false;
+            foreach (var r in _lib.AllKiln)
+                if (string.Equals(r, e.Mod, StringComparison.Ordinal)) { owned = true; break; }
+            if (!owned) return true;
+        }
+        return false;
     }
 
     // ---- text ----
@@ -455,13 +499,14 @@ internal sealed partial class PageMods : IKilnPage
         return Math.Max(U(units), Measure(ui, "Ag", style, size).H);
     }
 
-    private readonly Dictionary<(string Text, GameTextStyle Style, float Size, int Width), string[]> _wraps = [];
+    private readonly Dictionary<(string Text, GameTextStyle Style, float Size, int Width, int Whole), string[]> _wraps = [];
 
     // `text` broken into lines no wider than `width` pixels (its own line breaks kept; a word wider than the line is cut),
-    // made once per text, style and width.
+    // made once per text, style, width and the text's whole measured width (another font, size or text scale: made again;
+    // the game's faces arrive a few frames after the first one).
     private string[] Wrap(UiDraw ui, string text, GameTextStyle style, float size, float width)
     {
-        var key = (text, style, size, (int)width);
+        var key = (text, style, size, (int)width, (int)MathF.Round(Measure(ui, text, style, size).W * 4));
         if (_wraps.TryGetValue(key, out var hit)) return hit;
         if (_wraps.Count > 96) _wraps.Clear();
         var lines = new List<string>();
@@ -471,7 +516,8 @@ internal sealed partial class PageMods : IKilnPage
             foreach (var word in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 var next = line.Length == 0 ? word : line + " " + word;
-                if (Measure(ui, next, style, size).W <= width || width <= 0)
+                // (a pixel of slack: the browser that drew the plates fits a line its own width)
+                if (Measure(ui, next, style, size).W <= width + MathF.Max(1, U(1.5f)) || width <= 0)
                 {
                     line = next;
                     continue;
@@ -528,7 +574,7 @@ internal sealed partial class PageMods : IKilnPage
 
     /// <summary>The live answers: restart-pending settings (the registered configs, read once a second), the manifests'
     /// authors and descriptions (<see cref="About"/>), kiln-sfi's do-not-save warnings.</summary>
-    private sealed class LiveFacts : IModsFacts
+    private sealed class LiveFacts(PageMods page) : IModsFacts
     {
         private HashSet<string> _restart = [];
         private ulong _restartFrame;
@@ -540,6 +586,8 @@ internal sealed partial class PageMods : IKilnPage
 
         public long Stamp { get; private set; }
 
+        public void Invalidate() => _restartFrame = 0;
+
         public void Refresh(ulong frame)
         {
             Frame = frame;
@@ -548,7 +596,7 @@ internal sealed partial class PageMods : IKilnPage
             {
                 _restartFrame = Math.Max(1, frame);
                 HashSet<string> now;
-                try { now = ModsRules.RestartPending(Config.All.Select(f => (f.ModId, f.Entries))); }
+                try { now = page.RestartSource(); }
                 catch (Exception) { now = []; }
                 if (!now.SetEquals(_restart))
                 {

@@ -676,8 +676,20 @@ internal static class ShroudForgeUi
             ? text[before.Length..^after.Length] : null;
     }
 
-    /// <summary>The ShroudForge part of a mod's details: its switch, its settings by group, its buttons.</summary>
-    public static void Draw(UiDraw ui, CatalogMod m, float s, float k, Action<UiDraw, string, float> label)
+    /// <summary>The package's switch as the page shows it (an edit waiting for the writer included), or null when there is no
+    /// switch to show here: not read yet, unreadable, or Kiln's Library copy (never written). Render thread; no file read.</summary>
+    internal static bool? SwitchOn(string folder)
+    {
+        var now = Current(folder, out var error);
+        if (now.Library || now.Package is not { } p || error is not null) return null;
+        var view = ViewFor(folder, Packages.GetOrAdd(folder, _ => new Entry()), now);
+        return view is { Error: null } ? view.SwitchOn : p.Enabled;
+    }
+
+    /// <summary>The ShroudForge part of a mod's details: its switch, its settings by group, its buttons.
+    /// <paramref name="switchShown"/> false: the host draws the switch itself (the Kiln shell's Mods page: its Enable /
+    /// Disable action), so the on/off box is left out; its notes (live or at the next start, the profile, a repair) stay.</summary>
+    public static void Draw(UiDraw ui, CatalogMod m, float s, float k, Action<UiDraw, string, float> label, bool switchShown = true)
     {
         // a start Kiln's interpreter has: its part truth, requested against current
         if (m.Sfi is { } sfiRow) SfiLines(ui, sfiRow, s, k, label);
@@ -716,7 +728,8 @@ internal static class ShroudForgeUi
         // the switch
         var on = view.SwitchOn;
         var was = on;
-        if (ui.Checkbox((on ? KilnText.T("shroudforge.on") : KilnText.T("shroudforge.off")) + "###sf.switch", ref on) && on != was) Edit(folder, null, JsonValue.Create(on));
+        if (switchShown && ui.Checkbox((on ? KilnText.T("shroudforge.on") : KilnText.T("shroudforge.off")) + "###sf.switch", ref on) && on != was)
+            Edit(folder, null, JsonValue.Create(on));
         // (until the interpreter observes package files while the game runs, every change in a
         // kiln-backend start applies at the next start)
         var switchLive = p.SwitchLive && !NextStartOnly(folder);

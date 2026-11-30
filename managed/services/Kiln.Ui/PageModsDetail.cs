@@ -75,12 +75,8 @@ internal sealed partial class PageMods
     private ModDetail DetailOf(ModsRow row, CatalogSnapshot snap)
     {
         var m = row.Mod;
-        bool? on = null;
-        if (m.Engine == "shroudforge" && m.Folder is { } folder)
-        {
-            var p = ShroudForgeUi.Get(folder, out var error);  // the last read (a worker refreshes it); never a file read here
-            if (p is not null && error is null && !ShroudForgeUi.IsLibraryCopy(folder)) on = p.Enabled;
-        }
+        // ShroudForge's switch as its own block shows it (the last read and an edit waiting to be written; never a file read)
+        var on = m.Engine == "shroudforge" && m.Folder is { } folder ? ShroudForgeUi.SwitchOn(folder) : null;
         var entries = EntriesOf(m);
         var settings = SettingsOf(row) is not null;
         var raw = _rawKey == row.Key;
@@ -112,59 +108,82 @@ internal sealed partial class PageMods
     private void Art(UiDraw ui, PageRect r, CatalogMod? m)
     {
         float x0 = r.X, y0 = r.Y, x1 = r.Right, y1 = r.Y + U(ArtH);
-        var w = x1 - x0;
-        ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, _t[UiToken.PanelDark]);
-        // the warm glow low in the middle (style.css: a radial ember-brown at 52 % 85 %) and the panels' ring pattern
-        var glow = UiGameLook.Art(UiArt.SoftGlow);
-        if (glow.State == UiArtState.Ready)
+        float w = x1 - x0, h = y1 - y0;
+        // its own child region: what is drawn here is clipped to the header (style.css .art: overflow hidden)
+        Place(ui, x0, y0);
+        if (ui.BeginChild("##kiln.mods.art", w, h, UiChildFlags.None,
+                UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
         {
-            var gx = x0 + w * 0.52f;
-            var gy = y0 + U(ArtH) * 0.85f;
-            ui.NineSlice(glow, gx - w * 0.55f, gy - U(ArtH) * 0.95f, gx + w * 0.55f, gy + U(ArtH) * 0.55f,
-                _t[UiToken.Ember].WithAlpha(78), UiLayer.Window, Stretched);
-        }
-        var pattern = UiGameLook.Art(UiArt.PanelPattern);
-        if (pattern.State == UiArtState.Ready)
-        {
-            var side = MathF.Max(w, U(660));
-            var cy = y0 + U(ArtH) * 0.57f;
-            ui.NineSlice(pattern, x0 + w / 2 - side / 2, cy - side / 2, x0 + w / 2 + side / 2, cy + side / 2, _t[UiToken.Pattern],
-                UiLayer.Window, Stretched);
-        }
-        // the orbit: a thin gold ring, a fainter one 11 units out, a fading line at each side
-        var ox = x0 + w / 2;
-        var oy = y0 + U(ArtH) * 0.55f;
-        var ring = UiGameLook.Art(UiArt.CircleOutline);
-        var trim = _t[UiToken.Trim];
-        if (ring.State == UiArtState.Ready)
-        {
-            var rr = U(Orbit) / 2;
-            ui.NineSlice(ring, ox - rr, oy - rr, ox + rr, oy + rr, trim.WithAlpha(54), UiLayer.Window, Stretched);
+            ArtGround(ui, x0, y0, w, h);
+            var pattern = UiGameLook.Art(UiArt.PanelPattern);
+            if (pattern.State == UiArtState.Ready)
+            {
+                var side = U(660);
+                var pcy = y0 + h * 0.57f;
+                ui.NineSlice(pattern, x0 + w / 2 - side / 2, pcy - side / 2, x0 + w / 2 + side / 2, pcy + side / 2, _t[UiToken.Pattern],
+                    UiLayer.Window, Stretched);
+            }
+            // the orbit (.orbit): a thin gold ring 255 units across at 55 % height, a fainter one 11 units out, a line
+            // fading out at each side
+            float ox = x0 + w / 2, oy = y0 + h * 0.55f, rr = U(Orbit) / 2, hair = MathF.Max(1, U(1));
+            var gold = _t[UiToken.CaptionGold];
+            ui.DrawRect(UiLayer.Window, ox - rr, oy - rr, ox + rr, oy + rr, gold.WithAlpha(53), rr, hair);
             var ro = rr + U(11);
-            ui.NineSlice(ring, ox - ro, oy - ro, ox + ro, oy + ro, trim.WithAlpha(28), UiLayer.Window, Stretched);
+            ui.DrawRect(UiLayer.Window, ox - ro, oy - ro, ox + ro, oy + ro, gold.WithAlpha(28), ro, hair);
+            var line = UiGameLook.Art(UiArt.GradientRight);
+            if (line.State == UiArtState.Ready)
+            {
+                ui.NineSlice(line, ox - rr - U(55), oy, ox - rr, oy + hair, gold.WithAlpha(94), UiLayer.Window, Stretched);
+                ui.NineSlice(line, ox + rr, oy, ox + rr + U(55), oy + hair, gold.WithAlpha(94), UiLayer.Window,
+                    new UiNineSliceOptions { Stretch = true, FlipX = true });
+            }
+            // the mod's icon (or its engine's emblem): 85 % x 97 % of the header, kept square
+            if (m is not null && IconOf(m) is { } icon)
+            {
+                var side = MathF.Min(w * 0.85f, h * 0.97f);
+                var cy = y0 + h / 2;
+                ui.NineSliceImage(icon, ox - side / 2, cy - side / 2, ox + side / 2, cy + side / 2, Stretched);
+            }
+            // MOD DETAILS at its foot
+            var label = KilnText.T("modspage.detail.caption");
+            var (lw, lh) = Measure(ui, label, GameTextStyle.UiMark, 13);
+            float bx = x0 + U(ArtLabelX), by1 = y1 - U(ArtLabelBottom), by0 = by1 - lh - U(8);
+            ui.DrawRect(UiLayer.Window, bx, by0, bx + lw + U(16), by1, _t[UiToken.ListBottom]);
+            Text(ui, bx + U(8), by0 + U(4), label, GameTextStyle.UiMark, 13, UiToken.Sub);
         }
-        var line = UiGameLook.Art(UiArt.GradientRight);
-        var lx = U(Orbit) / 2;
-        if (line.State == UiArtState.Ready)
-        {
-            ui.NineSlice(line, ox - lx - U(55), oy, ox - lx, oy + MathF.Max(1, U(1)), trim.WithAlpha(94), UiLayer.Window, Stretched);
-            ui.NineSlice(line, ox + lx, oy, ox + lx + U(55), oy + MathF.Max(1, U(1)), trim.WithAlpha(94), UiLayer.Window,
-                new UiNineSliceOptions { Stretch = true, FlipX = true });
-        }
-        // the mod's icon (or its engine's emblem) at the art's size
-        if (m is not null && IconOf(m) is { } icon)
-        {
-            var side = MathF.Min(w * 0.85f, U(ArtH) * 0.97f);
-            var cy = y0 + U(ArtH) / 2;
-            ui.NineSliceImage(icon, ox - side / 2, cy - side / 2, ox + side / 2, cy + side / 2, Stretched);
-        }
+        ui.EndChild();
         ui.DrawRect(UiLayer.Window, x0, y1 - MathF.Max(1, U(1)), x1, y1, _t[UiToken.Divider]);
-        // MOD DETAILS at the foot
-        var label = KilnText.T("modspage.detail.caption");
-        var (lw, lh) = Measure(ui, label, GameTextStyle.UiMark);
-        float bx = x0 + U(ArtLabelX), by1 = y1 - U(ArtLabelBottom), by0 = by1 - lh - U(8);
-        ui.DrawRect(UiLayer.Window, bx, by0, bx + lw + U(16), by1, _t[UiToken.Panel]);
-        Text(ui, bx + U(8), by0 + U(4), label, GameTextStyle.UiMark, 0, UiToken.Sub);
+    }
+
+    // The header's ground: the mock's radial gradient (style.css .art at 52 % 85 %: warm at the middle, the list's slate at
+    // 34 %, darker at 67 %, the darkest at the edge) as nested rounded shapes, outermost first (the child clips them).
+    private void ArtGround(UiDraw ui, float x0, float y0, float w, float h)
+    {
+        const int levels = 18;
+        float cx = x0 + w * 0.52f, cy = y0 + h * 0.85f, rx = w * 0.67f, ry = h * 0.92f;
+        ui.DrawRect(UiLayer.Window, x0, y0, x0 + w, y0 + h, Ground(1));
+        for (var k = 0; k < levels; k++)
+        {
+            var t = 1 - (float)k / levels;
+            float ex = rx * t, ey = ry * t;
+            ui.DrawRect(UiLayer.Window, cx - ex, cy - ey, cx + ex, cy + ey, Ground(t - 0.5f / levels), ey);
+        }
+    }
+
+    // The gradient's colour at t (0 the middle, 1 the edge), from the tokens: the warm middle is the selected row's slate
+    // with a quarter of Kiln's ember.
+    private Color Ground(float t)
+    {
+        var warm = Mix(_t[UiToken.Selected], _t[UiToken.Ember], 0.25f);
+        if (t <= 0.34f) return Mix(warm, _t[UiToken.Selected], t / 0.34f);
+        if (t <= 0.67f) return Mix(_t[UiToken.Selected], _t[UiToken.ListTop], (t - 0.34f) / 0.33f);
+        return Mix(_t[UiToken.ListTop], _t[UiToken.ListBottom], Math.Clamp((t - 0.67f) / 0.33f, 0, 1));
+    }
+
+    private static Color Mix(Color a, Color b, float k)
+    {
+        byte L(byte x, byte y) => (byte)Math.Clamp(MathF.Round(x + (y - x) * k), 0, 255);
+        return new Color(L(a.R, b.R), L(a.G, b.G), L(a.B, b.B), L(a.A, b.A));
     }
 
     // ---- the body ----
@@ -187,10 +206,10 @@ internal sealed partial class PageMods
                 UiToken.CaptionGold);
             ui.PlaceNextWidget(x + w - badgeW, y + (eyeH - badgeH) / 2, x + w, y + (eyeH + badgeH) / 2);
             ui.StateBadge(d.Badge, d.Tone);
-            y += eyeH + U(9);
+            y += eyeH + U(3);  // .eyeline's 9 less the title's line box above its capitals
             // the name and the byline
             y += Paragraph(ui, x, y, w, d.Title, GameTextStyle.UiWindowTitle, 0, UiToken.Ink);
-            if (d.Byline.Length > 0) y += U(8) + Paragraph(ui, x, y + U(8), w, d.Byline, GameTextStyle.UiSecondary, 20, UiToken.Sub);
+            if (d.Byline.Length > 0) y += U(8) + Byline(ui, x, y + U(8), w, d.Byline);
             Advance(ui, c, y);
             if (d.DoNotSave is { } warning) Safety(ui, ctx, warning, w);
             if (d.Problem is not null) Problem(ui, d);
@@ -202,6 +221,7 @@ internal sealed partial class PageMods
             // INSTALLATION: where it runs, its load order or the missing requirement; the ids and paths on demand
             ui.SectionDivider(KilnText.T("modspage.detail.installation"));
             foreach (var (key, value) in d.Pairs) ui.ValueRow(key, value);
+            if (d.InstallationAction) DetailsToggle(ui, ctx, row, w);
             if (_rawKey == row.Key) Raw(ui, d, w);
             if (d.MoreEntries.Count > 0)
             {
@@ -217,7 +237,8 @@ internal sealed partial class PageMods
         if (m.Engine == "shroudforge")
         {
             Gap(ui, 16);
-            using (ui.FontSize(17 * k)) ShroudForgeUi.Draw(ui, m, _s, k, Caption);
+            // its switch is this pane's Enable / Disable action: not a second on/off box
+            using (ui.FontSize(17 * k)) ShroudForgeUi.Draw(ui, m, _s, k, Caption, switchShown: d.Primary is not (ModPrimaryAction.Enable or ModPrimaryAction.Disable));
         }
         if (m.Engine == "set")
         {
@@ -225,6 +246,42 @@ internal sealed partial class PageMods
             using (ui.FontSize(17 * k)) SetTools.Draw(ui, m);
         }
         Gap(ui, 12);
+    }
+
+    // "By Iona Vale · Version 1.4.2": the middle dot in the divider's colour with room around it (style.css .byline i);
+    // a translation without the dot is drawn as it is. Returns its height.
+    private float Byline(UiDraw ui, float x, float y, float width, string text)
+    {
+        var dot = text.IndexOf('·');
+        if (dot <= 0 || dot >= text.Length - 1) return Paragraph(ui, x, y, width, text, GameTextStyle.UiSecondary, 20, UiToken.Sub);
+        string a = text[..dot].TrimEnd(), b = text[(dot + 1)..].TrimStart();
+        var (aw, ah) = Measure(ui, a, GameTextStyle.UiSecondary, 20);
+        var dw = Measure(ui, "·", GameTextStyle.UiSecondary, 20).W;
+        var bw = Measure(ui, b, GameTextStyle.UiSecondary, 20).W;
+        var gap = U(10);
+        if (aw + dw + bw + 2 * gap > width) return Paragraph(ui, x, y, width, a + " · " + b, GameTextStyle.UiSecondary, 20, UiToken.Sub);
+        Text(ui, x, y, a, GameTextStyle.UiSecondary, 20, UiToken.Sub);
+        Text(ui, x + aw + gap, y, "·", GameTextStyle.UiSecondary, 20, UiToken.Divider);
+        Text(ui, x + aw + gap + dw + gap, y, b, GameTextStyle.UiSecondary, 20, UiToken.Sub);
+        return MathF.Max(ah, LineHeight(ui, GameTextStyle.UiSecondary, 20));
+    }
+
+    // The installation's ids and paths on demand when the main action is something else: a quiet line under the pairs
+    // (a selectable: the pointer, A / Enter).
+    private void DetailsToggle(UiDraw ui, ShellPageContext ctx, ModsRow row, float width)
+    {
+        var shown = _rawKey == row.Key;
+        var words = KilnText.T(shown ? "modspage.detail.hide_details" : "modspage.detail.show_details");
+        var (tw, th) = Measure(ui, words, GameTextStyle.UiSecondary, 17);
+        var c = ui.Cursor;
+        var h = th + U(16);
+        using (ui.PushColor(UiColorSlot.Header, Color.Black.WithAlpha(0)))
+        using (ui.PushColor(UiColorSlot.HeaderHovered, _t[UiToken.Hover]))
+        using (ui.PushColor(UiColorSlot.HeaderActive, _t[UiToken.Selected]))
+            if (ui.Selectable("##kiln.mods.details", false, width, h)) ToggleRaw(row);
+        var it = ui.LastItem;
+        if (it.Focused) Reported(ctx, FocusPrimary, true);
+        Text(ui, it.MaxX - tw - U(4), it.MinY + (h - th) / 2, words, GameTextStyle.UiSecondary, 17, it.Hovered || it.Focused ? UiToken.Ink : UiToken.Muted);
     }
 
     // The cursor of the body to `y` (screen pixels): what was drawn by hand above it takes its room.
@@ -400,15 +457,12 @@ internal sealed partial class PageMods
         if (d.Settings)
         {
             ui.SameLine(0, U(ActionGap));
-            if (ui.ActionButton(KilnText.T("modspage.detail.settings") + "##kiln.mods.settings", UiButtonKind.Secondary))
+            var settings = KilnText.T("modspage.detail.settings");
+            // the square-ended stone fits its label (.action padding), not the widget's 170-unit least width
+            var sw = Measure(ui, settings, GameTextStyle.UiButton).W / _s + 44;
+            if (ui.ActionButton(settings + "##kiln.mods.settings", UiButtonKind.Secondary, new UiWidgetOptions { Width = sw }))
                 OpenSettings(ctx, row.Mod.Id);
             if (ui.LastWidget.Focused) Reported(ctx, FocusSettings, true);
-        }
-        if (d.InstallationAction)
-        {
-            ui.SameLine(0, U(ActionGap));
-            if (ui.ActionButton(d.InstallationLabel + "##kiln.mods.installation", UiButtonKind.Secondary)) ToggleRaw(row);
-            if (ui.LastWidget.Focused) Reported(ctx, FocusPrimary, true);
         }
     }
 
@@ -419,8 +473,11 @@ internal sealed partial class PageMods
             case ModPrimaryAction.MenuEntry when d.PrimaryEntry is { } e:
                 Activate(ctx, e);
                 break;
-            case ModPrimaryAction.Enable or ModPrimaryAction.Disable when row.Mod.Folder is { } folder:
-                Switch(folder, d.Primary == ModPrimaryAction.Enable);
+            case ModPrimaryAction.Enable when row.Mod.Folder is { } folder:
+                Switch(folder, true);
+                break;
+            case ModPrimaryAction.Disable when row.Mod.Folder is { } folder:
+                AskThen(ModAsk.Disable, row.Title, () => Switch(folder, false));
                 break;
             default:
                 ToggleRaw(row);
@@ -429,6 +486,21 @@ internal sealed partial class PageMods
     }
 
     private void ToggleRaw(ModsRow row) => _rawKey = _rawKey == row.Key ? null : row.Key;
+
+    /// <summary>What a destructive action asks first.</summary>
+    private enum ModAsk
+    {
+        Disable = 0,
+    }
+
+    // The one way the page asks before a destructive action (lane C5's confirmation, plate 11).
+    // TODO(integration): ConfirmPanel.Ask(ConfirmQuestion.DisableMod(modName), yes => { if (yes) onYes(); }) (dev32/ui-c5);
+    // until it is wired the action runs at once, as today's ShroudForge on/off box does.
+    private static void AskThen(ModAsk ask, string modName, Action onYes)
+    {
+        _ = (ask, modName);
+        onYes();
+    }
 
     // ---- the menu entries' directory ----
 

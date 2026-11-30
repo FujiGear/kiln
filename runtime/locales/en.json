@@ -199,6 +199,7 @@
       "range_none": "0 of {count}",
       "device": "Installed on this device",
       "scroll": "Scroll list",
+      "wheel": "Wheel",
       "entries": "Menu entries ({count})"
     },
     "empty": {
@@ -220,12 +221,13 @@
       "not_loaded": "Not loaded",
       "missing_requirement": "Missing requirement",
       "failed": "This mod did not load.",
-      "restart": "A setting you changed applies the next time the game starts.",
       "enable": "Enable mod",
       "disable": "Disable mod",
       "view_installation": "View installation",
       "view_error": "View error",
       "hide_installation": "Hide installation",
+      "show_details": "Show the folder and ids",
+      "hide_details": "Hide the folder and ids",
       "settings": "Settings",
       "raw_id": "Mod id",
       "raw_engine": "Engine",

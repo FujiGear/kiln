@@ -459,8 +459,7 @@ public sealed class DetailTests
         Assert.Equal(UiTone.Warn, warn.ProblemTone);
         var restart = For(Fixture.Mod("kiln", "r", "R", load: 2), restart: true);
         Assert.Equal(("Needs restart", UiTone.Warn), (restart.Badge, restart.Tone));
-        Assert.Equal(UiTone.Warn, restart.ProblemTone);
-        Assert.Equal("A setting you changed applies the next time the game starts.", restart.Problem);
+        Assert.Null(restart.Problem);  // the badge says it (plate 01): no box
         var helpOnly = For(Fixture.Mod("kiln", "h", "H", ModRunState.Disabled, help: "Turn it on in the launcher."));
         Assert.Equal("", helpOnly.Problem);
         Assert.Equal("Turn it on in the launcher.", helpOnly.Help);
