@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate-native-mod.dll / kiln-gate-own.dll for hooks_gate_test.exe: "an old native mod" (and, under a kiln-*.dll name,
 // "one of Kiln's own modules") calling kiln.hooks' old memory members, so their return addresses are in this module.
-// Not deployed.
+// gate-unload-mod.dll: the same, loaded and freed by the test (module-unload). Not deployed.
 #include <cstddef>
 #include <cstdint>
 

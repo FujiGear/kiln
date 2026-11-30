@@ -23,15 +23,23 @@
 //    is remembered that could let a read touch a page that turned guard or no-access. Any other answer (a page not in
 //    the working set: trimmed, never touched, guard, no-access, gone) is asked of VirtualQuery now, as before. What is
 //    remembered (RegionTypes) is only which memory is not an image, for the class's name (game data vs another
-//    module's), dropped when a module loads or goes.
+//    module's), dropped when a module loads or goes;
+//  - ModuleTable (module-unload, 0.2.0-dev.32.2): the modules whose images are answered without a system call, forgotten
+//    when the loader says one unloads, with a tombstone over its range until a module loads there (module_lookup,
+//    classify_outside), and CallerCache, module_caller's memory of one thread.
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <new>
+#include <shared_mutex>
+#include <utility>
+#include <vector>
 
 #include "../gate_internal.h"
 
@@ -226,5 +234,184 @@ uint32_t classify_live(uintptr_t a, uintptr_t stop, uintptr_t* end, RegionTypes<
     *end = first + k * kPageSize;
     return exec ? KILN_GATE_RAW_OTHER_IMAGE : KILN_GATE_RAW_GAME_DATA;
 }
+
+// ---- the module table (module-unload, 0.2.0-dev.32.2) ------------------------------------------------------------------
+// classify_one answers a module's image from this table without a system call (Kiln's image or another module's, to the
+// image's end), and module_caller finds its callers' modules there. A module is added the first time an address in its
+// image is asked about (VirtualQuery says image: module_at reads its header) and removed when the loader says it unloads
+// (LdrRegisterDllNotification). Before 0.2.0-dev.32.2 it was never removed: a read where an unloaded DLL had been took the
+// image's class without asking the system, over unmapped memory or whatever was mapped there next (a guard page touched,
+// game data named another module's). The loader says so before it unmaps the image (Windows and Wine: DllMain's detach,
+// the notification, then the unmap), and a lookup in between still finds an image there: it would add the module again
+// and keep it past the unmap. So the unload leaves a tombstone over the image's range: an add that overlaps one is refused
+// while it lives (the answer is given, not kept), and so is an add whose answer was asked before a load or an unload since
+// (`seen`, the generation then: it may describe an image that is gone, or another one at the same base). A load over the
+// range clears its tombstone, and the new module is added the normal way. At most kTombs tombstones live, the oldest makes
+// room (that drops only the guard against an add, never brings an entry back); while none lives a lookup pays one relaxed
+// load for them. Every load and unload moves the generation (RegionTypes and module_caller's memory go with it).
+constexpr uint32_t kDllLoaded = 1, kDllUnloaded = 2;  // LDR_DLL_NOTIFICATION_REASON_LOADED, _UNLOADED
+
+// `Mod`: lo, hi (its image) and kiln (Kiln's own image), and whatever else the caller keeps (hooks_gate.cpp: the file name)
+template <class Mod, size_t kTombs = 64>
+class ModuleTable {
+public:
+    enum class Added : uint8_t { kept, tombstoned, moved };
+
+    // `f(module)` for the module whose image holds `a`, under the table's shared lock (f copies what it needs); false: none
+    template <class F>
+    bool find(uintptr_t a, F&& f) const {
+        std::shared_lock l(mu_);
+        auto it = std::upper_bound(mods_.begin(), mods_.end(), a, [](uintptr_t x, const Mod& m) { return x < m.lo; });
+        if (it == mods_.begin() || a >= std::prev(it)->hi) return false;
+        // an unload removed what its tombstone covers and no add over one is kept: never true, checked all the same
+        if (live_.load(std::memory_order_relaxed) && entombed_locked(a, a + 1)) return false;
+        f(*std::prev(it));
+        return true;
+    }
+
+    // moves at every load and unload the loader tells (from 1)
+    uint64_t gen() const { return gen_.load(std::memory_order_acquire); }
+
+    // keeps `m` (one image: [m.lo, m.hi)) unless a tombstone overlaps it, or the generation moved since `seen` (gen() before
+    // the system was asked about it); an entry it overlaps is an image that is gone (two images never overlap)
+    Added add(const Mod& m, uint64_t seen) {
+        std::unique_lock l(mu_);
+        if (live_.load(std::memory_order_relaxed) && entombed_locked(m.lo, m.hi)) return Added::tombstoned;
+        if (gen_.load(std::memory_order_relaxed) != seen) return Added::moved;
+        const auto [first, last] = overlap_locked(m.lo, m.hi);
+        mods_.insert(mods_.erase(first, last), m);
+        return Added::kept;
+    }
+
+    // the loader's notification (on_module_change, its lock held: no allocation here): kDllUnloaded removes the entries over
+    // [base, base + size) and leaves a tombstone over them; kDllLoaded clears the tombstones there and removes an entry there
+    // (an older image's); anything else only moves the generation
+    void note(uint32_t reason, uintptr_t base, size_t size) {
+        std::unique_lock l(mu_);
+        const uint64_t g = gen_.load(std::memory_order_relaxed) + 1;
+        if (base && (reason == kDllLoaded || reason == kDllUnloaded)) {
+            uintptr_t lo = base, hi = base + std::max<size_t>(size, 1);
+            const auto [first, last] = overlap_locked(lo, hi);
+            if (reason == kDllUnloaded) {
+                for (auto it = first; it != last; ++it) lo = std::min(lo, it->lo), hi = std::max(hi, it->hi);
+                entomb_locked(lo, hi, g);
+            } else {
+                for (Tomb& t : tombs_)
+                    if (t.hi && lo < t.hi && t.lo < hi) t = Tomb{};
+            }
+            mods_.erase(first, last);
+            size_t n = 0;
+            for (const Tomb& t : tombs_) n += t.hi != 0;
+            live_.store(n, std::memory_order_relaxed);
+        }
+        gen_.store(g, std::memory_order_release);  // after the entry went: a reader that sees this generation finds none
+    }
+
+    size_t size() const {
+        std::shared_lock l(mu_);
+        return mods_.size();
+    }
+    size_t tombstones() const { return live_.load(std::memory_order_relaxed); }
+    bool entombed(uintptr_t a) const {
+        std::shared_lock l(mu_);
+        return entombed_locked(a, a + 1);
+    }
+
+private:
+    struct Tomb {
+        uintptr_t lo = 0, hi = 0;
+        uint64_t gen = 0;  // the generation of its unload (the oldest makes room)
+    };
+    using It = typename std::vector<Mod>::iterator;
+
+    // the entries that overlap [lo, hi): sorted by lo and never overlapping, so sorted by hi as well
+    std::pair<It, It> overlap_locked(uintptr_t lo, uintptr_t hi) {
+        const It first = std::partition_point(mods_.begin(), mods_.end(), [lo](const Mod& m) { return m.hi <= lo; });
+        return {first, std::partition_point(first, mods_.end(), [hi](const Mod& m) { return m.lo < hi; })};
+    }
+    bool entombed_locked(uintptr_t lo, uintptr_t hi) const {
+        for (const Tomb& t : tombs_)
+            if (t.hi && lo < t.hi && t.lo < hi) return true;
+        return false;
+    }
+    void entomb_locked(uintptr_t lo, uintptr_t hi, uint64_t g) {
+        Tomb* slot = nullptr;
+        for (Tomb& t : tombs_)
+            if (!slot && !t.hi) slot = &t;
+        if (!slot) {
+            slot = &tombs_[0];
+            for (Tomb& t : tombs_)
+                if (t.gen < slot->gen) slot = &t;
+        }
+        *slot = Tomb{lo, hi, g};
+    }
+
+    mutable std::shared_mutex mu_;
+    std::vector<Mod> mods_;  // sorted by lo
+    std::array<Tomb, kTombs> tombs_{};
+    std::atomic<size_t> live_{0};   // tombstones in use
+    std::atomic<uint64_t> gen_{1};
+};
+
+// module_at: the module whose image holds `a`, the table's, else `ask(a, &m)`'s (the system now: VirtualQuery and the
+// image's header; false: no image there), kept in the table unless it refuses it. *kept: the answer is the table's (an
+// answer not kept may be an image that is going: module_caller does not remember it)
+template <class Mod, size_t T, class Ask>
+bool module_lookup(ModuleTable<Mod, T>& mods, uintptr_t a, Mod* out, bool* kept, Ask&& ask) {
+    *kept = mods.find(a, [out](const Mod& m) { *out = m; });
+    if (*kept) return true;
+    const uint64_t seen = mods.gen();  // before the system is asked
+    Mod m;
+    if (!ask(a, &m)) return false;
+    *kept = mods.add(m, seen) == ModuleTable<Mod, T>::Added::kept;
+    *out = std::move(m);
+    return true;
+}
+
+// classify_one past the exe's sections: a module's image from the table without a system call (Kiln's or another
+// module's, to its end), else classify_live. An unloaded module's addresses are never the table's: they are asked.
+template <class Mod, size_t T, size_t N, class Pages, class Query, class Image>
+uint32_t classify_outside(uintptr_t a, uintptr_t stop, uintptr_t* end, const ModuleTable<Mod, T>& mods, RegionTypes<N>& types,
+                          uint64_t gen, uintptr_t query_below, Pages&& pages, Query&& query, Image&& image) {
+    uintptr_t hi = 0;
+    bool kiln = false;
+    if (mods.find(a, [&](const Mod& m) { hi = m.hi, kiln = m.kiln; }))
+        return *end = hi, kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+    return classify_live(a, stop, end, types, gen, query_below, pages, query, image);
+}
+
+// module_caller's memory, one per thread: the last module whose image held a return address (and its caller), and the last
+// K return addresses found outside every module (and their caller). All of it goes when the generation moves (a module
+// loaded or went: an image can take addresses that were JIT code or another module's); with generation 0 (the loader does
+// not tell) the module is kept as before fix-read-perf, addresses outside every module are not. A module the table did not
+// keep (module_lookup's *kept false: it is unloading, or a module loaded or went while it was asked) is not remembered.
+template <class C, size_t K = 8>
+class CallerCache {
+public:
+    // the caller remembered for `a` (null: look it up, then found())
+    C* find(uintptr_t a, uint64_t gen) {
+        if (gen != gen_) gen_ = gen, last_ = nullptr, outside_ = {}, unknown_ = nullptr;
+        if (last_ && a >= lo_ && a < hi_) return last_;
+        if (unknown_ && a && gen)
+            for (const uintptr_t x : outside_)
+                if (x == a) return unknown_;
+        return nullptr;
+    }
+
+    // what the lookup after find(a, gen) found: a module's caller (known; [lo, hi) its image, kept: the table's), or the
+    // caller of code outside every module
+    void found(uintptr_t a, uint64_t gen, bool known, bool kept, uintptr_t lo, uintptr_t hi, C* c) {
+        if (known && kept) lo_ = lo, hi_ = hi, last_ = c;
+        else if (!known && a && gen) outside_[next_++ % K] = a, unknown_ = c;
+    }
+
+private:
+    uintptr_t lo_ = 0, hi_ = 0;
+    C* last_ = nullptr;
+    uint64_t gen_ = 0;
+    std::array<uintptr_t, K> outside_{};
+    size_t next_ = 0;
+    C* unknown_ = nullptr;
+};
 
 }  // namespace kiln::hooks
