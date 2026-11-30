@@ -485,6 +485,23 @@ bool write_registry_json(std::shared_ptr<const std::string> stage, const registr
 }
 bool write_registry_json(const std::string& text) { return write_registry_json(std::make_shared<const std::string>(text)); }
 
+// kiln.registry set_names (kiln_registry.h, dev.32): the process's one names callback and its owner, copied out under the lock and
+// called outside it (report_name, on the report writer thread).
+struct NamesFn {
+    KilnOwner owner = 0;
+    KilnRegistryNameFn fn = nullptr;
+    void* user = nullptr;
+};
+std::mutex g_names_mu;
+NamesFn g_names;
+bool owner_alive_now(uint64_t owner) {
+    const auto* table = owners();
+    uint32_t grants = 0;
+    return table && table->header.size >= offsetof(KilnOwnersInternalApi, grants) + sizeof(table->grants) && table->grants &&
+           table->grants(owner, &grants) == KILN_OK;
+}
+bool report_name(const std::string& registry, const std::string& id, std::string* name, std::string* source);  // the C tables
+
 Env make_env() {
     Env e;
     KilnBuildInfo bi{};
@@ -494,12 +511,8 @@ Env make_env() {
         e.side = bi.side == KILN_SIDE_CLIENT ? "client" : "server";
         if (bi.kiln_version.ptr) e.kiln_version.assign(bi.kiln_version.ptr, bi.kiln_version.len);
     }
-    e.owner_alive = [](uint64_t owner) {
-        const auto* table = owners();
-        uint32_t grants = 0;
-        return table && table->header.size >= offsetof(KilnOwnersInternalApi, grants) + sizeof(table->grants) &&
-               table->grants && table->grants(owner, &grants) == KILN_OK;
-    };
+    e.owner_alive = &owner_alive_now;
+    e.names = &report_name;  // state/registry.json's names (dev.32): kiln.registry set_names' callback
     e.prepare_live = true;
     e.owner_gone = &registry_live_owner_gone;
     e.pid = GetCurrentProcessId();
@@ -682,10 +695,52 @@ bool guarded_ready(KilnRegistryReadyFn fn, const KilnRegistryReady* r, void* use
         return false;
     }
 }
+bool guarded_name(KilnRegistryNameFn fn, KilnStr reg, KilnStr id, char* buf, size_t cap, size_t* len, uint32_t* source, void* user, KilnResult* rc) {
+    __try {
+        *rc = fn(reg, id, buf, cap, len, source, user);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 #else
 bool guarded_stage(KilnRegistryStageFn fn, const KilnRegistryStageInfo* info, void* user) { return fn(info, user), true; }
 bool guarded_ready(KilnRegistryReadyFn fn, const KilnRegistryReady* r, void* user) { return fn(r, user), true; }
+bool guarded_name(KilnRegistryNameFn fn, KilnStr reg, KilnStr id, char* buf, size_t cap, size_t* len, uint32_t* source, void* user, KilnResult* rc) {
+    return *rc = fn(reg, id, buf, cap, len, source, user), true;
+}
 #endif
+
+// An entry's name for state/registry.json (Env::names, report.h add_names): set_names' callback, if its owner is still there.
+// A revoked owner's callback and one that faulted are removed (the rows after it have no name; kiln.log says so once).
+bool report_name(const std::string& registry, const std::string& id, std::string* name, std::string* source) {
+    NamesFn n;
+    {
+        std::lock_guard l(g_names_mu);
+        n = g_names;
+    }
+    if (!n.fn) return false;
+    const auto drop = [&n] {
+        std::lock_guard l(g_names_mu);
+        if (g_names.owner == n.owner && g_names.fn == n.fn && g_names.user == n.user) g_names = {};
+    };
+    if (!owner_alive_now(n.owner)) return drop(), false;
+    char buf[KILN_REGISTRY_NAME_MAX + 1];
+    size_t len = 0;
+    uint32_t src = UINT32_MAX;
+    KilnResult rc = KILN_ERR_UNAVAILABLE;
+    if (!guarded_name(n.fn, KilnStr{registry.data(), registry.size()}, KilnStr{id.data(), id.size()}, buf, sizeof buf, &len, &src, n.user, &rc)) {
+        drop();
+        LOGW("registry: the names callback of owner %llu faulted: registry.json's rows have no names until one is set again",
+             static_cast<unsigned long long>(n.owner));
+        return false;
+    }
+    const char* word = registry::name_source_word(src);
+    if (rc != KILN_OK || len == 0 || len > KILN_REGISTRY_NAME_MAX || !word) return false;
+    name->assign(buf, len);
+    *source = word;
+    return true;
+}
 
 // The mod id Kiln binds an owner to (kiln_registry.h "Mods"): the core's id of the owner (kiln.internal.owners) without its
 // kind prefix ("mod:", "native:", ...), folded to lower case. Empty: no such owner, or an id that is no mod id.
@@ -806,10 +861,23 @@ KilnResult KILN_CALL t_subscribe_ready(KilnOwner owner, KilnRegistryReadyFn fn, 
     }, out);
 }
 KilnResult KILN_CALL t_unsubscribe(KilnHandle h) { return runner().unsubscribe(h); }
+KilnResult KILN_CALL t_set_names(KilnOwner owner, KilnRegistryNameFn fn, void* user) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner_alive_now(owner)) return KILN_ERR_REVOKED;
+    std::lock_guard l(g_names_mu);
+    if (!fn) {
+        if (g_names.owner != owner) return KILN_ERR_NOT_FOUND;  // only the owner that set it clears it
+        g_names = {};
+        return KILN_OK;
+    }
+    g_names = {owner, fn, user};
+    return KILN_OK;
+}
 
 const KilnRegistryApi kTable = {
     {sizeof(KilnRegistryApi), KILN_REGISTRY_VERSION},
     &t_status, &t_schema, &t_field_info, &t_subscribe_stage, &t_submit, &t_read, &t_select, &t_report, &t_subscribe_ready, &t_unsubscribe,
+    &t_set_names,  // since 0.2.0-dev.32 (96 bytes)
 };
 
 // The Gate (DESIGN 3.3): the same order, with each mod's generation, for the Gate's owner table (kiln.internal.gate

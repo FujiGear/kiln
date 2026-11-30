@@ -139,6 +139,7 @@ internal static unsafe class RegistryHost
                                    (advanced.Count > 0 ? $", {advanced.Count} reading advanced views only (\"views\": \"advanced\")" : "") +
                                    (gate.Count == 0 ? "" : $", {gate.Count} built for the Gate ({string.Join(", ", gate.Order(StringComparer.Ordinal))}: their edits stack above older mods')")
                                  : $"registry: set_order refused the load order (rc {rc})");
+            StartReportNames(log);
             if (mode is null) return;
             var m = mode.Equals("onBoot", StringComparison.OrdinalIgnoreCase) ? KilnRegistryHostApi.ModeOnBoot
                 : mode.Equals("resourcesReady", StringComparison.OrdinalIgnoreCase) ? KilnRegistryHostApi.ModeResourcesReady : uint.MaxValue;
@@ -153,6 +154,30 @@ internal static unsafe class RegistryHost
         catch (Exception e)
         {
             log(LogLevel.Warn, $"registry: the load order was not handed over: {e.Message}");
+        }
+    }
+
+    /// <summary>dev.32 (owner 11-29, option A): state/registry.json names its entries. Kiln.Registry's RegistryReportNames hands
+    /// kiln.registry's set_names the names its entries' DisplayName gives; it is started here, by name (as Kiln.Api's DisplayNames
+    /// starts its providers), so the file names them whichever mods load Kiln.Registry. No Kiln.Registry, or a kiln-content.dll
+    /// without set_names: the rows keep their ids only. Never throws.</summary>
+    internal static bool StartReportNames(Action<LogLevel, string> log)
+    {
+        try
+        {
+            var type = Type.GetType("Kiln.Registry.RegistryReportNames, Kiln.Registry");
+            var register = type?.GetMethod("Register", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
+                                                       System.Reflection.BindingFlags.NonPublic, Type.EmptyTypes);
+            var on = register?.Invoke(null, null) is true;
+            log(LogLevel.Debug, on ? "registry: state/registry.json names its entries (Kiln.Registry's names)"
+                                   : "registry: state/registry.json shows ids only (no Kiln.Registry, or no set_names in kiln-content.dll)");
+            return on;
+        }
+        catch (Exception e) when (e is TypeLoadException or FileNotFoundException or FileLoadException or BadImageFormatException or
+                                       MemberAccessException or System.Reflection.TargetInvocationException or TypeInitializationException)
+        {
+            log(LogLevel.Debug, $"registry: state/registry.json shows ids only: {e.Message}");
+            return false;
         }
     }
 

@@ -4,12 +4,18 @@
 use crate::*;
 pub type KilnRegistryStageFn = Option<unsafe extern "C" fn(*const KilnRegistryStageInfo, *mut core::ffi::c_void)>;
 pub type KilnRegistryReadyFn = Option<unsafe extern "C" fn(*const KilnRegistryReady, *mut core::ffi::c_void)>;
+pub type KilnRegistryNameFn = Option<unsafe extern "C" fn(KilnStr, KilnStr, *mut core::ffi::c_char, usize, *mut usize, *mut u32, *mut core::ffi::c_void) -> KilnResult>;
 pub const KILN_REGISTRY_APPLIES_NOW: i32 = 1;
 pub const KILN_REGISTRY_APPLIES_RESTART: i32 = 3;
 pub const KILN_REGISTRY_APPLIES_WORLDLOAD: i32 = 2;
 pub const KILN_REGISTRY_FIELD_READ_ONLY: i32 = 1;
 pub const KILN_REGISTRY_MAPPED: i32 = 0;
 pub const KILN_REGISTRY_MAX_IR_BYTES: u32 = 16777216;
+pub const KILN_REGISTRY_NAME_CATALOG: i32 = 2;
+pub const KILN_REGISTRY_NAME_DERIVED: i32 = 0;
+pub const KILN_REGISTRY_NAME_GAME: i32 = 1;
+pub const KILN_REGISTRY_NAME_MAX: u32 = 255;
+pub const KILN_REGISTRY_NAME_MOD: i32 = 3;
 pub const KILN_REGISTRY_PHASE_ADD: i32 = 1;
 pub const KILN_REGISTRY_PHASE_ALTER: i32 = 2;
 pub const KILN_REGISTRY_PHASE_FINAL: i32 = 3;
@@ -101,4 +107,5 @@ pub struct KilnRegistryApi {
     pub report_json: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub subscribe_ready: Option<unsafe extern "C" fn(KilnOwner, KilnRegistryReadyFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub set_names: Option<unsafe extern "C" fn(KilnOwner, KilnRegistryNameFn, *mut core::ffi::c_void) -> KilnResult>,
 }

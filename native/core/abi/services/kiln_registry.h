@@ -195,6 +195,24 @@ typedef struct KilnRegistryReady {
 typedef void(KILN_CALL* KilnRegistryStageFn)(const KilnRegistryStageInfo* stage, void* user);
 typedef void(KILN_CALL* KilnRegistryReadyFn)(const KilnRegistryReady* ready, void* user);
 
+/* Where an entry's name came from (set_names' *source; registry.json "displayNameSource"; C# Kiln.DisplayNameSource has the
+ * same numbers). Permanent tags. */
+enum {
+    KILN_REGISTRY_NAME_DERIVED = 0, /* "derived": made from the entry's id or the game's debug name (nothing names it) */
+    KILN_REGISTRY_NAME_GAME = 1,    /* "game": the game's own text */
+    KILN_REGISTRY_NAME_CATALOG = 2, /* "catalog": the English names Kiln ships with itself */
+    KILN_REGISTRY_NAME_MOD = 3      /* "mod": the name the mod that added the entry gives it */
+};
+/* The longest name set_names' fn may give, in bytes (UTF-8, without the NUL). */
+#define KILN_REGISTRY_NAME_MAX 255u
+
+/* set_names' fn: the name of entry `id` of `registry` (both Kiln's copies, valid during the call), what players read instead of
+ * the id. Copies the name (UTF-8, NUL-terminated) into buf (cap: KILN_REGISTRY_NAME_MAX + 1), sets *out_len to its length
+ * without the NUL and *source to a KILN_REGISTRY_NAME_*, and returns KILN_OK. Anything else (an error, no name, a name that
+ * does not fit: KILN_ERR_BUFFER_TOO_SMALL) is no name: that row of registry.json has none and its readers show the id. */
+typedef KilnResult(KILN_CALL* KilnRegistryNameFn)(KilnStr registry, KilnStr id, char* buf, size_t cap, size_t* out_len,
+                                                  uint32_t* source, void* user);
+
 typedef struct KilnRegistryApi {
     KilnServiceHeader header; /* { sizeof(KilnRegistryApi), KILN_REGISTRY_VERSION } */
 
@@ -265,6 +283,19 @@ typedef struct KilnRegistryApi {
      * already removed. */
     KilnResult(KILN_CALL* unsubscribe)(KilnHandle handle);
 
+    /* ---- since 0.2.0-dev.32 (header.size >= 96) ---- */
+
+    /* The names state/registry.json gives its rows (fields, conflicts, refused, added, removed: "displayName" and
+     * "displayNameSource" beside "registry" and "id"; the launcher's Conflicts page shows the name and keeps the id for a
+     * hover and its search). Kiln.Registry sets it, with the names its entries' DisplayName gives. One fn for the process:
+     * a later call replaces the earlier one; fn NULL clears it (only the owner that set it clears it: another owner's NULL is
+     * KILN_ERR_NOT_FOUND). Revoking that owner clears it too. Kiln calls fn once per entry of each report it writes, on
+     * kiln.content's report writer thread (never on the stage thread or a world's tick), holding only that file's writer lock
+     * (never the stage's own: fn may read kiln.registry), so it must not wait for long: the file waits for it. A native fault inside fn is caught (kiln.log) and
+     * fn removed: the rows after it have no name until fn is set again. kiln.registry's report_json text has no names (Kiln's own readers name entries
+     * themselves). No fn, or a report written before one is set: no names, and the file is as before. Any thread. */
+    KilnResult(KILN_CALL* set_names)(KilnOwner owner, KilnRegistryNameFn fn, void* user);
+
 } KilnRegistryApi;
 
 #ifdef __cplusplus
@@ -298,13 +329,13 @@ KILN_REGISTRY_ASSERT(sizeof(KilnRegistryReady) == 24 && offsetof(KilnRegistryRea
                          offsetof(KilnRegistryReady, generation) == 8 && offsetof(KilnRegistryReady, world) == 16 &&
                          offsetof(KilnRegistryReady, reserved) == 20,
                      "KilnRegistryReady v1 layout");
-KILN_REGISTRY_ASSERT(sizeof(KilnRegistryApi) == 88 && offsetof(KilnRegistryApi, status) == 8 &&
+KILN_REGISTRY_ASSERT(sizeof(KilnRegistryApi) == 96 && offsetof(KilnRegistryApi, status) == 8 &&
                          offsetof(KilnRegistryApi, schema_json) == 16 && offsetof(KilnRegistryApi, field_info) == 24 &&
                          offsetof(KilnRegistryApi, subscribe_stage) == 32 && offsetof(KilnRegistryApi, submit) == 40 &&
                          offsetof(KilnRegistryApi, read) == 48 && offsetof(KilnRegistryApi, select) == 56 &&
                          offsetof(KilnRegistryApi, report_json) == 64 && offsetof(KilnRegistryApi, subscribe_ready) == 72 &&
-                         offsetof(KilnRegistryApi, unsubscribe) == 80,
-                     "KilnRegistryApi v1 layout (88 bytes, x64)");
+                         offsetof(KilnRegistryApi, unsubscribe) == 80 && offsetof(KilnRegistryApi, set_names) == 88,
+                     "KilnRegistryApi v1 layout (88 bytes, x64) + set_names (dev.32)");
 #undef KILN_REGISTRY_ASSERT
 
 #endif /* KILN_REGISTRY_H */

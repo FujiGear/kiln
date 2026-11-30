@@ -95,6 +95,18 @@ inline bool restart_required(const Refusal& r) { return r.reason.rfind(RESTART_R
 // The registry.json document (format 1).
 json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, const ReportCaps& caps = {});
 
+// ---- names (dev.32, owner 11-29: the launcher shows an entry's name, its id only on a hover) ----
+// An entry's name and the word of where it came from ("derived", "game", "catalog", "mod"), as kiln.registry's set_names
+// callback gives it (stage_service.cpp). False: no name (no callback, an error, a fault): readers show the id.
+using NameFn = std::function<bool(const std::string& registry, const std::string& id, std::string* name, std::string* source)>;
+// state/registry.json's names: each row of "fields", "conflicts", "refused", "added" and "removed" that has a "registry" and an
+// "id" gains "displayName" and "displayNameSource" (format 1 still: members a reader may ignore). names is asked once per entry;
+// a row whose entry has none stays as it was, and a names that throws is no name. The file's writer adds them (stage.cpp, on the
+// report writer thread, outside the runner's lock); report_json's document has none.
+void add_names(json& doc, const NameFn& names);
+// The report's word for a KILN_REGISTRY_NAME_* (kiln_registry.h): "derived", "game", "catalog", "mod"; nullptr for any other.
+const char* name_source_word(uint32_t source);
+
 // ---- the Gate's members of registry.json (DESIGN 7.1, lane G14) ----
 // The stage's document above is what kiln.registry's report_json gives (its readers: RegistryReads, reload replies). The file
 // state/registry.json also carries the Gate's live side, spliced in at every write and kept current while a world runs

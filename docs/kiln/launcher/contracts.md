@@ -908,6 +908,9 @@ All written atomically; a file whose `pid` is not a live process is stale.
   base's origin and archive writer, the order the mods ran in (`orderSource` `kiln.host` or `folders`). Caps: 20,000
   field rows, 2,000 conflicts, 2,000 refused edits (`truncated` counts what was left out; `counts` has the totals); kiln.log
   carries at most 50 of the lines per start and a total. A reader ignores members it does not know (format 1 only grows).
+  Since 0.2.0-dev.32 a row of `fields`, `conflicts`, `refused`, `added` or `removed` that names an entry may carry
+  `displayName` and `displayNameSource` (`derived`, `game`, `catalog`, `mod`): the entry's name from Kiln.Registry (kiln.registry
+  `set_names`). The id stays the row's identity; a row without them is read by its id, as before.
 - Launcher stopped-start notice (dev.29): `kiln_manage::stopped_start::read` reads `roster-refused.json` first,
   then `content-refused.json`, then `boot.json` (`boot.stop`, or the older required-boot-mod exit 19201). The kind is
   `roster` (19202), `content` (19203) or `boot-mod` (anything else); the notice shows a sentence of its own for

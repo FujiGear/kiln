@@ -5,7 +5,7 @@ Kiln's registry schema uses Kiln ids and fields, not the game's functions, types
 
 ## Native stage: kiln.registry v1
 
-The 88-byte table in `native/core/abi/services/kiln_registry.h` supplies schemas, field metadata, reads/selectors,
+The 96-byte table (88 before 0.2.0-dev.32) in `native/core/abi/services/kiln_registry.h` supplies schemas, field metadata, reads/selectors,
 owner-bound staged IR, stage callbacks, ready notifications and the current report. The stage runs every mod's add,
 then alter, then final, in Host load order. Successful callback turns are retained for later live recomposition; no
 native callback or mod assembly is invoked again by a pack reload.
@@ -23,6 +23,15 @@ its Lua failed and it was not replayed
 ([effect replay at the join](../network.md#effect-replay-at-the-join)). The Host reads the small schema snapshot for
 join fingerprints rather than loading the entire writer report. These are additive JSON members; the table and
 field-info ABI layouts are unchanged. [Join compatibility](../network.md#registry-boot-values-and-order)
+
+**Names in the report** (since 0.2.0-dev.32): the table grew to 96 bytes with `set_names` at its tail. Kiln.Registry sets one
+callback per process (`KilnRegistryNameFn`, Kiln.Host starts it at the load order), and kiln.content's report writer asks it
+once per entry of every `state/registry.json` it writes: each row of `fields`, `conflicts`, `refused`, `added` and `removed`
+gains `displayName` (at most 255 bytes) and `displayNameSource` (`derived`, `game`, `catalog`, `mod`: `KILN_REGISTRY_NAME_*`,
+the numbers of C# `DisplayNameSource`), the same name the entry's C# `DisplayName` gives. The start's file is written at once
+without names and again with them on the report writer's thread; a live report's file has them from the start. The callback
+never runs on the stage thread, a world's tick or inside the runner's lock; a fault in it removes it. `report_json`'s text has
+no names. No callback, an older kiln-content.dll, or a failure: the row has no name and readers show its id.
 
 Owner revocation removes queued work and callbacks. Already-taken start-time edits remain until the next start.
 Callbacks already in flight are not waited for; their function and user state must remain valid until they return.
