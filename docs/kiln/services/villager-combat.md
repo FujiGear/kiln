@@ -160,7 +160,8 @@ Kiln lets exactly one move him on a step:
   Nothing of this runs in a start without villager combat bodies (`villagers.combat.body`). A mod's own AI switch layer
   (`CreatureRef.AiEnabled = false`) on a villager keeps his brain off too.
 - **The worker skip (kiln.routines).** While he fights, his one kiln.routines hold carries `KILN_ROUTINES_HOLD_SKIP_WORKER`:
-  the game's villager worker does not run for him at all (no command, no interrupt pass, no state machine, no way home).
+  the game's villager worker does not run for him at all (no command, no interrupt pass, no state machine, no way home,
+  no unstuck step: the teleports home and to his bed of a walk that makes no headway, npcs.md "The game's unstuck step").
   His villager state, his `NpcCommon` and his saved home stay as they were. It reuses the holds of 0.2.0-dev.31.33
   (`Villager.HoldAt`, a Follow's hold): a Follow's or a HoldAt's hold that outlives the fight goes on without the flag.
 - **The switch's order.** Into a fight: his worker is skipped first, then his enemy brain goes on. Both start with the next

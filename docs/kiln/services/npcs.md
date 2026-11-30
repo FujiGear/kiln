@@ -380,7 +380,7 @@ Unchanged game paths, driven by the roster entry:
 |---|---|---|---|
 | `GoTo(pos)` | stays | stays | The game's GoToPosition. Ignored in state Start (no player near). A target beyond the leash: the game takes him home on the way. Ends a Follow or a Stay |
 | `Teleport(pos, yaw)` | **moves there** | dropped when the new home is beyond the bed radius | The game's Reset (what its summon tool does). Use it to move a villager's home on purpose |
-| `Follow(target, distance, catchUp)` | stays | stays | A GoTo when he is farther than `distance` + 2 m, the engine's teleport (fast travel's, with a ground search, 1.5 m beside the target) beyond `catchUp` m. Since 0.2.0-dev.31.34 the catch-up waits while a player target is in the air (gliding, falling or flying, Kiln's character flight included: the ground search looks only about 10 m around the spot, so he would land in mid-air) and goes once the player has landed; he walks after the player meanwhile. Kiln widens his leash for him alone while he has to go farther, in a private copy of his template that is never saved |
+| `Follow(target, distance, catchUp)` | stays | stays | A GoTo when he is farther than `distance` + 2 m (since 0.2.0-dev.32 aimed again at the target while he walks, until he is within `distance`; `FollowWith` sets him off sooner: "Following" below), the engine's teleport (fast travel's, with a ground search, 1.5 m beside the target) beyond `catchUp` m. Since 0.2.0-dev.31.34 the catch-up waits while a player target is in the air (gliding, falling or flying, Kiln's character flight included: the ground search looks only about 10 m around the spot, so he would land in mid-air) and goes once the player has landed; he walks after the player meanwhile. Kiln widens his leash for him alone while he has to go farther, in a private copy of his template that is never saved |
 | `Stay()` | stays | stays | Holds him where he stands: Kiln walks him back when he is more than 4 m off, and teleports him back from beyond 40 m. His own routine still runs in between (he may turn, sit or take a step). Calling it again at the same spot changes nothing |
 | `StopFollowing()` | stays | stays | Ends a Follow **or a Stay**. A villager farther than his leash from home is then taken home by the game, with his bed |
 | `SetHome(pos)` (since 0.2.0-dev.31.33) | **set to `pos`** | dropped when `pos` is beyond the bed radius | He stays where he stands: the game's home field alone, through its write tracking (saved). See "A villager's home" below |
@@ -673,6 +673,7 @@ v.GoTo(pos);                                  // the game's GoToPosition: walks 
 v.Teleport(pos, yawDegrees: 90);              // the game's Reset: moves it, and that becomes its home (a bed beyond 50 m of it is dropped)
 v.Stay();                                     // holds it where it stands; home and bed stay (since 0.2.0-dev.31.32)
 v.Follow(player, distance: 4, catchUp: 40);   // repeated GoTo; the engine's teleport beyond catchUp; home and bed stay
+v.FollowWith(player, new VillagerFollowOptions { StartDistance = 4.5 });  // since 0.2.0-dev.32: sets off sooner
 v.StopFollowing();                            // ends a Follow or a Stay
 // beds: Survivors.Find(new SurvivorId(v.NpcId))?.Bed, Survivors.AssignBed (survivors.md); see "Villagers: follow, stay, home and bed"
 VillagerState s = v.State;                    // keen::active_npc::State
@@ -683,6 +684,7 @@ Villagers.Watch(v.Entity);                    // VillagerStateEvent about 4x a s
 v.HoldAt(stationSpot, TimeSpan.FromSeconds(90));        // walk there and wait there 90 s; home stays where it is
 bool held = v.IsHeld;                                  // a HoldAt or a Follow runs
 v.Release();                                           // the game decides for it again, where it stands
+[Subscribe] void OnMoved(VillagerHoldMovedEvent e) { } // since 0.2.0-dev.32: the game teleported a held villager off his spot
 VillagerRanges? r = v.Ranges;                          // its bed and work radius (50 m and 8 m for the vanilla villagers)
 v.SetRanges(bed: 120, work: 30);                       // this villager's only; the calling mod's layer
 
@@ -762,6 +764,34 @@ Kiln's own on his private template copy (never saved; `Ranges` shows it), put ba
 written over it. When the hold ends there, the game takes him home, with his home and bed as they were. Kiln does not
 send the GoTo again while he walks (the game's GoTo walks in state Roam).
 
+**The game's unstuck step** (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #44). Whatever holds him, a villager whose
+walk makes no headway for about a second is teleported by the game itself: where he stands, then **home**, then **to his
+bed** (`NpcCommon.unstuckTries`, static RE: docs/re/creatures.md §18 "The unstuck step"). A spot his walk cannot reach
+(a cellar, behind a wall, another floor) does that within seconds, and every GoTo Kiln sends again continues it: this,
+not the leash, is the "back home mid-hold" of a station spot 38 m from home (Kiln had widened the leash to 256 m there).
+Since 0.2.0-dev.32 Kiln watches for it: at each look (once a second) a teleport (his `TeleportCount` changed; without
+one, a jump of more than 12 m) that moved him at least 4 m and off the spot posts **`VillagerHoldMovedEvent`**
+(`Villager`, `Spot`, `From`, `To`, `Reason`: `Home` within 4 m of his home, else `Elsewhere`; `Owner`, the hold's mod),
+then Kiln takes him back to the spot with the engine's teleport (fast travel's: his home stays), at most once every
+10 s. A handler sets `Return = false` to leave him there (the hold's GoTo then walks him back, at once), or may
+`Release` him or give him another hold. The hold goes on either way: `IsHeld` stays true. Where Kiln's teleport lands
+(the game's ground search: the nearest walkable floor within about 10 m) counts as the spot from then on, also for a
+`HoldAt` at the same spot again, so no new walk of the unreachable spot starts the steps again. A teleport that leaves
+him on the spot, or moves him less than 4 m (the step's first, where he stands), is no move. Without kiln.world's
+teleport (`Teleport.Available` false) the event comes and the GoTo walks him back. A spot beyond a leash Kiln could
+not widen on this build (the warning in kiln.log) has `Return` false to start with: the game's way home would take him
+straight back.
+
+```csharp
+[Subscribe]
+void OnMoved(VillagerHoldMovedEvent e)
+{
+    if (e.Owner?.Id != Info.Id) return;                       // another mod's hold
+    Log.Info($"{e.Villager}: moved {e.Reason} ({e.From} -> {e.To}); Kiln takes him back to {e.Spot}");
+    // e.Return = false;                                      // or: let him walk back; e.Villager.Release() to let go
+}
+```
+
 Capability `villagers.hold` (kiln.routines 0.2.0-dev.31.33 with `routines.decisions` on): off, `HoldAt(spot, hold)`
 throws `KilnUnavailableException` and nothing is sent. Server side: a dedicated server, a co-op host and a solo world
 the same; joined players (with Kiln or without) see the villager as the server moves it.
@@ -773,6 +803,24 @@ takes it away from you), stays awake, and Follow's first look at it, when it is 
 work or socializing, sends a GoTo toward the target at once whatever the distance: the game's GoTo takes a villager out
 of any state but Start, so **Follow wakes a sleeper**. While following, a villager that falls asleep (a build without
 `villagers.hold`) gets the GoTo again at each look. Ends as before; `Release` ends it too.
+
+**Walking after the target** (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45). A follower sets off once the
+target is farther than `distance` + 2 m. While he walks, Kiln looks every half second and aims his GoTo again at where
+the target is now, when it has gone 2 m on from his last aim, or when he has reached his aim (within 3 m, where the
+game's walk ends) while the target is still farther than `distance`; at most every half second, until he is within
+`distance`. Before, a GoTo went once a second and only while the target was beyond `distance` + 2 m: at a walking
+pace he reached the old point, stood up to a second, and set off again (Roam and Idle every 2 to 5 s). Each GoTo is a
+new path for the game, so a follower costs at most two path requests a second (one a second before, while far).
+`Villager.FollowWith(target, options)` takes `VillagerFollowOptions`: `Distance` (4), `CatchUp` (40), `StartDistance`
+(null: `Distance` + 2 m; at least `Distance`: 4.5 with the default 4 sets him off 1.5 m sooner, about a second at a
+walk) and `ReAim` (true; false: the follow of before, a GoTo once a second while the target is beyond
+`StartDistance`). `VillagerFollowOptions.Default` is `Follow(target)` exactly. A name of its own, not a Follow overload
+(a method group that shipped takes no new overload). Bad options throw `ArgumentOutOfRangeException` before anything
+changes. A `Stay` is unchanged (a look a second, the GoTo beyond 4 m).
+
+```csharp
+v.FollowWith(player, new VillagerFollowOptions { Distance = 3, StartDistance = 3.5 });  // close behind, off at once
+```
 
 ### A villager's ranges (since 0.2.0-dev.31.33)
 

@@ -12,7 +12,13 @@
 //  - Since 0.2.0-dev.31.33 (villager combat): a fight is a hold too, one that skips the villager's worker altogether
 //    (kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER) while his enemy brain moves him. The villager's one hold carries the
 //    flag while a fight holds him, and is held again without it when only a Follow or a spot is left.
-// Evidence: docs/re/creatures.md §18 (the worker, the interrupt pass, the way home). Docs: docs/kiln/services/npcs.md.
+//  - Since 0.2.0-dev.32 (Living Legends #44): the game's own unstuck step teleports a villager whose walk makes no
+//    headway (in place, then home, then to his bed), whatever holds him, and a spot his walk cannot reach makes every
+//    resent GoTo such a walk. Kiln sees a teleport of a held villager (his TeleportCount changed, or a jump) that took him
+//    off his spot, posts VillagerHoldMovedEvent, and takes him back to the spot with the engine's teleport unless a
+//    handler said no.
+// Evidence: docs/re/creatures.md §18 (the worker, the interrupt pass, the way home, the unstuck step). Docs:
+// docs/kiln/services/npcs.md.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -38,6 +44,12 @@ public sealed partial class Villager
     /// above or below); water, a player's building cursor, a player's dialogue and a neighbour's chat still interrupt it.
     /// GoTo is ignored in state <see cref="VillagerState.Start"/> (no player near): Kiln keeps sending it until the
     /// villager takes it.</para>
+    /// <para>The game's unstuck step (since 0.2.0-dev.32, mod API 0.2.33): a villager whose walk makes no headway for about
+    /// a second (a spot his walk cannot reach, behind a wall, in a cellar) is teleported by the game, in place, then home,
+    /// then to his bed. When a teleport takes a held villager off the spot, Kiln posts
+    /// <see cref="VillagerHoldMovedEvent"/> and then takes him back to the spot with the engine's teleport (at most once
+    /// every 10 s), unless a handler set <see cref="VillagerHoldMovedEvent.Return"/> to false; the hold goes on either
+    /// way. Where that teleport lands (the game's ground search) counts as the spot from then on.</para>
     /// <para>Server side (a dedicated server, or a game that hosts its world). A joined player's game, with or without
     /// Kiln, sees the villager as the server moves it.</para></summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="hold"/> is zero, negative (other than
@@ -107,6 +119,17 @@ internal sealed class VillagerHolds
     public const uint SkipWorker = 1;
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
+    /// <summary>Since 0.2.0-dev.32 (Living Legends #44): a teleport that moves a held villager less than this (the unstuck
+    /// step's first teleport, where he stands) is no move.</summary>
+    public const double MovedMetres = Villagers.HoldRadius;
+    /// <summary>Without his TeleportCount: more than this between two looks at most <see cref="JumpMs"/> apart is a
+    /// teleport (a villager walks a few metres a second, also with a speed factor).</summary>
+    public const double JumpMetres = 12;
+    public const long JumpMs = 2500;
+    /// <summary>Kiln takes him back at most once in this time; a move in between waits for it (the hold's GoTo meanwhile).</summary>
+    public const long ReturnMs = 10_000;
+    /// <summary>Within this of his home, the move was home (<see cref="VillagerHoldMove.Home"/>).</summary>
+    public const double HomeMetres = 4;
 
     // HoldAt's own leash layer (since review 0.2.0-dev.31.33): an owner of its own on the villager's private ActiveNpcState
     // copy, apart from Follow's and Stay's ("kiln.villagers:leash"), so neither one's NarrowAll drops the other's.
@@ -135,6 +158,22 @@ internal sealed class VillagerHolds
     /// <summary>Drops HoldAt's layer from every villager (an older world's, or one a Narrow could not drop).</summary>
     internal Action NarrowAll = static () => Leash.NarrowAll();
     internal Action<string> Warn = static text => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: " + text);
+    /// <summary>Since 0.2.0-dev.32: his TeleportCount's counter (the engine's teleport program counts each teleport, the
+    /// game's own and Kiln's); null when unreadable.</summary>
+    internal Func<EntityId, int?> TeleportsOf = static e => World.TryRead<byte>(e, "TeleportCount", out var c) ? c : null;
+    /// <summary>Since 0.2.0-dev.32: the engine's teleport (kiln.world, fast travel's: the home stays) with its ground
+    /// search; null when it cannot start here.</summary>
+    internal Func<Villager, WorldPosition, Task<TeleportResult>?> MoveTo = static (v, at) =>
+    {
+        if (!Teleport.Available) return null;
+        try { return Teleport.To(v.Entity, at, new TeleportOptions { FindGround = true }); }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return null; }
+    };
+    /// <summary>Since 0.2.0-dev.32: posts an event to the mods, on the tick thread: a handler's choice is read back.</summary>
+    internal Action<KilnEvent> Post = static e =>
+    {
+        if (Events.HasSubscribers(e.GetType())) Events.Post(e);
+    };
     /// <summary>The game's instance ends every hold when the server world stops (Kiln's own subscription).</summary>
     internal bool HooksWorldStop;
 
@@ -147,6 +186,14 @@ internal sealed class VillagerHolds
         public ModContext? Mod;
         public double Radius;          // HoldAt's layer: the bed radius it writes
         public bool Widened, NoWiden;  // the layer is on / the copy was refused (not asked again)
+        // since 0.2.0-dev.32 (Living Legends #44): the game's teleports of a held villager
+        public WorldPosition? Last;    // where he stood at the last look
+        public long LastMs;
+        public int? Teleports;         // his TeleportCount then
+        public Task<TeleportResult>? Moving;  // Kiln's own teleport back, in flight
+        public WorldPosition? Landing; // where that teleport landed, when the ground search put him off the spot
+        public bool ReturnDue;         // a move Kiln takes him back from, waiting for ReturnMs
+        public long NextReturnMs;
     }
 
     private sealed class Held
@@ -188,6 +235,10 @@ internal sealed class VillagerHolds
         if (!double.IsFinite(target.X) || !double.IsFinite(target.Y) || !double.IsFinite(target.Z))
             throw new ArgumentOutOfRangeException(nameof(target), target, "the target is not a finite position");
         if (!Available()) throw ServiceCaps.Unavailable(Villagers.HoldCapability, "kiln.routines cannot hold villagers on this build");
+        // the same spot again (Living Legends gives a worker his hold again at each new cycle of his station): where Kiln's
+        // teleport back landed, its pace and one in flight carry over
+        var again = _held.TryGetValue(v.Entity, out var was) && was.Session == Session() && was.Spot is { } w &&
+                    w.At.DistanceTo(target) < 0.5 ? w : null;
         // a new manual command: a Follow ends (as GoTo ends it), an older hold's spot is replaced
         Villagers.StopFollow(v.Entity);
         End(v.Entity);
@@ -197,6 +248,8 @@ internal sealed class VillagerHolds
         {
             V = v, At = target, UntilMs = hold == Timeout.InfiniteTimeSpan ? long.MaxValue : now + (long)hold.TotalMilliseconds,
             NextMs = now + PumpMs, ResendAtMs = now + ResendMs, Mod = mod,
+            Last = PositionOf(v.Entity), LastMs = now, Teleports = TeleportsOf(v.Entity),
+            Landing = again?.Landing, NextReturnMs = again?.NextReturnMs ?? 0, Moving = again?.Moving,
         };
         Retain(v.Entity, v.NpcId, ForSpot);
         _held[v.Entity].Spot = spot;
@@ -365,14 +418,83 @@ internal sealed class VillagerHolds
                 continue;
             }
             Reach(s);
-            double dx = at.X - s.At.X, dy = at.Y - s.At.Y, dz = at.Z - s.At.Z;
-            if (dx * dx + dy * dy + dz * dz <= Villagers.HoldRadius * Villagers.HoldRadius) continue;
+            if (!Watch(e, h, s, at, now)) continue;  // a handler ended or replaced the hold, or Kiln's teleport is in flight
+            if (On(at, s.At) || (s.Landing is { } l && On(at, l)))
+            {
+                s.ReturnDue = false;
+                if (On(at, s.At)) s.Landing = null;
+                continue;
+            }
+            if (s.ReturnDue && now >= s.NextReturnMs)
+            {
+                s.ReturnDue = false;
+                if (MoveTo(s.V, s.At) is { } task)
+                {
+                    s.Moving = task;
+                    s.NextReturnMs = now + ReturnMs;
+                    continue;
+                }
+                // no engine teleport here: the hold's GoTo walks him back
+            }
             // off the spot and not walking (the game's GoTo walks in Roam: one still on its way is left to it), at most
             // every ResendMs; one the game ignored in Start is taken once it leaves Start
             if (now < s.ResendAtMs || StateOf(e) == VillagerState.Roam) continue;
             s.ResendAtMs = now + ResendMs;
             SendGoTo(h.NpcId, s.At);
         }
+    }
+
+    private static bool On(WorldPosition at, WorldPosition spot)
+    {
+        double dx = at.X - spot.X, dy = at.Y - spot.Y, dz = at.Z - spot.Z;
+        return dx * dx + dy * dy + dz * dz <= Villagers.HoldRadius * Villagers.HoldRadius;
+    }
+
+    // Since 0.2.0-dev.32 (Living Legends #44): the game's teleports of a held villager. False when the pump has nothing
+    // more to do for this hold now: a handler ended or replaced it, or Kiln's own teleport back is still in flight.
+    private bool Watch(EntityId e, Held h, Spot s, WorldPosition at, long now)
+    {
+        if (s.Moving is { } moving)
+        {
+            if (!moving.IsCompleted)
+            {
+                s.Last = at;
+                s.LastMs = now;
+                return false;
+            }
+            // Kiln's own teleport is no move of the game's; where its ground search put him counts as the spot
+            s.Moving = null;
+            s.Teleports = TeleportsOf(e);
+            s.Last = at;
+            s.LastMs = now;
+            if (moving.IsCompletedSuccessfully && moving.Result is { Moved: true } r && !On(r.Position, s.At)) s.Landing = r.Position;
+            return true;
+        }
+        var count = TeleportsOf(e);
+        var last = s.Last;
+        var jumped = last is { } p && count is null && s.Teleports is null && now - s.LastMs <= JumpMs && p.DistanceTo(at) > JumpMetres;
+        var teleported = count is { } c && s.Teleports is { } t ? c != t : jumped;
+        s.Teleports = count;
+        s.Last = at;
+        s.LastMs = now;
+        // a teleport that left him on the spot (or where Kiln's landed him), or barely moved him, is none of this
+        if (!teleported || last is not { } from || from.DistanceTo(at) < MovedMetres || On(at, s.At) ||
+            (s.Landing is { } l && On(at, l)))
+            return true;
+        var home = HomeOf(s.V);
+        var reason = home is { } hp && hp.DistanceTo(at) <= HomeMetres ? VillagerHoldMove.Home : VillagerHoldMove.Elsewhere;
+        // a spot beyond a leash Kiln could not widen (NoWiden): the game's way home would take him straight back, so
+        // a teleport back is off unless a handler asks for it
+        var leash = LeashOf(s.V);
+        var returns = !(s.NoWiden && home is { } hl && !double.IsNaN(leash) && hl.DistanceTo(s.At) + Villagers.HoldRadius > leash);
+        var ev = new VillagerHoldMovedEvent(s.V, s.At, from, at, reason, s.Mod?.Info) { Return = returns };
+        Post(ev);
+        // the handler may have ended the hold (Release) or given a new one (HoldAt, Follow)
+        if (!_held.TryGetValue(e, out var still) || still != h || h.Spot != s) return false;
+        s.Landing = null;
+        s.ReturnDue = ev.Return;
+        s.ResendAtMs = Math.Min(s.ResendAtMs, now);  // no return now (a handler's no, the 10 s, no teleport here): the GoTo at once
+        return true;
     }
 
     // Entries of an older server world go (nothing released), then HoldAt's layers left on villagers: all of them at
