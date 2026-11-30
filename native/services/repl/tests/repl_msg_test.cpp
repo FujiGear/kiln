@@ -321,6 +321,7 @@ KilnHandle revoked[8]{};
 KilnCodeRange guarded[8]{};
 int nguarded = 0;
 KilnResult protect_rc = KILN_OK;
+uintptr_t protect_fail_at = 0;  // a protected byte kiln.internal.hooks refuses (not the game's own any more)
 bool serve_internal = true;
 KilnHooksApi hooks{};
 KilnHooksInternalApi internal{};
@@ -338,6 +339,7 @@ void reset(uintptr_t far, bool serve, KilnResult rc) {
     far_site = far;
     serve_internal = serve;
     protect_rc = rc;
+    protect_fail_at = 0;
     installs = refusals = revokes = asked = nguarded = 0;
 }
 }  // namespace jumps
@@ -364,6 +366,7 @@ void rx_jump_refusal() {
     internal.protect_code_ranges = [](uint64_t, const KilnCodeRange* r, size_t n, KilnStr reason) -> KilnResult {
         ++asked;
         if (n != 1 || !reason.len || protect_rc != KILN_OK) return n != 1 ? KILN_ERR_INVALID_ARGUMENT : protect_rc;
+        if (r[0].address == protect_fail_at) return KILN_ERR_UNAVAILABLE;
         guarded[nguarded++ & 7] = r[0];
         return KILN_OK;
     };
@@ -416,6 +419,20 @@ void rx_jump_refusal() {
         repl::messages_pre();
         CHECK(installs == 0 && revokes == 0);
     }
+
+    // midway: the machine site is protected and hooked (a 5-byte jump), then the player site's byte can't be protected:
+    // the player site is never hooked, the machine site's link goes out again (its 5-byte jump stays, harmless) and
+    // the side's receive is off for the process
+    reset(0, true, KILN_OK);
+    protect_fail_at = 0x200 + kRxJumpRoom;
+    repl::messages_start();
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h) == KILN_ERR_UNAVAILABLE && h == 0);
+    CHECK(asked == 2 && nguarded == 1 && guarded[0].address == 0x100 + kRxJumpRoom);
+    CHECK(installs == 1 && refusals == 0 && revokes == 1 && revoked[0] == 0x100);
+    CHECK(!(repl::messages_caps() & KILN_REPL_NET_CAP_MESSAGES_RECEIVE));
+    CHECK(repl::t_message_hook(0, 21, KILN_REPL_RECEIVE, pass, nullptr, &h2) == KILN_ERR_UNAVAILABLE && h2 == 0);
+    repl::messages_pre();
+    CHECK(installs == 1 && revokes == 1 && asked == 2);
     reset(0, false, KILN_OK);
 }
 
