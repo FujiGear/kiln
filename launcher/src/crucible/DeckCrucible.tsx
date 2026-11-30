@@ -2,14 +2,16 @@
 // what goes up, then A shares the loaded profile; then the link's QR code and the big code, with the upload's progress)
 // and "Enter a code" (8 symbols with the Steam keyboard, Open), and the pack preview with gamepad focus starting on
 // Install and play: the same warning, trust boxes, optional mods and check line as on the desktop
-// (src/crucible/Preview.tsx's model). kiln://crucible links open the same preview.
+// (src/crucible/Preview.tsx's model). kiln://crucible links open the same preview. A pack the player made here leads
+// with Play your profile (focus there), Update your profile from the pack when it differs, Install a copy anyway (./own.ts).
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import type { ProfileId } from "../api/commands";
 import { useGame, useGameStatus } from "../api/hooks";
 import { useT } from "../i18n";
-import { ProgressBar, useTasks } from "../ui";
+import { ProgressBar, runTask, toast, useTasks } from "../ui";
+import { usePlayControl } from "../shell/play";
 import { QrCode } from "../community/parts";
 import { DeckSignIn } from "../community/SignIn";
 import { DeckButton, Dialog, Row, Word } from "../deck/ui";
@@ -18,7 +20,8 @@ import { installBlock, neededKiln, openCrucible, sizeLine, useInstallPack, usePr
 import { ShareConfirm, changeWords, startShare, useProfileShare } from "./Share";
 import { useCrucibleLinks } from "./Host";
 import { DeckExportDialog } from "./DeckExport";
-import { crk, crucibleError, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
+import { crk, crucibleError, refreshCrucible, useCrucibleStatus, useCrucibleUi, useShareRun, useStatusFollowsSignIn } from "./state";
+import { leadsWithOwn, ownDiffLines, ownSummary } from "./own";
 import "./crucible.css";
 
 export function DeckShareDialog({ profileId, profileName, onClose }: { profileId: ProfileId; profileName: string; onClose: () => void }) {
@@ -129,6 +132,9 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
   const [note, setNote] = useState<string | null>(null);
   const [done, setDone] = useState<{ name: string; undo: () => Promise<void> } | null>(null);
   const install = useInstallPack();
+  const qc = useQueryClient();
+  const ctl = usePlayControl();
+  const [copy, setCopy] = useState(false);
   useEffect(() => { if (m && !optional) setOptional({ ...m.optional }); }, [m, optional]);
   const block = installBlock(m, game, status.data);
   const ready = !!m && (trust || m.trusted) && !block && !m.instance && !busy;
@@ -140,6 +146,49 @@ export function DeckPreviewDialog({ source, onClose }: { source: NonNullable<Ret
     catch (e) { setNote(crucibleError(e)); }
     finally { setBusy(false); }
   };
+  const own = leadsWithOwn(m, copy) ? m!.own : null;
+  const playOwn = async () => {
+    if (!m?.own) return;
+    if (!game || status.data?.running) { setNote(!game ? t("crucible.preview.noGame") : t("crucible.err.gameRunning")); return; }
+    setBusy(true);
+    try {
+      await api.profileActivate(m.own.profile, game.id);
+      refreshCrucible(qc, game.id);
+      onClose();
+      if (ctl.canPlay) ctl.play("profile", m.own.profile); else toast.ok(t("crucible.preview.loaded", { name: m.own.profileName }));
+    } catch (e) { setNote(crucibleError(e)); } finally { setBusy(false); }
+  };
+  const updateOwn = async () => {
+    if (!m?.own) return;
+    setBusy(true);
+    try {
+      const req = source.kind === "file" ? { studio: m.own.studio, path: source.path } : { studio: m.own.studio, target: m.target ?? undefined };
+      const r = await runTask<api.OwnUpdateResult>(() => api.crucibleOwnUpdate(game?.id ?? null, req), { quiet: true });
+      refreshCrucible(qc, game?.id);
+      setNote(t("crucible.own.updated", { name: r.profile.name }));
+      await q.refetch();
+    } catch (e) { setNote(crucibleError(e)); } finally { setBusy(false); }
+  };
+  if (own && m) {
+    const lines = ownDiffLines(own);
+    return (
+      <Dialog name="crucible-preview" title={m.title} wide onClose={onClose} locked={busy}
+        buttons={<>
+          <DeckButton onClick={onClose}>{t("common.cancel")}</DeckButton>
+          <DeckButton onClick={() => setCopy(true)} id="crucible-own-copy">{t("crucible.own.copy")}</DeckButton>
+          <button type="button" className="deck-btn primary" data-deck-autofocus="" data-deck-id="crucible-own-play" data-deck-a={t("crucible.own.play")}
+            onClick={() => void playOwn()} data-testid="deck-crucible-own-play">{t("crucible.own.play")}</button>
+        </>}>
+        <div className="deck-scroll deck-list" data-testid="deck-crucible-own">
+          <p className="deck-line"><Word tone="ok">{t("crucible.own.title")}</Word> {t("crucible.own.lead", { name: own.profileName })}</p>
+          <p className="deck-line"><Word tone={lines.length ? "warn" : "idle"}>{ownSummary(own, m.version)}</Word></p>
+          {lines.length > 0 && <p className="deck-note">{lines.join(" · ")}</p>}
+          {lines.length > 0 && <Row id="crucible-own-update" title={t("crucible.own.update")} sub={t("crucible.own.updateTip")} onClick={() => void updateOwn()} />}
+          {note && <p className="deck-line" role="alert" data-testid="deck-crucible-note"><Word tone="warn">{note}</Word></p>}
+        </div>
+      </Dialog>
+    );
+  }
   if (done) {
     return (
       <Dialog name="crucible-done" title={t("crucible.install.done", { name: done.name })} onClose={onClose} backLabel={t("common.close")}

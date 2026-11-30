@@ -1,7 +1,9 @@
 // Test this pack (DESIGN 3.5): the pack is built and installed as an instance of its own ("<name> (test)"), so the
 // creator plays exactly what players get; Kiln backs up the saves first. Start it with Play, use a new world to keep
 // your own saves clean. What the game logged (data conflicts, errors) comes back here. Server packs test through the
-// lab path (a server of the launcher: Publish, "Put on a server").
+// lab path (a server of the launcher: Publish, "Put on a server"). It leads with the pack's own profile: the creator plays
+// and changes settings there (a test copy keeps settings of its own, which Capture does not read); the test is the
+// second choice, the copy it has always made.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import * as api from "../api/commands";
@@ -32,8 +34,23 @@ export default function TestTab({ studio: st, gameId }: { studio: Studio; gameId
     try { await api.studioTestEnd(id, gameId); refreshStudio(qc, id); qc.setQueryData(sk.get(id), await api.studioGet(id)); } catch (e) { toast.error(e); }
   };
   const r = report.data;
+  // the pack's own profile, loaded for the game (and started when it can be)
+  const playOwn = async () => {
+    if (!gameId) return;
+    try {
+      await api.profileActivate(st.source.profile, gameId);
+      refreshStudio(qc, id);
+      if (ctl.canPlay) ctl.play("profile", st.source.profile); else toast.ok(t("crucible.preview.loaded", { name: st.profileName ?? st.source.name }));
+    } catch (e) { toast.error(e); }
+  };
   return (
     <section className="kst-section" data-testid="studio-test">
+      {st.profileName && (
+        <div className="kst-row" data-testid="studio-test-own">
+          <p className="kst-p">{t("studio.test.ownProfile", { name: st.profileName })}</p>
+          <Button variant="primary" disabled={!gameId} onClick={() => void playOwn()} data-testid="studio-test-own-play">{t("crucible.own.play")}</Button>
+        </div>
+      )}
       <p className="kst-p">{t("studio.test.lead")}</p>
       <ul className="kst-bullets">
         <li>{t("studio.test.backup")}</li>
@@ -41,7 +58,7 @@ export default function TestTab({ studio: st, gameId }: { studio: Studio; gameId
         <li>{t("studio.test.server")}</li>
       </ul>
       <div className="kst-row">
-        <Button variant="primary" loading={busy} disabled={!gameId} onClick={() => void make()} data-testid="studio-test-make">{testing ? t("studio.test.again") : t("studio.test.make")}</Button>
+        <Button variant={st.profileName ? undefined : "primary"} loading={busy} disabled={!gameId} onClick={() => void make()} data-testid="studio-test-make">{testing ? t("studio.test.again") : t("studio.test.make")}</Button>
         {testing && <Button disabled={!ctl.canPlay} onClick={() => ctl.play("profile", testing)} data-testid="studio-test-play">{t("studio.test.play")}</Button>}
         {testing && <Button variant="ghost" onClick={() => void end()} data-testid="studio-test-end">{t("studio.test.end")}</Button>}
       </div>

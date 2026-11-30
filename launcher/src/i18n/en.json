@@ -6716,6 +6716,26 @@
       "untick": "Untick",
       "turnOn": "Turn on",
       "turnOff": "Turn off"
+    },
+    "own": {
+      "title": "You made this pack.",
+      "lead": "Play your profile \"{name}\": your settings are there. A copy would keep settings of its own.",
+      "same": "Your profile has the same mods as version {version}.",
+      "differs.one": "Your profile differs from version {version} in {count} mod:",
+      "differs.other": "Your profile differs from version {version} in {count} mods:",
+      "diffBoth": "{name}: yours {mine}, the pack's {theirs}",
+      "diffMine": "{name} {mine}: only in your profile",
+      "diffPack": "{name} {theirs}: only in the pack",
+      "play": "Play your profile",
+      "playTip": "Loads {name} and starts the game.",
+      "update": "Update your profile from the pack",
+      "updateTip": "Your profile takes the pack's mods. Kiln backs up the profile and your saves first. Your settings stay as they are.",
+      "copy": "Install a copy anyway",
+      "copyTip": "A new profile with the pack's mods and settings of its own.",
+      "back": "You made this pack: play your profile \"{name}\" instead",
+      "updated": "{name} has the pack's mods now",
+      "updatedDetail": "A copy of the profile as it was is in {path}.",
+      "updateFailed": "Couldn't update {name}"
     }
   },
   "studio": {
@@ -7124,7 +7144,8 @@
       "problems": {
         "one": "{count} error or warning",
         "other": "{count} errors or warnings"
-      }
+      },
+      "ownProfile": "Play and change settings in your profile \"{name}\": the pack's settings come from it. A test copy keeps settings of its own."
     },
     "credits": {
       "lead": "Public packs credit every mod: its author and an https link to where it comes from. Kiln fills in what it recognises; check each row.",
