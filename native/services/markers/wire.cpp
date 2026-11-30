@@ -163,7 +163,7 @@ bool start(const uint8_t* p, size_t n, Reader& r, Header* h, const char** why) {
 
 }  // namespace
 
-bool check_header(const Header& h) { return h.schema == kSchema && h.flags == 0; }
+bool check_header(const Header& h) { return (h.schema == kSchema || h.schema == kStyleSchema) && h.flags == 0; }
 
 bool decode_header(const uint8_t* p, size_t n, Header* h, const char** why) {
     Reader r(p, n);
@@ -172,7 +172,7 @@ bool decode_header(const uint8_t* p, size_t n, Header* h, const char** why) {
 
 // ---- records ------------------------------------------------------------------------------------------------------------
 
-void encode_record(Writer& w, const Record& r) {
+void encode_record(Writer& w, const Record& r, uint16_t schema) {
     w.u64(r.wire_id);
     w.u64(r.publisher_generation);
     w.str16(r.ns);
@@ -191,9 +191,10 @@ void encode_record(Writer& w, const Record& r) {
     w.f32(r.height);
     w.f32(r.max_distance);
     w.str16(r.text);
+    if (schema == kStyleSchema) { w.u32(r.text_style); w.u8(r.show_icon); }
 }
 
-bool decode_record(Reader& r, Record* out) {
+bool decode_record(Reader& r, Record* out, uint16_t schema) {
     const size_t at = r.at();
     out->wire_id = r.u64();
     out->publisher_generation = r.u64();
@@ -213,17 +214,22 @@ bool decode_record(Reader& r, Record* out) {
     out->height = r.f32();
     out->max_distance = r.f32();
     out->text = r.str16(kTextBytes);
-    if (r.ok() && r.at() - at > kMaxRecordBytes) r.fail("a record is longer than 344 bytes");
+    out->text_style = schema == kStyleSchema ? r.u32() : 0;
+    out->show_icon = schema == kStyleSchema ? r.u8() : 1;
+    const size_t limit = schema == kStyleSchema ? kMaxRecordBytes : kMaxRecordBytes - 5;
+    if (r.ok() && r.at() - at > limit) r.fail("a record is longer than its schema's limit");
     return r.ok();
 }
 
-size_t record_size(const Record& r) { return 74 + 2 + r.ns.size() + 2 + r.key.size() + 2 + r.text.size(); }
+size_t record_size(const Record& r, uint16_t schema) { return 74 + 2 + r.ns.size() + 2 + r.key.size() + 2 + r.text.size() + (schema == kStyleSchema ? 5 : 0); }
 
 namespace {
 bool in(double v, double lo, double hi) { return std::isfinite(v) && v >= lo && v <= hi; }
 }  // namespace
 
 const char* check_record(const Record& r) {
+    if (r.text_style > 8) return "text_style must be in [0, 8]";
+    if (r.show_icon > 1) return "show_icon must be 0 or 1";
     if (!r.wire_id) return "a record has wire id 0";
     if (!r.revision) return "a record has revision 0";
     if (!valid_identifier(r.ns.data(), r.ns.size())) return "a record's namespace is not 1 to 64 bytes of [A-Za-z0-9_.:-]";
@@ -255,11 +261,11 @@ bool record_order(const Record& a, const Record& b) {
     return a.key < b.key;
 }
 
-Digest snapshot_digest(const std::vector<Record>& sorted) {
+Digest snapshot_digest(const std::vector<Record>& sorted, uint16_t schema) {
     Sha256 h;
     for (const Record& r : sorted) {
         Writer w;
-        encode_record(w, r);
+        encode_record(w, r, schema);
         h.update(w.bytes.data(), w.bytes.size());
     }
     return h.finish();
@@ -372,7 +378,7 @@ std::vector<uint8_t> encode_snap_chunk(const Header& h, uint64_t snapshot_id, ui
     w.u64(snapshot_id);
     w.u16(index);
     w.u16(static_cast<uint16_t>(records.size()));
-    for (const Record& rec : records) encode_record(w, rec);
+    for (const Record& rec : records) encode_record(w, rec, h.schema);
     return std::move(w.bytes);
 }
 
@@ -388,7 +394,7 @@ bool decode_snap_chunk(const uint8_t* p, size_t n, Header* h, SnapChunk* m, cons
     const size_t first = r.at();
     for (uint32_t i = 0; r.ok() && i < count; ++i) {
         Record rec;
-        if (decode_record(r, &rec)) m->records.push_back(std::move(rec));
+        if (decode_record(r, &rec, h->schema)) m->records.push_back(std::move(rec));
     }
     if (r.ok()) m->record_bytes.assign(p + first, p + r.at());
     return finish(r, n, why);
@@ -416,7 +422,7 @@ std::vector<uint8_t> encode_delta(const Header& h, const std::vector<DeltaOp>& o
     w.u16(static_cast<uint16_t>(ops.size()));
     for (const DeltaOp& op : ops) {
         w.u8(op.op);
-        if (op.op == kUpsert) encode_record(w, op.record);
+        if (op.op == kUpsert) encode_record(w, op.record, h.schema);
         else w.u64(op.remove_id);
     }
     return std::move(w.bytes);
@@ -431,7 +437,7 @@ bool decode_delta(const uint8_t* p, size_t n, Header* h, std::vector<DeltaOp>* o
     for (uint32_t i = 0; r.ok() && i < count; ++i) {
         DeltaOp op;
         op.op = r.u8();
-        if (op.op == kUpsert) decode_record(r, &op.record);
+        if (op.op == kUpsert) decode_record(r, &op.record, h->schema);
         else if (op.op == kRemove) op.remove_id = r.u64();
         else r.fail("a DELTA operation is neither upsert (0) nor remove (1)");
         if (r.ok()) ops->push_back(std::move(op));

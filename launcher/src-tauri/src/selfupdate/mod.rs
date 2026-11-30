@@ -957,6 +957,11 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
         log(&format!("restarting into {}", ready.version));
         // from here on this process writes nothing more into a game folder: the new launcher takes over
         crate::watch::leaving();
+        #[cfg(target_os = "linux")]
+        if let Some(target) = clean_restart_target(std::env::var_os("APPIMAGE")) {
+            let e = crate::render::restart_clean(app, &target);
+            log(&format!("clean AppImage restart failed: {e}; falling back to Tauri's restart"));
+        }
         app.restart();
     }
     let pending = state().pending.take();
@@ -972,6 +977,16 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
     log(&format!("installer of {} failed: {e}", update.version));
     state().pending = Some((update, bytes));
     Err(Error::new(ErrorCode::Io, format!("The installer could not start: {e}")))
+}
+
+/// Only a Linux AppImage update needs the clean exec path; other installs keep Tauri's restart.
+#[cfg(any(target_os = "linux", test))]
+fn clean_restart_target(appimage: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    if cfg!(target_os = "linux") {
+        appimage.filter(|p| !p.is_empty()).map(std::path::PathBuf::from)
+    } else {
+        None
+    }
 }
 
 /// Why the restart into an update waits: a start of this launcher is under way and the game's process is not there yet

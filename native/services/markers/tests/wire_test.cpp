@@ -11,6 +11,7 @@
 #include "check.h"
 #include "sha256.h"
 #include "wire.h"
+#include "wire_v1_fixture.h"
 
 using namespace kmk;
 using namespace kmk::wire;
@@ -407,7 +408,7 @@ void strict_reads() {
     CHECK(encode_delta(h, dops).size() <= kMaxBody);
     // schema and flags
     Header other = h;
-    other.schema = 2;
+    other.schema = 3;
     CHECK(!check_header(other));
     other = h;
     other.flags = 1;
@@ -471,9 +472,70 @@ void record_meaning() {
     kmk_test::end("wire.record_meaning");
 }
 
+void negotiated_record_schemas() {
+    kmk_test::begin();
+    const auto old = encode_snap_chunk(head(), 9, 1, {record()});
+    CHECK_HEX(old, std::string(kHead) + " 0900000000000000 0100 0100 " + kRecord);
+    // The old decoder stops at the old text, without knowing about the new fields.
+    CHECK(legacy_markers::accepts(old, false));
+    CHECK(old == unhex(std::string(kHead) + " 0900000000000000 0100 0100 " + kRecord));
+    Header h;
+    SnapChunk chunk;
+    const char* why = nullptr;
+    CHECK(decode_snap_chunk(old.data(), old.size(), &h, &chunk, &why));
+    CHECK(check_header(h));
+    auto styled = old;
+    styled[0] = 2;
+    styled.insert(styled.end(), {1, 0, 0, 0, 0}); // PlayerName, no diamond
+    CHECK(decode_snap_chunk(styled.data(), styled.size(), &h, &chunk, &why));
+    CHECK(check_header(h));
+    CHECK(!legacy_markers::accepts(styled, false));
+    if (chunk.records.size() == 1)
+        CHECK(encode_snap_chunk(h, 9, 1, chunk.records) == styled);
+    Record a = record(), b = record();
+    a.text_style = 8; a.show_icon = 0; b.text_style = 2;
+    b.wire_id = 6; b.key = "second";
+    Header v2 = head(); v2.schema = 2;
+    const auto many = encode_snap_chunk(v2, 7, 0, {a, b});
+    CHECK(decode_snap_chunk(many.data(), many.size(), &h, &chunk, &why));
+    CHECK(chunk.records == std::vector<Record>({a, b}));
+    CHECK(snapshot_digest({a, b}, 1) != snapshot_digest({a, b}, 2));
+    const auto legacy = encode_snap_chunk(head(), 9, 1, {a});
+    CHECK_HEX(legacy, std::string(kHead) + " 0900000000000000 0100 0100 " + kRecord);
+    CHECK(legacy_markers::accepts(legacy, false));
+    for (uint16_t schema : {1, 2}) {
+        Header dh = head(); dh.schema = schema;
+        DeltaOp first; first.record = a;
+        DeltaOp remove; remove.op = kRemove; remove.remove_id = 99;
+        DeltaOp second; second.record = b;
+        const auto bytes = encode_delta(dh, {first, remove, second});
+        std::vector<DeltaOp> ops;
+        CHECK(decode_delta(bytes.data(), bytes.size(), &h, &ops, &why) && check_header(h));
+        CHECK(ops.size() == 3);
+        if (ops.size() == 3) {
+            CHECK(ops[1].op == kRemove && ops[1].remove_id == 99);
+            CHECK(ops[0].record.text_style == (schema == 2 ? 8u : 0u));
+            CHECK(ops[0].record.show_icon == (schema == 2 ? 0u : 1u));
+            CHECK(ops[2].record.key == "second");
+            CHECK(encode_delta(h, ops) == bytes);
+        }
+        CHECK(legacy_markers::accepts(bytes, true) == (schema == 1));
+        if (schema == 1)
+            CHECK_HEX(encode_delta(dh, {first}), std::string(kHead) + " 0100 00 " + kRecord);
+        if (schema == 2) {
+            for (size_t cut = 1; cut <= 5; ++cut)
+                CHECK(!decode_delta(bytes.data(), bytes.size() - cut, &h, &ops, &why));
+        }
+    }
+    a.text_style = 9; CHECK(check_record(a) != nullptr);
+    a.text_style = 1; a.show_icon = 2; CHECK(check_record(a) != nullptr);
+    kmk_test::end("wire.negotiated_record_schemas");
+}
+
 }  // namespace
 
 int main() {
+    negotiated_record_schemas();
     golden_frames();
     strict_reads();
     transport_padding();

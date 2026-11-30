@@ -13,7 +13,7 @@ public sealed class AbiTests
     [Fact]
     public unsafe void The_mirror_has_the_headers_v1_layouts()
     {
-        Assert.Equal(96, sizeof(MarkersNative.Spec));
+        Assert.Equal(104, sizeof(MarkersNative.Spec));
         Assert.Equal(280, sizeof(MarkersNative.Result));
         Assert.Equal(320, sizeof(MarkersNative.AnchorResult));
         Assert.Equal(304, sizeof(MarkersNative.Icon));
@@ -21,12 +21,15 @@ public sealed class AbiTests
         Assert.Equal(208, sizeof(MarkersNative.Visibility));
         Assert.Equal(280, sizeof(MarkersNative.CatalogChange));
         Assert.Equal(144, sizeof(MarkersNative.Table));
-        Assert.Equal(40, sizeof(MarkersNative.Peer));
+        Assert.Equal(48, sizeof(MarkersNative.Peer));
         Assert.Equal(40, sizeof(MarkersNative.Envelope));
         Assert.Equal(48, sizeof(MarkersNative.BridgeTable));
         Assert.Equal(8, (int)Marshal.OffsetOf<MarkersNative.Spec>(nameof(MarkersNative.Spec.Key)));
         Assert.Equal(48, (int)Marshal.OffsetOf<MarkersNative.Spec>(nameof(MarkersNative.Spec.Follow)));
         Assert.Equal(80, (int)Marshal.OffsetOf<MarkersNative.Spec>(nameof(MarkersNative.Spec.Text)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<MarkersNative.Spec>(nameof(MarkersNative.Spec.TextStyle)));
+        Assert.Equal(100, (int)Marshal.OffsetOf<MarkersNative.Spec>(nameof(MarkersNative.Spec.ShowIcon)));
+        Assert.Equal(40, (int)Marshal.OffsetOf<MarkersNative.Peer>(nameof(MarkersNative.Peer.RecordSchema)));
         Assert.Equal(72, (int)Marshal.OffsetOf<MarkersNative.Table>(nameof(MarkersNative.Table.SetLocal)));
         Assert.Equal(128, (int)Marshal.OffsetOf<MarkersNative.Table>(nameof(MarkersNative.Table.Subscribe)));
         Assert.Equal(56, (int)Marshal.OffsetOf<MarkersNative.Change>(nameof(MarkersNative.Change.Owner)));
@@ -92,7 +95,7 @@ public sealed class MarkersTests : MarkersFixture
         var r = As(mod, () => Markers.Set(new MarkerSpec("boss_gate", Gate, "Raid entrance", new MarkerIcon(0xffe5e444))));
         Assert.True(r.Ok);
         var s = Assert.Single(FakeMarkers.Specs);
-        Assert.Equal(new FakeSpec(77, 96, 3, "boss_gate", 3670, 820, 1500, 0, 0, 0, 0xffe5e444, 0xffffffff, 0, 0, "Raid entrance"), s);
+        Assert.Equal(new FakeSpec(77, 104, 3, "boss_gate", 3670, 820, 1500, 0, 0, 0, 0xffe5e444, 0xffffffff, 0, 0, "Raid entrance"), s);
         As(mod, () => Markers.Set(new MarkerSpec("label", Gate, "Zoë — 東京", MarkerIcon.None, MarkerSurface.World | MarkerSurface.Compass,
             Height: 2.5f, MaxDistance: 300, Priority: -7, Rgba: 0x80ff00ff, MapLabel: MarkerMapLabel.NativeTooltip)));
         var t = FakeMarkers.Specs[1];

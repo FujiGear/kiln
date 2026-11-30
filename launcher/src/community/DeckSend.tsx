@@ -9,8 +9,8 @@ import type { ProblemKind } from "../api/commands";
 import { t as tt, useT } from "../i18n";
 import { fmtBytes } from "../ui";
 import { DeckButton, Dialog, Word } from "../deck/ui";
-import { errKind, refreshCommunity, useCommunity, useCommunityUi, useSendOpen } from "./state";
-import { KINDS, QrCode, discordWords, kindKey, rateText, versionsLine, whenKey } from "./parts";
+import { INVITE, errKind, refreshCommunity, sendsAnonymously, showReport, useCommunity, useCommunityUi, useSendOpen } from "./state";
+import { KINDS, QrCode, QrDialog, discordWords, kindKey, rateText, versionsLine, whenKey } from "./parts";
 import { Pick } from "./DeckCommunity";
 import { DeckSignIn } from "./SignIn";
 import { GROUPS, aboutText, neverText, replacedInAll, replacedText, toggled, totalText } from "../components/ReportContents";
@@ -25,7 +25,7 @@ export function DeckSendHost() {
   return open ? <DeckSend /> : null;
 }
 
-type Step = "what" | "when" | "check" | "type" | "sent" | "known" | "files" | "summary" | "signin";
+type Step = "what" | "when" | "check" | "type" | "sent" | "known" | "files" | "summary" | "signin" | "join";
 
 function DeckSend() {
   const t = useT();
@@ -35,6 +35,10 @@ function DeckSend() {
   const d = s.draft;
   const st = useCommunity();
   const acct = st.data?.account ?? null;
+  const [forceAnon, setForceAnon] = useState(false);
+  const anon = forceAnon || sendsAnonymously(acct);
+  const [notify, setNotify] = useState(true);
+  useEffect(() => { if (anon && d.zip === "public") ui.setDraft({ zip: "team" }); }, [anon, d.zip]);
   // other mods' logs left out on "What's in this report": each change prepares the report again
   const [exclude, setExclude] = useState<string[]>([]);
   const prep = useQuery({ queryKey: ["community", "prepare", s.session, exclude], queryFn: () => api.communityReportPrepare(s.target, s.from, exclude), staleTime: Infinity, gcTime: 30 * 60_000,
@@ -49,8 +53,11 @@ function DeckSend() {
     if (!p) return;
     setBusy(true); setErr(null);
     try {
-      const post = await api.communityReportSend(p.prepared, { ...d, zip, title: d.title || pickedTitle(d.kind, d.when) });
-      ui.setSend({ step: "sent", sentUrl: post.url });
+      const audience = anon && zip === "public" ? "team" : zip;
+      const draft = { ...d, zip: audience, title: d.title || pickedTitle(d.kind, d.when) };
+      const post = anon ? await api.communityReportSendAnonymous(p.prepared, draft, notify) : await api.communityReportSend(p.prepared, draft);
+      ui.setDraft({ zip: audience });
+      ui.setSend({ step: "sent", sentUrl: post.url, sentAnon: anon ? post.id : null });
       void refreshCommunity(qc);
       setStep("sent");
     } catch (e) {
@@ -60,8 +67,10 @@ function DeckSend() {
       if (kind === "too_big") ui.setDraft({ zip: "none" });
       // the prepared report is gone (over 30 minutes): a new one is made, for the player to check again
       if (kind === "not_found") void qc.resetQueries({ queryKey: ["community", "prepare", s.session] });
+      void refreshCommunity(qc);
     } finally { setBusy(false); }
   };
+  if (step === "join") return <QrDialog title={t("community.deck.joinQr.title")} text={t("community.deck.joinQr.text")} url={INVITE} onClose={() => setStep("check")} />;
   if (step === "signin") return <DeckSignIn onClose={() => setStep("check")} />;
   if (step === "what") {
     return (
@@ -150,12 +159,16 @@ function DeckSend() {
   if (step === "sent") {
     return (
       <Dialog key="sent" name="send-sent" title={t("community.send.sent.title")} wide onClose={close} backLabel={t("common.close")}
-        buttons={<DeckButton primary onClick={close}>{t("community.deck.done")}</DeckButton>}>
+        buttons={<DeckButton primary onClick={() => { close(); if (s.sentAnon) showReport(s.sentAnon, true); }}>{t(s.sentAnon ? "community.send.sent.showReports" : "community.deck.done")}</DeckButton>}>
         <div className="kdc-qr" data-testid="deck-sent">
           <div className="kdc-qr-code">{s.sentUrl && <QrCode text={s.sentUrl} size={200} />}</div>
           <div className="kdc-qr-text">
-            <p className="deck-say">{t("community.send.sent.text", { title: d.title })}</p>
-            <p>{t(`community.send.sent.${d.zip === "team" ? "team" : d.zip === "public" ? "public" : "none"}`)} {t("community.send.sent.replies")}</p>
+            <p className="deck-say">{t(s.sentAnon ? "community.send.sent.anonText" : "community.send.sent.text", { title: d.title })}</p>
+            <p>{t(`community.send.sent.${d.zip === "team" ? "team" : d.zip === "public" ? "public" : "none"}`)} {t(s.sentAnon ? "community.send.sent.anonReplies" : "community.send.sent.replies")}</p>
+            {s.sentAnon && <>
+              {notify && <p className="deck-note">{t("community.send.sent.anonNotify")}</p>}
+              <p className="deck-note">{t("community.reports.noAnswer")}</p>
+            </>}
             <p className="deck-note">{t("community.deck.postQr")}</p>
           </div>
         </div>
@@ -164,29 +177,36 @@ function DeckSend() {
   }
   // check and send
   const zipWord = d.zip === "team" ? t("community.send.check.team") : d.zip === "public" ? t("community.send.check.everyone") : t("community.send.check.noZip");
-  const nextZip = d.zip === "team" ? "public" : d.zip === "public" ? "none" : "team";
-  const errWord = (k: string) => k === "offline" ? t("community.send.err.offlineTitle") : k === "not_member" ? t("community.send.err.notMemberTitle") : k === "rate_limited" ? t("community.send.err.rateTitle")
+  const nextZip = d.zip === "team" ? (anon ? "none" : "public") : d.zip === "public" ? "none" : "team";
+  const off = anon && (st.data?.anonOff || err?.kind === "anon_off");
+  const errWord = (k: string) => k === "anon_off" ? t("community.send.err.anonOffTitle") : k === "offline" ? t("community.send.err.offlineTitle") : k === "not_member" ? t("community.send.err.notMemberTitle") : k === "rate_limited" ? t("community.send.err.rateTitle")
     : k === "too_big" ? t("community.send.err.bigTitle") : k === "signin" ? t("community.account.out") : k === "too_young" ? t("community.send.err.tooNewTitle")
     : k === "not_found" ? t("community.send.err.staleTitle") : k === "discord" ? discordWords(err?.detail ?? {}, "report").title : t("community.send.err.relayTitle");
-  const errText = (k: string, x: Record<string, unknown>) => k === "offline" ? t("community.send.err.offline") : k === "not_member" ? t("community.send.err.notMember")
-    : k === "rate_limited" ? rateText(x) : k === "too_big" ? t("community.send.err.big", { size: fmtBytes(Number(x.size ?? p?.size)), limit: fmtBytes(Number(x.limit ?? 8 * 1024 * 1024)) })
+  const errText = (k: string, x: Record<string, unknown>) => k === "anon_off" ? t("community.send.err.anonOff") : k === "offline" ? t("community.send.err.offline") : k === "not_member" ? t("community.send.err.notMember")
+    : k === "rate_limited" ? rateText(x, anon) : k === "too_big" ? t("community.send.err.big", { size: fmtBytes(Number(x.size ?? p?.size)), limit: fmtBytes(Number(x.limit ?? 8 * 1024 * 1024)) })
     : k === "signin" ? t("community.send.check.signInHint") : k === "too_young" ? t("community.send.err.tooNew") : k === "not_found" ? t("community.send.err.stale") : k === "discord" ? discordWords(x, "report").text : t("community.send.err.relay");
   return (
     <Dialog key="check" name="send-check" title={t("community.deck.check")} wide onClose={() => setStep("when")} backLabel={t("common.back")}
-      buttons={acct
-        ? <DeckButton primary disabled={busy || !st.data?.online || !p || stale} onClick={() => void send()}>{busy ? t("community.send.check.sending") : t("community.send.check.send")}</DeckButton>
-        : <DeckButton primary onClick={() => setStep("signin")}>{t("community.send.check.signInToSend")}</DeckButton>}>
+      buttons={<>
+        {anon && !acct && <DeckButton primary={!!off} disabled={busy} onClick={() => setStep("signin")}>{t("community.send.check.signInInstead")}</DeckButton>}
+        {!off && <DeckButton primary disabled={busy || !st.data?.online || !p || stale} onClick={() => void send()}>{busy ? t("community.send.check.sending") : t(anon ? "community.send.check.sendAnon" : "community.send.check.send")}</DeckButton>}
+      </>}>
       <div className="deck-list" data-testid="deck-send-check">
         {p?.known && <Pick id="known" title={p.known.title} sub={t("community.send.known.fixes")} end={<Word tone="warn">{t("community.send.known.word")}</Word>} a={tt("deck.shared.read")} onClick={() => setStep("known")} />}
         <Pick id="title" title={d.title || pickedTitle(d.kind, d.when)} sub={t("community.send.check.postTitle")} a={t("community.deck.edit")} onClick={() => setStep("what")} end={<span className="deck-dim">{t("community.deck.edit")}</span>} />
         <Pick id="words" title={d.text || t("community.deck.wordsNone")} sub={t("community.send.check.words")} a={t("community.deck.type")} onClick={() => setStep("type")} end={<span className="deck-dim">{t("community.deck.type")}</span>} />
         <Pick id="zip" title={zipWord} sub={`${t("community.deck.zipRow")}${p ? `, ${fmtBytes(p.size)}` : ""}`} a={t("community.deck.toggle")} onClick={() => ui.setDraft({ zip: nextZip })} end={<span className="deck-dim">{t("community.deck.toggle")}</span>} />
+        {anon && <Pick id="anon-notify" title={t("community.send.check.notify")} a={t("community.deck.toggle")} end={<Word tone={notify ? "ember" : "idle"}>{t(notify ? "deck.shared.on" : "deck.shared.off")}</Word>} onClick={() => setNotify(!notify)} />}
+        {anon && <Pick id="anon-join" title={t("community.join")} a={t("common.open")} onClick={() => setStep("join")} />}
+        {off && <Pick id="anon-save" title={t("community.send.err.saveReport")} a={t("common.open")} onClick={() => { close(); location.hash = "#/logs"; }} />}
+        {err?.kind === "not_member" && !anon && <Pick id="anon-instead" title={t("community.send.check.sendAnon")} a={t("community.deck.pick")} onClick={() => { setForceAnon(true); setErr(null); }} />}
         <Pick id="files" title={t("reportContents.title")} sub={p ? totalText(p.contents) : t("community.send.checking")} a={tt("deck.shared.read")} onClick={() => setStep("files")} />
       </div>
-      {!acct && <p className="deck-note">{t("community.send.check.signInHint")}</p>}
-      {acct && !err && <p className="deck-note">{t("community.send.check.as", { name: acct.name })}. {t("community.send.check.publicHint")}</p>}
+      {anon && !off && <p className="deck-note">{t(acct ? "community.send.check.anonMember" : "community.send.check.anonText")}</p>}
+      {off && <p className="deck-line" data-testid="deck-send-err"><Word tone="warn">{t("community.send.err.anonOffTitle")}</Word> <span className="deck-dim">{t("community.send.err.anonOff")}</span></p>}
+      {!anon && acct && !err && <p className="deck-note">{t("community.send.check.as", { name: acct.name })}. {t("community.send.check.publicHint")}</p>}
       {!err && st.data && !st.data.online && <p className="deck-line" data-testid="deck-send-offline"><Word tone="warn">{t("community.send.err.offlineTitle")}</Word> <span className="deck-dim">{t("community.send.err.offline")}</span></p>}
-      {err && <p className="deck-line" data-testid="deck-send-err"><Word tone={err.kind === "relay" ? "err" : "warn"}>{errWord(err.kind)}</Word> <span className="deck-dim">{errText(err.kind, err.detail)}</span></p>}
+      {err && !off && <p className="deck-line" data-testid="deck-send-err"><Word tone={err.kind === "relay" ? "err" : "warn"}>{errWord(err.kind)}</Word> <span className="deck-dim">{errText(err.kind, err.detail)}</span></p>}
     </Dialog>
   );
 }

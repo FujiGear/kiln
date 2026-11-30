@@ -1,0 +1,193 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Personal character map pins, EMBER #15 step 1. Static qualification on client 26430625 (5d9ef2f1), server 26430253 (f0d824be): native/services/markers/tests/pins_sigdb_test.py. Client UI anchors have zero server matches; server shared engine copies do not enable this feature. Read side uses the published registry at client Post; no native mutation hook is installed. All encoded layout operands are captured and checked against their qualified values; a changed layout fails closed.",
+  "symbols": {
+    "@pins/Publication": {
+      "comment": "Client 0x3af165..0x3af181: the preceding +0x4667e8 store distinguishes this publication from adjacent pointer publications; obtains G38UiPlayData from client-state+0x3da8, loads the personal registry from client-state+0x3e80 at 0x3af173 and publishes it at G38UiPlayData+0x4667f0 at 0x3af17a. Read at client Post through the current world's freshly resolved singleton; never retain this pointer between uses.",
+      "find": [{ "pattern": "48 89 81 E8 67 46 00 48 8B 8E A8 3D 00 00 48 8B 86 {pins/client_state.registry:d32} 48 89 81 {pins/ui.registry:d32}" }]
+    },
+    "@pins/ClientMutations": {
+      "comment": "Client-only local UI dispatcher case, C 0x85d177: obtain the current character registry, then create or remove locally (not a server message). The rel32 targets scope the complete function guards below; shared engine copies alone do not qualify a server. Guards argument order including stack colour/StringView, and both mutation branches. No hook.",
+      "find": [
+        {
+          "pattern": "48 8B 8F E0 D4 47 00 48 85 C9 0F 84 9B 13 00 00 E8 {pins/RegistryTarget:rel32} 4C 8B D0 48 85 C0 0F 84 8A 13 00 00 80 7E 28 00 74 43 44 8B 4E 24 48 8D 44 24 40 48 89 44 24 28 48 8D 4E 2A 0F B6 46 29 4C 8D 46 08 48 89 4C 24 40 49 8B D2 0F B7 89 00 04 00 00 48 89 4C 24 48 48 8D 8D F8 00 00 00 88 44 24 20 E8 {pins/CreateTarget:rel32} E9 41 13 00 00 8B 56 20 49 8B CA E8 {pins/RemoveTarget:rel32} E9 31 13 00 00"
+        }
+      ]
+    },
+    "@pins/ClientList": {
+      "comment": "Client-only custom_map_markers_ui entry, C 0x3087f0: generation-gated copier obtains this registry list. Captures both tiny getter targets instead of treating their shared/nonunique bodies as client evidence.",
+      "find": [
+        {
+          "pattern": "40 53 55 57 48 83 EC 60 41 B8 18 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 8B 6C 24 40 48 8B 7C 24 48 48 8B CD E8 {pins/GenerationTarget:rel32} 3B 87 F8 E9 36 00 0F 84 A3 01 00 00 4C 89 7C 24 50 48 8B CD 45 33 FF 89 87 F8 E9 36 00 4C 89 BF 30 6A 39 00 E8 {pins/ListHeaderTarget:rel32} 48 8B 18 48 85 DB 0F 84 75 01 00 00"
+        }
+      ]
+    },
+    "pins/Create": {
+      "comment": "C 0xe6e540, size 0x184. Result*(out, Registry*, const int64_t position[3], uint32_t type, uint8_t colour, const StringView*). Result byte 0 success / 0x27 allocation failure; returns out, NOT a slot. Zeroes a 0xc0-byte node, copies the 32.32 payload, silently omits names >128 bytes, appends, marks occupancy and advances generation. Full body guard; external call displacements wildcarded. Node x/y are implicit lanes of the 16-byte movups at +0x49/+0x56, not capturable offsets.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "pins/CreateTarget",
+            "size": 388
+          },
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 20 4C 8B F1 41 8B D9 48 8D 4A {pins/registry.pool:d8} 4D 8B F8 48 8B F2 E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84 23 01 00 00 33 D2 41 B8 {pins/node.size:d32} 48 8B C8 E8 ?? ?? ?? ?? 41 0F 10 07 0F B6 44 24 60 48 8D 4F {pins/node.name:d8} 0F 11 07 F2 41 0F 10 4F {pins/node.z:d8} 88 47 {pins/node.colour:d8} 48 8B 44 24 68 89 5F {pins/node.type:d8} F2 0F 11 4F {pins/node.z:d8} 48 8B 58 08 48 8B 10 48 85 DB 74 54 48 81 FB {pins/node.name_capacity:d32} 77 4B 48 3B D1 76 0E 48 8D 04 0B 48 3B D0 73 05 41 B0 01 EB 03 45 32 C0 48 3B CA 76 0D 48 8D 04 1A 48 3B C8 73 04 B0 01 EB 02 32 C0 45 84 C0 75 0E 84 C0 75 0A 4C 8B C3 E8 ?? ?? ?? ?? EB 08 4C 8B C3 E8 ?? ?? ?? ?? 00 9F {pins/node.name_len:d32} 8B 4E {pins/registry.slot_stride:d8} 33 D2 48 8B C7 48 2B 46 {pins/registry.pool:d8} 48 F7 F1 4C 8B C0 44 89 87 {pins/node.slot:d32} 48 8B 8E {pins/registry.tail:d32} 48 85 C9 75 09 48 89 BE {pins/registry.head:d32} EB 15 48 89 B9 {pins/node.next:d32} 48 8B 86 {pins/registry.tail:d32} 48 89 87 {pins/node.prev:d32} 48 89 BE {pins/registry.tail:d32} 48 FF 86 {pins/registry.count:d32} 48 8B 86 {pins/registry.bitmap:d32} 45 8B C0 41 8B C8 41 C6 06 00 48 C1 E9 06 41 83 E0 3F 48 8D 14 C8 48 8B 04 C8 4C 0F AB C0 48 89 02 8B 56 {pins/registry.generation:d8} 8D 42 01 F7 D8 1B C9 83 C1 02 03 CA 89 4E {pins/registry.generation:d8} EB 04 41 C6 06 27 48 8B 5C 24 40 49 8B C6 48 8B 6C 24 48 48 8B 74 24 50 41 C7 46 04 00 00 00 00 48 83 C4 20 41 5F 41 5E 5F C3"
+        }
+      ]
+    },
+    "pins/Remove": {
+      "comment": "C 0xeb0370, size 0x135. void(Registry*, uint32_t slot). UNSAFE for unchecked handles: slot-derived bitmap dereference +0x31 PRECEDES slot-count load/compare +0x7d/+0x80. Later code must validate the Kiln epoch/serial identity, native slot bounds and occupancy before any call. Full unlink/free/bitmap/generation guard; external calls and diagnostic RIP displacements wildcarded.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "pins/RemoveTarget",
+            "size": 309
+          },
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 8B FA 48 8B D9 8B C2 83 E7 3F 48 C1 E8 06 44 8B CA 48 8D 34 C5 00 00 00 00 48 8B 81 {pins/registry.bitmap:d32} 8B CF 48 8B 14 06 48 D3 EA F6 C2 01 75 40 0F 10 05 ?? ?? ?? ?? 45 33 C9 4C 8D 44 24 20 48 8D 15 ?? ?? ?? ?? B1 01 0F 11 44 24 20 F2 0F 10 05 ?? ?? ?? ?? F2 0F 11 44 24 30 E8 ?? ?? ?? ?? 48 8B 5C 24 50 48 8B 74 24 58 48 83 C4 40 5F C3 8B 43 {pins/registry.slot_count:d8} 4C 3B C8 0F 83 9C 00 00 00 8B 53 {pins/registry.slot_stride:d8} 49 0F AF D1 48 03 53 {pins/registry.pool:d8} 0F 84 8B 00 00 00 48 8B 8A {pins/node.prev:d32} 48 8B 82 {pins/node.next:d32} 48 85 C9 74 09 48 89 81 {pins/node.next:d32} EB 07 48 89 83 {pins/registry.head:d32} 48 8B 8A {pins/node.next:d32} 48 8B 82 {pins/node.prev:d32} 48 85 C9 74 09 48 89 81 {pins/node.prev:d32} EB 07 48 89 83 {pins/registry.tail:d32} 33 C0 48 8D 4B {pins/registry.pool:d8} 48 89 82 {pins/node.next:d32} 48 89 82 {pins/node.prev:d32} 48 FF 8B {pins/registry.count:d32} E8 ?? ?? ?? ?? 48 8B 8B {pins/registry.bitmap:d32} 48 8B 04 31 48 0F B3 F8 48 89 04 31 8B 53 {pins/registry.generation:d8} 8D 42 01 F7 D8 1B C9 83 C1 02 03 CA 89 4B {pins/registry.generation:d8} 48 8B 5C 24 50 48 8B 74 24 58 48 83 C4 40 5F C3"
+        }
+      ]
+    },
+    "pins/ListHeader": {
+      "comment": "C 0xe8ecb0: ListHeader*(Registry*) returns registry+0x80 (head, tail, u64 count). Qualified only through the client copier.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "pins/ListHeaderTarget",
+            "size": 8
+          },
+          "pattern": "48 8D 81 {pins/registry.head:d32} C3"
+        }
+      ]
+    },
+    "pins/Generation": {
+      "comment": "C 0xe8ecc0: uint32_t(Registry*), generation at +0x38. Qualified only through the client copier; create/remove captures independently agree.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "pins/GenerationTarget",
+            "size": 4
+          },
+          "pattern": "8B 41 {pins/registry.generation:d8} C3"
+        }
+      ]
+    },
+    "pins/Registry": {
+      "comment": "C 0x3aab20: Registry*(client-state*) returns [rcx+0x3e80]. Current character data, not an ECS MapMarker or MapMarkerRegistryResource. Qualified through the client local UI dispatcher.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "pins/RegistryTarget",
+            "size": 8
+          },
+          "pattern": "48 8B 81 {pins/client_state.registry:d32} C3"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "pins/ui.registry": { "value": 4614128 },
+    "pins/client_state.registry": {
+      "value": 16000
+    },
+    "pins/node.colour": {
+      "value": 24
+    },
+    "pins/node.name": {
+      "value": 32
+    },
+    "pins/node.name_capacity": {
+      "value": 128
+    },
+    "pins/node.name_len": {
+      "value": 160
+    },
+    "pins/node.next": {
+      "value": 184
+    },
+    "pins/node.prev": {
+      "value": 176
+    },
+    "pins/node.size": {
+      "value": 192
+    },
+    "pins/node.slot": {
+      "value": 168
+    },
+    "pins/node.type": {
+      "value": 28
+    },
+    "pins/node.x": {
+      "value": 0,
+      "comment": "Implicit lane of the guarded 16-byte position movups, no encoded displacement to capture."
+    },
+    "pins/node.y": {
+      "value": 8,
+      "comment": "Implicit lane of the guarded 16-byte position movups, no encoded displacement to capture."
+    },
+    "pins/node.z": {
+      "value": 16
+    },
+    "pins/registry.bitmap": {
+      "value": 152
+    },
+    "pins/registry.count": {
+      "value": 144
+    },
+    "pins/registry.generation": {
+      "value": 56
+    },
+    "pins/registry.head": {
+      "value": 128
+    },
+    "pins/registry.pool": {
+      "value": 64
+    },
+    "pins/registry.slot_count": {
+      "value": 104
+    },
+    "pins/registry.slot_stride": {
+      "value": 108
+    },
+    "pins/registry.tail": {
+      "value": 136
+    }
+  },
+  "features": {
+    "markers.personal_pins": {
+      "symbols": [
+        "@pins/Publication",
+        "@pins/ClientMutations",
+        "@pins/ClientList",
+        "pins/Create",
+        "pins/Remove",
+        "pins/ListHeader",
+        "pins/Generation",
+        "pins/Registry"
+      ],
+      "constants": [
+        "pins/ui.registry",
+        "pins/client_state.registry",
+        "pins/node.colour",
+        "pins/node.name",
+        "pins/node.name_capacity",
+        "pins/node.name_len",
+        "pins/node.next",
+        "pins/node.prev",
+        "pins/node.size",
+        "pins/node.slot",
+        "pins/node.type",
+        "pins/node.x",
+        "pins/node.y",
+        "pins/node.z",
+        "pins/registry.bitmap",
+        "pins/registry.count",
+        "pins/registry.generation",
+        "pins/registry.head",
+        "pins/registry.pool",
+        "pins/registry.slot_count",
+        "pins/registry.slot_stride",
+        "pins/registry.tail"
+      ]
+    }
+  }
+}

@@ -7,6 +7,7 @@
 - `static BuffsOf(EntityId entity) -> IReadOnlyList<EntityBuff>` `0.2.2` — Every buff on an entity (a player, a creature, an NPC), from the game's buff slots.
 - `static Cast(EntityId caster, string abilityId, CastOrigin origin = CastOrigin.Server) -> CastResult` — Casts an ability for `caster` (a player or any actor with the attributes it costs): the same checks as a key press...
 - `static CooldownLeft(EntityId caster, string abilityId) -> TimeSpan` — The time left on `caster`'s cooldown for this ability; zero when there is none.
+- `static Crit(EntityId entity) -> CritStats?` `upcoming` — The caster's seven resolved critical-hit attributes, or null if any read fails.
 - `static readonly GenericImpactTemplate -> Guid` — The default template the game spawns for a SpawnImpact sequence event without its own template (an entity with only...
 - `static GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default(EntityId)) -> Task<BuffGrant>` `0.2.32` — Gives `target` the buff `buffId` for `duration` as a share of the calling mod's own (Living Legends #31): the task...
 - `static GrantsOf(EntityId target) -> IReadOnlyList<BuffGrant>` `0.2.32` — The grants on an entity that still hold (every mod's; `Abilities.GrantBuff`).
@@ -35,6 +36,7 @@
 - `static Add(EntityId entity, AbilityResource resource, int delta) -> bool` — Adds `delta` (negative to spend) through the game's attribute code.
 - `static Get(EntityId entity, AbilityResource resource) -> int?` — The current value, or null when the entity has no such attribute.
 - `static Get(EntityId entity, string component, uint attribute) -> int?` — Any attribute by component and attribute id (e.g. "Mana", 0x6aa2574e).
+- `static GetFloat(EntityId entity, string component, uint attribute) -> float?` `upcoming` — Reads attributes the game stores as floats (crit chance, crit damage); `Attributes.Get` returns their bit pattern.
 - `static Max(EntityId entity, AbilityResource resource) -> int?` — The maximum, or null when unknown.
 
 ## Abilities.Natives — The game's natives and Kiln's: list them, add managed natives, observe or wrap vanilla ones.
@@ -206,6 +208,19 @@ enum: Key, Command, Server
 - `Revision { get; init; } -> ulong` — The revision: any change of those parts is another (a 64-bit hash of their canonical bytes).
 - `Talents { get; init; } -> int` — How many talents are unlocked.
 - `WornItems { get; init; } -> int` — How many equipment slots hold an item.
+
+## CritStats `upcoming` — A caster's resolved critical-hit attributes, read by `Abilities.Crit`.
+- `CritStats()`
+- `CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder, float VsSoakedAdder, float DamageMod, float DamageModVsSoaked)`
+- `Chance { get; init; } -> float` — Generic critical chance, already clamped by the game to its maximum before the adders.
+- `ChanceFor(bool melee, bool ranged, bool magic, bool soaked) -> float` — Adds the independently selected category and soaked bonuses to `CritStats.Chance`, without clamping.
+- `DamageMod { get; init; } -> float` — The game's generic raw critical factor, not a multiplier of the final hit.
+- `DamageModVsSoaked { get; init; } -> float` — Additional raw critical factor against a soaked target.
+- `FactorFor(bool soaked) -> float` — The game's raw critical factor: `CritStats.DamageMod` plus `CritStats.DamageModVsSoaked` when soaked.
+- `MagicAdder { get; init; } -> float` — Additional chance for a magic hit.
+- `MeleeAdder { get; init; } -> float` — Additional chance for a melee hit.
+- `RangedAdder { get; init; } -> float` — Additional chance for a ranged hit.
+- `VsSoakedAdder { get; init; } -> float` — Additional chance against a soaked target.
 
 ## DamageCall — A synchronous applyDamage call (job thread): change it before the game applies it, or cancel it.
 - `Attacker { get; } -> EntityId` — The attacker (argument 1).

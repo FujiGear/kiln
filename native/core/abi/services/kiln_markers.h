@@ -21,7 +21,8 @@
  * (NOT_FOUND, FULL, NOT_READY, ...) with committed = 0 and the reason in words, unless a server store committed
  * before a delivery refusal (PARTIAL). Re-setting an identical value is ACCEPTED with affected = 0 and no event; a
  * clear of an empty scope likewise. Every caller sets the size of each struct it passes (input and output); a size
- * smaller than this header's is KILN_ERR_INVALID_ARGUMENT, a larger one is accepted.
+ * smaller than its v1 prefix is KILN_ERR_INVALID_ARGUMENT, a larger one is accepted. Optional tails are checked
+ * field by field against size (Spec v1 prefix: 96 bytes; Peer v1 prefix: 40 bytes).
  *
  * Limits (policy, not engine limits): 128 records per namespace and source, 512 local and 512 received records, 1024
  * on a client in all; at most 64 accepted changes of one publisher (256 of all) wait for the next client step's
@@ -145,6 +146,10 @@ typedef struct KilnMarkerSpec {
     int32_t priority;        /* [-32768, 32767], higher first when a surface has no room (default 0) */
     uint32_t map_label_mode; /* KILN_MARKER_LABEL_*, default NONE */
     KilnStr text;            /* strict UTF-8, at most 128 bytes, one line, no U+0000-001F or U+007F-009F; may be empty */
+    /* Since 0.2.0-dev.32.2: optional, independently size-checked tail. Older producers default to 0 / 1.
+     * World surface only; compass and map unchanged. Styles match KILN_TEXT_STYLE_* (0..8). */
+    uint32_t text_style;     /* 0: existing look; 1..8: game's named text style, default size */
+    uint8_t show_icon;       /* 0: hide the world diamond; 1: show it (default) */
 } KilnMarkerSpec;
 
 typedef struct KilnMarkerResult {
@@ -271,6 +276,9 @@ typedef struct KilnMarkersApi {
 typedef struct KilnMarkerPeer {
     uint32_t size, role, peer, route, entity, max_message_bytes, flags, reserved;
     uint64_t generation;
+    /* Since 0.2.0-dev.32.2: peer's markersSchema handshake property (2 or newer -> 2, else 1).
+     * Size below this field defaults to 1. Hosted loopback uses 2. Older consumers ignore this tail. */
+    uint32_t record_schema;
 } KilnMarkerPeer;
 
 typedef struct KilnMarkerEnvelope {
@@ -300,7 +308,7 @@ typedef struct KilnMarkersBridgeApi {
 #define KILN_MARKERS_SIZE(type, bytes)
 #endif
 #if UINTPTR_MAX == 0xffffffffffffffffu
-KILN_MARKERS_SIZE(KilnMarkerSpec, 96);
+KILN_MARKERS_SIZE(KilnMarkerSpec, 104);
 KILN_MARKERS_SIZE(KilnMarkerResult, 280);
 KILN_MARKERS_SIZE(KilnMarkerAnchorResult, 320);
 KILN_MARKERS_SIZE(KilnMarkerIcon, 304);
@@ -308,7 +316,7 @@ KILN_MARKERS_SIZE(KilnMarkerChange, 192);
 KILN_MARKERS_SIZE(KilnMarkerVisibility, 208);
 KILN_MARKERS_SIZE(KilnMarkerCatalogChange, 280);
 KILN_MARKERS_SIZE(KilnMarkersApi, 144);
-KILN_MARKERS_SIZE(KilnMarkerPeer, 40);
+KILN_MARKERS_SIZE(KilnMarkerPeer, 48);
 KILN_MARKERS_SIZE(KilnMarkerEnvelope, 40);
 KILN_MARKERS_SIZE(KilnMarkersBridgeApi, 48);
 #endif

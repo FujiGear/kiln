@@ -47,6 +47,7 @@ enum: Off, Unlimited, BuildingArea
 ## EffectiveRules — A player's rules after every rule set that applies was combined, and the server's limits held.
 - `BuildCost { get; init; } -> double` — The multiplier on what placing takes from the inventory (`PlayerRules.BuildCost`).
 - `BuildInShroud { get; init; } -> bool` — The player may build inside the Shroud (`PlayerRules.BuildInShroud`).
+- `BuildInWater { get; init; } -> bool` `upcoming` — The player may build in water (`PlayerRules.BuildInWater`).
 - `BuildOutsideBases { get; init; } -> bool` — The player may build outside bases (`PlayerRules.BuildOutsideBases`).
 - `BuildRefund { get; init; } -> double` — The multiplier on what dismantling and undo give back (`PlayerRules.BuildRefund`).
 - `CharacterFlight { get; init; } -> CharacterFlightMode` — The character flight mode in force (`PlayerRules.CharacterFlight`); `CharacterFlightMode.Off` when none.
@@ -60,9 +61,13 @@ enum: Off, Unlimited, BuildingArea
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider boost in force (`PlayerRules.GlideBoost`); null when no rule set asks for one.
 - `GlideSink { get; init; } -> double` — The multiplier on how fast the glider sinks (`PlayerRules.GlideSink`).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider steering in force (`PlayerRules.GlideSteer`); null when no rule set asks for it.
+- `IgnoreAreaOccupied { get; init; } -> bool` `upcoming` — The player may place where something already is (`PlayerRules.IgnoreAreaOccupied`).
 - `IgnoreBasePermissions { get; init; } -> bool` — The player may build in other players' bases without their permission (`PlayerRules.IgnoreBasePermissions`).
 - `IgnoreEnemiesNearby { get; init; } -> bool` — The player may build with enemies nearby (`PlayerRules.IgnoreEnemiesNearby`).
 - `IgnoreNoBuildZones { get; init; } -> bool` — The player may build inside the game's no-build zones (`PlayerRules.IgnoreNoBuildZones`).
+- `IgnoreSurfaceAngle { get; init; } -> bool` `upcoming` — The player may place on surfaces of any angle (`PlayerRules.IgnoreSurfaceAngle`).
+- `IgnoreTerrainMaterial { get; init; } -> bool` `upcoming` — The player may place on any terrain material (`PlayerRules.IgnoreTerrainMaterial`).
+- `IgnoreTooFarAway { get; init; } -> bool` `upcoming` — The player may build farther away than the game's reach (`PlayerRules.IgnoreTooFarAway`).
 - `Invulnerable { get; init; } -> bool` — The player takes no damage from hits (`PlayerRules.Invulnerable`).
 - `IsDefault { get; } -> bool` — True when nothing differs from the game's own rules.
 - `KeepBuildsOutsideBases { get; init; } -> bool` — What the player builds outside bases is kept in the save (`PlayerRules.KeepBuildsOutsideBases`).
@@ -75,6 +80,9 @@ enum: Off, Unlimited, BuildingArea
 - `NoFallDamage { get; init; } -> bool` — The player takes no damage from falls (`PlayerRules.NoFallDamage`).
 - `static None(EntityId player) -> EffectiveRules` — Rules that change nothing for `player`: the game's own rules.
 - `Player { get; init; } -> EntityId` — The player entity these rules are for.
+- `PlayerCompassDistance { get; init; } -> float?` `upcoming` — The local viewer's compass radius in metres; null keeps vanilla (200 m).
+- `PlayerNameplateDistance { get; init; } -> float?` `upcoming` — The local viewer's nameplate radius in metres; null keeps vanilla (70 m).
+- `PlayerNearDistance { get; init; } -> float?` `upcoming` — The local viewer's near-flag radius in metres; null keeps vanilla (50 m).
 - `SameAs(EffectiveRules o) -> bool` — The same values, ignoring `EffectiveRules.From`.
 - `SkillCost { get; init; } -> double` `0.2.30` — The factor of the game's price that unlocking a skill node costs, 0 to 1 (`PlayerRules.SkillCost`); 1 when no rule...
 - `UnlimitedGliding { get; init; } -> bool` — The glider never forces the player down for a gameplay reason (`PlayerRules.UnlimitedGliding`).
@@ -128,6 +136,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 ## PlayerRules — What a rule set asks of the game for the players it applies to.
 - `BuildCost { get; init; } -> double?` — x what placing blocks, terrain and props takes from the inventory (0 = free; free also lifts the cursor's "missing...
 - `BuildInShroud { get; init; } -> bool?` — Build inside the Shroud.
+- `BuildInWater { get; init; } -> bool?` `upcoming` — Build in water (the cursor's "cannot be placed in water").
 - `BuildOutsideBases { get; init; } -> bool?` — Build outside bases (the game's "outside a building zone").
 - `BuildRefund { get; init; } -> double?` — x what dismantling and undo give back.
 - `CharacterFlight { get; init; } -> CharacterFlightMode?` — The character itself flies (not the building spark): airborne, it takes off; jump climbs, sneak sinks, sprint is...
@@ -142,9 +151,13 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider flies like a plane: it climbs and dives where the player looks (climbing costs speed, diving gives it)...
 - `GlideSink { get; init; } -> double?` — x how fast the glider sinks (1 = the game's; 0 = holds its altitude).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider's own nose follows the movement keys: holding S raises it (up to `GlideSteerRule.MaxClimbAngle` above...
+- `IgnoreAreaOccupied { get; init; } -> bool?` `upcoming` — Place where something already is: blocks and props go into terrain, other blocks and props (the cursor's "not enough...
 - `IgnoreBasePermissions { get; init; } -> bool?` — Build in other players' bases without their permission.
 - `IgnoreEnemiesNearby { get; init; } -> bool?` — Build with enemies nearby.
 - `IgnoreNoBuildZones { get; init; } -> bool?` — Build inside the game's no-build zones (around points of interest, dungeons, altars).
+- `IgnoreSurfaceAngle { get; init; } -> bool?` `upcoming` — Place on surfaces of any angle (the cursor's "surface angle not suitable").
+- `IgnoreTerrainMaterial { get; init; } -> bool?` `upcoming` — Place on any terrain material (the cursor's "terrain material unsuited").
+- `IgnoreTooFarAway { get; init; } -> bool?` `upcoming` — Build farther away than the game's reach (the cursor's "too far").
 - `Invulnerable { get; init; } -> bool?` — No damage from hits (Kiln.Combat's invulnerability).
 - `KeepBuildsOutsideBases { get; init; } -> bool?` — Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln adds those...
 - `KeepConsumables { get; init; } -> bool?` — Used consumables are not removed: fired arrows, thrown items and staff ammunition, food, drinks, potions and...
@@ -154,12 +167,18 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `MinStamina { get; init; } -> double?` — Stamina is kept at least at this fraction of its max (1 = never runs out).
 - `NoClip { get; init; } -> bool?` `0.2.2` — The character moves through terrain, blocks and props: it flies as with `PlayerRules.CharacterFlight` (at once, from...
 - `NoFallDamage { get; init; } -> bool?` — No damage from falls, from any height, and no hard-landing stagger (Kiln.Combat's fall event, canceled on the server).
+- `PlayerCompassDistance { get; init; } -> float?` `upcoming` — Other players' compass marks within this horizontal distance, in metres.
+- `PlayerNameplateDistance { get; init; } -> float?` `upcoming` — Other players' nameplates within this three-axis distance, in metres.
+- `PlayerNearDistance { get; init; } -> float?` `upcoming` — The client UI's near-player flag within this three-axis distance, in metres.
 - `Problems() -> IReadOnlyList<string>` — Out-of-range values, by member name; empty when the rules are fine.
 - `SkillCost { get; init; } -> double?` `0.2.30` — What unlocking a skill node costs, as a factor of the game's points: 0 = free, 0.5 = half, null = the game's.
 - `ToJson() -> string` — These rules as indented JSON with camelCase members; members that are not set are left out.
 - `UnlimitedGliding { get; init; } -> bool?` — The glider never forces the player down for a gameplay reason: gliding costs no stamina and does not end when...
 - `Water { get; init; } -> WaterRule?` — The player's water containers get water back (Kiln.Items' refill policies).
 - `With(PlayerRules other) -> PlayerRules` — These rules with every member `other` sets taking its place.
+- `WithPlayerCompassDistance(float? distance) -> PlayerRules` `upcoming` — These rules with the compass distance replaced (null clears this request).
+- `WithPlayerNameplateDistance(float? distance) -> PlayerRules` `upcoming` — These rules with the nameplate distance replaced (null clears this request).
+- `WithPlayerNearDistance(float? distance) -> PlayerRules` `upcoming` — These rules with the near-flag distance replaced (null clears this request).
 
 ## PlayerRulesChangedEvent — A player's rules changed (a rule set applied, updated, ended, or an area entered or left).
 - `After { get; } -> EffectiveRules` — The player's rules after the change.
@@ -207,6 +226,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 
 ## RulesPolicy — The server's limits on everyone's rules: `<configDir>/rules.json`.
 - `AllowBuildInShroud { get; set; } -> bool` — Players may build inside the Shroud (`PlayerRules.BuildInShroud`).
+- `AllowBuildInWater { get; set; } -> bool` `upcoming` — Players may build in water (`PlayerRules.BuildInWater`).
 - `AllowBuildOutsideBases { get; set; } -> bool` — Players may build outside bases (`PlayerRules.BuildOutsideBases`).
 - `AllowCharacterFlight { get; set; } -> bool` — The character itself may fly for a player (`PlayerRules.CharacterFlight`).
 - `AllowFlyAnywhere { get; set; } -> bool` — Players may get the building fly mode outside bases (`PlayerRules.FlyAnywhere`).
@@ -214,9 +234,13 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `AllowFreezeShroudTimer { get; set; } -> bool` — The Shroud timer may be frozen for a player (`PlayerRules.FreezeShroudTimer`).
 - `AllowGlideBoost { get; set; } -> bool` — Holding sprint may push a glider along the view (`PlayerRules.GlideBoost`).
 - `AllowGlideSteer { get; set; } -> bool` — The glider's own nose may be steered for a player (`PlayerRules.GlideSteer`).
+- `AllowIgnoreAreaOccupied { get; set; } -> bool` `upcoming` — Players may place where something already is (`PlayerRules.IgnoreAreaOccupied`).
 - `AllowIgnoreBasePermissions { get; set; } -> bool` — Players may build in other players' bases without their permission (`PlayerRules.IgnoreBasePermissions`).
 - `AllowIgnoreEnemiesNearby { get; set; } -> bool` — Players may build with enemies nearby (`PlayerRules.IgnoreEnemiesNearby`).
 - `AllowIgnoreNoBuildZones { get; set; } -> bool` — Players may build in the game's no-build zones around points of interest, dungeons and altars...
+- `AllowIgnoreSurfaceAngle { get; set; } -> bool` `upcoming` — Players may place on surfaces of any angle (`PlayerRules.IgnoreSurfaceAngle`).
+- `AllowIgnoreTerrainMaterial { get; set; } -> bool` `upcoming` — Players may place on any terrain material (`PlayerRules.IgnoreTerrainMaterial`).
+- `AllowIgnoreTooFarAway { get; set; } -> bool` `upcoming` — Players may build farther away than the game's reach (`PlayerRules.IgnoreTooFarAway`).
 - `AllowInvulnerable { get; set; } -> bool` — Players may be made invulnerable (`PlayerRules.Invulnerable`).
 - `AllowKeepConsumables { get; set; } -> bool` — Allows requesting `PlayerRules.KeepConsumables`: arrows, ammunition, food and potions are not used up.
 - `AllowNoClip { get; set; } -> bool` `0.2.2` — A player may move through terrain, blocks and props (`PlayerRules.NoClip`, also `/noclip`).
@@ -243,7 +267,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `CraftButtons { get; init; } -> bool` — Game client: the crafting menus' dry run through kiln.items (Craft enabled without the materials with FreeCrafting).
 - `CraftsFree { get; init; } -> ulong` — Recipe payments answered "paid" so far.
 - `CursorCleared { get; init; } -> ulong` — Cursor evaluations where a refusal flag was cleared.
-- `Detail { get; init; } -> string` — What is switched off and why, as text; empty when nothing is.
+- `Detail { get; init; } -> string` — Native hook notes and the state of each player-view-distance hook.
 - `DigsScaled { get; init; } -> ulong` — Damage values scaled.
 - `Faults { get; init; } -> ulong` — Hook bodies that faulted; the game's own path ran instead.
 - `Flight { get; init; } -> bool` — The fly-gate hook works (FlyAnywhere).

@@ -1,0 +1,412 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "difficultyPresets",
+  "typeName": "DifficultyPreset",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "The four named world-setting presets: Default, Relaxed, Hard and Survival. Each holds the 38 settings used when a dedicated server starts or a hosting client establishes its world session. A change takes effect after a restart, including for an existing world using that named preset, not immediately in a running world. Custom uses its own saved or configured settings and the separate difficulty bounds registry. Only the server or hosting client needs the preset mod: the game sends the chosen settings block to joining players, which do not select their own local preset. The menu has independent preset copies; editing this registry does not change its descriptions or slider choices. Numeric ranges are the storage types' full ranges, not the game's stock difficulty bounds; time values are seconds. Since 0.2.0-dev.32.2.",
+  "ids": {
+    "game": "game:<default|relaxed|hard|survival>",
+    "mod": "(none: the four named presets are the game's)",
+    "rule": "The lower-case preset identity names each entry: game:default, game:relaxed, game:hard and game:survival. The identity is read-only; array order is never identity. Custom is not an entry.",
+    "names": "Default, Relaxed, Hard and Survival, respectively; the stable preset id made into words."
+  },
+  "traits": {},
+  "fields": {
+    "presetId": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset identity: default, relaxed, hard or survival on this build; custom is a settings mode, not a fifth preset entry. Read-only; reordering the game data does not change which entry an edit names. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "default",
+        "relaxed",
+        "hard",
+        "survival",
+        "custom"
+      ],
+      "typeName": "DifficultyPresetIdentity",
+      "readOnly": true
+    },
+    "playerHealthFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for players' health (playerHealthFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "playerManaFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for players' mana (playerManaFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "playerStaminaFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for players' stamina (playerStaminaFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "playerBodyHeatFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for players' body heat (playerBodyHeatFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "playerDivingTimeFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for players' diving time (playerDivingTimeFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "enableDurability": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "Whether equipment loses durability. Since 0.2.0-dev.32.2.",
+      "type": "bool",
+      "ops": "set"
+    },
+    "enableStarvingDebuff": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "Whether hungry players can acquire the starving debuff. Since 0.2.0-dev.32.2.",
+      "type": "bool",
+      "ops": "set"
+    },
+    "foodBuffDurationFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how long food buffs last (foodBuffDurationFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "fromHungerToStarving": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for the time from hungry to starving (fromHungerToStarving). Since 0.2.0-dev.32.2.",
+      "type": "time",
+      "unit": "s",
+      "min": -9223372036.854776,
+      "max": 9223372036.854776,
+      "ops": "number"
+    },
+    "shroudTimeFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for players' time in the Shroud (shroudTimeFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "tombstoneMode": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "What a player leaves in a tombstone on death. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "addBackpackMaterials",
+        "everything",
+        "noTombstone"
+      ],
+      "typeName": "DifficultyPresetTombstoneMode",
+      "ops": "set"
+    },
+    "enableGliderTurbulences": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "Whether gliders experience turbulence. Since 0.2.0-dev.32.2.",
+      "type": "bool",
+      "ops": "set"
+    },
+    "weatherFrequency": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "How frequently weather occurs. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "disabled",
+        "rare",
+        "normal",
+        "often"
+      ],
+      "typeName": "DifficultyPresetWeatherFrequency",
+      "ops": "set"
+    },
+    "fishingDifficulty": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The fishing difficulty. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "veryEasy",
+        "easy",
+        "normal",
+        "hard",
+        "veryHard"
+      ],
+      "typeName": "DifficultyPresetFishingDifficulty",
+      "ops": "set"
+    },
+    "miningDamageFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for mining damage (miningDamageFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "plantGrowthSpeedFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how fast plants grow (plantGrowthSpeedFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "resourceDropStackAmountFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how much resources drop (resourceDropStackAmountFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "factoryProductionSpeedFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how fast workshops make things (factoryProductionSpeedFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "perkUpgradeRecyclingFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for what salvaging an upgraded perk gives back (perkUpgradeRecyclingFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "perkCostFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for what upgrading a weapon costs (perkCostFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "experienceCombatFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for experience from combat (experienceCombatFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "experienceMiningFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for experience from mining (experienceMiningFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "experienceExplorationQuestsFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for experience from exploring and quests (experienceExplorationQuestsFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "randomSpawnerAmount": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The amount of randomly spawned enemies. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "few",
+        "normal",
+        "many",
+        "extreme",
+        "automatic"
+      ],
+      "typeName": "DifficultyPresetRandomSpawnerAmount",
+      "ops": "set"
+    },
+    "aggroPoolAmount": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The amount of enemies that may aggro together. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "few",
+        "normal",
+        "many",
+        "extreme"
+      ],
+      "typeName": "DifficultyPresetAggroPoolAmount",
+      "ops": "set"
+    },
+    "enemyDamageFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for enemies' damage (enemyDamageFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "enemyHealthFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for enemies' health (enemyHealthFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "enemyStaminaFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for enemies' stamina (enemyStaminaFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "enemyPerceptionRangeFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how far enemies see and hear (enemyPerceptionRangeFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "bossDamageFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for bosses' damage (bossDamageFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "bossHealthFactor": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for bosses' health (bossHealthFactor). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "threatBonus": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how often enemies attack (threatBonus). Since 0.2.0-dev.32.2.",
+      "type": "float",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "ops": "number"
+    },
+    "pacifyAllEnemies": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "Whether enemies are pacified. Since 0.2.0-dev.32.2.",
+      "type": "bool",
+      "ops": "set"
+    },
+    "tamingStartleRepercussion": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "What startling an animal does to taming progress. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "keepProgress",
+        "loseSomeProgress",
+        "loseAllProgress"
+      ],
+      "typeName": "DifficultyPresetTamingStartleRepercussion",
+      "ops": "set"
+    },
+    "dayTimeDuration": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how long a day lasts (dayTimeDuration). Since 0.2.0-dev.32.2.",
+      "type": "time",
+      "unit": "s",
+      "min": -9223372036.854776,
+      "max": 9223372036.854776,
+      "ops": "number"
+    },
+    "nightTimeDuration": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for how long a night lasts (nightTimeDuration). Since 0.2.0-dev.32.2.",
+      "type": "time",
+      "unit": "s",
+      "min": -9223372036.854776,
+      "max": 9223372036.854776,
+      "ops": "number"
+    },
+    "curseModifier": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The curse difficulty. Since 0.2.0-dev.32.2.",
+      "type": "enum",
+      "values": [
+        "easy",
+        "normal",
+        "hard"
+      ],
+      "typeName": "DifficultyPresetCurseModifier",
+      "ops": "set"
+    },
+    "flameLevelFogRemoval": {
+      "applies": "restart",
+      "joinedClient": "serverOnly",
+      "doc": "The preset value for the Flame level from which the Shroud lifts where players build (flameLevelFogRemoval). Since 0.2.0-dev.32.2.",
+      "type": "int",
+      "min": 0,
+      "max": 255,
+      "ops": "number"
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.",
+    "remove": false,
+    "removeDoc": "The game must be able to find each named preset when a server starts or a world session is established."
+  },
+  "raw": "allowed"
+}

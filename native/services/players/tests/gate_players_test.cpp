@@ -464,6 +464,18 @@ void test_rules_and_actions() {
     gp::rules_set(old, 1, b4, aft);
     f.turn();
     check(has(journal(*f.g, ref("rules.buildCost")), "\"who\":\"old\""), "an old rules set is in the journal under its mod");
+    // EMBER #12 (0.2.0-dev.32.2): the five more build-cursor waivers are playerState fields too, noted the same way
+    {
+        KilnRulesPlayer more = aft;
+        more.flags |= KILN_RULES_IGNORE_TOO_FAR | KILN_RULES_IGNORE_OCCUPIED | KILN_RULES_IGNORE_SURFACE_ANGLE |
+                      KILN_RULES_IGNORE_TERRAIN_MATERIAL | KILN_RULES_IGNORE_WATER;
+        gp::rules_set(old, 1, aft, more);
+        f.turn();
+        for (const char* n : {"rules.ignoreTooFar", "rules.ignoreOccupied", "rules.ignoreSurfaceAngle", "rules.ignoreTerrainMaterial",
+                              "rules.ignoreWater"})
+            check(has(journal(*f.g, ref(n)), "\"who\":\"old\""), std::string("an old rules set's ") + n + " is in the journal under its mod");
+        f.game.players[1].rules = aft;
+    }
     gp::rules_set(f.svc, 1, b4, aft);  // the binder's own (kiln-players') writes are not noted again
     // actions: addExperience PENDING then the receipt
     const uint64_t ta = f.act(m, ref("addExperience"), R"({"amount":40})");

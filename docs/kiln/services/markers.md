@@ -68,6 +68,46 @@ The same marker as JSON (`MarkerSpec.FromJson`, `ToJson`), with the same default
   verified catalog of this game build. Until then `Markers.Icons.IsReady` is false and a server `Send` with the map
   surface is refused with `CatalogNotReady`; wait for `Markers.CatalogChanged`. Compass and world markers can be sent at once.
 
+## World label styles and the diamond
+
+Since 0.2.0-dev.32.2, `MarkerSpec.TextStyle` selects a game's named text appearance for the **World** surface, and
+`MarkerSpec.ShowIcon` controls its diamond. Both are optional: `MarkerTextStyle.None` and `ShowIcon = true` keep today's
+coloured, outlined 14-pixel label and diamond (scaled by Kiln's UI scale). Map icons and the compass strip are unchanged.
+
+```csharp
+var name = new MarkerSpec("player_name", new WorldPosition(3670, 820, 1500), "Traveller", MarkerIcon.None,
+    MarkerSurface.World, Height: 2)
+{
+    TextStyle = MarkerTextStyle.PlayerName, // the game's hud.playerName look
+    ShowIcon = false,
+};
+Markers.Set(name); // or Markers.Send(EntityId.None, name) from a server mod
+```
+
+`MarkerTextStyle` has the same nine values as the render styles: `None` (0), `PlayerName` (1), `MapPlayerName` (2),
+`MapLabel` (3), `PlaceName` (4), `BossName` (5), `Title` (6), `Notice` (7), and `Hint` (8). It is part of Kiln.Markers;
+no Kiln.Ui reference is needed. A non-None style supplies its own game font, default size, colour and effects (rather
+than the label's `Rgba`). Text remains centred, 24 Kiln-scaled pixels above the projected point. The style's own size
+scales with the viewport, not Kiln's UI scale; see [game text styles](../render.md#game-text-styles).
+
+JSON uses camelCase names, for example:
+
+```json
+{"id":"player_name","position":{"x":3670,"y":820,"z":1500},"text":"Traveller","surfaces":["world"],
+ "textStyle":"playerName","showIcon":false}
+```
+
+Absent `textStyle` and `showIcon` use the same defaults as C#. `markers.text_styles` is available on a client when world
+labels can be drawn and the native render table has its styled-text tail. Without that tail, the label uses the old
+plain drawing call (the icon option still applies). An unreadable game style uses the render service's own plain fallback.
+
+A server selects the record schema **per peer**: clients announce handshake property `markersSchema: "2"` and receive
+schema 2 records (the schema 1 record plus `u32 text_style` and `u8 show_icon`). A client without this Kiln receives
+byte-compatible schema 1 messages and shows the **old look**, including the diamond. New clients read both schemas;
+hosted/local clients use schema 2 for their marker link. Flags stay zero. Native `KilnMarkerSpec` and bridge peer structs
+have independently size-checked tails: an old producer defaults to style None and a visible icon, and an old consumer
+ignores the extra fields.
+
 ## The map tooltip (NativeTooltip)
 
 ```csharp

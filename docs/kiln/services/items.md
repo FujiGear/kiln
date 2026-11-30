@@ -880,7 +880,7 @@ else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
 | `Items.EquipLayout(player, layout, options)` → `Task<GearLayoutResult>` | `[ServerOnly][TickThreadOnly]` | checks the layout now, queues it; the transaction runs a step or two later (`EquipOptions.DryRun`: run and roll back) |
 | `Items.ScopeOf(player)` → `EquipmentSetScope?` | `[ServerOnly][TickThreadOnly]` | this process, server world and session of the player (also for a set built by hand) |
 | `GearLayoutSlot.Replace / Fill / Clear / Empty` | value | a gear slot: what it holds now (`Worn`, none: empty) and where that goes (`ReturnTo`), what it gets (`Incoming`, none: left empty) and from where (`Source`); `Empty` is an expectation only |
-| `GearLayout(scope, slots, expectEmpty)` | value | up to 20 gear slots and up to 32 cells that must be empty now |
+| `GearLayout(scope, slots, expectEmpty)` | value | up to 20 gear slots and up to 32 cells that must be empty now; `Ranged` optionally adds a staff/bow change (then `slots` may be empty) |
 | `GearLayoutResult` (`IKilnResult`) | value | `Status`, `Reason` (it starts with its code: `Stale: ...`, `NoRoom: ...`, `Filtered: ...`, `NotHere: ...`), `Ticket`, `Decision`, `DryRun`, `Committed`, `FailedStep`, `GameError`, `Slots` (one `EquipmentSlotChange` per slot a commit changed), `Cells` (one `GearLayoutCellChange` per backpack or storage cell), `Ok`, `Indeterminate` |
 
 | `GearLayoutStatus` | Ok | Means |
@@ -895,12 +895,13 @@ else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
 | `Dropped` | no | never ran (the world stopped, the mod unloaded first, 250 steps) |
 | `Indeterminate` | no | **the indeterminate result**: neither as asked nor as before after the transaction, or the game faulted inside it. Read the gear and the storages back before retrying; sets, layouts and single equips are off until the server, or the hosting player's game, restarts (`EquipmentSetFaultedEvent`) |
 | `Unavailable` | no | nothing changed: layouts went off after the call, the game faulted in a read before the transaction (sets and layouts then off), or a storage the layout names cannot be changed now |
+| `Unsupported` | no | the requested ranged extension is unavailable on this native service or its capability is off; nothing was submitted |
 
 The rules:
-- **Gear slots only.** Vanity, armour, the rings, the shield, the hook, the glider. Not the ranged weapon, arrow, spell
-  and bait slots (the game selects those items where they lie, its equip moves nothing into the slot, so a layout's moves
-  do not apply: use `Items.Equip` or `PlayerStorage.Activate`), not the backpack (its contents move with it). A slot
-  outside the layout's set is an `ArgumentException`. Every item is one with its own item entity, named
+- **Gear entries name gear slots only.** Vanity, armour, the rings, the shield, the hook, the glider. The ranged weapon
+  uses the separate `GearLayout.Ranged` intent described below, not `GearLayoutSlot`. Arrow, spell and bait slots still
+  use `Items.Equip` or `PlayerStorage.Activate`; the backpack is not a layout slot (its contents move with it). A slot
+  outside the gear-entry set is an `ArgumentException`. Every item is one with its own item entity, named
   by its `ItemInstanceRef` with its kiln.items stamp (`Items.Read`, `Items.Equipped`, a storage read, a capture).
 - **Explicit expectations.** Each named slot must hold its `Worn` item (or nothing), each `Source` cell its `Incoming`
   item, each `ReturnTo` cell must be empty or be the `Source` of an item the layout equips, each `ExpectEmpty` cell empty.
@@ -910,7 +911,8 @@ The rules:
 - **Cells.** A backpack cell (a Generic page of the player's own inventory tree, the worn bag's pages included; not an
   equipment page, not an action bar) or a cell of one of the player's own storages (`PlayerStorage.Slot`), never a cell an
   equipment slot selects (an arrow, spell, bait or ranged weapon selected where it lies, also a spent stack's empty cell:
-  what lands there would be what that slot holds; `NotHere`). What lands in a storage cell must pass that storage's filter,
+  what lands there would be what that slot holds; `NotHere`). A ranged intent releases only the expected slot-12 selection's
+  own cell; any other slot selecting that cell still protects it. What lands in a storage cell must pass that storage's filter,
   as every add into storage. A storage that cannot be changed now (player storage persistence unavailable, or the storage
   going away) is `Unavailable`, checked at the call and again inside the transaction's program, as a single equip from a
   storage cell; cells of more than 8 storages: `Refused` (`UnsupportedInventory`).
@@ -937,6 +939,42 @@ The rules:
   the unpaired fallback the [player storage](player-storage.md) page describes (an old backup, an offline edit). Kiln does
   not hold the game's save open for a layout.
 - **Session only.** The scope is this process, this server world and this life of the player; a layout of another is `Stale`.
+
+### Staff/bow selection in layouts (since 0.2.0-dev.32.2)
+
+`GearLayout.Ranged` takes a `RangedLayout`: the expected selected item and raw cell, the incoming stamped item and source
+cell, an explicit final **linked backpack** cell, and an optional old-weapon return cell. Staffs and bows use the game's
+ranged slot **12** and are selected **in place**, not moved into an equipment page. **Wands use main hand (25), not this
+ranged slot**, so this extension does not change wand/action-bar selection. Capability `items.equip_layouts.ranged` follows
+layouts and requires a native table that advertises the ranged request tail. An older service, or an off capability,
+returns `Unsupported`; Kiln never silently applies only the gear part of a requested ranged layout.
+
+```csharp
+// These item refs and cells come from current inventory/storage reads; scratchCell must be empty.
+var layout = new GearLayout(Items.ScopeOf(player)!, [], [scratchCell]) {
+    Ranged = RangedLayout.Select(oldStaff, selectedCell, newStaff, storedStaffCell,
+        selectedCell, storedStaffCell),
+};
+var result = await Items.EquipLayout(player, layout);
+```
+
+The old selected staff goes through the named empty scratch cell; the new one moves from storage into the declared
+backpack cell; the old one returns into the vacated storage cell. Even with a full backpack, this is **one transaction**:
+**deselect first → explicit cell moves → select last**. A missing free named scratch cell is `NoRoom`. Selecting a weapon
+already in its final backpack cell needs no inventory move. `RangedLayout.Clear(selected, selectedCell, returnTo)` clears
+the raw selection to zero and optionally moves the old weapon; omitting `returnTo` leaves it in place. The final selected
+cell must never be a PlayerStorage or action-bar cell. The other selection protections, storage filters, snapshot/session
+checks, rollback comparison and indeterminate-result policy still apply.
+
+`GearLayoutResult.RangedCell` is the selected ranged cell after a `Done` layout, guaranteed by the executor's final check.
+On `Simulated` it is the **requested** final cell; the dry run was rolled back, so that is not the actual current selection.
+It is default for other outcomes, a clear, or no ranged intent. It is derived from the request, **not a new native result
+field**. The existing slot-change list reports a changed ranged selection as slot 12.
+
+Native callers keep `KilnLayoutSlotV1` gear-only. Set `KILN_LAYOUT_REQUEST_RANGED` and pass `KilnLayoutRangedV1` through the
+request's pointer tail at offset 112 (`size >= 120`); `slot_count` may then be zero. Both old and incoming identities use
+entity/item/stamp checks. The original 112-byte request remains accepted; without the flag no tail is read. First check
+that the table header is at least 32 bytes and `request_size >= 120`. The callback result layout is unchanged.
 
 What a real game must still show (not run in a lab): the layout on a real player's character (the gear on the model, the
 HUD), a joined client's view of it, the save after it and the storage pairing after a rejoin, and the game's commit of

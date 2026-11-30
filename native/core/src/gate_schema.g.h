@@ -484,7 +484,7 @@ inline constexpr KilnGateFieldDesc kItemStateFields[] = {
 };
 inline constexpr uint32_t kItemStateFieldCount = sizeof(kItemStateFields) / sizeof(kItemStateFields[0]);
 
-// playerState 0.1.0: key character, side server
+// playerState 0.1.1: key character, side server
 inline constexpr const char kCharacterStateRegistry[] = "playerState";
 inline constexpr uint32_t kCharacterStateKey = KILN_GATE_KEY_CHARACTER;
 inline constexpr uint32_t kCharacterStateSide = KILN_SIDE_SERVER;
@@ -527,6 +527,21 @@ inline constexpr KilnGateFieldDesc kCharacterStateFields[] = {
      1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
     {{"rules.ignoreBasePermissions", 27}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
      0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835021u,
+     1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
+    {{"rules.ignoreTooFar", 18}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
+     0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835038u,
+     1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
+    {{"rules.ignoreOccupied", 20}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
+     0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835039u,
+     1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
+    {{"rules.ignoreSurfaceAngle", 24}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
+     0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835040u,
+     1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
+    {{"rules.ignoreTerrainMaterial", 27}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
+     0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835041u,
+     1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
+    {{"rules.ignoreWater", 17}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
+     0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835042u,
      1.0, 0.0, {"no lab proof of this field on this game build yet", 49}},
     {{"rules.shroudFreeze", 18}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, (1u << KILN_GATE_PIN), KILN_GATE_CADENCE_STEP,
      0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 1835022u,
@@ -600,56 +615,56 @@ inline constexpr KilnGateFieldDesc kCharacterStateFields[] = {
 };
 inline constexpr uint32_t kCharacterStateFieldCount = sizeof(kCharacterStateFields) / sizeof(kCharacterStateFields[0]);
 // playerState's actions (kiln::gate::actions::Table; field kCharacterStateField<Name>, table index kCharacterStateAct<Name>)
-inline constexpr uint32_t kCharacterStateFieldAddExperience = 29;
+inline constexpr uint32_t kCharacterStateFieldAddExperience = 34;
 inline constexpr uint32_t kCharacterStateActAddExperience = 0;
 inline constexpr KilnGateActionArg kCharacterStateAddExperienceArgs[] = {
     {{"amount", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 100000000.0, {nullptr, 0}, {"Experience to grant.", 20}},
     {{"source", 6}, KILN_GATE_ARG_INT, 0u, 0.0, 6.0, {nullptr, 0}, {"ExperienceSourceType for the game's XP event (0 None .. 6 ItemSetCompleted).", 76}},
 };
-inline constexpr uint32_t kCharacterStateFieldGiveSkillPoints = 30;
+inline constexpr uint32_t kCharacterStateFieldGiveSkillPoints = 35;
 inline constexpr uint32_t kCharacterStateActGiveSkillPoints = 1;
 inline constexpr KilnGateActionArg kCharacterStateGiveSkillPointsArgs[] = {
     {{"points", 6}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 1000.0, {nullptr, 0}, {"Points to give.", 15}},
 };
-inline constexpr uint32_t kCharacterStateFieldRespec = 31;
+inline constexpr uint32_t kCharacterStateFieldRespec = 36;
 inline constexpr uint32_t kCharacterStateActRespec = 2;
-inline constexpr uint32_t kCharacterStateFieldUnlock = 32;
+inline constexpr uint32_t kCharacterStateFieldUnlock = 37;
 inline constexpr uint32_t kCharacterStateActUnlock = 3;
 inline constexpr KilnGateActionArg kCharacterStateUnlockArgs[] = {
     {{"node", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The SkillNodeId.", 16}},
     {{"force", 5}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Skip the link and cost checks.", 30}},
 };
-inline constexpr uint32_t kCharacterStateFieldLock = 33;
+inline constexpr uint32_t kCharacterStateFieldLock = 38;
 inline constexpr uint32_t kCharacterStateActLock = 4;
 inline constexpr KilnGateActionArg kCharacterStateLockArgs[] = {
     {{"node", 4}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The SkillNodeId.", 16}},
     {{"force", 5}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Skip the check that the rest stays connected.", 45}},
 };
-inline constexpr uint32_t kCharacterStateFieldGrantKnowledge = 34;
+inline constexpr uint32_t kCharacterStateFieldGrantKnowledge = 39;
 inline constexpr uint32_t kCharacterStateActGrantKnowledge = 5;
 inline constexpr KilnGateActionArg kCharacterStateGrantKnowledgeArgs[] = {
     {{"id", 2}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The GameKnowledgeId.", 20}},
     {{"value", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 4294967295.0, {nullptr, 0}, {"The entry's value (default 1).", 30}},
 };
-inline constexpr uint32_t kCharacterStateFieldRevokeKnowledge = 35;
+inline constexpr uint32_t kCharacterStateFieldRevokeKnowledge = 40;
 inline constexpr uint32_t kCharacterStateActRevokeKnowledge = 6;
 inline constexpr KilnGateActionArg kCharacterStateRevokeKnowledgeArgs[] = {
     {{"id", 2}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 4294967295.0, {nullptr, 0}, {"The GameKnowledgeId.", 20}},
 };
 inline constexpr KilnGateActionDesc kCharacterStateActions[] = {
-    {sizeof(KilnGateActionDesc), 29, {"addExperience", 13}, {"Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up.", 105}, {"{\"level\":\"int\",\"experience\":\"int\"}", 34}, kCharacterStateAddExperienceArgs, 2u,
+    {sizeof(KilnGateActionDesc), 34, {"addExperience", 13}, {"Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up.", 105}, {"{\"level\":\"int\",\"experience\":\"int\"}", 34}, kCharacterStateAddExperienceArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 30, {"giveSkillPoints", 15}, {"Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).", 94}, {"{\"given\":\"int\"}", 15}, kCharacterStateGiveSkillPointsArgs, 1u,
+    {sizeof(KilnGateActionDesc), 35, {"giveSkillPoints", 15}, {"Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).", 94}, {"{\"given\":\"int\"}", 15}, kCharacterStateGiveSkillPointsArgs, 1u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 31, {"respec", 6}, {"Every skill node back, free, as the game's own reset at login.", 62}, {"{\"nodes\":\"int\"}", 15}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 36, {"respec", 6}, {"Every skill node back, free, as the game's own reset at login.", 62}, {"{\"nodes\":\"int\"}", 15}, nullptr, 0u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 32, {"unlock", 6}, {"Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks.", 124}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateUnlockArgs, 2u,
+    {sizeof(KilnGateActionDesc), 37, {"unlock", 6}, {"Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks.", 124}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateUnlockArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 33, {"lock", 4}, {"Locks a skill node (or one level of it).", 40}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateLockArgs, 2u,
+    {sizeof(KilnGateActionDesc), 38, {"lock", 4}, {"Locks a skill node (or one level of it).", 40}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateLockArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 34, {"grantKnowledge", 14}, {"Grants a knowledge entry through the game's knowledge path.", 59}, {"{\"status\":\"string\"}", 19}, kCharacterStateGrantKnowledgeArgs, 2u,
+    {sizeof(KilnGateActionDesc), 39, {"grantKnowledge", 14}, {"Grants a knowledge entry through the game's knowledge path.", 59}, {"{\"status\":\"string\"}", 19}, kCharacterStateGrantKnowledgeArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 35, {"revokeKnowledge", 15}, {"Takes a knowledge entry back.", 29}, {"{\"status\":\"string\"}", 19}, kCharacterStateRevokeKnowledgeArgs, 1u,
+    {sizeof(KilnGateActionDesc), 40, {"revokeKnowledge", 15}, {"Takes a knowledge entry back.", 29}, {"{\"status\":\"string\"}", 19}, kCharacterStateRevokeKnowledgeArgs, 1u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
 };
 inline constexpr uint32_t kCharacterStateActionCount = sizeof(kCharacterStateActions) / sizeof(kCharacterStateActions[0]);
@@ -1530,5 +1545,30 @@ inline constexpr KilnGateFieldDesc kLocalTextsFields[] = {
      1.0, 0.0, {"no game client runs in a lab: shown by host tests only", 54}},
 };
 inline constexpr uint32_t kLocalTextsFieldCount = sizeof(kLocalTextsFields) / sizeof(kLocalTextsFields[0]);
+
+// personalPins 0.1.0: key world, side client
+inline constexpr const char kPersonalPinsRegistry[] = "personalPins";
+inline constexpr uint32_t kPersonalPinsKey = KILN_GATE_KEY_WORLD;
+inline constexpr uint32_t kPersonalPinsSide = KILN_SIDE_CLIENT;
+inline constexpr KilnGateFieldDesc kPersonalPinsFields[] = {
+    {{"count", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 3407873u,
+     0.0, 1024.0, {"", 0}},
+    {{"remove", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
+};
+inline constexpr uint32_t kPersonalPinsFieldCount = sizeof(kPersonalPinsFields) / sizeof(kPersonalPinsFields[0]);
+// personalPins's actions (kiln::gate::actions::Table; field kPersonalPinsField<Name>, table index kPersonalPinsAct<Name>)
+inline constexpr uint32_t kPersonalPinsFieldRemove = 1;
+inline constexpr uint32_t kPersonalPinsActRemove = 0;
+inline constexpr KilnGateActionArg kPersonalPinsRemoveArgs[] = {
+    {{"id", 2}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The pin's id (Pin.Id): a nonzero 64-bit number, decimal or 0x hexadecimal; never a native slot.", 95}},
+};
+inline constexpr KilnGateActionDesc kPersonalPinsActions[] = {
+    {sizeof(KilnGateActionDesc), 1, {"remove", 6}, {"Queues the removal of one of the player's pins by its Kiln pin id, through kiln.pins' own remove (Markers.Pins.RemoveAsync's path): it runs at a later client step, after Kiln has checked the id still names that pin. The receipt says it was queued, with its ticket; the pin's Removed event follows. A stale or unknown id, a full queue or a client without the capability is refused at once.", 388}, {"{\"queued\":\"bool\",\"ticket\":\"int\"}", 32}, kPersonalPinsRemoveArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+};
+inline constexpr uint32_t kPersonalPinsActionCount = sizeof(kPersonalPinsActions) / sizeof(kPersonalPinsActions[0]);
 
 }  // namespace kiln::gate::schema

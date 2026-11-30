@@ -35,7 +35,7 @@ public sealed partial class ItemEntry : IRegistryEntry
     [RegistryField("items.rolled", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public bool Rolled { get => RegistryCells.Bool(_c, ItemFields.Rolled, _i); set => RegistryCells.Set(_c, ItemFields.Rolled, _i, value); }
 
-    /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
+    /// <summary>The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.</summary>
     public ItemLevels Levels => new(_c, _i);
 
     /// <summary>New copies get a gem socket.</summary>
@@ -142,7 +142,7 @@ public sealed partial class ItemEntry : IRegistryEntry
     public RegistryAmmunition Ammunition => (RegistryAmmunition)RegistryCells.Enum(_c, ItemFields.Ammunition, _i, RegistryAmmunitionNames.All);
 }
 
-/// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
+/// <summary>The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemLevels
 {

@@ -39,6 +39,18 @@
         { "scope": { "symbol": "rules/CursorFlags", "size": 512 }, "pattern": "48 8B D7 48 8B CE E8 ?? ?? ?? ?? 8B 13 8B CA 0F BA F1 0C 0F BA EA 0C 84 C0 0F 44 D1 89 13 44 38 7F 54 0F 85", "offset": 30 }
       ]
     },
+    "rules/CursorFlagsOccupied": {
+      "comment": "kiln.rules' AreaOccupied waiver (cursor.cpp; EMBER #12, 0.2.0-dev.32.2): rules/CursorFlags' instruction right after the collider query's `or dword [rbx], 0x100` (bit 8, AreaOccupied), where that OR and the path without it meet (entry + 0x252 on both executables; the query runs only when the earlier flags lack bit 8, the item allows it and rdi+0x54 is 0, else the function jumps to its epilogue with the flags the +0xfa waiver left). rbx the flags pointer and rsi the cursor context, as at rules/CursorFlagsStored (set once at the entry). Clear of Unified Tweaks Live's epilogue patch (+ 0x27f) and Building Tools' signatures (docs/re/rules.md 2.1)",
+      "find": [
+        { "scope": { "symbol": "rules/CursorFlags", "size": 672 }, "pattern": "E8 ?? ?? ?? ?? 4C 39 7D A8 74 06 81 0B 00 01 00 00 45 33 C0 48 8D 4D A0 33 D2 E8", "offset": 17 }
+      ]
+    },
+    "rules/CursorReported": {
+      "comment": "kiln.rules' waivers of the refusals a player's game reports (cursor.cpp; EMBER #12, 0.2.0-dev.32.2): in the server world's cursor program (server_cursor_no_prediction on the server exe, its hosted copy on the client exe) after both rules/CursorFlags calls, the game ORs bits 0, 10 (InvalidSurfaceNormal), 15 and 8 (AreaOccupied) of the client's ClientCursorInput.primaryFlags / secondaryFlags into ServerCursor.primaryFlags / secondaryFlags (rax: the ServerCursor). The hook is on the instruction after the last OR (`mov rcx, [rbp+disp]`, 7 bytes, reached by both the OR and its jae); the cursor context is rbp + rules/cursor.cctx (the second call's rdx). The patterns' rel32 is rules/CursorFlags itself",
+      "find": [
+        { "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 }
+      ]
+    },
     "rules/ShroudDrain": {
       "comment": "fog_resistance_update: the fog-type dispatch (movzx ecx, bl) after the safe-zone override; r15 = ProgramContext, bl = fog type (2 dangerous, 3 deadly drain FogResistance and run the death check), r13w / r12w = the current / max value slots, [rsp+fog.attr] = FogResistance, [rsp+fog.actor] = Actor",
       "find": [
@@ -267,6 +279,9 @@
     "rules/fly.actor": { "min_votes": 1 },
     "rules/fly.entity": { "min_votes": 1 },
     "rules/cursor.actor": { "min_votes": 1 },
+    "rules/cursor.cctx": { "min_votes": 1 },
+    "rules/cursor.primary": { "min_votes": 1 },
+    "rules/cursor.secondary": { "min_votes": 1 },
     "rules/fog.actor": { "min_votes": 1 },
     "rules/fog.attr": { "min_votes": 1 },
     "rules/fog.state": { "min_votes": 1 },
@@ -317,6 +332,14 @@
     "rules.cursor": {
       "symbols": ["rules/CursorFlags", "rules/CursorFlagsStored", "rules/CurrentEntityId", "items/JobStorage"],
       "constants": ["rules/cursor.actor", "storage.kind"]
+    },
+    "rules.cursor_occupied": {
+      "symbols": ["rules/CursorFlags", "rules/CursorFlagsOccupied", "rules/CurrentEntityId", "items/JobStorage"],
+      "constants": ["rules/cursor.actor", "storage.kind"]
+    },
+    "rules.cursor_reported": {
+      "symbols": ["rules/CursorFlags", "rules/CursorReported", "rules/CurrentEntityId", "items/JobStorage"],
+      "constants": ["rules/cursor.actor", "rules/cursor.cctx", "rules/cursor.primary", "rules/cursor.secondary", "storage.kind"]
     },
     "rules.shroud": {
       "symbols": ["rules/ShroudDrain", "@rules/ShroudDrain.delta", "@rules/ShroudDrain.attr", "@rules/ShroudDrain.state", "rules/StepDelta", "rules/CurrentEntityId", "items/JobStorage"],

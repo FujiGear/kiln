@@ -12,3 +12,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -
     -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/host" -I"$here/.." \
     -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/gdundo_test.cpp" -Wl,--gc-sections -o "$out/gdundo-test"
 ASAN_OPTIONS=detect_leaks=0 "$out/gdundo-test"
+echo "== gd-variant-slots-test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers -D__fastcall= \
+    -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/host" -I"$here/.." \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/gd_variant_slots_test.cpp" -Wl,--gc-sections -o "$out/gd-variant-slots-test"
+ASAN_OPTIONS=detect_leaks=0 "$out/gd-variant-slots-test"

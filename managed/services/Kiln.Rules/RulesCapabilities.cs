@@ -16,6 +16,7 @@ internal static unsafe class RulesCaps
         "rules.consume", "rules.consume_buff", "rules.costs", "rules.craft", "rules.cursor", "rules.dig", "rules.flight",
         "rules.fly", "rules.glide", "rules.glide_steer", "rules.glide_stick", "rules.glide_view", "rules.noclip",
         "rules.shroud", "rules.storage", "rules.zone",
+        "rules.player_compass", "rules.player_nameplate", "rules.player_near", "rules.player_near_extra",
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -24,6 +25,20 @@ internal static unsafe class RulesCaps
     {
         if (RulesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
         ReportSkillCost();
+        var hooks = RulesNative.Hooks;
+        ServiceCaps.Report("rules.view_ranges", ViewRangesAvailable(hooks) ? CapabilityState.Available : CapabilityState.Unavailable,
+            ViewRangesAvailable(hooks) ? CapabilityReason.None : RulesNative.T == null ? CapabilityReason.ServiceOlder : CapabilityReason.SymbolMissing,
+            ViewRangesDetail(hooks));
+    }
+
+    internal static bool ViewRangesAvailable(uint hooks) =>
+        (hooks & (RulesNative.HookPlayerCompass | RulesNative.HookPlayerNameplate)) != 0;
+
+    internal static string ViewRangesDetail(uint hooks)
+    {
+        string State(uint bit) => (hooks & bit) != 0 ? "on" : "OFF";
+        return $"player view distances: compass {State(RulesNative.HookPlayerCompass)}, nameplate {State(RulesNative.HookPlayerNameplate)}, " +
+               $"near primary {State(RulesNative.HookPlayerNear)}, near additional {State(RulesNative.HookPlayerNearExtra)}";
     }
 
     // PlayerRules.SkillCost (mod API 0.2.30): kiln.skills' cost members and its shadow hooks (PointsSpent among them).

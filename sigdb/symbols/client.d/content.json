@@ -4,6 +4,14 @@
   "extends": "server.d/content.json",
   "comment": "Client build 26404966 (enshrouded.exe ce6fdba6...): every server.d/content.json pattern matches unchanged; this overlay adds the three client-only places new content needs (docs/re/content.md section 7): the loca lookup (names / descriptions of new items), the UI texture cache (an item's icon texture is looked up by the item's own GUID: aliased to the base item's), and the recipe registry's all-recipes getter (the crafting UI's unlocked_recipes_ui iterates the RecipeRegistryResource array, not the maps). RecipeAll's resource offset (+0x20) is fixed in the pattern (three getters of this shape differ only there); the service checks it equals content/recipes.resource. unlocked_recipes_ui recomputes its lists only when its knowledge versions (G38UiPlayData +ui.version_a / +ui.version_b) change: the service resets them after it adds or removes recipes in the client world (content.recipe_ui_refresh). The UI's text getter first fetches the tag's LocaTagResource record (LocaRecord: argument counts) and shows an empty string when there is none, so both lookups are answered for new tags. The crafting menu shows only recipes named in its UI configuration (app +ui.app_config: per workshop id (BlobArray at +ui.menu_workshops) a BlobArray of categories (0x38 B; subcategories BlobArray at +0x30, 0x28 B each, recipe ids BlobArray at +0x20); fixed offsets from the code of 0xd5ade0 / 0xd5abf0 / 0xd5ee20 on 26404966): content.recipe_menu adds new recipes there, from a hook on the menu's category lookup (CraftMenuCategories): the app's UI pointer is only set while the UI builds. The LocaPool's current language (keen::LanguageId, set by 0x1216b60) sits at +loca.language (0xd8 on 26404966): LocaLookup searches the override slot +0xe0, then keenglish +0x40 when the language is 0, then the language slot +0x90, then keenglish; content.loca_language lets the hooks answer a definition's text in that language.",
   "symbols": {
+    "content/LevelClamp": {
+      "find": [
+        {
+          "pattern": "41 8B 8E {content/clamp.min_level:d32} 40 0F B6 D6 41 8B F4 2B F2 3B F1 72 0E 41 8B 86 {content/clamp.max_level:d32} 8B CE 3B F0 0F 47 C8 44 8D 3C 0A",
+          "offset": 33
+        }
+      ]
+    },
     "content/LocaLookup": {
       "find": [
         {

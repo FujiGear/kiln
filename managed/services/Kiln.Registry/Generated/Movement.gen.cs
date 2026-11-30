@@ -17,10 +17,10 @@ public sealed partial class MovementEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "movement";
 
-    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the player template as TemplateInfo.DisplayName gives it: Kiln's catalog, else one made from the template's debug name. An id no template has is made readable from the id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
+    /// <summary>The name players see for this entry, never null or empty (since 0.2.0-dev.32.1): the name of the player template as TemplateInfo.DisplayName gives it: Kiln's catalog, else one made from the template's debug name. An id no template has is made readable from the id. <see cref="DisplayNameSource"/> says where it comes from (docs/kiln/modding/display-names.md). Any thread; never waits.</summary>
     public string DisplayName => RegistryDisplayNames.Of(Registry, Id).Name;
 
-    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.</summary>
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.32.1.</summary>
     public global::Kiln.DisplayNameSource DisplayNameSource => RegistryDisplayNames.Of(Registry, Id).Source;
 
     /// <summary>This entry's template in the registry views (<see cref="RegistryViews.EntryOf"/>): every component of

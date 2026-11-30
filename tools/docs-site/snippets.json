@@ -50,6 +50,10 @@
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] }
     } },
+    "docs/kiln/services/content.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "file" },
+      "2": { "wrap": "file" }
+    } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
@@ -59,10 +63,16 @@
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },
       "2": { "wrap": "method", "stubs": ["bool MakeMyPet(PlayerRef who, EntityId creature) => false"] }
     } },
+    "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
+      "3": { "wrap": "file" }
+    } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
       "2": { "wrap": "method" },
       "3": { "wrap": "method" }
+    } },
+    "docs/kiln/services/pins.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["uint chestIcon"] }
     } },
     "docs/kiln/services/npc-speech.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId npc"] },
@@ -97,6 +107,7 @@
              "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"] }
     } },
     "docs/kiln/modding/registries/difficulty.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/registries/difficultyPresets.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/drops.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]",
              "method": "public override void OnRegistry(RegistryContext context)",

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "services/kiln_hooks.h"
+#include "hooks_timing.h"
 
 namespace kiln::hooks::chain {
 
@@ -107,6 +108,11 @@ struct Stats {
     uint32_t targets_cap = 0;                        // kMaxTargets
 };
 Stats stats();
+
+// Per-step numeric snapshot (no registry lock); only a slow step resolves target/mod names under the registry mutex.
+// Global counters include concurrent handlers on worker/world threads during the step's wall-time interval.
+void timing_snapshot(timing::Snapshot& out);
+std::vector<timing::SlowHook> slow_handlers(const timing::Snapshot& before, float step_ms);
 
 // ---- foreign hooks ----
 // Follows a jump written over `at`: `bytes` are the 16 bytes found there. Pure analysis; reads memory it follows

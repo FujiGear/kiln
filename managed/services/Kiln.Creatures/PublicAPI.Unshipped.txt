@@ -1,1 +1,13 @@
 #nullable enable
+Kiln.VillagerHoldUnreachableEvent
+Kiln.VillagerHoldUnreachableEvent.At.get -> Kiln.WorldPosition
+Kiln.VillagerHoldUnreachableEvent.Attempts.get -> int
+Kiln.VillagerHoldUnreachableEvent.Owner.get -> Kiln.ModInfo?
+Kiln.VillagerHoldUnreachableEvent.Reason.get -> Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableEvent.Spot.get -> Kiln.WorldPosition
+Kiln.VillagerHoldUnreachableEvent.Villager.get -> Kiln.Villager!
+Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableReason.InsideGround = 1 -> Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableReason.NoGround = 0 -> Kiln.VillagerHoldUnreachableReason
+Kiln.VillagerHoldUnreachableReason.NoPath = 2 -> Kiln.VillagerHoldUnreachableReason
+override Kiln.VillagerHoldUnreachableEvent.ToString() -> string!

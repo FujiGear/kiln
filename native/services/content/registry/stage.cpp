@@ -1711,6 +1711,11 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
 std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vector<std::pair<KilnAssetKey, std::string>>& freeze,
                                       const std::vector<std::pair<std::string, std::string>>& fronts, const std::string& old_key) {
     Impl& d = *d_;
+    using GuardKind = saves::GuardKind;
+    auto enable_guard = [&](GuardKind kind, std::string* why) {
+        const auto& guard = kind == GuardKind::Level ? d.env.level_guard : d.env.stack_guard;
+        return guard && guard(why);
+    };
     std::vector<ModInput> inputs;
     const double t_start = d.ms();
     double t_mark = t_start;
@@ -1883,6 +1888,11 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                          std::string(guarded ? "Kiln's stack guard is on, so saved stacks stay whole"
                                              : "Kiln's stack guard is not available here" + (w.empty() ? std::string() : " (" + w + ")") +
                                                    ": a saved stack above an item's max stack loses the rest at its next move"));
+                std::string level_why;
+                const bool level_guarded = enable_guard(GuardKind::Level, &level_why);
+                d.log(1, "registry: the highest item level a world started with is not known: " + std::string(level_guarded ?
+                    "Kiln's level guard is on, so saved items keep their level" : "Kiln's level guard is not available here" +
+                    (level_why.empty() ? std::string() : " (" + level_why + ")") + ": saved items above the maximum may lose their level"));
             }
         }
         // review: only plan hashes name plans (a hand-edited index is never passed on as registry.json plan.previous)
@@ -1935,14 +1945,32 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // one lookup, nothing read (proof-2 N7: the table is about 1.9 MB); an env without data_exists reads it as before
     const bool ids_missing = d.env.read_data && d.env.write_data && !d.env.exe_sha256.empty() &&
                              (d.env.data_exists ? !d.env.data_exists(ids_rel) : !d.env.read_data(ids_rel));
+    // An index from before level history still names the last world's plan. Keep its known maxima before a removed
+    // raising mod leaves no current level edit (and no reason to read the base or enable protection otherwise).
+    if (!d.index.contains("levels") && d.index.contains("world") && d.env.read_data) {
+        const auto text = d.env.read_data("plans/" + d.index["world"]["plan"].get<std::string>() + ".json");
+        const json previous = text ? json::parse(*text, nullptr, false) : json();
+        if (previous.is_object() && previous.contains("values") && previous["values"].is_object()) {
+            json levels = json::object();
+            for (auto it = previous["values"].begin(); it != previous["values"].end(); ++it) {
+                FieldRef ref;
+                if (it.value().is_number() && field_ref_of(it.key(), &ref) && ref.registry == "items" && ref.field == "levels.max")
+                    levels[it.key()] = it.value();
+            }
+            d.index["levels"] = std::move(levels);
+        }
+    }
     // the highest max stack a world ever started with, per item (plans/index.json "stacks", never lowered: a save that world
     // wrote can hold such stacks), against this start's value, else the base's: lower, and a save can hold bigger stacks than
     // this start allows (saves.h stackCut)
-    const json then = d.index.contains("stacks") && d.index["stacks"].is_object() ? d.index["stacks"] : json::object();
-    bool then_stacks = false;
+    json then = d.index.contains("stacks") && d.index["stacks"].is_object() ? d.index["stacks"] : json::object();
+    if (d.index.contains("levels") && d.index["levels"].is_object()) then.update(d.index["levels"]);
+    bool then_stacks = false, then_levels = false;
     for (auto it = then.begin(); it != then.end(); ++it) {
         FieldRef ref;
-        then_stacks = then_stacks || (field_ref_of(it.key(), &ref) && ref.registry == "items" && ref.field == "maxStack");
+        if (!field_ref_of(it.key(), &ref) || ref.registry != "items") continue;
+        then_stacks = then_stacks || ref.field == "maxStack";
+        then_levels = then_levels || ref.field == "levels.max";
     }
     // effect replay (D6): opted-in packages this start replays go in front of every mod; those that ran are recorded below
     d.plan_replay(&inputs, rolled);
@@ -1950,7 +1978,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     d.assign_generations(&fallback);
     const bool replay_record = !d.replay_record.empty();
     // a front-end candidate needs its fields' values and the composition of its rows (OldWrite::front), registry content or not
-    const bool want_base = !inputs.empty() || !fallback.empty() || then_stacks || !d.front_candidates.empty() || replay_record;
+    const bool want_base = !inputs.empty() || !fallback.empty() || then_stacks || then_levels || !d.front_candidates.empty() || replay_record;
     // A mod whose code uses the registry API or reads registry views (Kiln.Host's set_order flags): decode the stable base here,
     // at resources-ready, before kiln.content writes packs into resident resource pages, rather than at first use (review4 NS1),
     // so no first read decodes on its caller's thread (dev.32 J1b: 7.2 s on the tick in the lab; a worker started at the end of
@@ -2038,6 +2066,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     model::Need need = model::needs_of(d.schema, named_inputs);
     named_inputs.clear();
     if (then_stacks) need.fields["items"].insert("maxStack"), need.registries.insert("items");
+    if (then_levels) need.fields["items"].insert("levels.max"), need.registries.insert("items");
+    // A level edit is checked against both resulting bounds, including a fixed range's untouched bound.
+    if (const auto it = need.fields.find("items"); it != need.fields.end() &&
+        (it->second.count("levels.max") || it->second.count("levels.min"))) {
+        it->second.insert("levels.min");
+        it->second.insert("levels.max");
+    }
     // a front-end candidate's resource: every scalar boot field of the registries it is an entry of (its rows' base values), and
     // since G4 every list boot field (a front-end's element, leaf and list writes: More Flame Altars, the base rules, EMBER)
     for (const auto& [id, type] : d.front_candidates)
@@ -2142,16 +2177,32 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // it): an edit the saves refuse is taken out before the boot back-end writes anything. A plan a rollback starts on is
     // checked on every field, so it is refused whole rather than per entry at the world's load.
     std::vector<Refusal> save_refused;
-    std::vector<std::string> plan_guards;  // a plan's live fields whose save check needs the stack guard (a lower max stack)
+    std::map<GuardKind, std::vector<std::string>> plan_guards;  // a plan's live fields, by the protection they need
     auto compose_checked = [&](const std::vector<ModInput>& in, bool plan) {
         save_refused.clear();
         plan_guards.clear();
         Result x = compose(d.schema, base, old, in);
+        auto level_value = [&](const FieldRef& ref, const std::string& field) {
+            if (const auto it = x.fields.find({"items", ref.id, field}); it != x.fields.end()) return it->second.result;
+            if (const auto reg = base.registries.find("items"); reg != base.registries.end())
+                for (const auto& entry : reg->second)
+                    if (entry.id == ref.id && entry.fields.count(field)) return entry.fields.at(field);
+            return Value{};
+        };
         std::vector<FieldRef> drop;
         for (const auto& [ref, fo] : x.fields) {
             if (is_raw_field(ref.field) || !has_registry_row(fo)) continue;
             const RegistrySpec* rs = d.schema.registry(ref.registry);
             const FieldSpec* f = rs ? rs->field(ref.field) : nullptr;
+            if (ref.registry == "items" && (ref.field == "levels.max" || ref.field == "levels.min")) {
+                if (const auto invalid = saves::level_range(level_value(ref, "levels.min"), level_value(ref, "levels.max"))) {
+                    for (const auto& row : fo.chain)
+                        if (row.kind == WriterKind::Registry)
+                            save_refused.push_back({row.mod, row.source, row.stage, row.n, "saves: " + ref.text() + " " + invalid->text, "", ref.registry, ref.id, ref.field});
+                    drop.push_back(ref);
+                    continue;
+                }
+            }
             if (!plan && !(f && f->applies == Applies::Restart)) {
                 // J3c: a replayed package's own value on a live field is judged here too, against the value under it (the base
                 // and Kiln's older paths at the stage): a refusal takes the package out whole (unreplay), as on a restart field,
@@ -2162,7 +2213,15 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                     if (c.kind == WriterKind::Registry && c.stand_in) st.push_back(c);
                 if (st.empty() || !f) continue;
                 const Value under = saves::before_registry(fo);
-                const auto v = saves::judge(ref.registry, ref.field, under, evaluate(st, under, *f));
+                Value written;
+                std::string why;
+                const ChainRow* refused = nullptr;
+                if (!evaluate(st, under, *f, &written, &why, &refused)) {
+                    if (refused) save_refused.push_back({refused->mod, refused->source, refused->stage, refused->n,
+                                                       ref.text() + ": " + why, "", ref.registry, ref.id, ref.field});
+                    continue;
+                }
+                const auto v = saves::judge(ref.registry, ref.field, under, written);
                 if (v && v->decision == saves::Decision::Refuse)
                     for (const ChainRow& c : st)
                         save_refused.push_back({c.mod, c.source, c.stage, c.n, "saves: " + ref.text() + " " + v->text, "", ref.registry, ref.id, ref.field});
@@ -2171,7 +2230,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             const auto v = saves::judge(ref.registry, ref.field, saves::before_registry(fo), fo.result);
             // review: the live back-end asks the guard per entry at the world's load; a plan asks it here, so a missing guard
             // refuses the plan whole rather than some of its entries
-            if (v && v->decision == saves::Decision::Guard && plan) plan_guards.push_back(ref.text() + " " + v->text.substr(0, v->text.find(':')));
+            if (v && v->decision == saves::Decision::Guard && plan) plan_guards[v->guard].push_back(ref.text() + " " + v->text.substr(0, v->text.find(':')));
             if (!v || v->decision != saves::Decision::Refuse) continue;
             for (const ChainRow& c : fo.chain)
                 if (c.kind == WriterKind::Registry)
@@ -2181,16 +2240,17 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         for (const FieldRef& ref : drop) x.fields.erase(ref);
         return x;
     };
-    auto stacks_lowered = [&](const Result& x) {
+    auto maxima_lowered = [&](const Result& x, GuardKind kind) {
+        const std::string field = kind == GuardKind::Level ? "levels.max" : "maxStack";
         std::vector<std::pair<FieldRef, std::pair<Value, Value>>> out;
         for (auto it = then.begin(); it != then.end(); ++it) {
             FieldRef ref;
-            if (!field_ref_of(it.key(), &ref) || ref.registry != "items" || ref.field != "maxStack" || !it.value().is_number()) continue;
+            if (!field_ref_of(it.key(), &ref) || ref.registry != "items" || ref.field != field || !it.value().is_number()) continue;
             Value now;
             if (const auto f = x.fields.find(ref); f != x.fields.end()) now = f->second.result;
             else if (const auto reg = base.registries.find("items"); reg != base.registries.end())
                 for (const BaseModel::Entry& e : reg->second)
-                    if (e.id == ref.id && e.fields.count("maxStack")) now = e.fields.at("maxStack");
+                    if (e.id == ref.id && e.fields.count(field)) now = e.fields.at(field);
             const Value top = it.value().is_number_integer() ? Value::integer(it.value().get<int64_t>()) : Value::number(it.value().get<double>());
             if (now.numeric() && now.as_double() < top.as_double()) out.push_back({ref, {top, now}});
         }
@@ -2279,36 +2339,42 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     std::vector<saves::SaveNote> rollback_notes;  // registry.json "saves": what the rollback does to saves against that plan
     if (rolled && src && r.refused.empty() && save_refused.empty()) {
         // review: the plan against the values of the plan it rolls away from (else the last world's): a world ran on those, so
-        // its saves can hold them. A Refuse verdict refuses the plan whole; a Guard verdict needs the stack guard here.
+        // its saves can hold them. A Refuse verdict refuses the plan whole; a Guard verdict needs its matching guard here.
         json against = from_values;
         std::string against_plan = rb["from"].is_string() ? rb["from"].get<std::string>() : "";
         if (against.empty()) {
             against_plan = world_plan == rb.value("plan", std::string()) ? std::string() : world_plan;
             against = plan_values(against_plan);
         }
-        std::vector<std::string> needs_guard = plan_guards;
-        std::vector<saves::SaveNote> guard_notes;  // a lower max stack against that plan: the guard keeps such stacks whole
+        auto needs_guard = plan_guards;
+        std::vector<saves::SaveNote> guard_notes;  // a lower stack or item-level maximum against that plan
         judge_against(against, [&](const FieldRef& ref, const std::string& k, const saves::Verdict& v) {
             const std::string text = against_text(v.text, against_plan, "which it rolls away from");
             if (v.decision == saves::Decision::Guard) {
-                needs_guard.push_back(k + " " + text.substr(0, text.find(": ")));
+                needs_guard[v.guard].push_back(k + " " + text.substr(0, text.find(": ")));
                 guard_notes.push_back({ref, v.cls, "guard", text});
             }
             if (v.decision == saves::Decision::Refuse && plan_why.empty()) plan_why = "saves: " + k + " " + text;
             if (v.decision == saves::Decision::Warn || v.decision == saves::Decision::Report)
                 rollback_notes.push_back({ref, v.cls, saves::decision_name(v.decision), text});
         });
-        const auto lowered = stacks_lowered(r);
-        if (plan_why.empty() && (!lowered.empty() || !needs_guard.empty()) && !(d.env.stack_guard && d.env.stack_guard(&guard_why))) {
-            const std::string what = !lowered.empty() ? "it lowers the largest stack of " + std::to_string(lowered.size()) + " item(s) (" + lowered.front().first.text() + " " +
-                                                            lowered.front().second.first.text_of() + " -> " + lowered.front().second.second.text_of() + ") below what a world already started with"
-                                                      : needs_guard.front();
-            plan_why = "saves: " + what + ", and Kiln's stack guard is not available here" + (guard_why.empty() ? "" : " (" + guard_why + ")") +
-                       ": the game would delete the part of a saved stack above it";
+        for (GuardKind kind : {GuardKind::Stack, GuardKind::Level}) {
+            const auto lowered = maxima_lowered(r, kind);
+            const auto& needs = needs_guard[kind];
+            guard_why.clear();
+            if (plan_why.empty() && (!lowered.empty() || !needs.empty()) && !enable_guard(kind, &guard_why)) {
+                const bool level = kind == GuardKind::Level;
+                const std::string what = !lowered.empty() ? "it lowers the " + std::string(level ? "highest item level" : "largest stack") + " of " +
+                    std::to_string(lowered.size()) + " item(s) (" + lowered.front().first.text() + " " + lowered.front().second.first.text_of() +
+                    " -> " + lowered.front().second.second.text_of() + ") below what a world already started with" : needs.front();
+                plan_why = "saves: " + what + ", and Kiln's " + (level ? "level" : "stack") + " guard is not available here" +
+                    (guard_why.empty() ? "" : " (" + guard_why + ")") + (level ? ": saved items above it would lose their level" : ": the game would delete the part of a saved stack above it");
+            }
+            for (const saves::SaveNote& n : guard_notes)
+                if ((n.cls == "levelRange") == (kind == GuardKind::Level) &&
+                    std::none_of(lowered.begin(), lowered.end(), [&](const auto& l) { return l.first == n.field; })) rollback_notes.push_back(n);
         }
         if (!plan_why.empty()) save_refused.push_back({"", "", Stage::Alter, 0, plan_why, ""});
-        for (const saves::SaveNote& n : guard_notes)  // the stack note below names the ones against a world's highest stack
-            if (std::none_of(lowered.begin(), lowered.end(), [&](const auto& l) { return l.first == n.field; })) rollback_notes.push_back(n);
     }
     if (rolled && (!src || !r.refused.empty() || !save_refused.empty())) {
         // never half-applied: one refused edit of the plan on this start refuses the whole plan
@@ -2334,15 +2400,24 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // a start (or rollback) that gives items a lower max stack than a world already started with: the stack guard keeps the
     // bigger stacks a save holds whole; without it the save loses them at their next move (warned: nothing here can be refused)
     if (src) {
-        const auto lowered = stacks_lowered(r);
-        std::string w;
-        const bool guarded = !lowered.empty() && d.env.stack_guard && d.env.stack_guard(&w);
-        for (const auto& [ref, vals] : lowered) {
-            const std::string a = vals.first.text_of(), b = vals.second.text_of();
-            d.stage_notes.push_back({ref, "stackCut", guarded ? "guard" : "warn", guarded ?
-                "a world already started with the largest stack " + a + ", this start gives " + b + ": Kiln's stack guard keeps the bigger stacks a save holds whole" :
-                "a world already started with the largest stack " + a + ", this start gives " + b + ", and Kiln's stack guard is not available here" +
-                    (w.empty() ? "" : " (" + w + ")") + ": the game deletes the part of a saved stack above " + b + " at its next move"});
+        for (GuardKind kind : {GuardKind::Stack, GuardKind::Level}) {
+            const auto lowered = maxima_lowered(r, kind);
+            std::string w;
+            const bool guarded = !lowered.empty() && enable_guard(kind, &w);
+            for (const auto& [ref, vals] : lowered) {
+                const std::string a = vals.first.text_of(), b = vals.second.text_of();
+                if (kind == GuardKind::Level) {
+                    d.stage_notes.push_back({ref, "levelRange", guarded ? "guard" : "warn", guarded ?
+                        "a world already started with the highest item level " + a + ", this start gives " + b + ": Kiln's level guard keeps saved items above the new maximum at their level" :
+                        "a world already started with the highest item level " + a + ", this start gives " + b + ", and Kiln's level guard is not available here" +
+                            (w.empty() ? "" : " (" + w + ")") + ": saved items above it would lose their level"});
+                } else {
+                    d.stage_notes.push_back({ref, "stackCut", guarded ? "guard" : "warn", guarded ?
+                        "a world already started with the largest stack " + a + ", this start gives " + b + ": Kiln's stack guard keeps the bigger stacks a save holds whole" :
+                        "a world already started with the largest stack " + a + ", this start gives " + b + ", and Kiln's stack guard is not available here" +
+                            (w.empty() ? "" : " (" + w + ")") + ": the game deletes the part of a saved stack above " + b + " at its next move"});
+                }
+            }
         }
     }
     if (rolled) d.stage_notes.insert(d.stage_notes.end(), rollback_notes.begin(), rollback_notes.end());
@@ -3040,9 +3115,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                     idx["world"] = {{"plan", d_->meta.plan.hash}, {"at", at}};
                     // the highest max stack each item a registry edit touches had in a world (saves.h stackCut): never lowered
                     if (!idx.contains("stacks") || !idx["stacks"].is_object()) idx["stacks"] = json::object();
+                    if (!idx.contains("levels") || !idx["levels"].is_object()) idx["levels"] = json::object();
                     for (const auto& [ref, fo] : r.fields) {
-                        if (ref.registry != "items" || ref.field != "maxStack" || !has_registry_row(fo) || !fo.result.numeric()) continue;
-                        json& top = idx["stacks"][ref.text()];
+                        if (ref.registry != "items" || (ref.field != "maxStack" && ref.field != "levels.max") || !has_registry_row(fo) || !fo.result.numeric()) continue;
+                        json& top = idx[ref.field == "levels.max" ? "levels" : "stacks"][ref.text()];
                         if (!top.is_number() || top.get<double>() < fo.result.as_double()) top = fo.result.to_json();
                     }
                     // review: a start whose stage had no base to read applied nothing of its plan: never the last good plan

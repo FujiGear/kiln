@@ -98,6 +98,8 @@ public:
         uint32_t icon = 0, rgba = 0xffffffffu;
         int32_t priority = 0;
         uint32_t label_mode = 0;
+        uint32_t text_style = 0;
+        uint8_t show_icon = 1;
         uint64_t follow = 0;  // incarnation serial; 0 = fixed
         std::string text;
         bool operator==(const Spec1&) const = default;
@@ -133,6 +135,7 @@ private:
     struct Link {
         uint32_t peer = 0, route = kRouteNetwork, entity = 0, flags = 0, max_body = 0;
         uint64_t generation = 0, identity = 0;
+        uint16_t record_schema = 1;
         // handshake
         bool hello = false;
         wire::Token nonce{};

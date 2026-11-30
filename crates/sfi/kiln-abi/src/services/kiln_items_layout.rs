@@ -12,6 +12,8 @@ pub const KILN_LAYOUT_MAX_EMPTIES: u32 = 32;
 pub const KILN_LAYOUT_MAX_SLOTS: u32 = 20;
 pub const KILN_LAYOUT_NOTHING: u32 = 0;
 pub const KILN_LAYOUT_REQUEST_DRY_RUN: u32 = 1;
+pub const KILN_LAYOUT_REQUEST_RANGED: u32 = 2;
+pub const KILN_LAYOUT_REQUEST_V1_SIZE: u32 = 112;
 pub const KILN_SET_REFUSAL_FILTERED: u32 = 15;
 
 #[repr(C)]
@@ -34,6 +36,23 @@ pub struct KilnLayoutSlotV1 {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnLayoutRangedV1 {
+    pub size: u32,
+    pub reserved: u32,
+    pub expect_entity: u32,
+    pub expect_item: u32,
+    pub expect_stamp: u64,
+    pub expect_cell: u64,
+    pub want_entity: u32,
+    pub want_item: u32,
+    pub want_stamp: u64,
+    pub source_cell: u64,
+    pub final_cell: u64,
+    pub old_return: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnLayoutRequestV1 {
     pub size: u32,
     pub player: u32,
@@ -47,6 +66,7 @@ pub struct KilnLayoutRequestV1 {
     pub world_epoch: u64,
     pub process_session: [u8; 16],
     pub identity: KilnEventEntityKey,
+    pub ranged: *const KilnLayoutRangedV1,
 }
 
 #[repr(C)]
@@ -72,4 +92,5 @@ pub struct KilnItemsLayoutApiV1 {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnSetStatusV1) -> KilnResult>,
     pub apply: Option<unsafe extern "C" fn(KilnOwner, *const KilnLayoutRequestV1, KilnLayoutDoneV1, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
+    pub request_size: u32,
 }

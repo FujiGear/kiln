@@ -46,6 +46,7 @@ struct Engine {
     TypeByHashFn type_by_hash = nullptr;
     uintptr_t default_inventory_acquire = 0;  // hook target
     uintptr_t stack_clamp = 0;                // the `jbe` of validateItemStack's clamp
+    uintptr_t level_clamp = 0;                // the ModRM byte of rebalance_perks_and_level's upper cmova
     int64_t type_hash = 0x50, type_qname = 0x20, type_inner = 0x38, type_size = 0x40, type_count = 0x48,
             type_kind = 0x4C, type_fields = 0x58, type_enums = 0x60, field_stride = 0x30, field_type = 0x10,
             field_offset = 0x18, enum_stride = 0x28, enum_value = 0x10;
@@ -53,7 +54,8 @@ struct Engine {
     int64_t recipes_map = 0, recipes_resource = 0;
     int64_t lootgen_lootreg = 0, lootreg_map = 0;
     int64_t hm_bits = 8, hm_cap = 0x10, hm_keys = 0x28, hm_values = 0x40, hm_count = 0x54;
-    bool reflection = false, items = false, recipes = false, loot = false, drops = false, guard = false;
+    bool reflection = false, items = false, recipes = false, loot = false, drops = false, guard = false,
+         level_guard = false;
 };
 extern Engine E;
 
@@ -84,7 +86,7 @@ struct WriteStats {
     uint64_t direct = 0, unprotected = 0, protect_calls = 0, refused = 0;
 };
 WriteStats write_stats();  // totals since boot
-// One byte of code (the stack guard): PAGE_EXECUTE_READ made writable for the write, instruction cache flushed.
+// One byte of code (the stack / item-level guards): PAGE_EXECUTE_READ made writable for the write, instruction cache flushed.
 bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t value);
 // Memory within 2 GB (less 16 MB) of `target` (for self-relative BlobArray offsets into the game's data). Never freed. The policy,
 // and why it reserves at boot, is nearmem.h; a failure is logged there with what the scan saw.
@@ -498,6 +500,11 @@ bool gd_list_size(uint32_t section, const Entry& e, const std::string& path, uin
 // a slot named as kiln.gamedata names its own ("events[<Type>#<k>].time" of the sequence part it lists), and kiln.gamedata keeps
 // the list sorted after their writes; false + *why ("none": this entry has no event of the kind, only some have one);
 bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, std::vector<GdValueSlot>* out, std::string* why);
+// Every event of `type` in the original list's order, one vector of requested relative leaf paths per event. Slots use
+// kiln.gamedata's names (events[<brief>#k].<leaf>); a config the event lacks has absent=true. Resolving time registers the
+// original events header for sorting after writes, as gd_event_slots does.
+bool gd_variant_slots(uint32_t section, const Entry& e, const std::string& list, const std::string& type,
+                      const std::vector<std::string>& paths, std::vector<std::vector<GdValueSlot>>* out, std::string* why);
 // dev.32 G6b (skills.links of a game node, registry_live.cpp): the world's skill tree as kiln.gamedata's skills section holds it (the
 // resource the world's tree points into): each node's 32-bit id, whether it is a root, and where its incomingLinks and
 // outgoingLinks headers are (blob arrays of 32-bit link ids: every link is in its source's outgoing and its target's incoming
@@ -518,6 +525,10 @@ constexpr int32_t kSubUnlock = 101;  // Slot.sub of a recipe's knowledgeRequirem
 bool guard_on();
 bool guard_set(bool on, std::string* why);
 void guard_maybe(const Field& f, uint32_t kind, const uint8_t* orig, const uint8_t* now);
+// Internal only: availability is resolved at boot; save checks, history and observed maximum raises enable it.
+bool level_guard_on();
+bool level_guard_set(bool on, std::string* why);
+void level_guard_maybe(const Field& f, const uint8_t* orig, const uint8_t* now);
 
 // ============================================================================================= packs ==========
 struct ApplyResult {

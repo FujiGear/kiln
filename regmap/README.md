@@ -88,7 +88,7 @@ zeros with its mapped leaves; elements that hold data of their own are refused; 
 | refList | [the array of references, the array of ids], kept in step | a list of Kiln ids |
 | formula | the members the formula reads and writes; `formula` names it (formulas.h) | the Kiln number (tooltip power, armour) |
 | impactConfig | the impact configurations; `config` names the configuration (Kiln's `ManaCost` or `StaminaCost`, or `0x<id>`, lower case: a gem's `0x5e34f09b`, simple or scaled alike; or one member of it, `0x<id>.<member>`: skills.amountPerLevel's `0x0a0c87e7.scaleFactor`, a scaled config's growth, whose kind is the member's own storage), or `shown`: the entry's one whole-number or fractional configuration (its tooltip's value; the id differs per entry: perks.value, buffs.magnitude), or `program` (dev.32): [the configurations, the entry's Impact program reference], `programs` mapping each program Kiln has read (its GUID, lower case) to the config id its value is in (buffs.tick.interval; an entry of another program, or without that config, has none). With `--exe`, regmap_check.py reads each listed program from the game's own archive beside the exe (the `.kfc`, the unpatched one when a mod loader patched it) and requires a Time variable bound to the mapped id in its data layout: a game update that rewrote a listed program under the same GUID fails the check (the proof round-trips one program; the reflection diff never sees code), and an exe with no archive beside it cannot vouch for the programs (an error) | the number, a time (a TimeImpactConfig) or, with `values`, an enum's Kiln name (impacts.pushBack) |
-| list | the array (blob or static) | a list; its elements' fields have rows of their own (`inputs[].count`) |
+| list | the array (blob or static), or a terminal `[<Type>#*]` selecting its variants of one type | a list; its elements' fields have rows of their own (`inputs[].count`, `releases[].time`) |
 | stackCount | the count members of the element's alternatives (item stack, input category) | the count |
 | inventoryWalk | the root group: stacks first, then each child group, depth first | the table's entries in walk order |
 | unlock | the knowledge requirement | game or always |
@@ -100,6 +100,18 @@ an array's element (`subSequences[0].name`), `[<Type>#<k>]` the k-th element of 
 qualified (`events[keen::actor::SpawnEntityEvent#0]`; regmap_check and kilnctl check that it is a variant of the list's base,
 and kilnctl adds it to the reflection it dumps). An eventTime row is resolved over the game's own order of the events, never
 over the sorted copy Kiln points the list at after a time change.
+
+A list row may end its path with `[<Type>#*]` (abilities 0.1.2), for example
+`subSequences[0].events[keen::actor::ImpulseEvent#*]`: all events of that type, in the game's original order. This selector
+must end the path; its element rows start at the selected variant's type, not at the variants array's base. Thus
+`impulses[].upright.y` has the relative path `uprightImpulse.y`, and its element k resolves as
+`events[keen::actor::ImpulseEvent#k].uprightImpulse.y` from the first part kiln.gamedata lists (no `subSequences[0].` prefix).
+The live binder resolves the original events header (`gd_variant_slots`), never the sorted copy; it keeps membership fixed,
+uses each element row's own conversions and flag names, and treats an absent named impact config as null (a write is refused,
+never a config created). Proof samples record the element index, count config kinds per non-null element leaf, and probe times
+earlier without passing the preceding event of the same kind (P62). Crossing the same-kind order still prevents that slot's
+content sync (P65), even though server-side registry indices stay stable.
+
 | position | a world position's axis (a signed 64-bit 32.32 fixed-point number, `keen::WorldPosition`'s x, y, z) | metres |
 | flag | a bitmask member; `values` maps one Kiln name to one of its bits, read-only (no writer of one bit yet) | true when that bit is set (creatures.tameable) |
 | configMap | the impact configurations (one path); a raw map's row only, with `"meaning": "unproven"` and `meaningReason` (below) | every config by its id: `{"0x<id>": {kind, value[, values]}}`, a key's value by its kind on that entry (buffs.configs, dev.32 R2d) |

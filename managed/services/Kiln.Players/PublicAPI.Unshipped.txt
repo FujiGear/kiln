@@ -1,1 +1,35 @@
 #nullable enable
+Kiln.JumpSelectingHandler
+virtual Kiln.JumpSelectingHandler.Invoke(ref Kiln.JumpSelection jump) -> void
+Kiln.JumpSelection
+Kiln.JumpSelection.Chosen.get -> Kiln.JumpType
+Kiln.JumpSelection.Chosen.set -> void
+Kiln.JumpSelection.Entity.get -> Kiln.EntityId
+Kiln.JumpSelection.JumpSelection() -> void
+Kiln.JumpSelection.Original.get -> Kiln.JumpType
+Kiln.JumpSelection.World.get -> Kiln.JumpWorld
+Kiln.JumpType
+Kiln.JumpType.Airwolf = 17 -> Kiln.JumpType
+Kiln.JumpType.Attack = 16 -> Kiln.JumpType
+Kiln.JumpType.Default = 1 -> Kiln.JumpType
+Kiln.JumpType.DefaultSubmerged = 6 -> Kiln.JumpType
+Kiln.JumpType.DoubleDefault = 2 -> Kiln.JumpType
+Kiln.JumpType.DoubleMountain = 4 -> Kiln.JumpType
+Kiln.JumpType.DoubleSprint = 3 -> Kiln.JumpType
+Kiln.JumpType.FreeClimbing = 13 -> Kiln.JumpType
+Kiln.JumpType.Glider = 8 -> Kiln.JumpType
+Kiln.JumpType.HookSwingDefaultExit = 10 -> Kiln.JumpType
+Kiln.JumpType.HookSwingEnter = 9 -> Kiln.JumpType
+Kiln.JumpType.HookSwingSprintExit = 11 -> Kiln.JumpType
+Kiln.JumpType.Invalid = 0 -> Kiln.JumpType
+Kiln.JumpType.JumpPad = 19 -> Kiln.JumpType
+Kiln.JumpType.LadderClimbing = 12 -> Kiln.JumpType
+Kiln.JumpType.Mountain = 14 -> Kiln.JumpType
+Kiln.JumpType.NpcMovement = 18 -> Kiln.JumpType
+Kiln.JumpType.Slide = 15 -> Kiln.JumpType
+Kiln.JumpType.Sprint = 5 -> Kiln.JumpType
+Kiln.JumpType.StruggleSubmerged = 7 -> Kiln.JumpType
+Kiln.JumpWorld
+Kiln.JumpWorld.Prediction = 1 -> Kiln.JumpWorld
+Kiln.JumpWorld.Server = 0 -> Kiln.JumpWorld
+static Kiln.Players.OnJumpSelecting(Kiln.JumpSelectingHandler! handler) -> System.IDisposable!

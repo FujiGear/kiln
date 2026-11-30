@@ -60,8 +60,8 @@ def guard_document(doc):
 
 def check_boundaries(side, image, doc, symbols):
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
-    names = ["rules/FlyGate", "rules/ZoneFlag", "rules/CursorFlagsStored", "rules/ShroudDrain", "rules/GlideGravity",
-             "rules/GlideStamina", "rules/LocoStateWrite", "rules/FlightGravity"]
+    names = ["rules/FlyGate", "rules/ZoneFlag", "rules/CursorFlagsStored", "rules/CursorFlagsOccupied", "rules/CursorReported",
+             "rules/ShroudDrain", "rules/GlideGravity", "rules/GlideStamina", "rules/LocoStateWrite", "rules/FlightGravity"]
     if side == "client":
         names += ["rules/client.HealthbarRay", "rules/client.CameraInput"]
     for name in names:
@@ -545,9 +545,35 @@ def check_cursor(side, image, doc, symbols):
     over = [text(i) for i in before if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and int(i.op_str, 16) > site]
     check(not over, f"{side} no branch before the site jumps over it: every path passes it")
     stores = [text(i) for i in after if i.op_str.startswith("dword ptr [rbx]") and i.mnemonic not in ("cmp", "test", "bt")]
-    check(stores == ["or dword ptr [rbx], 0x100"], f"{side} after the site the game only sets bit 8 (AreaOccupied), which no rule waives")
+    check(stores == ["or dword ptr [rbx], 0x100"], f"{side} after the site the game only sets bit 8 (AreaOccupied, the collider query)")
     check(not any(i.mnemonic == "ret" for i in before), f"{side} the function does not return before the site")
 
+    # EMBER #12 (0.2.0-dev.32.2): that bit 8 is waived right after its OR, at rules/CursorFlagsOccupied (entry + 0x252),
+    # where the OR and the path without it meet; rbx and rsi are still the flags and the cursor context there.
+    occ = symbols["rules/CursorFlagsOccupied"]["rva"]
+    check(occ == entry + 0x252, f"{side} the AreaOccupied waiver's site is rules/CursorFlags + 0x252 ({occ:#x})")
+    upto = [i for i in body if i.address < occ]
+    check(text(upto[-1]) == "or dword ptr [rbx], 0x100" and upto[-2].mnemonic == "je" and int(upto[-2].op_str, 16) == occ,
+          f"{side} the occupied site follows the collider's `or [rbx], 0x100`, and the je that skips the OR lands on it too")
+    moved = [i for i in body if occ <= i.address < occ + 7]
+    check([text(i) for i in moved] == ["xor r8d, r8d", "lea rcx, [rbp - 0x60]"],
+          f"{side} the occupied site's 7 moved bytes are xor r8d, r8d and lea rcx, [rbp - 0x60] (no rip-relative operand)")
+    targets = [int(i.op_str, 16) for i in body if i.mnemonic.startswith("j") and i.op_str.startswith("0x")]
+    check(not any(occ < t < occ + 7 for t in targets), f"{side} no branch lands inside the occupied site's moved bytes")
+    check(not [text(i) for i in upto if i.op_str.split(",")[0] in regs and i.mnemonic not in ("cmp", "test", "push", "bt")][2:],
+          f"{side} rbx and rsi are not written between the entry and the occupied site")
+    late = [text(i) for i in body if occ <= i.address <= ret.address and i.op_str.startswith("dword ptr [rbx]")]
+    check(not late, f"{side} after the occupied site the game writes no flag")
+    collider_or = upto[-1].address
+    skip = [i for i in upto if i.mnemonic.startswith("j") and i.op_str.startswith("0x") and int(i.op_str, 16) > occ]
+    check(bool(skip) and all(site <= i.address < collider_or for i in skip),
+          f"{side} the paths that skip the occupied site leave after the +0xfa waiver and before the collider's OR")
+    patched, moved_n = kiln_patch(image, occ)
+    check(moved_n == 7, f"{side} Kiln's patch covers 7 bytes at the occupied site")
+    bt_sig, bt_missing = bytes(image.img[entry:entry + BT_ENTRY]), bytes(image.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]])
+    lo, hi = image.text_va, image.text_va + len(image.text)
+    check(patched.img.find(bt_sig, lo, hi) == entry and bytes(patched.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]]) == bt_missing,
+          f"{side} with the occupied hook in, Building Tools still finds CursorFlags and its MissingCall bytes")
     signature = bytes(image.img[entry:entry + BT_ENTRY])
     missing = bytes(image.img[entry + BT_MISSING[0]:entry + BT_MISSING[1]])
     raw, lo, hi = image.img, image.text_va, image.text_va + len(image.text)
@@ -567,15 +593,164 @@ def check_cursor(side, image, doc, symbols):
     check(old.img.find(signature, lo, hi) == -1, f"{side} (an entry hook, as before 0.2.0-dev.31.13, hides that signature)")
 
 
+def check_cursor_reported(side, image, doc, symbols, constants):
+    # EMBER #12 (0.2.0-dev.32.2): the server world's cursor program ORs bits 0, 10 (InvalidSurfaceNormal), 15 and 8
+    # (AreaOccupied) of the player's game's ClientCursorInput into ServerCursor's flags after rules/CursorFlags; the
+    # reported-flags waiver is on the instruction after the last OR, rax the ServerCursor, rbp + cctx the cursor context.
+    entry, site = symbols["rules/CursorFlags"]["rva"], symbols["rules/CursorReported"]["rva"]
+    for name, value in {"rules/cursor.cctx": 0x520, "rules/cursor.primary": 0xC, "rules/cursor.secondary": 0x10}.items():
+        check(constants[name]["ok"] and constants[name]["value"] == value, f"{side} {name} = {value:#x}")
+    spec = doc["symbols"]["rules/CursorReported"]["find"][0]
+    at, _ = matches(image, symbols, spec)
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    code = list(decoder.disasm(image.img[at:site + 7], at))
+    text = lambda i: f"{i.mnemonic} {i.op_str}"
+    check(code[-1].address == site and code[-1].size == 7 and code[-1].op_str.startswith("rcx, qword ptr [rbp + "),
+          f"{side} the reported site is one 7-byte mov rcx, [rbp + ...] (moved whole by safetyhook)")
+    calls = [i for i in code if i.mnemonic == "call"]
+    check(int(calls[0].op_str, 16) == entry and text(code[0]) == f"lea rdx, [rbp + {constants['rules/cursor.cctx']['value']:#x}]",
+          f"{side} the pattern starts at the second rules/CursorFlags call, its cursor context rbp + cctx")
+    ors = [text(i) for i in code if i.mnemonic == "or"]
+    want = [f"or dword ptr [rax + {o:#x}], {b}" for o in (0xC, 0x10) for b in ("1", "0x400", "0x8000", "0x100")]
+    check(ors == want, f"{side} between that call and the site the game ORs the reported bits 0, 10, 15, 8 into both flags")
+    loads = [text(i) for i in code if i.op_str.startswith("rax,")]
+    check(len(loads) == 2 and all(l.startswith("mov rax, qword ptr [rbp + ") for l in loads) and loads[0] == loads[1],
+          f"{side} rax is the ServerCursor (one frame slot) at each OR group, and nothing else writes it")
+    jumps = [int(i.op_str, 16) for i in code if i.mnemonic.startswith("j") and i.op_str.startswith("0x")]
+    check(site in jumps and not any(site < t < site + 7 for t in jumps), f"{side} the last OR's jae lands on the site, none inside it")
+    after = list(decoder.disasm(image.img[site:site + 0x200], site))
+    end = next((k for k, i in enumerate(after) if i.mnemonic == "ret"), len(after))
+    later = [text(i) for i in after[:end] if i.mnemonic == "or" and i.op_str.startswith(("dword ptr [rax + 0xc]", "dword ptr [rax + 0x10]"))]
+    check(not later, f"{side} after the site the program sets no more refusal bits in ServerCursor's flags (only clears)")
+    _, moved = kiln_patch(image, site)
+    check(moved == 7, f"{side} Kiln's patch covers 7 bytes at the reported site")
+
+
+
+def check_cursor_failures(side, image, doc, symbols, baseline):
+    # Review #12: a changed/ambiguous late site must switch off only its own feature, not the original waiver or its peer.
+    for name, feature in [("rules/CursorFlagsOccupied", "rules.cursor_occupied"),
+                          ("rules/CursorReported", "rules.cursor_reported")]:
+        spec = doc["symbols"][name]["find"][0]
+        at, _ = matches(image, symbols, spec)
+        size = parse(spec["pattern"])[2]
+        duplicate = image.text_va + len(image.text) - size
+        if "scope" in spec:
+            duplicate = symbols[spec["scope"]["symbol"]]["rva"] + spec["scope"]["size"] - size
+        check(duplicate >= at + size or duplicate + size <= at, name + " mutation does not overlap its pattern")
+        for edits, reason in [([(at, b"\x90")], "missing"),
+                              ([(duplicate, image.img[at:at + size])], "ambiguous")]:
+            _, _, features = Resolver(changed(image, edits), doc).run()
+            check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+                  side + " " + reason + " " + name + " disables only " + feature)
+
+
+VIEW_SITES = [
+    ("rules/client.PlayerCompassDistance", "rules.player_compass", 0xBE3915, 0xBE34C0, "xor", "ebx, ebx"),
+    ("rules/client.PlayerNameplateDistance", "rules.player_nameplate", 0xB6D763, 0xB6D5B0, "mulss", "xmm6, xmm6"),
+    ("rules/client.PlayerNearDistance", "rules.player_near", 0x2BB577, 0x2B8430, "comiss", "xmm0, xmm6"),
+    ("rules/client.PlayerNearDistanceExtra", "rules.player_near_extra", 0x2BB7BE, 0x2B8430, "comiss", "xmm0, xmm6"),
+]
+
+
+def view_document(doc):
+    features = {f: doc["features"][f] for _, f, *_ in VIEW_SITES}
+    selected = {s for f in features.values() for s in f.get("symbols", [])}
+    pending = list(selected)
+    while pending:
+        for spec in doc["symbols"].get(pending.pop(), {}).get("find", []):
+            dep = spec.get("scope", {}).get("symbol")
+            if dep and dep not in selected:
+                selected.add(dep)
+                pending.append(dep)
+    return {"symbols": {s: doc["symbols"][s] for s in selected if s in doc["symbols"]},
+            "constants": {c: doc["constants"][c] for f in features.values() for c in f.get("constants", [])},
+            "features": features}
+
+
+def check_view_ranges(side, path, image):
+    # Apply the client definitions to BOTH exes. Scan all executable sections, not only the pinned function's scope.
+    import struct
+    client = Tree(ROOT / "sigdb" / "symbols" / "client.json").doc
+    subset = view_document(client)
+    syms, _, baseline = Resolver(image, subset).run()
+    check(all(baseline.values()) if side == "client" else not any(baseline.values()),
+          side + " client-only view-distance features all resolve / all stay off")
+    raw = path.read_bytes()
+    pe = struct.unpack_from("<I", raw, 0x3C)[0]
+    count = struct.unpack_from("<H", raw, pe + 6)[0]
+    header = pe + 24 + struct.unpack_from("<H", raw, pe + 20)[0]
+    executable = []
+    for n in range(count):
+        at = header + n * 40
+        if struct.unpack_from("<I", raw, at + 36)[0] & 0x20000000:
+            size, rva = struct.unpack_from("<II", raw, at + 8)
+            executable.append((rva, rva + size))
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    patched = image
+    for name, feature, expected, entry, mnemonic, operands in VIEW_SITES:
+        spec = client["symbols"][name]["find"][0]
+        rx, _, size = parse(spec["pattern"])
+        hits = [hit for lo, hi in executable for hit in Resolver(image, {}).scan(rx, lo, hi)]
+        check(len(hits) == (1 if side == "client" else 0), side + " " + name + ": one client / zero server executable-section matches")
+        if side != "client":
+            continue
+        site = syms[name]["rva"]
+        check(site == expected and syms[spec["scope"]["symbol"]]["rva"] == entry,
+              f"client {name}: pinned entry {entry:#x}, hook {site:#x}")
+        ins = next(decoder.disasm(image.img[site:site + 16], site))
+        check(ins.mnemonic == mnemonic and ins.op_str == operands, name + ": intended instruction and register")
+        at = hits[0]
+        check(any(i.address == site for i in decoder.disasm(image.img[at:site + 16], at)), name + ": instruction boundary")
+        duplicate = entry + spec["scope"]["size"] - size
+        outside = image.text_va + len(image.text) - size
+        for edits, why in [([(at, b"\x90")], "missing"),
+                           ([(duplicate, image.img[at:at + size])], "ambiguous in its function"),
+                           ([(at, b"\x90"), (outside, image.img[at:at + size])], "only outside its function")]:
+            _, _, features = Resolver(changed(image, edits), subset).run()
+            check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
+                  name + ": " + why + " refuses only this hook")
+        # The RIP literal or direct-call target must still be the pinned one, not merely any matching wildcard.
+        field = at + (4 if "Compass" in name else 1)
+        old = int.from_bytes(image.img[field:field + 4], "little", signed=True)
+        _, _, features = Resolver(changed(image, [(field, (old + 16).to_bytes(4, "little", signed=True))]), subset).run()
+        check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
+              name + ": changed helper/literal target refuses only this hook")
+        patched, _ = kiln_patch(patched, site)
+    if side != "client":
+        return
+    for name, expected, value in [("CompassLiteral", 0x13D6B98, 40000.0), ("NameplateBaseLiteral", 0x15181EC, 50.0),
+                                  ("NameplateExtraLiteral", 0x1527F98, 20.0), ("NearLiteral", 0x13D528C, 2500.0),
+                                  ("NearExtraLiteral", 0x13D528C, 2500.0)]:
+        at = syms["rules/client." + name]["rva"]
+        check(at == expected and struct.unpack_from("<f", image.img, at)[0] == value,
+              f"{name}: target {at:#x} contains {value} (also checked at hook install)")
+        check(patched.img[at:at + 4] == image.img[at:at + 4], name + ": four mid-hook patches leave the literal untouched")
+    for helper, affected in [(0xE96C40, {"rules.player_nameplate"}),
+                             (0xE96C50, {"rules.player_near", "rules.player_near_extra"})]:
+        check(patched.img[helper:helper + 9] == image.img[helper:helper + 9],
+              f"shared getter {helper:#x} untouched (inventory transfer and fade preserved)")
+        for edits in [[(helper, b"\x90")], [(helper + 4, b"\x00\x00\x00\x00")]]:
+            _, _, features = Resolver(changed(image, edits), subset).run()
+            check(all(ok == (f not in affected) for f, ok in features.items()),
+                  f"getter {helper:#x}: changed fingerprint / literal target refuses exactly its consumers")
+    # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too.
+    _, _, features = Resolver(changed(image, [(0xB6D766, b"\xf5")]), subset).run()
+    check(not features["rules.player_nameplate"] and all(ok for f, ok in features.items() if f != "rules.player_nameplate"),
+          "changed nameplate square register refuses only the nameplate hook")
+
+
 def run(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     check(not tree.problems, side + " definition tree has no duplicate entries")
     image = Image(path)
     symbols, constants, features = Resolver(image, tree.doc).run()
     rules = {name: ok for name, ok in features.items() if name.startswith("rules.")}
-    required = {"rules." + name for name in ("fly", "zone", "cursor", "shroud", "glide", "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip")}
+    required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
+                                             "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip")}
     if side == "client":
-        required |= {"rules.healthbar_guard", "rules.camera_check"}
+        required |= {"rules.healthbar_guard", "rules.camera_check", "rules.player_compass", "rules.player_nameplate",
+                     "rules.player_near", "rules.player_near_extra"}
     check(required.issubset(rules), side + " defines every expected rules feature")
     for name, ok in rules.items():
         check(ok, side + " " + name + " resolves")
@@ -589,8 +764,11 @@ def run(side, path):
     check_noclip(side, image, tree.doc, symbols, constants)
     check_boundaries(side, image, tree.doc, symbols)
     check_cursor(side, image, tree.doc, symbols)
+    check_cursor_reported(side, image, tree.doc, symbols, constants)
+    check_cursor_failures(side, image, tree.doc, symbols, features)
     check_glide_stick(side, image, tree.doc, symbols, constants, features)
     check_glide_steer(side, image, tree.doc, symbols, constants, features)
+    check_view_ranges(side, path, image)
     if side == "client":
         check_guard_failures(image, tree.doc, symbols, constants)
 

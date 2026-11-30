@@ -627,6 +627,7 @@ Env make_env() {
     };
     e.entry_support = &nc_registry_supports;
     e.stack_guard = [](std::string* why) { return guard_set(true, why); };
+    e.level_guard = [](std::string* why) { return level_guard_set(true, why); };
     e.log = [](int level, const std::string& line) {
         if (level >= 2) LOGE("%s", line.c_str());
         else if (level == 1) LOGW("%s", line.c_str());
@@ -1159,6 +1160,7 @@ static std::vector<FrontEnd>& applied_fronts() {
 
 void bind_service() {
     if (!g_api) return;
+    set_op_warning_log([](const std::string& why) { LOGW("registry: %s; this operation was not applied", why.c_str()); });
     const auto* owner_hooks = static_cast<const KilnHooksApi*>(g_api->service(
         KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
     const KilnResult cleanup = bind_owner_cleanup(owner_hooks, g_owner, &runner());

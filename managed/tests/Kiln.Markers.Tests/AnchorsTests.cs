@@ -275,7 +275,7 @@ public sealed class AnchorsTests : MarkersFixture
         var r = await task;
         Assert.True(r.Ok);
         var s = Assert.Single(FakeMarkers.Specs);
-        Assert.Equal(new FakeSpec(77, 96, 4, "boss", 0, 0, 0, 0x101, 2.5f, 0, 0, 0xffffffff, 0, 0, "The Fell Thunderbrute"), s);
+        Assert.Equal(new FakeSpec(77, 104, 4, "boss", 0, 0, 0, 0x101, 2.5f, 0, 0, 0xffffffff, 0, 0, "The Fell Thunderbrute"), s);
         Assert.Contains("release_anchor 77 257", FakeMarkers.Calls);  // its own lease went after the set
         Assert.Equal(0, MarkerAnchors.Registered(77));
         // a refused capture stores nothing

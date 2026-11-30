@@ -85,6 +85,12 @@ internal static unsafe class UiCaps
                 ServiceCaps.LowerOff(Ui.World.OutlineCapability, CapabilityReason.ServiceOlder,
                     "kiln.render has no outlines (v1: an older kiln-core)");
         }
+        if (RenderNative.HasTextStyles)
+            Capabilities.Report("ui.text_styles", CapabilityState.Available);
+        else
+            Capabilities.Report("ui.text_styles", CapabilityState.Unavailable,
+                RenderNative.Available ? CapabilityReason.ServiceOlder : CapabilityReason.ServiceMissing,
+                RenderNative.Available ? "kiln.render has no text_styled (older than 0.2.0-dev.32.2)" : "kiln.render is not here");
         ReportThroughWalls();
     }
 

@@ -4,11 +4,11 @@
 import { expect, test } from "bun:test";
 import * as api from "../src/api/commands";
 import type { CommunityStatus } from "../src/api/commands";
-import { ago, errKind, sayLine } from "../src/community/state";
+import { ago, errKind, sayLine, sendsAnonymously } from "../src/community/state";
 import { rateText, statusWord, waitWords } from "../src/community/parts";
 
 const st = (p: Partial<CommunityStatus>): CommunityStatus => ({
-  shown: true, account: null, online: true, relay: "ok", presence: { on: false, discordRunning: false, showing: false }, notify: false, unread: 0, postsAsOf: null, ...p,
+  shown: true, account: null, online: true, relay: "ok", presence: { on: false, discordRunning: false, showing: false }, notify: false, unread: 0, postsAsOf: null, anonOff: false, ...p,
 });
 const me = { id: "1", name: "emberfox", member: true, tester: false };
 
@@ -36,7 +36,7 @@ test("ago is said roughly, as the rest of the launcher says it", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
   expect(ago("2026-11-18T11:59:30Z", now)).toBe("just now");
   expect(ago("2026-11-18T11:35:00Z", now)).toBe("25 minutes ago");
-  expect(ago("2026-11-18T11:00:00Z", now)).toBe("an hour ago");
+  expect(ago("2026-11-18T11:00:00Z", now)).toBe("1 hour ago");
   expect(ago("2026-11-17T10:00:00Z", now)).toBe("26 hours ago");
   expect(ago("2026-11-16T12:00:00Z", now)).toBe("2 days ago");
 });
@@ -107,4 +107,22 @@ test("the relay's sending limits are worded for the limit: the hour, the 24 hour
   expect(waitWords(89)).toBe("89 minutes");
   expect(waitWords(90)).toBe("2 hours");
   expect(waitWords(23 * 60 + 50)).toBe("24 hours");
+});
+
+
+test("reports without Discord use their own limits and never suggest answering here", () => {
+  expect(rateText({ limit: "hour", waitMin: 38 }, true)).toContain("2 reports were sent from your network");
+  expect(rateText({ limit: "day", waitMin: 300 }, true)).toContain("5 reports were sent from your network");
+  expect(rateText({ limit: "anonymous", waitMin: 300 }, true)).toContain("Kiln support has taken all the reports without a sign-in");
+  expect(rateText({ limit: "network", waitMin: 61 }, true)).toBe(rateText({ limit: "network", waitMin: 61 }));
+  expect(sendsAnonymously(null)).toBe(true);
+  expect(sendsAnonymously({ ...me, member: false })).toBe(true);
+  expect(sendsAnonymously(me)).toBe(false);
+  expect(sayLine(st({ unread: 1 }))).toContain("1 new reply from Kiln support");
+  expect(sayLine(st({ unread: 2 }), true)).toContain("2 new replies from Kiln support");
+});
+
+test("the privacy dialog includes reports sent without signing in", async () => {
+  const { PRIVACY_SECTIONS } = await import("../src/community/Privacy");
+  expect(PRIVACY_SECTIONS).toContainEqual(["anonTitle", ["anon"]]);
 });

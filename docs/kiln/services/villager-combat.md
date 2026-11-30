@@ -176,6 +176,12 @@ Kiln lets exactly one move him on a step:
 - **Kiln's own commands.** A `Fight` ends a `Follow`, `Stay` or `HoldAt` of his. While he fights, the game's commands
   (Kiln's `GoTo`, `Teleport`) are not taken: his worker does not run. A `Follow` or `Stay` started while he fights is not
   refused: its GoTo is not taken, but its catch-up (Kiln's teleport) still moves him, so stand him down first.
+  Since 0.2.0-dev.32.2, a `HoldAt` whose walks repeatedly end without progress raises
+  [`VillagerHoldUnreachableEvent`](npcs.md#a-spot-he-cannot-reach-since-020-dev322): the hold stays, and its owner chooses
+  whether to release him, change the spot or ignore it. Its read-only payload is `Villager`, `Spot`, `At`, `Owner`,
+  `Attempts` (three stalled walks) and `Reason` (`NoGround`, `InsideGround`, `NoPath`, from one ground ray after the
+  stalls). It is separate from `VillagerHoldMovedEvent`, which reports the game's teleports off a held spot. Stand him
+  down before expecting a `HoldAt` to walk him: the enemy brain, not the held villager's worker, moves a fighter.
 - **Back home.** After `Stand` (or a downing's `GoHome`) his routine resumes where he stands. Beyond his leash (bed radius
   + 1 m from home, 51 m for the game's villagers) the game takes him home with its own teleport; nearer, his routine walks
   him there.

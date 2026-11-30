@@ -62,6 +62,11 @@ Every member is optional (null: no opinion).
 | `BuildOutsideBases` | switch | the player is "near a building zone" everywhere: the hammer's "Needs a Flame Altar nearby" goes, the cursor's "outside a building zone" is lifted (this also opens the game's own fly mode, whose gate is the same zone test) | server + client |
 | `IgnoreNoBuildZones` | switch | the game's no-build zones (points of interest, dungeons, altars) lifted | server + client |
 | `IgnoreEnemiesNearby` | switch | "enemies nearby" lifted | server + client |
+| `IgnoreTooFarAway` | switch | cursor reach refusal lifted (since 0.2.0-dev.32.2) | server + client |
+| `IgnoreAreaOccupied` | switch | occupied area refusal lifted, including the collider query (since 0.2.0-dev.32.2) | server + client |
+| `IgnoreSurfaceAngle` | switch | unsuitable surface angle refusal lifted (since 0.2.0-dev.32.2) | server + client |
+| `IgnoreTerrainMaterial` | switch | unsuitable terrain material refusal lifted (since 0.2.0-dev.32.2) | server + client |
+| `BuildInWater` | switch | cursor inside water refusal lifted (since 0.2.0-dev.32.2) | server + client |
 | `BuildInShroud` | switch | "inside the Shroud" lifted | server + client |
 | `IgnoreBasePermissions` | switch | "no permission" (other players' bases) lifted; only when the server's rules.json allows it | server + client |
 | `KeepBuildsOutsideBases` | switch | placements outside bases kept in the save (Kiln.Build's regions); default: with `BuildOutsideBases` | server |
@@ -110,6 +115,12 @@ session state: nothing is saved, so a restart starts from the game's rules.
 `RuleScope.Cylinder(center, r, minY, maxY)`, and `.Only(player)` on an area. Areas are checked against player
 positions four times a second.
 
+The five additional placement waivers apply to the next cursor evaluation. Bits for occupied area and surface angle
+can also come from the player's client; the server reapplies its effective rules after merging those reported flags
+(`rules.cursor_reported`). `rules.cursor_occupied` clears the collider result after the earlier cursor hook. Unrelated
+refusals remain. The Creative preset and its menu effects are unchanged: these five waivers are opt-in mod rules,
+not new grants for everyone using Creative.
+
 ### Other API
 - `Rules.Status()`: which hooks are installed on this build and side (`Flight`, `BuildingZone`, `Placement`, `Costs`,
   `Mining`, `ShroudTimer`, `Gliding`, `GlideSteer`, `CharacterFlight`, `NoClip`), with counters (`FlyAllowed`, `ZoneForced`, `CursorCleared`, `CostsScaled`,
@@ -147,7 +158,8 @@ could name a preset too (an item that applies one while held, a quest reward of 
 
 ### The server's limits: `<configDir>/rules.json`
 `allowFlyAnywhere`, `allowBuildOutsideBases`, `allowIgnoreNoBuildZones`, `allowIgnoreEnemiesNearby`,
-`allowBuildInShroud`, `allowIgnoreBasePermissions` (**false** by default: other players' bases stay theirs),
+`allowIgnoreTooFarAway`, `allowIgnoreAreaOccupied`, `allowIgnoreSurfaceAngle`, `allowIgnoreTerrainMaterial`,
+`allowBuildInWater` (all true; since 0.2.0-dev.32.2), `allowBuildInShroud`, `allowIgnoreBasePermissions` (**false** by default: other players' bases stay theirs),
 `allowInvulnerable`, `allowWater`, `minBuildCost`, `maxDigDamage`, `maxHealthFloor`, `maxStaminaFloor`, `maxManaFloor`,
 `allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s),
 `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
@@ -180,6 +192,54 @@ was paid, not the game's prices.
   game's join check, for free.
 - Capabilities `rules.skill_cost` (the server half: kiln.skills' cost members and its PointsSpent, Reachable and
   NodeSet hooks) and `rules.skill_cost.client` (a game client with the skill screen's hook).
+
+## Player view distances
+
+Since 0.2.0-dev.32.2, a server mod can set three independent distances for each **viewer**. The rules of the player
+looking at the HUD apply, not the rules of the player whose mark or name is being drawn.
+
+| Rule | What it changes | Vanilla when unset |
+|---|---|---|
+| `PlayerRules.PlayerCompassDistance` | Other players' compass marks, using horizontal X/Z distance | 200 m |
+| `PlayerRules.PlayerNameplateDistance` | Other players' nameplate cutoff, using three-axis distance | 70 m |
+| `PlayerRules.PlayerNearDistance` | The UI's near-player flag (both update paths), using three-axis distance | 50 m |
+
+All three are nullable `float?` values in metres. **Null means no request**: when no active rule set specifies a
+value, the game keeps its vanilla distance. Values must be finite and in **(0, 100000]**; zero, negative values,
+NaN, infinity and larger values throw `ArgumentOutOfRangeException`. Zero does not mean "never show": the native
+ABI reserves it for vanilla. Invalid JSON values are reported as `JsonException` naming the member.
+
+The **smallest explicitly set value wins** across all applicable rule sets and scopes. Unset rules contribute
+nothing: a 500 m request can increase the 200 m compass range, and another rule asking for 100 m lowers it to 100 m.
+The three fields do not affect one another. They appear on `EffectiveRules`, participate in default/change detection,
+and are sent on the existing optional `kiln:rules` channel to that viewer's client. A hosting player's values are
+applied locally.
+
+```csharp
+// Server tick thread: farther compass marks and nameplates for this viewer only.
+RuleSet viewRange = Rules.Apply(viewer, new PlayerRules()
+    .WithPlayerCompassDistance(500)
+    .WithPlayerNameplateDistance(120)
+    .WithPlayerNearDistance(80), label: "viewer distances");
+
+// Null clears this set's requests; another active set may still supply distances.
+viewRange.Update(new PlayerRules());
+viewRange.Dispose();
+```
+
+The properties also support object initializers and `with`. Each `WithPlayer...Distance(null)` builder clears that
+request in the returned rules. JSON presets use `playerCompassDistance`, `playerNameplateDistance` and
+`playerNearDistance`; the same fields are editable in the `kiln:playerRules` preset registry.
+
+**What stays unchanged:** the shared **50 m inventory-transfer range**, the nameplate fade, other display eligibility
+checks, and the compass entry count. A client without Kiln, or an older client without these hooks, keeps vanilla
+distances. Missing hooks fail independently. On the client, capability `rules.view_ranges` is available when at least
+the compass or nameplate hook is installed; `Rules.Status().Detail` reports compass, nameplate, primary-near and
+additional-near hook states separately. A dedicated server has none of these display hooks.
+
+**Far-player data is not guaranteed.** The server may not send sufficiently distant players' data at all, or keep it
+current. Its replication relevance radius has not been established. Raising a display threshold does not establish
+that farther players will appear; real-client presentation and replication at enlarged distances remain unverified.
 
 ## Modular Creative effects
 

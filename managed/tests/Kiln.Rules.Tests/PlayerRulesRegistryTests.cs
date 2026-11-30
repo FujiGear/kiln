@@ -77,6 +77,28 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     [Fact]
+    public void ViewDistancesArePublishedAndResolvedPerPresetAndInvalidEditsKeepThePreset()
+    {
+        File.WriteAllText(Path.Combine(_dir, "view-ranges.json"),
+            """{"playerCompassDistance":500,"playerNameplateDistance":120,"playerNearDistance":80}""");
+        var original = RulesApi.Preset("view-ranges")!;
+        var given = JsonNode.Parse(_fake.Given)!["server:view-ranges"]!;
+        Assert.Equal(500f, given["playerCompassDistance"]!.GetValue<float>());
+        Assert.Equal(120f, given["playerNameplateDistance"]!.GetValue<float>());
+        Assert.Equal(80f, given["playerNearDistance"]!.GetValue<float>());
+        _fake.Entries = new JsonObject
+        {
+            ["server:view-ranges"] = new JsonObject { ["playerCompassDistance"] = 300f, ["playerNameplateDistance"] = 90f, ["playerNearDistance"] = 30f },
+        };
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        var changed = RulesApi.Preset("view-ranges")!;
+        Assert.Equal((300f, 90f, 30f), (changed.PlayerCompassDistance, changed.PlayerNameplateDistance, changed.PlayerNearDistance));
+        _fake.Entries["server:view-ranges"]!["playerCompassDistance"] = 0;
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);
+        Assert.Equal(original, RulesApi.Preset("view-ranges"));
+    }
+
+    [Fact]
     public void APresetReadsTheFreshFileAndRetriesARefusedPublication()
     {
         const string name = "builders-reload";
