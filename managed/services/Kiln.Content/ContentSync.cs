@@ -223,7 +223,6 @@ public static unsafe class ContentSync
     // parts: kiln.net drops a frame the game refused for 2 s, and a game can lose one (EMBER #2). Until then the server sends it
     // again (AnswerWait*, MaxSends) and sends the parts the client asks for (ResendMsg). All under the Sent lock.
     private static readonly Dictionary<uint, uint> Sent = new();      // peer -> state id whose every part kiln.net took
-    private static readonly Dictionary<uint, uint> Acked = new();     // peer -> state id it acknowledged last (under the Sent lock)
     private static readonly Dictionary<uint, (uint StateId, int Next)> Sending = new();  // peer -> parts sent so far
     private static readonly Dictionary<uint, Delivery> Deliveries = new();  // peer -> the served state on its way to it, or answered
     private const int PartsPerTick = 48;  // per peer and server tick (~1 s): about 380 KB/s with 8 KB parts
@@ -238,7 +237,7 @@ public static unsafe class ContentSync
         public DateTime HandedAt;
         public int Sends;
         public int Requests;
-        public bool GaveUp, Answered;
+        public bool GaveUp, Answered, Applied;
         public readonly SortedSet<ushort> Asked = new();
     }
 
@@ -280,9 +279,9 @@ public static unsafe class ContentSync
 
     /// <summary>The content state id a peer acknowledged last, or null (Kiln.Replication's item remap: a peer that has not
     /// acked the state served now lacks its Kiln-only items).</summary>
-    internal static uint? AckedStateOf(uint peer)
+    internal static uint? AckedStateOf(NetPeer peer)
     {
-        lock (Sent) return Acked.TryGetValue(peer, out var s) ? s : null;
+        lock (Sent) return Deliveries.TryGetValue(peer.Id, out var d) && ReferenceEquals(d.Peer, peer) && d.Applied ? d.StateId : null;
     }
 
     /// <summary>Server side: the content state being served, or null when none is (not a server, nothing exported yet):
@@ -514,7 +513,6 @@ public static unsafe class ContentSync
             }
             foreach (var gone in Sent.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sent.Remove(gone);
             foreach (var gone in Sending.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sending.Remove(gone);
-            foreach (var gone in Acked.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Acked.Remove(gone);
             foreach (var gone in Deliveries.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Deliveries.Remove(gone);
         }
     }
@@ -523,7 +521,6 @@ public static unsafe class ContentSync
     {
         Sent.Clear();
         Sending.Clear();
-        Acked.Clear();
         Deliveries.Clear();
     }
 
@@ -920,6 +917,13 @@ public static unsafe class ContentSync
 
     private static void OnAck(AckMsg a, NetContext ctx)
     {
+        if (_export is not { } current || current.StateId != a.StateId) return;
+        lock (Sent)
+        {
+            if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId != a.StateId) return;
+            d.Answered = true;
+            if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || OlderClientAppliedWhole(a, ctx.Sender);
+        }
         if (OlderClientAppliedWhole(a, ctx.Sender))
         {
             Log(LogLevel.Info, $"{ctx.Sender.Name}: content state {a.StateId:x8}: its older Kiln reports \"{a.Detail}\", " +
@@ -934,13 +938,6 @@ public static unsafe class ContentSync
         Log(a.Result is 0 or 2 or AckDeferred ? LogLevel.Info : LogLevel.Warn,
             $"{ctx.Sender.Name}: content state {a.StateId:x8} {what}: {a.Applied} change(s), {a.Reset} local reset, {a.Errors} error(s) in {a.Millis} ms" +
             (a.Detail.Length > 0 ? $"; {a.Detail}" : ""));
-        // any answer means its game has the state whole: it is not sent again (EMBER #2)
-        lock (Sent)
-        {
-            // an answer of an older state leaves the delivery of the one served now as it is
-            if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId == a.StateId)
-                DeliveryLocked(ctx.Sender, a.StateId, Clock()).Answered = true;
-        }
         if (a.Result == AckDeferred)
         {
             // held at the join: its world cannot run before it is let in, nor its registries load. Its apply then decides.
@@ -949,7 +946,6 @@ public static unsafe class ContentSync
         }
         if (a.Result is not (0 or 2))
         {
-            lock (Sent) Acked.Remove(ctx.Sender.Id);
             var required = RequiresBuffAdmission();
             if (ContentHolds.Remove(ctx.Sender.Id, out var refused))
             {
@@ -958,23 +954,16 @@ public static unsafe class ContentSync
             else if (required) NetAdmission.RefusePeer(ctx.Sender, a.Detail, "kiln.content");
             return;
         }
-        if (_export is not { } current || current.StateId != a.StateId) return;
         if (ContentHolds.Remove(ctx.Sender.Id, out var accepted)) accepted.End();
-        lock (Sent) Acked[ctx.Sender.Id] = a.StateId;
-        // docs/kiln/network.md "Clients without Kiln": only an ack of the state served now clears the client. An older one may
-        // lack a template added since; the current one is on its way to it.
-        if (_export is { } e && e.StateId == a.StateId) NetEngine.PeerHasDefinitions(ctx.Sender, e.KilnTemplates);
-        else Log(LogLevel.Info, $"{ctx.Sender.Name} (0x{ctx.Sender.Id:x}): content state {a.StateId:x8} is not the one served now ({(_export is { } c ? c.StateId.ToString("x8") : "none")}): its Kiln-only entities wait for that one");
+        NetEngine.PeerHasDefinitions(ctx.Sender, current.KilnTemplates);
     }
 
     /// <summary>Clears the clients whose last ack was of <paramref name="stateId"/>, now that it is known to cover
     /// <paramref name="templates"/> Kiln-only templates. Tick thread.</summary>
     private static void ClearAcked(uint stateId, uint templates)
     {
-        List<uint> ids;
-        lock (Sent) ids = Acked.Where(kv => kv.Value == stateId).Select(kv => kv.Key).ToList();
         foreach (var p in Network.Peers)
-            if (ids.Contains(p.Id) && p.State == NetPeerState.Ready) NetEngine.PeerHasDefinitions(p, templates);
+            if (p.State == NetPeerState.Ready && AckedStateOf(p) == stateId) NetEngine.PeerHasDefinitions(p, templates);
     }
 
     // ------------------------------------------------------------------------------------------------- client ----

@@ -140,7 +140,7 @@ public static class Peers
     {
         try
         {
-            return Acked(p.Id);
+            return Acked(p);
         }
         catch (Exception e) when (e is TypeLoadException or FileNotFoundException or TypeInitializationException)
         {
@@ -152,5 +152,5 @@ public static class Peers
     private static uint? Served() => ContentSync.Serving?.StateId;
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static uint? Acked(uint peer) => ContentSync.AckedStateOf(peer);
+    private static uint? Acked(NetPeer peer) => ContentSync.AckedStateOf(peer);
 }

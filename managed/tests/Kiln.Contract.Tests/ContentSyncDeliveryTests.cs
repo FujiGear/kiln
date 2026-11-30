@@ -275,7 +275,7 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
         var id = ContentSync.Status.StateId;
         Assert.Contains(Acks(), a => a.StateId == id && a.Result == 0);
-        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(id, ContentSync.AckedStateOf(peer));
         Assert.True(Lines("sending it again"));
 
         // answered: never again
@@ -344,11 +344,11 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         Round(25);
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
         var id = ContentSync.Status.StateId;
-        Assert.Null(ContentSync.AckedStateOf(peer.Id));
+        Assert.Null(ContentSync.AckedStateOf(peer));
 
         Later(11);
         Round(50);
-        Assert.Equal(id, ContentSync.AckedStateOf(peer.Id));
+        Assert.Equal(id, ContentSync.AckedStateOf(peer));
         Assert.Equal(2, Acks().Count(a => a.StateId == id && a.Result == 0));  // applied once, answered twice
         var parts = PartsSent();
         Later(120);
@@ -382,10 +382,32 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
         // the player leaves and joins again before the next server tick; the game gives the new connection the same id
         NetEngine.OnPeer(NetNative.PeerServer, false);
         NetEngine.OnPeer(Peer, false);
-        Join();
+        var returning = Join();
+        Assert.Null(ContentSync.AckedStateOf(returning));
+        ServerTick(26);
+        Assert.Null(ContentSync.AckedStateOf(returning)); // the returning player has not received any parts yet
         Round(26);
         Assert.True(PartsSent() > parts, "the new connection got no content state");
         Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+    }
+
+    [Fact]
+    public void A_late_refusal_for_an_older_state_does_not_revoke_the_current_ack()
+    {
+        var peer = Join();
+        _registryExport = State(40);
+        Round(25);
+        var oldState = ContentSync.Status.StateId;
+        _registryExport = State(40, seed: 8);
+        _registryGeneration++;
+        Round(50);
+        var current = ContentSync.Status.StateId;
+        Assert.NotEqual(oldState, current);
+
+        var late = new ContentSync.AckMsg(oldState, 3, 0, 0, 1, 0, "older state refused");
+        Assert.True(ContentChannel.SendToServer(late));
+        _loop.Pump();
+        Assert.Equal(current, ContentSync.AckedStateOf(peer));
     }
 
     [Fact]
