@@ -982,6 +982,11 @@ internal static unsafe class UiEngine
         }
     }
 
+    /// <summary>Whether <paramref name="modId"/> has anything in the Kiln menu's Settings: generated fields of a typed config, a page
+    /// of its own (Ui.AddConfigPage) or an action row (Ui.AddSettingsActions). The Settings directory lists such a mod and the Mods
+    /// page offers its Settings button; the route "owner:&lt;modId&gt;" opens its form. One definition: SettingsOwners.Has.</summary>
+    internal static bool HasSettingsFor(string modId) => SettingsOwners.Has(modId);
+
     /// <summary>The mods that added a page of their own with Ui.AddConfigPage (the Settings directory lists them).</summary>
     internal static IReadOnlyList<string> ConfigPageMods()
     {

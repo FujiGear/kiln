@@ -61,13 +61,30 @@ internal static class SettingsOwners
         return ids.ToArray();
     }
 
+    /// <summary>Whether the mod <paramref name="modId"/> has anything in Settings: a typed config (its generated fields), a page of
+    /// its own (Ui.AddConfigPage) or an action row (Ui.AddSettingsActions). The one definition the directory lists mods by and the
+    /// Mods page's Settings button asks (<see cref="UiEngine.HasSettingsFor"/>); "kiln" (Kiln's own settings) always has. Any
+    /// thread.</summary>
+    internal static bool Has(string modId)
+    {
+        if (string.IsNullOrEmpty(modId)) return false;
+        if (modId == KilnId) return true;
+        try
+        {
+            foreach (var f in Config.All)
+                if (f.ModId == modId) return true;
+        }
+        catch (Exception) { }
+        return UiEngine.ConfigPageMods().Contains(modId) || SettingsActions.Of(modId).Count > 0;
+    }
+
     /// <summary>The source of an owner id (a directory row, a route, a target "owner:&lt;id&gt;"); null when none has it.</summary>
     internal static ISettingsSource? Source(string id)
     {
         if (id == KilnId) return Kiln;
         if (id == GraphicsId) return GraphicsShown ? Graphics : null;
         var modId = id.StartsWith("mod:", StringComparison.Ordinal) ? id[4..] : id;
-        if (modId.Length == 0 || !ModIds().Contains(modId)) return null;
+        if (modId.Length == 0 || modId == KilnId || !Has(modId)) return null;
         lock (ModSources)
         {
             if (!ModSources.TryGetValue(modId, out var s)) ModSources[modId] = s = new ModSource(modId);

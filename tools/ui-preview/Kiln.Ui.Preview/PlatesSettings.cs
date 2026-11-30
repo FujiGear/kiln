@@ -115,6 +115,9 @@ internal static unsafe class PlatesSettings
     private static ConfigFile Register<T>(string id, string name, string folder) where T : class, new()
     {
         if (Config.Find(id) is { } done) return done;
+        // the scene's own values: never what an earlier run of the preview saved
+        try { File.Delete(Path.Combine(KilnPaths.Config, id + ".json")); }
+        catch (IOException) { }
         if (!Contexts.TryGetValue(id, out var mod))
             Contexts[id] = mod = HostAccess.CreateContext(new ModInfo(id, name, "1.0.0", folder) { Side = ModSide.Both }, (ulong)(900 + Contexts.Count), folder);
         var outer = HostAccess.Current;
@@ -167,8 +170,16 @@ internal static unsafe class PlatesSettings
         }
         page.Query = "";
         page.Inspected = inspected;
-        KilnShell.Nav.Open(ShellSection.Settings);
+        // the section shown (its root: the directory), then the shell opens on it as from code; the shell opens itself. The
+        // plate's field is the one the form remembers as focused (as after the player moved to it), so the inspector shows it
+        KilnShell.Nav.Go(ShellSection.Settings);
         KilnShell.Nav.PopToRoot();
+        if (owner is not null && inspected is not null)
+        {
+            KilnShell.Nav.Push("owner:" + owner);
+            KilnShell.Nav.Focused("field:" + inspected);
+            KilnShell.Nav.PopToRoot();
+        }
         KilnShell.Request(ShellSection.Settings, owner is null ? null : "owner:" + owner);
         r.Menu = true;
         Plates.Mouse(-1000, -1000, 0);  // the pointer away: the inspector shows the field the plate inspects

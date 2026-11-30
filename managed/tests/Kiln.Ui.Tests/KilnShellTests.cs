@@ -144,11 +144,10 @@ public sealed class PageTests
             var s = (ShellSection)i;
             var page = KilnShell.PageFor(s);
             Assert.Equal(s, page.Section);
-            // a section no page lane has landed for is hosted by today's page
+            // a page lane's page when it landed (its partial method), else today's page hosts the section
             if (KilnShell.Provided(s) is { } provided) Assert.Same(provided, page);
             else Assert.IsType<ShellLegacyPage>(page);
         }
-        Assert.IsType<PageSettings>(KilnShell.Provided(ShellSection.Settings));  // lane C3
     }
 
     [Fact]

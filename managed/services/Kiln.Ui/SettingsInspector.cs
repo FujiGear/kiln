@@ -77,6 +77,9 @@ internal sealed class SettingsInspector
         }
     }
 
+    // Laid out by hand from the panel's top at plate 16's places (the cogwheel's middle 76 units down, the rule at 127, the caption
+    // at 155, the name at 199, what it does from 250, a group caption 65 under the text before it and 55 under a pair, pairs 42
+    // apart); a last item makes the panel as tall as what it holds, so it scrolls.
     private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField? f, object? shown,
         Action<string, object> apply, Func<string, string, object?> typed)
     {
@@ -84,70 +87,78 @@ internal sealed class SettingsInspector
         var p = ui.Cursor;
         float x0 = p.WindowX + 35 * s, x1 = p.WindowX + p.WindowWidth - 35 * s - (p.ScrollMaxY > 0 ? 14 * s : 0);
         var w = x1 - x0;
-        var y = p.ScreenY + 30 * s;
+        var top = p.WindowY - p.ScrollY;
 
-        // the motif: the game's cogwheel over the panel's rings, a rule under it (style.css .motif)
+        // the motif: the game's cogwheel, a rule under it (style.css .motif)
         var cog = UiGameLook.ArtAt("icons.genericIcons.settings");
         if (cog is { State: UiArtState.Ready })
-            ui.NineSlice(cog, x0, y + 20 * s, x0 + 61 * s, y + 81 * s, t[UiToken.CaptionGold], UiLayer.Window, Stretched);
-        ui.DrawRect(UiLayer.Window, x0, y + 102 * s, x1, y + 103 * s, t[UiToken.Divider].WithAlpha(150));
-        y += 120 * s;
-        SettingsDraw.MoveTo(ui, x0, y);
+            ui.NineSlice(cog, x0, top + 46 * s, x0 + 61 * s, top + 107 * s, t[UiToken.CaptionGold], UiLayer.Window, Stretched);
+        ui.DrawRect(UiLayer.Window, x0, top + 127 * s, x1, top + 128 * s, t[UiToken.Divider].WithAlpha(150));
+        float y;
         if (f is null)
         {
-            SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, w);
+            y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.none"), GameTextStyle.UiBody, UiToken.Sub, x0, top + 150 * s, w, s);
+            End(ui, x0, y, s);
             return;
         }
-        SettingsDraw.Text(ui, t, x0, y, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption);
-        ui.Space(1, 30 * s);
-        SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, w);
-        ui.Space(1, 11 * s);
+        Centred(ui, t, x0, top + 155 * s, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption, null, s);
+        var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
+        y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s - titleLh / 2, w, s);
+        var bodyLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiBody, s);
+        var textEnd = y;
         if (f.Description is { Length: > 0 } about)
-        {
-            SettingsDraw.Paragraph(ui, t, about, GameTextStyle.UiBody, UiToken.Sub, x0, w);
-            ui.Space(1, 24 * s);
-        }
+            textEnd = SettingsDraw.Paragraph(ui, t, about, GameTextStyle.UiBody, UiToken.Sub, x0, y + 51 * s - (bodyLh + titleLh) / 2, w, s);  // 250 - 199
 
-        Divider(ui, x0, x1, KilnText.T("settingspage.inspector.value"), s);
-        foreach (var (k, v) in SettingsFacts.Value(f, shown)) Pair(ui, t, k, v, x0, x1, s);
-        Divider(ui, x0, x1, KilnText.T("settingspage.inspector.scope"), s);
-        foreach (var (k, v) in SettingsFacts.Scope(f)) Pair(ui, t, k, v, x0, x1, s);
-        if (f.Locked is { } locked)
-        {
-            ui.Space(1, 12 * s);
-            SettingsDraw.Paragraph(ui, t, locked, GameTextStyle.UiSecondary, UiToken.Sub, x0, w);
-        }
+        // VALUE: 65 under the last line's middle
+        var cy = textEnd - bodyLh / 2 + 65 * s;
+        SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.value"), s);
+        y = cy + 12 * s;
+        foreach (var (k, v) in SettingsFacts.Value(f, shown)) y = Pair(ui, t, k, v, x0, x1, y, s);
+        cy = y + 34 * s;
+        SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.scope"), s);
+        y = cy + 12 * s;
+        foreach (var (k, v) in SettingsFacts.Scope(f)) y = Pair(ui, t, k, v, x0, x1, y, s);
+        if (f.Locked is { } locked) y = SettingsDraw.Paragraph(ui, t, locked, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 12 * s, w, s);
         if (SettingsFacts.Pending(f) is { } active)
         {
-            // style.css #fieldinfo .pending: the badge, then what runs until the next launch
-            var py = ui.Cursor.ScreenY + 18 * s;
-            ui.PlaceNextWidget(x0, py, x0 + 136 * s, py + 30 * s);
+            // style.css #fieldinfo .pending: the badge, then what runs until the next launch, 62 under the last pair's middle
+            var py = y + 26 * s;
+            var bw = ui.MeasureStyledText(KilnText.T("settingspage.marker.restart"), GameTextStyle.UiMark).Width + 36 * s;
+            ui.PlaceNextWidget(x0, py, x0 + bw, py + 30 * s);
             ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn);
-            SettingsDraw.Text(ui, t, x0 + 150 * s, py + 4 * s, SettingsDraw.Fit(ui, active, GameTextStyle.UiSecondary, w - 150 * s),
-                GameTextStyle.UiSecondary, UiToken.Sub);
-            SettingsDraw.MoveTo(ui, x0, py + 48 * s);
+            Centred(ui, t, x0 + bw + 14 * s, py + 15 * s, SettingsDraw.Fit(ui, active, GameTextStyle.UiSecondary, w - bw - 14 * s),
+                GameTextStyle.UiSecondary, UiToken.Sub, s);
+            y = py + 30 * s;
         }
-        if (f.Error is { } error)
-        {
-            ui.Space(1, 12 * s);
-            SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, w);
-        }
-        if (f.Kind == SettingKind.Slider && f.Editable && (f.SoftMin || f.SoftMax)) Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w);
+        if (f.Error is { } error) y = SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, w, s);
+        if (f.Kind == SettingKind.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
 
         // the raw id, on demand (DESIGN.md: ids only in a raw "#" view)
-        ui.Space(1, 22 * s);
-        SettingsDraw.MoveTo(ui, x0, ui.Cursor.ScreenY);
+        y += 24 * s;
+        ui.PlaceNextWidget(x0, y, x0 + Math.Min(w, 260 * s), y + 30 * s);
         ui.CheckOption(KilnText.T("settingspage.inspector.raw") + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
-        if (_raw && f.RawId.Length > 0)
-        {
-            ui.Space(1, 6 * s);
-            SettingsDraw.Paragraph(ui, t, f.RawId, GameTextStyle.UiSecondary, UiToken.Muted, x0, w);
-        }
+        y += 30 * s;
+        if (_raw && f.RawId.Length > 0) y = SettingsDraw.Paragraph(ui, t, f.RawId, GameTextStyle.UiSecondary, UiToken.Muted, x0, y + 6 * s, w, s);
+        End(ui, x0, y, s);
+    }
+
+    // the panel's content ends at y (its scroll range)
+    private static void End(UiDraw ui, float x0, float y, float s)
+    {
+        SettingsDraw.MoveTo(ui, x0, y);
+        ui.Space(1, 24 * s);
+    }
+
+    // one line of a style with its middle at cy
+    private static void Centred(UiDraw ui, UiTokens t, float x, float cy, string text, GameTextStyle style, UiToken? ink, float s)
+    {
+        var h = ui.MeasureStyledText(text, style).Height;
+        SettingsDraw.Text(ui, t, x, cy - h / 2, text, style, ink);
     }
 
     // A slider whose range only ends the slider: a value past it is typed here (ConfigScreens.TryNumber decides).
-    private void Exact(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f, object? shown,
-        Action<string, object> apply, Func<string, string, object?> typed, float x0, float w)
+    private float Exact(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f, object? shown,
+        Action<string, object> apply, Func<string, string, object?> typed, float x0, float w, float y)
     {
         var s = ctx.Scale;
         if (_exactKey != owner.Id + "/" + f.Key)
@@ -156,11 +167,8 @@ internal sealed class SettingsInspector
             _exact = SettingsText.Value(f, shown).Replace(f.Unit, "", StringComparison.Ordinal);
             _exactError = null;
         }
-        ui.Space(1, 18 * s);
-        SettingsDraw.Text(ui, t, x0, ui.Cursor.ScreenY, KilnText.T("settingspage.inspector.exact"), GameTextStyle.UiSecondary, UiToken.Sub);
-        ui.Space(1, 28 * s);
-        var y = ui.Cursor.ScreenY;
-        ui.PlaceNextWidget(x0, y, x0 + Math.Min(w, 220 * s), y + 47 * s);
+        y = SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.inspector.exact"), GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 18 * s, w, s);
+        ui.PlaceNextWidget(x0, y + 6 * s, x0 + Math.Min(w, 220 * s), y + 53 * s);
         ui.TextBox("##exact", ref _exact, "", 32, new UiWidgetOptions { Error = _exactError });
         var st = ui.LastWidget;
         if (st.Active) ctx.HoldKeys();
@@ -173,39 +181,32 @@ internal sealed class SettingsInspector
             }
             else _exactError = KilnText.T("settingspage.inspector.exact_refused");
         }
-        SettingsDraw.MoveTo(ui, x0, y + (_exactError is null ? 52 : 74) * s);
+        return y + (_exactError is null ? 53 : 75) * s;
     }
 
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
 
-    private static void Divider(UiDraw ui, float x0, float x1, string caption, float s)
+    // a key / value pair over a hairline, 42 units (the value right-aligned, wrapped to 70 % of the width when long); answers
+    // where it ends
+    private static float Pair(UiDraw ui, UiTokens t, string key, string value, float x0, float x1, float y, float s)
     {
-        ui.Space(1, 6 * s);
-        var y = ui.Cursor.ScreenY;
-        ui.PlaceNextWidget(x0, y, x1, y + 24 * s);
-        ui.SectionDivider(caption);
-        SettingsDraw.MoveTo(ui, x0, y + 30 * s);
-    }
-
-    // a key / value pair over a hairline (the value right-aligned, wrapped to two thirds of the width when long)
-    private static void Pair(UiDraw ui, UiTokens t, string key, string value, float x0, float x1, float s)
-    {
-        var y = ui.Cursor.ScreenY;
         var maxW = (x1 - x0) * 0.7f;
-        var lines = SettingsText.Wrap(value, maxW, l => ui.MeasureStyledText(l, GameTextStyle.UiBody).Width);
-        var lh = ui.MeasureStyledText("Ag", GameTextStyle.UiBody).Height;
-        var h = Math.Max(42 * s, lines.Count * lh + 16 * s);
+        var lines = SettingsText.Wrap(value, maxW, l => ui.MeasureStyledText(l, GameTextStyle.UiControl).Width);
         if (lines.Count <= 1)
         {
-            ui.PlaceNextWidget(x0, y, x1, y + h);
+            ui.PlaceNextWidget(x0, y, x1, y + 42 * s);
             ui.ValueRow(key, value);
-            SettingsDraw.MoveTo(ui, x0, y + h);
-            return;
+            return y + 42 * s;
         }
-        SettingsDraw.Text(ui, t, x0, y + 8 * s, key, GameTextStyle.UiBody, UiToken.Sub);
+        var lh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiControl, s);
+        var h = Math.Max(42 * s, lines.Count * lh + 16 * s);
+        Centred(ui, t, x0, y + 21 * s, key, GameTextStyle.UiControl, UiToken.Sub, s);
         for (var i = 0; i < lines.Count; i++)
-            SettingsDraw.Text(ui, t, x1, y + 8 * s + i * lh, lines[i], GameTextStyle.UiBody, UiToken.Ink, TextAlign.Right);
-        ui.DrawRect(UiLayer.Window, x0, y + h - 1, x1, y + h, t[UiToken.Rule]);
-        SettingsDraw.MoveTo(ui, x0, y + h);
+        {
+            var lw = ui.MeasureStyledText(lines[i], GameTextStyle.UiControl).Width;
+            Centred(ui, t, x1 - lw, y + 21 * s + i * lh, lines[i], GameTextStyle.UiControl, UiToken.Ink, s);
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + h - 1, x1, y + h, t[UiToken.Rule].WithAlpha(102));
+        return y + h;
     }
 }

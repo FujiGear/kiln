@@ -614,6 +614,10 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
+    public void The_shell_hosts_this_page_in_Settings() =>
+        Assert.IsType<PageSettings>(KilnShell.Provided(ShellSection.Settings));
+
+    [Fact]
     public void The_page_opens_an_owner_by_target_and_back_goes_to_the_directory()
     {
         var nav = new ShellNav();
@@ -626,13 +630,33 @@ public sealed class SourceTests : IDisposable
         Assert.True(page.Open("owner:kiln", ctx));                     // another owner: the directory, then it
         Assert.Equal(1, nav.Depth);
         Assert.Equal("owner:kiln", nav.Route);
-        Assert.False(page.Open("owner:no-such-mod", ctx));
         Assert.False(page.Open("engine:kiln", ctx));
+        Assert.Equal("owner:kiln", nav.Route);                         // not a Settings target: the form stays
         Assert.False(page.Back(ctx));                                  // the shell pops the form
         Assert.Equal(ShellBackStep.Popped, nav.Back(false, false, true));
         Assert.Equal("", nav.Route);
         Assert.Equal("owner:kiln", nav.Remembered(ShellSection.Settings, ""));  // ... and focuses the row of the owner it showed
         Assert.Null(PageSettings.OwnerOf(""));
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        Assert.False(page.Open("owner:no-such-mod", ctx));             // an owner that is gone: the directory, not a stale form
+        Assert.Equal("", nav.Route);
+    }
+
+    [Fact]
+    public void One_definition_says_whether_a_mod_has_anything_in_Settings()
+    {
+        Assert.True(UiEngine.HasSettingsFor(Mod));                      // a typed config
+        Assert.True(UiEngine.HasSettingsFor("kiln"));
+        Assert.False(UiEngine.HasSettingsFor("lantern-keeper"));
+        Assert.False(UiEngine.HasSettingsFor(""));
+        using (UiApi.AddSettingsActions("lantern-keeper", new UiSettingsActions { Buttons = [new("Relight", () => { })] }))
+        {
+            Assert.True(UiEngine.HasSettingsFor("lantern-keeper"));     // an action row
+            Assert.NotNull(SettingsOwners.Source("lantern-keeper"));
+        }
+        Assert.False(UiEngine.HasSettingsFor("lantern-keeper"));
+        Assert.Null(SettingsOwners.Source("lantern-keeper"));
+        Assert.DoesNotContain(SettingsOwners.All(), o => o.Id == "lantern-keeper");
     }
 }
 
