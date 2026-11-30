@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "recipes": {
+    "add": [
+      { "guid": "0000c004-0000-4000-8000-000000000001", "name": "Fx_Hand_Tab", "station": "hand", "menuGroup": "0x00000000/8c91ca52-be38-468c-ae74-bc6a5ffab28e", "trackCrafted": true, "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
+      { "guid": "0000c004-0000-4000-8000-000000000002", "name": "Fx_Oven_Menu", "station": "0x1ee9f0bf", "menu": "0x1ee9f0bf", "menuGroup": "0x1ee9f0bf/8c91ca52-be38-468c-ae74-bc6a5ffab28e/dc3627f7-773c-416c-a8c4-6e27a75eb1e1", "trackCrafted": false, "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
+      { "guid": "0000c004-0000-4000-8000-000000000003", "name": "Fx_Own_Workshop", "station": "workshop:0000c004-0000-4000-8000-0000000000aa", "stationItem": "Material_Fixture_Logs", "menu": "0x1ee9f0bf", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
+      { "guid": "0000c004-0000-4000-8000-000000000004", "name": "Fx_Props", "base": "Recipe_Fixture_Smelter_Bar", "props": [ { "id": 2864434397, "index": 3 } ], "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
+      { "guid": "0000c004-0000-4000-8000-000000000005", "name": "Fx_Bad_Menu_Keys", "station": "hand", "menu": "oven", "menuGroup": "0x1ee9f0bf", "trackCrafted": "yes", "stationItem": "Material_Fixture_Logs", "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] },
+      { "guid": "0000c004-0000-4000-8000-000000000006", "name": "Fx_Bad_Props", "station": "hand", "props": [ { "id": 1, "index": 64 } ], "inputs": [ { "item": "Material_Fixture_Logs", "count": 1 } ], "outputs": [ { "item": "Material_Fixture_Twigs", "count": 1 } ] }
+    ]
+  }
+}

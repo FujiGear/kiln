@@ -1193,6 +1193,17 @@
         "**/content/*.json"
       ],
       "forms": [
+        "id"
+      ],
+      "pointer": "/recipes/add/*/menu",
+      "schema": "content-pack.schema.json",
+      "section": "workshops"
+    },
+    {
+      "files": [
+        "**/content/*.json"
+      ],
+      "forms": [
         "name",
         "id",
         "guid"
@@ -1247,6 +1258,19 @@
       "pointer": "/recipes/add/*/station",
       "schema": "content-pack.schema.json",
       "section": "workshops"
+    },
+    {
+      "files": [
+        "**/content/*.json"
+      ],
+      "forms": [
+        "name",
+        "id",
+        "guid"
+      ],
+      "pointer": "/recipes/add/*/stationItem",
+      "schema": "content-pack.schema.json",
+      "section": "items"
     },
     {
       "files": [
