@@ -242,6 +242,58 @@ void snapshot_tests() {
               got == json::array({3000, 3000}),
           "a fresh attempt must certify the complete edited result");
 
+    // review of Codex R5-08: a store lock that counts its takers (StoreMutex::acquisitions). A stream that no other taker of
+    // the lock came between is one snapshot, as the copy made under the lock was (every writer of the store holds it): its
+    // values are not walked again under one long hold. A taker in between (a writer, or a conversion's own read of the
+    // store) still has them verified together.
+    struct CountedMutex {
+        bool held = false;
+        uint64_t taken = 0;
+        void lock() {
+            CHECK(!held, "store lock was held across conversion");
+            held = true;
+            ++taken;
+        }
+        void unlock() { held = false; }
+        uint64_t acquisitions() const { return taken; }
+    } counted;
+    resource = long_levels(2000);
+    got.clear();
+    kc::g_read_bytes = 0;
+    CHECK(stream_resource(store, borrow, tmpl.name, column, keep, &out, &listed, &why, nullptr) == StreamResult::Ok && got.size() == 2000,
+          "a lock that does not count its takers: the column is verified");
+    const size_t verified_bytes = kc::g_read_bytes;
+    got.clear();
+    kc::g_read_bytes = 0;
+    CHECK(stream_resource(counted, borrow, tmpl.name, column, keep, &out, &listed, &why, nullptr) == StreamResult::Ok && got.size() == 2000 &&
+              got.back() == 2999 && kc::g_read_bytes * 2 == verified_bytes,
+          "a stream nobody else locked the store between walks its values once");
+    const Each locked_read = [&](json&& x) {
+        const std::lock_guard reader(counted);
+        got.push_back(std::move(x));
+        return true;
+    };
+    got.clear();
+    kc::g_read_bytes = 0;
+    CHECK(stream_resource(counted, borrow, tmpl.name, column, locked_read, &out, &listed, &why, nullptr) == StreamResult::Ok &&
+              got.size() == 2000 && kc::g_read_bytes == verified_bytes,
+          "a taker of the lock between the holds (no edit): verified, and it holds");
+    const Each locked_edit = [&](json&& x) {
+        const std::lock_guard writer(counted);
+        if (got.empty()) {
+            const uint32_t new_max = 3000;
+            std::memcpy(resource.data() + 68, &new_max, sizeof new_max);
+        }
+        got.push_back(std::move(x));
+        return true;
+    };
+    got.clear();
+    out = "untouched";
+    CHECK(stream_resource(counted, borrow, tmpl.name, column, locked_edit, &out, &listed, &why, nullptr) == StreamResult::Changed &&
+              out == "untouched",
+          "a writer between the holds: verified, and the mixed column is not certified");
+    resource = long_levels(2);
+
     // Moving the backing allocation must stop before the old decoder can touch the old cursor.
     size_t reads_before_move = 0;
     const Each move = [&](json&&) {

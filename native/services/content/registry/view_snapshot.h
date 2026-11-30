@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <concepts>
+#include <cstdint>
 #include <mutex>
 
 #include "../../../core/src/services/boot_gamedata.h"
@@ -72,6 +74,10 @@ private:
 // a reference can take another view's listing lock. Before resuming, re-borrow the resource so
 // the walk cannot keep reading a displaced span. Verify the decoded prefix and its stopping
 // condition in one store hold to catch in-place edits that interleaved with conversion.
+// A mutex that counts its acquisitions (StoreMutex::acquisitions) skips that second walk when no
+// other thread took the lock between this read's holds: every writer of the store holds it, so the
+// values are one snapshot, as the copy made under the lock was, and no hold lasts the whole list
+// (review of Codex R5-08: 2,000 values held the lock 0.12 ms in the second walk, 20,000 1.2 ms).
 template <class Mutex, class Borrow, class Decode>
 StreamResult stream_resource(Mutex& mutex, const Borrow& borrow, const std::string& type, const Decode& decode, const Each& each,
                              json* out, bool* listed, std::string* why, Budget* budget) {
@@ -97,6 +103,10 @@ StreamResult stream_resource(Mutex& mutex, const Borrow& borrow, const std::stri
     const ResourceSpan source = borrow(why);
     if (!source.data) return StreamResult::Failed;
 
+    constexpr bool counted = requires(const Mutex& m) { { m.acquisitions() } -> std::convertible_to<uint64_t>; };
+    uint64_t taken = 0;
+    bool shared = !counted;  // another thread may have held the lock between this read's holds
+    if constexpr (counted) taken = mutex.acquisitions();
     bool changed = false, stopped = false;
     walk(source, observed, [&](json&& value) {
         ++observed.count;
@@ -107,13 +117,18 @@ StreamResult stream_resource(Mutex& mutex, const Borrow& borrow, const std::stri
             stopped = !each(std::move(value));
         }
         lock.lock();
+        if constexpr (counted) {
+            const uint64_t now = mutex.acquisitions();
+            shared = shared || now != taken + 1;  // a nested hold (the thread had it already) counts none: shared too
+            taken = now;
+        }
         std::string ignored;
         changed = source != borrow(&ignored);
         return !stopped && !changed;
     });
     if (changed) return StreamResult::Changed;
 
-    if (observed.count) {
+    if (observed.count && shared) {
         Read verified;
         verified.guard = initial;
         std::string ignored;

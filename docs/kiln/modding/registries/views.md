@@ -275,8 +275,9 @@ declared registry changing, before its report is published) or published and no 
 call reads the game's values again.
 
 Advanced list and column reads decode the requested values under the content store lock and convert each value with
-the lock released. The reader verifies the decoded values together before returning them. If the resource changes
-during conversion, the reader discards the partial result and retries once. A resource that changes again is reported
+the lock released. When another thread took the lock while a value was converted, the reader verifies the decoded
+values together before returning them (else they are one snapshot already: every writer of the store holds that
+lock). If the resource changes during conversion, the reader discards the partial result and retries once. A resource that changes again is reported
 as unavailable for that field. An unreadable byte encountered during a streamed list read also refuses the field.
 A pack callback running under the content store lock can read views after the lock is released.
 
