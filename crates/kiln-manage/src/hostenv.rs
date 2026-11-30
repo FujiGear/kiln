@@ -209,7 +209,9 @@ where
             out.push((name.clone(), None));
             continue;
         }
-        let entries: Vec<&[u8]> = value.as_bytes().split(|b| *b == b':').collect();
+        // The Linux dynamic loader accepts additional separators for these two variables.
+        let entries: Vec<&[u8]> = value.as_bytes().split(|b| *b == b':' || (name == "LD_PRELOAD" && *b == b' ')
+            || (name == "LD_LIBRARY_PATH" && *b == b';')).collect();
         if !entries.iter().any(|e| image.owns(e)) { continue; }
         let mut kept: Vec<&[u8]> = entries.into_iter().filter(|e| !image.owns(e)).collect();
         while kept.last().is_some_and(|e| e.is_empty()) { kept.pop(); }
@@ -471,6 +473,22 @@ mod tests {
         // what has nothing of the AppImage is not touched
         assert_eq!(of(&c, "HOME"), None);
         assert_eq!(of(&c, "LANG"), None);
+    }
+
+    #[test]
+    fn preload_keeps_host_libraries_around_a_space_separated_mount_entry() {
+        let env = vars(&[("APPDIR", M1), ("LD_PRELOAD",
+            "/usr/lib/overlay.so /tmp/.mount_kiln_lKoobjE/usr/lib/helper.so:/usr/lib/tracer.so")]);
+        assert_eq!(after(&env, &changes(env.clone()), "LD_PRELOAD").as_deref(),
+                   Some("/usr/lib/overlay.so:/usr/lib/tracer.so"));
+    }
+
+    #[test]
+    fn library_path_keeps_host_directories_around_a_semicolon_separated_mount_entry() {
+        let env = vars(&[("APPDIR", M1), ("LD_LIBRARY_PATH",
+            "/opt/host libs;/tmp/.mount_kiln_lKoobjE/usr/lib:/usr/local/lib")]);
+        assert_eq!(after(&env, &changes(env.clone()), "LD_LIBRARY_PATH").as_deref(),
+                   Some("/opt/host libs:/usr/local/lib"));
     }
 
     #[test]
