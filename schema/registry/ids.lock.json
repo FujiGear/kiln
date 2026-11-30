@@ -2782,7 +2782,7 @@
     },
     "abilities": {
       "id": 11,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -2790,6 +2790,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -2882,6 +2885,341 @@
           "readOnly": false,
           "min": 0,
           "max": 600
+        },
+        "releases": {
+          "id": 10,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "releases[].time": {
+          "id": 11,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "hits": {
+          "id": 12,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "hits[].time": {
+          "id": 13,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "hits[].duration": {
+          "id": 14,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "costs": {
+          "id": 15,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "costs[].time": {
+          "id": 16,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "costs[].ignore": {
+          "id": 17,
+          "since": "0.1.2",
+          "kind": "flags",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "stamina",
+            "mana",
+            "fuel",
+            "fuelCharges",
+            "specialAbility"
+          ]
+        },
+        "costs[].stamina": {
+          "id": 18,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "costs[].mana": {
+          "id": 19,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "costs[].fuel": {
+          "id": 20,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "costs[].fuelCharges": {
+          "id": 21,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "costs[].specialAbility": {
+          "id": 22,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -2147483648,
+          "max": 2147483647
+        },
+        "buffs": {
+          "id": 23,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "buffs[].time": {
+          "id": 24,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "buffs[].duration": {
+          "id": 25,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "sounds": {
+          "id": 26,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "sounds[].time": {
+          "id": 27,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "effects": {
+          "id": 28,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "effects[].time": {
+          "id": 29,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "shakes": {
+          "id": 30,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "shakes[].time": {
+          "id": 31,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "noises": {
+          "id": 32,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "noises[].time": {
+          "id": 33,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "impulses": {
+          "id": 34,
+          "since": "0.1.2",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "struct",
+          "maxItems": 4096
+        },
+        "impulses[].time": {
+          "id": 35,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "impulses[].duration": {
+          "id": 36,
+          "since": "0.1.2",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 9223372036
+        },
+        "impulses[].upright.x": {
+          "id": 37,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "impulses[].upright.y": {
+          "id": 38,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "impulses[].upright.z": {
+          "id": 39,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "impulses[].oriented.x": {
+          "id": 40,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "impulses[].oriented.y": {
+          "id": 41,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "impulses[].oriented.z": {
+          "id": 42,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         }
       },
       "retired": {}

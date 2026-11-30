@@ -174,11 +174,19 @@ TreeView world() {
     auto seq = [&](int n, const std::string& name, json events) {
         v.add("keen::actor::ActorSequenceResource", g(n), {{"resourceId", g(n)}, {"subSequences", json::array({{{"name", name}, {"length", 2.0}, {"events", events}}})}});
     };
+    // dev.32.2 (reg-abilities): the cast's events of each kind as lists: a payment with an ignore mask and a mana cost of its own, one
+    // without; a buff event with its own buff time; an impulse with its two pushes; the other entry's hit with its impact's lifetime
     seq(620, "Attack_Player_Staff_FixedAnim_Fireball_fast",
         json::array({{{"$type", "VfxNotifierEvent"}, {"time", 0.63}}, {{"$type", "SpawnEntityEvent"}, {"time", 0.65}},
-                     {{"$type", "PayUsageCost"}, {"time", 0.65}}, {{"$type", "PayUsageCost"}, {"time", 0.65}}, {{"$type", "SpawnEntityEvent"}, {"time", 0.9}}}));
+                     {{"$type", "PayUsageCost"}, {"time", 0.65}, {"ignoreCostMask", json::array({"Mana"})},
+                      {"impactValues", {{"0xaf236ece", {{"$config", "Sint32ImpactConfig"}, {"value", 55}}}}}},
+                     {{"$type", "PayUsageCost"}, {"time", 0.65}, {"ignoreCostMask", json::array()}, {"impactValues", json::object()}},
+                     {{"$type", "ApplyBuffEvent"}, {"time", 0.7}, {"impactValues", {{"0xbee6d4a9", {{"$config", "TimeImpactConfig"}, {"value", 4.0}}}}}},
+                     {{"$type", "ImpulseEvent"}, {"time", 0.3}, {"duration", 0.15}, {"uprightImpulse", {{"x", 0.0}, {"y", 0.5}, {"z", 0.0}}},
+                      {"orientedImpulse", {{"x", 0.0}, {"y", 0.0}, {"z", -1.5}}}},
+                     {{"$type", "SpawnEntityEvent"}, {"time", 0.9}}}));
     seq(621, "npc_turn", json::array());
-    seq(602, "NPC_Turn", json::array({{{"$type", "SpawnImpact"}, {"time", 0.25}}}));  // the same name in another case: a clash
+    seq(602, "NPC_Turn", json::array({{{"$type", "SpawnImpact"}, {"time", 0.25}, {"duration", 0.4}}}));  // the same name in another case: a clash
     v.add("keen::BalancingTable", kBalance,
           {{"experienceNeedPerLevel", json::array({1000, 2000, 3000, 4000, 5000})}, {"playerLevelCap", 50}, {"genericWeaponSeed", 10.0}, {"powerCreepWeapon", 0.15},
            {"armorSetup", {{"offset", 23.0}, {"gradient", 15.0}}}, {"flameLevelMax", 2}, {"altarsPerFlameLevel", json::array({1, 2, 3})},
@@ -327,6 +335,28 @@ void values(const std::string& dir) {
     check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.release") == Value::number(0.65), "eventTime: the first spawn's time");
     check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.cost") == Value::number(0.65), "eventTime: the first payment's time");
     check(f.val("abilities", "game:npc_turn~0000025a", "timing.hit") == Value::number(0.25), "eventTime of the other entry");
+    // dev.32.2 (reg-abilities): each event of a kind as a list in the game's order ("[<Type>#*]"), its leaves from the event
+    {
+        const std::string fb = "game:attack_player_staff_fixedanim_fireball_fast";
+        const Value rel = f.val("abilities", fb, "releases");
+        check(rel.text_of() == "[{\"time\":0.65},{\"time\":0.9}]", "abilities.releases: every spawn in the game's order: " + rel.text_of());
+        const Value cost = f.val("abilities", fb, "costs");
+        check(cost.kind == Value::List && cost.list.size() == 2 && cost.list[0].leaf("ignore") && cost.list[0].leaf("ignore")->text_of() == "[\"mana\"]" &&
+                  cost.list[0].leaf("mana") && *cost.list[0].leaf("mana") == Value::number(55) && cost.list[0].leaf("stamina")->kind == Value::None &&
+                  cost.list[1].leaf("mana")->kind == Value::None && cost.list[1].leaf("ignore")->text_of() == "[]" && *cost.list[1].leaf("time") == Value::number(0.65),
+              "abilities.costs: the ignore mask by Kiln names, a cost of the event's own, null without one: " + cost.text_of());
+        const Value buff = f.val("abilities", fb, "buffs");
+        check(buff.kind == Value::List && buff.list.size() == 1 && *buff.list[0].leaf("duration") == Value::number(4.0) && *buff.list[0].leaf("time") == Value::number(0.7),
+              "abilities.buffs: the event's own buff time: " + buff.text_of());
+        const Value imp = f.val("abilities", fb, "impulses");
+        check(imp.kind == Value::List && imp.list.size() == 1 && *imp.list[0].leaf("upright.y") == Value::number(0.5) &&
+                  *imp.list[0].leaf("oriented.z") == Value::number(-1.5) && *imp.list[0].leaf("duration") == Value::number(0.15),
+              "abilities.impulses: the two pushes and the duration: " + imp.text_of());
+        check(f.val("abilities", fb, "hits").text_of() == "[]" && f.val("abilities", fb, "effects").text_of() == "[{\"time\":0.63}]",
+              "an ability without an event of a kind: an empty list; " + f.val("abilities", fb, "hits").text_of());
+        check(f.val("abilities", "game:npc_turn~0000025a", "hits").text_of() == "[{\"duration\":0.4,\"time\":0.25}]",
+              "abilities.hits: a hit's impact lifetime: " + f.val("abilities", "game:npc_turn~0000025a", "hits").text_of());
+    }
     {
         std::string w;
         const auto* ab = f.m->entries("abilities", &w);
@@ -536,6 +566,13 @@ void live_event_times(const std::string& dir) {
     auto cost = m.value("abilities", 0, "timing.cost", &why);
     check(cost && cost->as_double() > 0.3999 && cost->as_double() < 0.4001, "live: the first payment's time: " + why);
     check(!m.value("abilities", 0, "timing.hit", &why), "live: no impact: no value");
+    // dev.32.2: every event of the qualified type, in the game's order (the other namespace's spawn is none of them)
+    auto rels = m.value("abilities", 0, "releases", &why);
+    check(rels && rels->kind == Value::List && rels->list.size() == 2 && rels->list[1].leaf("time") && rels->list[1].leaf("time")->as_double() > 0.8999 &&
+              rels->list[1].leaf("time")->as_double() < 0.9001,
+          "live: abilities.releases are the two keen::actor::SpawnEntityEvent: " + why + (rels ? " " + rels->text_of() : ""));
+    auto costs = m.value("abilities", 0, "costs", &why);
+    check(costs && costs->kind == Value::List && costs->list.size() == 1, "live: abilities.costs: the one payment: " + why);
 }
 void byte_array_bounds(const std::string&) {
     std::vector<uint8_t> bytes(65560, 7);

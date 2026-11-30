@@ -1030,3 +1030,73 @@ the answer, and the five constants kiln.combat checks at its load (`target_arg` 
 0x30, `applied` 1). Lab (docs/kiln/services/combat.md "Shelter", lab results): a real spider spit's ImpactHierarchy root is the
 spider, so the shelter judges its poison by the spider; the spit itself was not seen on a sheltered player (with the aggro part
 on, the spider did not attack the bot while it was sheltered).
+
+## 14. Abilities beyond timing: later events, impulses, durations, costs (dev.32.2 reg-abilities; server f0d824be, build 26430253; client 5d9ef2f1, build 26430625) **[dis] [data]**
+Evidence for `regmap/common/abilities.json`'s event lists (abilities 0.1.2: `releases`, `hits`, `costs`, `buffs`, `sounds`, `effects`,
+`shakes`, `noises`, `impulses`; Jace's report Appendix A, Abilities). Static: capstone and Ghidra over read-only copies of both
+exes (never run); the 2,157 sequences decoded offline with tools/kfc from the lab base install's KFC. Every client function named
+here is the server's twin, byte for byte with rel32 and rip displacements masked. Scratch: `out/reg-abilities/` (decomp, re).
+
+**Later events [dis] [data].** The window walker (S `0x34620`, C `0x217680`) walks a sub-sequence's events in the list's order and
+hands a consumer every event whose `time` is in the step's window (`[start, end)`). Every consumer of the registry's kinds passes
+0 as its fourth argument (spans off: S `0x4569f` spawn, `0x45408` cost, `0x75caf` buff, `0x780ee` shake, `0x79d61` sound and
+noise, `0x7e6ea` locomotion), so an event of these kinds fires once when its time comes, whatever its `duration`; its duration
+is the consumer's to read (below). An event's identity is its kind and its place among the events of that kind: no event of these
+kinds has a name, and of the 89 event types only `SpawnImpact`, `CameraSpanEvent` and `SetOpportunity` carry a GUID. The registry
+addresses the k-th event of a kind in the game's own order (kiln.gamedata's `[<Type>#<k>]`, resolved over the store's original
+events header as the timing fields are, P60), and every such event is read at each playback: **read now** on both sides (the
+client runs the same actor programs for the actors it simulates itself, its player among them).
+First parts (the registry's entries) with more than one event of a kind, and with one at a later moment than the first:
+releases 139 / 111 of 418, hits 218 / 144 of 442, costs 37 / 11 of 152, buffs 7 / 7 of 106, sounds 726 / 703, effects 429 / 342,
+shakes 36 / 34, noises 65 / 65, impulses 4 / 1 of 19 (most in one part: 40 releases, 39 hits, 20 costs, 51 sounds).
+
+**Impulses (`ImpulseEvent`, 144 bytes) [dis] [data].** `actor_locomotion` (S `0x7e490`, C `0x26bcb0`; it `write_opt`s `Impulse`)
+takes the window's ImpulseEvents (`cmp eax, 0x81f6f852`, S `0x7e74f`, C `0x26bf6f`) and reads `orientedImpulse` (+0x60),
+`uprightImpulse` (+0x6c), `impulseScaleWithStrength` (+0x78), `durationScaleWithStrength` (+0x7c), `impulseType` (+0x80),
+`keepAliveMask` (+0x88) and `duration` (+0x8): S `0x7e78a..0x7e7bd`, C `0x26bfbb..`. The vector builder (S `0x38b50`, C `0x21b920`,
+called at S `0x7e8d9`): `oriented` turned by the character's orientation (or the sequence's direction override) and `upright`
+turned by its yaw only (up stays up), summed, times the strength scale. The duration (times the strength's duration scale, at
+least 0.01 s) divides the vector into a speed, and the impulse goes into the character's `Impulse` component from now to now +
+duration (S `0x15e050` called at `0x7e9d5`, C `0x3b3460` at `0x26c1f5`): one of four slots (`StaticArray<ImpulseData,4>`), the first
+free one; a fifth impulse while four run is dropped (a game constraint). `locomotion_impulse` (S `0x1dfb10`) moves the character's
+position by the sum each step, eased by the impulse's curve (`S_Curve`, `FadeOut`). So the vector is about how far the push moves
+the character, in metres, over the duration (the easing not measured). Read at each playback: **now**; the client predicts its
+player with its own copy (Kiln clients through the content sync). Data: 23 impulses in 19 first parts (player jump, dodge and
+special attacks, the glider's updraft skill 22 m up over 2.25 s, the wolf's bite lunge 3 m forward), all with a duration.
+`ApplyImpulseEvent` (23, an instant impulse on others) is another kind and not mapped.
+
+**Event durations by kind [dis] [data].** The walker's own read of `duration` (+8) only matters for span consumers (none above).
+Per consumer:
+- `SpawnImpact` (`hits`): actor_spawn_entity (S `0x454f0`, C `0x228130`) gives the spawned impact a `LifeTime` component of the
+  event's duration when it is not zero (`puVar33[1]`, type hash `0xf22c253c`, 24 bytes `{lifeTime = duration}`), so the hit's
+  impact lives that long (a weapon swing's hit volume) instead of its template's lifetime (`impacts.lifetime`). 1,200 of 1,263 hits
+  have one (0.017 s to 25 s). Read at each spawn: **now**.
+- `ImpulseEvent` (`impulses`): above.
+- `SpawnEntityEvent`, `PayUsageCost`, `ApplyBuffEvent`, `SfxNotifierEvent`, `TriggerNoiseEvent`, `CameraShakeEvent`: their consumers
+  never read it (the shake consumers S `0x78020` / C `0x264ee0` read only `trauma`, +0x60). Not a field.
+- `VfxNotifierEvent`: the client hands the whole event to its effect player (C `0x2653b0` -> `0x44cd20`); whether that reads the
+  duration is not traced (12 effects carry one). Not a field.
+
+**A buff event's own time [dis] [data].** actor_apply_buff (S `0x75bc0`, C `0x262a80`; the ApplyBuffEvent branch `0xf02be4c8`)
+looks up config `0xbee6d4a9` in the event's own `impactValues` (+0x74; S `0x75d98`, C `0x262c58` load the id) and passes its time as
+the applier's time (`+0x60` of the context applyBuffCore gets); applyBuffCore (S `0x15e130`) takes a non-zero applier's time instead
+of the buff's `defaultLifeTime` (`0x15e244..0x15e255`), else the used item's duration config, else the buff's own. So the event's
+config is the duration of the buff it applies, read in C++ (one meaning, never a program's): **now**, at each application. 67 of
+the 119 buff events carry it (0.5 s to 10 s); the others leave the buff's duration (`buffs.duration`) or the item's.
+
+**Costs (`PayUsageCost`, 120 bytes) [dis] [data].** actor_pay_usage_cost (S `0x45360`, C `0x227fa0`; the walker with the PayUsageCost
+type at S `0x45408`) calls the payer (S `0x40d00`, C `0x223940`) for each cost event of the window. The payer reads each cost kind
+through S `0x1ba980` (C `0x41a540`): the event's own configs first (`simple` +0x60, then `scaled` +0x68), then the cost item's
+(`ItemInfo` +0x5f8) — **an event's own cost replaces the item's** — then skips a kind whose bit `ignoreCostMask` (+0x70) holds:
+`test byte [r14+0x70]` with 1 stamina (S `0x40f46`, C `0x223b86`), 2 mana (`0x40fbb` / `0x223bfb`), 0x10 special ability
+(`0x4101e` / `0x223c5e`), 4 fuel (`0x41063` / `0x223ca3`), 8 fuel charges (`0x410bd` / `0x223cfd`; charges times the item's charge
+factor), the bits of `UsageCostType` (Stamina 0, Mana 1, FuelAmount 2, FuelCharges 3, SpecialAbility 4). `consume` (+0x71,
+S `0x41138`) uses the item up. The cost ids: stamina `0x727d7f78`, mana `0xaf236ece`, fuel `0xc8492400`, fuel charges `0xe99aaff8`,
+special ability `0x2de5f1f5` (.rdata S `0xbdb7c4..0xbdb800`). Read at each payment on both sides (the client predicts its player's
+mana and stamina): **now**. Data: 1 of the 226 cost events carries a cost of its own (the glider's updraft skill: mana 100) and 1
+an ignore mask (the buff pouch's use: fuel); the rest pay their item's costs (`items.manaCost`, `items.staminaCost`).
+
+**A hit's configs (not mapped here).** A SpawnImpact's `impactValues` reach the impact it spawns by reference (the event's
+`SequenceEventImpactConfig`, `0x0e19190e`, added at spawn when the event carries configs) and are copied into the impact's
+instance as its program starts (section 1): their meaning is each program's (38 ids over the hits, AttackMod-like floats on 689),
+so they are raw configs, which the registry's raw tier holds only as a top-level map today (section 12).

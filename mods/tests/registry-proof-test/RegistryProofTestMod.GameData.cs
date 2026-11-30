@@ -39,6 +39,91 @@ public sealed unsafe partial class RegistryProofTestMod
     internal static JsonNode? EventTimeProbe(JsonNode? v) =>
         v is JsonValue t && t.TryGetValue<double>(out var s) && s > 0 ? JsonValue.Create(Math.Round(s * 0.75, 6)) : null;
 
+    /// <summary>A canonical element row is read from its parent list, not from a literal "[]" field.</summary>
+    internal static string GameDataRoot(string field) => field.IndexOf("[].", StringComparison.Ordinal) is var at && at >= 0 ? field[..at] : field;
+
+    /// <summary>All original element indices, including null leaves; scalar rows keep their existing place and paths.</summary>
+    internal static (string Place, int? Element, List<string> Paths, JsonNode? Read)[]? GameDataPlaces(
+        string registry, string field, JsonObject rows, List<string> paths, JsonNode? read)
+    {
+        var at = field.IndexOf("[].", StringComparison.Ordinal);
+        if (at < 0) return new[] { (field, (int?)null, paths.Select(p => GameDataPath(registry, p)).ToList(), read) };
+        var list = field[..at];
+        var leaf = field[(at + 3)..];
+        if (read is not JsonArray elements || rows[list]?["paths"]?[0] is not JsonValue v || !v.TryGetValue<string>(out var parent)) return null;
+        return elements.Select((element, index) =>
+        {
+            var selected = parent.EndsWith("#*]", StringComparison.Ordinal) ? parent[..^2] + index.ToString(CultureInfo.InvariantCulture) + "]" : parent + $"[{index}]";
+            return ($"{list}[{index}].{leaf}", (int?)index, paths.Select(p => GameDataPath(registry, selected + "." + p)).ToList(),
+                element is JsonObject obj ? Leaf(obj, leaf) : null);
+        }).ToArray();
+    }
+
+    /// <summary>Config kinds count present leaves, not abilities; absent world entries still count once by their parent id.</summary>
+    internal static Dictionary<string, int> GameDataKindCounts(JsonNode? read, string field, bool inWorld, Func<int, string?> kindOf)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        void Add(string kind) => counts[kind] = counts.GetValueOrDefault(kind) + 1;
+        var at = field.IndexOf("[].", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            var holds = read is JsonValue v && v.TryGetValue<double>(out _);
+            if (ConfigKind(inWorld ? kindOf(0) : null, holds, inWorld) is { } kind) Add(kind);
+            return counts;
+        }
+        if (read is not JsonArray elements) { Add(inWorld ? "unknown" : "notInWorld"); return counts; }
+        var leaf = field[(at + 3)..];
+        for (var i = 0; i < elements.Count; ++i)
+            if (elements[i] is JsonObject obj && Leaf(obj, leaf) is not null) Add(inWorld ? kindOf(i) ?? "unknown" : "unknown");
+        if (!inWorld && counts.Count == 0) Add("notInWorld");
+        return counts;
+    }
+
+    // Moving a later event earlier must not pass its predecessor of the same kind (P62/P65).
+    private static JsonNode? EventElementTimeProbe(JsonArray elements, int index)
+    {
+        if (elements[index] is not JsonObject obj || Leaf(obj, "time") is not JsonValue time || !time.TryGetValue<double>(out var t)) return null;
+        if (index == 0) return EventTimeProbe(time);
+        if (elements[index - 1] is not JsonObject prev || Leaf(prev, "time") is not JsonValue value || !value.TryGetValue<double>(out var before) || before < 0 || before >= t) return null;
+        var probe = Math.Round(t - (t - before) * 0.25, 6);
+        return probe >= before && probe < t ? JsonValue.Create(probe) : null;
+    }
+
+    internal static JsonNode? GameDataProbe(string field, JsonObject row, JsonNode read, JsonArray? raw, string mode, JsonArray? elements, int? element)
+    {
+        var conv = (string?)row["conv"] ?? "";
+        if (field.EndsWith("[].time", StringComparison.Ordinal) && elements is not null && element is { } index) return EventElementTimeProbe(elements, index);
+        if (conv is "time" or "eventTime") return EventTimeProbe(read);
+        if (conv == "list" && read is JsonArray list)
+        {
+            for (var i = 0; i < list.Count; ++i)
+                if (EventElementTimeProbe(list, i) is { } time)
+                {
+                    var probe = list.DeepClone().AsArray();
+                    SetLeaf(probe[i]!.AsObject(), "time", time);
+                    return probe;
+                }
+            return null;
+        }
+        var kind = KindOfMode(mode);
+        return mode.Length > 0 && (IsWholeKind(kind) || mode == "enum") ? ConfigKindProbe(mode, read, row)
+            : ProbeOf(read, raw, row, Array.Empty<string>());
+    }
+
+    /// <summary>Parent event lists are probed through time leaves: a whole replacement would also touch absent configs.</summary>
+    internal static JsonArray GameDataProbeEdits(string registry, string id, string field, JsonNode read, JsonNode probe)
+    {
+        if (read is JsonArray before && probe is JsonArray after && before.Count == after.Count)
+        {
+            var edits = new JsonArray();
+            for (var i = 0; i < before.Count; ++i)
+                if (before[i] is JsonObject b && after[i] is JsonObject a && Leaf(a, "time") is { } time && !JsonNode.DeepEquals(Leaf(b, "time"), time))
+                    edits.Add(Edit(registry, id, $"{field}[{i}].time", time));
+            if (edits.Count > 0) return edits;
+        }
+        return new JsonArray(Edit(registry, id, field, probe));
+    }
+
     private static AssetKey? GameDataResourceOf(string registry, GameDataEntry e)
     {
         if (registry == "abilities") return new AssetKey(e.Guid, "keen::actor::ActorSequenceResource");
@@ -73,7 +158,8 @@ public sealed unsafe partial class RegistryProofTestMod
             if (id != null) entries.Add((e, id));
         }
         Log.Info($"registry-proof-test: {registry}: {seen} game entries, {entries.Count} with a Kiln id (of {table.Count})");
-        foreach (var (field, rowNode) in map["rows"]!.AsObject())
+        var rows = map["rows"]!.AsObject();
+        foreach (var (field, rowNode) in rows)
         {
             var row = rowNode!.AsObject();
             var paths = row["paths"]?.AsArray().Select(p => (string)p!).ToList() ?? new List<string>();
@@ -88,12 +174,12 @@ public sealed unsafe partial class RegistryProofTestMod
             }
             if ((string?)row["conv"] == "impactConfig")
             {
-                _kinds[$"{registry}.{field}"] = CountGameDataKinds(registry, field, row, paths, entries, table);
+                _kinds[$"{registry}.{field}"] = CountGameDataKinds(registry, field, row, rows, paths, entries, table);
                 foreach (var mode in ConfigModes())  // dev.32 J1c: the scaled kinds too
-                    if (SampleGameDataRow(registry, field, row, paths, entries, mode) is { } m) _samples.Add(m);
+                    if (SampleGameDataRow(registry, field, row, rows, paths, entries, mode) is { } m) _samples.Add(m);
                 continue;
             }
-            if (SampleGameDataRow(registry, field, row, paths, entries) is { } s) _samples.Add(s);
+            if (SampleGameDataRow(registry, field, row, rows, paths, entries) is { } s) _samples.Add(s);
         }
     }
 
@@ -281,28 +367,25 @@ public sealed unsafe partial class RegistryProofTestMod
         _ => null,
     };
 
-    /// <summary>How many of the id table's entries hold the row's config in each kind (as <see cref="CountKinds"/> for
-    /// kiln.content's): an entry Content.Buffs / Sequences does not list is "notInWorld" (named), one that holds the value but
+    /// <summary>Configs by kind over the id table (as <see cref="CountKinds"/> for kiln.content): one per non-null event leaf,
+    /// not one per ability. An entry Content.Buffs / Sequences does not list is "notInWorld" (named by its parent id), a value
     /// whose kind cannot be read "unknown".</summary>
-    private JsonObject CountGameDataKinds(string registry, string field, JsonObject row, List<string> paths, List<(GameDataEntry E, string Id)> entries, JsonObject table)
+    private JsonObject CountGameDataKinds(string registry, string field, JsonObject row, JsonObject rows, List<string> paths, List<(GameDataEntry E, string Id)> entries, JsonObject table)
     {
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal) { ["sint32"] = 0, ["float"] = 0, ["time"] = 0, ["enum"] = 0, ["unknown"] = 0, ["notInWorld"] = 0 };
         var outside = new JsonArray();
         var byId = new Dictionary<string, GameDataEntry>(StringComparer.Ordinal);
         foreach (var (e, id) in entries) byId[id] = e;
-        foreach (var (_, idNode) in table)
+        foreach (var id in table.Select(p => (string?)p.Value).OfType<string>().Distinct(StringComparer.Ordinal))
         {
-            if ((string?)idNode is not { } id) continue;
-            var text = Read(registry, id, field);
-            var holds = text != null && JsonNode.Parse(text) is JsonValue jv && jv.TryGetValue<double>(out _);
-            if (!byId.TryGetValue(id, out var e))
-            {
-                if (holds) counts["unknown"]++;
-                else { counts["notInWorld"]++; outside.Add(id); }
-                continue;
-            }
-            if (GameDataConfigOf(registry, e, row, paths) is { } c) counts[c.Kind] = counts.GetValueOrDefault(c.Kind) + 1;
-            else if (holds) counts["unknown"]++;
+            var text = Read(registry, id, GameDataRoot(field));
+            var read = text is null ? null : JsonNode.Parse(text);
+            var places = GameDataPlaces(registry, field, rows, paths, read);
+            var inWorld = byId.TryGetValue(id, out var e);
+            var entryCounts = GameDataKindCounts(read, field, inWorld,
+                i => places is not null ? GameDataConfigOf(registry, e, row, places[i].Paths)?.Kind : null);
+            foreach (var (kind, count) in entryCounts) counts[kind] = counts.GetValueOrDefault(kind) + count;
+            if (entryCounts.ContainsKey("notInWorld")) outside.Add(id);
         }
         _notInWorld[$"{registry}.{field}"] = outside;
         Log.Info($"registry-proof-test: {registry}.{field}: config kinds over {table.Count} entries: " + string.Join(", ", counts.Select(p => $"{p.Key} {p.Value}")));
@@ -311,7 +394,7 @@ public sealed unsafe partial class RegistryProofTestMod
         return o;
     }
 
-    private JsonObject? SampleGameDataRow(string registry, string field, JsonObject row, List<string> paths, List<(GameDataEntry E, string Id)> entries,
+    private JsonObject? SampleGameDataRow(string registry, string field, JsonObject row, JsonObject rows, List<string> paths, List<(GameDataEntry E, string Id)> entries,
                                           string mode = "")
     {
         var q = $"{registry}.{field}";
@@ -321,67 +404,72 @@ public sealed unsafe partial class RegistryProofTestMod
         void Skip(string reason) => why[reason] = why.GetValueOrDefault(reason) + 1;
         // an impactConfig row's raw value is its config's on that entry, for each of its paths (kilnctl compares the first)
         // a structured value (impacts.kind: the component the template holds) is no member: its raw view is the entry's resource
-        JsonArray RawOf(GameDataEntry e) => conv == "impactConfig"
-            ? new(paths.Select(_ => GameDataConfigOf(registry, e, row, paths)?.Raw?.DeepClone()).ToArray())
+        JsonArray RawOf(GameDataEntry e, List<string> rawPaths) => conv == "impactConfig"
+            ? new(rawPaths.Select(_ => GameDataConfigOf(registry, e, row, rawPaths)?.Raw?.DeepClone()).ToArray())
             : !Compared.Contains(conv) && conv != "eventTime"
-                ? new(paths.Select(_ => (JsonNode?)JsonValue.Create("resource:" + BytesSha(GameDataResourceOf(registry, e)))).ToArray())
-                : new(paths.Select(p => GameDataRaw(registry, e, p)).ToArray());
+                ? new(rawPaths.Select(_ => (JsonNode?)JsonValue.Create("resource:" + BytesSha(GameDataResourceOf(registry, e)))).ToArray())
+                : new(rawPaths.Select(p => FlagsRaw(conv, GameDataRaw(registry, e, p))).ToArray());
         var kindOf = KindOfMode(mode);
         var tries = 0;
         var candidates = backend != "live" && conv == "bool" ? entries.OrderByDescending(x => Read(registry, x.Id, field) == "true").ToList() : entries;
-        foreach (var (e, id) in candidates.Take(600))
+        // An event's own cost is rare and may occur beyond the first 600 abilities; search every entry and element for it.
+        foreach (var (e, id) in candidates.Take(field.Contains("[].", StringComparison.Ordinal) ? int.MaxValue : 600))
         {
-            if (mode.Length > 0 && GameDataConfigOf(registry, e, row, paths)?.Kind != kindOf) continue;
-            var readText = Read(registry, id, field, out var rc);
+            var readText = Read(registry, id, GameDataRoot(field), out var rc);
             if (readText is null) { Skip($"read rc={rc}"); continue; }
-            var read = JsonNode.Parse(readText);
-            if (read is null) { Skip("null or empty"); continue; }
-            var s = new JsonObject { ["field"] = q, ["entry"] = id, ["element"] = null, ["read"] = read.DeepClone() };
-            var key = GameDataResourceOf(registry, e);
-            s["rawBefore"] = RawOf(e);
-            if (s["rawBefore"] is JsonArray rb && rb.Any(x => x is null)) { Skip("raw member unreadable"); continue; }
-            s["bytesBefore"] = BytesSha(key);
-            if (backend != "live") return s;  // read-only: read only
-            var probe = conv == "eventTime" ? EventTimeProbe(read)
-                : mode.Length > 0 && (IsWholeKind(kindOf) || mode == "enum") ? ConfigKindProbe(mode, read, row)
-                : ProbeOf(read, s["rawBefore"] as JsonArray, row, Array.Empty<string>());
-            if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; }
-            if (mode.Length > 0) s["configKind"] = kindOf;
-            var (ok, refusal, exact) = Change(registry, id, field, probe, out var handle);
-            s["probe"] = probe.DeepClone();
-            if (IsRefusalMode(mode))
+            var snapshot = JsonNode.Parse(readText);
+            var places = GameDataPlaces(registry, field, rows, paths, snapshot);
+            if (places is null) { Skip("list or parent mapping unreadable"); continue; }
+            foreach (var place in places)
             {
-                var negative = mode.EndsWith("-negative", StringComparison.Ordinal);
-                var negativeCode = negative && !ok ? NegativeRefusalCode(refusal) : "";
-                s["expectRefused"] = true;
-                s["refused"] = !ok && (negative ? negativeCode.Length > 0 : exact);
-                s["refusalCode"] = negative ? negativeCode : exact ? "not_exact" : "";
-                s["refusalReason"] = refusal;
-                s["readBack"] = JsonNode.Parse(Read(registry, id, field) ?? "null");
-                s["rawAfter"] = RawOf(e);
-                if (ok) s["reverted"] = Finish(handle, true).Outcome == Reverted;
+                if (place.Read is not { } read) { Skip("null or empty"); continue; }
+                if (mode.Length > 0 && GameDataConfigOf(registry, e, row, place.Paths)?.Kind != kindOf) continue;
+                var s = new JsonObject { ["field"] = q, ["entry"] = id, ["element"] = place.Element, ["read"] = read.DeepClone() };
+                var key = GameDataResourceOf(registry, e);
+                s["rawBefore"] = RawOf(e, place.Paths);
+                if (s["rawBefore"] is JsonArray rb && rb.Any(x => x is null)) { Skip("raw member unreadable"); continue; }
+                s["bytesBefore"] = BytesSha(key);
+                if (backend != "live") return s;  // read-only: read only
+                var probe = GameDataProbe(field, row, read, s["rawBefore"] as JsonArray, mode, snapshot as JsonArray, place.Element);
+                if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; }
+                if (mode.Length > 0) s["configKind"] = kindOf;
+                var (ok, refusal, exact) = Change(GameDataProbeEdits(registry, id, place.Place, read, probe), out var handle);
+                s["probe"] = probe.DeepClone();
+                if (IsRefusalMode(mode))
+                {
+                    var negative = mode.EndsWith("-negative", StringComparison.Ordinal);
+                    var negativeCode = negative && !ok ? NegativeRefusalCode(refusal) : "";
+                    s["expectRefused"] = true;
+                    s["refused"] = !ok && (negative ? negativeCode.Length > 0 : exact);
+                    s["refusalCode"] = negative ? negativeCode : exact ? "not_exact" : "";
+                    s["refusalReason"] = refusal;
+                    s["readBack"] = JsonNode.Parse(Read(registry, id, place.Place) ?? "null");
+                    s["rawAfter"] = RawOf(e, place.Paths);
+                    if (ok) s["reverted"] = Finish(handle, true).Outcome == Reverted;
+                    s["bytesAfter"] = BytesSha(key);
+                    return s;  // accepting a fraction on a whole-number config is changed, never a pass
+                }
+                if (!ok && IsDisagreement(refusal))
+                {
+                    s["error"] = "the live back-end refused the probe: " + refusal;
+                    return s;
+                }
+                if (!ok)
+                {
+                    Skip("probe refused: " + refusal);
+                    if (++tries >= 20) goto done;
+                    continue;
+                }
+                var back = Read(registry, id, place.Place);
+                s["readBack"] = back is null ? null : JsonNode.Parse(back);
+                s["rawAfter"] = RawOf(e, place.Paths);
+                var revert = Finish(handle, true);
+                s["reverted"] = revert.Outcome == Reverted;
                 s["bytesAfter"] = BytesSha(key);
-                return s;  // accepting a fraction on a whole-number config is changed, never a pass
-            }
-            if (!ok && IsDisagreement(refusal))
-            {
-                s["error"] = "the live back-end refused the probe: " + refusal;
                 return s;
             }
-            if (!ok)
-            {
-                Skip("probe refused: " + refusal);
-                if (++tries >= 20) break;
-                continue;
-            }
-            var back = Read(registry, id, field);
-            s["readBack"] = back is null ? null : JsonNode.Parse(back);
-            s["rawAfter"] = RawOf(e);
-            var revert = Finish(handle, true);
-            s["reverted"] = revert.Outcome == Reverted;
-            s["bytesAfter"] = BytesSha(key);
-            return s;
         }
+    done:
         Log.Info($"registry-proof-test: no sample of {q} ({entries.Count} entries): " + (why.Count == 0 ? "no entry" : string.Join(", ", why.Select(p => $"{p.Key} x{p.Value}"))));
         return null;
     }

@@ -82,7 +82,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `spawns` | the game's natural spawners (the spawn points that bring enemies and wildlife near players): how many each brings, how far, how often, how many may live at once (read at each spawner's update) | fields | [spawns.md](spawns.md) |
 | `movement` | the player characters' movement (since 0.2.0-dev.32.1): the step they walk up, the falls that hurt and kill, how much of the map their game reveals (now); the slopes they slide down or fall from (restart: every player needs the mod) | fields | [movement.md](movement.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
-| `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
+| `abilities` | every timed action: first moments and length; since abilities 0.1.2, later events by kind and index, impulse pushes and durations, hit lifetimes, event costs and buff durations | fields, fixed-membership event lists | [abilities.md](abilities.md) |
 | `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
 | `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (restart) | fields, boxes | [world.md](world.md) |
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
@@ -101,6 +101,13 @@ sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalar
 `items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1; `difficultyPresets` since 0.2.0-dev.32.2. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
+
+Abilities 0.1.2 (since 0.2.0-dev.32.2) also names every existing event of these kinds by its original index within its kind:
+`releases[1].time`, `hits[2].duration`, `impulses[0].upright.y`, `costs[0].ignore`. Membership stays fixed; absent own costs and
+buff durations cannot be created. An event with its own list time edit is excluded from the matching `timing.*` first moment;
+if all events of that moment are claimed, the timing edit is refused. Other leaf edits do not claim a time. Hit-event config
+maps remain unmapped, and the game drops a fifth impulse started while four run. See [abilities](abilities.md#later-events-and-what-each-does)
+for fields, typed C# and data-pack examples.
 
 ### Client-owned kinds of the Gate (since 0.2.0-dev.32, experimental KILNX032)
 
@@ -253,9 +260,10 @@ a buff's tooltip row that shows its magnitude follows on Kiln clients through th
 shake moments it takes at the new time too; what a dedicated server does with them is not traced); a vanilla client keeps playing
 the ability's animation and effects at the old times, and a Kiln client gets the new time through the content sync.
 `abilities.timing.effect` (the first visual effect) is the clients' alone: a dedicated server never reads it, so on one only Kiln
-clients show the new time. One exception:
-a time moved past a later event of the same kind in that ability is not sent, so Kiln clients keep the old time there too (the
-server still acts at the new one); a move that keeps the order (earlier, or later but not past such an event) is sent.
+clients show the new time. The indexed event leaves use the same content sync: Kiln clients get the new values, while vanilla
+clients keep their own values for local movement, effects and cost prediction. One exception (P65): a time moved past another
+event of the same kind in that ability is not sent, whether a `timing.*` edit or an indexed time moving earlier or later. Kiln
+clients keep the old time for that slot (the server still acts at the new one); moves that keep the same-kind order are sent.
 `abilities.length` acts on the server the same way (the server ends the ability; a vanilla client plays its own length, a Kiln
 client gets the new one). `impacts` fields are the server's: it spawns and ends the impacts and applies their push-back.
 `items.launch.*` launches the server's projectile at the new speed; the content sync carries it to Kiln clients like the other item

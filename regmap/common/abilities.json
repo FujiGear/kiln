@@ -97,6 +97,349 @@
       "backend": "live",
       "clientNeeds": true,
       "evidence": "docs/re/abilities.md section 11: the sequence start (server f0d824be) finds the sub-sequence (0x9328d0, call at 0x37431) and copies its length (+8, 0x3756f) into the actor's playback end (+0x188, 0x3759e); the step's end check 0x348a0 compares the playback time (+0x180) with that copy (0x348d5) at every step and ends a sequence that no loop or keep-alive holds; a Kiln client plays its own copy"
+    },
+    "releases": {
+      "paths": [
+        "subSequences[0].events[keen::actor::SpawnEntityEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; actor_spawn_entity (server f0d824be 0x454f0, client 5d9ef2f1 0x228130; SpawnEntityEvent 0x51e20bf3) takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "releases[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "hits": {
+      "paths": [
+        "subSequences[0].events[keen::actor::SpawnImpact#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; actor_spawn_entity (server f0d824be 0x454f0, client 5d9ef2f1 0x228130; SpawnImpact 0x64b5dc20) takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "hits[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "costs": {
+      "paths": [
+        "subSequences[0].events[keen::actor::PayUsageCost#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; actor_pay_usage_cost (server f0d824be 0x45360, walker call 0x45408; client 5d9ef2f1 0x227fa0; PayUsageCost 0x4e5c0937) takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "costs[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "buffs": {
+      "paths": [
+        "subSequences[0].events[keen::actor::ApplyBuffEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; actor_apply_buff (server f0d824be 0x75bc0, walker call 0x75caf; client 5d9ef2f1 0x262a80; ApplyBuffEvent 0xf02be4c8) takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "buffs[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "sounds": {
+      "paths": [
+        "subSequences[0].events[keen::SfxNotifierEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; server f0d824be 0x79c70 (walker call 0x79d61) and client 5d9ef2f1 0x2653b0 / 0x267490 dispatch SfxNotifierEvent 0x306db875 takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "sounds[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "effects": {
+      "paths": [
+        "subSequences[0].events[keen::VfxNotifierEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; client 5d9ef2f1 0x2653b0 dispatches VfxNotifierEvent 0x8e653f0 from its own sequence copy (no server function reads it) takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "effects[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "shakes": {
+      "paths": [
+        "subSequences[0].events[keen::actor::CameraShakeEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; server f0d824be 0x78020 (walker call 0x780ee) and client 5d9ef2f1 0x264ee0 dispatch CameraShakeEvent 0x500a1d72 takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "shakes[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "noises": {
+      "paths": [
+        "subSequences[0].events[keen::actor::TriggerNoiseEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; server f0d824be 0x79c70 (walker call 0x79d61) and client 5d9ef2f1 0x267490 dispatch TriggerNoiseEvent 0xed2e6db7 takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "noises[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "impulses": {
+      "paths": [
+        "subSequences[0].events[keen::actor::ImpulseEvent#*]"
+      ],
+      "conv": "list",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the window walker (server 0x34620, client 0x217680) walks the first part's events in the list's order at every step; actor_locomotion (server f0d824be 0x7e490, case at 0x7e74f, walker call 0x7e6ea; client 5d9ef2f1 0x26bcb0, case at 0x26bf6f; ImpulseEvent 0x81f6f852) takes each event of its kind when its time comes. The k-th event of the kind in the game's order is element k"
+    },
+    "impulses[].time": {
+      "paths": [
+        "time"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: the walker reads each event's time (+0) at every step (spans off for this kind's consumer): read at each playback, on both sides"
+    },
+    "hits[].duration": {
+      "paths": [
+        "duration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_spawn_entity's SpawnImpact case (server 0x454f0) gives the spawned impact a LifeTime component (0xf22c253c) of the event's duration (+8) when it is not zero, at each spawn"
+    },
+    "impulses[].duration": {
+      "paths": [
+        "duration"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads the duration (+8; server 0x7e79b, client 0x26bfbb) and spreads the impulse over it (at least 0.01 s), at each playback"
+    },
+    "impulses[].upright.x": {
+      "paths": [
+        "uprightImpulse.x"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads uprightImpulse (+0x6c) and the vector builder (server 0x38b50, client 0x21b920) turns it with the character, at each playback"
+    },
+    "impulses[].upright.y": {
+      "paths": [
+        "uprightImpulse.y"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads uprightImpulse (+0x6c) and the vector builder (server 0x38b50, client 0x21b920) turns it with the character, at each playback"
+    },
+    "impulses[].upright.z": {
+      "paths": [
+        "uprightImpulse.z"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads uprightImpulse (+0x6c) and the vector builder (server 0x38b50, client 0x21b920) turns it with the character, at each playback"
+    },
+    "impulses[].oriented.x": {
+      "paths": [
+        "orientedImpulse.x"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads orientedImpulse (+0x60) and the vector builder (server 0x38b50, client 0x21b920) turns it with the character, at each playback"
+    },
+    "impulses[].oriented.y": {
+      "paths": [
+        "orientedImpulse.y"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads orientedImpulse (+0x60) and the vector builder (server 0x38b50, client 0x21b920) turns it with the character, at each playback"
+    },
+    "impulses[].oriented.z": {
+      "paths": [
+        "orientedImpulse.z"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 14: actor_locomotion's ImpulseEvent case reads orientedImpulse (+0x60) and the vector builder (server 0x38b50, client 0x21b920) turns it with the character, at each playback"
+    },
+    "costs[].ignore": {
+      "paths": [
+        "ignoreCostMask"
+      ],
+      "conv": "flags",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "values": {
+        "stamina": "Stamina",
+        "mana": "Mana",
+        "fuel": "FuelAmount",
+        "fuelCharges": "FuelCharges",
+        "specialAbility": "SpecialAbility"
+      },
+      "evidence": "docs/re/abilities.md section 14: the payer (server 0x40d00, client 0x223940) tests ignoreCostMask (+0x70) per cost kind at each payment (server 0x40f46 stamina 1, 0x40fbb mana 2, 0x41063 fuel 4, 0x410bd fuel charges 8, 0x4101e special ability 0x10)"
+    },
+    "costs[].stamina": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "config": "0x727d7f78",
+      "evidence": "docs/re/abilities.md section 14: the payer reads each cost through server 0x1ba980 (client 0x41a540), the event's own configs (+0x60 simple, +0x68 scaled) before the cost item's, at each payment"
+    },
+    "costs[].mana": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "config": "0xaf236ece",
+      "evidence": "docs/re/abilities.md section 14: the payer reads each cost through server 0x1ba980 (client 0x41a540), the event's own configs (+0x60 simple, +0x68 scaled) before the cost item's, at each payment"
+    },
+    "costs[].fuel": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "config": "0xc8492400",
+      "evidence": "docs/re/abilities.md section 14: the payer reads each cost through server 0x1ba980 (client 0x41a540), the event's own configs (+0x60 simple, +0x68 scaled) before the cost item's, at each payment"
+    },
+    "costs[].fuelCharges": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "config": "0xe99aaff8",
+      "evidence": "docs/re/abilities.md section 14: the payer reads each cost through server 0x1ba980 (client 0x41a540), the event's own configs (+0x60 simple, +0x68 scaled) before the cost item's, at each payment"
+    },
+    "costs[].specialAbility": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "config": "0x2de5f1f5",
+      "evidence": "docs/re/abilities.md section 14: the payer reads each cost through server 0x1ba980 (client 0x41a540), the event's own configs (+0x60 simple, +0x68 scaled) before the cost item's, at each payment"
+    },
+    "buffs[].duration": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "config": "0xbee6d4a9",
+      "evidence": "docs/re/abilities.md section 14: actor_apply_buff looks up config 0xbee6d4a9 in the event's own impactValues (+0x74; server 0x75d98, client 0x262c58) and passes its time as the applier's, which applyBuffCore (server 0x15e244) takes over the buff's defaultLifeTime when it is not zero, at each application"
     }
   }
 }

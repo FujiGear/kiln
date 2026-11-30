@@ -2,7 +2,7 @@
 
 `abilities` is [kiln.gamedata](../../services/gamedata.md)'s sequence data under Kiln names: every action the game plays as a
 timed sequence. An id is the name of the ability's first part in lower case (`game:attack_player_staff_fixedanim_fireball_fast`
-is Fireball I's quick cast). The fields are its first moments of each kind, in seconds from the ability's start:
+is Fireball I's quick cast). Times are seconds from the ability's start. The existing fields name the first moments of each kind:
 
 | Field | The moment |
 |---|---|
@@ -16,18 +16,67 @@ is Fireball I's quick cast). The fields are its first moments of each kind, in s
 | `timing.noise` | it first makes a noise creatures can hear, which draws enemies (abilities 0.1.1) |
 
 `length` (abilities 0.1.1) is how long the ability plays, in seconds: the next playback takes a change (one already playing keeps
-its end), and a moment after the new end never comes.
+its end), and a moment after the new end never comes. The existing `timing.*` and `length` ranges remain 0..600 seconds.
 
 - `"field": "timing.release", "op": 0.45`, or `{"mul": 0.8}`. Each field is the **first** such moment: every event of the same kind
-  at that moment moves with it, and every other event stays (later moments of that kind, the other kinds and the animation
-  events).
+  at that moment moves with it, except events with their own list time edit (below). Every other event stays: later moments of
+  that kind, other kinds and animation events.
 - An ability that has no such moment refuses the edit; a time after the ability ends never comes.
-- A spell's costs are its item's (`items.manaCost`, `items.staminaCost`); the game has no cooldown for players beyond this timing.
+- Costs normally come from the item (`items.manaCost`, `items.staminaCost`); an event's own cost replaces that item's cost for
+  that kind, and an ignore flag skips it altogether. The game has no cooldown for players beyond this timing.
 - No raw paths and no entry remove. **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "abilities", "entry": "add", "id":
   "<mod>:<name>", "like": "game:<ability>"}` (C# `Abilities.AddLike`) is a kiln.gamedata sequence clone of the like ability; the
   fields given are its own. A sequence clone a mod makes through kiln.gamedata or an ability block is an entry of its mod too
   (`<mod>:<its name without "<mod>.">`), listed in registry.json's `added`, and other mods' edits reach it. The old `sequences`
   data-pack section (the game's own paths) keeps working; a registry edit is the later layer and wins (reported).
+
+### Later events and what each does
+
+Since 0.2.0-dev.32.2 (abilities 0.1.2), events of each kind are a list: `releases`, `hits`, `costs`, `buffs`, `sounds`, `effects`,
+`shakes`, `noises`, `impulses`. Index 0 is the first event **of that kind** in the game's original order, not the first event of
+any kind and not its position after a time edit. `hits[2].time` is the third hit, even after another hit moves. `hits[*].duration`
+edits every existing hit's duration. Events have no registry ids of their own.
+
+| List | Fields of each event |
+|---|---|
+| `releases` | `time`: when it spawns its projectile, thrown item or summon |
+| `hits` | `time`; `duration`: the spawned hit or area's lifetime (0 uses the impact's own `impacts.lifetime`) |
+| `costs` | `time`; `ignore`: a set of cost kinds to skip; `stamina`, `mana`, `fuel`, `fuelCharges`, `specialAbility`: its own costs |
+| `buffs` | `time`; `duration`: this application's own buff duration (0 uses the buff's or item's duration) |
+| `sounds`, `effects`, `shakes`, `noises` | `time`: when that event happens |
+| `impulses` | `time`; `duration`; `upright.x`, `.y`, `.z`; `oriented.x`, `.y`, `.z` |
+
+These lists keep the ability's existing events: adding, removing or changing membership is refused, including `Clear` and
+`AppendNew` through the generic C# list API. Use an indexed leaf or wildcard leaf edit, not a whole-list replacement that also
+touches optional values you did not mean to change. A whole element or list may leave out (or null) a cost or buff duration an
+event does not carry; giving one a value is refused.
+
+An impulse moves the character itself (a lunge, a leap, the glider's updraft). Its vectors are approximately the push distance in
+metres: `upright` follows the character's facing with y always up; `oriented` follows its whole orientation or the ability's aim.
+The game spreads the push over `duration`, using at least 0.01 seconds whatever is set.
+
+`costs[i].ignore` takes any of `"stamina"`, `"mana"`, `"fuel"`, `"fuelCharges"`, `"specialAbility"`, for example `"op": ["mana"]`.
+An event's own cost is **instead of**, not added to, the item's cost of that kind; a negative cost gives it back. Only an event
+already carrying an own cost or buff duration has that value: another reads null in the registry's generic view and refuses a
+write to it. A write cannot create a missing config. For example, the glider's updraft skill carries its own mana cost of 100;
+most cost events carry none and use the item instead.
+
+### Mixing an event time with a first moment
+
+A list time edit takes that event **out of** the matching `timing.*` moment, including when another mod made the list edit.
+`releases[0].time` claims only that release; `releases[*].time` claims every release. A whole-element edit claims that element's
+time, and a whole-list edit claims all its times. Editing only `costs[0].ignore`, a duration or an impulse vector does not claim
+the event's time. A list edit Kiln refuses (one that adds or removes events, or gives an event a cost or buff duration it does
+not carry) claims nothing.
+
+`timing.release` then moves only the unclaimed releases at the **original first release moment**; it never jumps to a later
+moment. Its read and relative operations use the first remaining event's time below the registry layer. If list edits claim
+every event of the moment, the timing edit **waits**: it is not refused and stays applied, but writes nothing, reads null, and
+registry.json says why (`every event of this moment is set by a list edit (<mod>)`). As soon as a claim ends (the list edit
+is reverted or removed, or its mod unloads), the timing edit applies again in the same world, with no restart. The same rule
+applies to hit, cost, buff, sound, effect, shake and noise moments. For example, with two releases originally at 0.65 s, setting
+`releases[0].time` to 0.5 s and `timing.release` to 0.45 s leaves the first at 0.5 s and moves the second to 0.45 s, whichever
+mod is applied first. That example crosses their order; see the multiplayer limitation below.
 
 ## Edit it from C#
 
@@ -37,17 +86,30 @@ Kiln.Registry.Registries.For(context).Alter(stage =>
     var cast = stage.Abilities["game:attack_player_staff_fixedanim_fireball_fast"];
     cast.Timing.Release = TimeSpan.FromSeconds(0.45);      // the projectile leaves earlier...
     cast.Timing.Cost = TimeSpan.FromSeconds(0.45);         // ...and the mana is paid at the same moment
+    if (cast.Releases.Count > 1)                         // an ability with a second release
+        cast.Releases[1].Time = TimeSpan.FromSeconds(0.8);
+
+    var updraft = stage.Abilities["game:movement_tool_hangglider_updraft_skill"];
+    if (updraft.Impulses.Count > 0)
+    {
+        updraft.Impulses[0].Upright.Y = 30.0;             // a stronger upward push, in metres
+        updraft.Impulses[0].Duration = TimeSpan.FromSeconds(2.25);
+    }
+    if (updraft.Costs.Count > 0)
+        updraft.Costs[0].Ignore = Kiln.Registry.RegistryAbilityCostKinds.Mana;
 });
 ```
 
-`stage.Abilities` is a `RegistryEntries<AbilityEntry>` with one group, `Timing` (`Release`, `Hit`, `Cost`, `Buff`, `Sound`, `Effect`, `Shake`, `Noise`;
-`TimeSpan`s), and `Length` (a `TimeSpan`). The
-complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
+`stage.Abilities` is a `RegistryEntries<AbilityEntry>`. `Timing` has `Release`, `Hit`, `Cost`, `Buff`, `Sound`, `Effect`, `Shake`,
+`Noise`; `Length` and all event times and durations are `TimeSpan`s. The event lists are typed `RegistryEntryList<T>`s:
+`Impulses[i].Upright.Y` is a `double`, `Costs[i].Ignore` is `RegistryAbilityCostKinds`, and the own cost amounts are `int`s.
+The existing [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs) shows the first-moment API.
 
 ## Views
 
 `RegistryViews.Find("abilities")` is the stable view; the buff an ability applies is the [buffs](buffs.md) registry's
-([views.md](views.md)).
+([views.md](views.md)). `AbilityEntry` already has `DisplayName` and `DisplayNameSource`; the event and vector wrappers are
+indexed values, not new game things with names.
 
 ## Worked example
 
@@ -68,21 +130,47 @@ Fireball I releases its projectile at 0.45 s instead of 0.65 s and pays its mana
 This is [`mods/samples/SpellRegistry`](../../../../mods/samples/SpellRegistry/content/spell-registry.json)'s pack
 ([SpellTweaks](../../../../mods/samples/SpellTweaks) moves each event by its kiln.gamedata path instead).
 
+An indexed edit changes the glider updraft's first upward impulse, and lowers the mana cost the event already carries (unlike
+`ignore` in the C# example, this still pays mana):
+
+```json
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "abilities", "select": { "id": "game:movement_tool_hangglider_updraft_skill" }, "field": "impulses[0].upright.y", "op": 30.0 },
+      { "registry": "abilities", "select": { "id": "game:movement_tool_hangglider_updraft_skill" }, "field": "costs[0].mana", "op": 50 }
+    ]
+  }
+}
+```
+
 ## In multiplayer
 
-A `timing.*` edit makes the server spawn, hit, pay, apply buffs and make noise at the new time (its sound and camera shake
-moments it takes at the new time too; what a dedicated server does with them is not traced). The Joined client column says `now`:
-a Kiln client gets the new time through the content sync (kiln.gamedata's sequence values) and plays the ability at it. A vanilla
-client keeps playing the ability's animation and effects at the old times. `timing.effect` (the first visual effect) is the
-clients' alone: a dedicated server never reads it, so on one only Kiln clients show the new time. One exception: a time moved past a later event of the same
-kind in that ability is not sent, so Kiln clients keep the old time there too (the server still acts at the new one); a move that
-keeps the order (earlier, or later but not past such an event) is sent. `length` acts on the server the same way (the server ends
-the ability; a vanilla client plays its own length, a Kiln client gets the new one). A pack of timing or length edits is `clients: kiln`
-([choosing clients](README.md#registry-only-packs-choosing-clients)).
+The server uses its edited ability values when it spawns, hits, pays, applies buffs and makes noise (its sound and camera shake
+moments it takes at the new time too; what a dedicated server does with them is not traced). A Kiln client gets the new values
+through the content sync and uses them on its next playback. A vanilla client keeps its own values for its animation, effects,
+local movement and cost prediction. Visual effects are clients' alone: a dedicated server never reads them, so only Kiln clients
+show an edited `effects[i].time` or `timing.effect` on one.
+
+**P65, order crossing:** a time moved past **another event of the same kind** in that ability is not sent. This includes an
+indexed event moving earlier past its predecessor, or later past its successor, as well as a `timing.*` edit. The server still
+acts at the new time, but Kiln clients keep the old time for that slot: sending it by its now-different index could change the
+wrong event. Moves that keep the same-kind order are sent. The registry's indices remain the original ones on the server;
+that stable addressing does not remove this sync limitation.
+
+`length` acts on the server the same way (the server ends the ability; a vanilla client plays its own length, a Kiln client gets
+the new one). A pack of these ability edits is `clients: kiln` for matching values and prediction
+([choosing clients](README.md#registry-only-packs-choosing-clients)); vanilla clients do not receive the content layer.
 
 ## Known limits
 
-- Only the first moment of each kind is a field; later events of a kind move through the older `sequences` paths.
-- Only the first sound, visual effect, camera shake and noise are fields; the animation events are not: they stay where the game
-  put them.
-- Not yet seen in a real game: an ability's timing on a joined client, and a moved moment against the animation.
+- Only the sequence's first part is exposed, as before. Animation event kinds are not fields of this registry.
+- Lists cannot create or remove events, and absent own costs or buff durations cannot be created by a write.
+- Hit-event config maps are not mapped here: raw maps inside list elements are not supported yet. `hits[i].duration` is the
+  hit's lifetime, not access to its damage configs.
+- The character holds at most four impulses **at once**. A fifth started while all four run is dropped by the game; this is not
+  a four-event limit on the ability's list.
+- Moving a time across another event of its kind does not sync that time (P65 above); vanilla clients keep their own values.
+- Not yet verified in a real game client: later-event edits, the timing/list overlap, impulse pushes and durations, event costs
+  and buff duration overrides, and their behaviour on a joined client and against the animation.

@@ -1906,7 +1906,1001 @@
             "timing.effect",
             "timing.shake",
             "timing.noise",
-            "length"
+            "length",
+            "releases",
+            "releases[].time",
+            "hits",
+            "hits[].time",
+            "hits[].duration",
+            "costs",
+            "costs[].time",
+            "costs[].ignore",
+            "costs[].stamina",
+            "costs[].mana",
+            "costs[].fuel",
+            "costs[].fuelCharges",
+            "costs[].specialAbility",
+            "buffs",
+            "buffs[].time",
+            "buffs[].duration",
+            "sounds",
+            "sounds[].time",
+            "effects",
+            "effects[].time",
+            "shakes",
+            "shakes[].time",
+            "noises",
+            "noises[].time",
+            "impulses",
+            "impulses[].time",
+            "impulses[].duration",
+            "impulses[].upright.x",
+            "impulses[].upright.y",
+            "impulses[].upright.z",
+            "impulses[].oriented.x",
+            "impulses[].oriented.y",
+            "impulses[].oriented.z"
+          ]
+        },
+        "fieldIndexed": {
+          "type": "string",
+          "pattern": "^(releases\\[([0-9]+|\\*)\\]\\.time|hits\\[([0-9]+|\\*)\\]\\.time|hits\\[([0-9]+|\\*)\\]\\.duration|costs\\[([0-9]+|\\*)\\]\\.time|costs\\[([0-9]+|\\*)\\]\\.ignore|costs\\[([0-9]+|\\*)\\]\\.stamina|costs\\[([0-9]+|\\*)\\]\\.mana|costs\\[([0-9]+|\\*)\\]\\.fuel|costs\\[([0-9]+|\\*)\\]\\.fuelCharges|costs\\[([0-9]+|\\*)\\]\\.specialAbility|buffs\\[([0-9]+|\\*)\\]\\.time|buffs\\[([0-9]+|\\*)\\]\\.duration|sounds\\[([0-9]+|\\*)\\]\\.time|effects\\[([0-9]+|\\*)\\]\\.time|shakes\\[([0-9]+|\\*)\\]\\.time|noises\\[([0-9]+|\\*)\\]\\.time|impulses\\[([0-9]+|\\*)\\]\\.time|impulses\\[([0-9]+|\\*)\\]\\.duration|impulses\\[([0-9]+|\\*)\\]\\.upright\\.x|impulses\\[([0-9]+|\\*)\\]\\.upright\\.y|impulses\\[([0-9]+|\\*)\\]\\.upright\\.z|impulses\\[([0-9]+|\\*)\\]\\.oriented\\.x|impulses\\[([0-9]+|\\*)\\]\\.oriented\\.y|impulses\\[([0-9]+|\\*)\\]\\.oriented\\.z|releases\\[([0-9]+|\\*)\\]|hits\\[([0-9]+|\\*)\\]|costs\\[([0-9]+|\\*)\\]|buffs\\[([0-9]+|\\*)\\]|sounds\\[([0-9]+|\\*)\\]|effects\\[([0-9]+|\\*)\\]|shakes\\[([0-9]+|\\*)\\]|noises\\[([0-9]+|\\*)\\]|impulses\\[([0-9]+|\\*)\\])$"
+        },
+        "list.releases": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.hits": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.costs": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "ignore": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "stamina": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "mana": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuel": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuelCharges": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "specialAbility": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "ignore": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "stamina": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "mana": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuel": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuelCharges": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "specialAbility": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "ignore": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "stamina": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "mana": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuel": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuelCharges": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "specialAbility": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.buffs": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.sounds": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.effects": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.shakes": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.noises": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "list.impulses": {
+          "anyOf": [
+            {
+              "const": "clear"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1,
+              "properties": {
+                "clear": {
+                  "const": true
+                },
+                "append": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "upright": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "upright.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "oriented": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "oriented.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "upright": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "upright.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "oriented": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "oriented.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "replace": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "upright": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "upright.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "oriented": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "oriented.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
+              }
+            }
           ]
         },
         "edit": {
@@ -1924,7 +2918,14 @@
               "$ref": "#/$defs/select"
             },
             "field": {
-              "$ref": "#/$defs/abilities/$defs/field"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/abilities/$defs/field"
+                },
+                {
+                  "$ref": "#/$defs/abilities/$defs/fieldIndexed"
+                }
+              ]
             },
             "op": {
               "$ref": "#/$defs/op"
@@ -1955,9 +2956,443 @@
               "type": "object",
               "propertyNames": {
                 "$ref": "#/$defs/abilities/$defs/field"
+              },
+              "properties": {
+                "releases": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "costs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "ignore": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "stamina": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "mana": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuel": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "fuelCharges": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "specialAbility": {
+                        "type": "number",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "buffs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "sounds": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "effects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "shakes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "noises": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                },
+                "impulses": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "time": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 9223372036
+                      },
+                      "upright": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "upright.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "upright.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of upright: {...}'s leaf."
+                      },
+                      "oriented": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": -3.4028234663852886e+38,
+                            "maximum": 3.4028234663852886e+38
+                          }
+                        }
+                      },
+                      "oriented.x": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.y": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      },
+                      "oriented.z": {
+                        "type": "number",
+                        "minimum": -3.4028234663852886e+38,
+                        "maximum": 3.4028234663852886e+38,
+                        "description": "The older, dotted spelling of oriented: {...}'s leaf."
+                      }
+                    },
+                    "description": "An element: its fields by name; a struct of the element as a nested object."
+                  }
+                }
               }
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "releases"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.releases"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "hits"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.hits"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "costs"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.costs"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "buffs"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.buffs"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "sounds"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.sounds"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "effects"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.effects"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "shakes"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.shakes"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "noises"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.noises"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "field"
+                ],
+                "properties": {
+                  "field": {
+                    "const": "impulses"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "list": {
+                    "$ref": "#/$defs/abilities/$defs/list.impulses"
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },

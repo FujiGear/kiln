@@ -271,7 +271,7 @@ class TypeDb:
             if t is None:
                 return None, f"{dotted}: {parts[0]} is not a component type of the type source"
             parts = parts[1:]
-        for part in parts:
+        for pi, part in enumerate(parts):
             m = PART.match(part)
             if not m:
                 return None, f"{dotted}: {part!r} is not a member name with [<index>] or [<Type>#<k>] selectors"
@@ -289,7 +289,7 @@ class TypeDb:
             if nxt is None:
                 return None, f"{dotted}: {r['name']} has no member {name}"
             t = nxt
-            for sel in sels:
+            for si, sel in enumerate(sels):
                 arr = self.resolve(t)
                 if arr is None or arr["kind"] not in ARRAYS:
                     return None, f"{dotted}: {name} is not a list ([{sel}])"
@@ -305,13 +305,19 @@ class TypeDb:
                     t = el
                     continue
                 want, hash_, k = sel.partition("#")
-                if not want or (hash_ and not k.isdigit()):
+                if not want or (hash_ and not k.isdigit() and k != "*"):
                     return None, f"{dotted}: [{sel}] is neither an index nor <Type>#<k>"
                 if elr is None or elr["kind"] != K_BLOB_VARIANT:
                     return None, f"{dotted}: [{sel}] picks a variant, and {name} holds no variants"
                 t, err = self.variant(elr.get("inner"), want)
                 if err:
                     return None, f"{dotted}: {err}"
+                if k == "*":
+                    # dev.32.2 (abilities' event lists): [<Type>#*] is every element of that variant type in the list's order, a
+                    # list of its own whose element is the variant type; it ends a list row's path (its element rows start there)
+                    if pi != len(parts) - 1 or si != len(sels) - 1:
+                        return None, f"{dotted}: [{sel}] (every element of a kind) ends a list row's path"
+                    return {"name": f"{name}[{sel}]", "kind": K_BLOB_ARRAY, "size": 8, "inner": t["name"]}, None
         return t, None
 
     def element(self, t):
@@ -791,6 +797,9 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                 for sel in SELECTOR.findall(p):
                     if not sel.isdigit() and "::" not in sel.partition("#")[0]:
                         errs.append(f"{q}: [{sel}] names a variant type by its last name; Kiln's mapping names it qualified")
+                    # dev.32.2: every element of a kind ([<Type>#*]) is a list's elements: only a list row (one path) names them
+                    if sel.endswith("#*") and (conv != "list" or len(row.get("paths", [])) != 1):
+                        errs.append(f"{q}: [{sel}] (every element of a kind) is a list row's one path (conv list)")
             # dev.32 R2d: a raw map's row (conv configMap) maps its mechanics, never a meaning: it says so, with the reason in
             # Kiln words players and mod authors read; only a raw-tier field's row may say it, and a raw map takes no other conv
             raw_tier = spec_row.spec.get("tier") == "raw"

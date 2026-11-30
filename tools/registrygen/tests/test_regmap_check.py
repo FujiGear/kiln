@@ -938,6 +938,59 @@ class Selectors(unittest.TestCase):
         errs = self.check(rows).errors
         self.assertTrue(any("things.release" in e and "keen::Time" in e for e in errs), errs)
 
+    # dev.32.2 (reg-abilities): every event of one kind as a list, [<Type>#*] closing a list row's path; the element rows start at
+    # that variant type, so a leaf the kind has resolves and one only another kind has does not
+    def event_list_rows(self):
+        rows = copy.deepcopy(SEQ_ROWS)
+        rows["spawns"] = {"paths": ["subs[0].events[keen::act::Spawn#*]"], "conv": "list", "read": "now", "backend": "live"}
+        rows["spawns[].time"] = {"paths": ["time"], "conv": "time", "read": "now", "backend": "live"}
+        rows["spawns[].radius"] = {"paths": ["radius"], "conv": "float", "read": "now", "backend": "live"}
+        return rows
+
+    def event_list_schema(self):
+        schema = copy.deepcopy(SEQ_SCHEMA)
+        schema["fields"]["spawns"] = {"type": "list", "maxItems": 4096, "applies": "now", "ops": "list", "doc": "The spawns.", "of": {
+            "type": "struct", "typeName": "ThingSpawn", "fields": {
+                "time": {"type": "time", "min": 0, "max": 600, "ops": "number", "doc": "When."},
+                "radius": {"type": "float", "min": 0, "max": 100, "ops": "number", "doc": "How far."}}}}
+        return schema
+
+    def check_with(self, rows, schema):
+        t = Tree(rows, schema)
+        try:
+            common = t.root / "regmap" / "common" / "things.json"
+            d = json.loads(common.read_text())
+            d["entries"] = {"kind": "resource", "resourceType": "keen::Seq", "name": "subs[0].name"}
+            common.write_text(json.dumps(d))
+            return rc.check(t.root, rc.TypeDb.from_refl(SEQ_TYPES))
+        finally:
+            t.close()
+
+    def test_every_event_of_a_kind_is_a_list(self):
+        r = self.check_with(self.event_list_rows(), self.event_list_schema())
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.resolved, 5)
+        db = rc.TypeDb.from_refl(SEQ_TYPES)
+        t, err = db.path("keen::Seq", "subs[0].events[keen::act::Spawn#*]")
+        self.assertIsNone(err, err)
+        self.assertEqual(db.element(t)["name"], "keen::act::Spawn")
+
+    def test_an_event_list_selector_ends_a_list_rows_path(self):
+        rows = self.event_list_rows()
+        rows["spawns[].radius"]["paths"] = ["nope"]  # a member the kind does not have
+        errs = self.check_with(rows, self.event_list_schema()).errors
+        self.assertTrue(any("things.spawns[].radius" in e and "nope" in e for e in errs), errs)
+        db = rc.TypeDb.from_refl(SEQ_TYPES)
+        for path, why in (("subs[0].events[keen::act::Spawn#*].time", "ends"), ("subs[*].length", "[*]"),
+                          ("subs[0].length[keen::act::Spawn#*]", "not a list")):
+            t, err = db.path("keen::Seq", path)
+            self.assertIsNotNone(err, path)
+            self.assertIn(why, err, path)
+        rows = self.event_list_rows()
+        rows["release"]["paths"] = ["subs[0].events[keen::act::Spawn#*]"]  # only a list row takes every event of a kind
+        errs = self.check_with(rows, self.event_list_schema()).errors
+        self.assertTrue(any("things.release" in e and "#*" in e for e in errs), errs)
+
 
 class Records(unittest.TestCase):
     """review3 S3: a committed verified record is bound to the tree's regmap/common (regmapDigest), so an edit of
