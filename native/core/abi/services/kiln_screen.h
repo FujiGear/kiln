@@ -88,7 +88,8 @@ typedef struct KilnScreenBackdropStatus {
     uint32_t asked;          /* the mode the latest owner asks for; NONE: nobody asks */
     uint32_t shown;          /* what the last present drew: NONE (nothing asked, faded out, still being built, or it cannot run), BLUR, DIM */
     uint32_t owners;         /* owners asking */
-    uint8_t available;       /* 1: kiln.screen draws a backdrop here. 0: it cannot (switched off, failed, a swapchain it cannot read) */
+    uint8_t available;       /* 1: kiln.screen draws a backdrop here. 0: it cannot (switched off, failed, a swapchain it cannot read,
+                              * too slow on this swapchain) */
     uint8_t blur;            /* 1: the blur runs here; 0: BLUR is drawn as DIM (reason says why) */
     uint8_t reserved[2];
     float level;             /* how far it is faded in at the last present, 0..1 (strength included) */
@@ -119,12 +120,13 @@ typedef struct KilnScreenApi {
      * The world behind Kiln's menu and windows, calmed like behind the game's own tabbed menus: blurred with the game's frosted-glass
      * recipe (three halvings, a Gaussian of sigma 1.2 at an eighth of the size, highlights soft-clipped from 0.6 with a 0.4 shoulder),
      * then dimmed (less colour, the grey tint and the darkener multiply, darker edges); or only dimmed. Kiln.Ui asks for it while Kiln's
-     * menu, a Kiln screen that dims its background or a Kiln window that takes input is open, as the player's setting "Blur behind
-     * menus" says; a native plugin may ask too.
+     * menu, a Kiln screen that dims its background or a Kiln window that takes input is open and the player's setting "Blur behind
+     * menus" is On (DimOnly is Kiln's own plain dim, no GPU pass); a native plugin may ask too.
      * It is drawn at present after the screen effects (they are blurred with the picture, the game's HUD too) and under Kiln's overlay.
      * One backdrop shows while any owner asks for it, with the parameters of the latest call among them; it fades in by fade_in from
      * the first frame it can draw, and out by fade_out once nobody asks. BLUR is drawn as DIM where the blur cannot run (its images
-     * could not be made) or costs too much here (backdrop_status says why). Nothing asks: no cost at all, as with no effect playing.
+     * could not be made). Where it costs too much (the fastest of 31 frames over 3 ms) it steps aside on that swapchain: available 0,
+     * draw your own dim (backdrop_status says why). Nothing asks: no cost at all, as with no effect playing.
      * backdrop: b set: the owner asks (again: new parameters); b NULL: the owner lets go. Any thread. KILN_ERR_INVALID_ARGUMENT: b too
      *   small or mode not BLUR or DIM; KILN_ERR_UNAVAILABLE: kiln.screen is off or cannot draw this swapchain (draw your own dim).
      *   Values out of range are clamped as for effects, a NaN reads as the field's default.

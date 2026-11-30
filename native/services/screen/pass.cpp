@@ -40,9 +40,10 @@ constexpr uint64_t kGoneWaitNs = 1'000'000'000;
 constexpr uint32_t kMaxSkipsInARow = 600;          // that many frames with the GPU not done: it is not coming back
 constexpr uint32_t kMaxImages = 16;
 constexpr uint32_t kMaxWaits = 16;
-// Low end: the backdrop's fastest frame of a window of 31 (copy and steps, no effects in the frame) over this, and the blur is drawn dimmed
-// only; dimmed frames over it too, and the backdrop steps aside (Kiln's menus dim the game themselves). An AMD Raphael iGPU (2 CUs) needs
-// about 1.2 ms at 1920x1080 and 4.7 ms at 3840x2160 (docs/kiln/services/screen.md "The backdrop"), a discrete GPU a fifteenth of that.
+// Low end: the backdrop's fastest frame of a window of 31 (copy and steps, no effects in the frame) over this, and the backdrop steps aside
+// on this swapchain (Kiln's menus dim the game themselves, with no GPU pass). Not to kiln.screen's dim first: that is the same copy and a
+// full-size step, as costly as the blur where it matters (an AMD Raphael iGPU, 2 CUs: both about 1.2 ms at 1920x1080 and 4.7 ms at
+// 3840x2160, docs/kiln/services/screen.md "The backdrop"; a discrete GPU needs a fifteenth of that).
 constexpr float kBackdropBudgetMs = 3.0f;
 
 #define KSCREEN_DEVICE_FNS(X)                                                                                                       \
@@ -103,10 +104,12 @@ struct Pass::Impl {
     std::atomic<bool> bd_off{false};
     bool logged_backdrop[3] = {false, false, false};
     uint32_t drawn_mode = 0;
-    // the low-end rule (kBackdropBudgetMs): what the window of timed frames holds, and what was found too slow on this swapchain
+    // the low-end rule (kBackdropBudgetMs): what the window of timed frames holds, and whether the backdrop was found too slow on
+    // slow_swapchain (kept after an idle release let go of the swapchain: its going, or another one built, forgets it)
     std::atomic<float> budget_ms{kBackdropBudgetMs};
     uint32_t measuring = 0;
-    std::atomic<bool> blur_slow{false}, dim_slow{false};
+    std::atomic<bool> dim_slow{false};
+    VkSwapchainKHR slow_swapchain = VK_NULL_HANDLE;
     std::string slow_reason;  // status_mu
 
     // Everything below belongs to whoever holds the state: the builder while Building, otherwise the callers of present and gone, which never
@@ -663,28 +666,23 @@ struct Pass::Impl {
         }
     }
 
-    // A new swapchain (another size, another format) is measured again; one freed while idle keeps what was found.
+    // A new swapchain (another size, another format) is measured again; one freed while idle keeps what was found until it goes.
     void forget_slowness() {
-        blur_slow.store(false, std::memory_order_release);
         dim_slow.store(false, std::memory_order_release);
+        slow_swapchain = VK_NULL_HANDLE;
     }
 
-    // After a slot's frame is done: its time joins the window; a whole window over the budget steps the backdrop down (blur to dim) or aside.
+    // After a slot's frame is done: its time joins the window; a whole window over the budget steps the backdrop aside on this swapchain.
     void judge_cost() {
         float least = 0;
         if (!measuring || !chain.window(&least)) return;
         const float budget = budget_ms.load(std::memory_order_relaxed);
         if (least <= budget) return;
-        char why[200];
-        if (measuring == KILN_SCREEN_BACKDROP_BLUR) {
-            std::snprintf(why, sizeof why, "the blur takes %.2f ms a frame on this GPU at %ux%u (budget %.1f ms): dimmed only", least, extent.width,
-                          extent.height, budget);
-            blur_slow.store(true, std::memory_order_release);
-        } else {
-            std::snprintf(why, sizeof why, "the backdrop takes %.2f ms a frame on this GPU at %ux%u even dimmed (budget %.1f ms): Kiln's menus dim the "
-                          "game themselves", least, extent.width, extent.height, budget);
-            dim_slow.store(true, std::memory_order_release);
-        }
+        char why[240];
+        std::snprintf(why, sizeof why, "the backdrop takes %.2f ms a frame on this GPU at %ux%u %s (budget %.1f ms): Kiln's menus dim the game "
+                      "themselves", least, extent.width, extent.height, measuring == KILN_SCREEN_BACKDROP_BLUR ? "blurred" : "dimmed", budget);
+        dim_slow.store(true, std::memory_order_release);
+        slow_swapchain = swapchain;
         {
             std::lock_guard<std::mutex> lk(status_mu);
             slow_reason = why;
@@ -751,6 +749,7 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
         return false;
     }
     if (d.device && d.device != device) d.destroy_device_objects();
+    if (d.slow_swapchain && static_cast<void*>(d.slow_swapchain) != p.swapchain) d.forget_slowness();  // another swapchain: measured again
     if (!d.load(p)) {
         d.turn_off("the Vulkan functions it needs are not there");
         return false;
@@ -819,8 +818,7 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFra
     const bool effects = frame.count > 0;
     uint32_t backdrop = KILN_SCREEN_BACKDROP_NONE;
     if (bd.weight > 0 && backdrop_ready() && !d.dim_slow.load(std::memory_order_acquire))
-        backdrop = bd.mode == KILN_SCREEN_BACKDROP_BLUR && d.chain.blur() && !d.blur_slow.load(std::memory_order_acquire) ? KILN_SCREEN_BACKDROP_BLUR
-                                                                                                                       : KILN_SCREEN_BACKDROP_DIM;
+        backdrop = bd.mode == KILN_SCREEN_BACKDROP_BLUR && d.chain.blur() ? KILN_SCREEN_BACKDROP_BLUR : KILN_SCREEN_BACKDROP_DIM;
     d.drawn_mode = KILN_SCREEN_BACKDROP_NONE;
     if (!effects && !backdrop) return false;
 
@@ -922,6 +920,8 @@ void Pass::gone(void* device, void* swapchain) {
     d.join_builder();  // it may be fetching this swapchain's images right now
     d.join_chain();    // its sets read this swapchain's copy
     if (!d.device || device != static_cast<void*>(d.device)) return;
+    // what was found too slow belongs to its swapchain, also once an idle release let go of it (the next one is measured again)
+    if (!swapchain || swapchain == static_cast<void*>(d.slow_swapchain)) d.forget_slowness();
     if (swapchain && swapchain != static_cast<void*>(d.swapchain)) return;
     if (!d.wait_for_flight(kGoneWaitNs)) {
         d.logf(KILN_LOG_WARN, "screen: the GPU is still using the pass after a second: its objects are left alone");
@@ -980,11 +980,10 @@ PassStatus Pass::status() const {
     }
     if (!s.backdrop_off) {
         const bool built = d.cstate.load(std::memory_order_acquire) == Impl::Ready;
-        const bool blur_slow = d.blur_slow.load(std::memory_order_acquire);
         s.stepped_aside = d.dim_slow.load(std::memory_order_acquire);
-        s.blur = !(built && !d.chain.blur()) && !blur_slow && !s.stepped_aside;
-        if (built && !d.chain.blur()) s.backdrop_reason = d.chain.reason();
-        else if (blur_slow || s.stepped_aside) s.backdrop_reason = slow;
+        s.blur = !(built && !d.chain.blur()) && !s.stepped_aside;
+        if (s.stepped_aside) s.backdrop_reason = slow;
+        else if (built && !d.chain.blur()) s.backdrop_reason = d.chain.reason();
     }
     s.backdrop_gpu_ms = d.chain.gpu_ms();
     return s;

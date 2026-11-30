@@ -29,7 +29,7 @@ struct PassStatus {
     // the backdrop (chain.cpp)
     bool backdrop_off = false;   // it cannot run here (backdrop_reason); the effects may still
     bool blur = true;            // the blur can run (else BLUR is drawn as DIM)
-    bool stepped_aside = false;  // even the dim costs more than the budget on this swapchain: Kiln's menus dim the game themselves
+    bool stepped_aside = false;  // it costs more than the budget on this swapchain: Kiln's menus dim the game themselves
     uint32_t shown = 0;          // KILN_SCREEN_BACKDROP_* of the last present
     uint64_t backdrop_frames = 0;
     uint32_t backdrop_width = 0, backdrop_height = 0;
@@ -67,10 +67,10 @@ public:
     PassStatus status() const;
     // KILN_SCREEN_BACKDROP_* the last present drew (NONE: it drew none, or present said false).
     uint32_t drawn_mode() const;
-    // The backdrop steps aside on this swapchain: it costs more than the budget even dimmed (until the swapchain changes).
+    // The backdrop steps aside on this swapchain: it costs more than the budget (until that swapchain goes or another one is built).
     bool backdrop_stepped_aside() const;
-    // Low end: a backdrop whose fastest frame of a window of 31 (no effects in them) took longer than this, in ms, is drawn dimmed only
-    // instead of blurred, and dimmed frames that slow make it step aside. kBackdropBudgetMs by default; tests set it.
+    // Low end: a backdrop whose fastest frame of a window of 31 (no effects in them) took longer than this, in ms, steps aside on this
+    // swapchain (Kiln's menus dim the game themselves). kBackdropBudgetMs by default; tests set it.
     void set_backdrop_budget(float ms);
 
 private:

@@ -748,7 +748,8 @@ if lib.sg_surface_formats(ctypes.create_string_buffer(4096), 4096) >= 0:
 else:
     print("SKIP the backdrop on a real swapchain: no headless presentation here", flush=True)
 
-# ---- the low-end rule: too slow blurred, dimmed only; too slow dimmed, it steps aside (Kiln dims itself); a new swapchain is measured again ---------
+# ---- the low-end rule: too slow, it steps aside (Kiln dims itself, no GPU pass: kiln.screen's dim costs as much where it matters); a new ------
+# ---- swapchain is measured again, also after an idle release let go of the slow one ----------------------------------------------------------
 tag("backdrop low end")
 lib.sg_new_pass()
 s = Screen("B8G8R8A8_UNORM", 64, 48)
@@ -762,20 +763,37 @@ for i in range(200):
     raw, drew = s.raw(image, 1.0 + i / 60)
     modes.append(lib.sg_drawn_mode())
     if lib.sg_backdrop_aside():
-        # the frame that found it too slow was already drawn dimmed: the next one is not drawn
+        # the frame that found it too slow was already drawn blurred: the next one is not drawn
         s.raw(image, 5.0)
         modes.append(lib.sg_drawn_mode())
         break
 seq = [m for k, m in enumerate(modes) if k == 0 or m != modes[k - 1]]
-check(seq == [BLUR, DIM, 0], f"blurred, then dimmed only, then stepped aside, each after a window of timed frames ({seq}, {len(modes)} frames)")
+check(seq == [BLUR, 0], f"blurred, then stepped aside after a window of timed frames, never through kiln.screen's dim ({seq}, {len(modes)} frames)")
 st = bd_status()
-check(lib.sg_backdrop_aside() and "dim the game themselves" in st["reason"] and "dimmed only" in log_text(), f"and it says why: {st['reason']}")
+check(lib.sg_backdrop_aside() and "dim the game themselves" in st["reason"] and "blurred (budget" in log_text(), f"and it says why: {st['reason']}")
 raw, drew = s.raw(image, 10.0)
 check(not drew and raw == before, "stepped aside, every frame is the game's, byte for byte")
 s = Screen("B8G8R8A8_UNORM", 48, 32)
 lib.sg_backdrop_budget(3.0)
 got = s.until_drawn(test_image(48, 32), 11.0)
 check(got is not None and lib.sg_drawn_mode() == BLUR and not lib.sg_backdrop_aside(), "a new swapchain is measured again: blurred")
+# stepped aside, then freed while idle (the pass lets go of the swapchain): the slow swapchain's going still forgets it
+lib.sg_backdrop_budget(0.0001)
+for i in range(200):
+    s.raw(test_image(48, 32), 12.0 + i / 60)
+    if lib.sg_backdrop_aside():
+        break
+released = False
+for _ in range(1000):
+    if lib.sg_release():
+        released = True
+        break
+    s.raw(test_image(48, 32), 20.0)
+check(released and lib.sg_backdrop_aside(), "stepped aside and freed while idle: it stays aside on that swapchain")
+s = Screen("B8G8R8A8_UNORM", 40, 30)
+lib.sg_backdrop_budget(3.0)
+got = s.until_drawn(test_image(40, 30), 21.0)
+check(got is not None and lib.sg_drawn_mode() == BLUR and not lib.sg_backdrop_aside(), "and when that swapchain goes, the next one is measured again")
 let_go(1)
 lib.sg_clear()
 
