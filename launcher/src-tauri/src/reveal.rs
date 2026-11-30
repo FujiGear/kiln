@@ -10,7 +10,10 @@
 //! folder opens with xdg-open. Since kiln#164 (Bazzite KDE: "Open folder" did nothing, and nothing said why) the end of
 //! each is waited for, a failed one is followed by the next ([`openers`]: kde-open on KDE, then gio), launcher.log
 //! says what each did, and the player sees the error when none of them showed it. They start with the session's
-//! environment, not the AppImage's (kiln_manage::hostenv::desktop_command).
+//! environment, not the AppImage's (kiln_manage::hostenv::desktop_command). An exit with 0 is "opened" only where the
+//! file manager itself answered (ShowItems over D-Bus); xdg-open, kde-open and gio exit 0 once they handed the folder
+//! on, whether or not a window then opened (0.2.0-dev.32 on Bazzite: "xdg-open: opened" and nothing appeared), so
+//! that is "started".
 
 use std::path::{Path, PathBuf};
 
@@ -156,6 +159,9 @@ pub struct Opener {
     pub program: &'static str,
     pub args: Vec<std::ffi::OsString>,
     pub wait: std::time::Duration,
+    /// Its exit with 0 is the file manager's own answer (a D-Bus call to it): [`Ended::Opened`]. Otherwise an exit with
+    /// 0 only says the target was handed on: [`Ended::Started`].
+    pub answers: bool,
 }
 
 /// Is this a KDE Plasma session: `XDG_CURRENT_DESKTOP` names KDE (a `:` list), or `KDE_FULL_SESSION` is set.
@@ -172,14 +178,15 @@ pub fn kde_session(current_desktop: Option<&str>, kde_full_session: Option<&str>
 #[cfg(not(windows))]
 pub fn openers(t: &Target, kde: bool) -> Vec<Opener> {
     use std::time::Duration;
-    let o = |label, program, args: Vec<std::ffi::OsString>, wait| Opener { label, program, args, wait: Duration::from_secs(wait) };
+    let o = |label, program, args: Vec<std::ffi::OsString>, wait| Opener { label, program, args, wait: Duration::from_secs(wait), answers: false };
     let mut out = Vec::new();
     let dir = match t {
         Target::Folder(d) => d.clone(),
         Target::File(f) => {
-            out.push(o("gdbus FileManager1.ShowItems", "gdbus", ["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.FileManager1",
-                "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems"]
-                .into_iter().map(Into::into).chain([format!("['{}']", file_uri(f)).into(), "".into()]).collect(), 6));
+            // a method call to the file manager: gdbus exits 0 with its reply, after it showed the file
+            out.push(Opener { answers: true, ..o("gdbus FileManager1.ShowItems", "gdbus", ["call", "--session", "--timeout", "5", "--dest",
+                "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems"]
+                .into_iter().map(Into::into).chain([format!("['{}']", file_uri(f)).into(), "".into()]).collect(), 6) });
             f.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"))
         }
     };
@@ -196,9 +203,12 @@ pub fn openers(t: &Target, kde: bool) -> Vec<Opener> {
 #[cfg(not(windows))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ended {
-    /// It exited with 0: the desktop took it.
+    /// It exited with 0 and that was the file manager's own answer ([`Opener::answers`]): shown.
     Opened,
-    /// Still running after its wait (a file manager that stays in front, or the program it started): taken as opened;
+    /// It exited with 0 after handing the target on (xdg-open, kde-open, gio): the desktop took it, whether a window
+    /// then opened is not seen. The next opener is not asked (it would open a second window when the first worked).
+    Started,
+    /// Still running after its wait (a file manager that stays in front, or the program it started): taken as started;
     /// it is reaped in the background.
     Running,
     /// Not on this system.
@@ -209,13 +219,15 @@ pub enum Ended {
 
 #[cfg(not(windows))]
 impl Ended {
-    fn opened(&self) -> bool {
-        matches!(self, Ended::Opened | Ended::Running)
+    /// The desktop took it: no next opener.
+    fn taken(&self) -> bool {
+        matches!(self, Ended::Opened | Ended::Started | Ended::Running)
     }
     fn said(&self) -> String {
         match self {
             Ended::Opened => "opened".into(),
-            Ended::Running => "still running after its wait, taken as opened".into(),
+            Ended::Started => "started (exit 0; whether a window opened is not known)".into(),
+            Ended::Running => "still running after its wait, taken as started".into(),
             Ended::Missing => "not installed".into(),
             Ended::Failed(why) => why.clone(),
         }
@@ -229,8 +241,9 @@ pub struct Tried(pub Vec<(&'static str, Ended)>);
 
 #[cfg(not(windows))]
 impl Tried {
-    pub fn opened(&self) -> bool {
-        self.0.last().is_some_and(|(_, e)| e.opened())
+    /// The last one asked took it (opened, started or still running).
+    pub fn taken(&self) -> bool {
+        self.0.last().is_some_and(|(_, e)| e.taken())
     }
     /// launcher.log's line: the target, then every opener asked and how it ended.
     pub fn log_line(&self, t: &Target) -> String {
@@ -241,9 +254,9 @@ impl Tried {
         let steps: Vec<String> = self.0.iter().map(|(l, e)| format!("{l}: {}", e.said())).collect();
         format!("{what}: {}", steps.join("; "))
     }
-    /// The player's message when none of them showed it.
+    /// The player's message when none of them took it.
     pub fn error(&self, t: &Target) -> Option<String> {
-        if self.opened() {
+        if self.taken() {
             return None;
         }
         let p = match t {
@@ -254,13 +267,13 @@ impl Tried {
     }
 }
 
-/// Asks the openers in order with `run` until one of them shows the target.
+/// Asks the openers in order with `run` until one of them takes the target.
 #[cfg(not(windows))]
 pub fn try_openers(list: &[Opener], mut run: impl FnMut(&Opener) -> Ended) -> Tried {
     let mut out = Vec::new();
     for o in list {
         let e = run(o);
-        let done = e.opened();
+        let done = e.taken();
         out.push((o.label, e));
         if done {
             break;
@@ -278,13 +291,18 @@ const SAID_MAX: usize = 2048;
 /// long after the opener ended, and must never find it closed.
 #[cfg(not(windows))]
 pub fn run_opener(o: &Opener) -> Ended {
+    run_command(o, kiln_manage::hostenv::desktop_command(o.program))
+}
+
+/// [`run_opener`] with `cmd` (the opener's program, its environment and working folder) given: `o`'s arguments, wait
+/// and [`Opener::answers`].
+#[cfg(not(windows))]
+fn run_command(o: &Opener, mut cmd: std::process::Command) -> Ended {
     use std::io::Read;
     use std::process::Stdio;
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::{Duration, Instant};
-    let mut child = match kiln_manage::hostenv::desktop_command(o.program).args(&o.args)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()
-    {
+    let mut child = match cmd.args(&o.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ended::Missing,
         Err(e) => return Ended::Failed(format!("could not start it: {e}")),
@@ -313,7 +331,7 @@ pub fn run_opener(o: &Opener) -> Ended {
         match child.try_wait() {
             Ok(Some(status)) => {
                 if status.success() {
-                    return Ended::Opened;
+                    return if o.answers { Ended::Opened } else { Ended::Started };
                 }
                 // what it wrote before it ended (a program it started may keep stderr open: not waited for long)
                 let _ = eof.recv_timeout(Duration::from_millis(250));
@@ -462,6 +480,9 @@ mod tests {
         assert_eq!(o[4].program, "gio");
         assert_eq!(o[4].args[0], "open");
         assert!(o.iter().all(|x| x.wait <= std::time::Duration::from_secs(6)), "bounded");
+        // only ShowItems' exit 0 is the file manager's own answer
+        assert_eq!(o.iter().map(|x| x.answers).collect::<Vec<_>>(), [true, false, false, false, false]);
+        assert!(openers(&dir, true).iter().all(|x| !x.answers));
     }
 
     #[cfg(not(windows))]
@@ -475,8 +496,8 @@ mod tests {
         assert!(!kde_session(None, None));
     }
 
-    /// The next one is asked after one that failed or is not there, never after one that opened it; the log line and
-    /// the error say what each did.
+    /// The next one is asked after one that failed or is not there, never after one that took it (opened, started or
+    /// still running: a second opener would open a second window); the log line and the error say what each did.
     #[cfg(not(windows))]
     #[test]
     fn a_failed_opener_is_followed_by_the_next() {
@@ -488,42 +509,86 @@ mod tests {
             match o.label {
                 "xdg-open" => Ended::Failed("exit status: 4 (kde-open: cannot start)".into()),
                 "kde-open" => Ended::Missing,
-                _ => Ended::Opened,
+                _ => Ended::Started,
             }
         });
-        assert_eq!(asked, ["xdg-open", "kde-open", "kde-open5"], "gio is not asked after kde-open5 opened it");
-        assert!(tried.opened());
+        assert_eq!(asked, ["xdg-open", "kde-open", "kde-open5"], "gio is not asked after kde-open5 started");
+        assert!(tried.taken());
         assert_eq!(tried.error(&dir), None);
         assert_eq!(tried.log_line(&dir),
-                   "the folder /home/p/mods: xdg-open: exit status: 4 (kde-open: cannot start); kde-open: not installed; kde-open5: opened");
+                   "the folder /home/p/mods: xdg-open: exit status: 4 (kde-open: cannot start); kde-open: not installed; \
+                    kde-open5: started (exit 0; whether a window opened is not known)");
         // the first one works: only it
         let tried = try_openers(&list, |_| Ended::Running);
         assert_eq!(tried.0.len(), 1);
-        assert!(tried.opened());
+        assert!(tried.taken());
+        assert_eq!(tried.log_line(&dir), "the folder /home/p/mods: xdg-open: still running after its wait, taken as started");
         // none: the player's message names each
         let tried = try_openers(&list, |o| if o.label == "gio open" { Ended::Missing } else { Ended::Failed("exit status: 1".into()) });
-        assert!(!tried.opened());
+        assert!(!tried.taken());
         assert_eq!(tried.error(&dir).as_deref(),
                    Some("Could not open /home/p/mods: xdg-open: exit status: 1; kde-open: exit status: 1; kde-open5: exit status: 1; gio open: not installed."));
         let file = Target::File(PathBuf::from("/home/p/mods/x/extended.mod.json"));
-        let tried = try_openers(&openers(&file, false), |o| if o.program == "gdbus" { Ended::Failed("exit status: 1 (Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown)".into()) } else { Ended::Opened });
+        let tried = try_openers(&openers(&file, false), |o| if o.program == "gdbus" { Ended::Failed("exit status: 1 (Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown)".into()) } else { Ended::Started });
         assert_eq!(tried.log_line(&file), "the file /home/p/mods/x/extended.mod.json (selected in its folder): gdbus FileManager1.ShowItems: \
-            exit status: 1 (Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown); xdg-open: opened");
+            exit status: 1 (Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown); xdg-open: started (exit 0; whether a window opened is not known)");
+        // the file manager answered ShowItems: opened, nothing else asked
+        let tried = try_openers(&openers(&file, true), |o| if o.answers { Ended::Opened } else { panic!("{} asked", o.label) });
+        assert_eq!(tried.log_line(&file), "the file /home/p/mods/x/extended.mod.json (selected in its folder): gdbus FileManager1.ShowItems: opened");
     }
 
-    /// The real start and wait (programs of the test, never the desktop's): an exit with 0 opened it, another exit is a
-    /// failure with what it wrote to stderr, a missing program is "not installed", one still running after its wait is
-    /// taken as opened, and the wait is bounded even when what it started keeps stderr open.
+    /// kiln#164 on 0.2.0-dev.32, the player's two lines: "xdg-open: opened" while nothing appeared, and "gdbus
+    /// FileManager1.ShowItems: exit status: 127 (gdbus: symbol lookup error ...)". The runner with a stand-in for gdbus
+    /// that fails as the system's gdbus did when an AppImage mount's /usr/lib was in LD_LIBRARY_PATH, started as the
+    /// launcher starts it (kiln_manage::hostenv::desktop_clean_with) from the environment the shipped AppImage gives a
+    /// launcher that restarted after an update in place (AppRun.wrapped's LD_LIBRARY_PATH and PATH for the new mount in
+    /// front of the old one's; the old mount stays): it answers, and an exit 0 of a program that hands on is "started".
+    #[cfg(not(windows))]
+    #[test]
+    fn the_opener_runs_without_any_appimage_library() {
+        use std::time::Duration;
+        let block = |m: &str| format!("{m}/usr/lib/:{m}/usr/lib/i386-linux-gnu/:{m}/usr/lib/x86_64-linux-gnu/:{m}/usr/lib32/:{m}/usr/lib64/:\
+            {m}/lib/:{m}/lib/i386-linux-gnu/:{m}/lib/x86_64-linux-gnu/:{m}/lib32/:{m}/lib64/:");
+        let bins = |m: &str| format!("{m}/usr/bin/:{m}/usr/sbin/:{m}/usr/games/:{m}/bin/:{m}/sbin/:");
+        let (old, new) = ("/tmp/.mount_kiln_lKoobjE", "/tmp/.mount_kiln_lQ7fXwa");
+        let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = [
+            ("APPDIR", new.to_string()),
+            ("APPIMAGE", "/home/player/AppImages/kiln_launcher.appimage".into()),
+            ("LD_LIBRARY_PATH", format!("{}{}", block(new), block(old))),
+            ("PATH", format!("{}{}/usr/local/bin:/usr/bin:/bin", bins(new), bins(old))),
+            ("HOME", "/home/player".into()),
+            ("XDG_CURRENT_DESKTOP", "KDE".into()),
+        ].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+        // the system's gdbus (GLib >= 2.76) with an AppImage's libglib 2.72 first: the dynamic loader's error, exit 127
+        let gdbus = "case \":$LD_LIBRARY_PATH:\" in *.mount_*) echo 'gdbus: symbol lookup error: gdbus: undefined symbol: g_string_free_and_steal' >&2; exit 127;; esac; exit 0";
+        let run = |script: &str, answers| {
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.env_clear().envs(env.iter().cloned());
+            kiln_manage::hostenv::desktop_clean_with(&mut cmd, env.iter().cloned(), Path::new("/"));
+            let o = Opener { label: "sh", program: "/bin/sh", args: vec!["-c".into(), script.into()], wait: Duration::from_secs(3), answers };
+            run_command(&o, cmd)
+        };
+        assert_eq!(run(gdbus, true), Ended::Opened);
+        assert_eq!(run(gdbus, false), Ended::Started);
+        // and what it sees: no library or program folder of either mount
+        assert_eq!(run("case \"$LD_LIBRARY_PATH:$PATH\" in *.mount_*) exit 9;; esac; [ -z \"${LD_LIBRARY_PATH+set}\" ] || exit 8", true), Ended::Opened);
+    }
+
+    /// The real start and wait (programs of the test, never the desktop's): an exit with 0 is "started", or "opened"
+    /// where it is the file manager's own answer, another exit is a failure with what it wrote to stderr, a missing
+    /// program is "not installed", one still running after its wait is taken as started, and the wait is bounded even
+    /// when what it started keeps stderr open.
     #[cfg(not(windows))]
     #[test]
     fn run_opener_waits_for_the_end_and_reads_stderr() {
         use std::time::{Duration, Instant};
-        let sh = |script: &str, wait_ms| Opener { label: "sh", program: "/bin/sh", args: vec!["-c".into(), script.into()], wait: Duration::from_millis(wait_ms) };
-        assert_eq!(run_opener(&sh("exit 0", 3000)), Ended::Opened);
+        let sh = |script: &str, wait_ms| Opener { label: "sh", program: "/bin/sh", args: vec!["-c".into(), script.into()], wait: Duration::from_millis(wait_ms), answers: false };
+        assert_eq!(run_opener(&sh("exit 0", 3000)), Ended::Started);
+        assert_eq!(run_opener(&Opener { answers: true, ..sh("exit 0", 3000) }), Ended::Opened);
         assert_eq!(run_opener(&sh("printf 'kde-open: could not launch\\n  dolphin\\n' >&2; exit 4", 3000)),
                    Ended::Failed("exit status: 4 (kde-open: could not launch dolphin)".into()));
         assert_eq!(run_opener(&sh("exit 3", 3000)), Ended::Failed("exit status: 3".into()));
-        assert_eq!(run_opener(&Opener { label: "x", program: "kiln-no-such-opener-164", args: vec![], wait: Duration::from_secs(1) }), Ended::Missing);
+        assert_eq!(run_opener(&Opener { label: "x", program: "kiln-no-such-opener-164", args: vec![], wait: Duration::from_secs(1), answers: false }), Ended::Missing);
         let at = Instant::now();
         assert_eq!(run_opener(&sh("sleep 5", 300)), Ended::Running);
         assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
