@@ -5961,6 +5961,10 @@
       "opening": "캐릭터 여는 중…",
       "saved": "저장함",
       "savedHint": "이전 세이브는 백업에 있습니다.",
+      "levelResets": {
+        "other": "월드를 불러올 때 게임이 아이템 {count}개의 레벨을 되돌립니다: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "게임 실행 중: 저장하려면 닫으세요",
       "error": "오류",
       "note": "참고",
@@ -6091,6 +6095,13 @@
       "levelSplit": {
         "other": "= 기본 {base} + 강화 {count}"
       },
+      "levelFixed": "게임이 고정: 이 아이템의 레벨은 하나({min})와 강화분뿐입니다. 다른 레벨은 월드를 불러올 때 되돌려집니다.",
+      "levelKept": "게임이 유지하는 레벨은 {lo}~{hi}입니다: 이 아이템의 범위({min}~{max})와 강화분. 다른 레벨은 월드를 불러올 때 되돌려집니다.",
+      "levelReset": "레벨 {level}은(는) 월드를 불러올 때 {kept}(으)로 되돌려집니다.",
+      "levelUseKept": "{n}(으)로 설정",
+      "levelModItem": "모드의 아이템: 게임이 어떤 레벨을 유지하는지 편집기는 알 수 없습니다.",
+      "levelFixedPlain": "게임이 고정: 이 아이템의 레벨은 하나({min})뿐입니다. 다른 레벨은 월드를 불러올 때 되돌려집니다.",
+      "levelKeptPlain": "이 아이템에 대해 게임이 유지하는 레벨은 {lo}~{hi}입니다. 다른 레벨은 월드를 불러올 때 되돌려집니다.",
       "aboveItemMax": "이 아이템의 최댓값({max}) 초과: 모드가 범위를 넓히지 않았다면 서버가 불러올 때 값을 깎습니다",
       "upgradesHint": "희귀도에 따라 아이템의 강화 횟수가 정해집니다: 최대 레벨 = 기본 레벨 + 희귀도.",
       "invalidLevels": "아이템 레벨과 강화 횟수는 0부터 255까지의 정수여야 합니다.",

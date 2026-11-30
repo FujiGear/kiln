@@ -82,7 +82,8 @@ test("numeric drafts normalize on blur, Enter and step through the existing byte
 
 for (const control of [
   { label: "Amount", slot: 0, key: "count", min: 1, max: 65535 },
-  { label: "Level", slot: 24, key: "level", min: 2, max: 255 },
+  // the Eclipsed Blade: loot, levels 1 to 55, with 2 upgrades: the game keeps 3 to 57 (kiln/levels.js)
+  { label: "Level", slot: 24, key: "level", min: 3, max: 57 },
   { label: "Gem level", slot: 24, key: "gemLevel", min: 1, max: 255 },
 ]) {
   test(`${control.label} keyboard steps use the byte-clamped draft and never publish out-of-range values`, async ({ page }) => {

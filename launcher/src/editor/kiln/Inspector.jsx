@@ -1,6 +1,9 @@
 // The inspector beside the slots (Inventory, Equipment): one item's name, rarity, count, level, upgrades, gem,
 // durability and water, its attribute lines (src/itemstats.js), Duplicate and Remove. The rules are upstream's
 // (src/ItemEditor.jsx): the level includes the upgrades; the rarity caps the upgrades; a gem lives in the 5 socket bytes.
+// The level is one the game keeps (kiln/levels.js): a one-level item (crafted gear, eternal spells) shows its level
+// with the rule instead of a field, other items take levels in their range plus upgrades; a saved level the game
+// resets is shown as saved, with a warning and the level the game keeps on offer.
 import React from 'react';
 import { Button } from '../../ui';
 import { items, itemName, skills, skillName } from '../src/gamedata.js';
@@ -10,7 +13,7 @@ import { t } from '../../i18n';
 import { localeAtual } from '../src/i18n.js';
 import { Meter, RarityPick, Row, Stepper, UpgradePick, categoryWord, iconOf, rarityWord, tierOf } from './parts.jsx';
 import { aboveStack, amountLimit, MAX_AMOUNT } from './amounts.js';
-import { clampItemLevel, MAX_ITEM_LEVEL, setItemUpgrades, upgradeLimit } from './levels.js';
+import { clampItemLevel, keptLevel, keptRange, MAX_ITEM_LEVEL, setItemUpgrades, upgradeLimit } from './levels.js';
 import { useEditorEnv } from './env.jsx';
 
 const NO_GEM = '0000000000';
@@ -51,6 +54,12 @@ function ItemForm({ entry, onChange, onRemove, onDuplicate, disabled }) {
   const baseLevel = entry.level !== undefined ? entry.level - (entry.upgrades ?? 0) : undefined;
   const upgradesMax = upgradeLimit(entry);
   const setUpgrades = (u, rarity) => onChange(setItemUpgrades(entry, u, rarity));
+  // the game's rule for this item (null: a mod's item or one without a level range, bounded by the byte only)
+  const kept = keptRange(entry);
+  const keep = keptLevel(entry);
+  const fixed = kept !== null && kept.min === kept.max;
+  // the upgrades count in the level only where the item has them and its type has perks (a gem, a Wooden Shield: no)
+  const counted = entry.upgrades !== undefined && (kept === null || kept.perks);
   const tier = tierOf(entry.itemId);
   const stack = it?.maxStack > 1;
   const gem = entry.socket !== undefined ? readSocket(entry.socket) : null;
@@ -90,10 +99,27 @@ function ItemForm({ entry, onChange, onRemove, onDuplicate, disabled }) {
         )}
         {/* Limits apply to edits, not the saved value shown here. The total level includes applied upgrades. */}
         {entry.level !== undefined && (
-          <Row label={t('editor.common.level')} note={entry.upgrades !== undefined && (
-            <span className="ke-note">{t('editor.inspector.levelSplit', { base: baseLevel, count: entry.upgrades })}</span>
+          <Row label={t('editor.common.level')} note={(
+            <>
+              {counted && <span className="ke-note">{t('editor.inspector.levelSplit', { base: baseLevel, count: entry.upgrades })}</span>}
+              {/* the rule: one level or a range, plus the upgrades where they count (a gem in the bag has none) */}
+              {kept && <span className="ke-note">{fixed
+                ? (!counted ? t('editor.inspector.levelFixedPlain', { min: kept.min }) : t('editor.inspector.levelFixed', { min: kept.min }))
+                : (!counted ? t('editor.inspector.levelKeptPlain', { lo: kept.lo, hi: kept.hi })
+                  : t('editor.inspector.levelKept', { lo: kept.lo, hi: kept.hi, min: kept.min, max: kept.max }))}</span>}
+              {kept && keep !== entry.level && (
+                <span className="ke-note warn">
+                  {t('editor.inspector.levelReset', { level: entry.level, kept: keep })}{' '}
+                  <button type="button" className="k-link" disabled={disabled} data-deck-id="item-level-kept" onClick={() => set('level', keep)}>{t('editor.inspector.levelUseKept', { n: keep })}</button>
+                </span>
+              )}
+              {!kept && it?.modded && <span className="ke-note">{t('editor.inspector.levelModItem')}</span>}
+            </>
           )}>
-            <Stepper disabled={disabled} value={entry.level} min={Math.min(entry.upgrades ?? 0, upgradesMax)} max={MAX_ITEM_LEVEL} label={t('editor.common.level')} onChange={(v) => set('level', clampItemLevel(entry, v))} />
+            {fixed ? <span className="k-num ke-level-fixed">{entry.level}</span> : (
+              <Stepper disabled={disabled} value={entry.level} min={kept ? kept.lo : Math.min(entry.upgrades ?? 0, upgradesMax)} max={kept ? kept.hi : MAX_ITEM_LEVEL}
+                label={t('editor.common.level')} onChange={(v) => set('level', clampItemLevel(entry, v))} />
+            )}
           </Row>
         )}
         {entry.upgrades !== undefined && entry.maxUpgrades !== undefined && (

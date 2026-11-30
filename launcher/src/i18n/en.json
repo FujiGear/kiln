@@ -7278,6 +7278,11 @@
       "opening": "Opening character…",
       "saved": "Saved",
       "savedHint": "The save before it is in Backups.",
+      "levelResets": {
+        "one": "When the world loads, the game resets the level of {count} item: {items}.",
+        "other": "When the world loads, the game resets the level of {count} items: {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Game running: close it to save",
       "error": "Error",
       "note": "Note",
@@ -7411,6 +7416,13 @@
         "one": "= base {base} + {count} upgrade",
         "other": "= base {base} + {count} upgrades"
       },
+      "levelFixed": "Fixed by the game: this item has one level ({min}), plus its upgrades. Any other level is reset when the world loads.",
+      "levelKept": "The game keeps levels {lo} to {hi}: this item's range ({min} to {max}) plus its upgrades. Any other level is reset when the world loads.",
+      "levelReset": "Level {level} is reset to {kept} when the world loads.",
+      "levelUseKept": "Use {n}",
+      "levelModItem": "An item from a mod: the editor cannot tell which levels the game keeps for it.",
+      "levelFixedPlain": "Fixed by the game: this item has one level ({min}). Any other level is reset when the world loads.",
+      "levelKeptPlain": "The game keeps levels {lo} to {hi} for this item. Any other level is reset when the world loads.",
       "aboveItemMax": "above this item's maximum ({max}): the server clamps it on load, unless its range was opened up by a mod",
       "upgradesHint": "Rarity sets how many upgrades the item takes: max level = base level + rarity.",
       "invalidLevels": "Item levels and upgrades must be whole numbers from 0 to 255.",

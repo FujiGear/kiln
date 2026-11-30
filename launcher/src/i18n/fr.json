@@ -6102,6 +6102,11 @@
       "opening": "Ouverture du personnage…",
       "saved": "Enregistré",
       "savedHint": "La sauvegarde précédente est dans les copies de secours.",
+      "levelResets": {
+        "one": "Au chargement du monde, le jeu rétablit le niveau de {count} objet : {items}.",
+        "other": "Au chargement du monde, le jeu rétablit le niveau de {count} objets : {items}."
+      },
+      "levelResetItem": "{item} {level} → {kept}",
       "gameOpenShort": "Jeu en cours : fermez-le pour enregistrer",
       "error": "Erreur",
       "note": "Attention",
@@ -6235,6 +6240,13 @@
         "one": "= base {base} + {count} amélioration",
         "other": "= base {base} + {count} améliorations"
       },
+      "levelFixed": "Fixé par le jeu : cet objet n'a qu'un niveau ({min}), plus ses améliorations. Tout autre niveau est rétabli au chargement du monde.",
+      "levelKept": "Le jeu garde les niveaux {lo} à {hi} : la plage de cet objet ({min} à {max}) plus ses améliorations. Tout autre niveau est rétabli au chargement du monde.",
+      "levelReset": "Le niveau {level} est ramené à {kept} au chargement du monde.",
+      "levelUseKept": "Mettre {n}",
+      "levelModItem": "Un objet d'un mod : l'éditeur ne peut pas savoir quels niveaux le jeu garde pour lui.",
+      "levelFixedPlain": "Fixé par le jeu : cet objet n'a qu'un niveau ({min}). Tout autre niveau est rétabli au chargement du monde.",
+      "levelKeptPlain": "Le jeu garde les niveaux {lo} à {hi} pour cet objet. Tout autre niveau est rétabli au chargement du monde.",
       "aboveItemMax": "au-dessus du maximum de cet objet ({max}) : le serveur le ramène dans la limite au chargement, sauf si un mod a élargi sa plage",
       "upgradesHint": "La rareté fixe le nombre d'améliorations de l'objet : niveau max = niveau de base + rareté.",
       "invalidLevels": "Les niveaux des objets et les améliorations doivent être des nombres entiers de 0 à 255.",

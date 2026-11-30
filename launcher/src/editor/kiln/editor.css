@@ -83,6 +83,8 @@
   font-variant-numeric: tabular-nums; box-shadow: inset 1px 0 0 var(--k-line), inset -1px 0 0 var(--k-line); appearance: textfield; -moz-appearance: textfield; }
 .ke-step-v::-webkit-inner-spin-button, .ke-step-v::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .ke-step-v:focus { outline: 0; box-shadow: inset 0 0 0 1px var(--k-ember-400); }
+/* a level the game fixes (one-level items): the number, no field */
+.ke-level-fixed { display: inline-flex; align-items: center; height: 34px; color: var(--k-text-0); font-family: var(--k-font-mono); font-stretch: 90%; font-size: 16px; font-variant-numeric: tabular-nums; }
 
 /* rarity and upgrade diamonds */
 .ke-dias { display: inline-flex; align-items: center; gap: 2px; min-height: 34px; }
