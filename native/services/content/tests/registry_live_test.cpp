@@ -815,6 +815,11 @@ void perks_costs_unlock_loot() {
     ]}})"}};
     const auto files = files_of({{"m", "m/content/a.json"}});
     stage(files);
+    // recipes.unlock is a client-only field (side client, joinedClient localOnly): a server leaves it alone ("Unavailable"), so this
+    // case runs as a game client, as registry_live_transactions_test's fresh_client_live (items and loot fields apply on both sides)
+    auto client = std::make_shared<registry::map::RegMap>(*g.in->regmap);
+    client->side = "client";
+    g.in->regmap = std::move(client);
     const std::string source = "oldperks: content/a.json";
     set_owner_label(PACK, "pack oldperks");
     const uint8_t empty[16] = {};
