@@ -127,10 +127,15 @@ internal static unsafe class UiWindowChrome
     /// 0.2.0-dev.32.1: the classic game look, at the display's DPI, without the frame (<see cref="UiDraw.PushWindowLook"/>).</summary>
     internal static bool NewLookFor(ModContext? owner) => UiBackdrop.ForOwner(owner);
 
+    /// <summary>The redesign's look reaches this window or screen: <see cref="NewLookFor"/> its owner, and it did not ask for the
+    /// classic look (<see cref="UiWindowOptions.ClassicLook"/>, <see cref="UiScreenOptions.ClassicLook"/>): then it is drawn as an
+    /// older mod's.</summary>
+    internal static bool NewLookFor(ModContext? owner, bool classic) => !classic && NewLookFor(owner);
+
     /// <summary>A window or screen of <paramref name="owner"/> with these looks wears the frame here: the game look, a window the
-    /// redesign reaches (<see cref="NewLookFor"/>), kiln.ui.chrome there.</summary>
-    internal static bool Wears(UiTheme? theme, UiStyle style, ModContext? owner) =>
-        ChromeNative.Available && IsGameLook(theme, style) && NewLookFor(owner);
+    /// redesign reaches (<see cref="NewLookFor(ModContext?, bool)"/>), kiln.ui.chrome there.</summary>
+    internal static bool Wears(UiTheme? theme, UiStyle style, ModContext? owner, bool classic = false) =>
+        ChromeNative.Available && IsGameLook(theme, style) && NewLookFor(owner, classic);
 
     /// <summary>Draws a page of <paramref name="owner"/> inside one of Kiln's own (a config page in Kiln's menu): a mod made for an
     /// older mod API than the redesign's gets the look it had there in 0.2.0-dev.32.1, the classic player's look at the DPI
@@ -274,14 +279,19 @@ internal static unsafe class UiWindowChrome
 
 public sealed unsafe partial class UiDraw
 {
+    /// <summary>Inside a window or screen that asked for the classic look (<see cref="UiWindowOptions.ClassicLook"/>): its
+    /// callback's own <see cref="Look(UiStyle)"/> gets the classic look too, as an older mod's does (render thread).</summary>
+    internal bool ClassicHere { get; set; }
+
     /// <summary>Pushes the look a window or panel of <paramref name="owner"/> is drawn in: a mod made for an older mod API than the
-    /// redesign's keeps the classic game look where it asked for the game's or the player's (kiln.ui.chrome's push_classic; Ui.Scale
-    /// inside is the display's DPI scale again), everything else <see cref="PushLookRaw"/>. True when something was pushed.</summary>
-    internal bool PushWindowLook(UiTheme? theme, UiStyle style, ModContext? owner)
+    /// redesign's (or a window that asked for it: <paramref name="classic"/>, <see cref="UiWindowOptions.ClassicLook"/>) keeps the
+    /// classic game look where it asked for the game's or the player's (kiln.ui.chrome's push_classic; Ui.Scale inside is the
+    /// display's DPI scale again), everything else <see cref="PushLookRaw"/>. True when something was pushed.</summary>
+    internal bool PushWindowLook(UiTheme? theme, UiStyle style, ModContext? owner, bool classic = false)
     {
         var t = ChromeNative.T;
-        if (theme is null && style != UiStyle.Kiln && !UiWindowChrome.NewLookFor(owner) && UiNative.HasGameUi && t != null &&
-            t->PushClassic != null)
+        if (theme is null && style != UiStyle.Kiln && !UiWindowChrome.NewLookFor(owner, classic || ClassicHere) && UiNative.HasGameUi &&
+            t != null && t->PushClassic != null)
         {
             t->PushClassic((uint)style);
             LookPushed();

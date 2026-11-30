@@ -1025,6 +1025,12 @@ draw it, without the frame.
   scale. Toasts and HUD lines take the new look for every mod (below).
 - `UiWindowOptions.Backdrop = false` (KILNX033) keeps the world sharp behind a window that takes input (The world behind,
   below).
+- **Keeping the classic look:** `UiWindowOptions.ClassicLook = true` / `UiScreenOptions.ClassicLook = true` (KILNX033) draws
+  the window or screen exactly as an older mod's: the classic game look at the DPI scale, ImGui's own title bar, no frame,
+  `Ui.Scale` the DPI scale, and `ui.Look(...)` inside classic too. Use it for a window laid out in fixed pixels times
+  `Ui.Scale` that should not grow with the game's UI scale and the larger text. A theme on the game's base
+  (`UiThemeSpec { Base = UiStyle.Game }`) is drawn in the same classic recipe, at the DPI scale and without the frame, with
+  your colour changes; `ClassicLook` is that look with no theme of yours.
 
 ### Mod themes
 ```csharp

@@ -34,6 +34,16 @@ public sealed unsafe class WindowChromeTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void PushFontSize(float size) => FontSizes.Add(size);
 
+    private static readonly List<uint> ImGuiBegun = [];
+
+    // kiln.ui's own window begin (a window drawn without the chrome): visible, its flags recorded
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte KilnBegin(NativeStr title, byte* open, uint flags)
+    {
+        ImGuiBegun.Add(flags);
+        return 1;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void PopFontSize() => _fontPops++;
 
@@ -281,6 +291,85 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Assert.Equal(new uint[] { 1 }, Classic);
         Assert.Equal(new uint[] { 0, 1, 2 }, Styles);
         Assert.Equal(0, ui.LookDepth);
+    }
+
+    [Fact]
+    public void A_window_or_screen_that_asks_for_the_classic_look_is_drawn_as_an_older_mods()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var current = Mod("fixed-panel", new Version(0, 2, 35));
+        var ui = UiEngine.DrawContext;
+        ui.Frame = new UiNative.Frame { DpiScale = 1.25f, Number = 21 };
+        _scale = 1.25f;  // the classic look's Ui.Scale: the DPI scale (kiln.ui.chrome's scale_here answers the look pushed)
+        FakeUiTable.Table->Base.Base.Base.Begin = &KilnBegin;
+        ImGuiBegun.Clear();
+        var lookInside = new List<int>();
+        float scaleInside = 0;
+        Action<UiDraw> draw = d =>
+        {
+            scaleInside = d.Scale;
+            lookInside.Add(Classic.Count);
+            using (d.Look(UiStyle.Game)) lookInside.Add(Classic.Count);  // the callback's own look switch: classic too
+        };
+        // the option off: the redesign's look and frame (push_style, kiln.ui.chrome's begin)
+        Assert.False(new UiWindowOptions().ClassicLook);
+        Assert.False(new UiScreenOptions().ClassicLook);
+        var framed = UiEngine.AddWindow(new UiWindow("Ledger", draw, new UiWindowOptions(), current));
+        try
+        {
+            UiEngine.DrawWindow(ui, framed);
+            Assert.Single(Begun);
+            Assert.Empty(Classic);
+            Assert.Equal(new uint[] { 2, 1 }, Styles);
+        }
+        finally
+        {
+            framed.Dispose();
+        }
+        // ClassicLook: push_classic as for an older mod, ImGui's own window (no chrome begin), its ui.Look classic too
+        Styles.Clear();
+        lookInside.Clear();
+        var classic = UiEngine.AddWindow(new UiWindow("Fixed", draw, new UiWindowOptions { ClassicLook = true }, current));
+        try
+        {
+            UiEngine.DrawWindow(ui, classic);
+            Assert.Single(Begun);                       // still the one from before: no chrome begin
+            Assert.Single(ImGuiBegun);                  // ImGui's own window, as an older mod's
+            Assert.Equal(new uint[] { 2, 1 }, Classic);  // the classic player's look, then the callback's classic game look
+            Assert.Empty(Styles);
+            Assert.Equal(new[] { 1, 2 }, lookInside);
+            Assert.Equal(1.25f, scaleInside);
+            Assert.False(ui.ClassicHere);  // only inside its callback
+            Assert.Equal(0, ui.LookDepth);
+        }
+        finally
+        {
+            classic.Dispose();
+        }
+        // the same for a screen
+        Classic.Clear();
+        var screen = UiEngine.AddScreen(new UiScreen("Fixed screen", draw,
+            new UiScreenOptions { ClassicLook = true, DimBackground = false }, current));
+        try
+        {
+            screen.Open();
+            UiEngine.DrawScreens(ui);
+            Assert.Single(Begun);
+            Assert.Equal(new uint[] { 2, 1 }, Classic);
+            Assert.Empty(Styles);
+        }
+        finally
+        {
+            screen.Close();
+            screen.Dispose();
+        }
+        // with a theme or Kiln's look the option changes nothing (drawn as they always were)
+        Classic.Clear();
+        Assert.True(ui.PushWindowLook(null, UiStyle.Kiln, current, classic: true));
+        Assert.Empty(Classic);
+        Assert.False(UiWindowChrome.Wears(null, UiStyle.Player, current, classic: true));
+        Assert.True(UiWindowChrome.Wears(null, UiStyle.Player, current, classic: false));
+        ui.RestoreLooks(0);
     }
 
     [Fact]

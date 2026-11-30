@@ -539,14 +539,17 @@ internal static unsafe class UiEngine
     {
         var o = w.Options;
         var looks = ui.LookDepth;
-        ui.PushWindowLook(o.Theme, o.Style, w.Owner);  // the player's look unless the mod chose its own (first: Ui.Scale is the look's)
+#pragma warning disable KILNX033 // the redesign's option
+        var classic = o.ClassicLook;
+#pragma warning restore KILNX033
+        ui.PushWindowLook(o.Theme, o.Style, w.Owner, classic);  // the player's look unless the mod chose its own (first: Ui.Scale is the look's)
         var vp = UiViewport.Of(ui);
         // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
         // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
         var plan = w.Placer.PlanWindow(vp, o);
         if (dock != null) plan = dock.Place(w, plan);
         plan.Apply(ui);
-        var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner);  // the game look's frame and title row (UiWindowChrome.cs)
+        var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner, classic);  // the game look's frame and title row (UiWindowChrome.cs)
         if (o.BackgroundAlpha is { } a && !chrome) ui.NextWindowAlpha(a);
         uint flags = 0;
         if (o.AutoResize) flags |= 1u << 6;
@@ -567,8 +570,10 @@ internal static unsafe class UiEngine
         if (shown)
         {
             var inner = ui.LookDepth;
+            ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
             if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{w.Title}'") && Fault(w, w.Owner, $"window '{w.Title}'"))
                 w.SetOpenFromUi(false);
+            ui.ClassicHere = false;
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends
         }
         if (chrome) UiWindowChrome.End();
@@ -609,7 +614,10 @@ internal static unsafe class UiEngine
         {
             var o = s.Options;
             var looks = ui.LookDepth;
-            ui.PushWindowLook(o.Theme, o.Style, s.Owner);  // an older mod's screen keeps the classic look (UiWindowChrome.cs)
+#pragma warning disable KILNX033 // the redesign's option
+            var classic = o.ClassicLook;
+#pragma warning restore KILNX033
+            ui.PushWindowLook(o.Theme, o.Style, s.Owner, classic);  // an older mod's screen keeps the classic look (UiWindowChrome.cs)
             if (o.FullScreen)
             {
                 ui.NextWindowPos(0, 0, 1);
@@ -632,7 +640,7 @@ internal static unsafe class UiEngine
             if (o.FullScreen) flags |= (1u << 0) | (1u << 1) | (1u << 2) | (1u << 8);  // no title bar, resize, move or saved settings
             var keep = true;
             ui.CurrentScreen = s;
-            var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner);  // the game look's frame (UiWindowChrome.cs)
+            var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner, classic);  // the game look's frame (UiWindowChrome.cs)
             bool visible;
             if (chrome)
             {
@@ -647,7 +655,9 @@ internal static unsafe class UiEngine
                 s.Placer.Drawn(UiViewport.Of(ui), rx, ry, rw, rh, visible);
             }
             var inner = ui.LookDepth;
+            ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
             if (visible && !UiModCalls.Invoke(s.Owner, s.Draw, ui, $"screen '{s.Title}'") && Fault(s, s.Owner, $"screen '{s.Title}'")) keep = false;
+            ui.ClassicHere = false;
             ui.RestoreLooks(inner);
             if (chrome) UiWindowChrome.End();
             else ui.EndWindow();

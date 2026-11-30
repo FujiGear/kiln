@@ -66,6 +66,15 @@ public sealed record UiScreenOptions
     /// your own title and layout; <see cref="UiDraw.Width"/> / <see cref="UiDraw.Height"/> are the display's size.
     /// Escape still closes it.</summary>
     public bool FullScreen { get; init; }
+
+    /// <summary>Draws the screen as Kiln drew screens before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
+    /// API: the game's colours as ImGui's style at the display's DPI scale (<see cref="UiDraw.Scale"/> inside is that scale),
+    /// ImGui's own title bar, no game-look frame, and <see cref="UiDraw.Look(UiStyle)"/> inside gives the classic look too. Use it
+    /// for a screen laid out in fixed pixels times Ui.Scale for that look (see <see cref="UiWindowOptions.ClassicLook"/>).
+    /// Default false. Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public bool ClassicLook { get; init; }
 }
 
 /// <summary>A full screen of a mod: a menu with lists, buttons, sliders, text fields and images. Open it from a

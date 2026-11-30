@@ -500,7 +500,7 @@ public sealed unsafe partial class UiDraw
     /// <summary>Switches the look (the player's, the game's, Kiln's) for the windows begun inside the scope:
     /// <c>using (ui.Look(UiStyle.Game)) { ... }</c>. For a mod's own theme: <see cref="Theme(UiTheme)"/>. A mod made for a mod
     /// API older than 0.2.35 gets the game's and the player's look as they were before 0.2.0-dev.32.2.</summary>
-    public LookScope Look(UiStyle style) => PushWindowLook(null, style, ModContext.CurrentMod) ? new LookScope(TopLook) : default;
+    public LookScope Look(UiStyle style) => PushWindowLook(null, style, ModContext.CurrentMod, ClassicHere) ? new LookScope(TopLook) : default;
 
     /// <summary>Ends a <see cref="Look(UiStyle)"/> or <see cref="Theme(UiTheme)"/>. It pops only its own look, while it is the
     /// one on top: one Kiln already took off (a callback that ended without disposing it) is not popped again.</summary>
@@ -696,6 +696,19 @@ public sealed record UiWindowOptions
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool Backdrop { get; init; } = true;
+
+    /// <summary>Draws the window as Kiln drew windows before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
+    /// API: the game's colours as ImGui's style at the display's DPI scale (<see cref="UiDraw.Scale"/> inside is that scale),
+    /// ImGui's own title bar, no game-look frame, and <see cref="UiDraw.Look(UiStyle)"/> inside gives the classic look too. Use it
+    /// for a window laid out in fixed pixels times Ui.Scale for that look, whose contents should not grow with the game's UI scale
+    /// and the game look's larger text. Default false: in the game's look (the player's, or <see cref="UiStyle.Game"/>) the window
+    /// wears the game look's frame and title row at the game's UI scale. <see cref="Backdrop"/> stays its own choice. A theme
+    /// made with <c>UiThemeSpec { Base = UiStyle.Game }</c> also draws in the classic recipe at the DPI scale and without the
+    /// frame, with the colours you changed; ClassicLook is that look without a theme, the player's translucent setting included.
+    /// Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>, which are drawn as they always were.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public bool ClassicLook { get; init; }
 }
 
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
