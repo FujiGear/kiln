@@ -6,6 +6,7 @@
 // the list has it; the detail per kind of mod (Kiln, a failed Kiln mod naming its missing requirement, ShroudForge's switch,
 // a mod's own menu entry, an engine without a manifest); the manifests' authors and descriptions; names never shown as ids.
 using System.Text;
+using Kiln.FakeUi;
 using Xunit;
 
 #pragma warning disable KILNX033 // the redesign's experimental surface
@@ -572,5 +573,84 @@ public sealed class PagePlumbingTests
         Assert.False(page.Open("owner:kiln", ctx));
         Assert.True(page.Open("engine:shroudforge;mod:satchel", ctx));
         ModManagerHost.Page.CancelRequest();  // without widgets today's page took it: leave nothing pending for other tests
+    }
+}
+
+/// <summary>ShroudForge's key (F9) with the redesign's Mods page in the shell: it opens the shell on Mods with the ShroudForge
+/// filter, closes it while that is what the page shows, and switches to it while the page shows another filter (the old
+/// page's filter no longer follows the shell's Mods page: the page answers for itself, PageMods.Shows).</summary>
+[Collection(UiSerial.Name)]
+public sealed class ShroudForgeKeyTests : IDisposable
+{
+    private readonly IKilnBackend _previous;
+    private readonly PageMods _page = (PageMods)KilnShell.Provided(ShellSection.Mods)!;
+
+    public ShroudForgeKeyTests()
+    {
+        _previous = Backend.Current;
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ModManagerHost.Page.CancelRequest();
+        _page.DrewForTests();
+    }
+
+    public void Dispose()
+    {
+        _page.DrewForTests(false);
+        _page.Library.ClearFilters();
+        ModManagerHost.Page.CancelRequest();
+        KilnShell.ResetForTests();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+    }
+
+    // the shell takes the key's request to its Mods page (KilnShell.TakeRequests -> PageMods.Open)
+    private void ShellTakesRequest()
+    {
+        KilnShell.SetForTests(open: true, section: ShellSection.Mods);
+        Assert.True(ModManagerHost.Page.TakeRequestTarget() is { } t);
+        _page.Library.Want(t.Engine, t.Mod);
+    }
+
+    [Fact]
+    public void F9_opens_on_ShroudForge_closes_while_it_shows_and_switches_from_another_filter()
+    {
+        ShroudForgeMenu.Toggle();
+        Assert.True(FakeUiTable.MenuOpen);
+        ShellTakesRequest();
+        Assert.Equal(ModsEngine.ShroudForge, _page.Library.Engine);
+        Assert.True(PageMods.Shows("shroudforge"));
+        ShroudForgeMenu.Toggle();  // it shows ShroudForge: the press closes
+        Assert.False(FakeUiTable.MenuOpen);
+
+        // open again, then the player picks All engines: the press switches back to ShroudForge instead of closing
+        ShroudForgeMenu.Toggle();
+        ShellTakesRequest();
+        _page.Library.SetFilters("", ModsEngine.All, ModsStateTab.All);
+        Assert.False(PageMods.Shows("shroudforge"));
+        ShroudForgeMenu.Toggle();
+        Assert.True(FakeUiTable.MenuOpen);
+        Assert.Equal("shroudforge", ModManagerHost.Page.PendingRequest);
+        ShellTakesRequest();
+        Assert.Equal(ModsEngine.ShroudForge, _page.Library.Engine);
+
+        // on another section the press shows ShroudForge, whatever the Mods page showed
+        KilnShell.SetForTests(open: true, section: ShellSection.Settings);
+        ShroudForgeMenu.Toggle();
+        Assert.True(FakeUiTable.MenuOpen);
+        Assert.Equal("shroudforge", ModManagerHost.Page.PendingRequest);
+    }
+
+    [Fact]
+    public void Without_the_widgets_todays_page_answers()
+    {
+        _page.DrewForTests(false);
+        Assert.Null(PageMods.Shows("shroudforge"));
+        _page.DrewForTests();
+        _page.Library.Want("eml", null);
+        Assert.False(PageMods.Shows("shroudforge"));
+        Assert.True(PageMods.Shows("eml"));
     }
 }

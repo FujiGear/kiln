@@ -65,6 +65,23 @@ internal sealed partial class PageMods : IKilnPage
     /// <summary>The library's model (tests, the preview).</summary>
     internal ModsLibrary Library => _lib;
 
+    // what the page drew last (read by ShroudForge's key from its own thread: Shows)
+    private volatile bool _drawsItself, _inDirectory;
+
+    /// <summary>Whether the shell's Mods page shows the engine selector on <paramref name="engine"/>'s group (its list, not
+    /// the menu entries' directory), for ShroudForge's key (F9: open on ShroudForge, close when that is what shows); null
+    /// when the redesign's page is not what draws the Mods section (an older kiln.ui, a fault: today's page answers). The
+    /// caller checks that the shell shows the Mods section. Any thread.</summary>
+    internal static bool? Shows(string engine) =>
+        KilnShell.PageFor(ShellSection.Mods) is PageMods { _drawsItself: true } p ? p.ShowsEngine(engine) : null;
+
+    /// <summary>This page's library is on <paramref name="engine"/>'s group and shows its list.</summary>
+    internal bool ShowsEngine(string engine) => !_inDirectory && _lib.Engine == ModsRules.GroupOf(engine);
+
+    /// <summary>Tests: the page drew itself (kiln.ui.widgets here) and showed its list; false: it handed the section to
+    /// today's page.</summary>
+    internal void DrewForTests(bool drew = true) => (_drawsItself, _inDirectory) = (drew, false);
+
     /// <summary>The library's scroll list (the preview reads where it is).</summary>
     internal UiScrollList ScrollList => _list;
 
@@ -94,9 +111,12 @@ internal sealed partial class PageMods : IKilnPage
     {
         if (!UiWidgets.Available)
         {
+            _drawsItself = false;
             Legacy.Draw(ui, ctx);  // an older kiln-ui.dll: today's page, as the shell would show it
             return;
         }
+        _drawsItself = true;
+        _inDirectory = ctx.Route == EntriesRoute;
         _t = UiGameLook.Tokens;
         _s = ctx.Scale > 0 ? ctx.Scale : 1;
         var snap = Source();
@@ -191,7 +211,8 @@ internal sealed partial class PageMods : IKilnPage
     // X clears it there)
     private void Shortcuts(UiDraw ui, ShellPageContext ctx)
     {
-        if (_searchFocused || ctx.Route == EntriesRoute || SettingsOf(_lib.Selected) is not { } owner) return;
+        // nothing while the shell's confirmation is up (it has the input; Letter already says no then)
+        if (ctx.ModalUp || _searchFocused || ctx.Route == EntriesRoute || SettingsOf(_lib.Selected) is not { } owner) return;
         if (ctx.Letter('S') || ui.KeyPressed(UiKey.GamepadX)) OpenSettings(ctx, owner);
     }
 

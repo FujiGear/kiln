@@ -1486,7 +1486,7 @@ internal static class ShroudForgeMenu
     /// the page is not shown, whatever it showed last: the press goes to ShroudForge.</summary>
     private static bool ShowsShroudForge(ModManagerPage page) =>
         page.PendingRequest == "shroudforge" || page.PendingRequest is null && !KilnShell.OpenElsewhere(ShellSection.Mods) &&
-        page.Section == ModManagerSection.Mods && page.Filter.Kind == "shroudforge";
+        (PageMods.Shows("shroudforge") ?? (page.Section == ModManagerSection.Mods && page.Filter.Kind == "shroudforge"));  // the redesign's Mods page answers for itself
 
     public static void Open(string? mod = null)
     {
