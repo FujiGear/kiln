@@ -71,6 +71,8 @@ pub const KILN_UI_ENTRY_HIDDEN: i32 = 1;
 pub const KILN_UI_FONT_DEFAULT: i32 = 0;
 pub const KILN_UI_FONT_GAME: i32 = 1;
 pub const KILN_UI_FONT_GAME_BOLD: i32 = 2;
+pub const KILN_UI_FONT_GAME_BOLD_ITALIC: i32 = 4;
+pub const KILN_UI_FONT_GAME_ITALIC: i32 = 3;
 pub const KILN_UI_FOOTER_SHOWN: u32 = 1;
 pub const KILN_UI_GFX_ASIDE_DLSSTWEAKS: i32 = 8;
 pub const KILN_UI_GFX_ASIDE_NGX_PATCHED: i32 = 32;
@@ -126,15 +128,18 @@ pub const KILN_UI_KEYQ_REPEAT: i32 = 1;
 pub const KILN_UI_KEYS_MOUSE: i32 = 1;
 pub const KILN_UI_KEYS_PAD: i32 = 2;
 pub const KILN_UI_KEY_BACKSPACE: i32 = 12;
-pub const KILN_UI_KEY_COUNT: i32 = 20;
+pub const KILN_UI_KEY_COUNT: i32 = 23;
 pub const KILN_UI_KEY_DOWN: i32 = 5;
 pub const KILN_UI_KEY_END: i32 = 9;
 pub const KILN_UI_KEY_ENTER: i32 = 10;
 pub const KILN_UI_KEY_ESCAPE: i32 = 11;
 pub const KILN_UI_KEY_F: i32 = 13;
+pub const KILN_UI_KEY_GAMEPAD_B: i32 = 22;
 pub const KILN_UI_KEY_GAMEPAD_BACK: i32 = 19;
 pub const KILN_UI_KEY_GAMEPAD_LB: i32 = 14;
+pub const KILN_UI_KEY_GAMEPAD_LT: i32 = 20;
 pub const KILN_UI_KEY_GAMEPAD_RB: i32 = 15;
+pub const KILN_UI_KEY_GAMEPAD_RT: i32 = 21;
 pub const KILN_UI_KEY_GAMEPAD_START: i32 = 18;
 pub const KILN_UI_KEY_GAMEPAD_X: i32 = 16;
 pub const KILN_UI_KEY_GAMEPAD_Y: i32 = 17;
@@ -858,6 +863,7 @@ pub struct KilnUiApi {
     pub drop_target: Option<unsafe extern "C" fn(KilnStr, *mut core::ffi::c_void, usize, *mut usize) -> bool>,
     pub popups: Option<unsafe extern "C" fn(*mut KilnUiPopups) -> KilnResult>,
     pub window_state: Option<unsafe extern "C" fn(KilnStr, *mut KilnUiWindowState) -> bool>,
+    pub claim_back: Option<unsafe extern "C" fn() -> KilnResult>,
 }
 
 #[repr(C)]
