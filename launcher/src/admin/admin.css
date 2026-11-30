@@ -335,8 +335,120 @@ input.ka-name-guess { cursor: text; }
 .ka-line { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 10px; box-shadow: inset 0 1px 0 var(--k-line); }
 .ka-line-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 
+/* ---------------------------------------------------------------- Kilnwarden: the kinds of zone and a base's Flame Altars
+   (0.2.0-dev.32's next patch). Nothing here is drawn in the Kiln Launcher: its pages never mount these. */
+
+/* The kinds of zone (pages/zones/ZoneKinds.tsx): a tile per kind in the kind's colour (--zk: a PvP zone's ember, a safe
+   zone's green, the full form's ash). A tile lifts under the pointer; picked, its edge and icon light, a tick pops in
+   and it opens to its own switches or note. They rise in one after the other. */
+.ka-zkinds { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ka-zkind { --zk: var(--k-ash-1h); position: relative; min-width: 0; border-radius: var(--k-radius-m);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--zk) 10%, transparent), transparent 58%), var(--k-bg-2);
+  box-shadow: inset 0 0 0 1px var(--k-line-strong); transition: box-shadow .18s, transform .18s var(--k-out), background .18s;
+  animation: ka-rise .22s var(--k-out) backwards; }
+.ka-zkind-pvp { --zk: var(--k-ember-400); }
+.ka-zkind-safe { --zk: var(--k-ok); }
+.ka-zkind:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zk) 60%, transparent), 0 10px 24px rgba(0, 0, 0, .4); }
+.ka-zkind.on { transform: none; background: linear-gradient(120deg, color-mix(in srgb, var(--zk) 20%, transparent), transparent 72%), var(--k-bg-2);
+  box-shadow: inset 0 0 0 1.5px var(--zk), 0 0 0 3px color-mix(in srgb, var(--zk) 15%, transparent), 0 10px 28px color-mix(in srgb, var(--zk) 13%, transparent); }
+.ka-zkind-head { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 11px 12px; border: 0; border-radius: inherit; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ka-zkind-head:focus-visible, .ka-zkind-link:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ka-zkind-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; color: var(--zk);
+  background: color-mix(in srgb, var(--zk) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zk) 42%, transparent);
+  transition: transform .26s var(--k-spring), background .18s, color .18s; }
+.ka-zkind-icon svg { width: 22px; height: 22px; }
+.ka-zkind:hover .ka-zkind-icon { transform: rotate(-7deg) scale(1.07); }
+.ka-zkind.on .ka-zkind-icon { transform: none; background: var(--zk); color: var(--k-text-on-ember); box-shadow: 0 0 14px color-mix(in srgb, var(--zk) 45%, transparent); }
+.ka-zkind-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ka-zkind-text b { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 18.5px; line-height: 1.15; color: var(--k-text-0); }
+.ka-zkind-text small { font-size: 15px; line-height: 1.28; color: var(--k-text-2); transition: color .18s; }
+.ka-zkind.on .ka-zkind-text small { color: var(--k-text-1); }
+.ka-zkind-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--k-text-on-ember);
+  box-shadow: inset 0 0 0 1.5px var(--k-line-strong); transition: background .18s, box-shadow .18s; }
+.ka-zkind.on .ka-zkind-mark { background: var(--zk); box-shadow: none; }
+.ka-zkind-mark svg { width: 13px; height: 13px; stroke-width: 3.2; animation: ka-pop .2s var(--k-spring) backwards; }
+/* what a picked tile opens to (the tiles stand in narrow places: a form's side column, the map's menu, a phone) */
+.ka-zkind-more { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 14px; animation: ka-unfold .22s var(--k-out) backwards; }
+.ka-zkind-fx { display: flex; min-width: 0; }
+/* (one class more than a host theme's switch: Kilnwarden's `.kw .k-toggle input:checked + .k-toggle-track` is ember and
+   loads after this file; the safe tile's switches stay green) */
+.ka-zkinds .ka-zkind .k-toggle input:checked + .k-toggle-track { background: var(--zk); }
+.ka-zkind-more .k-toggle-text .k-label { font-size: 16px; }
+.ka-zkind-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 15px; line-height: 1.3; color: var(--k-text-1); }
+.ka-zkind-note.warn { color: var(--k-warn); }
+.ka-zkind-note > span { flex: 1 1 180px; min-width: 0; }
+.ka-zkind-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 0; border-radius: var(--k-radius-s); background: none;
+  color: var(--k-text-2); font: inherit; font-size: 15.5px; cursor: pointer; transition: color .14s, background .14s; }
+.ka-zkind-link svg { width: 14px; height: 14px; }
+.ka-zkind-link:hover { color: var(--k-text-0); background: var(--k-warm-1); }
+.ka-zkind-link.on { color: var(--k-text-0); background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+@keyframes ka-unfold { from { opacity: 0; transform: translateY(-5px); } }
+/* the Zones page: the fields a picked kind brings rise in; a zone's kind and effects beside its name; the heal rate */
+.ka-zone-fields { animation: ka-rise .2s var(--k-out) backwards; }
+.ka-zone-cell { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* in a narrow column the place gives way first, then the last badges (cut at the column's edge), the name last */
+.ka-zone-cell > b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 18.5px; font-weight: 500; color: var(--k-text-0); }
+.ka-zone-badges { flex: 0 100 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; }
+.ka-zone-badges > .k-badge { flex: none; }
+.ka-zone-badges:empty { display: none; }
+.ka-zone-cell > .k-mono { flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--k-text-2); }
+.ka-zone-heal { padding-left: 46px; }
+
+/* The bases (pages/AdminBasesPage.tsx): a table's look (small-caps heads, a rule under each base) whose rows open. The
+   altars button turns its arrow; the altars unfold under the row (.ka-fold: the row's height grows from nothing) and
+   come in one after the other. */
+.ka-bases { --cols: minmax(210px, 1.6fr) 128px minmax(96px, 1fr) minmax(80px, .8fr) 96px; display: flex; flex-direction: column; min-width: 0; font-size: 16.5px; }
+.ka-bases.can-edit { --cols: minmax(210px, 1.6fr) 128px minmax(96px, 1fr) minmax(80px, .8fr) 96px 58px; }
+.ka-bases-head, .ka-base-row { display: grid; grid-template-columns: var(--cols); align-items: center; column-gap: 12px; padding: 0 8px; }
+.ka-bases-head { padding-top: 2px; padding-bottom: 5px; box-shadow: inset 0 -1px 0 var(--k-line-strong); font-family: var(--k-font-label); font-weight: 500; font-size: 15.5px;
+  letter-spacing: .012em; color: var(--k-text-2); }
+.ka-bases-head button { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.ka-bases-head button:hover { color: var(--k-text-0); }
+.ka-bases-head button:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; border-radius: 3px; }
+.ka-bases-head .k-dia { width: 6px; height: 6px; }
+.ka-bases-body { max-height: 520px; overflow: auto; }
+.ka-bases-empty { padding: 14px 8px; font-style: italic; color: var(--k-text-2); }
+.ka-base { box-shadow: inset 0 -1px 0 var(--k-line); transition: background .18s; }
+.ka-base.open { background: linear-gradient(180deg, var(--k-warm-1), transparent 70%); }
+.ka-base-row { min-height: 46px; color: var(--k-text-0); transition: background .15s; }
+.ka-base-row:hover { background: var(--k-warm-1); }
+.ka-base-row > [role=cell] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-base-name { display: flex; align-items: center; gap: 10px; }
+.ka-base-name > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; font-size: 17.5px; }
+.ka-base-where { font-size: 15px; }
+.ka-base-act { justify-self: end; }
+.ka-base-expand { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: none;
+  box-shadow: inset 0 0 0 1px var(--k-line-strong); color: var(--k-text-1); font: inherit; font-size: 15px; cursor: pointer; transition: background .14s, box-shadow .14s, color .14s; }
+.ka-base-expand:hover { color: var(--k-text-0); background: var(--k-warm-1); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ka-base-expand:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ka-base-expand[aria-expanded=true] { color: var(--k-text-0); background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
+.ka-base-chev { width: 15px; height: 15px; transition: transform .24s var(--k-spring); }
+.ka-base-expand[aria-expanded=true] .ka-base-chev { transform: rotate(90deg); }
+.ka-base-flame { width: 14px; height: 14px; color: var(--k-ember-400); }
+.ka-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .26s var(--k-out); }
+.ka-fold.open { grid-template-rows: 1fr; }
+.ka-fold > div { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s .26s; }
+.ka-fold.open > div { visibility: visible; transition-delay: 0s; }
+.ka-base-altars { display: flex; flex-direction: column; gap: 2px; margin: 0 8px 10px 30px; padding: 4px 4px 4px 12px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--k-ember-400) 55%, transparent); }
+.ka-base-altar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 36px; min-width: 0; opacity: 0; transform: translateY(-4px);
+  transition: opacity .2s ease-out, transform .24s var(--k-out); }
+.ka-fold.open .ka-base-altar { opacity: 1; transform: none; }
+.ka-base-altar > b { font-weight: 500; color: var(--k-text-0); overflow-wrap: anywhere; }
+.ka-base-altar > b.plain { color: var(--k-text-1); }
+.ka-base-altar-icon { flex: none; width: 16px; height: 16px; color: var(--k-ember-400); filter: drop-shadow(0 0 4px rgba(255, 140, 60, .5)); }
+.ka-base-altar.off .ka-base-altar-icon { color: var(--k-text-3); filter: none; }
+.ka-level { flex: none; padding: 1px 10px 2px; border-radius: 999px; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 14.5px; line-height: 1.25;
+  color: var(--k-ember-300); background: color-mix(in srgb, var(--k-ember-400) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k-ember-400) 45%, transparent); }
+.ka-base-altar.off .ka-level { color: var(--k-text-2); background: none; box-shadow: inset 0 0 0 1px var(--k-line-strong); }
+.ka-base-altar-pos { font-size: 14.5px; color: var(--k-text-2); }
+.ka-base-altar-show { margin-left: auto; }
+.ka-base-altar-show svg { width: 15px; height: 15px; color: var(--k-ember-300); }
+.ka-base-altars-hint { margin: 4px 0 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   .ka-pick-list, .ka-pick-list *, .ka-pick-line, .ka-pick-chosen, .ka-tile, .ka-swatch, .ka-rarity-gem i, .ka-rarity-word, .ka-nearby-list, .ka-who-btn { animation: none !important; transition: none !important; }
+  .ka-zkind, .ka-zkind *, .ka-zone-fields, .ka-fold, .ka-fold > div, .ka-base, .ka-base-altar, .ka-base-chev, .ka-base-expand { animation: none !important; transition: none !important; }
 }
 
 /* ---------------------------------------------------------------- phones (a web host's page at 390 px; the launcher's
@@ -385,4 +497,22 @@ input.ka-name-guess { cursor: text; }
   .ka-mappick .ka-map-side { width: auto; flex: 0 1 40%; box-shadow: inset 0 1px 0 var(--k-line); overflow: auto; }
   .ka-mappick .ka-map-panel { flex: none; overflow: visible; }
   .ka-mappick .ka-map-results { right: 12px; max-height: 40vh; }
+  /* the bases: no head; a base is its name with the altars button and its protection, then where, owner and founder
+     small under them, each with its word */
+  .ka-bases-head { display: none; }
+  .ka-bases-body { max-height: none; overflow: visible; }
+  .ka-bases, .ka-bases.can-edit { --cols: minmax(0, 1fr) auto; }
+  .ka-base-row { grid-template-areas: "name act" "prot prot" "where where" "owner owner" "founder founder"; row-gap: 2px; padding: 10px 4px; }
+  .ka-bases:not(.can-edit) .ka-base-row { grid-template-areas: "name name" "prot prot" "where where" "owner owner" "founder founder"; }
+  .ka-base-name { grid-area: name; flex-wrap: wrap; row-gap: 6px; }
+  .ka-base-row > .ka-base-name { overflow: visible; white-space: normal; }
+  .ka-base-act { grid-area: act; }
+  .ka-base-prot { grid-area: prot; }
+  .ka-base-where { grid-area: where; color: var(--k-text-2); }
+  .ka-base-owner { grid-area: owner; }
+  .ka-base-founder { grid-area: founder; }
+  .ka-base-owner, .ka-base-founder { font-size: 15.5px; }
+  .ka-base-owner::before, .ka-base-founder::before { content: attr(data-label) " "; font-family: var(--k-font-label); font-weight: 500; font-size: 14.5px; letter-spacing: .012em; color: var(--k-text-2); margin-right: 4px; }
+  .ka-base-altars { margin: 0 2px 10px 6px; }
+  .ka-base-altar-show { margin-left: 0; }
 }

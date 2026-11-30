@@ -1,7 +1,9 @@
 // The protection ops (teams, PvP, bases, locked objects, the world's chests near a spot) for the fake KAP server
 // (./kapServer.ts `setup`), in memory, with Kiln.Admin's shapes (src/admin/api/protect-admin.ts; Ops.Teams.cs,
-// Ops.Protect.cs, Ops.WorldStatus.cs). The mock world itself answers only teams_list and bases_list (a little of each
-// for the map); the Teams and Bases pages need the rest, so the specs that draw them install this. Invented content.
+// Ops.Protect.cs, Ops.WorldStatus.cs). The mock world itself answers only teams_list, bases_list and pvp_get / pvp_set
+// (a little of each, for the map and the zone presets); the Teams and Bases pages need the rest, so the specs that draw
+// them install this. Its bases are the mock world's own (the fixture's altars as two bases, each altar line with its pos,
+// level and name), with owners. Invented content.
 import type { MockWorld } from "../../src/admin/mock/world";
 
 type Obj = Record<string, unknown>;
@@ -21,11 +23,11 @@ export function installProtect(world: MockWorld, opts: { chests?: boolean } = {}
   ];
   const pvp = { mode: "arenas", playersMayCreateTeams: true };
   const protect = { on: true, build: true, kinds: ["door", "container"], transfer: true, altar: true, allowAdmins: true };
+  // "Brannoc's hall" (two Flame Altars: the Tidewardens', protected) and "Old camp" (one, abandoned: Ysolde's, open)
+  const own = (W as unknown as { op_bases_list(): Any[] }).op_bases_list();
   const bases: Any[] = [
-    { id: "6f1c2a90-0000-4000-8000-000000000001", present: true, key: "6f1c2a90-0000-4000-8000-000000000001", name: "Brannoc's hall", altars: [{ entity: 5101, id: "6f1c2a90-0000-4000-8000-000000000001" }],
-      min: { x: 2800, y: 30, z: 2580 }, max: { x: 2880, y: 70, z: 2650 }, team: "t-tide", players: [], founder: BRANNOC, zone: { id: 3, active: true }, protect: { ...protect } },
-    { id: "6f1c2a90-0000-4000-8000-000000000003", present: true, key: "6f1c2a90-0000-4000-8000-000000000003", name: "Ysolde's keep", altars: [{ entity: 5103, id: "6f1c2a90-0000-4000-8000-000000000003" }],
-      min: { x: 3330, y: 70, z: 3010 }, max: { x: 3390, y: 100, z: 3080 }, team: null, players: [YSOLDE], founder: YSOLDE, zone: null, protect: { ...protect, on: false, kinds: [] } },
+    { ...own[0], team: "t-tide", players: [], founder: BRANNOC, zone: { id: 3, active: true }, protect: { ...protect } },
+    { ...own[1], team: null, players: [YSOLDE], founder: YSOLDE, zone: null, protect: { ...protect, on: false, kinds: [] } },
   ];
   let objects: Any[] = [
     { id: "o-1", template: "0c7d1b52-0000-4000-8000-0000000000c1", templateName: "Prop_Storage_T2_Chest_Large", pos: { x: 2841, y: 41, z: 2612 }, entity: 7101, protection: 4,

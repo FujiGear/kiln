@@ -9,7 +9,8 @@ import "leaflet/dist/leaflet.css";
 import type { AdminPlayer, AdminPos } from "../../api/admin";
 import { formatLocale, t as tr } from "../../i18n";
 import { teamColor } from "../api/protect-admin";
-import { draggedRadius, type AltarShape } from "./altars";
+import type { ZoneLook } from "../zones";
+import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 
 const NATIVE = 5;
@@ -100,7 +101,18 @@ export interface ZoneShape {
   pos: AdminPos;
   radius: number;
   active?: boolean;
+  /** Kilnwarden: the zone's kind, drawn in its colour with its mark (a PvP zone's ember, a safe zone's green, any
+   *  other protection zone's blue); absent: the one look every zone had (the Kiln Launcher's) */
+  look?: ZoneLook;
 }
+/** The zone kinds' colours on the map, in its lists and for a zone being drawn. */
+export const ZONE_COLOR: Record<ZoneLook, string> = { pvp: "#ff7f3c", safe: "#7fd99a", plain: "#8cbbe3" };
+/** A zone kind's mark before its name on the map: crossed swords, a shield with a tick, a shield. */
+const ZONE_MARK: Record<ZoneLook, string> = {
+  pvp: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 11M20 4L9 15M6.5 13.5l4 4M17.5 13.5l-4 4M5 19l2.5-2.5M19 19l-2.5-2.5" /></svg>',
+  safe: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 2.8v5.4c0 4.4-2.9 7.9-7 9.8-4.1-1.9-7-5.4-7-9.8V5.8z" /><path d="M9 11.8l2.2 2.2 3.9-4.2" /></svg>',
+  plain: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 2.8v5.4c0 4.4-2.9 7.9-7 9.8-4.1-1.9-7-5.4-7-9.8V5.8z" /></svg>',
+};
 export interface Spot {
   x: number;
   z: number;
@@ -128,6 +140,8 @@ export interface EngineCallbacks {
   draftRadius?: (radius: number) => void;
 }
 
+/** A zone being drawn, before it has a kind. */
+const DRAFT_COLOR = "#f9c74f";
 export const KIND_COLOR: Record<FinderKind, string> = { spawns: "#e0533a", gather: "#f2c14e", ore: "#5fd3c4", chests: "#f2c14e" };
 const CHEST_IMG: Record<number, string> = { 1: "p-chest-gold.webp", 2: "p-chest-silver.webp", 3: "p-chest-wood.webp" };
 /** A chest type's name (1 gold, 2 silver, 3 wood; anything else "Chest"). */
@@ -261,11 +275,13 @@ export class MapEngine {
   private enemyLayer: L.LayerGroup;
   private zoneLayer: L.LayerGroup;
   private altarLayer: L.LayerGroup;
+  private altarMarks = new Map<number, L.Marker>();
   private draftLayer: L.LayerGroup;
   private draftCircle: L.Circle | null = null;
   private draftHandle: L.Marker | null = null;
   private draftAt: Spot | null = null;
   private draftDragging = false;
+  private draftTint = DRAFT_COLOR;
   private worldLayer: L.LayerGroup;
   private players = new Map<number, PlayerMk>();
   private raf = 0;
@@ -589,6 +605,20 @@ export class MapEngine {
   fit() {
     this.map.fitBounds(this.bounds());
   }
+  /** Shows a box of the world whole (a base), with some room around it. */
+  fitBox(box: MapBox) {
+    if (this.follow != null) this.cb.stopFollow();
+    this.map.fitBounds(L.latLngBounds(this.toLL(box.min.x, box.min.z), this.toLL(box.max.x, box.max.z)), { padding: [84, 84], maxZoom: 7, animate: false });
+  }
+  /** A Flame Altar's pin flashes for a few seconds (the Bases page's "Show on the map"). */
+  flashAltar(entity: number) {
+    const el = this.altarMarks.get(entity)?.getElement();
+    if (!el) return;
+    el.classList.remove("flash");
+    void el.offsetWidth;  // the animation starts again when the pin is asked for twice
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 4000);
+  }
 
   // ------------------------------------------------------------------ live overlays
   private playerIcon(p: AdminPlayer) {
@@ -688,16 +718,20 @@ export class MapEngine {
     }
   }
 
-  /** Kiln protection zones: dashed circles with their name, under the live markers; click one to edit. */
+  /** Kiln protection zones: dashed circles with their name, under the live markers; click one to edit. With a `look`
+   *  (Kilnwarden) a zone is drawn in its kind's colour, its kind's mark before its name. */
   setZones(zones: ZoneShape[]) {
     this.zoneLayer.clearLayers();
     for (const z of zones) {
       if (!z.pos) continue;
-      const c = L.circle(this.toLL(z.pos.x, z.pos.z), { radius: z.radius / 2 ** NATIVE, color: z.active === false ? "#94857a" : "#ff8540", weight: 2, dashArray: "6 4", fillColor: "#ff6a1a", fillOpacity: 0.08, pane: "decor", renderer: this.decor, interactive: false });
+      const tint = z.look ? ZONE_COLOR[z.look] : null;
+      const c = L.circle(this.toLL(z.pos.x, z.pos.z), { radius: z.radius / 2 ** NATIVE, color: z.active === false ? "#94857a" : tint ?? "#ff8540", weight: 2, dashArray: "6 4", fillColor: tint ?? "#ff6a1a", fillOpacity: 0.08, pane: "decor", renderer: this.decor, interactive: false });
       c.addTo(this.zoneLayer);
       const label = L.marker(this.toLL(z.pos.x, z.pos.z), {
         pane: "live", keyboard: false,
-        icon: L.divIcon({ className: "ka-zone", iconSize: [0, 0], html: `<span>⛉ ${esc(z.name)}</span>` }),
+        icon: L.divIcon(z.look
+          ? { className: `ka-zone ka-zone-${z.look}${z.active === false ? " off" : ""}`, iconSize: [0, 0], html: `<span>${ZONE_MARK[z.look]}${esc(z.name)}</span>` }
+          : { className: "ka-zone", iconSize: [0, 0], html: `<span>⛉ ${esc(z.name)}</span>` }),
       }).addTo(this.zoneLayer);
       const open = (e: L.LeafletMouseEvent) => { this.stop(e); this.cb.menu({ kind: "zone", name: z.name }, this.point(e)); };
       label.on("click", open);
@@ -708,27 +742,37 @@ export class MapEngine {
   /** A zone being made or resized (the map's zone form): its circle, and a handle on its west edge (clear of the menu,
    *  which opens right of the spot) that sizes it when dragged: cb.draftRadius gets each new radius. The circle and handle
    *  stay while only the radius changes, so a drag in progress is never rebuilt under the pointer. */
-  setDraft(draft: { pos: Spot; radius: number } | null) {
+  setDraft(draft: { pos: Spot; radius: number; look?: ZoneLook | null } | null) {
     if (!draft) {
       this.draftLayer.clearLayers();
       this.draftCircle = this.draftHandle = this.draftAt = null;
       this.draftDragging = false;
+      this.draftTint = DRAFT_COLOR;
       return;
     }
     const at = { x: draft.pos.x, z: draft.pos.z };
     const edge = (r: number) => this.toLL(at.x - r, at.z);
+    // the kind picked for the zone (Kilnwarden's presets) colours its circle and handle; none: the draft's own yellow
+    const tint = draft.look ? ZONE_COLOR[draft.look] : DRAFT_COLOR;
     if (this.draftCircle && this.draftHandle && this.draftAt && this.draftAt.x === at.x && this.draftAt.z === at.z) {
       this.draftCircle.setRadius(draft.radius / 2 ** NATIVE);
       if (!this.draftDragging) this.draftHandle.setLatLng(edge(draft.radius));
+      if (tint !== this.draftTint) {
+        this.draftTint = tint;
+        this.draftCircle.setStyle({ color: tint, fillColor: tint });
+        this.tintHandle(this.draftHandle, draft.look ?? null);
+      }
       return;
     }
     this.draftLayer.clearLayers();
     this.draftAt = at;
-    const circle = (this.draftCircle = L.circle(this.toLL(at.x, at.z), { radius: draft.radius / 2 ** NATIVE, color: "#f9c74f", weight: 2, dashArray: "2 4", fillColor: "#f9c74f", fillOpacity: 0.1, pane: "decor", renderer: this.decor, interactive: false }).addTo(this.draftLayer));
+    this.draftTint = tint;
+    const circle = (this.draftCircle = L.circle(this.toLL(at.x, at.z), { radius: draft.radius / 2 ** NATIVE, color: tint, weight: 2, dashArray: "2 4", fillColor: tint, fillOpacity: 0.1, pane: "decor", renderer: this.decor, interactive: false }).addTo(this.draftLayer));
     const handle = (this.draftHandle = L.marker(edge(draft.radius), {
       pane: "live", zIndexOffset: 9500, keyboard: false, draggable: true, autoPan: false, bubblingMouseEvents: false,
       icon: L.divIcon({ className: "ka-zone-handle", iconSize: [16, 16], iconAnchor: [8, 8] }),
     }).bindTooltip(() => esc(tr("admin.map.dragRadius")), { direction: "left", offset: [-10, 0], className: "ka-tip" }).addTo(this.draftLayer));
+    this.tintHandle(handle, draft.look ?? null);
     handle.on("dragstart", () => { this.draftDragging = true; });
     handle.on("drag", () => {
       const r = draggedRadius(at, this.fromLL(handle.getLatLng()));
@@ -739,10 +783,19 @@ export class MapEngine {
     handle.on("click contextmenu", (e) => this.stop(e));
   }
 
+  /** The radius handle in its zone kind's colour (map.css reads --zc and data-look). */
+  private tintHandle(handle: L.Marker, look: ZoneLook | null) {
+    const el = handle.getElement();
+    if (!el) return;
+    if (look) { el.dataset.look = look; el.style.setProperty("--zc", ZONE_COLOR[look]); }
+    else { delete el.dataset.look; el.style.removeProperty("--zc"); }
+  }
+
   /** Flame Altars (altars_list): each altar's build zone as a box under the zones, and the altar as a flame with its
    *  name; abandoned ones in grey. Hover for its level and zone, click for its menu. */
   setAltars(list: AltarShape[]) {
     this.altarLayer.clearLayers();
+    this.altarMarks.clear();
     for (const a of list) {
       if (a.hx > 0 && a.hz > 0)
         L.rectangle(L.latLngBounds(this.toLL(a.cx - a.hx, a.cz - a.hz), this.toLL(a.cx + a.hx, a.cz + a.hz)), {
@@ -754,6 +807,7 @@ export class MapEngine {
         icon: L.divIcon({ className: "ka-altar" + (a.abandoned ? " off" : ""), iconSize: [20, 20], iconAnchor: [10, 12],
           html: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3 0-6 0-8z" /></svg><span>${esc(a.title)}</span>` }),
       }).bindTooltip(() => tip(a.title, esc(a.sub), a.more.map((l) => `<em>${esc(l)}</em>`).join("")), { direction: "top", offset: [0, -12], className: "ka-tip" }).addTo(this.altarLayer);
+      this.altarMarks.set(a.entity, mk);
       const open = (e: L.LeafletMouseEvent) => { this.stop(e); this.cb.menu({ kind: "altar", entity: a.entity }, this.point(e)); };
       mk.on("click", open);
       mk.on("contextmenu", open);

@@ -15,14 +15,15 @@ import { playerName, useServerId } from "../common";
 import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
-import { ACTIONS, actionLabel, DEFAULT_DENY, useMapFocus, useZoneDraft, zoneArgs } from "../zones";
+import { ACTIONS, actionLabel, DEFAULT_DENY, presetFields, useMapFocus, useZoneDraft, zoneArgs, zoneLook, zoneSummary, type ZoneForm, type ZoneKind, type ZoneLook, type ZoneRow } from "../zones";
 import { Choice } from "../pick/controls";
 import type { PickedSpot } from "../pick/spot";
 import type { Place } from "../api/creatures-admin";
-import type { Base, Team } from "../api/protect-admin";
+import { useProtectFeatures, type Base, type Team } from "../api/protect-admin";
 import { hostHasFeature, useHostOp } from "../catalog";
-import { altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarShape, type AltarsResult } from "./altars";
-import { Height, KIND_COLOR, MapEngine, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
+import { ZoneKindTiles, useZoneEffects } from "../pages/zones/ZoneKinds";
+import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
+import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
@@ -30,9 +31,12 @@ export const mapRoot = () => `${assetsRoot()}map/`;
 const STORE = "kiln.admin.map.v1";
 
 /** The zone being made or resized on the map: the circle the engine draws (with its radius handle) and the radius the
- *  open form shows, kept in step whichever of the two changes it. */
-const useZoneDraftShape = create<{ d: { pos: Spot; radius: number } | null; set: (d: { pos: Spot; radius: number } | null) => void }>((set) => ({ d: null, set: (d) => set({ d }) }));
+ *  open form shows, kept in step whichever of the two changes it; `look`: the colour of the kind picked for it
+ *  (Kilnwarden's presets: a PvP zone's ember, a safe zone's green; none: the draft's own yellow). */
+interface ZoneDraft { pos: Spot; radius: number; look?: ZoneLook | null }
+const useZoneDraftShape = create<{ d: ZoneDraft | null; set: (d: ZoneDraft | null) => void }>((set) => ({ d: null, set: (d) => set({ d }) }));
 const setDraftRadius = (radius: number) => { const d = useZoneDraftShape.getState().d; if (d && d.radius !== radius) useZoneDraftShape.getState().set({ ...d, radius }); };
+const setDraftLook = (look: ZoneLook | null) => { const d = useZoneDraftShape.getState().d; if (d && (d.look ?? null) !== look) useZoneDraftShape.getState().set({ ...d, look }); };
 const noSelf = (): string | null => null;
 
 interface MapUi {
@@ -201,6 +205,11 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     const shapes = hasAltars ? altarShapes(altarsQ.data) : [];
     return hasBases ? baseOverlay(shapes, basesQ.data, teamsQ.data) : shapes;
   }, [altarsQ.data, hasAltars, hasBases, basesQ.data, teamsQ.data]);
+  // Kilnwarden: the Live tab lists the altars by base; without base records they are one list, as before
+  const altarsByBase = useMemo(() => altarGroups(altars, hasBases ? basesQ.data : null), [altars, hasBases, basesQ.data]);
+  // Kilnwarden's zone presets and kinds (api/protect-admin.ts: the host asked for them and the server has the protection
+  // ops): the zone form's tiles, each zone in its kind's colour and words, no radius to change on a base's zone
+  const zoneKinds = useProtectFeatures();
   // Kilnwarden only (catalog.ts "creatures"): named places (places_list and places_set), saved from a spot's menu
   // the list where the session lists places_list (a moderator's), the spot menu's "Save place here" where it has places_set
   const hasPlaces = useHostOp("places_list");
@@ -283,21 +292,30 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
   useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
   useEffect(() => { eng.current?.setWorld(hist.waypoints, hist.graves); }, [hist.waypoints, hist.graves, assets]);
-  useEffect(() => { eng.current?.setZones(zones.data ?? []); }, [zones.data, assets]);
+  useEffect(() => { eng.current?.setZones(zoneKinds ? (zones.data ?? []).map((z) => ({ ...z, look: zoneLook(z as ZoneRow) })) : zones.data ?? []); }, [zones.data, zoneKinds, assets]);
   useEffect(() => { eng.current?.setDraft(zoneDraft); }, [zoneDraft, assets]);
   useEffect(() => () => useZoneDraftShape.getState().set(null), []);
   useEffect(() => { eng.current?.setAltars(ui.altars && hasAltars ? altars : []); }, [altars, ui.altars, hasAltars, assets]);
   useEffect(() => { eng.current?.setRoute(ui.route); }, [ui.route, assets]);
   useEffect(() => { eng.current?.setEnemies(ui.enemies ? enemies.map((e) => ({ ...e, label: hist.enemyLabels[e.guid ?? ""] || prettyTemplate(e.name) })) : []); }, [enemies, ui.enemies, hist.enemyLabels, assets]);
 
-  // other pages open the map on a spot (zones, deaths)
+  // other pages open the map on a spot (zones, deaths; a base's Flame Altar: its pin flashes once it is drawn)
   const focus = useMapFocus();
+  const [flashAltar, setFlashAltar] = useState<number | null>(null);
   useEffect(() => {
     if (focus.focus && eng.current) {
       eng.current.flyTo(focus.focus.x, focus.focus.z, focus.focus.zoom ?? 5.5);
+      // an altar asked for (the Bases page) is shown: the Flame Altars come back on where this map had them off
+      if (focus.focus.altar != null) { setFlashAltar(focus.focus.altar); if (!ui.altars) setUi({ altars: true }); }
       focus.set(null);
     }
   }, [focus, assets]);
+  // (this effect stands after the one that draws the altars: the pin is there when it runs; once, not at every reread)
+  useEffect(() => {
+    if (flashAltar == null || !eng.current || !altars.some((a) => a.entity === flashAltar)) return;
+    eng.current.flashAltar(flashAltar);
+    setFlashAltar(null);
+  }, [flashAltar, altars, assets]);
 
   // living creatures: NetworkEnemy entities within 80 m of each player, every 5 s while switched on
   const hasEnemies = useHasOp("enemies");
@@ -376,14 +394,18 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   };
   const zoneForm = (pos: Spot, point: { x: number; y: number }, name0 = "") => {
     setZoneDraft({ pos, radius: 30 });
-    setMenu({ title: t("admin.map.protectHere"), sub: posTxt(pos), point, items: [], form: <ZoneMapForm initial={name0} onRadius={(r) => setZoneDraft({ pos, radius: r })} onCancel={closeMenu}
-      onSave={async (f) => {
-        const y = await heightAt(pos, 0);
-        const r = zoneArgs({ ...f, x: String(pos.x), y: String(y ?? 0), z: String(pos.z), owners: [], allowAdmins: true, editing: false });
-        if (r.error) return toastError({ message: r.error });
-        zoneAdd.mutate(r.args!, { onSuccess: () => { toastOk(t("admin.zones.added", { name: f.name }), t("admin.map.zoneAddedDetail")); closeMenu(); } });
-      }}
-      onMore={async () => { const y = await heightAt(pos, 0); useZoneDraft.getState().set({ x: pos.x, y: y ?? 0, z: pos.z }); nav("../zones"); }} /> });
+    // `preset`: one of Kilnwarden's presets, sent with its fields (it refuses nothing, has no owners) and the zone
+    // effects the server lists; else the form's own checkboxes, sent as the map always sent them
+    const save = async (f: Pick<ZoneForm, "name" | "radius" | "deny"> & Partial<ZoneForm>, preset?: { effects: readonly string[] }) => {
+      const y = await heightAt(pos, 0);
+      const r = zoneArgs({ owners: [], allowAdmins: true, ...f, x: String(pos.x), y: String(y ?? 0), z: String(pos.z), editing: false }, !!preset, preset?.effects ?? []);
+      if (r.error) return toastError({ message: r.error });
+      zoneAdd.mutate(r.args!, { onSuccess: () => { toastOk(t("admin.zones.added", { name: f.name }), preset ? undefined : t("admin.map.zoneAddedDetail")); closeMenu(); } });
+    };
+    const more = async () => { const y = await heightAt(pos, 0); useZoneDraft.getState().set({ x: pos.x, y: y ?? 0, z: pos.z }); nav("../zones"); };
+    setMenu({ title: t("admin.map.protectHere"), sub: posTxt(pos), point, items: [], form: zoneKinds
+      ? <ZonePresetForm initial={name0} onRadius={(r) => setZoneDraft({ pos, radius: r, look: useZoneDraftShape.getState().d?.look })} onCancel={closeMenu} onSave={save} onMore={more} />
+      : <ZoneMapForm initial={name0} onRadius={(r) => setZoneDraft({ pos, radius: r })} onCancel={closeMenu} onSave={(f) => save(f)} onMore={more} /> });
   };
 
   // choosing a spot for a form: the entry every menu starts with. A spot without a height of its own gets the ground's
@@ -463,15 +485,18 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
         { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, a.title.slice(0, 40), point) },
       ] });
     } else if (mt.kind === "zone") {
-      const z = (zones.data ?? []).find((x) => x.name === mt.name);
+      const z = (zones.data ?? []).find((x) => x.name === mt.name) as ZoneRow | undefined;
       if (!z) return;
-      setMenu({ title: `⛉ ${z.name}`, sub: t("admin.map.zoneSub", { radius: Math.round(z.radius), deny: z.deny.map((a) => actionLabel(a)).join(", ") }), point, items: [
+      // Kilnwarden: what the zone is ("PvP zone", "Safe zone · heals · calm"), in its kind's colour while its radius is
+      // changed; a zone that follows a base has no radius of its own to change
+      const look = zoneKinds ? zoneLook(z) : null;
+      setMenu({ title: `⛉ ${z.name}`, sub: zoneKinds ? zoneSummary(z) : t("admin.map.zoneSub", { radius: Math.round(z.radius), deny: z.deny.map((a) => actionLabel(a)).join(", ") }), point, items: [
         ...pickItems(z.pos),
-        { t: t("admin.map.changeRadius"), keep: true, fn: () => {
-          setZoneDraft({ pos: z.pos, radius: z.radius });
-          setMenu({ title: t("admin.map.radiusOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <RadiusForm initial={z.radius} onRadius={(r) => setZoneDraft({ pos: z.pos, radius: r })} onCancel={closeMenu}
+        ...(zoneKinds && z.base ? [] : [{ t: t("admin.map.changeRadius"), keep: true, fn: () => {
+          setZoneDraft({ pos: z.pos, radius: z.radius, look });
+          setMenu({ title: t("admin.map.radiusOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <RadiusForm initial={z.radius} onRadius={(r) => setZoneDraft({ pos: z.pos, radius: r, look })} onCancel={closeMenu}
             onSave={(r) => zoneAdd.mutate({ name: z.name, x: z.pos.x, y: z.pos.y, z: z.pos.z, radius: r, deny: z.deny, owners: z.owners, allowAdmins: z.allowAdmins }, { onSuccess: () => { toastOk(t("admin.map.zoneRadiusSet", { name: z.name, radius: r })); closeMenu(); } })} /> });
-        } },
+        } }]),
         { t: t("admin.map.editOnZones"), fn: () => nav("../zones") },
         ...originItems({ ...z.pos, name: z.name }),
         { sep: true, t: "" },
@@ -506,7 +531,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     const live: (typeof out)[number]["items"] = [];
     for (const p of players) if (fmatch(s, p.name)) live.push({ t: playerName(p), s: t("admin.map.playerSub", { pos: posTxt(p.pos!) }), color: "#7dff9b", act: () => eng.current?.flyTo(p.pos!.x, p.pos!.z, 5) });
     for (const w of hist.waypoints) if (fmatch(s, w.name)) live.push({ t: w.name, s: t("admin.map.waypointSub", { pos: posTxt(w.pos) }), img: "g-mapmarker_waypoint.webp", act: () => eng.current?.flyTo(w.pos.x, w.pos.z, 5) });
-    for (const z of zones.data ?? []) if (fmatch(s, z.name)) live.push({ t: z.name, s: t("admin.map.zoneSearchSub", { radius: Math.round(z.radius) }), color: "#ff8540", act: () => eng.current?.flyTo(z.pos.x, z.pos.z, 5) });
+    for (const z of zones.data ?? []) if (fmatch(s, z.name)) live.push({ t: z.name, s: zoneKinds ? zoneSummary(z as ZoneRow) : t("admin.map.zoneSearchSub", { radius: Math.round(z.radius) }), color: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540", act: () => eng.current?.flyTo(z.pos.x, z.pos.z, 5) });
     if (ui.altars) for (const a of altars) if (fmatch(s, a.title)) live.push({ t: a.title, s: t("admin.map.altarSearchSub", { pos: posTxt(a) }), color: "#7cc6ff", act: () => eng.current?.flyTo(a.x, a.z, 5) });
     push(t("admin.map.secLive"), live.slice(0, 8));
     if (D) {
@@ -521,7 +546,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, F, D, players, hist.waypoints, zones.data, altars, ui.altars, ui.finders, ui.vis, t]);
+  }, [q, F, D, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
 
   // ---------------------------------------------------------------- render
   const route = ui.route;
@@ -556,8 +581,9 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} /> : null}
           {ui.tab === "find" ? <FindPanel F={F} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
-            <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints} graves={hist.graves} zones={zones.data ?? []} ui={ui} setUi={setUi}
-              places={hasPlaces ? placesQ.data ?? [] : null} altars={altars} altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
+            <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints} graves={hist.graves} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
+              places={hasPlaces ? placesQ.data ?? [] : null} altars={altars} altarGroups={altarsByBase} showBox={(b) => eng.current?.fitBox(b)}
+              altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
               enemies={enemies.length} enemyErr={enemyErr} hasEnemies={hasEnemies} routeFrom={ra?.name ?? (route?.from.kind === "point" ? route.from.name : undefined)}
               go={(x, z) => eng.current?.flyTo(x, z, 5)} follow={(e) => { const n = ui.follow === e ? null : e; setUi({ follow: n }); const pos = n != null ? players.find((p) => p.entity === n)?.pos : null; if (pos) eng.current?.flyTo(pos.x, pos.z, 5); }} />
           ) : null}
@@ -611,7 +637,15 @@ function MenuBox({ menu, close }: { menu: MenuState; close: () => void }) {
   useEffect(() => {
     const el = ref.current, host = el?.parentElement;
     if (!el || !host) return;
-    setPos({ left: Math.max(8, Math.min(menu.point.x + 6, host.clientWidth - el.offsetWidth - 8)), top: Math.max(8, Math.min(menu.point.y + 6, host.clientHeight - el.offsetHeight - 8)) });
+    const place = () => {
+      const left = Math.max(8, Math.min(menu.point.x + 6, host.clientWidth - el.offsetWidth - 8)), top = Math.max(8, Math.min(menu.point.y + 6, host.clientHeight - el.offsetHeight - 8));
+      setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    };
+    place();
+    // a form that grows after it opened (the zone form: a picked kind opens to its switches) stays inside the map
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [menu]);
   return (
     <div ref={ref} className="ka-map-menu" style={pos} onContextMenu={(e) => e.preventDefault()} role="menu">
@@ -656,6 +690,42 @@ function ZoneMapForm({ initial, onSave, onCancel, onRadius, onMore }: { initial:
       <p className="k-hint ka-map-draghint">{t("admin.map.dragRadius")}</p>
       <div className="ka-flags">{ACTIONS.map((a) => <label key={a}><input type="checkbox" checked={deny.includes(a)} onChange={(e) => setDeny(e.target.checked ? [...deny, a] : deny.filter((x) => x !== a))} /> {actionLabel(a)}</label>)}</div>
       <div className="ka-inline"><Button size="s" variant="primary" type="submit">{t("admin.zones.addZone")}</Button><Button size="s" variant="ghost" onClick={onMore}>{t("admin.map.ownersMore")}</Button></div>
+    </form>
+  );
+}
+
+/** Kilnwarden's zone form on the map: the name and the radius (the map's handle), then the kinds (pages/zones/
+ *  ZoneKinds.tsx): the two presets, each sent as it is, and "Advanced…", the form's own checkboxes with "Owners…".
+ *  The circle being drawn takes the picked preset's colour. */
+function ZonePresetForm({ initial, onSave, onCancel, onRadius, onMore }: {
+  initial: string; onSave: (f: Pick<ZoneForm, "name" | "radius" | "deny"> & Partial<ZoneForm>, preset?: { effects: readonly string[] }) => void; onCancel: () => void; onRadius: (r: number) => void; onMore: () => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState(initial);
+  const [radius, setRadius] = useDraftRadiusText("30");
+  const [kind, setKind] = useState<ZoneKind | null>(null);
+  const [fx, setFx] = useState({ heal: true, calm: true });
+  const [deny, setDeny] = useState<string[]>(DEFAULT_DENY);
+  const effects = useZoneEffects();
+  useEffect(() => { setDraftLook(kind === "pvp" || kind === "safe" ? kind : null); }, [kind]);
+  const submit = () => {
+    if (kind === "pvp" || kind === "safe") onSave({ name, radius, ...presetFields(kind, fx) }, { effects: effects.list });
+    else if (kind === "custom") onSave({ name, radius, deny });
+  };
+  return (
+    <form className="ka-map-form ka-map-zoneform" onSubmit={(e) => { e.preventDefault(); submit(); }} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); e.stopPropagation(); }}>
+      <TextInput autoFocus maxLength={64} placeholder={t("admin.map.zoneNamePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="ka-inline"><span className="k-hint">{t("admin.zones.colRadius")}</span><TextInput inputMode="numeric" value={radius} onChange={(e) => { setRadius(e.target.value); const n = Number(e.target.value); if (n >= 1 && n <= 2000) onRadius(n); }} style={{ width: 80 }} /><span className="k-hint">{t("admin.map.metreUnit")}</span></div>
+      {/* (the handle takes the picked kind's colour: not "the yellow handle" here) */}
+      <p className="k-hint ka-map-draghint">{t("admin.map.dragHandle")}</p>
+      <ZoneKindTiles value={kind} onChange={setKind} fx={fx} onFx={setFx} effects={effects} last="link" />
+      {kind === "custom" ? <div className="ka-flags ka-map-advanced">{ACTIONS.map((a) => <label key={a}><input type="checkbox" checked={deny.includes(a)} onChange={(e) => setDeny(e.target.checked ? [...deny, a] : deny.filter((x) => x !== a))} /> {actionLabel(a)}</label>)}</div> : null}
+      {kind ? (
+        <div className="ka-inline ka-map-zonego">
+          <Button size="s" variant="primary" type="submit">{t("admin.zones.addZone")}</Button>
+          {kind === "custom" ? <Button size="s" variant="ghost" onClick={onMore}>{t("admin.map.ownersMore")}</Button> : null}
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -807,12 +877,20 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
   );
 }
 
-function LivePanel({ players, connected, reason, waypoints, graves, zones, places, altars, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
+function LivePanel({ players, connected, reason, waypoints, graves, zones, zoneKinds, places, altars, altarGroups: groups, showBox, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
   players: AdminPlayer[]; connected: boolean; reason?: string; waypoints: { name: string; pos: AdminPos }[]; graves: { key: string; name: string | null; pos: AdminPos; at: number }[];
-  zones: Zone[]; places: Place[] | null; altars: AltarShape[]; altarCount: string | null; altarLine: string | null; hideAltars: boolean; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
+  zones: Zone[]; zoneKinds: boolean; places: Place[] | null; altars: AltarShape[]; altarGroups: AltarGroup[]; showBox: (box: MapBox) => void; altarCount: string | null; altarLine: string | null; hideAltars: boolean; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
   go: (x: number, z: number) => void; follow: (e: number) => void;
 }) {
   const t = useT();
+  // `under`: the row stands under its base's name (Kilnwarden's groups), so it says only which altar of the base it is
+  const altarRow = (a: AltarShape, under?: string | null) => (
+    <div key={a.entity} className="ka-map-lrow"><i className={"ka-key-altar" + (a.abandoned ? " off" : "")} />
+      <b>{under === undefined ? a.title : a.name && a.name !== under ? a.name : a.base && a.base.of > 1 ? t("admin.bases.altarN", { n: a.base.index, of: a.base.of }) : t("admin.map.altar")}</b><small>{a.sub}</small>
+      <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(a.x, a.z)}>{t("common.show")}</Button></span></div>
+  );
+  // Kilnwarden (base records): the altars by base, each base with "Show base"; else one list, as it was
+  const byBase = groups.some((g) => g.key !== null);
   return (
     <>
       <p className={"ka-map-status" + (connected ? " on" : "")}>{connected ? t("admin.map.liveConnected", { n: players.length }) : reason ?? t("admin.map.liveNotConnected")}</p>
@@ -830,7 +908,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, place
       <section className="ka-map-group">
         <h3><span>{t("admin.zones.title")}</span><small>{zones.length}</small></h3>
         {zones.length ? zones.map((z) => (
-          <div key={z.name} className="ka-map-lrow"><i className="ka-dot" style={{ background: "#ff8540" }} /><b>{z.name}</b><small>{t("admin.map.metres", { n: Math.round(z.radius) })}</small>
+          <div key={z.name} className="ka-map-lrow"><i className="ka-dot" style={{ background: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540" }} /><b>{z.name}</b><small>{zoneKinds ? zoneSummary({ ...(z as ZoneRow), deny: [] }) : t("admin.map.metres", { n: Math.round(z.radius) })}</small>
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(z.pos.x, z.pos.z)}>{t("common.show")}</Button></span></div>
         )) : <p className="ka-map-muted">{t("admin.map.zonesEmpty")}</p>}
       </section>
@@ -846,10 +924,16 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, place
               <span><i className="ka-key-zone off" />{t("admin.map.altarsLegendAbandoned")}</span>
             </div>
             <p className="ka-map-muted">{altarCount}</p>
-            {altars.length ? altars.map((a) => (
-              <div key={a.entity} className="ka-map-lrow"><i className={"ka-key-altar" + (a.abandoned ? " off" : "")} /><b>{a.title}</b><small>{a.sub}</small>
-                <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(a.x, a.z)}>{t("common.show")}</Button></span></div>
-            )) : <p className="ka-map-muted">{t("admin.map.altarsEmpty")}</p>}
+            {!altars.length ? <p className="ka-map-muted">{t("admin.map.altarsEmpty")}</p> : !byBase ? altars.map((a) => altarRow(a)) : groups.map((g) => (
+              <div key={g.key ?? ""} className="ka-map-base" data-testid={g.key ? `map-base-${g.key}` : "map-base-none"}>
+                <div className="ka-map-basehead">
+                  <b>{g.key ? g.name ?? t("admin.bases.unnamed") : t("admin.map.altarsOther")}</b>
+                  <small>{t("admin.bases.altarsCount", { count: g.altars.length })}</small>
+                  {g.box ? <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => showBox(g.box!)}>{t("admin.map.showBase")}</Button></span> : null}
+                </div>
+                {g.altars.map((a) => altarRow(a, g.key ? g.name : undefined))}
+              </div>
+            ))}
           </>
         ) : null}
       </section>}

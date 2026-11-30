@@ -125,8 +125,8 @@ test.describe("the map's additions", () => {
     // the second mock player is in Ember Guard: their dot is drawn in the team's colour
     await expect(page.locator(".ka-player[data-team]")).toHaveCount(1, LOAD);
     await expect(page.locator(".ka-player").first()).toBeVisible();
-    // the first base is Ember Guard's and protected: its altars say so
-    await page.locator(".ka-altar", { hasText: "Brannoc's hall" }).hover();
+    // the first base is Ember Guard's and protected: its altars say so (each pin names the base and which altar it is)
+    await page.locator(".ka-altar", { hasText: "Brannoc's hall · altar 1 of 2" }).hover();
     await expect(page.locator(".ka-tip", { hasText: "Team: Ember Guard" })).toBeVisible(LOAD);
     await expect(page.locator(".ka-tip", { hasText: "Protected base" })).toBeVisible();
     // the Live tab's places
