@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // kiln.combat's shelter (shelter_core.h, kiln.combat.shelter): the villager guard's civilian path for player entities, on
-// the host. The holds (refcounted per owner, ids that end once), which hits on a sheltered player land, what the Pre scan
+// the host. The holds (refcounted per owner, ids that end once), which hits on a sheltered player land, which buffs the
+// game's applyBuff gives one (an enemy's not, a trap's, her own, a pet's and the environment's yes), what the Pre scan
 // clears in an enemy's aggro, the capability text; then the bits under threads (the hit hook reads while the tick holds and
 // releases).
 #include <cstdio>
+#include <cstring>
 #include <thread>
+#include <unordered_map>
 
 #include "../shelter_core.h"
 
@@ -143,6 +146,115 @@ static void hits_on_a_sheltered_player() {
     CHECK(!drops(hit(kAlice, kVukah, kVukah, -30, true, kVukahFaction), b));
 }
 
+// ---- buffs: the applyBuff attachment's decision over a fake program instance and a fake world ----
+// The call: applyBuff(buffType, target, damage, item, lifetime) with the target in variable 3 (offset 0x20 of the data).
+struct FakeCall {
+    uint8_t layout[5 * kVarStride] = {};
+    uint8_t data[0x40] = {};
+    uint32_t args[5] = {0xFFFF0000u | 0, 0xFFFF0000u | 3, 0, 0, 0};
+    explicit FakeCall(uint32_t target) {
+        const uint16_t offs[5] = {0x00, 0x10, 0x14, 0x20, 0x30};  // variable i's offset in the data
+        for (uint32_t i = 0; i < 5; ++i) std::memcpy(layout + i * kVarStride + kVarOffset, &offs[i], 2);
+        std::memcpy(data + 0x20, &target, 4);
+    }
+    BuffCall call() const { return BuffCall{args, 5, layout, 5, data, sizeof data}; }
+};
+
+// The world as the attachment reads it: the applying impact (the iterator's entity), each entity's ImpactHierarchy root,
+// its Faction, whether it has DynamicAggro; reads are counted.
+struct FakeWorld {
+    uint32_t self = 0;
+    std::unordered_map<uint32_t, uint32_t> roots;
+    std::unordered_map<uint32_t, uint8_t> factions;
+    std::unordered_map<uint32_t, bool> brains;
+    int reads = 0;
+    uint32_t source() { ++reads; return self; }
+    uint32_t root(uint32_t e) {
+        ++reads;
+        auto it = roots.find(e);
+        return it == roots.end() ? 0 : it->second;
+    }
+    bool faction(uint32_t e, uint8_t* f) {
+        ++reads;
+        auto it = factions.find(e);
+        if (it == factions.end()) return false;
+        *f = it->second;
+        return true;
+    }
+    bool brain(uint32_t e) { ++reads; return brains.count(e) && brains[e]; }
+};
+
+static void buffs_on_a_sheltered_player() {
+    constexpr uint32_t kSwing = 2950, kPool = 2951, kOldPool = 2952, kGone = 2953, kLizardPool = 2954, kTrapShot = 2955,
+                       kBarrelZone = 2956, kPad = 2957, kFire = 2958, kSpit = 2959, kOwn = 2960, kPetBite = 2961, kBobArrow = 2962;
+    Holds h;
+    uint64_t id = 0;
+    h.add(kAdmin, kAlice, &id);
+    const Bits& b = h.bits();
+    FakeWorld w;
+    w.roots = {{kSwing, kVukah}, {kPool, kVukah}, {kOldPool, kGone}, {kLizardPool, kGone}, {kTrapShot, kTrap}, {kSpit, kSpitter},
+               {kOwn, kAlice}, {kPetBite, kWolf}, {kBobArrow, kBob}};
+    w.factions = {{kVukah, kVukahFaction}, {kTrap, kHitAll}, {kBarrelZone, kHitAll}, {kFire, kEnvironment},
+                  {kSpitter, kHitOthers}, {kWolf, kFactionPlayerAlly}, {kLizardPool, kSkeleton}, {kBob, kVukahFaction}};
+    w.brains = {{kVukah, true}, {kSpitter, true}};
+    const FakeCall alice(kAlice);
+    auto run = [&](uint32_t self, const FakeCall& c, BuffSeen* seen = nullptr) {
+        w.self = self;
+        return buff_drops(c.call(), b, w, seen);
+    };
+    uint32_t t = 0;
+    CHECK(buff_target(alice.call(), &t) && t == kAlice);
+    // an enemy's debuff on her: its swing's impact (root the Vukah) poisons her: not applied
+    BuffSeen seen;
+    CHECK(run(kSwing, alice, &seen));
+    CHECK(seen.target == kAlice && seen.source == kSwing && seen.root == kVukah && seen.judged == kVukah);
+    // the acid pool it left (root the Vukah, the pool's own entity applies it every 0.48 s): not applied
+    CHECK(run(kPool, alice));
+    // a pool whose enemy is gone (its root has no Faction now): the pool's own Faction decides (a lizard's acid, Skeleton)
+    CHECK(run(kLizardPool, alice, &seen) && seen.judged == kLizardPool);
+    // ... and a pool with no Faction of its own then: nothing says it is an enemy's, it applies
+    CHECK(!run(kOldPool, alice));
+    // traps and hazards keep hurting: a wall trap's fireball (root the trap, HitAll, no brain), a fog barrel's zone (no
+    // root, HitAll), a campfire's burn (Environment)
+    CHECK(!run(kTrapShot, alice));
+    CHECK(!run(kBarrelZone, alice));
+    CHECK(!run(kFire, alice));
+    // a plant spitter (HitOthers with an enemy's brain) is an enemy: not applied
+    CHECK(run(kSpit, alice));
+    // her own buffs (root her: food, a spell of hers), another player's (player against player is PlayerHostility's),
+    // a pet's or ally's (the players' side): applied
+    CHECK(!run(kOwn, alice));
+    CHECK(!run(kBobArrow, alice));
+    CHECK(!run(kPetBite, alice));
+    // environmental effects with no creature behind them (a jump pad's zone: no root, no Faction): applied
+    CHECK(!run(kPad, alice));
+    // a program on her own entity (no root: the source is the target)
+    CHECK(!run(kAlice, alice));
+    // Bob is not sheltered: the Vukah's poison lands, and nothing but the target is read
+    w.reads = 0;
+    CHECK(!run(kSwing, FakeCall(kBob)) && w.reads == 0);
+    // a creature is never sheltered
+    CHECK(!run(kPetBite, FakeCall(kVukah)));
+    // the target as the native reads it: not connected (the game answers 0x18), outside the layout or the data: the game's
+    FakeCall bad(kAlice);
+    bad.args[1] = 0;
+    CHECK(!buff_target(bad.call(), &t) && !run(kSwing, bad));
+    bad.args[1] = 0xFFFF0000u | 7;
+    CHECK(!buff_target(bad.call(), &t) && !run(kSwing, bad));
+    bad.args[1] = 0xFFFF0000u | 4;  // offset 0x30: 4 bytes still inside 0x40
+    CHECK(buff_target(bad.call(), &t));
+    const uint16_t far = 0x3e;
+    std::memcpy(bad.layout + 4 * kVarStride + kVarOffset, &far, 2);
+    CHECK(!buff_target(bad.call(), &t) && !run(kSwing, bad));
+    BuffCall none = alice.call();
+    none.argc = 1;
+    CHECK(!buff_target(none, &t));
+    // unsheltered: every buff applies, nothing is read
+    h.release(id);
+    w.reads = 0;
+    CHECK(!run(kSwing, alice) && !run(kPool, alice) && w.reads == 0);
+}
+
 static AggroView enemy(uint8_t faction, uint32_t target, std::initializer_list<uint32_t> slots) {
     AggroView v;
     v.faction_known = true, v.faction = faction, v.target = target;
@@ -200,10 +312,19 @@ static void texts() {
     CHECK(aggro_why(true, false, false).find("kiln.npcai is not loaded") != std::string::npos);
     CHECK(aggro_why(true, true, true).find("did not go in") != std::string::npos);
     CHECK(aggro_why(false, true, false).find("DynamicAggro") != std::string::npos);
-    CHECK(row_text(true, 1, "") == "hits: true; aggro: true");
-    CHECK(row_text(true, 0, "why") == "hits: true; aggro: false (why)");
-    CHECK(row_text(true, -1, "").find("aggro: decided once a server world runs") != std::string::npos);
+    CHECK(row_text(true, 1, "") == "hits: true; aggro: true; buffs: true");
+    CHECK(row_text(true, 0, "why") == "hits: true; aggro: false (why); buffs: true");
+    CHECK(row_text(true, 1, "", "no abilities") == "hits: true; aggro: true; buffs: false (no abilities)");
+    CHECK(row_text(true, -1, "").find("aggro: decided once a server world runs; buffs: true") != std::string::npos);
     CHECK(row_text(false, 1, "").find("combat.hits") != std::string::npos);
+    CHECK(buffs_why(true, true, true, true).empty());
+    CHECK(buffs_why(false, true, true, true).find("combat.shelter.buffs") != std::string::npos);
+    CHECK(buffs_why(true, false, true, true).find("arguments") != std::string::npos);
+    CHECK(buffs_why(true, true, false, true).find("kiln.abilities") != std::string::npos);
+    // attach false also when kiln.abilities is new enough but its natives hook is not in (native_counters' NATIVES flag):
+    // every native_attach would answer UNAVAILABLE, so the row says so from the start, not at the first hold
+    CHECK(buffs_why(true, true, false, true).find("natives are off") != std::string::npos);
+    CHECK(buffs_why(true, true, true, false).find("rootImpactId") != std::string::npos);
 }
 
 // The hit hook tests bits on workers while the tick adds and releases holds: no torn word, the count matches the end.
@@ -240,6 +361,7 @@ static void threads() {
 int main() {
     holds();
     hits_on_a_sheltered_player();
+    buffs_on_a_sheltered_player();
     aggro();
     texts();
     threads();

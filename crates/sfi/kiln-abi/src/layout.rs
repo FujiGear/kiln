@@ -1229,13 +1229,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, aggro) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, players) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, holds) == 16);
-    assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, reserved) == 20);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, buffs) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, dropped_hits) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, cleared_slots) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, dropped_targets) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, kept_targets) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, ended) == 56);
-    assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, detail) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, dropped_buffs) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnShelterStatus, detail) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_combat_shelter::KilnCombatShelterApi>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_combat_shelter::KilnCombatShelterApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat_shelter::KilnCombatShelterApi, header) == 0);

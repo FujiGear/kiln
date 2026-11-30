@@ -14,13 +14,14 @@ pub struct KilnShelterStatus {
     pub aggro: u32,
     pub players: u32,
     pub holds: u32,
-    pub reserved: u32,
+    pub buffs: u32,
     pub dropped_hits: u64,
     pub cleared_slots: u64,
     pub dropped_targets: u64,
     pub kept_targets: u64,
     pub ended: u64,
-    pub detail: [core::ffi::c_char; 192],
+    pub dropped_buffs: u64,
+    pub detail: [core::ffi::c_char; 184],
 }
 
 #[repr(C)]

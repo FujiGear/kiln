@@ -16,7 +16,7 @@ public sealed unsafe class ShelterTests : FakeTableTest
     private static readonly Dictionary<ulong, (ulong Owner, uint Player)> Holds = new();
     private static ulong _next = 1;
     private static int _holdRc;
-    private static uint _hits = 1, _aggro = 1;
+    private static uint _hits = 1, _aggro = 1, _buffs = 1;
     private static string _detail = "";
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -65,7 +65,8 @@ public sealed unsafe class ShelterTests : FakeTableTest
         s->Aggro = _aggro;
         lock (Holds) s->Holds = (uint)Holds.Count;
         var text = System.Text.Encoding.UTF8.GetBytes(_detail);
-        for (var i = 0; i < text.Length && i < 191; i++) s->Detail[i] = text[i];
+        s->Buffs = _buffs;
+        for (var i = 0; i < text.Length && i < ShelterNative.DetailSize - 1; i++) s->Detail[i] = text[i];
         return 0;
     }
 
@@ -78,7 +79,7 @@ public sealed unsafe class ShelterTests : FakeTableTest
         lock (Holds) Holds.Clear();
         _holdRc = 0;
         _next = 1;
-        _hits = _aggro = 1;
+        _hits = _aggro = _buffs = 1;
         _detail = "";
         var t = Alloc<ShelterNative.Table>();
         t->Header = new ServiceHeader { Size = (uint)sizeof(ShelterNative.Table), Version = 1 };
@@ -205,6 +206,18 @@ public sealed unsafe class ShelterTests : FakeTableTest
     }
 
     [Fact]
+    public void Buffs_off_still_shelters_from_hits()
+    {
+        _buffs = 0;
+        _detail = "buffs: sigdb feature combat.shelter.buffs did not resolve on this build";
+        HostAccess.Current = Mod;
+        using var calm = Combat.Shelter(Alice);
+        Assert.True(Combat.IsSheltered(Alice));
+        Assert.Equal(0u, ShelterNative.Read()!.Value.Buffs);
+        Assert.Contains("combat.shelter.buffs", ShelterNative.Detail(ShelterNative.Read()!.Value));
+    }
+
+    [Fact]
     public void Without_the_service_reads_are_false_and_a_call_names_the_row()
     {
         Swap(typeof(ShelterNative), "_t", Box<ShelterNative.Table>(null));
@@ -219,6 +232,10 @@ public sealed unsafe class ShelterTests : FakeTableTest
     public void The_status_mirror_is_the_native_size()
     {
         Assert.Equal(256, sizeof(ShelterNative.Status));
+        // kiln_combat_shelter.h: buffs where reserved was (+20), dropped_buffs after ended (+64), detail[184] last (+72)
+        Assert.Equal(20, (int)Marshal.OffsetOf<ShelterNative.Status>(nameof(ShelterNative.Status.Buffs)));
+        Assert.Equal(64, (int)Marshal.OffsetOf<ShelterNative.Status>(nameof(ShelterNative.Status.DroppedBuffs)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<ShelterNative.Status>(nameof(ShelterNative.Status.Detail)));
         Assert.Equal(8 + 6 * 8, sizeof(ShelterNative.Table));
     }
 }
