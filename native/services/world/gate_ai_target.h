@@ -1258,10 +1258,11 @@ class Backend {
             out->after = value(w.after_id);
             out->reason[0] = 0;
         } else {
+            // one integer type on both sides (g++ -Wextra rejects an enumerator beside a uint32_t in a conditional)
             const uint32_t outcome = !w.reason.empty() ? w.failure
                                      : status == KILN_WORLD_WRITE_NO_COMPONENT || status == KILN_WORLD_WRITE_DROPPED
-                                         ? KILN_GATE_DROPPED
-                                         : KILN_GATE_REFUSED;
+                                         ? uint32_t{KILN_GATE_DROPPED}
+                                         : uint32_t{KILN_GATE_REFUSED};
             refuse(out, outcome,
                    w.reason.empty()
                        ? "gate:refused: ai.target pair did not commit (status " + std::to_string(status) + ")"
