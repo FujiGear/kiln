@@ -206,6 +206,9 @@ struct FrameWorld {
     KilnResult(KILN_CALL* component)(void* user, uint32_t world_kind, KilnEntity entity, uint32_t hash, const void** out,
                                      uint32_t* size) = nullptr;
     std::vector<FrameFieldOps> value_fields;
+    // a note of a Kiln service's own write is KEEP on removal (its service ends the claim itself): the Gate's set_removal
+    // for (owner, field, key). Optional (none: the note's removal stays the Gate's default)
+    KilnResult (*keep)(void* user, KilnOwner owner, uint32_t field, const KilnGateKey* key) = nullptr;
 };
 
 inline const KilnGateActionArg kTeleportArgs[] = {
@@ -407,6 +410,43 @@ public:
         const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, r.entity, 0};
         table_.noted(owner, kActTeleport, key, step, args, {}, source);
     }
+    // Kiln's own writers of a typed frame field (kiln.internal.world.aitarget: kiln.combat's shelter): the change one of
+    // their binder-internal operations applied, told under the claim's owner as a ONCE note of the field (the cell of
+    // "e:<entity>"), removal KEEP: its service ends the claim itself, and an ended claim restores nothing. Any thread.
+    void note_owned(uint32_t local, KilnOwner owner, uint32_t entity, const KilnContentValue& before,
+                    const KilnContentValue& after, std::string_view source) {
+        if (!gate_ || !first_ || !owner || owner == service_) return;
+        const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, entity, 0};
+        if (gate_->note(owner, first_ + local, &key, &before, &after, KILN_GATE_ONCE, KilnStr{source.data(), source.size()}) != KILN_OK)
+            return;
+        if (w_.keep) w_.keep(w_.user, owner, first_ + local, &key);
+        notes_.fetch_add(1, std::memory_order_relaxed);
+    }
+    // Kiln's own writers: prepared binder-internal work of a typed field (its backend's, e.g. a forget) runs through the
+    // same backlog, share and per-cell order as a Gate write of the cell "e:<entity>", without a ticket (the backend
+    // reports what applied). World thread. The work is the binder's from here on (run, queued, or destroyed).
+    KilnResult internal(uint32_t local, const KilnGateKey& key, void* work) {
+        const FrameFieldOps* extra = field_ops(local);
+        if (!work) return KILN_ERR_INVALID_ARGUMENT;
+        if (!extra || !extra->submit || !extra->destroy) {
+            if (extra && extra->destroy) extra->destroy(extra->user, work);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        settle_world();
+        std::unique_ptr<Pending> p(new Pending{this, local, 0, 0, 0, key, 0, 0, extra, work});
+        if (!cell_waiting(*p)) {
+            KilnGateResult now{};
+            now.size = sizeof now;
+            if (extra->write_now && extra->write_now(extra->user, p->work, &now)) {
+                writes_.fetch_add(1, std::memory_order_relaxed);
+                return KILN_OK;
+            }
+        }
+        KilnGateResult out{};
+        out.size = sizeof out;
+        enqueue(p.release(), &out);
+        return out.outcome == KILN_GATE_REFUSED ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    }
     uint64_t notes() const { return notes_.load(std::memory_order_relaxed); }
     uint64_t gate_writes() const { return writes_.load(std::memory_order_relaxed); }
 
@@ -540,18 +580,20 @@ private:
             return refuse(out, KILN_GATE_REFUSED, "gate:refused: frame invalidation cannot queue memory work"), KILN_OK;
         // A newer revision must not run ahead of this cell's work still waiting for tracked-queue room.
         // Other cells keep their synchronous path; this cell joins the shared FIFO until its older work runs.
-        bool cell_waiting = false;
-        for (const Pending* waiting : backlog_)
-            if (waiting->field == p->field && waiting->key.kind == key->kind &&
-                waiting->key.a == key->a && waiting->key.b == key->b) {
-                cell_waiting = true;
-                break;
-            }
-        if (!cell_waiting && extra->write_now && extra->write_now(extra->user, p->work, out)) {
+        if (!cell_waiting(*p) && extra->write_now && extra->write_now(extra->user, p->work, out)) {
             writes_.fetch_add(1, std::memory_order_relaxed);
             return KILN_OK;
         }
         return enqueue(p.release(), out);
+    }
+
+    // the cell (field and key) of p still has work waiting in the backlog
+    bool cell_waiting(const Pending& p) const {
+        for (const Pending* waiting : backlog_)
+            if (waiting->field == p.field && waiting->key.kind == p.key.kind && waiting->key.a == p.key.a &&
+                waiting->key.b == p.key.b)
+                return true;
+        return false;
     }
 
     // ONCE (the turn's composed value), HOLD (a hold re-applied), REVERT (a removal): one tracked write of the field

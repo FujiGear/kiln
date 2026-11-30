@@ -10,6 +10,8 @@
 
 #include "gate_frame.h"
 #include "gate_ai_target.h"
+#include "kiln_world_aitarget_internal.h"
+#include "services/kiln_gate.h"
 #include "transform_layout.h"
 #include "world_internal.h"
 
@@ -68,6 +70,11 @@ bool f_write_now(void*, uint32_t entity, KilnWorldChangeFn change, void* ctx, ui
 KilnResult f_teleport(void*, const KilnTeleportRequest* r, uint64_t* id) { return teleport(g_owner, r, id); }
 // [{"program", "mod", "who", "writes", "updates", "state"}]: who is the Gate's label of the program's owner
 const KilnGateInternalApi* g_gate = nullptr;
+const KilnGateApi* g_gate_public = nullptr;  // set_removal: a Kiln service's own write noted KEEP
+KilnResult f_keep(void*, KilnOwner owner, uint32_t field, const KilnGateKey* key) {
+    return g_gate_public && g_gate_public->set_removal ? g_gate_public->set_removal(owner, field, key, KILN_GATE_REMOVAL_KEEP)
+                                                       : KILN_ERR_UNAVAILABLE;
+}
 std::string jq(const std::string& s) {
     std::string o = "\"";
     for (char c : s) {
@@ -150,6 +157,8 @@ void gate_frame_init() {
     const auto* actions = static_cast<const KilnGateActionsInternalApi*>(g_api->service(
         KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof(KILN_GATE_ACTIONS_INTERNAL_SERVICE) - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
     g_gate = gate;
+    const auto* pub = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof(KILN_GATE_SERVICE) - 1}, KILN_GATE_VERSION));
+    g_gate_public = pub && pub->header.size >= offsetof(KilnGateApi, set_removal) + sizeof(void*) ? pub : nullptr;
     if (!gate) {
         KW_I("gate: no kiln.internal.gate in this core: frame reads and writes stay kiln.world's own");
         return;
@@ -168,6 +177,7 @@ void gate_frame_init() {
     w.slots_json = &f_slots;
     w.tracked_json = &f_tracked;
     w.component = &f_component;
+    w.keep = &f_keep;
     auto target = std::make_unique<gatetarget::Backend>(gatetarget::Host::production());
     w.value_fields.push_back(target->ops());
     auto b = std::make_unique<gateframe::Binder>(w, g_ai_target_declaration.result, g_ai_target_declaration.reason);
@@ -181,6 +191,74 @@ void gate_frame_init() {
          "kiln.world's components");
     g_ai_target = std::move(target);
     g_binder = std::move(b);
+}
+
+// ---- kiln.internal.world.aitarget: Kiln's own writers of a creature's target (kiln.combat's shelter) ----
+namespace {
+bool ai_tick() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(); }
+KilnResult KILN_CALL ai_ready(char* why, size_t cap) {
+    std::string reason;
+    if (!g_binder || !g_ai_target) reason = "gate:unmapped: ai.target: kiln.world's frame binder is not attached (no Gate in this core)";
+    const bool ok = reason.empty() && g_ai_target->available(&reason);
+    if (why && cap) std::snprintf(why, cap, "%s", ok ? "" : reason.c_str());
+    return ok ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+KilnResult KILN_CALL ai_forget(KilnOwner service, KilnEntity creature, const KilnAiTargetSheltered* entities, uint32_t count,
+                               KilnStr source, KilnAiTargetForgetFn done, void* user) {
+    if (!service || !creature || (count && !entities) || count > 65536) return KILN_ERR_INVALID_ARGUMENT;
+    if (!ai_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_binder || !g_ai_target) return KILN_ERR_UNAVAILABLE;
+    std::vector<gatetarget::Backend::Sheltered> list;
+    list.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const KilnAiTargetSheltered& s = entities[i];
+        if (!s.entity || (s.claim_count && !s.claims) || s.claim_count > 65536) return KILN_ERR_INVALID_ARGUMENT;
+        gatetarget::Backend::Sheltered x;
+        x.entity = s.entity;
+        for (uint32_t k = 0; k < s.claim_count; ++k) {
+            gatetarget::Backend::ShelterClaim c;
+            c.hold = s.claims[k].hold, c.owner = s.claims[k].owner;
+            x.claims.push_back(std::move(c));
+        }
+        list.push_back(std::move(x));
+    }
+    void* work = nullptr;
+    std::string why;
+    const std::string label = source.len && source.ptr ? std::string(source.ptr, source.len) : std::string("kiln.world");
+    const KilnResult rc = g_ai_target->forget(service, creature, std::move(list), label, done, user, &work, &why);
+    if (rc != KILN_OK || !work) return rc;
+    return g_binder->internal(gateframe::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
+KilnResult KILN_CALL ai_forget_release(KilnOwner service, const uint64_t* holds, uint32_t count) {
+    if (!service || (count && !holds)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!ai_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_ai_target) return KILN_ERR_UNAVAILABLE;
+    g_ai_target->forget_release(service, holds, count);
+    return KILN_OK;
+}
+const KilnWorldAiTargetInternalApi kAiTargetTable = {
+    {sizeof(KilnWorldAiTargetInternalApi), KILN_WORLD_AITARGET_INTERNAL_VERSION}, &ai_ready, &ai_forget, &ai_forget_release};
+}  // namespace
+
+KilnResult gate_frame_register_ai_target(const KilnApi* api, KilnOwner owner) {
+    return api->register_service(owner,
+                                 KilnStr{KILN_WORLD_AITARGET_INTERNAL_SERVICE, sizeof(KILN_WORLD_AITARGET_INTERNAL_SERVICE) - 1},
+                                 &kAiTargetTable);
+}
+
+void gate_frame_note_ai_target(KilnOwner owner, uint32_t entity, uint32_t before, uint32_t after, const std::string& source) {
+    if (!g_binder) return;
+    KilnContentValue b{}, a{};
+    b.type = a.type = KILN_CV_INT;
+    b.i = before, a.i = after;
+    g_binder->note_owned(gateframe::kAiTarget, owner, entity, b, a, source);
+}
+
+std::string gate_frame_owner_mod(KilnOwner owner) {
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    if (!g_gate || g_gate->owner_info(owner, &info) == KILN_ERR_INVALID_ARGUMENT) return std::to_string(owner);
+    return info.mod[0] ? std::string(info.mod) : info.label[0] ? std::string(info.label) : std::to_string(owner);
 }
 
 void gate_frame_pre(uint64_t step) {

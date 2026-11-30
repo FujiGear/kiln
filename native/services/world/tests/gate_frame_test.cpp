@@ -378,6 +378,58 @@ void test_ai_target_owner_removal_keep_drift_reload() {
     }
 }
 
+// ai.target step 4: Kiln's own writers (kiln.internal.world.aitarget) through the binder, with the real Gate core
+GT::Backend::Sheltered sheltered_by(uint32_t entity, std::vector<std::pair<uint64_t, KilnOwner>> claims) {
+    GT::Backend::Sheltered s;
+    s.entity = entity;
+    for (auto [hold, owner] : claims) {
+        GT::Backend::ShelterClaim c;
+        c.hold = hold, c.owner = owner;
+        s.claims.push_back(c);
+    }
+    return s;
+}
+KilnResult forget_through(Fixture& f, KilnOwner service, uint32_t creature, std::vector<GT::Backend::Sheltered> list) {
+    void* work = nullptr;
+    std::string why;
+    const KilnResult rc = f.target_backend->forget(service, creature, std::move(list), "Combat.Shelter", nullptr, nullptr, &work, &why);
+    if (rc != KILN_OK || !work) return rc;
+    return f.b->internal(GF::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
+uint32_t slot_entity(Fixture& f, uint32_t e, int slot) {
+    uint32_t id = 0;
+    std::memcpy(&id, f.world.ents[e].aggro.data() + AT::kTargetsOffset + slot * AT::kTargetStride + AT::kTargetEntityIdOffset, 4);
+    return id;
+}
+void test_ai_target_internal_forget_noted_keep() {
+    Fixture f; target_entities(f);
+    const auto a = f.mod("shelter-a"), b = f.mod("shelter-b"), combat = f.core.make("service:kiln-combat");
+    f.world.game_select(11, 200);
+    f.world.game_timer(11, 17);
+    const uint32_t player = 200;
+    std::memcpy(f.world.ents[11].aggro.data() + AT::kTargetsOffset + AT::kTargetEntityIdOffset, &player, 4);
+    const auto counter = f.world.target_counter(11);
+    check(forget_through(f, combat, 11, {sheltered_by(200, {{1, a}, {2, b}})}) == KILN_OK && f.world.target(11) == 200 &&
+              slot_entity(f, 11, 0) == 200,
+          "test_ai_target_internal_forget_noted_keep: the shelter's forget is queued, nothing is written at submission");
+    ticks(f, 3);
+    check(f.world.target(11) == 0 && slot_entity(f, 11, 0) == 0 && f.world.timer(11) == 0 &&
+              f.world.target_counter(11) == static_cast<uint16_t>(counter + 1),
+          "test_ai_target_internal_forget_noted_keep: it applies through the binder's tracked pair write");
+    const auto j = journal(*f.g, "frame[e:11].ai.target");
+    check(has(j, "shelter-a") && has(j, "shelter-b") && has(j, "\"removal\":\"keep\"") && !has(j, "\"removal\":\"revert\"") &&
+              has(j, "\"via\":\"shelter\"") && has(j, "\"label\":\"Combat.Shelter\""),
+          "test_ai_target_internal_forget_noted_keep: each claim owner's note is a ONCE row with removal KEEP beside the one "
+          "recorded effect");
+    f.world.game_select(11, 200);  // sheltering ended: the game picks the player again
+    const auto marks = f.world.target_marks;
+    f.core.revoke(a);
+    ticks(f, 8);
+    check(f.world.target(11) == 200 && f.world.target_marks == marks &&
+              has(report(*f.g), R"({"mod":"shelter-a","ref":"frame[e:11].ai.target","outcome":"kept")"),
+          "test_ai_target_internal_forget_noted_keep: an owner's removal keeps (no restore, no target none, no write)");
+}
+
 void test_ai_target_after_programs_and_world_change() {
     {
         Fixture f; target_entities(f); const auto m = f.mod("after-programs"); const auto h = f.pin_target(m, 11, vi(200)); ticks(f, 3);
@@ -798,6 +850,7 @@ int main() {
     test_ai_target_equal_pin_and_timer_release();
     test_ai_target_owner_removal_keep_drift_reload();
     test_ai_target_after_programs_and_world_change();
+    test_ai_target_internal_forget_noted_keep();
     test_extra_frame_field_dispatch();
     test_extra_frame_field_shared_backlog();
     test_reads_and_budget();

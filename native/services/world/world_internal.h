@@ -294,6 +294,12 @@ void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t offset, co
                            uint32_t length, const std::string& mod);  // an old path's CurrentTransform write ran
 void gate_frame_note_teleport(KilnOwner owner, const KilnTeleportRequest& r);  // an old path's teleport was asked
 void gate_frame_count_write(KilnOwner owner, uint32_t component);  // an old path's tracked write ran (Pre): counted
+// kiln.internal.world.aitarget (kiln_world_aitarget_internal.h): Kiln's own writers of a creature's target through the
+// frame ai.target binder; published at boot, live once gate_frame_init attached the binder
+KilnResult gate_frame_register_ai_target(const KilnApi* api, KilnOwner owner);
+// an internal operation's applied change of frame[e:<entity>].ai.target, told to the Gate under `owner` (KEEP)
+void gate_frame_note_ai_target(KilnOwner owner, uint32_t entity, uint32_t before, uint32_t after, const std::string& source);
+std::string gate_frame_owner_mod(KilnOwner owner);  // an owner's mod id (else its label) for the effect journal
 // ecs_prod.cpp: a committed compare-exchange's Gate record under `who` (the CAS's owner, or ecs_compare_exchange_by's
 // on_behalf; G5b): CurrentTransform's frame fields noted, other components nothing
 void cas_noted(KilnOwner who, const KilnObjectRef* ref, uint32_t component, const void* expected, const void* mask, const void* desired,

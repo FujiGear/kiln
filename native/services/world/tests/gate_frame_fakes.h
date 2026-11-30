@@ -19,6 +19,8 @@ namespace AT = kw::aitarget;
 
 namespace gfx {
 
+Gate* g_gate = nullptr;  // the test's Gate (kiln.internal.gate below, and the fake world's notes of Kiln's own writers)
+
 struct FakeWorld : kw::WriteStore {
     struct Ent {
         uint32_t gen = 1;
@@ -313,6 +315,21 @@ struct FakeWorld : kw::WriteStore {
             f.queued.push_back({e, nullptr, done, ctx, pair});
             return KILN_OK;
         };
+        // Kiln's own writers' notes go through the binder to the real Gate (KEEP through api().keep)
+        h.note = [](void* u, KilnOwner owner, uint32_t e, uint32_t before, uint32_t after, const std::string& source) {
+            auto& f = *static_cast<FakeWorld*>(u);
+            if (!f.binder) return;
+            KilnContentValue b{}, a{};
+            b.type = a.type = KILN_CV_INT;
+            b.i = before, a.i = after;
+            f.binder->note_owned(GF::kAiTarget, owner, e, b, a, source);
+        };
+        h.mod_of = [](void*, KilnOwner owner) {
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            if (!g_gate || g_gate->owner_info(owner, &info) == KILN_ERR_INVALID_ARGUMENT) return std::to_string(owner);
+            return info.mod[0] ? std::string(info.mod) : std::string(info.label);
+        };
         h.write_now = [](void* u, uint32_t e, uint32_t a, uint32_t b, kw::WritePairChangeFn c, void* ctx, uint32_t* status) {
             auto& f = *static_cast<FakeWorld*>(u); if (!f.in_writes) return false;
             kw::WritePairJob pair; pair.entity = e; pair.component_a = a; pair.component_b = b; pair.change = c; pair.user = ctx;
@@ -385,6 +402,9 @@ struct FakeWorld : kw::WriteStore {
             return KILN_OK;
         };
         w.slots_json = [](void* u) { return static_cast<FakeWorld*>(u)->slots; };
+        w.keep = [](void*, KilnOwner owner, uint32_t field, const KilnGateKey* key) {
+            return g_gate ? g_gate->set_removal(owner, field, key, KILN_GATE_REMOVAL_KEEP) : KILN_ERR_UNAVAILABLE;
+        };
         w.tracked_json = [](void*) { return std::string(R"([{"who":"oldscaler","component":"027ac564","writes":3}])"); };
         w.component = [](void* u, uint32_t wk, KilnEntity e, uint32_t hash, const void** out, uint32_t* size) -> KilnResult {
             auto* f = static_cast<FakeWorld*>(u);
@@ -548,7 +568,6 @@ const KilnGateActionsInternalApi kActionsInternal = {
 };
 
 // kiln.internal.gate over the test's Gate (the members the binder calls)
-Gate* g_gate = nullptr;
 KilnGateInternalApi internal_of() {
     KilnGateInternalApi t{};
     t.header = {sizeof t, KILN_GATE_INTERNAL_VERSION};

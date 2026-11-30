@@ -4,10 +4,12 @@
 // game's applyBuff gives one (an enemy's not, a trap's, her own, a pet's and the environment's yes), what the Pre scan
 // clears in an enemy's aggro, the capability text; then the bits under threads (the hit hook reads while the tick holds and
 // releases).
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "../shelter_core.h"
 
@@ -307,8 +309,72 @@ static void aggro() {
     CHECK(!names_sheltered(enemy(kVukahFaction, kAlice, {kAlice}), b));
 }
 
+// ai.target step 4: the claims the binder's forget effects share, and the claims that ended (no write of their own)
+static void claims() {
+    Holds h;
+    uint64_t a1 = 0, a2 = 0, b1 = 0, o1 = 0;
+    h.add(kAdmin, kAlice, &a1);
+    h.add(kOther, kAlice, &a2);  // two mods shelter Alice: one effect, both claims, neither the "first" owner
+    h.add(kAdmin, kBob, &b1);
+    auto snap = h.snapshot();
+    CHECK(snap.size() == 2 && snap[0].player == kAlice && snap[1].player == kBob);
+    CHECK(snap[0].claims.size() == 2 && snap[0].claims[0].hold == a1 && snap[0].claims[0].owner == kAdmin &&
+          snap[0].claims[1].hold == a2 && snap[0].claims[1].owner == kOther);
+    CHECK(snap[1].claims.size() == 1 && snap[1].claims[0].hold == b1);
+    CHECK(h.take_ended().empty());
+    // the snapshot is a copy: a release after it changes neither it nor anything it was handed to
+    std::thread off([&] { h.release(a1); });  // a release on another thread (Kiln.Combat's Release: any thread)
+    off.join();
+    CHECK(snap[0].claims.size() == 2);
+    auto ended = h.take_ended();
+    CHECK(ended.size() == 1 && ended[0] == a1 && h.take_ended().empty());
+    snap = h.snapshot();
+    CHECK(snap.size() == 2 && snap[0].claims.size() == 1 && snap[0].claims[0].hold == a2 && h.bits().test(kAlice));
+    // an id ends once: its second release queues nothing
+    h.release(a1);
+    CHECK(h.take_ended().empty());
+    // an owner's removal ends each of its holds as a claim of its own; the other owner's claim on Alice stays
+    h.add(kAdmin, kAlice, &o1);
+    CHECK(h.release_owner(kAdmin) == 2);
+    ended = h.take_ended();
+    std::sort(ended.begin(), ended.end());
+    CHECK(ended.size() == 2 && ended[0] == b1 && ended[1] == o1);
+    snap = h.snapshot();
+    CHECK(snap.size() == 1 && snap[0].player == kAlice && snap[0].claims.size() == 1 && snap[0].claims[0].owner == kOther);
+    // a player leaving and the world's end end claims too
+    CHECK(h.release_player(kAlice) == 1 && h.take_ended() == std::vector<uint64_t>{a2});
+    uint64_t w1 = 0, w2 = 0;
+    h.add(kAdmin, kAlice, &w1);
+    h.add(kOther, kBob, &w2);
+    CHECK(h.clear() == 2 && h.take_ended().size() == 2 && h.snapshot().empty());
+}
+
+// the scan's decision with a held target and an unrelated current target (the binder re-reads both when it runs)
+static void aggro_decisions() {
+    Holds h;
+    uint64_t id = 0;
+    h.add(kAdmin, kAlice, &id);
+    const Bits& b = h.bits();
+    // the Vukah targets Bob (not sheltered) with Alice noticed: her slot is asked for, Bob stays its target
+    AggroPlan p = plan(enemy(kVukahFaction, kBob, {kAlice, kBob}), b);
+    CHECK(p.any() && p.clear == 0b1 && !p.drop_target && !p.kept);
+    // a held target (a preference or a pin: "never") is kept, her slots are still asked for
+    AggroView held = enemy(kVukahFaction, kAlice, {0, kAlice});
+    held.next_change = kHeldTarget;
+    p = plan(held, b);
+    CHECK(p.any() && p.clear == 0b10 && p.kept && !p.drop_target);
+    // held, without a slot of hers: nothing to ask, only counted as kept
+    AggroView only = enemy(kVukahFaction, kAlice, {kBob});
+    only.next_change = kHeldTarget;
+    p = plan(only, b);
+    CHECK(!p.any() && p.kept);
+}
+
 static void texts() {
     CHECK(aggro_why(true, true, false).empty());
+    CHECK(aggro_why(true, true, false, "").empty());
+    CHECK(aggro_why(true, true, false, "gate:unmapped: no binder").find("ai.target binder") != std::string::npos);
+    CHECK(aggro_why(true, false, false, "x").find("kiln.npcai is not loaded") != std::string::npos);
     CHECK(aggro_why(true, false, false).find("kiln.npcai is not loaded") != std::string::npos);
     CHECK(aggro_why(true, true, true).find("did not go in") != std::string::npos);
     CHECK(aggro_why(false, true, false).find("DynamicAggro") != std::string::npos);
@@ -363,6 +429,8 @@ int main() {
     hits_on_a_sheltered_player();
     buffs_on_a_sheltered_player();
     aggro();
+    claims();
+    aggro_decisions();
     texts();
     threads();
     if (g_fail) {

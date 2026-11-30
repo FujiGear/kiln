@@ -11,6 +11,7 @@
 #include <vector>
 #include "ai_target_codec.h"
 #include "gate_frame.h"
+#include "kiln_world_aitarget_internal.h"
 #include "write_queue.h"
 #include "world_internal.h"
 
@@ -33,6 +34,12 @@ struct Host {
     KilnResult (*submit)(void *, uint32_t, uint32_t, uint32_t, WritePairChangeFn, KilnWorldWriteFn, void *,
                          uint64_t *) = nullptr;
     bool (*write_now)(void *, uint32_t, uint32_t, uint32_t, WritePairChangeFn, void *, uint32_t *) = nullptr;
+    // Kiln's own writers (kiln.internal.world.aitarget): an internal operation's applied change, told to the Gate as a
+    // ONCE note of frame[e:<entity>].ai.target under `owner` (removal KEEP: the writer's service ends its claims itself),
+    // and an owner's mod id for the effect journal. Both optional (none: nothing told, the owner's number).
+    void (*note)(void *, KilnOwner owner, uint32_t entity, uint32_t before, uint32_t after, const std::string &source) =
+        nullptr;
+    std::string (*mod_of)(void *, KilnOwner owner) = nullptr;
     static Lifetime observed(const KilnObjectRef &ref, uint64_t serial) {
         return Lifetime{true, ref.generation, ref.session, serial};
     }
@@ -65,10 +72,33 @@ struct Host {
                       void *u, uint64_t *t) { return gate_write_submit_pair(e, a, b, change, done, u, t); };
         h.write_now = [](void *, uint32_t e, uint32_t a, uint32_t b, WritePairChangeFn change, void *u,
                          uint32_t *status) { return writes_now_pair(e, a, b, change, u, status); };
+        h.note = [](void *, KilnOwner owner, uint32_t e, uint32_t before, uint32_t after, const std::string &source) {
+            gate_frame_note_ai_target(owner, e, before, after, source);
+        };
+        h.mod_of = [](void *, KilnOwner owner) { return gate_frame_owner_mod(owner); };
         return h;
     }
 };
 class Backend {
+  public:
+    // Kiln's own writers (kiln.internal.world.aitarget, ai.target step 4): binder-internal operations. A Gate effect's
+    // work has op 0.
+    enum : uint32_t { kOpForget = 1 };
+    // One claim of a shared forget effect: a shelter hold of the calling service, and its owner.
+    struct ShelterClaim {
+        KilnOwner service = 0;
+        uint64_t hold = 0;
+        KilnOwner owner = 0;
+        std::string mod;
+        uint32_t entity = 0;  // the entity it shelters
+        bool same(const ShelterClaim &b) const { return service == b.service && hold == b.hold; }
+    };
+    struct Sheltered {
+        uint32_t entity = 0;
+        std::vector<ShelterClaim> claims;
+    };
+
+  private:
     struct Claim {
         KilnHandle handle = 0;
         KilnOwner owner = 0;
@@ -104,6 +134,11 @@ class Backend {
         bool active = true, selection = false;
         std::vector<Span> spans, actual;
         std::vector<Guard> guards;
+        // internal operations' records: who wrote ("shelter"), the shared claims and the entities it forgot. Never
+        // reverted: their claims end them (terminal "released"), forgotten threat is not restored.
+        std::string via;
+        std::vector<ShelterClaim> shares;
+        std::vector<uint32_t> entities;
     };
     struct Cell {
         uint64_t epoch = 0, session = 0, hold_revision = 0, committed = 0;
@@ -116,6 +151,8 @@ class Backend {
         std::map<std::string, uint64_t> once_revision;
         std::vector<Record> records;
         std::vector<Guard> timer_guards;
+        bool internal = false;  // Kiln's own writers' cell of one entity (internal_), not a Gate cell
+        std::atomic<uint32_t> works{0};  // internal operations prepared for it and not destroyed yet
     };
 
   public:
@@ -142,6 +179,26 @@ class Backend {
         // Internal codec-only edits use the same span recorder (the host test supplies a synthetic forgotten slot).
         EditFn extra_edit = nullptr;
         void *extra_user = nullptr;
+        // an internal operation (op != 0): what it was asked, and what it did when it ran
+        uint32_t op = 0;
+        KilnOwner service = 0;
+        std::vector<Sheltered> sheltered;
+        KilnAiTargetForgetFn forget_done = nullptr;
+        void *forget_user = nullptr;
+        KilnAiTargetForgetResult forgot{};
+        std::vector<ShelterClaim> forgotten;  // the live claims of what it forgot (at application)
+        struct Note {
+            KilnOwner owner = 0;
+            uint32_t before = 0, after = 0;
+        };
+        std::vector<Note> notes;  // told after a successful application, outside the backend's lock
+        Work() = default;
+        Work(const Work &) = delete;
+        Work &operator=(const Work &) = delete;
+        ~Work() {
+            if (op && cell)
+                cell->works.fetch_sub(1, std::memory_order_acq_rel);
+        }
     };
     explicit Backend(Host host) : h_(host) {}
     gateframe::FrameFieldOps ops() {
@@ -180,6 +237,84 @@ class Backend {
         return n;
     }
 
+    // ---- Kiln's own writers (kiln.internal.world.aitarget, ai.target step 4; tick thread, outside an ECS program) ----
+    bool available(std::string *why) const { return ready(why); }
+    // `creature` forgets `list` (its claims: holds of `service`) when the work runs, re-evaluated against the bytes and the
+    // claims live then. KILN_OK and *work: the caller schedules it through the frame binder (Binder::internal); else the
+    // refusal (why). Prepares only: never touches live components.
+    KilnResult forget(KilnOwner service, uint32_t creature, std::vector<Sheltered> list, const std::string &source,
+                      KilnAiTargetForgetFn done, void *user, void **work, std::string *why) {
+        *work = nullptr;
+        if (!service || !creature)
+            return KILN_ERR_INVALID_ARGUMENT;
+        if (!ready(why))
+            return KILN_ERR_UNAVAILABLE;
+        const Lifetime src = life(creature);
+        if (src.known && !src.generation)
+            return KILN_ERR_NOT_FOUND;
+        for (auto &s : list)
+            for (auto &c : s.claims) {
+                c.service = service, c.entity = s.entity;
+                if (c.mod.empty() && h_.mod_of)
+                    c.mod = h_.mod_of(h_.user, c.owner);
+            }
+        auto w = std::make_unique<Work>();
+        w->self = this, w->op = kOpForget, w->service = service, w->owner = service;
+        w->key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0};
+        w->source = source, w->source_life = src, w->forget_done = done, w->forget_user = user;
+        w->mod = h_.mod_of ? h_.mod_of(h_.user, service) : std::string();
+        w->sheltered = std::move(list);
+        std::lock_guard l(mu_);
+        w->cell = internal_cell(creature, src);
+        w->cell->works.fetch_add(1, std::memory_order_acq_rel);
+        w->epoch = w->cell->epoch;
+        w->revision = ++revision_;
+        // the claims this submission names are live until their release reaches the binder (forget_release)
+        for (const auto &s : w->sheltered)
+            for (const auto &c : s.claims)
+                live_[{c.service, c.hold}] = c;
+        *work = w.release();
+        return KILN_OK;
+    }
+    // These claims (holds of `service`) ended: no forget runs for them any more, the records they share drop them and a
+    // record without claims closes ("released"). No game write: an ended claim is not "target none", nothing is restored.
+    void forget_release(KilnOwner service, const uint64_t *holds, uint32_t n) {
+        std::lock_guard l(mu_);
+        if (!internal_current())
+            return;
+        std::vector<uint64_t> gone(holds, holds + n);
+        std::sort(gone.begin(), gone.end());
+        const auto ended = [&](const ShelterClaim &c) {
+            return c.service == service && std::binary_search(gone.begin(), gone.end(), c.hold);
+        };
+        for (uint64_t h : gone)
+            live_.erase({service, h});
+        for (auto &[e, c] : internal_) {
+            (void)e;
+            for (auto &r : c->records) {
+                if (!r.active || r.via != "shelter")
+                    continue;
+                std::erase_if(r.shares, ended);
+                if (r.shares.empty())
+                    r.active = false, r.terminal = "released";
+            }
+            bound_records(*c);
+        }
+    }
+    // an entity's internal records (active ones, or all kept), for the tests
+    size_t internal_records(uint32_t entity, bool active_only = true) const {
+        std::lock_guard l(mu_);
+        if (!internal_current())
+            return 0;
+        auto it = internal_.find(entity);
+        if (it == internal_.end() || !it->second->valid)
+            return 0;
+        size_t n = 0;
+        for (const auto &r : it->second->records)
+            n += !active_only || r.active;
+        return n;
+    }
+
   private:
     using Id = std::tuple<uint64_t, uint64_t, uint64_t, uint64_t>;
     Host h_;
@@ -187,6 +322,52 @@ class Backend {
     mutable std::mutex mu_;
     uint64_t revision_ = 0;
     std::map<Id, std::shared_ptr<Cell>> cells_;
+    // Kiln's own writers (mu_): one cell per entity of the current epoch (internal_epoch_), and the shelter claims live
+    // now ((service, hold) -> claim): an internal operation forgets only for these when it runs
+    static constexpr size_t kInternalCells = 4096, kTerminalRecords = 4;
+    uint64_t internal_epoch_ = 0;
+    size_t prune_at_ = kInternalCells;
+    std::map<uint32_t, std::shared_ptr<Cell>> internal_;
+    std::map<std::pair<KilnOwner, uint64_t>, ShelterClaim> live_;
+    bool internal_current() const { return internal_epoch_ == epoch_.load(std::memory_order_acquire); }
+    // mu_ held: the entity's internal cell (a new one for a new world or a reused id)
+    std::shared_ptr<Cell> internal_cell(uint32_t e, const Lifetime &src) {
+        if (!internal_current())
+            internal_.clear(), live_.clear(), internal_epoch_ = epoch_.load(std::memory_order_acquire),
+                prune_at_ = kInternalCells;
+        if (internal_.size() >= prune_at_) {
+            // cells without work on the way that hold nothing live, or whose entity is gone (its id names another now)
+            std::erase_if(internal_, [&](const auto &x) {
+                const Cell &c = *x.second;
+                if (c.busy || c.works.load(std::memory_order_acquire))
+                    return false;
+                return !c.valid ||
+                       std::none_of(c.records.begin(), c.records.end(), [](const Record &r) { return r.active; }) ||
+                       !alive(c.source_life, x.first);
+            });
+            prune_at_ = std::max(kInternalCells, internal_.size() * 2);
+        }
+        auto &c = internal_[e];
+        if (c && c->source_life.known && c->source_life != src)
+            c->valid = false;
+        if (!c || !c->valid) {
+            c = std::make_shared<Cell>();
+            c->epoch = internal_epoch_, c->internal = true, c->source_life = src;
+            c->key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 0};
+        }
+        return c;
+    }
+    // mu_ held: closed internal records are evidence, a few per cell (the oldest go first)
+    static void bound_records(Cell &c) {
+        size_t closed = 0;
+        for (const auto &r : c.records)
+            closed += !r.active;
+        for (auto it = c.records.begin(); closed > kTerminalRecords && it != c.records.end();)
+            if (!it->active)
+                it = c.records.erase(it), --closed;
+            else
+                ++it;
+    }
     static Backend *me(void *p) { return static_cast<Backend *>(p); }
     static KilnContentValue value(uint32_t id) {
         KilnContentValue v{};
@@ -571,9 +752,124 @@ class Backend {
         w.prepared = true;
         return true;
     }
+    // An internal operation inside the coordinated write: what it asks, against the bytes and claims of now.
+    bool mutate_internal(Work &w, uint8_t *a, uint32_t an, uint8_t *b, uint32_t bn) {
+        std::lock_guard l(mu_);
+        if (!current(*w.cell, w.key) || w.epoch != epoch_.load() || !internal_current() ||
+            !alive(w.source_life, static_cast<uint32_t>(w.key.a)))
+            return fail(w, KILN_GATE_DROPPED, "gate:stale_key: ai.target source/world lifetime changed");
+        std::string why;
+        if (!ready(&why)) {
+            w.reason = why;
+            w.failure = KILN_GATE_REFUSED;
+            return false;
+        }
+        if (an != aitarget::kSelectedTargetsSize || bn != aitarget::kDynamicAggroSize)
+            return fail(w, KILN_GATE_REFUSED, "gate:unmapped: ai.target component sizes do not match this build");
+        w.before_a.assign(a, a + an);
+        w.before_b.assign(b, b + bn);
+        w.before_id = aitarget::selected(a, an);
+        w.before_life = life(w.before_id);
+        w.forgot = KilnAiTargetForgetResult{};
+        w.forgotten.clear();
+        // kOpForget: an entity is forgotten while one of its claims is live now (its release may have come since)
+        const auto claims_of = [&](uint32_t id, std::vector<ShelterClaim> *out) {
+            bool any = false;
+            for (const auto &s : w.sheltered)
+                if (s.entity == id)
+                    for (const auto &c : s.claims)
+                        if (live_.count({c.service, c.hold})) {
+                            any = true;
+                            if (out && std::none_of(out->begin(), out->end(), [&](const ShelterClaim &x) { return x.same(c); }))
+                                out->push_back(c);
+                        }
+            return any;
+        };
+        for (size_t slot = 0; slot < aitarget::kTargetCount; ++slot) {
+            uint32_t id = 0;
+            std::memcpy(&id, b + aitarget::kTargetsOffset + slot * aitarget::kTargetStride + aitarget::kTargetEntityIdOffset,
+                        sizeof id);
+            if (!id || !claims_of(id, &w.forgotten))
+                continue;
+            aitarget::forget_slot(b, bn, static_cast<int>(slot));  // as the game resets a slot
+            ++w.forgot.slots;
+        }
+        if (w.before_id && claims_of(w.before_id, nullptr)) {
+            if (aitarget::switch_timer(b, bn) == std::numeric_limits<int64_t>::max())
+                w.forgot.kept = w.before_id;  // a preference or a pin holds it ("never")
+            else {
+                // as the game drops a target: none, the change counted, flags 0; and the next change allowed now
+                aitarget::select(a, an, 0);
+                aitarget::prefer_disarm(b, bn);
+                w.forgot.dropped = w.before_id;
+                claims_of(w.before_id, &w.forgotten);
+            }
+        }
+        w.after_a.assign(a, a + an);
+        w.after_b.assign(b, b + bn);
+        w.after_id = aitarget::selected(a, an);
+        w.after_life = life(w.after_id);
+        w.prepared = true;
+        return true;
+    }
+    // After DONE / UNCHANGED: the internal operation's evidence, and the notes it tells (outside the lock, in finish).
+    void promote_internal(Work &w) {
+        std::lock_guard l(mu_);
+        auto &c = *w.cell;
+        if (!current(c, w.key) || !internal_current() || w.revision < c.committed ||
+            !alive(w.source_life, static_cast<uint32_t>(w.key.a)))
+            return;
+        c.committed = w.revision;
+        auto spans = differences(kSelected, w.before_a, w.after_a);
+        auto aggro = differences(kAggro, w.before_b, w.after_b);
+        spans.insert(spans.end(), aggro.begin(), aggro.end());
+        if (spans.empty())
+            return;
+        // One physical forget effect per creature: its claims are shared (no first owner, no second rollback record).
+        auto it = std::find_if(c.records.begin(), c.records.end(),
+                               [](const Record &r) { return r.active && r.via == "shelter"; });
+        if (it == c.records.end()) {
+            Record r;
+            r.epoch = w.epoch, r.key = w.key, r.source_life = w.source_life, r.via = "shelter", r.writes = 0;
+            r.before_id = w.before_id, r.before_life = w.before_life, r.mod = w.mod, r.owner = w.service;
+            c.records.push_back(std::move(r));
+            it = std::prev(c.records.end());
+        }
+        Record &r = *it;
+        ++r.writes;
+        r.revision = w.revision, r.source = w.source, r.cause_mod = w.mod, r.cause_source = w.source,
+        r.cause_event = w.op;
+        r.actual_before_id = w.before_id, r.after_id = w.after_id, r.after_life = w.after_life;
+        r.guard_id = w.after_id, r.guard_life = w.after_life;
+        r.selection |= w.before_id != w.after_id;
+        r.spans = merged(r.spans, spans, w.after_a, w.after_b);
+        r.actual = spans;
+        for (const auto &claim : w.forgotten) {
+            if (std::none_of(r.shares.begin(), r.shares.end(), [&](const ShelterClaim &x) { return x.same(claim); }))
+                r.shares.push_back(claim);
+            if (std::find(r.entities.begin(), r.entities.end(), claim.entity) == r.entities.end())
+                r.entities.push_back(claim.entity);
+            // every owner of the shared effect is told once (each is a cause; none is its only owner)
+            if (std::none_of(w.notes.begin(), w.notes.end(), [&](const Work::Note &n) { return n.owner == claim.owner; }))
+                w.notes.push_back({claim.owner, w.before_id, w.after_id});
+        }
+        bound_records(c);
+    }
+    // After the coordinated write: the notes of what applied, and the caller's result (outside the lock).
+    void told(Work &w, uint32_t status, bool success) {
+        const auto entity = static_cast<uint32_t>(w.key.a);
+        if (success && h_.note)
+            for (const auto &n : w.notes)
+                h_.note(h_.user, n.owner, entity, n.before, n.after, w.source);
+        if (w.op == kOpForget && w.forget_done) {
+            KilnAiTargetForgetResult r = success ? w.forgot : KilnAiTargetForgetResult{};
+            r.size = sizeof r, r.status = status, r.creature = entity;
+            w.forget_done(&r, w.forget_user);
+        }
+    }
     static bool change(uint8_t *a, uint32_t an, uint8_t *b, uint32_t bn, void *u) {
         auto &w = *static_cast<Work *>(u);
-        return w.self->mutate(w, a, an, b, bn);
+        return w.op ? w.self->mutate_internal(w, a, an, b, bn) : w.self->mutate(w, a, an, b, bn);
     }
     static std::vector<Span> merged(const std::vector<Span> &old, const std::vector<Span> &next,
                                     const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) {
@@ -738,7 +1034,10 @@ class Backend {
         out->size = sizeof *out;
         const bool success = w.prepared && (status == KILN_WORLD_WRITE_DONE || status == KILN_WORLD_WRITE_UNCHANGED);
         if (success) {
-            promote(w);
+            if (w.op)
+                promote_internal(w);
+            else
+                promote(w);
             out->outcome = KILN_GATE_APPLIED;
             out->before = value(w.before_id);
             out->after = value(w.after_id);
@@ -753,6 +1052,8 @@ class Backend {
                        ? "gate:refused: ai.target pair did not commit (status " + std::to_string(status) + ")"
                        : w.reason);
         }
+        if (w.op)
+            told(w, status, success);
     }
     static void KILN_CALL completed(const KilnWorldWriteResult *result, void *u) {
         auto &w = *static_cast<Work *>(u);
@@ -790,12 +1091,22 @@ class Backend {
     }
     std::string journal(const KilnGateKey &key) const {
         std::lock_guard l(mu_);
-        std::string out = "{\"epoch\":" + std::to_string(epoch_.load()) + ",\"records\":[";
-        bool first = true;
+        // the key's Gate cells, then Kiln's own writers' cell of its entity (the entity under the id now)
+        std::vector<const Cell *> cells;
         for (const auto &[id, c] : cells_) {
             (void)id;
-            if (!current(*c, key))
-                continue;
+            if (current(*c, key))
+                cells.push_back(c.get());
+        }
+        if (internal_current() && key.kind == KILN_GATE_KEY_ENTITY && key.a <= UINT32_MAX)
+            if (auto it = internal_.find(static_cast<uint32_t>(key.a)); it != internal_.end() && it->second->valid) {
+                const Lifetime &src = it->second->source_life;
+                if (key.b == 0 || key.b > UINT32_MAX || !src.known || key.b == src.generation)
+                    cells.push_back(it->second.get());
+            }
+        std::string out = "{\"epoch\":" + std::to_string(epoch_.load()) + ",\"records\":[";
+        bool first = true;
+        for (const Cell *c : cells) {
             for (const auto &r : c->records) {
                 if (!first)
                     out += ',';
@@ -813,8 +1124,26 @@ class Backend {
                        ",\"actualBefore\":" + std::to_string(r.actual_before_id) +
                        ",\"after\":" + std::to_string(r.after_id) +
                        ",\"destinationLifetime\":" + life_json(r.after_life) +
-                       ",\"beforeLifetime\":" + life_json(r.before_life) + ",\"spans\":[";
+                       ",\"beforeLifetime\":" + life_json(r.before_life) +
+                       ",\"via\":" + quote(r.via.empty() ? std::string("gate") : r.via) + ",\"shares\":[";
                 bool fs = true;
+                for (const auto &x : r.shares) {
+                    if (!fs)
+                        out += ',';
+                    fs = false;
+                    out += "{\"hold\":" + std::to_string(x.hold) + ",\"owner\":" + std::to_string(x.owner) +
+                           ",\"mod\":" + quote(x.mod) + ",\"entity\":" + std::to_string(x.entity) + "}";
+                }
+                out += "],\"entities\":[";
+                fs = true;
+                for (uint32_t x : r.entities) {
+                    if (!fs)
+                        out += ',';
+                    fs = false;
+                    out += std::to_string(x);
+                }
+                out += "],\"spans\":[";
+                fs = true;
                 for (const auto &s : r.actual) {
                     if (!fs)
                         out += ',';
@@ -836,10 +1165,7 @@ class Backend {
         }
         out += "],\"claims\":[";
         first = true;
-        for (const auto &[id, c] : cells_) {
-            (void)id;
-            if (!current(*c, key))
-                continue;
+        for (const Cell *c : cells) {
             for (const auto &h : c->desired) {
                 if (!first)
                     out += ',';
@@ -850,9 +1176,8 @@ class Backend {
         }
         out += "],\"timers\":[";
         first = true;
-        for (const auto &[id, c] : cells_) {
-            (void)id;
-            if (!current(*c, key))
+        for (const Cell *c : cells) {
+            if (c->internal)
                 continue;
             if (!first)
                 out += ',';

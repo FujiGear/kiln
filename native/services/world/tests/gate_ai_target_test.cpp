@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Owned backend over the real byte codec, WriteQueue and coordinated pair executor. No game/Wine dependency.
 #include "../gate_ai_target.h"
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <cstdio>
@@ -128,9 +129,59 @@ struct Fixture {
             *status = job.status;
             return true;
         };
+        h.note = [](void *u, KilnOwner owner, uint32_t e, uint32_t before, uint32_t after, const std::string &source) {
+            static_cast<Fixture *>(u)->notes.push_back({owner, e, before, after, source});
+        };
+        h.mod_of = [](void *, KilnOwner owner) { return "mod" + std::to_string(owner); };
         backend = std::make_unique<target::Backend>(h);
         ops = backend->ops();
     }
+    // Kiln's own writers: what the binder told the Gate, and what the caller's forget heard back
+    struct Seen {
+        KilnOwner owner;
+        uint32_t entity, before, after;
+        std::string source;
+    };
+    std::vector<Seen> notes;
+    std::vector<KilnAiTargetForgetResult> forgot;
+    KilnResult last = KILN_OK;
+    static void KILN_CALL heard(const KilnAiTargetForgetResult *r, void *u) {
+        static_cast<Fixture *>(u)->forgot.push_back(*r);
+    }
+    // a forget as kiln.internal.world.aitarget schedules it (Binder::internal: now inside the program, else queued)
+    void forget(std::vector<target::Backend::Sheltered> list, KilnOwner service = 5) {
+        void *work = nullptr;
+        std::string why;
+        last = backend->forget(service, 11, std::move(list), "Combat.Shelter", &heard, this, &work, &why);
+        if (last != KILN_OK || !work)
+            return;
+        KilnGateResult out{};
+        if (ops.write_now(ops.user, work, &out)) {
+            ops.destroy(ops.user, work);
+            return;
+        }
+        const auto accepted = submit(work);
+        if (accepted == KILN_ERR_BUFFER_TOO_SMALL)
+            waiting.push_back({work});
+        else if (accepted != KILN_OK)
+            ops.destroy(ops.user, work);
+    }
+    void release(std::vector<uint64_t> holds, KilnOwner service = 5) {
+        backend->forget_release(service, holds.data(), static_cast<uint32_t>(holds.size()));
+    }
+    void slot(int i, uint32_t entity, uint8_t fill = 0x35) {
+        const size_t base = at::kTargetsOffset + static_cast<size_t>(i) * at::kTargetStride;
+        std::fill(aggro().begin() + base, aggro().begin() + base + at::kTargetStride, fill);
+        put<uint32_t>(aggro(), base + at::kTargetEntityIdOffset, entity);
+        put<int64_t>(aggro(), at::kPathQueriesOffset + i * at::kPathQueryStride + at::kPathNextCheckTimeOffset, 123);
+    }
+    uint32_t slot_entity(int i) {
+        return get<uint32_t>(aggro(), at::kTargetsOffset + i * at::kTargetStride + at::kTargetEntityIdOffset);
+    }
+    int64_t next_check(int i) {
+        return get<int64_t>(aggro(), at::kPathQueriesOffset + i * at::kPathQueryStride + at::kPathNextCheckTimeOffset);
+    }
+    size_t internal(bool active_only = true) { return backend->internal_records(11, active_only); }
     std::vector<uint8_t> &sel() { return store.blocks.at(target::kSelected); }
     std::vector<uint8_t> &aggro() { return store.blocks.at(target::kAggro); }
     uint32_t selected() { return at::selected(sel().data(), sel().size()); }
@@ -618,6 +669,204 @@ void test_target_lifetime_and_revision() {
     check(newer.records() == 0 && newer.store.reads == memory && newer.store.lifetime_reads == life,
           "test_target_lifetime_and_revision: key-gone discards records without memory access");
 }
+// the newest effect record of a journal (an empty object when there is none)
+nlohmann::json newest(const nlohmann::json &j) {
+    const auto &r = j.at("records");
+    return r.empty() ? nlohmann::json::object() : r.back();
+}
+target::Backend::Sheltered sheltered(uint32_t entity, std::vector<std::pair<uint64_t, KilnOwner>> claims) {
+    target::Backend::Sheltered s;
+    s.entity = entity;
+    for (auto [hold, owner] : claims) {
+        target::Backend::ShelterClaim c;
+        c.hold = hold, c.owner = owner;
+        s.claims.push_back(c);
+    }
+    return s;
+}
+// ai.target step 4: kiln.combat's shelter forgets through the binder (kiln.internal.world.aitarget)
+void test_forget_slots_and_unheld_selection() {
+    for (bool now : {false, true}) {
+        Fixture f;
+        f.immediate = now;
+        at::select(f.sel().data(), f.sel().size(), 200);  // the enemy targets the sheltered player
+        const auto counter = f.counter();
+        f.slot(1, 200);
+        f.slot(4, 300);
+        const auto other = std::vector<uint8_t>(f.aggro().begin() + 4 * at::kTargetStride,
+                                                f.aggro().begin() + 5 * at::kTargetStride);
+        f.forget({sheltered(200, {{1, 501}})});
+        if (!now)
+            check(f.selected() == 200 && f.slot_entity(1) == 200 && f.notes.empty(),
+                  "test_forget_slots_and_unheld_selection: submission never writes and tells nothing");
+        f.flush();
+        check(f.last == KILN_OK && f.slot_entity(1) == 0 && f.next_check(1) == 0 &&
+                  std::all_of(f.aggro().begin() + at::kTargetStride, f.aggro().begin() + 2 * at::kTargetStride,
+                              [](uint8_t b) { return b == 0; }),
+              "test_forget_slots_and_unheld_selection: the sheltered slot is reset as the game resets one");
+        check(std::equal(other.begin(), other.end(), f.aggro().begin() + 4 * at::kTargetStride) && f.next_check(4) == 123,
+              "test_forget_slots_and_unheld_selection: another entity's slot is untouched");
+        check(f.selected() == 0 && f.counter() == static_cast<uint16_t>(counter + 1) &&
+                  f.sel()[at::kTargetInfoFlagsOffset] == 0 && f.timer() == 0,
+              "test_forget_slots_and_unheld_selection: an unheld sheltered selection is dropped (none, counter + 1, next "
+              "change allowed now)");
+        check(f.forgot.size() == 1 && f.forgot[0].slots == 1 && f.forgot[0].dropped == 200 && f.forgot[0].kept == 0 &&
+                  f.forgot[0].status == KILN_WORLD_WRITE_DONE && f.forgot[0].creature == 11,
+              "test_forget_slots_and_unheld_selection: the caller hears what applied");
+        check(f.notes.size() == 1 && f.notes[0].owner == 501 && f.notes[0].entity == 11 && f.notes[0].before == 200 &&
+                  f.notes[0].after == 0 && f.notes[0].source == "Combat.Shelter",
+              "test_forget_slots_and_unheld_selection: the applied change is told once under the claim's owner");
+        const auto j = nlohmann::json::parse(f.journal());
+        const auto r = newest(j);
+        check(f.internal() == 1 && r.value("via", "") == "shelter" && r.value("shares", nlohmann::json::array()).size() == 1 &&
+                  r.at("shares")[0].at("owner") == 501 && r.at("entities")[0] == 200 && !r.at("spans").empty(),
+              "test_forget_slots_and_unheld_selection: the actual effect is recorded under ai.target with its claim");
+    }
+}
+void test_forget_held_target_kept() {
+    Fixture f;
+    at::select(f.sel().data(), f.sel().size(), 200);
+    put<int64_t>(f.aggro(), at::kSwitchTimerOffset, INT64_MAX);  // a preference or a pin holds it
+    const auto selection = f.sel();
+    f.slot(0, 200);
+    f.forget({sheltered(200, {{1, 501}})});
+    f.flush();
+    check(f.slot_entity(0) == 0 && f.sel() == selection && f.timer() == INT64_MAX,
+          "test_forget_held_target_kept: a held target stays selected, its slot is still reset");
+    check(f.forgot.size() == 1 && f.forgot[0].kept == 200 && f.forgot[0].dropped == 0 && f.forgot[0].slots == 1,
+          "test_forget_held_target_kept: the result says it was kept");
+    check(f.notes.size() == 1 && f.notes[0].before == 200 && f.notes[0].after == 200,
+          "test_forget_held_target_kept: the slot-only effect is told with the selection unchanged");
+}
+void test_forget_unrelated_current_target() {
+    Fixture f;
+    at::select(f.sel().data(), f.sel().size(), 300);
+    const auto selection = f.sel();
+    f.slot(2, 200);
+    f.forget({sheltered(200, {{1, 501}})});
+    f.flush();
+    check(f.slot_entity(2) == 0 && f.sel() == selection && f.timer() == 17,
+          "test_forget_unrelated_current_target: an unrelated current target, counter and timer are untouched");
+    check(f.forgot.size() == 1 && f.forgot[0].dropped == 0 && f.forgot[0].kept == 0 && f.forgot[0].slots == 1,
+          "test_forget_unrelated_current_target: only the sheltered slot is reset");
+    Fixture none;
+    at::select(none.sel().data(), none.sel().size(), 300);
+    const auto a = none.sel(), b = none.aggro();
+    none.forget({sheltered(200, {{1, 501}})});
+    none.flush();
+    check(none.sel() == a && none.aggro() == b && none.notes.empty() && none.internal() == 0 &&
+              none.forgot.size() == 1 && none.forgot[0].status == KILN_WORLD_WRITE_UNCHANGED,
+          "test_forget_unrelated_current_target: nothing to forget writes nothing, records and tells nothing");
+}
+void test_forget_overlapping_owners_share_one_effect() {
+    Fixture f;
+    at::select(f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    f.forget({sheltered(200, {{1, 501}, {2, 502}})});
+    f.flush();
+    f.slot(3, 200);  // it gathers the player again
+    f.forget({sheltered(200, {{1, 501}, {2, 502}})});
+    f.flush();
+    const auto j = nlohmann::json::parse(f.journal());
+    size_t shelter = 0;
+    for (const auto &r : j.at("records"))
+        shelter += r.at("via") == "shelter";
+    const auto r = newest(j);
+    check(f.internal() == 1 && shelter == 1 && r.at("shares").size() == 2 && r.at("writes") == 2 &&
+              r.at("mod") == "mod5" && r.at("owner") == 5,
+          "test_forget_overlapping_owners_share_one_effect: one physical effect, one record with both claims, no first "
+          "owner");
+    size_t a = 0, b = 0;
+    for (const auto &n : f.notes)
+        a += n.owner == 501, b += n.owner == 502;
+    check(a == 2 && b == 2 && f.notes.size() == 4,
+          "test_forget_overlapping_owners_share_one_effect: each owner of the shared effect is told of each application");
+}
+void test_forget_release_is_not_target_none() {
+    Fixture f;
+    at::select(f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    f.forget({sheltered(200, {{1, 501}, {2, 502}})});
+    f.flush();
+    at::select(f.sel().data(), f.sel().size(), 200);  // the game picks the player again once sheltering ends
+    f.slot(5, 200);
+    const auto a = f.sel(), b = f.aggro();
+    const auto marks = f.store.marks;
+    const auto notes = f.notes.size();
+    f.release({1});
+    f.flush();
+    auto j = nlohmann::json::parse(f.journal());
+    check(f.internal() == 1 && newest(j).at("shares").size() == 1 &&
+              newest(j).at("shares")[0].at("owner") == 502,
+          "test_forget_release_is_not_target_none: one owner's release leaves the shared effect to the other");
+    f.release({2});
+    f.flush();
+    j = nlohmann::json::parse(f.journal());
+    check(f.sel() == a && f.aggro() == b && f.store.marks == marks && f.notes.size() == notes && f.queue.outstanding() == 0,
+          "test_forget_release_is_not_target_none: releasing writes nothing (no target none, nothing restored)");
+    check(f.internal() == 0 && f.internal(false) == 1 && newest(j).at("terminal") == "released" &&
+              newest(j).at("active") == false,
+          "test_forget_release_is_not_target_none: the last claim's release closes the record");
+}
+void test_forget_claims_released_before_it_runs() {
+    Fixture f;
+    at::select(f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    f.slot(1, 300);
+    const auto a = f.sel(), b = f.aggro();
+    f.forget({sheltered(200, {{1, 501}}), sheltered(300, {{2, 502}})});
+    f.release({1, 2});  // off the tick thread, enqueued by the shelter and handed over before the step
+    f.flush();
+    check(f.sel() == a && f.aggro() == b && f.notes.empty() && f.internal(false) == 0 && f.forgot.size() == 1 &&
+              f.forgot[0].slots == 0 && f.forgot[0].dropped == 0,
+          "test_forget_claims_released_before_it_runs: an entity whose claims ended is not forgotten");
+    Fixture partial;
+    partial.slot(0, 200);
+    partial.slot(1, 300);
+    partial.forget({sheltered(200, {{1, 501}}), sheltered(300, {{2, 502}})});
+    partial.release({2});
+    partial.flush();
+    check(partial.slot_entity(0) == 0 && partial.slot_entity(1) == 300 && partial.notes.size() == 1 &&
+              partial.notes[0].owner == 501,
+          "test_forget_claims_released_before_it_runs: the entity still claimed is forgotten, the other is not");
+}
+void test_forget_reevaluates_current_bytes() {
+    Fixture f;
+    f.slot(0, 200);
+    f.forget({sheltered(200, {{1, 501}})});
+    // between submission and the step: the game moved the player to another slot and selected him
+    f.slot(0, 400);
+    f.slot(3, 200);
+    at::select(f.sel().data(), f.sel().size(), 200);
+    f.flush();
+    check(f.slot_entity(0) == 400 && f.slot_entity(3) == 0 && f.selected() == 0 && f.forgot.size() == 1 &&
+              f.forgot[0].dropped == 200,
+          "test_forget_reevaluates_current_bytes: the bytes of the step decide, never a stale slot mask");
+}
+void test_forget_failed_or_stale_has_no_effect() {
+    Fixture f;
+    at::select(f.sel().data(), f.sel().size(), 200);
+    f.slot(0, 200);
+    const auto a = f.sel(), b = f.aggro();
+    f.store.fail_mark = target::kAggro;
+    f.forget({sheltered(200, {{1, 501}})});
+    f.flush();
+    check(f.sel() == a && f.aggro() == b && f.notes.empty() && f.internal(false) == 0 && f.forgot.size() == 1 &&
+              f.forgot[0].status != KILN_WORLD_WRITE_DONE && f.forgot[0].slots == 0,
+          "test_forget_failed_or_stale_has_no_effect: a failed pair records and tells nothing");
+    Fixture world;
+    world.slot(0, 200);
+    world.forget({sheltered(200, {{1, 501}})});
+    world.ops.world_changing(world.ops.user);
+    world.flush();
+    check(world.slot_entity(0) == 200 && world.notes.empty() && world.internal(false) == 0,
+          "test_forget_failed_or_stale_has_no_effect: a forget of the old world never runs in the next");
+    Fixture refused;
+    refused.state_b = KILN_WORLD_WRITES_PENDING;
+    refused.forget({sheltered(200, {{1, 501}})});
+    check(refused.last == KILN_ERR_UNAVAILABLE && refused.queue.outstanding() == 0,
+          "test_forget_failed_or_stale_has_no_effect: without both components READY it is refused, no raw fallback");
+}
 } // namespace
 int main() {
     test_target_once_select_and_none();
@@ -628,6 +877,14 @@ int main() {
     test_target_slot_only_effect_record();
     test_target_failed_pair_has_no_effect_record();
     test_target_lifetime_and_revision();
+    test_forget_slots_and_unheld_selection();
+    test_forget_held_target_kept();
+    test_forget_unrelated_current_target();
+    test_forget_overlapping_owners_share_one_effect();
+    test_forget_release_is_not_target_none();
+    test_forget_claims_released_before_it_runs();
+    test_forget_reevaluates_current_bytes();
+    test_forget_failed_or_stale_has_no_effect();
     std::printf("gate_ai_target_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
