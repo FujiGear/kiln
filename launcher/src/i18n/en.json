@@ -290,6 +290,7 @@
       "radiusRange": "Radius: 1 to 2000 m.",
       "pickDeny": "Pick what the zone refuses: {actions}.",
       "ownersMax": "At most 64 owners.",
+      "healRange": "Healing: {min} to {max} % of a player's health every 2 s.",
       "centreFromMap": "Centre taken from the map",
       "centreFromMapDetail": "Name the zone and pick what it refuses.",
       "saved": "Saved {name}",
@@ -344,17 +345,53 @@
       "pvp": {
         "none": "No PvP meaning",
         "safe": "Safe zone",
-        "arena": "Arena"
+        "arena": "PvP zone"
       },
       "followsBase": "Follows a base",
       "pvpLabel": "PvP",
-      "pvpHint": "Safe: nobody can hit another player inside, whatever the PvP mode. Arena: players can hit each other inside when PvP is set to arenas.",
+      "pvpHint": "Safe zone: nobody can hit another player inside, whatever the PvP mode. PvP zone: players can hit each other inside when PvP is set to PvP zones only.",
       "baseLabel": "Follow a base",
       "baseHint": "The zone covers that base's box and moves when the base grows or shrinks; no centre or radius needed.",
       "noBase": "No: a sphere",
       "kindsLabel": "Open & use, loot and item moves cover",
       "kindsHint": "Tick nothing for every kind of thing. Building and the other actions are not limited by this.",
-      "orWhere": "or where a player stands:"
+      "orWhere": "or where a player stands:",
+      "kind": {
+        "label": "Kind of zone",
+        "pvpText": "Players may fight each other here. Nothing else changes.",
+        "safeBoth": "No PvP. Heals players inside; enemies leave them alone.",
+        "safeHeal": "No PvP. Heals players inside.",
+        "safeCalm": "No PvP. Enemies leave players inside alone.",
+        "safePlain": "No PvP: players cannot hurt each other here.",
+        "custom": "Custom",
+        "customText": "Choose what the zone refuses, who owns it and the rest yourself.",
+        "advanced": "Advanced…"
+      },
+      "fx": {
+        "title": "For players inside",
+        "heal": "Heal players inside",
+        "healHint": "{n} % of their health every 2 s",
+        "healRate": "Health regained every 2 s",
+        "calm": "Enemies leave players alone",
+        "calmHint": "Bosses too. Enemies still spawn.",
+        "calmOff": "Enemies are not kept off here now.",
+        "calmOffWhy": "Enemies are not kept off here now: {reason}",
+        "heals": "heals",
+        "healsRate": "heals {n} %",
+        "calms": "calm",
+        "calmIdle": "calm (not working)",
+        "followsBase": "follows a base",
+        "refuses": "refuses {deny}",
+        "refusesNothing": "Nothing"
+      },
+      "pvpNote": {
+        "off": "PvP is off on this server, so nobody can fight here yet.",
+        "offAsk": "PvP is off on this server, so nobody can fight here yet. An admin can allow it on the Teams & PvP page.",
+        "allow": "Allow PvP in PvP zones",
+        "allowed": "PvP is now allowed in PvP zones.",
+        "everywhere": "PvP is on everywhere, so this zone changes nothing now. It matters when PvP is set to “PvP zones only”.",
+        "unavailable": "PvP cannot be turned on here: {reason}"
+      }
     },
     "history": {
       "waypointName": "Waypoint names: 1 to 40 characters.",
@@ -742,6 +779,9 @@
         "one": "One base with {count} altar",
         "other": "One base with {count} altars"
       },
+      "altarOfBase": "{base} · altar {n} of {of}",
+      "showBase": "Show base",
+      "altarsOther": "Other Flame Altars",
       "baseTeam": "Team: {name}",
       "baseProtected": "Protected base",
       "altarAbandoned": "Abandoned",
@@ -1542,12 +1582,12 @@
         "label": "PvP",
         "off": "Off",
         "everywhere": "Everywhere",
-        "arenas": "Only in arenas"
+        "arenas": "PvP zones only"
       },
       "modeHint": {
         "off": "Players never hurt each other (the game's own rule).",
         "everywhere": "Players of different teams, and players with no team, can hurt each other anywhere but in safe zones.",
-        "arenas": "Players can hurt each other only inside arena zones, never in safe zones."
+        "arenas": "Players can hurt each other only inside PvP zones, never in safe zones."
       },
       "listTitle": "Teams",
       "listSub": "Members by Steam account; ★ marks a leader.",
@@ -1594,7 +1634,7 @@
       "solo": "No team",
       "where": "Where",
       "whereSafe": "Safe zone",
-      "whereArena": "Arena",
+      "whereArena": "PvP zone",
       "whereOpen": "Open",
       "canHit": "Can be hit",
       "yes": "Yes",
@@ -1650,6 +1690,15 @@
       "name": "Base",
       "unnamed": "(no name)",
       "altars": "{n} altar(s)",
+      "altarsCount": {
+        "one": "{count} altar",
+        "other": "{count} altars"
+      },
+      "altarsOf": "Flame Altars of {name}",
+      "altarN": "Flame Altar {n}/{of}",
+      "altarLevel": "Level {level}",
+      "altarsNoList": "Positions and levels come with the Flame Altars list: it needs Kiln {version} or later on the server and a role that may read it.",
+      "sortByName": "Sort by name",
       "gone": "gone",
       "where": "Where",
       "owner": "Owner",

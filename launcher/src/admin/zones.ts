@@ -3,7 +3,9 @@ import { create } from "zustand";
 import type { AdminPos } from "../api/admin";
 import type { Json } from "../api/shared";
 import { t } from "../i18n";
+import type { ZoneExtra, ZoneShown } from "./api/protect-admin";
 import { steamIdError } from "./common";
+import type { Zone } from "./types";
 
 export const ACTIONS = ["build", "break", "terraform", "interact", "loot", "craft", "spawn"] as const;
 /** Since 0.2.0-dev.31.33 (Kilnwarden only): item moves into and out of containers, and Flame Altar actions. */
@@ -56,17 +58,80 @@ export interface ZoneForm {
   pvp?: "safe" | "arena" | null;
   /** Kilnwarden only: an altar id; the zone follows that base's box */
   base?: string | null;
+  /** Kilnwarden only, where the server lists the "heal" zone effect: percent of their maximum health the players
+   *  inside regain every 2 s (1 to 25); null: none */
+  heal?: number | null;
+  /** Kilnwarden only, where the server lists the "calm" zone effect: enemies leave the players inside alone */
+  calm?: boolean;
 }
 export const blankZone = (): ZoneForm => ({ name: "", x: "", y: "", z: "", radius: "30", deny: [...DEFAULT_DENY], owners: [], allowAdmins: true, editing: false });
 
+/** A zone as zones_list shows it on Kilnwarden (Kiln.Admin's zone with its 0.2.0-dev.31.33 and dev.32 fields). */
+export type ZoneRow = Zone & ZoneExtra & ZoneShown;
+
+/** What the safe zone preset heals: percent of a player's maximum health every 2 s. */
+export const SAFE_HEAL = 4;
+/** zones_add's heal range (percent every 2 s). */
+export const HEAL_MIN = 1;
+export const HEAL_MAX = 25;
+
+/** The kinds of zone the form offers: the two presets, and the full form. */
+export type ZoneKind = "pvp" | "safe" | "custom";
+
+/** A preset's fields. A preset changes nothing else: it refuses no action, has no owners, covers every kind of thing
+ *  and follows no base; a PvP zone is where players may fight, a safe zone is where they cannot, and it may heal them
+ *  and keep enemies off them (each by its switch: `fx`). */
+export function presetFields(kind: "pvp" | "safe", fx: { heal: boolean; calm: boolean }, healRate: number | null = SAFE_HEAL): Required<Pick<ZoneForm, "deny" | "owners" | "allowAdmins" | "kinds" | "pvp" | "base" | "heal" | "calm">> {
+  const safe = kind === "safe";
+  return { deny: [], owners: [], allowAdmins: true, kinds: null, base: null, pvp: safe ? "safe" : "arena", heal: safe && fx.heal ? healRate ?? SAFE_HEAL : null, calm: safe && fx.calm };
+}
+
+type KindFields = Pick<ZoneRow, "deny" | "owners" | "allowAdmins" | "kinds" | "pvp" | "base" | "heal" | "calm">;
+
+/** Which preset a zone is: exactly a preset's shape (so saving it as that preset drops nothing), else custom. */
+export function zoneKind(z: KindFields): ZoneKind {
+  const bare = !z.deny.length && !z.owners.length && z.allowAdmins && !z.kinds?.length && !z.base;
+  if (bare && z.pvp === "safe") return "safe";
+  if (bare && z.pvp === "arena" && z.heal == null && !z.calm) return "pvp";
+  return "custom";
+}
+
+/** How a zone is drawn: a PvP zone in ember, a safe zone in green, any other as a protection zone. */
+export type ZoneLook = "pvp" | "safe" | "plain";
+export const zoneLook = (z: Pick<ZoneRow, "pvp">): ZoneLook => (z.pvp === "arena" ? "pvp" : z.pvp === "safe" ? "safe" : "plain");
+
+/** Why a calm zone keeps no enemy off now (zones_list's calmActive and calmReason); null when it does, when the zone
+ *  is not calm, and when the server does not say. */
+export function zoneCalmNote(z: Pick<ZoneRow, "calm" | "calmActive" | "calmReason">): string | null {
+  if (!z.calm || z.calmActive !== false) return null;
+  return z.calmReason ? t("admin.zones.fx.calmOffWhy", { reason: z.calmReason }) : t("admin.zones.fx.calmOff");
+}
+
+/** A zone in a few words (the map's popup): what kind it is and what it does, its size, then what it refuses, if
+ *  anything: "PvP zone · 30 m", "Safe zone · heals · calm · 30 m", "30 m · refuses Build, Dismantle". */
+export function zoneSummary(z: ZoneRow): string {
+  const parts: string[] = [];
+  if (z.pvp) parts.push(t(`admin.zones.pvp.${z.pvp}`));
+  if (z.heal != null) parts.push(t("admin.zones.fx.heals"));
+  if (z.calm) parts.push(z.calmActive === false ? t("admin.zones.fx.calmIdle") : t("admin.zones.fx.calms"));
+  parts.push(z.base ? t("admin.zones.fx.followsBase") : t("admin.map.metres", { n: Math.round(z.radius) }));
+  if (z.deny.length) parts.push(t("admin.zones.fx.refuses", { deny: z.deny.map((a) => actionLabel(a)).join(", ") }));
+  return parts.join(" · ");
+}
+
 /** zones_add args, or the first problem. `extended`: Kilnwarden's fields (transfer and altar, kinds, safe and
- *  arena zones, base zones); the launcher's Zones page never sends them. */
-export function zoneArgs(f: ZoneForm, extended = false): { args?: Record<string, Json>; error?: string } {
+ *  PvP zones, base zones); the launcher's Zones page never sends them. `effects`: the zone effects the server lists
+ *  (gameplay_status.zoneEffects): heal and calm are sent only when listed, and only then count as something a zone does. */
+export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string[] = []): { args?: Record<string, Json>; error?: string } {
   const name = f.name.trim();
   if (!name || name.length > 64) return { error: t("admin.zones.nameRange") };
   const actions: readonly string[] = extended ? [...ACTIONS, ...MORE_ACTIONS] : ACTIONS;
   const base = extended && f.base ? f.base : null;
   const pvp = extended && f.pvp ? f.pvp : null;
+  const canHeal = extended && effects.includes("heal"), canCalm = extended && effects.includes("calm");
+  const heal = canHeal && f.heal != null ? f.heal : null;
+  if (heal !== null && !(heal >= HEAL_MIN && heal <= HEAL_MAX)) return { error: t("admin.zones.healRange", { min: HEAL_MIN, max: HEAL_MAX }) };
+  const calm = canCalm && !!f.calm;
   let where: Record<string, Json> = {};
   if (!base) {
     const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
@@ -77,7 +142,8 @@ export function zoneArgs(f: ZoneForm, extended = false): { args?: Record<string,
     if (!Number.isFinite(radius) || radius < 1 || radius > 2000) return { error: t("admin.zones.radiusRange") };
     where = { x: pos.x, y: pos.y, z: pos.z, radius };
   }
-  if ((!f.deny.length && !pvp) || f.deny.some((a) => !actions.includes(a))) return { error: t("admin.zones.pickDeny", { actions: actions.join(", ") }) };
+  // a zone must do something: refuse an action, be a PvP or a safe zone, heal, or be calm
+  if ((!f.deny.length && !pvp && heal === null && !calm) || f.deny.some((a) => !actions.includes(a))) return { error: t("admin.zones.pickDeny", { actions: (extended ? actions.map((a) => actionLabel(a)) : actions).join(", ") }) };
   if (f.owners.length > 64) return { error: t("admin.zones.ownersMax") };
   for (const o of f.owners) {
     const e = steamIdError(o, true);
@@ -91,6 +157,9 @@ export function zoneArgs(f: ZoneForm, extended = false): { args?: Record<string,
     extra.kinds = f.kinds?.length ? [...new Set(f.kinds)] : null;
     extra.pvp = pvp;
     extra.base = base;
+    // only to a server that lists the effect (an older Kiln.Admin ignores the keys, and would keep nothing of them)
+    if (canHeal) extra.heal = heal;
+    if (canCalm) extra.calm = calm;
   }
   return { args: { name, ...where, deny, owners: [...new Set(f.owners)].sort(), allowAdmins: f.allowAdmins, ...extra } };
 }
