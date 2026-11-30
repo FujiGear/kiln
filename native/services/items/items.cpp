@@ -2449,7 +2449,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_stations_publish(api, owner);  // kiln.stations.client: also where it is off (status says why)
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off
     api->register_service(owner, KilnStr{KILN_ITEMS_INVENTORY_KINDS_SERVICE, std::strlen(KILN_ITEMS_INVENTORY_KINDS_SERVICE)}, &kKindsTable);
-    // kiln.items.layout (0.2.0-dev.32, issue 168): published also where layouts are off (status says why)
+    // kiln.items.layout (0.2.0-dev.32.1, issue 168): published also where layouts are off (status says why)
     api->register_service(owner, KilnStr{KILN_ITEMS_LAYOUT_SERVICE, std::strlen(KILN_ITEMS_LAYOUT_SERVICE)}, &kLayoutTable);
     return api->register_service(owner, KilnStr{KILN_ITEMS_SERVICE, std::strlen(KILN_ITEMS_SERVICE)}, &kTable);
 }
