@@ -104,6 +104,10 @@ using NameFn = std::function<bool(const std::string& registry, const std::string
 // a row whose entry has none stays as it was, and a names that throws is no name. The file's writer adds them (stage.cpp, on the
 // report writer thread, outside the runner's lock); report_json's document has none.
 void add_names(json& doc, const NameFn& names);
+
+// Preserve the older launcher's read limit when only the optional names push the assembled report over it.
+constexpr size_t kLauncherReportBytes = 8 * 1024 * 1024;
+std::string fit_report_names(std::string text, size_t limit = kLauncherReportBytes);
 // The report's word for a KILN_REGISTRY_NAME_* (kiln_registry.h): "derived", "game", "catalog", "mod"; nullptr for any other.
 const char* name_source_word(uint32_t source);
 

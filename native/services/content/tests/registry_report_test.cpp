@@ -509,6 +509,28 @@ int main(int argc, char** argv) {
               "an asset or Gate refresh cannot displace the newest stage report or each other");
     }
 
+    {
+        const json bare = {{"format", 1}, {"fields", json::array({{{"registry", "items"}, {"id", kLogs}}})}};
+        const json extra = {{"assets", {{"text", std::string(64, 'x')}}}};
+        const std::string old_file = splice_members(bare.dump(1), extra);
+        json named = bare;
+        add_names(named, [](const auto&, const auto&, std::string* name, std::string* src) {
+            *name = std::string(130, '\\');
+            *src = "mod";
+            return true;
+        });
+        const std::string full_file = splice_members(named.dump(1), extra);
+        const auto fitted = fit_report_names(full_file, old_file.size());
+        CHECK(fitted.size() <= old_file.size() && json::parse(fitted) == json::parse(old_file),
+              "an escaped name must not make a report unreadable after the asset section is added");
+        const auto compact_size = json::parse(full_file).dump().size();
+        const auto exact = fit_report_names(full_file, compact_size);
+        CHECK(exact.size() == compact_size && json::parse(exact) == json::parse(full_file),
+              "an exactly fitting compact report keeps its names");
+        CHECK(fit_report_names(full_file, full_file.size()) == full_file, "a fitting report keeps its formatting and names");
+        CHECK(fit_report_names(full_file, 1) == full_file, "an already oversized report keeps all rows for file readers");
+    }
+
     // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000
     // held instance keys over 2,000 fields, 1,024 removals and 500 raw rows, converted, keyed and spliced (the report writer's
     // thread every 5 s at most while they change; the tick only reads a clock) ----

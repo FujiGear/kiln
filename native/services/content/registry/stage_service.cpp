@@ -471,7 +471,7 @@ registry::GateRefresh g_gate_refresh;  // under g_gate_refresh_mu: the stage tex
 bool write_registry_json(std::shared_ptr<const std::string> stage, const registry::json* members = nullptr, const std::string* key = nullptr) {
     uint64_t gen = 0;
     const registry::json gate = members ? *members : gate_members_now();
-    const std::string doc = registry::splice_members(with_assets_section(*stage, &gen), gate);
+    const std::string doc = registry::fit_report_names(registry::splice_members(with_assets_section(*stage, &gen), gate));
     std::string in_file = key ? *key : registry::gate_members_key(gate);
     std::lock_guard l(g_report_file_mu);
     if (!write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", doc)) return false;
