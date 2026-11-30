@@ -166,7 +166,7 @@ void lantern_contents() {
 }
 
 void scene_mod_window() {
-    const float s = S(), W = kui::g_w, H = kui::g_h;
+    const float s = S(), W = kui::g_w;
     kui::style_push(KILN_UI_STYLE_GAME);
     ImGui::SetNextWindowPos(ImVec2(W * 0.5f - 860 * s, 50 * s), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(760 * s, 0), ImGuiCond_Always);  // as tall as its contents
