@@ -951,6 +951,22 @@ void balance_scalar_list_bad_index_and_length() {
         registry_live_revert(72, resize, &reply);
     }
 }
+// review-bal: the binder's own index check. The base the stage composes over can hold a longer list than the resident table
+// (an asset override newer than the table the world keeps): an index past the live end is refused, never matched to nothing.
+void balance_scalar_list_index_past_the_resident_end() {
+    for (const auto& [field, path] : {std::pair{"xpPerLevel", "experienceNeedPerLevel"}, std::pair{"altarsPerFlameLevel", "altarsPerFlameLevel"}}) {
+        balance_fresh();
+        g_gd_sections[KILN_GD_BALANCE].lists.at({BALANCE_ID, path}) = 3;  // the composed base keeps its longer list
+        const auto original = balance_bytes();
+        RegistryLiveReply reply;
+        const auto h = begin_change(71, "old", balance_edit(std::string(field) + "[4]", "42"));
+        registry_live_commit(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("no element 4 here (it has 3)") != std::string::npos &&
+                  balance_bytes() == original,
+              std::string(field) + " refuses an index the base has and the resident list has not: " + reply.reason);
+        registry_live_revert(71, h, &reply);
+    }
+}
 void balance_manual_rollback_and_reload() {
     balance_fresh();
     const auto original = balance_bytes();
@@ -1007,6 +1023,7 @@ int main() {
         {"balance_foreign_writer_is_kept_and_reported", balance_foreign_writer_is_kept_and_reported},
         {"balance_scalar_list_bounds", balance_scalar_list_bounds},
         {"balance_scalar_list_bad_index_and_length", balance_scalar_list_bad_index_and_length},
+        {"balance_scalar_list_index_past_the_resident_end", balance_scalar_list_index_past_the_resident_end},
         {"balance_manual_rollback_and_reload", balance_manual_rollback_and_reload},
         {"buff_duration_read_write_revert", buff_duration_read_write_revert},
         {"buff_stacking_enum", buff_stacking_enum},
