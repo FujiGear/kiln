@@ -38,6 +38,7 @@
 #include "services/kiln_map.h"
 #include "services/kiln_ui_hudline.h"
 #include "services/kiln_ui_confirm.h"
+#include "services/kiln_ui_entity_screens.h"
 #include "services/kiln_ui_values.h"
 
 namespace kiln::uivalues {
@@ -150,6 +151,12 @@ struct Env {
     bool (*subscribe_ui_tick)(void (*fn)(uint64_t frame, void* user), void* user) = nullptr;
     // The running executable's SHA-256 is this one (lowercase hex).
     bool (*image_is)(const char* sha256) = nullptr;
+    // ---- kiln.ui.entityscreens (ui_native_entity_screens.cpp, 0.2.0-dev.32.2) ----
+    // The game's HUD screen setter fn(play, screen) under a structured-exception guard; false = it faulted.
+    bool (*call_screen_setter)(uintptr_t fn, uintptr_t play, uint8_t screen) = nullptr;
+    // A request's done callback under a structured-exception guard: false = it faulted.
+    bool (*call_entity_screen_done)(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScreenResult* result,
+                                    void* user) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -165,6 +172,12 @@ const KilnUiConfirmApi* confirm_table();
 void confirm_boot();                         // init: the row off where the dialog cannot be (a build not measured)
 void confirm_owner_retired(KilnOwner owner);  // its questions go without a call
 void confirm_reset_for_tests();
+// kiln.ui.entityscreens v1 (ui_native_entity_screens.cpp, 0.2.0-dev.32.2): a game screen about an entity for the local
+// player (an NPC's or a station's crafting screen)
+const KilnUiEntityScreensApi* entity_screens_table();
+void entity_screens_boot();                         // init: the row off where it cannot be (a build not measured)
+void entity_screens_owner_retired(KilnOwner owner);  // its requests go without a call
+void entity_screens_reset_for_tests();
 Env& env();
 void logf(int level, const char* fmt, ...);
 

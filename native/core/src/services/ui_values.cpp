@@ -474,6 +474,7 @@ void owner_retired(KilnOwner owner) {
     sockets_owner_retired(owner);
     sources_owner_retired(owner);
     confirm_owner_retired(owner);  // kiln.ui.confirm: its questions go without a call
+    entity_screens_owner_retired(owner);  // kiln.ui.entityscreens: its requests go without a call
 }
 
 size_t active(std::string_view mod) {

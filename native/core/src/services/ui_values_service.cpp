@@ -34,6 +34,7 @@
 #include "services/kiln_items.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_confirm.h"
+#include "services/kiln_ui_entity_screens.h"
 #include "ui_values_internal.h"
 
 namespace kiln::hooks::seh {
@@ -426,6 +427,33 @@ bool call_confirm_done(KilnUiConfirmDoneFn fn, const KilnUiConfirmResult* r, voi
     }
 }
 
+// kiln.ui.entityscreens (0.2.0-dev.32.2): the game's HUD screen setter void(play, HudScreenType), called from the mid hook
+// at the player-UI update's merge point; and a request's done callback after the UI frame. No C++ objects with
+// destructors here (__try).
+using ScreenSetterFn = void(__fastcall*)(uintptr_t play, uint8_t screen);
+bool call_screen_setter(uintptr_t fn, uintptr_t play, uint8_t screen) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        reinterpret_cast<ScreenSetterFn>(fn)(play, screen);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens: the game's HUD screen setter", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool call_entity_screen_done(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScreenResult* r, void* user) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        fn(r, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entityscreens done callback", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
 // kiln.ui.inventory: kiln.ui's presses (subscribe_pointer_press, 0.2.0-dev.30), with the service's owner.
 bool subscribe_pointer(KilnUiPointerFn fn, void* user) {
     KilnUiScreen probe{};
@@ -589,8 +617,11 @@ void wire() {
     e.draw_hud_line = &draw_hud_line;
     e.call_confirm = &call_confirm;
     e.call_confirm_done = &call_confirm_done;
+    e.call_screen_setter = &call_screen_setter;
+    e.call_entity_screen_done = &call_entity_screen_done;
     e.subscribe_ui_tick = &subscribe_ui_tick;
-    // kiln.ui.confirm's own measured-build gate (ui_native_confirm.cpp holds the SHA it was measured on)
+    // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
+    // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
@@ -612,11 +643,13 @@ bool init() {
                                             "ui.gemforge.inspect", "gems.sockets", "ui.gemforge.sources",
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
                                             "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
-                                            "map.view.clip", "ui.hud.lines", "ui.hud.banner", "ui.confirm"};
+                                            "map.view.clip", "ui.hud.lines", "ui.hud.banner", "ui.confirm",
+                                            "ui.entity_screens"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
     confirm_boot();  // kiln.ui.confirm: its row off on a client build the dialog was not measured on
+    entity_screens_boot();  // kiln.ui.entityscreens: the same for the game's screens about an entity
     std::string on, off;
     for (const char* f : kFeatures) {
         std::string& to = sigdb::feature(f) ? on : off;
@@ -667,6 +700,11 @@ KILN_SERVICE(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(
 // request schedules its hooks for the next post-frame UI tick (never patches on a calling worker).
 KILN_SERVICE(ui_confirm, KILN_UI_CONFIRM_SERVICE, KILN_UI_CONFIRM_VERSION, kiln::uivalues::confirm_table(),
              &inventory_init);
+
+// kiln.ui.entityscreens v1 (0.2.0-dev.32.2, EMBER #14d): an NPC's or a station's crafting screen for the local player;
+// first status or request schedules its hook for the next post-frame UI tick (never patches on a calling worker).
+KILN_SERVICE(ui_entity_screens, KILN_UI_ENTITY_SCREENS_SERVICE, KILN_UI_ENTITY_SCREENS_VERSION,
+             kiln::uivalues::entity_screens_table(), &inventory_init);
 
 // Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): draw hooks go in at its first prepare.
 KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &hudline_init);

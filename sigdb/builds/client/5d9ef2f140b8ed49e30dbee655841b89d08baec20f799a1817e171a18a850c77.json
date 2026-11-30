@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1287,
-    "constants": 1321,
-    "features": 329
+    "symbols": 1309,
+    "constants": 1326,
+    "features": 330
   },
   "features": {
     "abilities.attributes": true,
@@ -297,6 +297,7 @@
     "ui.chest.buttons": true,
     "ui.confirm": true,
     "ui.crafting": true,
+    "ui.entity_screens": true,
     "ui.error_popup": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": true,
@@ -1072,6 +1073,28 @@
     "ui/DetailLinesAppend": "0xc1216e",
     "ui/DetailStatsBlockCall": "0xc11924",
     "ui/DetailStatsModel": "0xc110d5",
+    "ui/EntityScreenAccepted": "0x2b88e2",
+    "ui/EntityScreenClose": "0xbe9556",
+    "ui/EntityScreenClosesTarget": "0x1221c10",
+    "ui/EntityScreenComponent": "0x9bf540",
+    "ui/EntityScreenCraftingMenu": "0xb80130",
+    "ui/EntityScreenDispatch": "0xbe87d0",
+    "ui/EntityScreenEntity": "0x2b8b8a",
+    "ui/EntityScreenEvent": "0x2b89ef",
+    "ui/EntityScreenExists": "0x9a9360",
+    "ui/EntityScreenHydrate": "0x2b9907",
+    "ui/EntityScreenIterEntity": "0x9bf9e0",
+    "ui/EntityScreenKeep": "0x2baa81",
+    "ui/EntityScreenMerge": "0x2b8a22",
+    "ui/EntityScreenNpcCase": "0xbe94a4",
+    "ui/EntityScreenNpcCraft": "0xbe9531",
+    "ui/EntityScreenSetter": "0x1221d00",
+    "ui/EntityScreenStationCase": "0xbe956f",
+    "ui/EntityScreenStationCraft": "0xbe95e2",
+    "ui/EntityScreenSwitch": "0xbe947b",
+    "ui/EntityScreenToggle": "0xd74850",
+    "ui/EntityScreenUiApp": "0x283f4a8",
+    "ui/EntityScreenUpdate": "0x2b8430",
     "ui/FuelToCharges": "0xd49090",
     "ui/GameUiDataGet": "0xa4c040",
     "ui/GameUiFrame": "0xbd0f90",
@@ -2285,6 +2308,11 @@
     "ui/detail.scrollScope": "0x1048",
     "ui/detail.unlocked": "0x2e",
     "ui/detail.view": "0x18",
+    "ui/entity_screens.entity": "0x18",
+    "ui/entity_screens.hud": "0x1cd8",
+    "ui/entity_screens.target": "0x2c50",
+    "ui/entity_screens.workshop": "0x2e48",
+    "ui/entity_screens.workshop_id": "0xc",
     "ui/footer.text": "0x10",
     "ui/footer.text_bits": "0xe4",
     "ui/footer.text_color": "0xc0",
@@ -6289,6 +6317,45 @@
       "constants": {},
       "features": {
         "ui.confirm": "static"
+      }
+    },
+    "ui-entity-screens": {
+      "level": "static",
+      "date": "2026-11-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/EntityScreenAccepted": "static",
+        "ui/EntityScreenClose": "static",
+        "ui/EntityScreenClosesTarget": "static",
+        "ui/EntityScreenComponent": "static",
+        "ui/EntityScreenCraftingMenu": "static",
+        "ui/EntityScreenDispatch": "static",
+        "ui/EntityScreenEntity": "static",
+        "ui/EntityScreenEvent": "static",
+        "ui/EntityScreenExists": "static",
+        "ui/EntityScreenHydrate": "static",
+        "ui/EntityScreenIterEntity": "static",
+        "ui/EntityScreenKeep": "static",
+        "ui/EntityScreenMerge": "static",
+        "ui/EntityScreenNpcCase": "static",
+        "ui/EntityScreenNpcCraft": "static",
+        "ui/EntityScreenSetter": "static",
+        "ui/EntityScreenStationCase": "static",
+        "ui/EntityScreenStationCraft": "static",
+        "ui/EntityScreenSwitch": "static",
+        "ui/EntityScreenToggle": "static",
+        "ui/EntityScreenUiApp": "static",
+        "ui/EntityScreenUpdate": "static"
+      },
+      "constants": {
+        "ui/entity_screens.entity": "static",
+        "ui/entity_screens.hud": "static",
+        "ui/entity_screens.target": "static",
+        "ui/entity_screens.workshop": "static",
+        "ui/entity_screens.workshop_id": "static"
+      },
+      "features": {
+        "ui.entity_screens": "static"
       }
     },
     "ui-hooks": {

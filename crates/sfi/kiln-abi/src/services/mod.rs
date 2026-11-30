@@ -89,6 +89,7 @@ pub mod kiln_ui_ammo;
 pub mod kiln_ui_blocks;
 pub mod kiln_ui_chest;
 pub mod kiln_ui_confirm;
+pub mod kiln_ui_entity_screens;
 pub mod kiln_ui_hudline;
 pub mod kiln_ui_input;
 pub mod kiln_ui_inventory;
