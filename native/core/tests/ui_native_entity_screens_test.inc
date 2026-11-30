@@ -657,6 +657,27 @@ void es_world() {
           "entity screens world: the world changed after it was asked -> NOT_OPENED WORLD_CHANGED");
 }
 
+void es_world_stops_without_a_new_session() {
+    // kiln.client's client_session counts world starts, not stops (client.cpp c_state, tick.cpp): returning to the
+    // menu clears local_player but keeps the last session number. Cover both waiting and already-asked requests.
+    for (bool asked : {false, true}) {
+        setup();
+        prepared();
+        const uint64_t id = ask(fake::owner("mod:world-stop"), 500);
+        if (asked) update();
+        fake::client.local_player = 0;
+        tick();
+        CHECK(ended(id, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED) &&
+                  status_now().pending == 0 && setter_calls.size() == size_t(asked),
+              "entity screens world: stopping without incrementing client_session ends %s request WORLD_CHANGED at the "
+              "next UI tick, not a wait timeout",
+              asked ? "an asked" : "a waiting");
+        for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES; ++i) tick();
+        CHECK(results_of(id) == 1 && setter_calls.size() == size_t(asked),
+              "entity screens world: a stopped world's request ends once and is never asked in the menu");
+    }
+}
+
 void es_order_and_bound() {
     setup();
     prepared();
@@ -862,6 +883,7 @@ static void native_entity_screens_tests() {
     estest::es_not_opened();
     estest::es_waits();
     estest::es_world();
+    estest::es_world_stops_without_a_new_session();
     estest::es_order_and_bound();
     estest::es_cancel();
     estest::es_revoked();

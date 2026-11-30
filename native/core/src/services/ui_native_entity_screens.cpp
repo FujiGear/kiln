@@ -305,7 +305,9 @@ void on_tick(uint64_t, void*) {
         if (g->ready >= 0 && !g->queue.empty()) {
             Request& h = g->queue.front();
             ClientNow c{};
-            if (env().client && env().client(&c) && c.session != h.session) {
+            // client_session counts world starts, not stops: returning to the menu keeps that counter but loses the
+            // local player. A request made in a world must end WORLD_CHANGED on either edge, not wait for a timeout.
+            if (env().client && env().client(&c) && (!c.local_player || c.session != h.session)) {
                 not_opened_locked(h, KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED);
                 g->queue.pop_front();
             } else if (++h.frames >= KILN_UI_ENTITY_SCREENS_FRAMES) {
