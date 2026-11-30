@@ -328,7 +328,7 @@ internal sealed class PageKeys : IKilnPage
                 // the owner's caption (style.css .groupcap: 20 units over, 7 under, on its 1.26 line)
                 y += d.U(26);
                 var cap = g.Name.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
-                var (_, ch) = d.Measure(cap, GameTextStyle.UiCaption, 16);
+                var ch = d.Line(GameTextStyle.UiCaption, 16);
                 if (y + ch > view0 && y < view1) d.Text(x0, y, d.Fit(cap, GameTextStyle.UiCaption, 16, x1 - x0), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
                 y += ch + d.U(12);
                 foreach (var a in g.Actions)

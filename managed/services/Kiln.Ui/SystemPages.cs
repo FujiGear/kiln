@@ -94,6 +94,14 @@ internal sealed class SystemDraw
     public (float W, float H) Measure(string? text, GameTextStyle style, float size = 0) =>
         string.IsNullOrEmpty(text) ? (0, 0) : Ui.MeasureStyledText(text, style, size);
 
+    /// <summary>The face's line: 1.2 em, what the game's Harmonique measures (MeasureStyledText's height) at every size.</summary>
+    internal const float LineEm = 1.2f;
+
+    /// <summary>The height a line of <paramref name="style"/> at <paramref name="size"/> units (0: the style's) takes in a stack of
+    /// rows, in pixels: the face's line, not the measured text, so the rows keep the plates' rhythm with any font (the
+    /// preview's stand-in faces measure 1.36 em and pushed every following row down).</summary>
+    public float Line(GameTextStyle style, float size = 0) => U((size > 0 ? size : T.TypeOf(style).Size) * LineEm);
+
     /// <summary>Text cut with "…" to fit <paramref name="width"/> pixels.</summary>
     public string Fit(string text, GameTextStyle style, float size, float width) =>
         TextFit.Ellipsize(text, width, t => Measure(t, style, size).W);
@@ -108,7 +116,7 @@ internal sealed class SystemDraw
     {
         if (string.IsNullOrEmpty(text) || width <= 0) return 0;
         var lines = Wrap(text, style, size, width);
-        var (_, h) = Measure("Ag", style, size);
+        var h = Line(style, size);
         // style.css line-height: the font size times lineGap (the measured height carries the face's own leading)
         var step = (size > 0 ? U(size) : h) * lineGap;
         var n = Math.Min(lines.Length, maxLines);
@@ -256,7 +264,7 @@ internal sealed class SystemDraw
     {
         float x = book.X + U(33), y = book.Y + U(26);
         Text(x, y, title.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiScreenTitle, 46);
-        var (_, th) = Measure("A", GameTextStyle.UiScreenTitle, 46);
+        var th = Line(GameTextStyle.UiScreenTitle, 46);
         if (!string.IsNullOrEmpty(counter))
         {
             var right = book.Right - U(33);
@@ -294,7 +302,7 @@ internal sealed class SystemDraw
         Rule(x0, x1, y - U(4) + motif, UiToken.Divider, 0.8f);
         y += motif + U(12);
         Text(x0, y, caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-        y += Measure("A", GameTextStyle.UiCaption, 16).H + U(9);
+        y += Line(GameTextStyle.UiCaption, 16) + U(9);
         y += Paragraph(x0, y, x1 - x0, heading, GameTextStyle.UiWindowTitle, 43, maxLines: 2, lineGap: 1.1f) + U(12);
         return y;
     }
@@ -305,7 +313,8 @@ internal sealed class SystemDraw
     {
         y += U(16);
         var cap = caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
-        var (cw, ch) = Measure(cap, GameTextStyle.UiCaption, 16);
+        var cw = Measure(cap, GameTextStyle.UiCaption, 16).W;
+        var ch = Line(GameTextStyle.UiCaption, 16);
         Text(x0, y, cap, GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
         var cy = y + ch / 2;
         var lx = x0 + cw + U(12);

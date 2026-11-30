@@ -244,9 +244,9 @@ internal sealed class PageConflicts : IKilnPage
         var room = x1 - d.U(48) - tx;
         var ink = focusFill ? UiToken.FocusInk : UiToken.Ink;
         var sub = focusFill ? UiToken.FocusSub : UiToken.Sub;
-        var (_, ch) = d.Measure("A", GameTextStyle.UiCaption, 16);
-        var (_, th) = d.Measure("Ag", GameTextStyle.UiSubsection, 28);
-        var (_, sh) = d.Measure("Ag", GameTextStyle.UiSecondary, 18);
+        var ch = d.Line(GameTextStyle.UiCaption, 16);
+        var th = d.Line(GameTextStyle.UiSubsection, 28);
+        var sh = d.Line(GameTextStyle.UiSecondary, 18);
         var ty = y + (h - (ch + d.U(6) + th + d.U(6) + sh)) / 2;
         d.Text(tx, ty, d.Fit(r.Area.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, room), GameTextStyle.UiCaption, 16,
             focusFill ? UiToken.FocusSub : UiToken.CaptionGold);
@@ -323,9 +323,9 @@ internal sealed class PageConflicts : IKilnPage
         var lineX = x0 + d.U(7);
         var tx = x0 + d.U(32);
         var start = y;
-        var (_, ch) = d.Measure("A", GameTextStyle.UiCaption, 16);
-        var (_, nh) = d.Measure("Ag", GameTextStyle.UiListName, 27);
-        var (_, vh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
+        var ch = d.Line(GameTextStyle.UiCaption, 16);
+        var nh = d.Line(GameTextStyle.UiListName, 27);
+        var vh = d.Line(GameTextStyle.UiBody, 24);
         var marks = new List<float>(rec.Changes.Count);
         for (var i = 0; i < rec.Changes.Count; i++)
         {

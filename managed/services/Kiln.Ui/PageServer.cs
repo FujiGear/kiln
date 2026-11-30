@@ -303,9 +303,9 @@ internal sealed class PageServer : IKilnPage
         var tx = x0 + pw + d.U(13);
         var badgeLeft = d.Badge(x1, y + ph / 2, v.State, v.StateTone);
         var room = badgeLeft - d.U(16) - tx;
-        var (_, ch) = d.Measure("A", GameTextStyle.UiCaption, 16);
-        var (_, th) = d.Measure("Ag", GameTextStyle.UiWindowTitle, 43);
-        var (_, sh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
+        var ch = d.Line(GameTextStyle.UiCaption, 16);
+        var th = d.Line(GameTextStyle.UiWindowTitle, 43);
+        var sh = d.Line(GameTextStyle.UiBody, 24);
         var block = ch + d.U(5) + th + (v.Sub is null ? 0 : d.U(5) + sh);
         var ty = y + (ph - block) / 2;
         // style.css .cap: the hero's caption in the secondary ink (the gold is the section heads' and the inspector's)
@@ -608,7 +608,7 @@ internal sealed class PageServer : IKilnPage
             var y = hy1 + d.U(TitleTop);
             var step = d.U(TitleSize * 1.1f);
             var lines = Math.Min(2, d.Wrap(title, GameTextStyle.UiWindowTitle, TitleSize, ix1 - ix0).Length);
-            var (_, tgh) = d.Measure("Ag", GameTextStyle.UiWindowTitle, TitleSize);
+            var tgh = d.Line(GameTextStyle.UiWindowTitle, TitleSize);
             d.Paragraph(ix0, y + (step - tgh) / 2, ix1 - ix0, title, GameTextStyle.UiWindowTitle, TitleSize, maxLines: 2, lineGap: 1.1f);
             _titleH = Math.Max(1, lines) * step;
             y += _titleH + d.U(TitleUnder);
@@ -693,8 +693,9 @@ internal static class ServerDialogLook
         if (string.IsNullOrEmpty(text)) return;
         var c = ui.Cursor;
         var width = c.AvailWidth;
-        var (_, h) = ui.MeasureStyledText("Ag", GameTextStyle.UiBody, NoticeSize);
-        if (h <= 0 || width <= 0)
+        var (_, measured) = ui.MeasureStyledText("Ag", GameTextStyle.UiBody, NoticeSize);
+        var h = NoticeSize * SystemDraw.LineEm * S;  // the face's line (SystemDraw.Line)
+        if (measured <= 0 || width <= 0)
         {
             ui.TextWrapped(text);
             return;
@@ -716,12 +717,12 @@ internal static class ServerDialogLook
     public static void FieldLabel(UiDraw ui, string text)
     {
         var c = ui.Cursor;
-        var (_, h) = ui.MeasureStyledText(text, GameTextStyle.UiSecondary, LabelSize);
-        if (h <= 0)
+        if (ui.MeasureStyledText(text, GameTextStyle.UiSecondary, LabelSize).Height <= 0)
         {
             ui.Text(text);
             return;
         }
+        var h = LabelSize * SystemDraw.LineEm * S;  // the face's line (SystemDraw.Line)
         using (ui.TokenOverride(SystemDraw.InkOf(UiGameLook.Tokens, GameTextStyle.UiSecondary, UiToken.Sub)))
             ui.StyledText(c.ScreenX, c.ScreenY, text, GameTextStyle.UiSecondary, LabelSize);
         ui.SetCursor(c.X, c.Y + h + LabelUnder * S);
