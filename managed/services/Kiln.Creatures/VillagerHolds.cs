@@ -506,19 +506,21 @@ internal sealed class VillagerHolds
         s.ResendAtMs = now + ResendMs;  // a renewal that sends its GoTo starts the resend pace again too
     }
 
-    // Judge a walk only after StallMs: Roam is still walking, Idle/DecideTask is done, any other state interrupted it.
-    // State is read only when a window or a resend is due, at most once at that look. Renewals keep an open window.
+    // Judge a walk only after StallMs: Roam is still walking, Idle/DecideTask is done. Observe interruptions at every
+    // look while a window is open, even before it is due: one that ends before judgement still ate the GoTo.
+    // State is read at most once at a look. Renewals keep an uninterrupted window.
     private bool CheckAttempt(EntityId e, Held h, Spot s, WorldPosition at, long now, ref VillagerState? state)
     {
-        if (s.TryFrom is { } from && now - s.TryMs >= StallMs)
+        if (s.TryFrom is { } from)
         {
             state = StateOf(e);
-            if (state is VillagerState.Idle or VillagerState.DecideTask)
+            if (state is not (VillagerState.Roam or VillagerState.Idle or VillagerState.DecideTask))
+                s.TryFrom = null;  // unjudged: an interruption ate the GoTo, however early it happened
+            else if (now - s.TryMs >= StallMs && state != VillagerState.Roam)
             {
                 s.Stalls = at.DistanceTo(from) < StoodMetres ? s.Stalls + 1 : 0;
                 s.TryFrom = null;
             }
-            else if (state != VillagerState.Roam) s.TryFrom = null;  // unjudged: an interruption ate the GoTo
         }
         if (s.Told || s.Stalls < UnreachableAttempts) return true;
         var reason = UnreachableReason(s);

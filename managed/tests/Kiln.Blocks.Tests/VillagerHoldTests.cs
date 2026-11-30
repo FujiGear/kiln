@@ -1068,6 +1068,25 @@ public sealed class VillagerHoldTests
         Assert.Single(g.Unreachable);  // the third completed failed attempt, not the dialogue
     }
 
+    [Theory]
+    [InlineData(VillagerState.Sleep)]
+    [InlineData(VillagerState.Sitting)]
+    [InlineData(VillagerState.WaitingCloseToPlayer)]
+    public void AnInterruptionBeforeJudgementCannotBecomeAStallAfterItEnds(VillagerState interruption)
+    {
+        var (g, h) = CannotWalk(LabSpot);
+        for (var i = 0; i < 3; i++)
+        {
+            g.States[E] = interruption;
+            Look(g, h);  // Kiln sees that something took this GoTo, before the four-second judgement
+            g.States[E] = VillagerState.Idle;
+            Look(g, h, 3);
+        }
+        Assert.Empty(g.Unreachable);
+        Assert.Empty(g.Rays);
+        Assert.Equal(4, g.GoTos.Count);  // observing an interruption does not change the old resend pace
+    }
+
     [Fact]
     public void AnUnstuckTeleportResetsTheStallsEvenWhenItBarelyMovesHim()
     {

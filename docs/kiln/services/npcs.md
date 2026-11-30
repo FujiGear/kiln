@@ -819,8 +819,9 @@ An observation window starts with a GoTo Kiln sends while he is off the spot, un
 water or building-cursor avoidance. After at least 4 s, the attempt counts as stalled if he is Idle or DecideTask,
 still more than `Villagers.HoldRadius` (4 m, full 3D distance) off the spot and less than 1 m from where the attempt
 started. A walk still in Roam is left alone, however long it takes. Movement of at least 1 m resets the stall count.
-Any other state at judgement drops that window unjudged (an interruption took the GoTo); an observed teleport resets
-the stalls and window. With uninterrupted retries, three stalled attempts normally take about 12 s. Frequent renewals
+Any other state seen at a once-a-second look drops that window unjudged, even before judgement (an interruption took
+the GoTo); an observed teleport resets the stalls and window. With uninterrupted retries, three stalled attempts
+normally take about 12 s. Frequent renewals
 can add a look's delay between windows, but do not restart a window already open or prevent the event.
 
 Only after three stalls does Kiln cast a voxel ray from **2 m above the spot down 6 m** (to 4 m below it):
