@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "setplan.h"
 #include "setsnap.h"
@@ -43,6 +44,15 @@ sets::SnapStore::Find sets_take_for(uint64_t token, KilnOwner owner, uint32_t pl
 uint8_t sets_slot_type(uint32_t item, void*);
 bool sets_peek_model(uint64_t token, KilnOwner owner, uint64_t epoch, uint64_t now, sets::SnapStore::Find* f, sets::SetModel* model,
                      sets::SnapPrefix* prefix, uint64_t* captured_step);
+
+// kiln.items.layout: the model a layout is checked against, taken now (tick thread, Pre or Post; GetComponent): the
+// player's tree and the storages `roots` (sorted, distinct). The scope is checked first: this process (session), the
+// server world (world_epoch) and the player's life (identity, kiln.decisions' key now). KILN_OK with `out` (prefix,
+// model, bytes; owner, step, stamp epoch), or KILN_OK with *shape not Ok (the tree cannot be snapshot: why says how; a
+// refusal, not an error); KILN_ERR_NOT_FOUND (another scope or no such player, why says which),
+// KILN_ERR_WRONG_THREAD, KILN_ERR_UNAVAILABLE, KILN_ERR_INTERNAL (a fault in the read: logged).
+KilnResult layout_capture(KilnOwner owner, uint32_t player, const std::vector<uint32_t>& roots, const KilnEventEntityKey& identity,
+                          uint64_t world_epoch, const uint8_t session[16], sets::SnapEntry* out, sets::SnapStatus* shape, char* why, size_t cap);
 
 // The planner's options (setplan.h): cycles are on since the rollback matrix passed them (a lab turns them off with
 // kiln/data/kiln.items/sets-no-cycles); backpack changes stay refused until their matrix runs (sets-backpack: lab only).

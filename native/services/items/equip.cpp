@@ -28,7 +28,9 @@
 #include "storage_guard.h"
 #include "gems_logic.h"
 #include "equip_logic.h"
+#include "gate_items.h"
 #include "instances.h"
+#include "layout.h"
 #include "pide.h"
 #include "setexec.h"
 #include "setorder.h"
@@ -107,6 +109,7 @@ struct SetRequest {
     uint64_t valid_through = 0;
     uint64_t token = 0;           // the snapshot's token (the decision names it)
     KilnSetDoneV1 done = nullptr; // runs once; cancel() clears it
+    KilnLayoutDoneV1 layout_done = nullptr;  // a layout's (kiln.items.layout): runs once instead of `done`
     void* user = nullptr;
 };
 struct SetFinished {
@@ -720,6 +723,50 @@ void fill_result(const SetFinished& f, KilnSetResultV1* out) {
     }
 }
 
+bool guarded_layout_done(KilnLayoutDoneV1 fn, const KilnLayoutResultV1* r, void* user, unsigned long* code) {
+    __try {
+        fn(r, user);
+        return true;
+    } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// A layout's result: the set's part, the cells a commit changed, the plan's step count.
+void fill_layout_result(const SetFinished& f, const KilnSetResultV1& set, KilnLayoutResultV1* out) {
+    std::memset(out, 0, sizeof *out);
+    out->set = set;
+    out->step_count = f.out.steps;
+    out->cell_count = static_cast<uint32_t>(std::min<size_t>(f.out.cells.size(), KILN_LAYOUT_MAX_CELLS));
+    for (uint32_t i = 0; i < out->cell_count; ++i) {
+        out->cells[i].cell = f.out.cells[i].cell;
+        fill_value(f.out.cells[i].before, &out->cells[i].before);
+        fill_value(f.out.cells[i].after, &out->cells[i].after);
+    }
+}
+
+// A committed layout tells the Gate what it did (the front-end rule of lane G8, gate_items.h): one inventoryState
+// action per equipment slot it changed (equip for what went in, unequip for a slot left empty), noted under the asking
+// mod's owner with the cells, never journaled. A layout of Kiln's own owner (0) is not told.
+void layout_gate_notes(const SetFinished& f, const KilnSetResultV1& r) {
+    if (f.out.status != sets::SetStatus::Done || f.req.origin == 0 || !kiln::gate_items::started()) return;
+    for (uint32_t i = 0; i < r.change_count; ++i) {
+        const KilnSetChangeV1& c = r.changes[i];
+        const bool off = c.after.item_id == 0;
+        uint64_t from = 0, to = 0;
+        for (const KilnLayoutSlotV1& e : f.req.job.layout)
+            if (e.equipment_slot == c.equipment_slot) from = e.incoming_kind ? e.source_cell : 0, to = e.worn_kind ? e.return_cell : 0;
+        char args[160], receipt[96];
+        if (off) std::snprintf(args, sizeof args, "{\"equipmentSlot\":%u,\"returnCell\":%llu}", c.equipment_slot, static_cast<unsigned long long>(to));
+        else
+            std::snprintf(args, sizeof args, "{\"slot\":%llu,\"equipmentSlot\":%u,\"returnCell\":%llu}", static_cast<unsigned long long>(from),
+                          c.equipment_slot, static_cast<unsigned long long>(to));
+        std::snprintf(receipt, sizeof receipt, "{\"status\":\"done\",\"layout\":%llu}", static_cast<unsigned long long>(r.ticket));
+        kiln::gate_items::action_done(f.req.origin, off ? kiln::gate_items::Act::Unequip : kiln::gate_items::Act::Equip, r.player, args, receipt, true, "",
+                                      "Items.EquipLayout");
+    }
+}
+
 // Calls each finished set's callback once (tick thread; outside the lock) and logs it.
 void deliver_sets(std::vector<SetFinished>& done) {
     for (SetFinished& f : done) {
@@ -734,8 +781,8 @@ void deliver_sets(std::vector<SetFinished>& done) {
             std::snprintf(where, sizeof where, "ran on thread %lu (%s)", static_cast<unsigned long>(f.thread),
                           f.thread == f.world_thread ? "the world thread" : f.world_thread ? "a worker, not the world thread" : "world thread unknown");
         items_log(f.out.status == sets::SetStatus::InvariantFailure ? KILN_LOG_ERROR : KILN_LOG_INFO,
-                  "equipment set ticket %llu%s: player %u, %u entr%s -> status %u (%u step(s), %u change(s), decision %llu, game error 0x%02x, %s)%s%s",
-                  static_cast<unsigned long long>(r.ticket), (r.flags & KILN_SET_RESULT_DRY_RUN) ? " (dry run)" : "", r.player, f.req.job.count,
+                  "equipment %s ticket %llu%s: player %u, %u entr%s -> status %u (%u step(s), %u change(s), decision %llu, game error 0x%02x, %s)%s%s",
+                  f.req.job.is_layout() ? "layout" : "set", static_cast<unsigned long long>(r.ticket), (r.flags & KILN_SET_RESULT_DRY_RUN) ? " (dry run)" : "", r.player, f.req.job.count,
                   f.req.job.count == 1 ? "y" : "ies", r.status, f.out.steps, r.change_count, static_cast<unsigned long long>(r.decision_id),
                   r.game_error, where, r.reason[0] ? ": " : "", r.reason);
         for (uint32_t i = 0; i < r.change_count; ++i) {
@@ -746,6 +793,18 @@ void deliver_sets(std::vector<SetFinished>& done) {
                       c.after.count, KILN_SLOT_INVENTORY(c.after.inventory_slot), KILN_SLOT_INDEX(c.after.inventory_slot));
         }
         unsigned long code = 0;
+        if (f.req.job.is_layout()) {
+            for (const sets::CellChange& c : f.out.cells)
+                items_log(KILN_LOG_INFO, "  equipment layout ticket %llu: cell %u:%u: 0x%08x#%u x%u -> 0x%08x#%u x%u", static_cast<unsigned long long>(r.ticket),
+                          KILN_SLOT_INVENTORY(c.cell), KILN_SLOT_INDEX(c.cell), c.before.item, c.before.pide, c.before.count, c.after.item, c.after.pide,
+                          c.after.count);
+            layout_gate_notes(f, r);
+            static KilnLayoutResultV1 lr;  // tick thread only; large (4.4 KiB)
+            fill_layout_result(f, r, &lr);
+            if (f.req.layout_done && !guarded_layout_done(f.req.layout_done, &lr, f.req.user, &code))
+                LOGE("an equipment layout callback (submitter %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(f.req.submitter), code);
+            continue;
+        }
         if (f.req.done && !guarded_set_done(f.req.done, &r, f.req.user, &code))
             LOGE("an equipment set callback (submitter %llu) faulted (0x%08lx); ignored", static_cast<unsigned long long>(f.req.submitter), code);
     }
@@ -1234,9 +1293,9 @@ bool equip_cancel(uint64_t ticket) {
     if (callbacks::cancel(g_callbacks, ticket)) return true;
     // v6: a set's callback (the set itself goes on, as for v1's cancel)
     for (SetRequest& r : g_sets)
-        if (r.ticket == ticket) return r.done = nullptr, true;
+        if (r.ticket == ticket) return r.done = nullptr, r.layout_done = nullptr, true;
     for (SetFinished& f : g_sets_done)
-        if (f.req.ticket == ticket) return f.req.done = nullptr, true;
+        if (f.req.ticket == ticket) return f.req.done = nullptr, f.req.layout_done = nullptr, true;
     return false;
 }
 
@@ -1247,7 +1306,7 @@ void equip_cancel_owner(KilnOwner owner) {
     if (owner == 0) return;
     g_sets.erase(std::remove_if(g_sets.begin(), g_sets.end(), [owner](const SetRequest& r) { return r.submitter == owner; }), g_sets.end());
     for (SetFinished& f : g_sets_done)
-        if (f.req.submitter == owner) f.req.done = nullptr;
+        if (f.req.submitter == owner) f.req.done = nullptr, f.req.layout_done = nullptr;
     recount_ready();
 }
 
@@ -1324,6 +1383,125 @@ KilnResult equip_set_submit(KilnOwner owner, const KilnSetRequestV1* r, KilnSetD
             g_sets_done.push_back(ended(std::move(q), sets::SetStatus::NoChange, 0, "", current_step()));
         } else if (plan.status != sets::SetPlan::Planned) {
             g_sets_done.push_back(ended(std::move(q), sets::SetStatus::Refused, plan.refusal, plan.reason, current_step()));
+        } else {
+            g_sets.push_back(std::move(q));
+        }
+        recount_ready();
+    }
+    if (out_ticket) *out_ticket = ticket;
+    return KILN_OK;
+}
+
+// ---- kiln.items.layout v1 (GitHub issue 168): a layout rides the equipment sets' queue, decision and program ----
+
+namespace {
+
+// The storages a layout's cells name: their holders, sorted (the model reads them as more roots). A cell of another
+// player's storage is not added (the planner then answers NotHere); a storage whose persistence is unavailable makes the
+// layout unavailable (as a single equip from it).
+bool layout_roots(const KilnLayoutRequestV1& r, std::vector<uint32_t>* roots, char* why, size_t cap) {
+    auto add = [&](uint64_t cell) {
+        const uint32_t page = KILN_SLOT_INVENTORY(cell);
+        if (!storage_contains(page)) return true;
+        if (!storage_mutable(page)) return std::snprintf(why, cap, "player storage persistence is unavailable"), false;
+        if (!storage_actor(page, r.player)) return true;
+        if (const uint32_t root = storage_root(page)) roots->push_back(root);
+        return true;
+    };
+    for (uint32_t i = 0; i < r.slot_count; ++i) {
+        const KilnLayoutSlotV1& e = r.slots[i];
+        if (e.worn_kind && !add(e.return_cell)) return false;
+        if (e.incoming_kind && !add(e.source_cell)) return false;
+    }
+    for (uint32_t k = 0; k < r.empty_count; ++k)
+        if (!add(r.empty_cells[k])) return false;
+    std::sort(roots->begin(), roots->end());
+    roots->erase(std::unique(roots->begin(), roots->end()), roots->end());
+    if (roots->size() > sets::kMaxRoots) return std::snprintf(why, cap, "a layout names cells of at most %u storages", sets::kMaxRoots), false;
+    return true;
+}
+
+bool layout_accepts_now(void*, uint64_t cell, uint32_t item, bool pide) { return storage_accepts(KILN_SLOT_INVENTORY(cell), item, pide, cell); }
+
+}  // namespace
+
+bool layouts_available(char* why, size_t cap) {
+    if (!sets_available(why, cap)) return false;
+    if (!E.give_equip_ok || !E.select_equipment || !E.slot_transfer)
+        return std::snprintf(why, cap, "the game's selection removal or slot transfer did not resolve on this build (feature items.give_equip)"), false;
+    return true;
+}
+
+KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, KilnLayoutDoneV1 done, void* user, uint64_t* out_ticket) {
+    if (out_ticket) *out_ticket = 0;
+    if (!r || r->size < sizeof(KilnLayoutRequestV1) || r->player == 0 || (r->flags & ~KILN_LAYOUT_REQUEST_DRY_RUN) || r->reserved)
+        return KILN_ERR_INVALID_ARGUMENT;
+    char why[256] = "";
+    if (!sets::valid_layout(r->slots, r->slot_count, r->empty_cells, r->empty_count, why, sizeof why)) return KILN_ERR_INVALID_ARGUMENT;
+    KilnOwner origin = r->origin_owner;
+    if (owner != 0) {
+        if (origin != 0 && origin != owner) return KILN_ERR_INVALID_ARGUMENT;
+        origin = owner;
+    }
+    const int state = g_state.load();
+    if (!E.equip_ok || !g_w || !g_tx || !g_players || state == KILN_ITEMS_PROGRAM_NONE || state == KILN_ITEMS_PROGRAM_BROKEN ||
+        here_now() != EquipHere::Yes || !layouts_available(why, sizeof why))
+        return KILN_ERR_UNAVAILABLE;
+    {
+        std::lock_guard lock(g_mu);
+        if (g_sets.size() >= kMaxSets) return KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    std::vector<uint32_t> roots;
+    if (!layout_roots(*r, &roots, why, sizeof why)) return KILN_ERR_UNAVAILABLE;
+    sets::SnapEntry snap;
+    sets::SnapStatus shape = sets::SnapStatus::Ok;
+    const KilnResult rc = layout_capture(origin, r->player, roots, r->identity, r->world_epoch, r->process_session, &snap, &shape, why, sizeof why);
+    if (rc != KILN_OK) {
+        if (rc == KILN_ERR_NOT_FOUND) items_log(KILN_LOG_DEBUG, "equipment layout for player %u refused: %s", r->player, why);
+        return rc;
+    }
+    SetRequest q;
+    q.ticket = items_next_ticket();
+    q.submitter = owner;
+    q.origin = origin;
+    q.submitted = current_step();
+    q.layout_done = done;
+    q.user = user;
+    if (slot_player(r->player)) {
+        q.session = true;
+        session_of(r->player, &q.handle, &q.joined_step);
+    }
+    q.job.ticket = q.ticket;
+    q.job.player = r->player;
+    q.job.flags = (r->flags & KILN_LAYOUT_REQUEST_DRY_RUN) ? sets::kRequestDryRun : 0;
+    q.job.layout.assign(r->slots, r->slots + r->slot_count);
+    q.job.empties.assign(r->empty_cells, r->empty_cells + r->empty_count);
+    q.job.roots = roots;
+    q.job.count = sets::layout_set_ops(r->slots, r->slot_count, q.job.entries);  // the decision's view: what each slot gets
+    q.job.prefix = snap.prefix;
+    q.job.baseline = std::move(snap.bytes);
+    q.captured = snap.prefix;
+    q.model = std::move(snap.model);
+    q.valid_through = snap.captured_step + sets::SnapStore::kTtl;
+    const uint64_t ticket = q.ticket;
+    sets::LayoutPlan plan;
+    if (shape != sets::SnapStatus::Ok) {
+        plan.status = sets::LayoutPlan::Refused;
+        plan.refusal = KILN_SET_REFUSAL_SHAPE;
+        std::snprintf(plan.reason, sizeof plan.reason, "%s", why);
+    } else {
+        sets::LayoutRules rules;
+        rules.slot_type = &sets_slot_type;
+        rules.accepts = &layout_accepts_now;
+        plan = sets::plan_layout(q.model, r->slots, r->slot_count, r->empty_cells, r->empty_count, rules);
+    }
+    {
+        std::lock_guard lock(g_mu);
+        if (plan.status == sets::LayoutPlan::NoChange) {
+            g_sets_done.push_back(ended(std::move(q), sets::SetStatus::NoChange, 0, "", current_step()));
+        } else if (plan.status != sets::LayoutPlan::Planned) {
+            const sets::SetStatus st = plan.status == sets::LayoutPlan::Stale ? sets::SetStatus::StaleSnapshot : sets::SetStatus::Refused;
+            g_sets_done.push_back(ended(std::move(q), st, plan.refusal, plan.reason, current_step()));
         } else {
             g_sets.push_back(std::move(q));
         }

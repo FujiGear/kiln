@@ -13,8 +13,10 @@
 #include "engine.h"
 #include "equip.h"
 #include "instances.h"
+#include "layout.h"
 #include "setexec.h"
 #include "setsvc.h"
+#include "storage_guard.h"
 #include "xfer.h"
 
 namespace kitems {
@@ -51,6 +53,15 @@ private:
 bool g_read(SnapReader* r, const SetLayout* l, uint32_t player, SetModel* m, SnapStatus* st) {
     __try {
         *st = read_model(*r, *l, player, m);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool g_read_roots(SnapReader* r, const SetLayout* l, uint32_t player, const std::vector<uint32_t>& roots, SetModel* m, SnapStatus* st) {
+    __try {
+        *st = read_model_roots(*r, *l, player, roots, m);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -152,11 +163,77 @@ bool g_full(const Access* a, const uint32_t* ents, uint32_t n, uint8_t* buf, uin
     }
 }
 
-class GameEngine final : public SetEngine {
+// ---- a layout's own calls (layout.h), each under its guard ----
+
+// One cell's stack in the staged transaction (the program's Inventory accessor); all zero when empty or unreadable.
+bool g_peek(const Access* a, uint64_t cell, Stack* out) {
+    __try {
+        *out = Stack{};
+        out->slot = cell;
+        PtrSize ps{};
+        E.read_other(&ps, a->storage, a->acc[A_INVENTORY], KILN_SLOT_INVENTORY(cell));
+        if (!ps.ptr || ps.size < kInventorySize || KILN_SLOT_INDEX(cell) >= kSlotsPerPage) return true;
+        const auto* p = static_cast<const uint8_t*>(ps.ptr) + 12 * KILN_SLOT_INDEX(cell);
+        std::memcpy(&out->item, p, 4);
+        std::memcpy(&out->count, p + 4, 4);
+        std::memcpy(&out->pide, p + 8, 4);
+        if (out->item == 0 || out->count == 0) out->item = out->count = out->pide = 0;
+        if (out->pide == 0xFFFFFFFFu) out->pide = 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's unequip with a declared cell (docs/re/items.md section 24): UnequipItem queues its selection removal
+// (SelectEquipment: remove 1, the cell "none" = 0, the item's ItemInfo and its entity) and then moves the stack with
+// the slot transfer (mode 0, the whole stack) out of the equipment cell; here the destination is `to` instead of the
+// first free Generic cell the game searches for (a search that queues nothing).
+bool g_remove(uint8_t* tx, const Access* a, KilnEntity player, uint8_t slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item,
+              uint8_t* error) {
+    __try {
+        PtrSize sel{};
+        E.read_other(&sel, a->storage, a->acc[A_SLOTSEL], player);
+        const void* info = E.item_find(item, a->items);
+        if (!sel.ptr || !info) return *error = 0x1f, true;
+        alignas(8) Result12 out[3] = {};
+        E.select_equipment(&out[0], tx, 1, player, sel.ptr, slot, 0, info, pide);
+        if (out[0].error) return *error = out[0].error, true;
+        alignas(8) Result12 moved[3] = {};
+        E.slot_transfer(&moved[0], tx, to, equipped, 0);
+        *error = moved[0].error ? moved[0].error : moved[0].value != 1 ? 0x11 : 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's slot transfer of a whole stack (a worn item passing on out of the cell it passed through).
+bool g_transfer(uint8_t* tx, uint64_t from, uint64_t to, uint8_t* error) {
+    __try {
+        alignas(8) Result12 moved[3] = {};
+        E.slot_transfer(&moved[0], tx, to, from, 0);
+        *error = moved[0].error ? moved[0].error : moved[0].value != 1 ? 0x11 : 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// SetEngine for a set, and (with the layout's calls and its roots) for a layout: one class, so both stage, compare and
+// guard exactly alike.
+class GameEngine final : public LayoutEngine {
 public:
-    GameEngine(const Access& a, KilnEntity player, uint8_t* tx, const SetLayout& l, PageSet* pages)
-        : a_(a), player_(player), tx_(tx), l_(l), pages_(pages), reader_(a, l) {}
-    bool read(SetModel* m, SnapStatus* st) override { return g_read(&reader_, &l_, player_, m, st); }
+    GameEngine(const Access& a, KilnEntity player, uint8_t* tx, const SetLayout& l, PageSet* pages, const std::vector<uint32_t>* roots = nullptr)
+        : a_(a), player_(player), tx_(tx), l_(l), pages_(pages), reader_(a, l), roots_(roots) {}
+    bool read(SetModel* m, SnapStatus* st) override {
+        return roots_ ? g_read_roots(&reader_, &l_, player_, *roots_, m, st) : g_read(&reader_, &l_, player_, m, st);
+    }
+    bool peek(uint64_t cell, Stack* out) override { return g_peek(&a_, cell, out); }
+    bool remove_to(uint8_t slot, uint64_t equipped, uint64_t to, uint32_t pide, uint32_t item, uint8_t* error) override {
+        return g_remove(tx_, &a_, player_, slot, equipped, to, pide, item, error);
+    }
+    bool move(uint64_t from, uint64_t to, uint8_t* error) override { return g_transfer(tx_, from, to, error); }
     bool tx_open(bool dry) override {
         alignas(16) uint8_t setup[kSetupBlock];
         equip_setup_block(a_, player_, dry, setup);  // as the game's equipment_actions sets it up (equip.cpp)
@@ -205,6 +282,7 @@ private:
     const SetLayout& l_;
     PageSet* pages_;
     ProgramReader reader_;
+    const std::vector<uint32_t>* roots_;
 };
 
 uint8_t slot_type_of_item(uint32_t item, void* registry) {
@@ -229,6 +307,9 @@ uint8_t guarded_slot_type(uint32_t item, void* registry) {
 
 }  // namespace
 
+// A storage cell's filter for what a layout puts there (kiln.items.storage's own check of every add into storage).
+static bool layout_accepts(void*, uint64_t cell, uint32_t item, bool pide) { return storage_accepts(KILN_SLOT_INVENTORY(cell), item, pide, cell); }
+
 void set_run(const Access& a, KilnEntity player, uint8_t* tx, const SetJob& job, SetOutcome* out) {
     char why[160] = "";
     const SetLayout* l = sets_layout(why, sizeof why);
@@ -239,6 +320,16 @@ void set_run(const Access& a, KilnEntity player, uint8_t* tx, const SetJob& job,
         return;
     }
     std::vector<PageSet> pages(1);
+    if (job.is_layout()) {
+        // a layout (kiln.items.layout): its model holds the storages its cells name, its rules the storages' filters
+        GameEngine g(a, player, tx, *l, &pages[0], &job.roots);
+        LayoutRules rules;
+        rules.ctx = a.items;
+        rules.slot_type = &guarded_slot_type;
+        rules.accepts = &layout_accepts;
+        *out = execute_layout(g, job, rules);
+        return;
+    }
     GameEngine g(a, player, tx, *l, &pages[0]);
     *out = execute(g, job, sets_plan_options(), &guarded_slot_type, a.items);
 }

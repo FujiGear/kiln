@@ -54,6 +54,7 @@
 #include "kiln_hook.hpp"
 #include "services/kiln_items.h"
 #include "services/kiln_items_inventory_kinds.h"
+#include "services/kiln_items_layout.h"
 #include "services/kiln_world.h"
 #include "inventory_kinds_logic.h"
 #include "xfer.h"
@@ -1821,6 +1822,23 @@ KilnResult KILN_CALL t_give_equip(KilnOwner owner, const KilnItemsGiveEquipReque
     return kiln::gate_items_front::give_equip(owner, r, done, user, ticket);
 }
 
+// kiln.items.layout v1 (GitHub issue 168): equipment layouts, in the equipment sets' queue (equip.cpp)
+KilnResult KILN_CALL t_layout_status(KilnSetStatusV1* out) {
+    const KilnResult rc = sets_status(out);
+    if (rc != KILN_OK || !out->available) return rc;
+    char why[160] = "";
+    if (!layouts_available(why, sizeof why)) out->available = 0, std::snprintf(out->detail, sizeof out->detail, "%s", why);
+    return rc;
+}
+KilnResult KILN_CALL t_layout_apply(KilnOwner owner, const KilnLayoutRequestV1* r, KilnLayoutDoneV1 done, void* user, uint64_t* ticket) {
+    return equip_layout_submit(owner, r, done, user, ticket);
+}
+const KilnItemsLayoutApiV1 kLayoutTable = {
+    {sizeof(KilnItemsLayoutApiV1), KILN_ITEMS_LAYOUT_VERSION},
+    &t_layout_status,
+    &t_layout_apply,
+};
+
 const KilnItemsInventoryKindsApi kKindsTable = {
     {sizeof(KilnItemsInventoryKindsApi), KILN_ITEMS_INVENTORY_KINDS_VERSION},
     &t_kinds_find,
@@ -2412,5 +2430,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     client_stations_publish(api, owner);  // kiln.stations.client: also where it is off (status says why)
     // kiln.items.inventory_kinds (0.2.0-dev.31): its find answers as find_inventories does where reads are off
     api->register_service(owner, KilnStr{KILN_ITEMS_INVENTORY_KINDS_SERVICE, std::strlen(KILN_ITEMS_INVENTORY_KINDS_SERVICE)}, &kKindsTable);
+    // kiln.items.layout (0.2.0-dev.32, issue 168): published also where layouts are off (status says why)
+    api->register_service(owner, KilnStr{KILN_ITEMS_LAYOUT_SERVICE, std::strlen(KILN_ITEMS_LAYOUT_SERVICE)}, &kLayoutTable);
     return api->register_service(owner, KilnStr{KILN_ITEMS_SERVICE, std::strlen(KILN_ITEMS_SERVICE)}, &kTable);
 }

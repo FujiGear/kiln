@@ -7,6 +7,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_items.h"
+#include "services/kiln_items_layout.h"
 #include "services/kiln_world.h"
 
 namespace kitems {
@@ -36,6 +37,10 @@ void equip_cancel_owner(KilnOwner owner);
 // v6: equipment sets (the queue lives with the program's, under the same lock)
 KilnResult equip_set_submit(KilnOwner owner, const KilnSetRequestV1* r, KilnSetDoneV1 done, void* user, uint64_t* ticket);
 KilnResult equip_set_cancel(uint64_t ticket);
+// kiln.items.layout v1 (GitHub issue 168): a layout in the same queue (kiln_items_layout.h "apply")
+KilnResult equip_layout_submit(KilnOwner owner, const KilnLayoutRequestV1* r, KilnLayoutDoneV1 done, void* user, uint64_t* ticket);
+// whether layouts can run now (sets can, and the game's selection removal and slot transfer resolved); why not
+bool layouts_available(char* why, size_t cap);
 
 struct Access;
 // The setup block of an equip transaction as the game's equipment_actions builds it (s: kSetupBlock bytes). A set's
