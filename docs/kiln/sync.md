@@ -188,7 +188,7 @@ Now:
 | `matchServer` | true | client: also put back local-only changes while connected |
 | `maxContentKiB` | 8192 | largest content document either side handles (16..65536) |
 
-It is a normal Kiln config: it reloads while running, and the Kiln menu shows it under "Kiln settings".
+It is a normal Kiln config: it reloads while running, and the Kiln menu shows it under **Settings > Kiln**.
 
 ## Config screens (Kiln menu > Mods > Config)
 Every mod with a registered config gets a **Config** button. The page is generated from the schema:

@@ -73,7 +73,7 @@ kiln.json's `ui` section, key `language`:
 - **auto** follows the game's text language as the game reports it (`Game.Language`, `de-de`, `zh-cn`; English before
   the game's UI has drawn a frame). A player who switches the game's language sees Kiln follow at the next frame.
 - **A tag** forces that language whatever the game shows (a Chinese player in an English game, or the other way round).
-- In game: **Mods > Kiln settings > Language**, under Look: *Automatic (the game's language: ...)*, English, and every file in
+- In game: **Settings > Kiln > Language** (before 0.2.0-dev.32.2: **Mods > Kiln settings > Language**, under Look): *Automatic (the game's language: ...)*, English, and every file in
   `kiln/locales`, each in its own name. A change shows at once and is saved with the look. The launcher's Settings set the
   same key.
 - Lookup: the file of the exact tag (`zh-cn`), then its main language (`zh`), then English; `es-mx` tries `es-419`, `nb`
@@ -159,7 +159,7 @@ reads the game's UI font, and merges it into the overlay's fonts after their Lat
 ## Testing a translation
 
 1. Put your file into `<game>/kiln/locales/` (next to `en.json`).
-2. In game, open the Kiln menu (Insert), **Mods > Kiln settings > Language**, and pick your language. Switching away and
+2. In game, open the Kiln menu (Insert), **Settings > Kiln > Language**, and pick your language. Switching away and
    back reads the files again, so an edit shows without restarting the game.
 3. A key your file lacks shows in English; a key your file has that English has not is ignored; a broken file is skipped
    (kiln.log: `locale file zh-CN.json of mod kiln cannot be read: ...`) and English shows.

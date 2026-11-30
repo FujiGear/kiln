@@ -1,7 +1,8 @@
 # Mod icons
 
 Since 0.2.0-dev.32.2 every mod can have an icon: the Kiln Launcher's mod list shows it next to the mod's name, and
-Kiln's in-game menus will too. It works for mods of every framework Kiln runs: Kiln, ShroudForge, EML, XHL, EMF,
+Kiln's in-game menu shows it on its Mods page (the list and the mod's page) and in Settings
+([kiln-menu.md](../kiln-menu.md)). It works for mods of every framework Kiln runs: Kiln, ShroudForge, EML, XHL, EMF,
 ShroudLink, Greeneye, Shroudtopia, native DLL mods, and any other.
 
 ## The one rule: `mod-icon.png`

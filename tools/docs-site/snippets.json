@@ -156,6 +156,29 @@
              "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"] },
       "2": { "wrap": "method" }
     } },
+    "docs/kiln/modding/game-look-ui.md": { "cover": "all", "fences": {
+      "1": { "skip": "TODO(ui-docs): compiles once dev32/ui-b4 (UiWindowOptions.Backdrop) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "2": { "wrap": "method", "stubs": ["UiDraw ui"] },
+      "3": { "wrap": "method", "stubs": ["UiDraw ui"], "before": ["bool _plain = false;"] },
+      "4": { "wrap": "method", "stubs": ["UiDraw ui"] },
+      "5": { "wrap": "method", "stubs": ["UiDraw ui", "float x0", "float y0", "float x1", "float y1"] },
+      "6": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "7": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "8": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "9": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "10": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "11": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "12": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "13": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "14": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "15": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "16": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "17": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "18": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "19": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "20": { "skip": "TODO(ui-docs): compiles once dev32/ui-b3 (the UiDraw widget set) is merged into dev32/ui (lane D2 then restores its wrap entry)" },
+      "21": { "skip": "TODO(ui-docs): compiles once dev32/ui-c3 (Ui.AddSettingsActions) is merged into dev32/ui (lane D2 then restores its wrap entry)" }
+    } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } }
   }
