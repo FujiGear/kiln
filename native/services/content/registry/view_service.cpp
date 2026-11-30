@@ -553,7 +553,7 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
     };
     const auto place = [&] { return v.name + "[" + es->ids[i] + "]." + (p.kind || p.column ? p.generic : p.one.path); };
     // Codex R3-03, R4-02: the value's Kiln text would go over what the answer has left (a batch's caller refuses the whole call);
-    // or its reads over their guard (what they may decode). budget->over and guard->over say which it is.
+    // Codex R4-04: or its reads over the guard (the game's form of one value). budget->over and guard->over say which it is.
     const auto too_long = [&] {
         if (budget) budget->over = true, budget->left = 0;
         *why = place() + ": its value is more than the answer may still take";
@@ -899,6 +899,7 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
     const size_t max_entries = env_.many_entries ? env_.many_entries : kMaxManyIds;
     const size_t max_values = env_.many_values ? env_.many_values : kMaxManyValues;
     const size_t max_bytes = env_.many_bytes ? env_.many_bytes : kMaxManyBytes;
+    const size_t max_decode = env_.many_decode ? env_.many_decode : kMaxManyBytes;  // Codex R4-04: the decode guard of one value
     const auto too_many = [&](size_t n) {
         *out = view + ": a batch reads at most " + std::to_string(max_entries) + " entries a call (this one names " + std::to_string(n) + ")";
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1059,9 +1060,13 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
                 // the Kiln text, charged as the conversion makes it, a list one element at a time
                 json val;
                 Budget left{o.size() < max_bytes ? max_bytes - o.size() : 0};
-                Budget guard = left;
+                // Codex R4-04: the reads decode the game's form of the value within their own guard, never what the answer has left
+                // (a value whose Kiln text fit was refused when its game form did not: its GUIDs' text, member names and "$type")
+                Budget guard{max_decode};
                 rc = read_plan(*v, pk, fields[k], es, i, &taken, &conv, &val, &r, &left, &guard);
-                if (left.over || guard.over) return too_long();
+                if (left.over) return too_long();
+                if (guard.over)
+                    return *out = view + ": " + r + " (at most " + std::to_string(max_decode) + " bytes of its text; read it alone)", KILN_ERR_INVALID_ARGUMENT;
                 if (rc == KILN_OK) {
                     if (!append_json(o, val, max_bytes)) return too_long();
                     continue;

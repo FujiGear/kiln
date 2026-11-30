@@ -257,8 +257,9 @@ resources change, and a call keeps the listing it started on.
 **Many fields of many entries in one call** (`read_many_json`, since 0.2.0-dev.32): the request
 `{"ids": ["<id>" or "guid:<GUID>", ...] or "<selector>", "fields": ["<field>", ...], "reasons": true}` (at most 65,536 ids and
 256 fields; `"*"` every entry in the view's order; a call reads at most 65,536 entries, a selector's too, and 1,048,576 values,
-entries times fields, and answers at most 64 MiB, each value's read stopping where it would go over: over one,
-`KILN_ERR_INVALID_ARGUMENT`, ask fewer a call) answers
+entries times fields, and answers at most 64 MiB of its own text, the Kiln values counted exactly as they are written, each value
+stopping where it would go over (a list one element at a time; an answer of exactly 64 MiB is made whole); a value whose game data
+alone is more than 64 MiB of text refuses the call too, read it alone: over one, `KILN_ERR_INVALID_ARGUMENT`, ask fewer a call) answers
 `{"view", "fields", "refused"?: {"<k>": "<reason>"}, "entries": [{"id", "guid"?, "values": [...], "refused"?: [<k>, ...],
 "reasons"?: {"<k>": "<reason>"}} or {"id", "missing"}]}`: each value and each refusal as `read` gives it, in the order asked; a
 field no entry reads (no such field on this build) is named once in the top `refused`, a field an entry has no value of is `null`

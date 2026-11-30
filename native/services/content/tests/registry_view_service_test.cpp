@@ -1324,7 +1324,7 @@ int main(int argc, char** argv) {
         std::string out;
         CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems[].count"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
               out.find("at most 400 bytes") != std::string::npos);
-        CHECK(given > 0 && given < 400);  // the column's read got what the answer had left (its start is written)
+        CHECK(given == 64u << 20);        // Codex R4-04: the column's read got the decode guard, never what the answer had left
         CHECK(made > 0 && made < 150);    // and stopped at the element that went over: never the whole column
         made = 0;
         CHECK(t.read_many("quest", R"({"ids": ["game:quest_side"], "fields": ["rewardItems[].count", "xpReward"]})", &out) == KILN_OK &&
@@ -1479,6 +1479,51 @@ int main(int argc, char** argv) {
         CHECK(h.handed > 0);  // the lists were read through the streaming reads
     }
 #endif
+
+    // ---- Codex R4-04: a batch charges the text its answer holds, never the game's form its values are read from: twenty item references
+    // whose game form (GUID text, member names) is longer than the whole answer, alone or after another cell, are answered byte for
+    // byte at the answer's own length, and refused one byte less; through a game with the streaming reads and one without. The reads
+    // decode within their own guard: a value whose game form alone is more refuses the batch, saying so.
+    {
+        Game h;
+        quests(h);
+        json refs = json::array();
+        for (int k = 0; k < 20; ++k) refs.push_back({{"item", guid(10)}, {"count", k}});
+        h.res[kQuest][0].second["rewardItems"] = refs;
+        for (const char* req : {R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})", R"({"ids": ["game:quest_main"], "fields": ["debugName", "rewardItems"]})",
+                                R"({"ids": ["game:quest_main"], "fields": ["rewardItems[].item"]})"}) {
+            std::string whole;
+            {
+                views::Service u(env(h));
+                CHECK(u.read_many("quest", req, &whole) == KILN_OK);
+            }
+            if (std::string(req).find("[]") == std::string::npos) CHECK(refs.dump().size() > whole.size());  // the game's form alone is more
+            for (const bool streamed : {false, true})
+                for (const size_t limit : {whole.size(), whole.size() - 1}) {
+                    auto e = env(h);
+                    e.many_bytes = limit;
+                    if (streamed) streams(e, h);
+                    views::Service t(std::move(e));
+                    std::string out;
+                    const KilnResult rc = t.read_many("quest", req, &out);
+                    if (limit == whole.size()) CHECK(rc == KILN_OK && out == whole);  // byte for byte
+                    else CHECK(rc == KILN_ERR_INVALID_ARGUMENT && out.find("at most " + std::to_string(limit) + " bytes") != std::string::npos);
+                    if (limit == whole.size() && (rc != KILN_OK || out != whole)) std::printf("  %s at %zu (%s): %s\n", req, limit, streamed ? "streamed" : "whole", out.c_str());
+                }
+        }
+        for (const bool streamed : {false, true}) {
+            auto e = env(h);
+            e.many_decode = 300;  // the game's form of the list is 1,161 bytes
+            if (streamed) streams(e, h);
+            views::Service t(std::move(e));
+            std::string out;
+            CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
+                  out.find("quest[game:quest_main].rewardItems: the game's data of it is more than a batch reads of one value") != std::string::npos &&
+                  out.find("at most 300 bytes of its text; read it alone") != std::string::npos);
+            CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["xpReward"]})", &out) == KILN_OK);  // its other values read
+            CHECK(t.read("quest", "game:quest_main", "rewardItems", &out) == KILN_OK && json::parse(out).size() == 20);  // and it alone
+        }
+    }
 
     // ---- Codex R4-03: a kept answer of a mod's declared registry serves no retry once the registry's change is committed. The change
     // installs its values under the Host's lock and calls the registry's subscribers before the stage republishes: the report number,

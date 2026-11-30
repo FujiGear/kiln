@@ -31,8 +31,8 @@ namespace kc::registry::views {
 
 // Codex R3-03: what a read may still make (rbytes::Budget: bytes of compact JSON text, charged as the value is made; over it the read
 // stops, sets over and returns false). The env's reads below take one; nullptr: unbounded (a single read).
-// Codex R4-02: a batch's answer is charged on its own text, the Kiln values as the conversion makes them (views.h kiln_value's
-// budget); the env's reads get what the answer has left too.
+// Codex R4-02/R4-04: a batch's answer is charged on its own text, the Kiln values as the conversion makes them (views.h kiln_value's
+// budget); the env's reads get the decode guard (ServiceEnv::many_decode), never what the answer has left.
 using Budget = rbytes::Budget;
 // Codex R4-02: a list's elements handed over one at a time as they are read (column, elements): false stops the read.
 using Each = rbytes::Each;
@@ -55,8 +55,8 @@ struct ServiceEnv {
     // are parts), for the build's catalog file (views_check.py); unset: not named there
     std::function<uint32_t(uint32_t type_hash)> parts;
     // One member of a resource (path "" = the whole resource) as rbytes::member_typed gives it (each variant with its "$type");
-    // false + *why. budget (Codex R3-03, member_object's, column's and elements' too): what decoding the value may make (what a
-    // batch's answer has left); a value that would take more stops being made: false and budget->over. nullptr: unbounded.
+    // false + *why. budget (Codex R3-03, member_object's, column's and elements' too): what decoding the value may make (a batch's
+    // guard, ServiceEnv::many_decode); a value that would take more stops being made: false and budget->over. nullptr: unbounded.
     std::function<bool(const KilnAssetKey& key, const std::string& type, const std::string& path, json* out, std::string* why, Budget* budget)> member;
     // dev.32 J1d: the same, a struct the path names given as the object of its members with its "$type" (a variant's kind, a list's
     // element), never the one scalar it may hold (rbytes::member_typed object). Unset: member.
@@ -114,10 +114,14 @@ struct ServiceEnv {
     std::function<void(uint64_t* content, uint64_t* world, uint64_t* live)> revision;
     // Codex R2-03: read_many's bounds, checked while its answer is made (0: kiln_registry_view.h's, 65,536 entries, a selector's
     // too, 1,048,576 values (entries x fields), 64 MiB of answer); a test sets smaller ones. Codex R3-03: the bytes hold while each
-    // value is made too. Codex R4-02: charged on the answer's text, the Kiln values as the conversion makes them, each list read
-    // one element at a time (a list that would go over stops at the element that does), a registry's value measured before its
-    // text is made.
+    // value is made too. Codex R4-02/R4-04: charged on the answer's text, the Kiln values as the conversion makes them, each list
+    // read one element at a time (a list that would go over stops at the element that does), a registry's value measured before
+    // its text is made; exactly, so an answer of many_bytes is made byte for byte.
     size_t many_entries = 0, many_values = 0, many_bytes = 0;
+    // Codex R4-04: the decode guard, what the env's reads may make of the game's form of one value of a batch (bytes of its text, as
+    // rbytes::Budget counts it; 0: 64 MiB). The game's form (member names, "$type", GUID text) is never charged to the answer; a value
+    // whose game form alone is more refuses the batch (KILN_ERR_INVALID_ARGUMENT, read it alone). A single read is not guarded.
+    size_t many_decode = 0;
 };
 
 class Service {
@@ -206,7 +210,7 @@ class Service {
     Listing entries(const View& v, std::string* why);  // the current listing (listed again when the type's resources changed)
     KilnResult read_one(const View& v, const Listing& es, size_t i, const std::string& field, Taken* taken, json* out, std::string* why);
     // budget (Codex R3-03, R4-02): what the value's Kiln text may take of a batch's answer, charged as the conversion makes it (a list
-    // read one element at a time); guard: what its reads may decode. nullptr: unbounded. Over either, KILN_ERR_INVALID_ARGUMENT
+    // read one element at a time); guard (R4-04): what its reads may decode. nullptr: unbounded. Over either, KILN_ERR_INVALID_ARGUMENT
     // and that budget's over.
     KilnResult read_plan(const View& v, const Plan& p, const std::string& field, const Listing& es, size_t i, Taken* taken, Conv* conv, json* out,
                          std::string* why, Budget* budget = nullptr, Budget* guard = nullptr);

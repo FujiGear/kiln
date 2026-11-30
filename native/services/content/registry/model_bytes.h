@@ -22,7 +22,7 @@ namespace kc::rbytes {
 // left: the bytes of compact JSON text the value may take, each value charged as it is made (its text as json::dump writes it; a
 // float its shortest digits, never more than dump's), a list's brackets and commas before its first element; over: the read stopped
 // because the value would take more (it then returns false and *why says so; nothing more of the value is made). A read given none
-// is unbounded.
+// is unbounded. Codex R4-04: what the game's form takes is the read's own guard, never the batch's answer (charged on its Kiln text).
 using Budget = registry::text::Budget;
 // Codex R4-02: a list's elements handed over one at a time as they are made (column, elements): false stops the read.
 using Each = std::function<bool(nlohmann::json&& value)>;
