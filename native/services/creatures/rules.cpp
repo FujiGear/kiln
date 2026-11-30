@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (creature rules and attack overrides: behaviour hooks on the game's job threads, D7)
+// gate: binder creatureState (creature rules and attack overrides: behaviour hooks on the game's job threads, D7; since 0.2.0-dev.32.2 PreferTarget writes no target byte itself: its claims go to kiln.world's frame ai.target binder, kiln.internal.world.aitarget, which applies, records and notes them under the calling mod; unproven in a real game)
 // kiln.creatures: what runs on the game's job threads for rules and overrides, and the table the tick publishes for it.
 //
 // The arsenal's constraints and actions are BlobVariants dispatched on a type hash by two functions; an unknown hash

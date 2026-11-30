@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (kiln.combat.shelter, 0.2.0-dev.32.1: hits dropped in combat.cpp's applyHitToEntity hook and an enemy's buffs answered in applyBuff's Before attachment are behaviour hooks D7; the aggro scan clears an enemy's DynamicAggro slots and SelectedTargets entry as the game resets them, Kiln's own behaviour for Combat.Shelter's holds, not game data a mod writes, and not noted to the Gate yet)
+// gate: binder creatureState (kiln.combat.shelter, 0.2.0-dev.32.1: hits dropped in combat.cpp's applyHitToEntity hook and an enemy's buffs answered in applyBuff's Before attachment are behaviour hooks D7; since 0.2.0-dev.32.2 the aggro scan only reads and decides: an enemy forgets its sheltered players through kiln.world's frame ai.target binder, kiln.internal.world.aitarget, which writes, records the shared effect and notes it under the holds' owners; unproven in a real game)
 // kiln.combat.shelter (0.2.0-dev.32.1): a player who is no one's target. Contract: native/core/abi/services/
 // kiln_combat_shelter.h; the rules: shelter_core.h (host-tested); evidence: docs/re/npc-internals.md 3.7. Published by
 // kiln-combat.dll beside kiln.combat.villagers, whose civilian path this extends to players:

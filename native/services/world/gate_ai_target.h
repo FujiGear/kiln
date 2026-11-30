@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-// gate: binder ai.target (owned scalar and coordinated pair work; no public field registration).
+// gate: binder ai.target (frame[e:<id>].ai.target, registered by gate_frame.h: owned scalar and coordinated pair work of
+// the Gate's writes and holds, and the binder-internal forget and preference operations of kiln.combat's shelter and
+// kiln.creatures' PreferTarget through kiln.internal.world.aitarget; mapped from static analysis, unproven in a real game).
 #pragma once
 #include <algorithm>
 #include <atomic>
