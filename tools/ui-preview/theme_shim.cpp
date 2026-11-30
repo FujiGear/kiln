@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: MIT
+// The UI preview's kiln.ui.theme and kiln.ui.widgets (tools/ui-preview/README.md "Plates"): the real services
+// (native/services/ui/theme.cpp, game_art.cpp, ui_scale.cpp, render.cpp's styled text, and the widget set's widgets*.cpp
+// when the tree has them) linked into the preview shim, over the offline render harness's stand-in for the game
+// (native/services/ui/tests/render_harness/fake_game.h and placeholders.h, used as they are, not copied): kiln.types,
+// kiln.assets (the UI configuration, the UI font resource, the art's textures decoded as kiln.assets does) and kiln.audio
+// from the local game's data that game_ui_data.py read outside the tree, or from the harness's neutral placeholders when
+// the game is not installed. The game UI system's canvas (the one UI scale) is the canvas the game makes for the preview's
+// window size, fed before every frame as game.cpp does after each game UI frame.
+//
+// shim.cpp asks kiln_preview_theme_service() first in its k_service, calls kiln_preview_theme_frame() before each frame
+// and kiln_preview_theme_backdrop() before it rasterises; everything else is here. Exports (C): kiln_preview_theme_data,
+// kiln_preview_theme_service, kiln_preview_service, kiln_preview_theme_frame, kiln_preview_theme_backdrop,
+// kiln_preview_theme_ready, kiln_preview_theme_status, kiln_preview_theme_paths.
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "fake_game.h"
+#include "game_art.h"
+#include "imgui.h"
+#include "placeholders.h"
+#include "services/kiln_ui.h"
+#include "services/kiln_ui_theme.h"
+#include "theme.h"
+#include "ui.h"
+
+#if __has_include("services/kiln_ui_widgets.h")
+#include "services/kiln_ui_widgets.h"
+#define PREVIEW_HAS_WIDGETS_HEADER 1
+namespace kui {
+// lane B1's kiln.ui.widgets table (native/services/ui/widgets*.cpp); weak, so the preview links before it exists: null
+// then, and every widget scene says "not implemented"
+const KilnUiWidgetsApi* widgets_table() __attribute__((weak));
+}  // namespace kui
+#endif
+
+// ---- the parts of kiln.ui the theme's files call that live in ui.cpp, vk.cpp and outline.cpp in the game ----
+namespace kui {
+std::atomic<bool> g_overlay_failed{false};
+void vk_extent(uint32_t* w, uint32_t* h) {
+    const ImVec2 s = ImGui::GetCurrentContext() ? ImGui::GetIO().DisplaySize : ImVec2(0, 0);
+    *w = static_cast<uint32_t>(s.x);
+    *h = static_cast<uint32_t>(s.y);
+}
+void vk_status(KilnUiStatus* out) {
+    uint32_t w = 0, h = 0;
+    vk_extent(&w, &h);
+    out->width = w;
+    out->height = h;
+}
+KilnResult KILN_CALL outline_add(KilnOwner, KilnEntity, const KilnRenderOutline*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_info(KilnHandle, KilnRenderOutlineInfo*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_remove(KilnHandle) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_clear(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
+KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
+KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
+}  // namespace kui
+
+namespace {
+using namespace harness;
+
+bool g_on = false;  // kiln_preview_theme_data was called: the harness's game stands in for kiln.types / assets / audio
+KilnTypesApi g_types{};
+KilnAssetsApi g_assets{};
+KilnAudioApi g_audio{};
+constexpr int64_t kFrameArg = 0x10;  // GameUiFrame gets the UI system + 0x10 (docs/re/game-ui.md)
+uint64_t g_ui_frame = 0;
+bool g_preloaded = false;
+
+// The pad glyphs the hint bar draws, asked by path besides Kiln's art names (as the harness asks them).
+const char* const kExtraArt[] = {
+    "inputAssets.gamepadButtons.xbox.faceBottom", "inputAssets.gamepadButtons.xbox.faceRight",
+    "inputAssets.gamepadButtons.xbox.faceLeft", "inputAssets.gamepadButtons.xbox.faceTop",
+    "inputAssets.gamepadButtons.playstation.faceBottom", "inputAssets.gamepadButtons.playstation.faceRight",
+};
+
+std::vector<std::string> art_paths() {
+    std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
+    v.insert(v.end(), std::begin(kExtraArt), std::end(kExtraArt));
+    return v;
+}
+std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
+
+KilnResult KILN_CALL k_constant(KilnStr name, int64_t* out) {
+    const std::string_view n(name.ptr, name.len);
+    if (n == "ui/sys.frame_arg") *out = kFrameArg;
+    else if (n == "ui/sys.canvas_w") *out = offsetof(Game::System, canvas_w);
+    else if (n == "ui/sys.canvas_h") *out = offsetof(Game::System, canvas_h);
+    else if (n == "ui/sys.viewport") *out = offsetof(Game::System, vx);
+    else if (n == "ui/sys.px_per_unit") *out = offsetof(Game::System, ppu);
+    else return KILN_ERR_NOT_FOUND;
+    return KILN_OK;
+}
+
+const void* widgets() {
+#ifdef PREVIEW_HAS_WIDGETS_HEADER
+    return kui::widgets_table ? kui::widgets_table() : nullptr;
+#else
+    return nullptr;
+#endif
+}
+
+}  // namespace
+
+extern "C" {
+
+// The game data for the theme (before kiln_preview_open): `dir` is game_ui_data.py's folder (the local game's UI
+// configuration, reflection, textures and fonts), null or unreadable: the harness's placeholders. 1: the game's, 0: the
+// placeholders.
+__attribute__((visibility("default"))) int kiln_preview_theme_data(const char* dir) {
+    const bool game = dir && *dir && load_game(dir);
+    if (!game) load_placeholders(art_paths(), sound_paths());
+    g_types.header = {sizeof(KilnTypesApi), KILN_TYPES_VERSION};
+    g_types.type_by_name = &ty_by_name;
+    g_types.type_info = &ty_info;
+    g_types.type_field = &ty_field;
+    g_assets.header = {sizeof(KilnAssetsApi), KILN_ASSETS_VERSION};
+    g_assets.resource_list = &a_list;
+    g_assets.resource_read = &a_read;
+    g_assets.blob_read = &a_blob;
+    g_assets.texture_rgba = &a_tex;
+    g_audio.header = {sizeof(KilnAudioApi), KILN_AUDIO_VERSION};
+    g_audio.play = &au_play;
+    g_on = true;
+    return game ? 1 : 0;
+}
+
+// shim.cpp's k_service asks here first: kiln.ui.theme and kiln.ui.widgets always (the real tables), and with the theme's
+// game data in (kiln_preview_theme_data) the harness's kiln.types, kiln.assets and kiln.audio. Null: not one of these.
+__attribute__((visibility("default"))) const void* kiln_preview_theme_service(KilnStr name) {
+    const std::string_view n(name.ptr, name.len);
+    if (n == KILN_UI_THEME_SERVICE) return kui::theme_table();
+#ifdef PREVIEW_HAS_WIDGETS_HEADER
+    if (n == KILN_UI_WIDGETS_SERVICE) return widgets();
+#endif
+    if (!g_on) return nullptr;
+    if (n == KILN_ASSETS_SERVICE) return &g_assets;
+    if (n == KILN_TYPES_SERVICE) return G().types.empty() ? nullptr : &g_types;
+    if (n == KILN_AUDIO_SERVICE) return &g_audio;
+    return nullptr;
+}
+
+// The same by a C string, for the managed side (Kiln.Ui.Preview's backend answers Services.Get with it).
+__attribute__((visibility("default"))) const void* kiln_preview_service(const char* name) {
+    return name ? kiln_preview_theme_service(KilnStr{name, std::strlen(name)}) : nullptr;
+}
+
+// Before every frame (shim.cpp's kiln_preview_frame, after it set the display size): the game's UI frame, as game.cpp's
+// after_frame hands the UI system to ui_scale.cpp; its canvas is the one the game makes for this window at UI scale 1.
+__attribute__((visibility("default"))) void kiln_preview_theme_frame() {
+    if (!g_on || !ImGui::GetCurrentContext()) return;
+    if (kui::g_api && !kui::g_api->constant) const_cast<KilnApi*>(kui::g_api)->constant = &k_constant;  // the shim's KilnApi
+    if (!g_preloaded) {
+        g_preloaded = true;
+        kui::theme_table()->preload();
+        for (const char* p : kExtraArt) {  // the first ask starts the read
+            KilnUiArt a{};
+            a.size = sizeof a;
+            kui::theme_table()->art_path(KilnStr{p, std::strlen(p)}, &a);
+        }
+    }
+    const ImVec2 s = ImGui::GetIO().DisplaySize;
+    const float w = s.x, h = s.y;
+    if (w <= 0 || h <= 0) return;
+    auto& sys = G().sys;
+    const float a = (w / h) / (1920.0f / 1080.0f);
+    sys.canvas_w = 1920 * std::max(1.0f, a);
+    sys.canvas_h = 1080 * std::max(1.0f, 1 / a);
+    sys.vx = sys.vy = 0;
+    sys.vw = w;
+    sys.vh = h;
+    sys.ppu = std::min(w / 1920.0f, h / 1080.0f);
+    kui::scale_after_frame(reinterpret_cast<uintptr_t>(&sys) + kFrameArg, ++g_ui_frame);
+}
+
+// 1 when the theme's game data is in (the faces in the atlas, every art name resolved), as the harness waits for it.
+__attribute__((visibility("default"))) int kiln_preview_theme_ready() {
+    KilnUiThemeStatus st{};
+    st.size = sizeof st;
+    kui::theme_table()->status(&st);
+    const bool fonts = (st.game_fonts & 1) || G().fonts.empty();
+    const bool art = st.data_state == 3 || st.art_ready + st.art_missing >= KILN_UI_ART_COUNT;
+    return fonts && art ? 1 : 0;
+}
+
+// The world behind the plates (shim.cpp's rasterise asks first; 0: its own stand-in): the design's plates show the game
+// dimmed and blurred behind Kiln's menu (the backdrop lane's blur), so a dark, soft, low-contrast dusk scene, the same
+// for every plate. It is never scored (plates.json's regions are Kiln's surfaces), only seen through translucent ones.
+__attribute__((visibility("default"))) int kiln_preview_theme_backdrop(uint8_t* rgba, int w, int h) {
+    if (!g_on || !rgba || w <= 0 || h <= 0) return 0;
+    for (int y = 0; y < h; ++y) {
+        const float v = static_cast<float>(y) / h;
+        for (int x = 0; x < w; ++x) {
+            const float u = static_cast<float>(x) / w;
+            float r = 34 + 14 * v + 8 * u, g = 40 + 10 * v, b = 42 + 4 * v - 6 * u;
+            const float hx = u - 0.62f, hy = v - 0.45f, glow = std::exp(-(hx * hx * 6 + hy * hy * 18));
+            r += 22 * glow, g += 20 * glow, b += 12 * glow;
+            const float ex = std::max(std::fabs(u - 0.5f), std::fabs(v - 0.5f)) * 2;
+            const float vig = 1 - 0.3f * std::clamp((ex - 0.5f) / 0.5f, 0.f, 1.f);
+            uint8_t* d = rgba + (static_cast<size_t>(y) * w + x) * 4;
+            d[0] = static_cast<uint8_t>(r * vig), d[1] = static_cast<uint8_t>(g * vig), d[2] = static_cast<uint8_t>(b * vig), d[3] = 255;
+        }
+    }
+    return 1;
+}
+
+// One line about the theme's data for the report: where it came from, the art and sounds found, the faces, the widgets.
+__attribute__((visibility("default"))) int kiln_preview_theme_status(char* buf, int cap) {
+    KilnUiThemeStatus st{};
+    st.size = sizeof st;
+    kui::theme_table()->status(&st);
+    const void* wt = widgets();
+    return std::snprintf(buf, static_cast<size_t>(cap),
+                         "{\"source\": \"%s\", \"textures\": %zu, \"data_state\": %u, \"art_ready\": %u, \"art_missing\": %u, "
+                         "\"sounds_found\": %u, \"game_faces\": %u, \"widgets\": %s, \"note\": \"%s\"}",
+                         G().source.empty() ? "none" : G().source.c_str(), G().textures.size(), st.data_state, st.art_ready,
+                         st.art_missing, st.sounds_found, st.game_fonts, wt ? "true" : "false", st.note);
+}
+
+// The configuration paths the theme asks for ("art <path>" / "sound <path>" lines, as the harness's --paths), into `file`
+// for game_ui_data.py. 0: written.
+__attribute__((visibility("default"))) int kiln_preview_theme_paths(const char* file) {
+    std::FILE* f = file ? std::fopen(file, "w") : nullptr;
+    if (!f) return 1;
+    for (const auto& p : art_paths()) std::fprintf(f, "art %s\n", p.c_str());
+    for (const auto& p : sound_paths()) std::fprintf(f, "sound %s\n", p.c_str());
+    std::fclose(f);
+    return 0;
+}
+
+}  // extern "C"
