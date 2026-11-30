@@ -259,6 +259,50 @@ class InstanceKind(unittest.TestCase):
         finally:
             t.close()
 
+    def test_a_struct_class_name_is_checked_against_every_member_of_its_scope(self):
+        """Codex R3-08: a struct's nested class (its csName, else its name) is a member of the class it is in, beside every other
+        member render_gate_cs writes there: the registry's Name constant, each field's GateField, the other structs' classes and
+        each action's builder. The sibling-field check alone let a root struct renamed Name through, and the generated C# did not
+        compile (CS0102); a member named as the class it is in does not either (CS0542). The real alias, creatureState's
+        loot as DeathLoot, still generates."""
+        def clash(change, needle):
+            s = copy.deepcopy(CREATURE)
+            change(s)
+            errs = self.errors_of(s)
+            self.assertTrue(any(needle in e for e in errs), f"{needle!r} not in {errs}")
+        clash(lambda s: s["fields"]["attributes"].update(csName="Name"),
+              "creatureState.attributes: Kiln.CreatureState.Name is also the registry's Name constant")
+        clash(lambda s: s["fields"]["attributes"].update(csName="Health"),
+              "creatureState.attributes: Kiln.CreatureState.Health is also the GateField of creatureState.health")
+        clash(lambda s: s["fields"]["attributes"].update(csName="Damage"),
+              "creatureState action damage: Kiln.CreatureState.Damage is also the nested class of creatureState.attributes")
+        clash(lambda s: s["fields"]["attributes"].update(csName="CreatureState"),
+              "creatureState.attributes: Kiln.CreatureState.CreatureState has the name of the class it is in")
+        clash(lambda s: s["fields"]["attributes"].update(csName="Stamina"),
+              "creatureState.attributes.stamina: Kiln.CreatureState.Stamina.Stamina has the name of the class it is in")
+        clash(lambda s: s["fields"].update(name={"type": "int", "min": 0, "max": 9, "readOnly": True}),
+              "creatureState.name: Kiln.CreatureState.Name is also the registry's Name constant")
+        clash(lambda s: s["fields"].update(stats={"type": "struct", "csName": "Attributes", "fields": {
+                  "level": {"type": "int", "min": 0, "max": 99, "readOnly": True}}}),
+              "creatureState.stats: Kiln.CreatureState.Attributes is also the nested class of creatureState.attributes")
+        # the real alias generates: creatureState's loot is Kiln.CreatureState.DeathLoot
+        s = copy.deepcopy(CREATURE)
+        s["fields"]["loot"] = {"type": "struct", "csName": "DeathLoot", "fields": {"disabled": {"type": "bool", "ops": "set"}}}
+        self.assertEqual(self.errors_of(s), [])
+        t = self.tree(s)
+        try:
+            rg.update_lock(t.root)
+            m = rg.load(t.root)
+            cs = rg.render(m, t.lock())[f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"]
+            self.assertIn("    public static class DeathLoot\n", cs)
+            self.assertIn('public static readonly global::Kiln.GateField<bool> Disabled = new("creatureState", "loot.disabled");', cs)
+        finally:
+            t.close()
+        real = rg.load(REPO)
+        self.assertEqual(real.errors, [])
+        self.assertIn("    public static class DeathLoot\n",
+                      rg.render(real, rg.read_lock(REPO))[f"{rg.GATE_CS_DIR}/CreatureState.gen.cs"])
+
     def test_no_regmap_rows(self):
         t = self.tree()
         try:

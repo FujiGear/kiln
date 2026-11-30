@@ -80,6 +80,9 @@ class AssetsKind(unittest.TestCase):
             "a layer: ops set")
         bad(lambda s: s["fields"]["override"].pop("applies"), "no applies")
         bad(lambda s: s["fields"]["override"].update(registry="nowhere"), "which Kiln does not know")
+        # Codex R3-08: Kiln.Gate's class declares a name once (CS0102): a field named name is the registry's Name constant
+        bad(lambda s: s["fields"].update(name={"type": "int", "min": 0, "max": 9, "readOnly": True, "applies": "now"}),
+            "assets.name: Kiln.AssetRegistry.Name is also the registry's Name constant")
 
     def test_outputs(self):
         t = self.tree()
