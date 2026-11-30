@@ -13,6 +13,13 @@ using Xunit;
 
 namespace Kiln.RegistryTests;
 
+/// <summary>Code loaded again in a test load context, standing in for a mod that reads its outcomes (review of jace-b1).</summary>
+internal static class OutcomesMod
+{
+    /// <summary>The calling mod's outcomes through a backend, read on a thread pool thread (no mod context there).</summary>
+    public static int CountOffThread(IKilnBackend backend) => Task.Run(() => Registries.OutcomesThrough(backend).Count).GetAwaiter().GetResult();
+}
+
 [Collection("registry views")]
 public sealed unsafe class RegistryOutcomesTests : IDisposable
 {
@@ -136,6 +143,21 @@ public sealed unsafe class RegistryOutcomesTests : IDisposable
         ModContext.CurrentMod = null;
         try { Assert.Throws<InvalidOperationException>(() => Registries.OutcomesThrough(_backend)); }
         finally { ModContext.CurrentMod = previous; }
+    }
+
+    // review of jace-b1: Outcomes() is [AnyThread] (report_json is), but the mod context it read the calling mod from is the tick
+    // thread's alone, so a mod's worker thread got InvalidOperationException. Off the tick thread the calling code's own load
+    // context names the mod, as ModContext.OwnerOf does for work handed over from a background thread.
+    [Fact]
+    public void OutcomesOffTheTickThreadNameTheCallingModByItsCode()
+    {
+        _report = Report;
+        var alc = new System.Runtime.Loader.AssemblyLoadContext("outcomes-mod", isCollectible: true);
+        var code = alc.LoadFromAssemblyPath(typeof(OutcomesMod).Assembly.Location);
+        ModContext.Remember(code, HostAccess.CreateContext(new ModInfo("ember", "ember", "1", "."), 93, "."));
+        var count = (int)code.GetType(typeof(OutcomesMod).FullName!)!.GetMethod(nameof(OutcomesMod.CountOffThread))!.Invoke(null, [_backend])!;
+        Assert.Equal(4, count);  // ember's three fields and its refused edit, as on the tick thread
+        Assert.Throws<InvalidOperationException>(() => OutcomesMod.CountOffThread(_backend));  // code of no mod: still refused
     }
 
     [Fact]

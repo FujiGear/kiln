@@ -5,6 +5,8 @@
 // winner, the mod's own value and the applied value, and the edits of the mod the stage refused, with their reason. A mod that
 // gives its player the value it set can then say why another one is in force.
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -73,8 +75,10 @@ public static partial class Registries
     /// <c>kiln/state/registry.json</c> (the launcher's Conflicts page), for this mod alone. Since 0.2.0-dev.32.1.</summary>
     /// <returns>The outcomes, fields first in the report's order, then the refusals; empty before the registry stage reported
     /// (or without the registry here).</returns>
-    /// <exception cref="InvalidOperationException">Called outside a loaded mod's callback.</exception>
-    /// <remarks>Any thread. Each call reads registry.json's body (a large text on a start with many edits): read it after
+    /// <exception cref="InvalidOperationException">Called by code that is no loaded mod's (outside a mod's callbacks, from a
+    /// library of no mod).</exception>
+    /// <remarks>Any thread: in a mod's callback the mod it runs for, elsewhere (the mod's own worker threads) the mod whose code
+    /// calls it. Each call reads registry.json's body (a large text on a start with many edits): read it after
     /// <see cref="Ready"/>, not per frame. registry.json caps its rows: a field past the cap is not listed.</remarks>
     /// <example><code>
     /// Registries.Ready += _ =&gt;
@@ -84,12 +88,21 @@ public static partial class Registries
     /// };
     /// </code></example>
     [AnyThread]
-    public static IReadOnlyList<RegistryFieldOutcome> Outcomes() => OutcomesThrough(Backend.Current);
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod's code that calls it
+    public static IReadOnlyList<RegistryFieldOutcome> Outcomes() => OutcomesFor(Backend.Current, OutcomesCaller(Assembly.GetCallingAssembly()));
 
     /// <summary><see cref="Outcomes"/> through a given backend (tests: never the process-wide one).</summary>
-    internal static IReadOnlyList<RegistryFieldOutcome> OutcomesThrough(IKilnBackend backend)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static IReadOnlyList<RegistryFieldOutcome> OutcomesThrough(IKilnBackend backend) => OutcomesFor(backend, OutcomesCaller(Assembly.GetCallingAssembly()));
+
+    // review of jace-b1: the mod context is the tick thread's alone (ModContext.CurrentMod); off it, the calling code's own load
+    // context names the mod (ModContext.OwnerOf), so a mod's worker thread reads its outcomes too, as [AnyThread] promises
+    private static string OutcomesCaller(Assembly caller) =>
+        (ModContext.CurrentMod ?? ModContext.OwnerOf(caller) ??
+         throw new InvalidOperationException("registry outcomes belong to a loaded mod: call it from the mod's own code")).Info.Id;
+
+    private static IReadOnlyList<RegistryFieldOutcome> OutcomesFor(IKilnBackend backend, string mod)
     {
-        var mod = (ModContext.CurrentMod ?? throw new InvalidOperationException("registry outcomes belong to a loaded mod: call it from its callbacks")).Info.Id;
         var text = RegistryReport.Read(backend);
         return text is null ? [] : RegistryReport.Outcomes(text, mod);
     }
