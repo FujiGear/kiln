@@ -4,7 +4,7 @@
 
 Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.
 
-Schema version 0.1.7, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.9, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -29,6 +29,7 @@ Groups of fields:
 - `buff`: The buff an item gives when it is used, such as the status a food gives when it is eaten.
 - `bonus`: What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).
 - `restore`: What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.
+- `glider`: How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -97,6 +98,17 @@ Groups of fields:
 | `equipSlot` | enum (none, meleeWeapon, tool, buildTool, midRangeWeapon, rangeWeapon, arrow, spell, fishingBait, terrainMaterial, wallMaterial, roofMaterial, overgrowthMaterial, head, chest, hands, legs, feet, shield, bodyHead, bodyHair, bodyEyebrows, bodyBeard, bodyNeck, bodyCollar, bodyChest, bodyWaist, bodyCrotch, bodyUpperArms, bodyLowerArms, bodyHands, bodyUpperLegs, bodyLowerLegs, bodyFeet, hookShot, glider, consumable, ring, backpack) | now | read-only | 0.1.6 | mapped | serverOnly | The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body part of the character, a building material. |
 | `placedTemplate` | ref templates, optional | now | read-only | 0.1.6 | mapped | serverOnly | What the item places or launches: the template of a placed prop, a station, a projectile or a thrown bomb; absent for an item that places nothing. |
 | `visualTemplate` | ref templates, optional | now | read-only | 0.1.6 | mapped | serverOnly | The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an item without one. |
+| `glider.acceleration` | float m/s -1000..1000 | now | number | 0.1.8 | mapped | now | The speed the glider adds along its nose at each 1/60 s of a glide, in metres per second (negative: a push backwards). Against the drag it sets the glide's speed: about 11 m/s for the first glider, 20 m/s for the last. |
+| `glider.dragForward` | float 0..1000 | now | number | 0.1.8 | mapped | now | The drag along the glider's nose: each step takes the share speed x drag x time of that part of the speed away (0: none, so the speed grows while the glide lasts). Never negative: a negative drag would make the speed grow without end. |
+| `glider.dragSideways` | float 0..1000 | now | number | 0.1.8 | mapped | now | The drag sideways (the same rule as dragForward), what keeps a glider from sliding sideways. |
+| `glider.dragVertical` | float 0..1000 | now | number | 0.1.8 | mapped | now | The drag up and down (the same rule as dragForward), what slows the sink under gravity: a higher drag sinks more slowly. |
+| `glider.yawSpeed` | float deg/s -3600..3600 | now | number | 0.1.8 | mapped | now | How fast the glider turns left and right at full input, in degrees per second. |
+| `glider.pitchSpeed` | float deg/s -3600..3600 | now | number | 0.1.8 | mapped | now | How fast the glider's nose moves up and down at full input, in degrees per second (the game keeps the nose 5 to 80 degrees down; 0: the nose never moves). |
+| `glider.rollSpeed` | float deg/s -3600..3600 | now | number | 0.1.8 | mapped | now | How fast the glider banks into a turn, in degrees per second. |
+| `altarSlot` | bool | now | set | 0.1.8 | mapped | now | Whether placing the item takes one of the base's altar slots: true on the Flame Altars, so the game's altar limit counts them (limits.maxAltars, balance.altarsPerFlameLevel). Read at each placement: the next placement takes an edit; altars already placed stay. |
+| `placedMaterial` | ref materials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The building material a block item places (a wall, floor or roof block); absent for an item that places no building material. |
+| `placedTerrain` | ref terrainMaterials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material. |
+| `ammunition` | enum (none, arrow, spell, fishingBait) | now | read-only | 0.1.9 | mapped | serverOnly | The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}. |
 
 ## Traits
 
@@ -232,5 +244,12 @@ and `mod` for assets of your own ([choosing clients](README.md#registry-only-pac
   `wearPerDebit`; a relative edit of a mod built for the Gate computes on such a rule's cost (taken when the edit applies: a rule
   set later is not seen until the next application), an older mod's on the game's 1. Not yet seen in a real game: a pickaxe's hits
   spending the edited wear.
+- `glider.*` (since 0.2.0-dev.32.1) is read at every step of a glide, on the server and in the player's own prediction: a joined
+  vanilla client keeps the game's values in its prediction, so its glide stutters toward the server's; Kiln clients get the edit.
+  The drags are never negative (a negative drag grows the speed at every step without end). `altarSlot` is read at each
+  placement: altars already placed keep counting as they did.
+- `placedMaterial` and `placedTerrain` (since 0.2.0-dev.32.1) are read-only: what a block or terrain item places is named by a
+  material number and the material's own reference, and Kiln does not yet write the reference in step with the number.
+- Not yet seen in a real game: a glide and a Flame Altar placement after an edit (both traced in the game's code only).
 - Not yet seen in a real game: a joined client's tooltips after a server edit, equipped copies after an item is removed,
   and an item added here on a vanilla client (it has no look for it).

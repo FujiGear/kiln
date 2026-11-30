@@ -76,7 +76,8 @@
              "method": "public override void OnRegistry(RegistryContext context)",
              "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"] },
       "3": { "wrap": "method" },
-      "4": { "wrap": "file", "types": ["public sealed class Settings { public int Level { get; set; } = 1; }"] }
+      "4": { "wrap": "file", "types": ["public sealed class Settings { public int Level { get; set; } = 1; }"] },
+      "5": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/modding/registries/abilities.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]",

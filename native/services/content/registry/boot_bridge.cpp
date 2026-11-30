@@ -309,6 +309,8 @@ bool gate_edits(const OldDoc& d, model::Model& m, std::vector<OldWrite>* out, st
         edit(*raw_reg, raw_id, {{"raw", {{raw_rest, json::parse(svalue.dump())}}}});
     }
     for (const OldDoc::List& o : d.lists) {
+        // EMBER #22: a remove by condition names the elements by game members, which no registry edit says
+        if (o.op == 'd') return *why = "it removes elements of a list by their game members, which no registry edit says", false;
         bool done = false;
         for (const Reg& r : regs) {
             size_t i = 0;
@@ -606,6 +608,12 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                     }
                 }
                 for (const OldDoc::List& o : d.lists) {
+                    // EMBER #22: a remove by condition (game members) has no value the registry reads: the entry is marked
+                    // above (the drift probe), no field's row is made, and such a document is no front-end
+                    if (o.op == 'd') {
+                        if (candidate) not_front("it removes elements of a list by their game members, which the registry's front-end does not write");
+                        continue;
+                    }
                     size_t i = 0;
                     std::string rest;
                     bool listed = false;  // a registry field takes this list op

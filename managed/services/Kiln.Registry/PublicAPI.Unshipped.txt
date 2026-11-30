@@ -1,4 +1,7 @@
 #nullable enable
+[KILNX031]Kiln.Registry.BalanceEntry.Fishing.get -> Kiln.Registry.BalanceFishing!
+[KILNX031]Kiln.Registry.BalanceEntry.GemSalvage.get -> double
+[KILNX031]Kiln.Registry.BalanceEntry.GemSalvage.set -> void
 [KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.get -> int
 [KILNX031]Kiln.Registry.BalanceEntry.PlayerLevelMax.set -> void
 [KILNX031]Kiln.Registry.BalanceEntry.ShroudTime.get -> Kiln.Registry.BalanceFogResistance!
@@ -45,3 +48,103 @@
 [KILNX031]Kiln.Registry.MovementStepHeight.Voxels.get -> double
 [KILNX031]Kiln.Registry.MovementStepHeight.Voxels.set -> void
 [KILNX031]Kiln.Registry.RegistryStage.Movement.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MovementEntry!>!
+[KILNX031]Kiln.Registry.BalanceFishing
+[KILNX031]Kiln.Registry.BalanceFishing.Easy.get -> Kiln.Registry.BalanceFishingEasy!
+[KILNX031]Kiln.Registry.BalanceFishing.Hard.get -> Kiln.Registry.BalanceFishingHard!
+[KILNX031]Kiln.Registry.BalanceFishing.Normal.get -> Kiln.Registry.BalanceFishingNormal!
+[KILNX031]Kiln.Registry.BalanceFishing.VeryEasy.get -> Kiln.Registry.BalanceFishingVeryEasy!
+[KILNX031]Kiln.Registry.BalanceFishing.VeryHard.get -> Kiln.Registry.BalanceFishingVeryHard!
+[KILNX031]Kiln.Registry.BalanceFishingEasy
+[KILNX031]Kiln.Registry.BalanceFishingEasy.AdvancedMinigame.get -> bool
+[KILNX031]Kiln.Registry.BalanceFishingEasy.AdvancedMinigame.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingEasy.FewerRounds.get -> int
+[KILNX031]Kiln.Registry.BalanceFishingEasy.FewerRounds.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingEasy.QuickTimeEvents.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingEasy.QuickTimeEvents.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingEasy.RodEndurance.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingEasy.RodEndurance.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingEasy.RodStrength.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingEasy.RodStrength.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingHard
+[KILNX031]Kiln.Registry.BalanceFishingHard.AdvancedMinigame.get -> bool
+[KILNX031]Kiln.Registry.BalanceFishingHard.AdvancedMinigame.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingHard.FewerRounds.get -> int
+[KILNX031]Kiln.Registry.BalanceFishingHard.FewerRounds.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingHard.QuickTimeEvents.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingHard.QuickTimeEvents.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingHard.RodEndurance.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingHard.RodEndurance.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingHard.RodStrength.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingHard.RodStrength.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingNormal
+[KILNX031]Kiln.Registry.BalanceFishingNormal.AdvancedMinigame.get -> bool
+[KILNX031]Kiln.Registry.BalanceFishingNormal.AdvancedMinigame.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingNormal.FewerRounds.get -> int
+[KILNX031]Kiln.Registry.BalanceFishingNormal.FewerRounds.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingNormal.QuickTimeEvents.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingNormal.QuickTimeEvents.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingNormal.RodEndurance.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingNormal.RodEndurance.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingNormal.RodStrength.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingNormal.RodStrength.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.AdvancedMinigame.get -> bool
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.AdvancedMinigame.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.FewerRounds.get -> int
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.FewerRounds.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.QuickTimeEvents.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.QuickTimeEvents.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.RodEndurance.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.RodEndurance.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.RodStrength.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingVeryEasy.RodStrength.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.AdvancedMinigame.get -> bool
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.AdvancedMinigame.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.FewerRounds.get -> int
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.FewerRounds.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.QuickTimeEvents.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.QuickTimeEvents.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.RodEndurance.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.RodEndurance.set -> void
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.RodStrength.get -> double
+[KILNX031]Kiln.Registry.BalanceFishingVeryHard.RodStrength.set -> void
+[KILNX031]Kiln.Registry.ItemEntry.AltarSlot.get -> bool
+[KILNX031]Kiln.Registry.ItemEntry.AltarSlot.set -> void
+[KILNX031]Kiln.Registry.ItemEntry.Ammunition.get -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.ItemEntry.Glider.get -> Kiln.Registry.ItemGlider!
+[KILNX031]Kiln.Registry.ItemEntry.PlacedMaterial.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.ItemEntry.PlacedTerrain.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.ItemGlider
+[KILNX031]Kiln.Registry.ItemGlider.Acceleration.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.Acceleration.set -> void
+[KILNX031]Kiln.Registry.ItemGlider.DragForward.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.DragForward.set -> void
+[KILNX031]Kiln.Registry.ItemGlider.DragSideways.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.DragSideways.set -> void
+[KILNX031]Kiln.Registry.ItemGlider.DragVertical.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.DragVertical.set -> void
+[KILNX031]Kiln.Registry.ItemGlider.PitchSpeed.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.PitchSpeed.set -> void
+[KILNX031]Kiln.Registry.ItemGlider.RollSpeed.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.RollSpeed.set -> void
+[KILNX031]Kiln.Registry.ItemGlider.YawSpeed.get -> double
+[KILNX031]Kiln.Registry.ItemGlider.YawSpeed.set -> void
+[KILNX031]Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.Arrow = 1 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.FishingBait = 3 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.None = 0 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryAmmunition.Spell = 2 -> Kiln.Registry.RegistryAmmunition
+[KILNX031]Kiln.Registry.RegistryFieldOutcome
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Applied.get -> System.Text.Json.Nodes.JsonNode?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Applies.get -> Kiln.RegistryApplies?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Field.get -> string?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Id.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Mine.get -> System.Text.Json.Nodes.JsonNode?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Refused.get -> string?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Registry.get -> string!
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Winner.get -> string?
+[KILNX031]Kiln.Registry.RegistryFieldOutcome.Won.get -> bool
+[KILNX031]override Kiln.Registry.RegistryFieldOutcome.ToString() -> string!
+[KILNX031]static Kiln.Registry.Registries.Outcomes() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryFieldOutcome!>!

@@ -179,6 +179,44 @@ public sealed class BootLoweringTests : IDisposable
     }
 
     [Fact]
+    public void A_remove_names_list_elements_by_their_members_or_by_value()
+    {
+        // EMBER #22: one element of a list of structs out (an item's impact config by its id), or numbers by value
+        var f = new BootContext("boot-gallery", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+        var d = BootDefinitions.For(f);
+        var item = Guid.NewGuid();
+        Assert.True(d.Define("no-heal", new ResourcePatchBlock
+        {
+            Resource = item, Type = "keen::ItemInfo",
+            Remove = new() { ["impactValues.simple"] = new ResourceListRemove { Where = new() { ["configId"] = 1585164443L } } },
+        }).Ok);
+        Assert.Contains(""""remove":{"impactValues.simple":{"where":{"configId":1585164443}}}"""", f.Staged[0].Json);
+        Assert.True(d.Define("steps", new ResourcePatchBlock
+        {
+            Resource = Guid.NewGuid(), Type = "keen::FbUiBundle",
+            Remove = new() { ["difficultySettings.settingValues.enemyDamage.steps"] = new ResourceListRemove { Values = [0.25, 4] } },
+        }).Ok);
+        Assert.Contains(""""remove":{"difficultySettings.settingValues.enemyDamage.steps":{"values":[0.25,4]}}"""", f.Staged[1].Json);
+        var r = Lower(Request(f.Staged));
+        Assert.True(r["ok"]!.GetValue<bool>(), (string?)r["reason"]);
+        var back = JsonSerializer.Deserialize<ResourcePatchBlock>(f.Staged[0].Json, BlockJson.SharedOptions)!;
+        Assert.Equal(1585164443.0, Convert.ToDouble(back.Remove!["impactValues.simple"].Where!["configId"].Value));  // a number reads back as a number
+        Assert.Contains("one of them", Assert.Throws<ArgumentException>(() => d.Define("both", new ResourcePatchBlock
+        {
+            Resource = item, Type = "keen::ItemInfo",
+            Remove = new() { ["list"] = new ResourceListRemove { Where = new() { ["id"] = 1 }, Values = [1] } },
+        })).Message);
+        Assert.Contains("one of them", Assert.Throws<ArgumentException>(() => d.Define("neither", new ResourcePatchBlock
+        {
+            Resource = item, Type = "keen::ItemInfo", Remove = new() { ["list"] = new ResourceListRemove() },
+        })).Message);
+        Assert.Contains("not a change of the game's value", Assert.Throws<ArgumentException>(() => d.Define("op", new ResourcePatchBlock
+        {
+            Resource = item, Type = "keen::ItemInfo", Remove = new() { ["list"] = new ResourceListRemove { Values = [ResourceValue.Times(2)] } },
+        })).Message);
+    }
+
+    [Fact]
     public void A_replace_takes_plain_values_and_a_copy_names_another_template()
     {
         var f = new BootContext("boot-gallery", 1, BootRoles.DedicatedServer, new UnavailableGameData());

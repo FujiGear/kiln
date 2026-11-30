@@ -51,6 +51,10 @@ a word only when Steam's manifest of the installed build lists it byte for byte,
 to carry a mod's changes (section 5.0, "A clean copy that carries an uninstalled mod's changes").
 The voxel-write patch (0.2.0-dev.31.18) pins fork branch `kiln-dev31-voxel-write` at `6cf01443` (on top of `a9dc2ad2`):
 `runtime.world.voxel.write` through the host's voxel writer (section 8, "Voxel writes through kiln.build").
+0.2.0-dev.32 pins fork branch `kiln-dev32` at `6e01cd74` (the pass's change journal, section 5.0). 0.2.0-dev.32.1 pins
+fork branch `kiln-dev32.1` (`f557f670` and `05fd5317`, on top of `6e01cd74`): a start that reuses the pass leaves the
+export files it wrote as a pass of that start would, and a guard test for a package's `config.txt` (section 5.0, "A
+reused pass leaves its exports as a pass of that start would").
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -420,6 +424,40 @@ cost one pass a start; none of the player's does). Tests (host): the fork's `pre
 `kiln_exports_reuse_tests` (5 whole passes on a small archive), both shaped on the player's export folder, red before,
 and kiln-eml's `hosted_shroudforge_output_is_proven_by_its_whole_record_only` (a scheme 2 record proves the output, red
 before). Not seen in a game client.
+
+**A reused pass leaves its exports as a pass of that start would** (fork branch `kiln-dev32.1`, `f557f670`,
+0.2.0-dev.32.1; fork `kiln/README.md` of the same name). Upstream runs the pass at every start, so what it exports is
+always written in the game's own launch, and Unified EML Tweaks' `ut_native.dll` (Canarious; 2.1.2's code read
+statically, never run) relies on that: it takes `unified-tweaks/pickaxe-fade.txt` and `unified-tweaks/user-settings.json`
+only when their last-write time is not older than its process (`GetFileAttributesExA`'s `ftLastWriteTime` against
+`GetProcessTimes`' creation time; `CompareFileTime` below zero means "earlier launch"). On every start that reused the
+pass it logged "pickaxe-fade.txt is from an earlier launch (the script did not write it this time); fade left as the
+game has it" and took its settings from `extended.mod.json` ("the script's copy of this launch was not found"), the
+copy Keep Gear Levels and One-Hit Breakable Objects are read from. Its `loot-sync.txt` is checked by its content (the
+`L` line), not its time, and is unaffected. Now:
+- the export API notes what each call that succeeded did to a file's time: `io.export` wrote it, a copy has its source's
+  (Windows' CopyFile keeps it), a renamed file keeps its own, a deleted one is gone; the record names the files the
+  pass wrote and left (`exports.written`; the scheme stays `kiln-sf-prepared 3`, and kiln-eml's proof of hosted output
+  reads only `files`, `target` and `build`);
+- a start that skips the pass checks the record as before (each file's size and SHA-256), then gives each of those
+  files the start's time as its last-write time (`prepared_stamp::reuse`; the hosted pass runs in the game process,
+  so that time is after the process's creation). What the pass only read or looked for, runtime mods' files and the
+  rest of the export folder keep their time, and no content changes. A file over 16 MiB is known by its time too and
+  takes the new time in the record. A file that cannot take the time (read-only) runs the pass, as a changed one does.
+  kiln.log: `[startup] Startup asset pass reused; the export files it wrote are marked as written in this start
+  target=enshrouded files=<n> first=<names>`;
+- a record from before 0.2.0-dev.32.1 has no `exports.written`: when its pass used a path of the export folder (any
+  pregame exporter, Unified EML Tweaks included) the first start runs the pass once ("the record does not say which
+  export files its pass wrote", 17 to 20 s), then reuses it; a record whose pass used no export path holds.
+- **What the fingerprint leaves out** (fork `05fd5317`): a package's own settings file, such as Workshop Speed's
+  `config.txt` that its Lua reads at load, is an input: an edit to the game folder's copy runs the pass at the next
+  start (guard test `a_packages_config_txt_is_an_input_of_the_preparation_fingerprint`, next to upstream's `*.log`
+  test). Dot-entries (a `.`-file or anything under a `.`-folder, such as Kiln's `.kiln-library.json`) and `*.log` files
+  are not: a package that reads one of those at load is not prepared again when only that file changed.
+Kiln's interpreter (kiln mode) never reuses a start that exports (`gpl/kiln-eml/kiln-eml/src/sf_startup/cache.rs`), so
+it needs no such step. Tests (host): the fork's `prepared_stamp` (23: 6 new, 5 of them red before) and
+`kiln_exports_reuse_tests` (6: 1 new and 1 extended, both red before), `preparation_fingerprint` (2: 1 new guard). Not
+seen in a game client.
 
 **BodyHeat's calculation is signed** (fork branch `kiln-dev31/bodyheat-signed`, `465aad9f`, 0.2.0-dev.31). SF
 Survival's Infinite Frost Timer (`BodyHeat_Min = BodyHeat_Max` through `runtime.overrides.attribute`) always answered

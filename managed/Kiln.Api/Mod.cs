@@ -216,8 +216,14 @@ public sealed class ModContext
         // an await continuation is the runtime's box around the compiler's state machine, a type of the mod
         if (work.Target?.GetType() is { IsGenericType: true } box && box.Assembly == typeof(object).Assembly)
             assembly = box.GetGenericArguments()[^1].Assembly;
-        return System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) is { } alc && ByLoadContext.TryGetValue(alc, out var mod) ? mod : null;
+        return OwnerOfAssembly(assembly);
     }
+
+    /// <summary>The mod whose load context holds <paramref name="assembly"/> (a mod's own code: an any-thread API's caller, by
+    /// <see cref="System.Reflection.Assembly.GetCallingAssembly"/>, off the tick thread where <see cref="CurrentMod"/> is null).
+    /// Null when it is no mod's.</summary>
+    internal static ModContext? OwnerOfAssembly(System.Reflection.Assembly assembly) =>
+        System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) is { } alc && ByLoadContext.TryGetValue(alc, out var mod) ? mod : null;
 
     /// <summary>Runs when the mod's unload begins, before its OnUnload (and before <see cref="Retiring"/>): services
     /// that call into the mod's code from other threads stop letting new calls in here and wait a bounded time for the

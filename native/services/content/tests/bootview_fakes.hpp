@@ -117,6 +117,11 @@ bool boot_copy_components(const TType*, const std::vector<CopySource>& copies, s
         if (!c.data) return *err = "\"copyComponents\": MissingResource: the template " + c.from + " is not in this game build", false;
     return *n = copies.size(), true;
 }
+// EMBER #22: a list remove (its bytes: bootstruct_test.cpp)
+bool boot_remove(Root, const TType*, const std::string& path, const gjson&, const std::vector<gjson>&, std::vector<uint8_t>*, size_t* n, std::string* err) {
+    if (path != "list") return *err = "\"remove\": " + path + " is not a list", false;
+    return *n = 0, true;
+}
 bool boot_clear(Root, const TType*, const std::string& path, std::vector<uint8_t>* b, size_t* n, std::string* err) {
     if (path != "list") return *err = "\"clear\": " + path + " is not a list", false;
     *n = res_of(b).n;

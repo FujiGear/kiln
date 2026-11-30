@@ -1844,7 +1844,7 @@ def render_section(model, lock):
     defs = {
         # the parser's two forms (ir.cpp selector_of, the IR's schema): a plain string is {"id": <it>}
         "select": {
-            "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits.",
+            "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits, and in the registries whose entries are templates the template's components as component:<kind> (the kind's name in the template view, component:inventoryCraftingStock).",
             "anyOf": [
                 {"type": "string", "minLength": 1},
                 {"type": "object", "additionalProperties": False, "required": ["id"],
@@ -2093,11 +2093,17 @@ def render_doc(model, lock, reg):
             out.append(f"| {code(alias)} | {what} | {a['since']} | {a['doc'].replace('|', '/')} |")
         out.append("")
     traits = d.get("traits") or {}
+    templates = template_entries(model.root, reg.name)
     if traits:
         out += ["## Traits", "", f"Selectors ask for these with {code('has')} / {code('hasNot')}.", "",
                 "| Trait | Means |", "|---|---|"]
         out += [f"| {code(k)} | {v} |" for k, v in traits.items()]
         out.append("")
+    if templates:  # EMBER #10 (0.2.0-dev.32.1): a template entry's components, by their kind in the template view
+        out += ["## Components", "",
+                f"Each entry is a template, so a selector's {code('has')} / {code('hasNot')} also name the components its template holds or "
+                f"lacks, as {code('component:<kind>')} with the kind's Kiln name from the {code('template')} view ([views](views.md)): "
+                f"{code('"has": ["component:inventoryCraftingStock"]')}. A kind no template holds selects nothing (since 0.2.0-dev.32.1).", ""]
     e = d["entry"]
     out += ["## Entries", ""]
     out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}." +

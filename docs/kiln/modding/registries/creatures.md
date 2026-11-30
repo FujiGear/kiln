@@ -87,6 +87,10 @@ Selectors ask for these with `has` / `hasNot`.
 | `animal` | a farm animal or pet (kind animal) |
 | `villager` | a villager or workshop NPC (kind villager) |
 
+## Components
+
+Each entry is a template, so a selector's `has` / `hasNot` also name the components its template holds or lacks, as `component:<kind>` with the kind's Kiln name from the `template` view ([views](views.md)): `"has": ["component:inventoryCraftingStock"]`. A kind no template holds selects nothing (since 0.2.0-dev.32.1).
+
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): yes. GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.

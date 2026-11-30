@@ -181,7 +181,15 @@ TreeView world() {
     seq(602, "NPC_Turn", json::array({{{"$type", "SpawnImpact"}, {"time", 0.25}}}));  // the same name in another case: a clash
     v.add("keen::BalancingTable", kBalance,
           {{"experienceNeedPerLevel", json::array({1000, 2000, 3000, 4000, 5000})}, {"playerLevelCap", 50}, {"genericWeaponSeed", 10.0}, {"powerCreepWeapon", 0.15},
-           {"armorSetup", {{"offset", 23.0}, {"gradient", 15.0}}}, {"flameLevelMax", 2}, {"altarsPerFlameLevel", json::array({1, 2, 3})}});
+           {"armorSetup", {{"offset", 23.0}, {"gradient", 15.0}}}, {"flameLevelMax", 2}, {"altarsPerFlameLevel", json::array({1, 2, 3})},
+           // EMBER Q1a: gem salvage, the fishing fight per difficulty (VeryEasy .. VeryHard)
+           {"gemCrafting", {{"salvageGainPercentage", 0.5}}},
+           {"fishingDifficultySettings", {{"settingsPerDifficulty", json::array({
+               {{"isAdvancedMinigameSupported", false}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 1.5}, {"rodEnduranceFactor", 1.5}, {"quickTimeEventFactor", 1.5}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 6}, {"rodStrengthFactor", 1.25}, {"rodEnduranceFactor", 1.25}, {"quickTimeEventFactor", 1.25}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 1.0}, {"rodEnduranceFactor", 1.0}, {"quickTimeEventFactor", 1.25}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 0.875}, {"rodEnduranceFactor", 1.0}, {"quickTimeEventFactor", 1.0}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 0.875}, {"rodEnduranceFactor", 0.75}, {"quickTimeEventFactor", 0.75}}})}}}});
     // R3b: the world scene (positions in 32.32 fixed-point metres) and the difficulty settings' bounds; a menu scene beside it
     auto fx = [](double metres) { return static_cast<int64_t>(metres * 4294967296.0); };
     auto box = [&](const char* lo, const char* hi, double x0, double y0, double z0, double x1, double y1, double z1) {
@@ -937,6 +945,130 @@ void storage_registry(const std::string& dir) {
               es[2].traits.count("station") && !es[3].traits.count("container"),
           "traits: container (an inventory), station (a production station)");
 }
+
+// EMBER Q1a (dev.32 jace-b1): the glider's flight values and the altar slot as items fields; the material a block or terrain
+// item places as read-only references to the materials registries, by the one byte the item holds (128..255: a building
+// material, game:building_<n - 128>; 1..127: a terrain material, game:terrain_<n>); balance's gem salvage and fishing.
+void ember_item_fields(const std::string& dir) {
+    Fixture f(dir);
+    auto item = [&](int n, const std::string& name, int material, bool building) {
+        f.view.add("keen::ItemInfo", g(n),
+                   {{"itemId", 7000 + n}, {"objectId", g(n)}, {"maxStackSize", 1}, {"debugName", name},
+                    {"equipment", {{"requiresAltarSlot", n == 801}, {"voxelData", {{"isBuildingVoxel", building}, {"placeVoxelMaterialId", material}}},
+                                   {"gliderConfig", {{"accelerationForward", 0.8}, {"airResistanceLongitudinal", 0.39}, {"airResistanceLateral", 1.8},
+                                                     {"airResistanceVertical", 0.7125}, {"yawAngleSpeed", 90.0}, {"pitchAngleSpeed", 45.0},
+                                                     {"rollAngleSpeed", 30.0}}}}}});
+    };
+    item(801, "Altar_Flame", 0, false);
+    item(802, "Build_Block_Wood_Rough", 143, true);
+    item(803, "Build_Block_Refined_Stone", 128, true);  // the first building material: id 0 of materials
+    item(804, "Build_TerrainMaterial_T2_Ore_Copper", 26, false);
+    item(805, "Build_Block_Unknown", 200, true);       // a material the materials registry has no entry of: none
+    f.view.add("keen::TerraformingEfficiencyRegistryResource", g(810),
+               {{"buildingConfigs", json::array({{{"buildingMaterial", 0}, {"hardness", "Hard"}}, {{"buildingMaterial", 15}, {"hardness", "Soft"}}})},
+                {"terrainConfigs", json::array({{{"terrainMaterial", 26}, {"hardness", "VeryHard"}}})}});
+    check(f.val("items", "game:altar_flame", "altarSlot") == Value::boolean(true) &&
+              f.val("items", "game:build_block_wood_rough", "altarSlot") == Value::boolean(false),
+          "altarSlot: the item's own switch");
+    check(f.val("items", "game:altar_flame", "glider.acceleration") == Value::number(0.8) &&
+              f.val("items", "game:altar_flame", "glider.dragSideways") == Value::number(1.8) &&
+              f.val("items", "game:altar_flame", "glider.rollSpeed") == Value::number(30.0),
+          "glider: the item's flight values: " + f.val("items", "game:altar_flame", "glider.acceleration").text_of());
+    check(f.val("items", "game:build_block_wood_rough", "placedMaterial") == Value::text("game:building_0000000f"),
+          "placedMaterial: cell 143 is building material 15: " + f.val("items", "game:build_block_wood_rough", "placedMaterial").text_of());
+    check(f.val("items", "game:build_block_refined_stone", "placedMaterial") == Value::text("game:building_00000000"),
+          "placedMaterial: cell 128 is building material 0 (a 32-bit id of 0 still names it): " +
+              f.val("items", "game:build_block_refined_stone", "placedMaterial").text_of());
+    check(f.val("items", "game:build_block_wood_rough", "placedTerrain").kind == Value::None &&
+              f.val("items", "game:altar_flame", "placedMaterial").kind == Value::None,
+          "a building material is no terrain material, and 0 places nothing: null");
+    check(f.val("items", "game:build_terrainmaterial_t2_ore_copper", "placedTerrain") == Value::text("game:terrain_0000001a") &&
+              f.val("items", "game:build_terrainmaterial_t2_ore_copper", "placedMaterial").kind == Value::None,
+          "placedTerrain: cell 26 is terrain material 26; it is no building material");
+    check(f.val("items", "game:build_block_unknown", "placedMaterial").kind == Value::None, "a cell the materials registry has no entry of: null");
+    // review of jace-b1: cell 0 is the game's "no material" (docs/re/building.md 1.1), the byte of every item that places none:
+    // null, and no "a reference names no entry" note (kiln.log at every start that reads the field)
+    f.m->take_notes();
+    check(f.val("items", "game:altar_flame", "placedTerrain").kind == Value::None, "cell 0 places no terrain material: null");
+    bool zero_noted = false;
+    for (const std::string& n : f.m->take_notes()) zero_noted = zero_noted || n.find("names no entry (0)") != std::string::npos;
+    check(!zero_noted, "cell 0 is no reference that names no entry: no note");
+    check(f.val("balance", "game:balance", "gemSalvage") == Value::number(0.5) &&
+              f.val("balance", "game:balance", "fishing.hard.rodStrength") == Value::number(0.875) &&
+              f.val("balance", "game:balance", "fishing.veryEasy.advancedMinigame") == Value::boolean(false) &&
+              f.val("balance", "game:balance", "fishing.easy.fewerRounds") == Value::integer(6),
+          "balance: gem salvage and the fishing fight per difficulty: " + f.val("balance", "game:balance", "fishing.hard.rodStrength").text_of());
+}
+
+// EMBER #10 (dev.32 jace-b1): select entries the way a pack needs to without shipping id lists: items by their ammunition
+// (read-only, the game's ammunitionType: what an arrow, a spell or a bait is, and what a bow, a staff or a rod shoots), and
+// template entries (storage, creatures, impacts, spawns) by the components their template holds or lacks, named by the
+// component's Kiln kind name as the template view names it: "has": ["component:inventoryCraftingStock"].
+void ember_selectors(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::ItemInfo", g(820), {{"itemId", 7820}, {"objectId", g(820)}, {"maxStackSize", 1}, {"debugName", "Weapon_Staff_T1"}, {"ammunitionType", "Spell"},
+                                          {"category", "Weapons"}});
+    f.view.add("keen::ItemInfo", g(821), {{"itemId", 7821}, {"objectId", g(821)}, {"maxStackSize", 99}, {"debugName", "Ammo_Arrow_T1"}, {"ammunitionType", "Arrow"},
+                                          {"category", "Ammunition"}});
+    f.view.add("keen::ItemInfo", g(822), {{"itemId", 7822}, {"objectId", g(822)}, {"maxStackSize", 20}, {"debugName", "Material_Stone"}, {"ammunitionType", "Invalid"},
+                                          {"category", "Materials"}});
+    check(f.val("items", "game:weapon_staff_t1", "ammunition") == Value::text("spell") && f.val("items", "game:ammo_arrow_t1", "ammunition") == Value::text("arrow") &&
+              f.val("items", "game:material_stone", "ammunition") == Value::text("none"),
+          "ammunition: the game's kind as a Kiln name (none: no ammunition): " + f.val("items", "game:weapon_staff_t1", "ammunition").text_of());
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(830, "Prop_Chest_Magic", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}}, {{"$type", "InventorySetup"}}}));
+    tmpl(831, "Prop_Chest_Plain", json::array({{{"$type", "InventorySetup"}}}));
+    tmpl(832, "Prop_Chest_Locked", json::array({{{"$type", "InventorySetup"}}, {{"$type", "Lockable"}}}));
+    std::vector<ModInput> mods(1);
+    mods[0].id = "testmod";
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    const json doc = {{"ir", 1}, {"mod", "testmod"}, {"stage", "alter"}, {"source", "content/a.json"},
+                      {"edits", json::array({
+                          {{"registry", "storage"}, {"select", {{"id", "game:prop_chest_*"}, {"has", json::array({"component:inventoryCraftingStock"})}}},
+                           {"field", "areaDeposit"}, {"op", true}},
+                          {{"registry", "storage"}, {"select", {{"id", "game:prop_chest_*"}, {"has", json::array({"container"})},
+                                                                {"hasNot", json::array({"component:inventoryCraftingStock", "component:lockable"})}}},
+                           {"field", "craftingStock"}, {"op", true}},
+                          {{"registry", "items"}, {"select", {{"id", "*"}, {"where", {{"ammunition", "spell"}}}}}, {"field", "maxStack"}, {"op", 5}}})}};
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "the batch parses: " + err);
+    mods[0].batches.push_back(b);
+    const model::Need need = model::needs_of(f.schema, mods);
+    check(need.traits.count("storage") && need.components.count("storage") &&
+              need.components.at("storage") == std::set<std::string>{"inventoryCraftingStock", "lockable"} && need.fields.at("items").count("ammunition"),
+          "needs: the storage traits with the two component kinds the selectors name, and the ammunition the where reads");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const Result r = compose(f.schema, base, {}, mods);
+    auto has = [&](const std::string& reg, const std::string& id, const std::string& field) { return r.fields.count(FieldRef{reg, id, field}) > 0; };
+    check(has("storage", "game:prop_chest_magic", "areaDeposit") && !has("storage", "game:prop_chest_plain", "areaDeposit") &&
+              !has("storage", "game:prop_chest_locked", "areaDeposit"),
+          "has component: only the template holding it");
+    check(has("storage", "game:prop_chest_plain", "craftingStock") && !has("storage", "game:prop_chest_magic", "craftingStock") &&
+              !has("storage", "game:prop_chest_locked", "craftingStock"),
+          "hasNot component: the plain chest, neither the crafting stock nor the locked one");
+    const auto staff = r.fields.find(FieldRef{"items", "game:weapon_staff_t1", "maxStack"});
+    check(staff != r.fields.end() && staff->second.result == Value::integer(5) && !has("items", "game:ammo_arrow_t1", "maxStack") &&
+              !has("items", "game:material_stone", "maxStack"),
+          "where ammunition: the staff (it shoots spells) only");
+    // the components named in another case still match (a kind name is the type's last name, lower camel case)
+    Batch b2;
+    const json doc2 = {{"ir", 1}, {"mod", "testmod"}, {"stage", "alter"}, {"source", "content/b.json"},
+                       {"edits", json::array({{{"registry", "items"}, {"select", {{"id", "*"}, {"has", json::array({"component:inventorySetup"})}}},
+                                               {"field", "maxStack"}, {"op", 7}}})}};
+    check(parse_batch(doc2, f.schema, &b2, &refused, &err) && refused.empty(), "the second batch parses: " + err);
+    std::vector<ModInput> mods2(1);
+    mods2[0].id = "testmod";
+    mods2[0].batches.push_back(b2);
+    const model::Need need2 = model::needs_of(f.schema, mods2);
+    BaseModel base2;
+    f.m->fill(need2, &base2);
+    const Result r2 = compose(f.schema, base2, {}, mods2);
+    check(!r2.fields.count(FieldRef{"items", "game:weapon_staff_t1", "maxStack"}), "items are no templates: a component selector selects none of them");
+}
 }  // namespace
 
 // 31.18's kiln.log held 34,207 "items.manaCost/staminaCost is not read on this build (... of game:<item> ...)" lines at every
@@ -1090,7 +1222,7 @@ int main(int argc, char** argv) {
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},
         {"item_configs_and_impact_shapes", item_configs_and_impact_shapes},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
-        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links},
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links}, {"ember_item_fields", ember_item_fields}, {"ember_selectors", ember_selectors},
         {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
     for (const auto& [name, fn] : groups) {
         try {

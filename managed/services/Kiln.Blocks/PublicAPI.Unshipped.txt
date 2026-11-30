@@ -1,1 +1,16 @@
 #nullable enable
+Kiln.ResourceListRemove
+Kiln.ResourceListRemove.<Clone>$() -> Kiln.ResourceListRemove!
+Kiln.ResourceListRemove.Equals(Kiln.ResourceListRemove? other) -> bool
+Kiln.ResourceListRemove.ResourceListRemove() -> void
+Kiln.ResourceListRemove.Values.get -> System.Collections.Generic.List<Kiln.ResourceValue>?
+Kiln.ResourceListRemove.Values.init -> void
+Kiln.ResourceListRemove.Where.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceValue>?
+Kiln.ResourceListRemove.Where.init -> void
+Kiln.ResourcePatchBlock.Remove.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceListRemove!>?
+Kiln.ResourcePatchBlock.Remove.init -> void
+override Kiln.ResourceListRemove.Equals(object? obj) -> bool
+override Kiln.ResourceListRemove.GetHashCode() -> int
+override Kiln.ResourceListRemove.ToString() -> string!
+static Kiln.ResourceListRemove.operator !=(Kiln.ResourceListRemove? left, Kiln.ResourceListRemove? right) -> bool
+static Kiln.ResourceListRemove.operator ==(Kiln.ResourceListRemove? left, Kiln.ResourceListRemove? right) -> bool

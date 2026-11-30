@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the balance registry. The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.</summary>
+/// <summary>An entry of the balance registry. The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
 public sealed partial class BalanceEntry : IRegistryEntry
 {
@@ -74,6 +74,13 @@ public sealed partial class BalanceEntry : IRegistryEntry
 
     /// <summary>What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.</summary>
     public BalanceSalvage Salvage => new(_c, _i);
+
+    /// <summary>What recycling a gem at the Gem Forge gives back, as a share of what its upgrades cost (0.5: half, the game's own). Read at each recycle.</summary>
+    [RegistryField("balance.gemSalvage", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double GemSalvage { get => RegistryCells.Double(_c, BalanceFields.GemSalvage, _i); set => RegistryCells.Set(_c, BalanceFields.GemSalvage, _i, value); }
+
+    /// <summary>The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.</summary>
+    public BalanceFishing Fishing => new(_c, _i);
 
     /// <summary>The level the game's balance formulas count to, by a name that says so: xpCurve.levelMax is not the experience curve's alone, the enemy damage formulas (hits to kill, a player's expected health at a level) divide a player's level by it too. The same field as xpCurve.levelMax: an edit through either name is the one edit. Since schema 0.1.3.</summary>
     public int PlayerLevelMax { get => RegistryCells.Int(_c, BalanceFields.XpCurveLevelMax, _i); set => RegistryCells.Set(_c, BalanceFields.XpCurveLevelMax, _i, value); }
@@ -310,6 +317,175 @@ public sealed partial class BalanceSalvage
     public int End { get => RegistryCells.Int(_c, BalanceFields.SalvageEnd, _i); set => RegistryCells.Set(_c, BalanceFields.SalvageEnd, _i, value); }
 }
 
+/// <summary>The fishing fight at the difficulty very easy.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceFishingVeryEasy
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceFishingVeryEasy(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).</summary>
+    [RegistryField("balance.fishing.veryEasy.advancedMinigame", RegistryApplies.Restart, JoinedClient = "restart")]
+    public bool AdvancedMinigame { get => RegistryCells.Bool(_c, BalanceFields.FishingVeryEasyAdvancedMinigame, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryEasyAdvancedMinigame, _i, value); }
+
+    /// <summary>How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).</summary>
+    [RegistryField("balance.fishing.veryEasy.fewerRounds", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int FewerRounds { get => RegistryCells.Int(_c, BalanceFields.FishingVeryEasyFewerRounds, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryEasyFewerRounds, _i, value); }
+
+    /// <summary>A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).</summary>
+    [RegistryField("balance.fishing.veryEasy.rodStrength", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodStrength { get => RegistryCells.Double(_c, BalanceFields.FishingVeryEasyRodStrength, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryEasyRodStrength, _i, value); }
+
+    /// <summary>A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.veryEasy.rodEndurance", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodEndurance { get => RegistryCells.Double(_c, BalanceFields.FishingVeryEasyRodEndurance, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryEasyRodEndurance, _i, value); }
+
+    /// <summary>A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.veryEasy.quickTimeEvents", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double QuickTimeEvents { get => RegistryCells.Double(_c, BalanceFields.FishingVeryEasyQuickTimeEvents, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryEasyQuickTimeEvents, _i, value); }
+}
+
+/// <summary>The fishing fight at the difficulty easy.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceFishingEasy
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceFishingEasy(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).</summary>
+    [RegistryField("balance.fishing.easy.advancedMinigame", RegistryApplies.Restart, JoinedClient = "restart")]
+    public bool AdvancedMinigame { get => RegistryCells.Bool(_c, BalanceFields.FishingEasyAdvancedMinigame, _i); set => RegistryCells.Set(_c, BalanceFields.FishingEasyAdvancedMinigame, _i, value); }
+
+    /// <summary>How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).</summary>
+    [RegistryField("balance.fishing.easy.fewerRounds", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int FewerRounds { get => RegistryCells.Int(_c, BalanceFields.FishingEasyFewerRounds, _i); set => RegistryCells.Set(_c, BalanceFields.FishingEasyFewerRounds, _i, value); }
+
+    /// <summary>A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).</summary>
+    [RegistryField("balance.fishing.easy.rodStrength", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodStrength { get => RegistryCells.Double(_c, BalanceFields.FishingEasyRodStrength, _i); set => RegistryCells.Set(_c, BalanceFields.FishingEasyRodStrength, _i, value); }
+
+    /// <summary>A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.easy.rodEndurance", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodEndurance { get => RegistryCells.Double(_c, BalanceFields.FishingEasyRodEndurance, _i); set => RegistryCells.Set(_c, BalanceFields.FishingEasyRodEndurance, _i, value); }
+
+    /// <summary>A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.easy.quickTimeEvents", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double QuickTimeEvents { get => RegistryCells.Double(_c, BalanceFields.FishingEasyQuickTimeEvents, _i); set => RegistryCells.Set(_c, BalanceFields.FishingEasyQuickTimeEvents, _i, value); }
+}
+
+/// <summary>The fishing fight at the difficulty normal.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceFishingNormal
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceFishingNormal(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).</summary>
+    [RegistryField("balance.fishing.normal.advancedMinigame", RegistryApplies.Restart, JoinedClient = "restart")]
+    public bool AdvancedMinigame { get => RegistryCells.Bool(_c, BalanceFields.FishingNormalAdvancedMinigame, _i); set => RegistryCells.Set(_c, BalanceFields.FishingNormalAdvancedMinigame, _i, value); }
+
+    /// <summary>How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).</summary>
+    [RegistryField("balance.fishing.normal.fewerRounds", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int FewerRounds { get => RegistryCells.Int(_c, BalanceFields.FishingNormalFewerRounds, _i); set => RegistryCells.Set(_c, BalanceFields.FishingNormalFewerRounds, _i, value); }
+
+    /// <summary>A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).</summary>
+    [RegistryField("balance.fishing.normal.rodStrength", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodStrength { get => RegistryCells.Double(_c, BalanceFields.FishingNormalRodStrength, _i); set => RegistryCells.Set(_c, BalanceFields.FishingNormalRodStrength, _i, value); }
+
+    /// <summary>A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.normal.rodEndurance", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodEndurance { get => RegistryCells.Double(_c, BalanceFields.FishingNormalRodEndurance, _i); set => RegistryCells.Set(_c, BalanceFields.FishingNormalRodEndurance, _i, value); }
+
+    /// <summary>A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.normal.quickTimeEvents", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double QuickTimeEvents { get => RegistryCells.Double(_c, BalanceFields.FishingNormalQuickTimeEvents, _i); set => RegistryCells.Set(_c, BalanceFields.FishingNormalQuickTimeEvents, _i, value); }
+}
+
+/// <summary>The fishing fight at the difficulty hard.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceFishingHard
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceFishingHard(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).</summary>
+    [RegistryField("balance.fishing.hard.advancedMinigame", RegistryApplies.Restart, JoinedClient = "restart")]
+    public bool AdvancedMinigame { get => RegistryCells.Bool(_c, BalanceFields.FishingHardAdvancedMinigame, _i); set => RegistryCells.Set(_c, BalanceFields.FishingHardAdvancedMinigame, _i, value); }
+
+    /// <summary>How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).</summary>
+    [RegistryField("balance.fishing.hard.fewerRounds", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int FewerRounds { get => RegistryCells.Int(_c, BalanceFields.FishingHardFewerRounds, _i); set => RegistryCells.Set(_c, BalanceFields.FishingHardFewerRounds, _i, value); }
+
+    /// <summary>A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).</summary>
+    [RegistryField("balance.fishing.hard.rodStrength", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodStrength { get => RegistryCells.Double(_c, BalanceFields.FishingHardRodStrength, _i); set => RegistryCells.Set(_c, BalanceFields.FishingHardRodStrength, _i, value); }
+
+    /// <summary>A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.hard.rodEndurance", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodEndurance { get => RegistryCells.Double(_c, BalanceFields.FishingHardRodEndurance, _i); set => RegistryCells.Set(_c, BalanceFields.FishingHardRodEndurance, _i, value); }
+
+    /// <summary>A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.hard.quickTimeEvents", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double QuickTimeEvents { get => RegistryCells.Double(_c, BalanceFields.FishingHardQuickTimeEvents, _i); set => RegistryCells.Set(_c, BalanceFields.FishingHardQuickTimeEvents, _i, value); }
+}
+
+/// <summary>The fishing fight at the difficulty very hard.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceFishingVeryHard
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceFishingVeryHard(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).</summary>
+    [RegistryField("balance.fishing.veryHard.advancedMinigame", RegistryApplies.Restart, JoinedClient = "restart")]
+    public bool AdvancedMinigame { get => RegistryCells.Bool(_c, BalanceFields.FishingVeryHardAdvancedMinigame, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryHardAdvancedMinigame, _i, value); }
+
+    /// <summary>How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).</summary>
+    [RegistryField("balance.fishing.veryHard.fewerRounds", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int FewerRounds { get => RegistryCells.Int(_c, BalanceFields.FishingVeryHardFewerRounds, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryHardFewerRounds, _i, value); }
+
+    /// <summary>A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).</summary>
+    [RegistryField("balance.fishing.veryHard.rodStrength", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodStrength { get => RegistryCells.Double(_c, BalanceFields.FishingVeryHardRodStrength, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryHardRodStrength, _i, value); }
+
+    /// <summary>A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.veryHard.rodEndurance", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double RodEndurance { get => RegistryCells.Double(_c, BalanceFields.FishingVeryHardRodEndurance, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryHardRodEndurance, _i, value); }
+
+    /// <summary>A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).</summary>
+    [RegistryField("balance.fishing.veryHard.quickTimeEvents", RegistryApplies.Restart, JoinedClient = "restart")]
+    public double QuickTimeEvents { get => RegistryCells.Double(_c, BalanceFields.FishingVeryHardQuickTimeEvents, _i); set => RegistryCells.Set(_c, BalanceFields.FishingVeryHardQuickTimeEvents, _i, value); }
+}
+
+/// <summary>The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceFishing
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceFishing(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The fishing fight at the difficulty very easy.</summary>
+    public BalanceFishingVeryEasy VeryEasy => new(_c, _i);
+
+    /// <summary>The fishing fight at the difficulty easy.</summary>
+    public BalanceFishingEasy Easy => new(_c, _i);
+
+    /// <summary>The fishing fight at the difficulty normal.</summary>
+    public BalanceFishingNormal Normal => new(_c, _i);
+
+    /// <summary>The fishing fight at the difficulty hard.</summary>
+    public BalanceFishingHard Hard => new(_c, _i);
+
+    /// <summary>The fishing fight at the difficulty very hard.</summary>
+    public BalanceFishingVeryHard VeryHard => new(_c, _i);
+}
+
 internal static class BalanceFields
 {
     internal const int XpPerLevel = 0x00050001;
@@ -355,5 +531,31 @@ internal static class BalanceFields
     internal const int GearArmorGradient = 0x00050028;
     internal const int SalvageStart = 0x0005002a;
     internal const int SalvageEnd = 0x0005002b;
+    internal const int GemSalvage = 0x0005002c;
+    internal const int FishingVeryEasyAdvancedMinigame = 0x0005002d;
+    internal const int FishingVeryEasyFewerRounds = 0x0005002e;
+    internal const int FishingVeryEasyRodStrength = 0x0005002f;
+    internal const int FishingVeryEasyRodEndurance = 0x00050030;
+    internal const int FishingVeryEasyQuickTimeEvents = 0x00050031;
+    internal const int FishingEasyAdvancedMinigame = 0x00050032;
+    internal const int FishingEasyFewerRounds = 0x00050033;
+    internal const int FishingEasyRodStrength = 0x00050034;
+    internal const int FishingEasyRodEndurance = 0x00050035;
+    internal const int FishingEasyQuickTimeEvents = 0x00050036;
+    internal const int FishingNormalAdvancedMinigame = 0x00050037;
+    internal const int FishingNormalFewerRounds = 0x00050038;
+    internal const int FishingNormalRodStrength = 0x00050039;
+    internal const int FishingNormalRodEndurance = 0x0005003a;
+    internal const int FishingNormalQuickTimeEvents = 0x0005003b;
+    internal const int FishingHardAdvancedMinigame = 0x0005003c;
+    internal const int FishingHardFewerRounds = 0x0005003d;
+    internal const int FishingHardRodStrength = 0x0005003e;
+    internal const int FishingHardRodEndurance = 0x0005003f;
+    internal const int FishingHardQuickTimeEvents = 0x00050040;
+    internal const int FishingVeryHardAdvancedMinigame = 0x00050041;
+    internal const int FishingVeryHardFewerRounds = 0x00050042;
+    internal const int FishingVeryHardRodStrength = 0x00050043;
+    internal const int FishingVeryHardRodEndurance = 0x00050044;
+    internal const int FishingVeryHardQuickTimeEvents = 0x00050045;
     internal static readonly (string Field, int Id)[] BuildzoneSizesPerAltarLevelElement = { ("x", BuildzoneSizesPerAltarLevelX), ("y", BuildzoneSizesPerAltarLevelY), ("z", BuildzoneSizesPerAltarLevelZ) };
 }
