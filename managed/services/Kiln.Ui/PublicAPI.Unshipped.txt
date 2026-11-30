@@ -1,7 +1,4 @@
 #nullable enable
-Kiln.UiDraw.ItemIconAsShown(Kiln.ItemId item, float size = 0) -> void
-Kiln.UiDraw.ItemIconTrimmedAsShown(Kiln.ItemId item, float size) -> void
-static Kiln.Ui.ItemImageAsShown(Kiln.ItemId item) -> Kiln.UiImage?
 const Kiln.Ui.ConfirmCapability = "ui.confirm" -> string!
 static Kiln.Ui.CanConfirm.get -> bool
 static Kiln.Ui.Confirm(string! title, string! body, string! yes, string! no, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!

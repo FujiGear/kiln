@@ -1,3 +1,1 @@
 #nullable enable
-static Kiln.Combat.IsSheltered(Kiln.EntityId entity) -> bool
-static Kiln.Combat.Shelter(Kiln.EntityId player) -> System.IDisposable!

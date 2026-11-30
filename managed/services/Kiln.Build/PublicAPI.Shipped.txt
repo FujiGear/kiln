@@ -209,6 +209,7 @@ Kiln.BuildException.Code.get -> int
 Kiln.BuildFlags
 Kiln.BuildFlags.AllowAltars = 4 -> Kiln.BuildFlags
 Kiln.BuildFlags.DryRun = 16 -> Kiln.BuildFlags
+Kiln.BuildFlags.GameSave = 64 -> Kiln.BuildFlags
 Kiln.BuildFlags.InBases = 2 -> Kiln.BuildFlags
 Kiln.BuildFlags.None = 0 -> Kiln.BuildFlags
 Kiln.BuildFlags.RespectZones = 1 -> Kiln.BuildFlags
