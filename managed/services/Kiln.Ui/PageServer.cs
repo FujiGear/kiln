@@ -212,8 +212,8 @@ internal sealed class PageServer : IKilnPage
         var top = c.WindowY - c.ScrollY;
         float x0 = c.WindowX + d.U(31), x1 = c.WindowX + c.WindowWidth - d.U(31);
         var y = d.Divider(x0, x1, top, KilnText.T("serverpage.connected"));
-        y = Hero(d, v, x0, x1, y + d.U(22)) + d.U(25);
-        y = Stats(d, v, x0, x1, y) + d.U(38);
+        y = Hero(d, v, x0, x1, y + d.U(8)) + d.U(20);
+        y = Stats(d, v, x0, x1, y) + d.U(24);
         if (v.Warnings.Count > 0)
         {
             y = d.Divider(x0, x1, y, KilnText.T("serverpage.warnings")) + d.U(4);
@@ -287,7 +287,7 @@ internal sealed class PageServer : IKilnPage
     // style.css .stats: three columns on the sunken strip, each a caption over a value
     private static float Stats(SystemDraw d, ServerView v, float x0, float x1, float y)
     {
-        var h = d.U(104);
+        var h = d.U(96);
         d.Rect(x0, y, x1, y + h, d.C(UiToken.PanelDark));
         d.Rule(x0, x1, y, UiToken.Rule, 0.9f);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.9f);
@@ -297,8 +297,8 @@ internal sealed class PageServer : IKilnPage
         {
             var (cap, value) = v.Stats[i];
             var cx = x0 + i * w + d.U(12);
-            d.Text(cx, y + d.U(28), cap.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Ink);
-            d.Text(cx, y + d.U(55), d.Fit(value, GameTextStyle.UiListName, 26, w - d.U(24)), GameTextStyle.UiListName, 26);
+            d.Text(cx, y + d.U(24), cap.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Ink);
+            d.Text(cx, y + d.U(49), d.Fit(value, GameTextStyle.UiListName, 26, w - d.U(24)), GameTextStyle.UiListName, 26);
         }
         return y + h;
     }
@@ -537,7 +537,6 @@ internal sealed class PageServer : IKilnPage
     {
         var ui = d.Ui;
         d.Rect(0, 0, w, h, d.C(UiToken.Scrim));
-        d.Rect(0, 0, w, h, d.C(UiToken.Scrim, 0.35f));
         // plate 14: 627 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units
         var rows = _dialogRows > 0 ? _dialogRows : d.U(160);
         var foot = _hasFoot ? d.U(FootUnits) : 0;

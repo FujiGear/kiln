@@ -83,7 +83,10 @@ internal static unsafe class PlatesSystemPages
             // under its label; the window's two button rows (Cancel, Save greeting) go to the foot
             ui.TextWrapped("Choose the greeting shown when players join Embervale.");
             ui.Spacing();
-            ui.Text("Welcome message");
+            var c = ui.Cursor;  // the field's label as ServerUiView.Label draws it
+            var (_, lh) = ui.MeasureStyledText("Welcome message", GameTextStyle.UiSecondary, 19);
+            ui.StyledText(c.ScreenX, c.ScreenY, "Welcome message", GameTextStyle.UiSecondary, 19);
+            ui.SetCursor(c.X, c.Y + lh + 6 * UiGameLook.Scale.Scale);
             ui.TextBox("###kiln.sui.r.greeting", ref _greeting, "", 80, new UiWidgetOptions { Width = -1 });
             return true;
         };

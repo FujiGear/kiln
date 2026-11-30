@@ -119,6 +119,20 @@ internal static class ServerUiView
 
     private static readonly List<ServerUiWire.Row> Foot = [];
 
+    // A field's label over it in the dialog: the design's secondary type (19 units), the cursor moved under it.
+    private static void Label(UiDraw ui, string text)
+    {
+        var c = ui.Cursor;
+        var (_, h) = ui.MeasureStyledText(text, GameTextStyle.UiSecondary, 19);
+        if (h <= 0)
+        {
+            ui.Text(text);  // no kiln.ui.theme: the plain line
+            return;
+        }
+        ui.StyledText(c.ScreenX, c.ScreenY, text, GameTextStyle.UiSecondary, 19);
+        ui.SetCursor(c.X, c.Y + h + 6 * UiGameLook.Scale.Scale);
+    }
+
     // a label's words without its ImGui id ("Save###kiln.sui.r.save" -> "Save")
     private static string Shown(string label)
     {
@@ -287,7 +301,7 @@ internal static class ServerUiView
                 if (_look)
                 {
                     // the game's field under its label (plate 14), as wide as the dialog
-                    ui.Text(r.Label ?? r.Id);
+                    Label(ui, r.Label ?? r.Id);
                     ui.TextBox(id, ref value, r.Hint ?? "", max, new UiWidgetOptions { Width = -1 });
                     if (ui.LastWidget.Active) Typing(ui);
                 }
@@ -307,7 +321,7 @@ internal static class ServerUiView
                 var index = Math.Clamp(dc.Choice, 0, opts.Length - 1);
                 if (_look)
                 {
-                    ui.Text(r.Label ?? r.Id);
+                    Label(ui, r.Label ?? r.Id);
                     ui.Dropdown(id, ref index, opts.Select(o => o.Label).ToList(), new UiWidgetOptions { Width = -1 });
                 }
                 else ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
