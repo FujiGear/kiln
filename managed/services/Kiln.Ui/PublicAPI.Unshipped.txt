@@ -561,7 +561,6 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 ~[KILNX033]override Kiln.UiWidgetInput.ToString() -> string
 ~[KILNX033]override Kiln.UiWidgetState.Equals(object obj) -> bool
 ~[KILNX033]override Kiln.UiWidgetState.ToString() -> string
-||||||| e4a5f540
 [KILNX033]Kiln.UiPadButton
 [KILNX033]Kiln.UiPadButton.Dpad = 10 -> Kiln.UiPadButton
 [KILNX033]Kiln.UiPadButton.DpadDown = 12 -> Kiln.UiPadButton
