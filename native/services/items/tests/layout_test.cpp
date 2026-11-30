@@ -548,6 +548,9 @@ void run_rules() {
     };
     check(ok(to_b()) && ok(to_a()), "the issue's two layouts are well-formed");
     check(!ok({}), "no slot: refused");
+    check(std::strcmp(why, "a layout names 1 to 20 slots") == 0, "v1 validation keeps the original empty-layout refusal text");
+    check(!valid_layout(nullptr, 1, nullptr, 0, why, sizeof why) && std::strcmp(why, "a layout names 1 to 20 slots") == 0,
+          "v1 validation keeps the original null-slot-list refusal text");
     check(!ok({lslot(kArrow, 0, 0, 0, I1, Crown, slot(S1, 0))}) && !ok({lslot(kBackpack, W1, Helm, slot(S2, 0), 0, 0, 0)}),
           "the arrow and backpack slots are not layout slots");
     // review: the ranged weapon's type (RangeWeapon, 5) is one the game selects where it lies (EquipLocationKind 4,

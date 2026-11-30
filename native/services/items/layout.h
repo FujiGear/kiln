@@ -98,7 +98,8 @@ inline bool layout_cell(uint64_t c) { return c != 0 && (c >> 40) == 0 && KILN_SL
 // The request as the C ABI allows it (kiln_items_layout.h). False with the reason.
 inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64_t* empties, uint32_t empty_count, char* why, size_t cap,
                          bool has_ranged = false) {
-    if ((!count && !has_ranged) || count > KILN_LAYOUT_MAX_SLOTS || (count && !e)) return std::snprintf(why, cap, "a layout names 1 to 20 slots, or a ranged change"), false;
+    if ((!count && !has_ranged) || count > KILN_LAYOUT_MAX_SLOTS || (count && !e))
+        return std::snprintf(why, cap, "%s", has_ranged ? "a layout names 1 to 20 slots, or a ranged change" : "a layout names 1 to 20 slots"), false;
     if (empty_count > KILN_LAYOUT_MAX_EMPTIES || (empty_count && !empties)) return std::snprintf(why, cap, "a layout names at most 32 empty cells"), false;
     bool seen[kSelectionSlots] = {};
     for (uint32_t i = 0; i < count; ++i) {
