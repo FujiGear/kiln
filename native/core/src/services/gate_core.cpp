@@ -536,6 +536,9 @@ struct Gate::Impl {
     void settle_reads(uint32_t worlds_mask) {
         std::vector<std::tuple<KilnOwner, uint32_t, uint64_t>> pins;
         for (ReadSlot* s = g_read_slots.load(std::memory_order_acquire); s; s = s->next) {
+            // idle with nothing waiting (most slots: a thread between reads, or one that ended): nothing to count or keep,
+            // no lock (busy first, as below)
+            if (!s->busy.load() && !s->reads.load(std::memory_order_acquire)) continue;
             std::lock_guard k(s->m);
             if (s->gate != id || !(worlds_mask & (1u << s->world))) continue;
             const bool busy = s->busy.load() != 0;  // before its reads are taken
