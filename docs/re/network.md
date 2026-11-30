@@ -183,9 +183,21 @@ Read for the hung stop of 2026-11-25 (dev31 out/server-stop-hang). **[static]**:
     `net.client_take`, `net.host_take`, `net.transport_take`): without the hook, the game frees as before.
   - Host test: `native/services/net/tests/machine_loop_test.cpp` (a session thread, TSan). Sites:
     `tools/sigport/tests/test_net_machine_read.py`.
-  - Other `SessionRead` callers in the client (`0x85afc7`/`0x85b015`: a per-channel helper with no direct caller
-    found; the player loop `0x8756bd`; the host's `0xe58895`/`0xe61c87`; the `0xec9*`/`0xed*` session internals) do not
-    take the server machine's channel-12 socket in any path seen. Not proven for the helper.
+  - The hooked bytes: each site is the 5-byte `E8` call. kiln.hooks writes a 5-byte `E9` over it, or nothing:
+    safetyhook's 14-byte fallback (`ff_hook`, no memory near the exe) refuses every IP-relative instruction in the bytes
+    it would move, and the `E8` itself is one, so the install fails and the feature's warning line says so. No `rel8`/
+    `rel32` branch and no u32 table entry in either exe names a byte inside the 14 after any of the three sites either.
+    The handlers change only `r8` (rip, the loop's registers and the flags come back as they were).
+  - With `r8 = 0`, the client's loop goes on to the player-level read of the same channel (`0x875680`, the local
+    player's sockets at `session+0x30`, a different socket that Kiln never sends on), the server's to the next channel
+    (`0x7be107`). The player loops (client `0x8756bd`, server `0x7be205`, host `0xe61c87`) read player-level sockets
+    and are not hooked.
+  - Other `SessionRead` callers: `0x85afb0` (the client's machine-socket read helper, `0x85afc7`) and its player-level
+    twin `0x85afe0` (`0x85b015`), the host's `0xe58860`/`0xe588d0` and the server's `0x7b4710`/`0x7b4780` are never
+    called. No `E8`/`E9`, no RIP-relative `lea`/`mov`, no absolute address in the image and no RVA outside `.pdata`
+    names them; they are out-of-line copies of the code inlined into the loops above. The pop `0xa6f430` (server
+    `0xa032d0`) has `SessionRead` as its only caller. The `0xec9*`/`0xed*` callers read their own objects' sockets
+    (session internals), as they did before the fix.
 - **Why not chat**: the chat line is ≤ 0x400 bytes of text, lands in the shared inbox (evicting real lines, per-reader
   byte accounting), echoes to every reader unless narrowed, and the client gates sending on `enableTextChat`.
 - **Why not a side channel**: an extra UDP/TCP port needs forwarding and its own authentication (Steam session
