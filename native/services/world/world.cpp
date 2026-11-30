@@ -448,6 +448,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     wraps_init();
     const bool hooked = programs_init();
     if (!hooked) F.programs = F.teleport = false;
+    gate_frame_declare_ai_target();
     wraps_define_row(F.programs);
     if (hooked) {
         // kiln.world's own program: no entity query, no access; pushes teleport records and proves the world runs.
@@ -483,5 +484,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!F.entities && !F.programs) return KILN_ERR_UNAVAILABLE;  // nothing works on this build
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, &kTable);
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
+    // kiln.internal.world.aitarget: Kiln's own writers of a creature's target go through the frame ai.target binder
+    if (rc == KILN_OK && gate_frame_register_ai_target(api, owner) != KILN_OK)
+        KW_W("kiln.internal.world.aitarget was not published: the shelter's aggro clears are off");
     return rc;
 }

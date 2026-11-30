@@ -26,6 +26,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,7 @@ enum : uint32_t {
     kProgramSlots,                  // programSlots (read-only list: the declared programs' write slots)
     kTrackedWrites,                 // trackedWrites (read-only list: the old paths' tracked writes per mod and component)
     kTeleport,                      // teleport (an action)
+    kAiTarget = 9,                   // ai.target (owned creature target selection/preference)
     kFieldCount
 };
 enum : uint32_t { kActTeleport = 0, kActionCount };
@@ -129,6 +131,44 @@ inline std::string key_text(const KilnGateKey& k) {
     return b;
 }
 
+using FrameFieldDoneFn = void (*)(const KilnGateResult* result, void* ctx);
+
+struct FrameFieldOps {
+    uint32_t field;
+    void* user;
+    KilnResult (*read)(void*, const KilnGateKey*, KilnContentValue*);
+    // Prepare owned work, without mutating live components. Null work on success means metadata-only completion.
+    KilnResult (*prepare)(void*, const KilnGateKey*, const KilnGateBindWrite*, const KilnGateBindEffect*,
+                          void** work, KilnGateResult* out);
+    KilnResult (*submit)(void*, void* work, FrameFieldDoneFn done, void* ctx);
+    // False: outside the tracked-write update; submit instead.
+    bool (*write_now)(void*, void* work, KilnGateResult* out);
+    void (*destroy)(void*, void* work);
+    // Any thread: epoch invalidation only, never game memory.
+    void (*world_changing)(void*);
+    KilnResult (*journal_json)(void*, const KilnGateKey*, char*, size_t, size_t*);
+};
+
+// Boot-time declaration state, retained for the later target backend; independent of transform availability.
+struct AiTargetDeclaration {
+    bool attempted = false;
+    KilnResult result = KILN_ERR_UNAVAILABLE;
+    static std::string refusal(KilnResult rc) {
+        return "gate:unmapped: ai.target: kiln.world could not declare DynamicAggro and SelectedTargets for tracked writes (rc " +
+               std::to_string(rc) + ")";
+    }
+    std::string reason = refusal(result);
+    using DeclareFn = KilnResult(KILN_CALL*)(KilnOwner, KilnStr, const KilnStr*, uint32_t);
+    bool run(KilnOwner owner, DeclareFn declare) {
+        if (attempted) return false;
+        attempted = true;
+        const KilnStr names[] = {{"DynamicAggro", 12}, {"SelectedTargets", 15}};
+        result = declare(owner, KilnStr{"kiln.world", 10}, names, 2);
+        reason = result == KILN_OK ? std::string() : refusal(result);
+        return true;
+    }
+};
+
 // What the binder needs of kiln.world (gate_frame.cpp: the engine; the test: a fake). Every call on the world's thread
 // unless it says otherwise.
 struct FrameWorld {
@@ -165,6 +205,10 @@ struct FrameWorld {
     // *out the component's memory (NULL and KILN_ERR_NOT_FOUND: none), *size (may be NULL) its bytes
     KilnResult(KILN_CALL* component)(void* user, uint32_t world_kind, KilnEntity entity, uint32_t hash, const void** out,
                                      uint32_t* size) = nullptr;
+    std::vector<FrameFieldOps> value_fields;
+    // a note of a Kiln service's own write is KEEP on removal (its service ends the claim itself): the Gate's set_removal
+    // for (owner, field, key). Optional (none: the note's removal stays the Gate's default)
+    KilnResult (*keep)(void* user, KilnOwner owner, uint32_t field, const KilnGateKey* key) = nullptr;
 };
 
 inline const KilnGateActionArg kTeleportArgs[] = {
@@ -184,7 +228,16 @@ inline const KilnGateActionDesc kActions[] = {
 // The binder: one per process (the server world's frame kind).
 class Binder {
 public:
-    explicit Binder(const FrameWorld& w) : w_(w), table_(kActions, kActionCount) {
+    explicit Binder(const FrameWorld& w, KilnResult declaration = KILN_OK, const std::string& declaration_reason = {})
+        : w_(w), table_(kActions, kActionCount) {
+        // Core adds the mapping token to descriptor reasons. Retain the declaration's explanation, not a second token.
+        ai_target_reason_ = declaration_reason;
+        constexpr char kUnmapped[] = "gate:unmapped: ";
+        if (ai_target_reason_.rfind(kUnmapped, 0) == 0) ai_target_reason_.erase(0, sizeof(kUnmapped) - 1);
+        if (declaration != KILN_OK && ai_target_reason_.empty()) {
+            ai_target_reason_ = AiTargetDeclaration::refusal(declaration);
+            ai_target_reason_.erase(0, sizeof(kUnmapped) - 1);
+        }
         constexpr uint32_t kAll = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX) | (1u << KILN_GATE_RANGE);
         static const char kPosWhy[] =
             "gate:unproven: a tracked write of CurrentTransform's position is not proven to move an entity on this build "
@@ -210,6 +263,10 @@ public:
             fd("programSlots", KILN_REGISTRY_TYPE_LIST, 0, KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
             fd("trackedWrites", KILN_REGISTRY_TYPE_LIST, 0, KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
             fd("teleport", KILN_REGISTRY_TYPE_INT, 0, KILN_GATE_F_ACTION, KILN_REGISTRY_MAPPED, 1, 0, nullptr),
+            fd("ai.target", KILN_REGISTRY_TYPE_INT, 1u << KILN_GATE_PIN,
+               KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_F_HOLD_STEP_LIMIT,
+               declaration == KILN_OK ? KILN_REGISTRY_MAPPED : KILN_REGISTRY_UNMAPPED, 0, 4294967295.0,
+               declaration == KILN_OK ? nullptr : ai_target_reason_.c_str()),
         };
         desc_ = KilnGateKindDesc{};
         desc_.size = sizeof desc_;
@@ -229,6 +286,8 @@ public:
         desc_.read = &s_read;
         desc_.read_json = &s_read_json;
         desc_.write = &s_write;
+        desc_.owned_effect = &s_owned_effect;
+        desc_.journal_json = &s_journal_json;
         desc_.action = &s_action;
         table_.on(kActTeleport, &s_teleport, this);
         backend_ = w_.component ? KilnGateFrameBackend{sizeof(KilnGateFrameBackend), 0, w_.user, w_.component}
@@ -276,6 +335,8 @@ public:
     void world_changing() {
         world_changes_.fetch_add(1, std::memory_order_acq_rel);
         stamps_.clear();
+        for (const auto& extra : w_.value_fields)
+            if (extra.world_changing) extra.world_changing(extra.user);
     }
     size_t waiting() const { return backlog_.size(); }
     uint32_t inflight() const { return inflight_; }
@@ -349,6 +410,43 @@ public:
         const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, r.entity, 0};
         table_.noted(owner, kActTeleport, key, step, args, {}, source);
     }
+    // Kiln's own writers of a typed frame field (kiln.internal.world.aitarget: kiln.combat's shelter): the change one of
+    // their binder-internal operations applied, told under the claim's owner as a ONCE note of the field (the cell of
+    // "e:<entity>"), removal KEEP: its service ends the claim itself, and an ended claim restores nothing. Any thread.
+    void note_owned(uint32_t local, KilnOwner owner, uint32_t entity, const KilnContentValue& before,
+                    const KilnContentValue& after, std::string_view source) {
+        if (!gate_ || !first_ || !owner || owner == service_) return;
+        const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, entity, 0};
+        if (gate_->note(owner, first_ + local, &key, &before, &after, KILN_GATE_ONCE, KilnStr{source.data(), source.size()}) != KILN_OK)
+            return;
+        if (w_.keep) w_.keep(w_.user, owner, first_ + local, &key);
+        notes_.fetch_add(1, std::memory_order_relaxed);
+    }
+    // Kiln's own writers: prepared binder-internal work of a typed field (its backend's, e.g. a forget) runs through the
+    // same backlog, share and per-cell order as a Gate write of the cell "e:<entity>", without a ticket (the backend
+    // reports what applied). World thread. The work is the binder's from here on (run, queued, or destroyed).
+    KilnResult internal(uint32_t local, const KilnGateKey& key, void* work) {
+        const FrameFieldOps* extra = field_ops(local);
+        if (!work) return KILN_ERR_INVALID_ARGUMENT;
+        if (!extra || !extra->submit || !extra->destroy) {
+            if (extra && extra->destroy) extra->destroy(extra->user, work);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        settle_world();
+        std::unique_ptr<Pending> p(new Pending{this, local, 0, 0, 0, key, 0, 0, extra, work});
+        if (!cell_waiting(*p)) {
+            KilnGateResult now{};
+            now.size = sizeof now;
+            if (extra->write_now && extra->write_now(extra->user, p->work, &now)) {
+                writes_.fetch_add(1, std::memory_order_relaxed);
+                return KILN_OK;
+            }
+        }
+        KilnGateResult out{};
+        out.size = sizeof out;
+        enqueue(p.release(), &out);
+        return out.outcome == KILN_GATE_REFUSED ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    }
     uint64_t notes() const { return notes_.load(std::memory_order_relaxed); }
     uint64_t gate_writes() const { return writes_.load(std::memory_order_relaxed); }
 
@@ -361,6 +459,9 @@ private:
         KilnGateKey key;
         KilnOwner owner;
         uint32_t gen;  // the generation the key named (0: any)
+        const FrameFieldOps* extra = nullptr;
+        void* work = nullptr;
+        ~Pending() { if (extra && work && extra->destroy) extra->destroy(extra->user, work); }
     };
     struct Teleport {
         Binder* self;
@@ -407,9 +508,19 @@ private:
     }
     static int32_t KILN_CALL s_key_alive(void* u, const KilnGateKey* k) { return k && me(u)->alive(*k) ? 1 : 0; }
 
+    const FrameFieldOps* field_ops(uint32_t field) const {
+        for (const auto& extra : w_.value_fields) if (extra.field == field) return &extra;
+        return nullptr;
+    }
     static KilnResult KILN_CALL s_read(void* u, const KilnGateKey* k, uint32_t f, KilnContentValue* out) {
         Binder* b = me(u);
-        if (!k || !out || !is_value_field(f)) return KILN_ERR_INVALID_ARGUMENT;
+        if (!k || !out) return KILN_ERR_INVALID_ARGUMENT;
+        if (!is_value_field(f)) {
+            const auto* extra = b->field_ops(f);
+            if (!extra) return KILN_ERR_INVALID_ARGUMENT;
+            if (k->kind != KILN_GATE_KEY_ENTITY || !b->alive(*k)) return KILN_ERR_NOT_FOUND;
+            return extra->read ? extra->read(extra->user, k, out) : KILN_ERR_UNAVAILABLE;
+        }
         if (k->kind != KILN_GATE_KEY_ENTITY || !b->alive(*k)) return KILN_ERR_NOT_FOUND;
         uint32_t size = 0;
         const uint8_t* p = b->w_.transform(b->w_.user, static_cast<uint32_t>(k->a), &size);
@@ -434,11 +545,63 @@ private:
         std::snprintf(out->reason, sizeof out->reason, "%s", why.c_str());
     }
 
+    static KilnResult KILN_CALL s_owned_effect(void* u, const KilnGateKey* k, const KilnGateBindWrite* w,
+                                              const KilnGateBindEffect* effect, KilnGateResult* out) {
+        if (!k || !w || !effect || !out) return KILN_ERR_INVALID_ARGUMENT;
+        return me(u)->write_extra(k, w, effect, out);
+    }
+    static KilnResult KILN_CALL s_journal_json(void* u, const KilnGateKey* key, uint32_t field,
+                                              char* buf, size_t cap, size_t* len) {
+        const auto* extra = me(u)->field_ops(field);
+        return extra && extra->journal_json ? extra->journal_json(extra->user, key, buf, cap, len) : KILN_ERR_NOT_FOUND;
+    }
+    KilnResult write_extra(const KilnGateKey* key, const KilnGateBindWrite* w, const KilnGateBindEffect* effect,
+                          KilnGateResult* out) {
+        const auto* extra = field_ops(w->field);
+        if (!extra || !extra->prepare || !extra->destroy)
+            return refuse(out, KILN_GATE_REFUSED, "gate:read_only: not a writable frame field"), KILN_OK;
+        if (w->bind != KILN_GATE_BIND_ONCE && w->bind != KILN_GATE_BIND_HOLD && w->bind != KILN_GATE_BIND_REVERT)
+            return refuse(out, KILN_GATE_REFUSED, "gate:read_only: a frame field takes values (no layers, no inline holds)"), KILN_OK;
+        const bool no_memory = effect && (effect->flags & KILN_GATE_EFFECT_F_NO_MEMORY);
+        if (key->kind != KILN_GATE_KEY_ENTITY || (!no_memory && !alive(*key)))
+            return refuse(out, KILN_GATE_DROPPED, "gate:stale_key: " + key_text(*key) + " names no entity now"), KILN_OK;
+        // NO_MEMORY can arrive at a world boundary: backend metadata only, never drain the world-thread backlog here.
+        if (!no_memory) settle_world();
+        std::unique_ptr<Pending> p(new Pending{this, w->field, 0, w->ticket, w->step, *key, w->owner,
+                                               static_cast<uint32_t>(key->b), extra, nullptr});
+        const KilnResult rc = extra->prepare(extra->user, key, w, effect, &p->work, out);
+        if (rc != KILN_OK) {
+            if (out->outcome != KILN_GATE_REFUSED && out->outcome != KILN_GATE_DROPPED)
+                refuse(out, KILN_GATE_REFUSED, "gate:refused: frame field preparation failed (rc " + std::to_string(rc) + ")");
+            return KILN_OK;
+        }
+        if (!p->work || out->outcome == KILN_GATE_REFUSED || out->outcome == KILN_GATE_DROPPED) return KILN_OK;
+        if (no_memory)
+            return refuse(out, KILN_GATE_REFUSED, "gate:refused: frame invalidation cannot queue memory work"), KILN_OK;
+        // A newer revision must not run ahead of this cell's work still waiting for tracked-queue room.
+        // Other cells keep their synchronous path; this cell joins the shared FIFO until its older work runs.
+        if (!cell_waiting(*p) && extra->write_now && extra->write_now(extra->user, p->work, out)) {
+            writes_.fetch_add(1, std::memory_order_relaxed);
+            return KILN_OK;
+        }
+        return enqueue(p.release(), out);
+    }
+
+    // The cell still has older work waiting. All ai.target keys of one creature (internal b=0, generation, stamp)
+    // name the same physical selection/timer; other frame fields retain their original keyed-cell scheduling.
+    bool cell_waiting(const Pending& p) const {
+        for (const Pending* waiting : backlog_)
+            if (waiting->field == p.field && waiting->key.kind == p.key.kind && waiting->key.a == p.key.a &&
+                (p.field == kAiTarget || waiting->key.b == p.key.b))
+                return true;
+        return false;
+    }
+
     // ONCE (the turn's composed value), HOLD (a hold re-applied), REVERT (a removal): one tracked write of the field
     static KilnResult KILN_CALL s_write(void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) {
         Binder* b = me(u);
         if (!k || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
-        if (!is_value_field(w->field)) return refuse(out, KILN_GATE_REFUSED, "gate:read_only: not a writable frame field"), KILN_OK;
+        if (!is_value_field(w->field)) return b->write_extra(k, w, nullptr, out);
         if (w->bind != KILN_GATE_BIND_ONCE && w->bind != KILN_GATE_BIND_HOLD && w->bind != KILN_GATE_BIND_REVERT)
             return refuse(out, KILN_GATE_REFUSED, "gate:read_only: a frame field takes values (no layers, no inline holds)"), KILN_OK;
         if (k->kind != KILN_GATE_KEY_ENTITY) return refuse(out, KILN_GATE_REFUSED, "gate:no_key: a frame value is an entity's (e:<id>)"), KILN_OK;
@@ -460,26 +623,41 @@ private:
             }
         }
         auto* p = new Pending{b, w->field, v, w->ticket, w->step, *k, w->owner, static_cast<uint32_t>(k->b)};
+        return b->enqueue(p, out);
+    }
+    // Both field kinds use exactly the same backlog, share and FIFO.
+    KilnResult enqueue(Pending* p, KilnGateResult* out) {
+        const uint64_t ticket = p->ticket;
         // in order behind writes that wait for room, and within the binder's share of kiln.world's tracked writes
-        b->settle_world();
+        settle_world();
         KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
-        if (b->backlog_.empty() && b->inflight_ < kTrackedShare) rc = b->submit(p);
+        if (backlog_.empty() && inflight_ < kTrackedShare) rc = submit(p);
         if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
-            if (b->backlog_.size() >= kBacklogMax) {
+            if (backlog_.size() >= kBacklogMax) {
                 delete p;
                 return refuse(out, KILN_GATE_REFUSED, "gate:queue_full: 65,536 frame writes wait for kiln.world's tracked writes"), KILN_OK;
             }
-            b->backlog_.push_back(p);
+            backlog_.push_back(p);
         } else if (rc != KILN_OK) {
             delete p;
             return refuse(out, KILN_GATE_REFUSED, "gate:refused: kiln.world took no tracked write now (rc " + std::to_string(rc) + ")"), KILN_OK;
         }
         // a write with a ticket answers when the write ran (a later Pre); a hold's or a removal's own has none
-        out->outcome = w->ticket ? KILN_GATE_PENDING : KILN_GATE_APPLIED;
+        out->outcome = ticket ? KILN_GATE_PENDING : KILN_GATE_APPLIED;
         return KILN_OK;
     }
     // one tracked write to kiln.world (world thread); KILN_ERR_BUFFER_TOO_SMALL: no room now (it stays the caller's)
     KilnResult submit(Pending* p) {
+        if (p->extra) {
+            const auto* extra = p->extra;
+            if (!extra->submit) return KILN_ERR_UNAVAILABLE;
+            // Count before submission: an additional backend may deliver its typed receipt inline.
+            ++inflight_;
+            const KilnResult rc = extra->submit(extra->user, p->work, &s_field_done, p);
+            if (rc != KILN_OK) --inflight_;
+            else writes_.fetch_add(1, std::memory_order_relaxed);
+            return rc;
+        }
         const KilnResult rc = w_.submit(w_.user, static_cast<uint32_t>(p->key.a), &s_change, &s_done, p);
         if (rc == KILN_OK) {
             ++inflight_;
@@ -552,6 +730,21 @@ private:
         delete p;
     }
 
+    // Extra fields deliver typed Gate receipts, not whole CurrentTransform bytes. Never pass identity through double.
+    static void s_field_done(const KilnGateResult* result, void* user) {
+        auto* p = static_cast<Pending*>(user);
+        Binder* b = p->self;
+        if (b->inflight_) --b->inflight_;
+        if (p->ticket && b->gate_) {
+            KilnGateResult g{};
+            if (result) g = *result;
+            else refuse(&g, KILN_GATE_DROPPED, "gate:stale_key: the frame field work was dropped");
+            g.size = sizeof g, g.ticket = p->ticket, g.step = p->step, g.field = b->field(p->field);
+            b->gate_->complete(p->ticket, &g);
+        }
+        delete p;
+    }
+
     static KilnResult KILN_CALL s_action(void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult* out) {
         return me(u)->table_.dispatch(k, w, out);
     }
@@ -615,6 +808,7 @@ private:
 
     FrameWorld w_;
     kiln::gate::actions::Table table_;
+    std::string ai_target_reason_;  // descriptor storage: must outlive registration
     std::vector<KilnGateFieldDesc> fields_;
     KilnGateKindDesc desc_{};
     KilnGateFrameBackend backend_{};

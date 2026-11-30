@@ -7,9 +7,10 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>Per-frame values of live entities through the Gate: <c>frame[e:4711].transform.scale.x</c>. A write is a tracked
-/// write of the entity's CurrentTransform in the next step (its mod must list <c>CurrentTransform</c> under
-/// <c>"writes"</c>); a hold is re-applied after the game's programs every step. Reads on the tick thread are live.</summary>
+/// <summary>Per-frame values of live entities through the Gate: <c>frame[e:4711].transform.scale.x</c>,
+/// <c>frame[e:4711].ai.target</c>. A transform write is a tracked write of the entity's CurrentTransform in the next step
+/// (its mod must list <c>CurrentTransform</c> under <c>"writes"</c>); a hold is re-applied after the game's programs every
+/// step. Reads on the tick thread are live.</summary>
 [Experimental("KILNX032")]
 public static class FrameState
 {
@@ -40,6 +41,21 @@ public static class FrameState
             /// <summary>Z in metres.</summary>
             public static readonly GateField<double> Z = new(Name, "transform.position.z", GateSpace.Frame);
         }
+    }
+
+    /// <summary>A creature's AI target. Since 0.2.0-dev.32.2.</summary>
+    public static class Ai
+    {
+        /// <summary>The creature the AI fights now (<see cref="EntityId.None"/>: none). Readable; a write is
+        /// <see cref="GateOp.Set"/> only and selects that target once (<see cref="EntityId.None"/> drops the current
+        /// selection once: it does not make the creature forget every threat, and it is not a shield); a hold is
+        /// <see cref="GateHoldKind.Pin"/> only and re-selects the target after the game's programs every step, keeping the
+        /// game from switching away while it lasts (it cannot undo an attack the creature already started in that step).
+        /// Several mods' pins share one hold of the game's target switching: releasing one never lets go of another's.
+        /// Kiln.Combat's shelter and <c>CreatureRef.PreferTarget</c> write the same field and are journaled with it. Writes
+        /// and holds are tracked writes of the server world (the next step); refused <c>gate:unmapped</c> on a build where
+        /// kiln.world cannot write them. Since 0.2.0-dev.32.2.</summary>
+        public static readonly GateField<EntityId> Target = new(Name, "ai.target", GateSpace.Frame);
     }
 
     /// <summary>The declared Kiln programs' write slots (<c>frame[world].programSlots</c>, JSON): program, mod, who, writes,

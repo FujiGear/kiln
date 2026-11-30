@@ -7,12 +7,523 @@
 // stale keys, unproven position fields, the old write paths noted under their owner, the teleport action with its receipt,
 // and the program slots' read. Run by test-gate-frame.sh (ASan/UBSan).
 #include <algorithm>
+#include <nlohmann/json.hpp>
 
 #include "gate_frame_fakes.h"
 
 using namespace gfx;
 
 namespace {
+
+uint64_t put_extra(Fixture& f, KilnOwner owner, uint32_t entity, int64_t value) {
+    auto w = wr(f.b->field(FakeExtraField::kField), Creatures::key(entity), vi(value));
+    w.source = ks("synthetic source");
+    uint64_t ticket = 0;
+    f.g->write(owner, &w, &ticket);
+    return ticket;
+}
+
+void test_extra_frame_field_dispatch() {
+    FakeExtraField extra;
+    Fixture f({}, &extra);
+    const auto owner = f.mod("integer");
+    const auto key = Creatures::key(11);
+    const int64_t exact = (1ll << 60) + 123;
+    extra.values[11] = exact;
+    KilnContentValue read{};
+    check(f.g->read(owner, f.b->field(FakeExtraField::kField), &key, &read) == KILN_OK &&
+          read.type == KILN_CV_INT && read.i == exact && f.world.transform_reads == 0,
+          "test_extra_frame_field_dispatch: typed integer read never accesses transform");
+    f.world.writable = false;  // transform mapping is independent of the extra backend
+    const auto ticket = put_extra(f, owner, 11, exact + 2);
+    f.tick();
+    check(res(*f.g, ticket).outcome == KILN_GATE_PENDING && extra.values[11] == exact + 2 &&
+          extra.prepared == 1 && extra.destroyed == 0 && f.world.writable_checks == 0,
+          "test_extra_frame_field_dispatch: prepare and submit without transform writable or numeric conversion");
+    f.tick();
+    const auto result = res(*f.g, ticket);
+    check(result.outcome == KILN_GATE_APPLIED && result.before.type == KILN_CV_INT && result.before.i == exact &&
+          result.after.type == KILN_CV_INT && result.after.i == exact + 2 && extra.destroyed == 1,
+          "test_extra_frame_field_dispatch: actual typed completion reaches the core and destroys work once");
+    const auto before_reads = extra.reads;
+    const auto stale = Creatures::key(11, 2);
+    check(f.b->desc().read(f.b->desc().user, &stale, FakeExtraField::kField, &read) == KILN_ERR_NOT_FOUND &&
+          extra.reads == before_reads, "test_extra_frame_field_dispatch: stale key refused before extra read");
+    extra.immediate = true;
+    const auto now = put_extra(f, owner, 11, exact + 4);
+    f.tick();
+    check(res(*f.g, now).outcome == KILN_GATE_APPLIED && extra.values[11] == exact + 4 &&
+          extra.prepared == 2 && extra.destroyed == 2 && f.world.queued.empty(),
+          "test_extra_frame_field_dispatch: immediate typed write with a ticket finishes synchronously");
+    extra.immediate = false;
+    extra.refuse_prepare = true;
+    const auto refused = put_extra(f, owner, 11, exact + 6);
+    f.tick();
+    check(res(*f.g, refused).outcome == KILN_GATE_REFUSED && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_dispatch: prepare refusal allocates and queues nothing");
+    extra.refuse_prepare = false;
+    extra.submit_result = KILN_ERR_UNAVAILABLE;
+    const auto not_submitted = put_extra(f, owner, 11, exact + 6);
+    f.tick();
+    check(res(*f.g, not_submitted).outcome == KILN_GATE_REFUSED && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_dispatch: submit refusal destroys prepared work");
+    extra.submit_result = KILN_OK;
+    extra.submit_inline = true;
+    const auto inline_ticket = put_extra(f, owner, 11, exact + 8);
+    f.tick();
+    const auto inline_result = res(*f.g, inline_ticket);
+    check(inline_result.outcome == KILN_GATE_APPLIED && inline_result.after.i == exact + 8 &&
+          f.b->inflight() == 0 && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_dispatch: inline typed completion keeps share and work lifetime correct");
+    extra.submit_inline = false;
+    const auto& desc = f.b->desc();
+    check(desc.owned_effect != nullptr && desc.journal_json != nullptr,
+          "test_extra_frame_field_dispatch: owned and journal callbacks route to extra ops");
+    if (desc.owned_effect) {
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_HOLD, w.field = FakeExtraField::kField, w.source = ks("causal source");
+        w.value = vi(exact + 6);
+        KilnGateEffectHold hold{};
+        hold.mod = ks("claim owner");
+        KilnGateBindEffect e{};
+        e.size = sizeof e, e.event = KILN_GATE_EFFECT_KEY_GONE, e.flags = KILN_GATE_EFFECT_F_NO_MEMORY;
+        e.session = 77, e.mod = ks("causal mod"), e.holds = &hold, e.hold_count = 1;
+        KilnGateResult out{};
+        out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+        const auto prepared = extra.prepared;
+        desc.owned_effect(desc.user, &stale, &w, &e, &out);
+        check(out.outcome == KILN_GATE_APPLIED && extra.prepared == prepared && !extra.seen.empty() &&
+              extra.seen.back().event == KILN_GATE_EFFECT_KEY_GONE && extra.seen.back().session == 77 &&
+              extra.seen.back().mod == "causal mod" && extra.seen.back().source == "causal source" &&
+              extra.seen.back().mods == std::vector<std::string>{"claim owner"},
+              "test_extra_frame_field_dispatch: metadata-only owned work passes full borrowed effect without touching a stale key");
+    } else check(false, "test_extra_frame_field_dispatch: metadata-only owned work passes full borrowed effect without touching a stale key");
+    char json[80] = {};
+    size_t length = 0;
+    check(desc.journal_json && desc.journal_json(desc.user, &key, FakeExtraField::kField, json, sizeof json, &length) == KILN_OK &&
+          std::string(json) == R"({"synthetic":true})", "test_extra_frame_field_dispatch: backend journal evidence is forwarded");
+    check(desc.field_count == GF::kFieldCount && GF::kTeleport == 8 && !GF::is_value_field(FakeExtraField::kField),
+          "test_extra_frame_field_dispatch: production descriptors and transform codec remain unchanged");
+}
+
+void test_extra_frame_field_shared_backlog() {
+    FakeExtraField extra;
+    Fixture f({}, &extra);
+    f.world.max_open = 4096;
+    f.world.per_step = 512;
+    const auto owner = f.mod("mixed");
+    std::vector<uint64_t> tickets;
+    for (uint32_t entity = 1000; entity < 1600; ++entity) {
+        f.world.spawn(entity);
+        extra.values[entity] = 1;
+        tickets.push_back(entity % 2 ? put_extra(f, owner, entity, 17) : f.put(owner, GF::kScaleX, entity, 2));
+    }
+    f.tick();
+    check(f.b->inflight() == 512 && f.b->waiting() == 88 && f.world.submitted_entities.size() == 512 && extra.prepared == 300,
+          "test_extra_frame_field_shared_backlog: mixed fields share one 512 inflight allowance and one backlog");
+    f.tick();
+    bool fifo = f.world.submitted_entities.size() == 600;
+    for (size_t i = 0; i < f.world.submitted_entities.size(); ++i) fifo &= f.world.submitted_entities[i] == 1000 + i;
+    check(fifo && f.b->inflight() == 88 && f.b->waiting() == 0,
+          "test_extra_frame_field_shared_backlog: mixed field submission preserves shared FIFO");
+    f.tick();
+    bool all = true;
+    for (auto t : tickets) all &= res(*f.g, t).outcome == KILN_GATE_APPLIED;
+    check(all && f.b->inflight() == 0 && extra.prepared == extra.destroyed,
+          "test_extra_frame_field_shared_backlog: both field kinds complete and release the same share");
+    // A second burst leaves both queued and backlogged owned work when an any-thread world invalidation arrives.
+    for (uint32_t entity = 1000; entity < 1600; ++entity)
+        if (entity % 2) put_extra(f, owner, entity, 19); else f.put(owner, GF::kScaleX, entity, 3);
+    ++f.steps;
+    f.g->turn(KILN_WORLD_SERVER, f.steps);
+    const auto applied = extra.applied, destroyed = extra.destroyed;
+    bool metadata_done = false;
+    std::thread invalidate([&] {
+        f.b->world_changing();
+        const auto& desc = f.b->desc();
+        if (!desc.owned_effect) return;
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_HOLD, w.field = FakeExtraField::kField, w.source = ks("stop");
+        KilnGateBindEffect e{};
+        e.size = sizeof e, e.event = KILN_GATE_EFFECT_WORLD_END, e.flags = KILN_GATE_EFFECT_F_NO_MEMORY;
+        e.mod = ks("stopping");
+        const auto key = Creatures::key(11);
+        KilnGateResult out{};
+        out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+        desc.owned_effect(desc.user, &key, &w, &e, &out);
+        metadata_done = out.outcome == KILN_GATE_APPLIED;
+    });
+    invalidate.join();
+    check(extra.invalidations == 1 && extra.applied == applied && extra.destroyed == destroyed,
+          "test_extra_frame_field_shared_backlog: any-thread and NO_MEMORY invalidation leave work deferred");
+    check(metadata_done && f.b->waiting() == 88,
+          "test_extra_frame_field_shared_backlog: metadata-only invalidation cannot drain the world-thread backlog");
+    f.b->pre(++f.steps);
+    check(f.b->waiting() == 0 && extra.destroyed > destroyed,
+          "test_extra_frame_field_shared_backlog: stale backlog destroyed on the world thread");
+    f.world.stop();
+    check(f.b->inflight() == 0 && extra.prepared == extra.destroyed && extra.applied == applied,
+          "test_extra_frame_field_shared_backlog: stale inflight and backlog work destroyed exactly once without application");
+}
+
+void target_entities(Fixture& f) { for (uint32_t e : {100u, 200u, 300u, UINT32_MAX}) f.world.spawn(e); }
+void ticks(Fixture& f, int n = 6) { for (int i = 0; i < n; ++i) f.tick(); }
+
+void test_ai_target_same_cell_backlog_order() {
+    Fixture f;
+    target_entities(f);
+    f.world.max_open = 1;
+    f.put(f.mod("filler"), GF::kScaleX, 12, 3);
+    f.g->turn(KILN_WORLD_SERVER, ++f.steps);  // fill the tracked queue without running its update
+    const auto& desc = f.b->desc();
+    auto apply = [&](uint32_t entity, int64_t value) {
+        const auto key = Creatures::key(entity, f.world.ents.at(entity).gen);
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_ONCE, w.field = GF::kAiTarget, w.step = f.steps;
+        w.value = vi(value), w.source = ks("backlog order");
+        KilnGateBindEffect e{};
+        e.size = sizeof e, e.event = KILN_GATE_EFFECT_APPLY, e.flags = KILN_GATE_EFFECT_F_WRITE_SCALAR;
+        e.session = f.world.session, e.mod = ks("backlogged target"), e.expected = vi(0);
+        KilnGateResult out{};
+        out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+        desc.owned_effect(desc.user, &key, &w, &e, &out);
+        return out;
+    };
+    apply(11, 100);
+    check(f.b->waiting() == 1 && f.world.target(11) == 0,
+          "test_ai_target_same_cell_backlog_order: older pair waits behind the full tracked queue");
+    f.world.in_writes = true;
+    const auto newer = apply(11, 200);
+    check(newer.outcome == KILN_GATE_APPLIED && f.b->waiting() == 2 && f.world.target(11) == 0 &&
+          f.world.target_now_writes == 0,
+          "test_ai_target_same_cell_backlog_order: a newer revision cannot run synchronously ahead of its backlogged cell");
+    apply(12, 300);
+    check(f.world.target(12) == 300 && f.world.target_now_writes == 1,
+          "test_ai_target_same_cell_backlog_order: unrelated cells retain synchronous pair writes");
+    f.world.in_writes = false;
+    f.world.step();
+    f.world.pre();
+    f.b->pre(++f.steps);
+    f.world.step();
+    check(f.world.target(11) == 100 && f.b->waiting() == 1,
+          "test_ai_target_same_cell_backlog_order: the older pair physically applies first");
+    f.world.pre();
+    f.b->pre(++f.steps);
+    f.world.step();
+    check(f.world.target(11) == 200 && f.b->waiting() == 0,
+          "test_ai_target_same_cell_backlog_order: the newer pair physically applies second");
+    f.world.pre();
+    check(f.b->inflight() == 0,
+          "test_ai_target_same_cell_backlog_order: ordered receipts release all tracked work");
+}
+
+void test_ai_target_field_contract() {
+    Fixture f; target_entities(f); const auto m = f.mod("target-contract");
+    KilnGateField field{}; field.size = sizeof field; KilnGateKey key{};
+    const auto resolved = f.g->resolve(ks("frame[e:11.1].ai.target"), &field, &key);
+    check(resolved == KILN_OK && field.id == f.b->field(GF::kAiTarget) && key.a == 11 && key.b == 1 &&
+          field.type == KILN_REGISTRY_TYPE_INT && field.space == KILN_GATE_SPACE_FRAME,
+          "test_ai_target_field_contract: exact frame ref resolves to an integer entity field");
+    check(field.holds == (1u << KILN_GATE_PIN) && field.cadence == KILN_GATE_CADENCE_STEP &&
+          field.side == KILN_SIDE_SERVER && field.world_kind == KILN_WORLD_SERVER &&
+          (field.flags & KILN_GATE_F_HOLD_STEP_LIMIT) && !(field.flags & (KILN_GATE_F_SAVED | KILN_GATE_F_CLIENT_OWNED |
+             KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS)),
+          "test_ai_target_field_contract: PIN/STEP/server metadata and public flags are exact");
+    const auto& d = f.b->desc();
+    const bool present = d.field_count == 10 && GF::kAiTarget == 9 && GF::kTeleport == 8;
+    check(present && d.fields[GF::kAiTarget].min == 0 && d.fields[GF::kAiTarget].max == 4294967295.0 &&
+          d.fields[GF::kAiTarget].save == KILN_GATE_SAVE_SESSION &&
+          d.fields[GF::kAiTarget].flags == (KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_F_HOLD_STEP_LIMIT) &&
+          d.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS && (d.flags & KILN_GATE_KIND_NO_SAVE),
+          "test_ai_target_field_contract: descriptor has exact bounds, private flags, session policy and hold point");
+    const auto reads = f.world.target_reads, life = f.world.target_life_reads, marks = f.world.target_marks;
+    for (uint32_t op : {KILN_GATE_OP_ADD, KILN_GATE_OP_MUL}) {
+        const auto r = res(*f.g, f.put_target(m, 11, vi(2), 0, op));
+        check(r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == "gate:not_exact: ai.target takes SET only",
+              "test_ai_target_field_contract: arithmetic is refused immediately with the exact reason");
+        uint64_t txn = 0, committed = 0; f.g->txn_begin(m, &txn);
+        const auto member = f.put_target(m, 11, vi(2), 0, op, 0, txn);
+        check(res(*f.g, member).outcome == KILN_GATE_REFUSED, "test_ai_target_field_contract: arithmetic cannot stage in a transaction");
+        f.g->txn_commit(m, txn, &committed);
+    }
+    for (auto value : {vi(-1), vi(4294967296ll)}) {
+        const auto r = res(*f.g, f.put_target(m, 11, value));
+        check(r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == "gate:range: ai.target takes 0..4294967295",
+              "test_ai_target_field_contract: integer bounds are enforced before application");
+    }
+    for (auto value : {vf(1.5), KilnContentValue{}}) {
+        const auto r = res(*f.g, f.put_target(m, 11, value));
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:not_exact"),
+              "test_ai_target_field_contract: fractions and CV_NONE are not entity identities");
+    }
+    for (uint32_t kind : {KILN_GATE_MIN, KILN_GATE_MAX, KILN_GATE_RANGE}) {
+        uint64_t ticket = 0; const auto handle = f.pin_target(m, 11, vi(200), &ticket, 0, kind);
+        const auto r = res(*f.g, ticket);
+        check(!handle && r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:no_hold: ai.target takes no"),
+              "test_ai_target_field_contract: MIN/MAX/RANGE are refused before allocating a hold");
+    }
+    for (uint32_t cadence : {KILN_GATE_CADENCE_CHANGE, KILN_GATE_CADENCE_INLINE}) {
+        uint64_t ticket = 0; const auto handle = f.pin_target(m, 11, vi(200), &ticket, 0, KILN_GATE_PIN, cadence);
+        const auto r = res(*f.g, ticket);
+        check(!handle && r.outcome == KILN_GATE_REFUSED && std::string(r.reason) == "gate:no_hold: ai.target has no such cadence (STEP, or its own)",
+              "test_ai_target_field_contract: only STEP cadence is admitted");
+    }
+    check(f.world.target_reads == reads && f.world.target_life_reads == life && f.world.target_marks == marks,
+          "test_ai_target_field_contract: refused requests do not enter the binder or touch components");
+    const auto max = f.put_target(m, 11, vi(UINT32_MAX)); ticks(f, 2);
+    const auto maximum = res(*f.g, max);
+    check(maximum.outcome == KILN_GATE_APPLIED && maximum.after.type == KILN_CV_INT && maximum.after.i == UINT32_MAX &&
+          f.world.target(11) == UINT32_MAX, "test_ai_target_field_contract: the full unsigned entity range stays integer-exact");
+    const auto none = f.put_target(m, 11, vi(0)); ticks(f, 2);
+    check(res(*f.g, none).outcome == KILN_GATE_APPLIED && f.world.target(11) == 0 && f.world.timer(11) == 0,
+          "test_ai_target_field_contract: integer zero is None, not CV_NONE and not a preference pin");
+    Fixture unavailable({}, nullptr, KILN_ERR_UNAVAILABLE);
+    const auto owner = unavailable.mod("unavailable"); field = {}; field.size = sizeof field;
+    unavailable.g->resolve(ks("frame[e:11].ai.target"), &field, nullptr);
+    const auto reason = GF::AiTargetDeclaration::refusal(KILN_ERR_UNAVAILABLE);
+    check(field.mapping == KILN_REGISTRY_UNMAPPED && std::string(field.reason) == reason &&
+          std::string(res(*unavailable.g, unavailable.put_target(owner, 11, vi(0))).reason) == reason,
+          "test_ai_target_field_contract: declaration failure is visible in resolve and immediate refusal");
+    const auto transform = unavailable.put(owner, GF::kScaleX, 11, 1.5); ticks(unavailable, 2);
+    check(res(*unavailable.g, transform).outcome == KILN_GATE_APPLIED && unavailable.world.get(11, GF::kScaleX) == 1.5,
+          "test_ai_target_field_contract: declaration failure does not gate transform writes");
+}
+
+void test_ai_target_pending_once_and_game_change() {
+    Fixture f; target_entities(f); const auto m = f.mod("target-once");
+    f.world.game_select(11, 100); f.world.game_timer(11, 17);
+    const auto ticket = f.put_target(m, 11, vi(200));
+    check(res(*f.g, ticket).outcome == KILN_GATE_QUEUED && f.world.target(11) == 100,
+          "test_ai_target_pending_once_and_game_change: once is queued without mutation at submission");
+    ++f.steps; f.world.pre(); f.b->pre(f.steps); f.g->turn(KILN_WORLD_SERVER, f.steps);
+    check(res(*f.g, ticket).outcome == KILN_GATE_PENDING && f.world.target(11) == 100 && f.world.target_pair_submitted == 1,
+          "test_ai_target_pending_once_and_game_change: real core hands one owned pair to the binder");
+    f.world.game_select(11, 300); f.world.step();
+    check(f.world.target(11) == 200 && f.world.timer(11) == 17 && f.target_backend->record_count(Creatures::key(11, 0)) == 0,
+          "test_ai_target_pending_once_and_game_change: pair applies after the game but is not promoted before receipt");
+    f.tick(); const auto r = res(*f.g, ticket);
+    check(r.outcome == KILN_GATE_APPLIED && r.before.type == KILN_CV_INT && r.before.i == 300 && r.after.type == KILN_CV_INT && r.after.i == 200,
+          "test_ai_target_pending_once_and_game_change: actual integer receipt reaches the core");
+    const auto j = journal(*f.g, "frame[e:11].ai.target");
+    check(has(j, "\"before\":300,\"after\":200") && has(j, "\"effects\":") && has(j, "\"actualBefore\":300"),
+          "test_ai_target_pending_once_and_game_change: ordinary and effect journals reconcile the actual receipt");
+    f.core.revoke(m); ticks(f, 8);
+    check(f.world.target(11) == 300 && f.world.timer(11) == 17,
+          "test_ai_target_pending_once_and_game_change: once removal restores the actual pre-application selection");
+    Fixture refused; target_entities(refused); const auto owner = refused.mod("mark-failure");
+    refused.world.target_fail_mark = GT::kAggro;
+    const auto failed = refused.put_target(owner, 11, vi(200)); ticks(refused, 2);
+    check(res(*refused.g, failed).outcome == KILN_GATE_REFUSED && refused.world.target(11) == 0 && refused.world.timer(11) == 0 &&
+          refused.target_backend->record_count(Creatures::key(11, 0)) == 0,
+          "test_ai_target_pending_once_and_game_change: failed second mark never half-applies or promotes an effect");
+}
+
+void test_ai_target_equal_pin_and_timer_release() {
+    Fixture f; target_entities(f); const auto a = f.mod("pin-a"), b = f.mod("pin-b");
+    f.world.game_select(11, 200); f.world.game_timer(11, 17); const auto counter = f.world.target_counter(11);
+    uint64_t ta = 0; const auto ha = f.pin_target(a, 11, vi(200), &ta); ticks(f, 3);
+    check(ha && res(*f.g, ta).outcome == KILN_GATE_APPLIED && f.world.target(11) == 200 && f.world.timer(11) == INT64_MAX,
+          "test_ai_target_equal_pin_and_timer_release: equal scalar still arms preference through the real lifecycle");
+    ticks(f, 3);
+    check(f.world.target_counter(11) == counter, "test_ai_target_equal_pin_and_timer_release: equal checks do not fabricate selection transitions");
+    uint64_t tb = 0; const auto hb = f.pin_target(b, 11, vi(200), &tb); ticks(f, 6);
+    const auto j = journal(*f.g, "frame[e:11].ai.target");
+    check(hb && res(*f.g, tb).outcome == KILN_GATE_APPLIED && has(j, "pin-a") && has(j, "pin-b") && has(j, "\"effects\":"),
+          "test_ai_target_equal_pin_and_timer_release: both equal-valued owners appear in ordinary and effect evidence");
+    f.g->release(a, ha, KILN_GATE_REMOVAL_REVERT); ticks(f, 6);
+    check(f.world.timer(11) == INT64_MAX && f.world.target(11) == 200,
+          "test_ai_target_equal_pin_and_timer_release: ending one claim cannot disarm the other");
+    f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT); ticks(f, 8);
+    check(f.world.target(11) == 200 && f.world.timer(11) == 0 && f.world.target_counter(11) == counter,
+          "test_ai_target_equal_pin_and_timer_release: last timer-only release disarms without a scalar restore or counter rewind");
+}
+
+void test_ai_target_owner_removal_keep_drift_reload() {
+    for (uint32_t removal : {KILN_GATE_REMOVAL_REVERT, KILN_GATE_REMOVAL_KEEP}) {
+        Fixture f; target_entities(f); const auto m = f.mod("removed");
+        f.world.game_timer(11, 17); f.pin_target(m, 11, vi(200), nullptr, removal); ticks(f, 3);
+        f.world.ents[11].selected[0x200] = 0x77; f.world.ents[11].aggro[0xa10] = 0x66;
+        const auto reads = f.world.target_reads, life = f.world.target_life_reads, marks = f.world.target_marks;
+        std::thread revoke([&] { f.core.revoke(m); }); revoke.join();
+        check(f.world.target_reads == reads && f.world.target_life_reads == life && f.world.target_marks == marks,
+              "test_ai_target_owner_removal_keep_drift_reload: any-thread revoke does not touch game memory");
+        ticks(f, 8);
+        check(f.world.target(11) == (removal == KILN_GATE_REMOVAL_KEEP ? 200u : 0u) && f.world.timer(11) == 0 &&
+              f.world.ents[11].selected[0x200] == 0x77 && f.world.ents[11].aggro[0xa10] == 0x66,
+              "test_ai_target_owner_removal_keep_drift_reload: REVERT/KEEP selection policy and timer cleanup preserve unrelated spans");
+        check(has(report(*f.g), removal == KILN_GATE_REMOVAL_KEEP ? "removed: kept" : "removed: reverted"),
+              "test_ai_target_owner_removal_keep_drift_reload: completion retains the requested terminal meaning");
+    }
+    {
+        Fixture f; target_entities(f); const auto m = f.mod("drift"); f.pin_target(m, 11, vi(200)); ticks(f, 3);
+        f.core.revoke(m); f.tick(); f.world.game_timer(11, 44); ticks(f, 8);
+        check(f.world.target(11) == 200 && f.world.timer(11) == 44 && has(report(*f.g), "drifted"),
+              "test_ai_target_owner_removal_keep_drift_reload: dependency drift is kept, not reported reverted");
+    }
+    {
+        Fixture f; target_entities(f); const auto old = f.mod("reload"); const auto before = f.world.target_counter(11);
+        const auto h1 = f.pin_target(old, 11, vi(200)); ticks(f, 3);
+        f.g->mod_reload(ks("reload"), KILN_GATE_RELOAD_BEGIN); f.core.revoke(old); ticks(f, 4);
+        check(f.world.target(11) == 200 && f.world.timer(11) == INT64_MAX,
+              "test_ai_target_owner_removal_keep_drift_reload: ordinary reload grace keeps the physical effect armed");
+        const auto fresh = f.mod("reload"); const auto h2 = f.pin_target(fresh, 11, vi(200)); ticks(f, 6);
+        f.g->mod_reload(ks("reload"), KILN_GATE_RELOAD_END); ticks(f, 3);
+        const auto j = journal(*f.g, "frame[e:11].ai.target");
+        check(h1 && h2 && h1 != h2 && f.world.timer(11) == INT64_MAX && f.world.target_counter(11) == static_cast<uint16_t>(before + 1) &&
+              has(j, "\"claim\":" + std::to_string(h2)),
+              "test_ai_target_owner_removal_keep_drift_reload: same-mod replacement transfers the claim without a transient disarm");
+        f.g->release(fresh, h2, KILN_GATE_REMOVAL_REVERT); ticks(f, 8);
+        check(f.world.target(11) == 0 && f.world.timer(11) == 0,
+              "test_ai_target_owner_removal_keep_drift_reload: replacement owns the eventual cleanup");
+    }
+}
+
+// ai.target step 4: Kiln's own writers (kiln.internal.world.aitarget) through the binder, with the real Gate core
+GT::Backend::Sheltered sheltered_by(uint32_t entity, std::vector<std::pair<uint64_t, KilnOwner>> claims) {
+    GT::Backend::Sheltered s;
+    s.entity = entity;
+    for (auto [hold, owner] : claims) {
+        GT::Backend::ShelterClaim c;
+        c.hold = hold, c.owner = owner;
+        s.claims.push_back(c);
+    }
+    return s;
+}
+KilnResult forget_through(Fixture& f, KilnOwner service, uint32_t creature, std::vector<GT::Backend::Sheltered> list) {
+    void* work = nullptr;
+    std::string why;
+    const KilnResult rc = f.target_backend->forget(service, creature, std::move(list), "Combat.Shelter", nullptr, nullptr, &work, &why);
+    if (rc != KILN_OK || !work) return rc;
+    return f.b->internal(GF::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
+uint32_t slot_entity(Fixture& f, uint32_t e, int slot) {
+    uint32_t id = 0;
+    std::memcpy(&id, f.world.ents[e].aggro.data() + AT::kTargetsOffset + slot * AT::kTargetStride + AT::kTargetEntityIdOffset, 4);
+    return id;
+}
+void test_ai_target_internal_forget_noted_keep() {
+    Fixture f; target_entities(f);
+    const auto a = f.mod("shelter-a"), b = f.mod("shelter-b"), combat = f.core.make("service:kiln-combat");
+    f.world.game_select(11, 200);
+    f.world.game_timer(11, 17);
+    const uint32_t player = 200;
+    std::memcpy(f.world.ents[11].aggro.data() + AT::kTargetsOffset + AT::kTargetEntityIdOffset, &player, 4);
+    const auto counter = f.world.target_counter(11);
+    check(forget_through(f, combat, 11, {sheltered_by(200, {{1, a}, {2, b}})}) == KILN_OK && f.world.target(11) == 200 &&
+              slot_entity(f, 11, 0) == 200,
+          "test_ai_target_internal_forget_noted_keep: the shelter's forget is queued, nothing is written at submission");
+    ticks(f, 3);
+    check(f.world.target(11) == 0 && slot_entity(f, 11, 0) == 0 && f.world.timer(11) == 0 &&
+              f.world.target_counter(11) == static_cast<uint16_t>(counter + 1),
+          "test_ai_target_internal_forget_noted_keep: it applies through the binder's tracked pair write");
+    const auto j = journal(*f.g, "frame[e:11].ai.target");
+    check(has(j, "shelter-a") && has(j, "shelter-b") && has(j, "\"removal\":\"keep\"") && !has(j, "\"removal\":\"revert\"") &&
+              has(j, "\"via\":\"shelter\"") && has(j, "\"label\":\"Combat.Shelter\""),
+          "test_ai_target_internal_forget_noted_keep: each claim owner's note is a ONCE row with removal KEEP beside the one "
+          "recorded effect");
+    f.world.game_select(11, 200);  // sheltering ended: the game picks the player again
+    const auto marks = f.world.target_marks;
+    f.core.revoke(a);
+    ticks(f, 8);
+    check(f.world.target(11) == 200 && f.world.target_marks == marks &&
+              has(report(*f.g), R"({"mod":"shelter-a","ref":"frame[e:11].ai.target","outcome":"kept")"),
+          "test_ai_target_internal_forget_noted_keep: an owner's removal keeps (no restore, no target none, no write)");
+}
+
+KilnResult prefer_through(Fixture& f, KilnOwner owner, uint32_t creature, uint32_t target, bool release = false) {
+    void* work = nullptr;
+    std::string why;
+    const KilnResult rc = release ? f.target_backend->prefer_release(owner, creature, "CreatureRef.PreferTarget", &work)
+                                  : f.target_backend->prefer(owner, creature, target, "CreatureRef.PreferTarget", &work, &why);
+    if (rc != KILN_OK || !work) return rc;
+    return f.b->internal(GF::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
+void test_ai_target_internal_backlog_key_aliases() {
+    Fixture f; target_entities(f);
+    const auto owner = f.mod("ordered-preferrer");
+    f.world.max_open = 1;
+    f.put(f.mod("filler"), GF::kScaleX, 12, 3);
+    f.g->turn(KILN_WORLD_SERVER, ++f.steps);
+    prefer_through(f, owner, 11, 200);  // internal work uses key b = 0, waiting behind the full tracked queue
+    check(f.b->waiting() == 1 && f.world.target(11) == 0,
+          "test_ai_target_internal_backlog_key_aliases: the older internal preference waits in the common backlog");
+    const auto key = Creatures::key(11, f.world.ents.at(11).gen);  // a Gate key of that same creature with a generation
+    KilnGateBindWrite w{};
+    w.bind = KILN_GATE_BIND_ONCE, w.field = GF::kAiTarget, w.step = f.steps;
+    w.value = vi(300), w.source = ks("ordered Gate write");
+    KilnGateBindEffect e{};
+    e.size = sizeof e, e.event = KILN_GATE_EFFECT_APPLY, e.flags = KILN_GATE_EFFECT_F_WRITE_SCALAR;
+    e.session = f.world.session, e.mod = ks("ordered-gate"), e.expected = vi(0);
+    KilnGateResult out{};
+    out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+    f.world.in_writes = true;
+    const auto& d = f.b->desc();
+    d.owned_effect(d.user, &key, &w, &e, &out);
+    check(f.world.target(11) == 0 && f.b->waiting() == 2,
+          "test_ai_target_internal_backlog_key_aliases: a generation key cannot bypass older unversioned work of its creature");
+    f.world.in_writes = false;
+    ticks(f, 8);
+    check(f.world.target(11) == 300,
+          "test_ai_target_internal_backlog_key_aliases: the newer Gate write applies after the older internal preference");
+}
+
+void test_ai_target_internal_prefer_noted_keep() {
+    Fixture f; target_entities(f);
+    const auto m = f.mod("preferrer");
+    f.world.game_select(11, 100);
+    f.world.game_timer(11, 17);
+    check(prefer_through(f, m, 11, 200) == KILN_OK && f.world.target(11) == 100,
+          "test_ai_target_internal_prefer_noted_keep: PreferTarget's claim is queued, nothing is written at submission");
+    ticks(f, 3);
+    check(f.world.target(11) == 200 && f.world.timer(11) == INT64_MAX,
+          "test_ai_target_internal_prefer_noted_keep: it applies through the binder's tracked pair write");
+    const auto j = journal(*f.g, "frame[e:11].ai.target");
+    check(has(j, "preferrer") && has(j, "\"removal\":\"keep\"") && has(j, "\"via\":\"prefer\"") &&
+              has(j, "\"label\":\"CreatureRef.PreferTarget\""),
+          "test_ai_target_internal_prefer_noted_keep: the calling mod's note is a ONCE row with removal KEEP");
+    // the owner's removal: kiln.creatures releases its claim (the selection stays), the Gate keeps its row
+    check(prefer_through(f, m, 11, 0, true) == KILN_OK, "test_ai_target_internal_prefer_noted_keep: release accepted");
+    f.core.revoke(m);
+    ticks(f, 8);
+    check(f.world.target(11) == 200 && f.world.timer(11) == 0 &&
+              has(report(*f.g), R"({"mod":"preferrer","ref":"frame[e:11].ai.target","outcome":"kept")"),
+          "test_ai_target_internal_prefer_noted_keep: the owner's removal keeps the selection and lets the timer go");
+}
+
+void test_ai_target_after_programs_and_world_change() {
+    {
+        Fixture f; target_entities(f); const auto m = f.mod("after-programs"); const auto h = f.pin_target(m, 11, vi(200)); ticks(f, 3);
+        f.world.game_target_entity = 11; f.world.game_target_value = 300;
+        int held = 0; for (int i = 0; i < 4; ++i) { f.tick(); held += f.world.target(11) == 200 && f.world.timer(11) == INT64_MAX; }
+        check(h && held == 4 && !f.b->pre_fallback(), "test_ai_target_after_programs_and_world_change: game overwrites are reasserted after programs every step");
+        f.world.game_target_entity = 0; f.g->release(m, h, KILN_GATE_REMOVAL_REVERT); ticks(f, 8);
+        if (f.world.target(11) != 300 || f.world.timer(11) != 0) {
+            const auto evidence = nlohmann::json::parse(journal(*f.g, "frame[e:11].ai.target"), nullptr, false);
+            std::fprintf(stderr, "queued hold removal: expected target=300/timer=0, actual target=%u/timer=%lld\nreceipt evidence: %s\n",
+                         f.world.target(11), static_cast<long long>(f.world.timer(11)), evidence.dump().c_str());
+        }
+        check(f.world.target(11) == 300 && f.world.timer(11) == 0,
+              "test_ai_target_after_programs_and_world_change: removal restores the actual game value beneath queued hold reassertions");
+    }
+    {
+        Fixture f; target_entities(f); const auto m = f.mod("fallback"); f.world.worker_holds = true;
+        f.world.game_target_entity = 11; f.world.game_target_value = 300; const auto h = f.pin_target(m, 11, vi(200)); ticks(f, 6);
+        check(h && f.b->pre_fallback() && f.world.target(11) == 200 && f.world.timer(11) == INT64_MAX,
+              "test_ai_target_after_programs_and_world_change: wrong-thread hold point selects the existing documented Pre fallback");
+    }
+    {
+        Fixture f; target_entities(f); const auto m = f.mod("new-world");
+        const auto ticket = f.put_target(m, 11, vi(200)); ++f.steps; f.g->turn(KILN_WORLD_SERVER, f.steps);
+        f.g->world_stopping(KILN_WORLD_SERVER); f.b->world_changing(); f.world.stop();
+        f.world.session = 2; f.world.spawn(11, 1.0, 2); f.g->world_started(KILN_WORLD_SERVER, f.world.session); ticks(f, 3);
+        const auto old = res(*f.g, ticket);
+        check(old.outcome == KILN_GATE_DROPPED && f.world.target(11) == 0 && f.world.timer(11) == 0,
+              "test_ai_target_after_programs_and_world_change: old queued work cannot select or disarm in the next world");
+        const auto fresh = f.put_target(m, 11, vi(300)); ticks(f, 2);
+        check(res(*f.g, fresh).outcome == KILN_GATE_APPLIED && f.world.target(11) == 300,
+              "test_ai_target_after_programs_and_world_change: new world accepts fresh work independent of stale receipts");
+    }
+}
 
 void test_reads_and_budget() {
     kiln::gate::Config cfg;
@@ -154,9 +665,11 @@ void test_entity_ref_keys() {
     const uint64_t t2 = f.put(a, GF::kScaleX, 5000, 3.0, s1);
     f.tick();
     f.tick();
-    check(res(*f.g, t2).outcome == KILN_GATE_DROPPED && has(res(*f.g, t2).reason, "gate:stale_key") && f.world.get(5000, GF::kScaleX) == 1.0 &&
+    // Terminal results retire after two reads. Read once: check's diagnostic argument may be evaluated first.
+    const auto stale = res(*f.g, t2);
+    check(stale.outcome == KILN_GATE_DROPPED && has(stale.reason, "gate:stale_key") && f.world.get(5000, GF::kScaleX) == 1.0 &&
               f.world.get(5000, GF::kScaleY) == 1.0,
-          std::string("a stale EntityRef key: DROPPED gate:stale_key, the new entity untouched (") + res(*f.g, t2).reason + ")");
+          std::string("a stale EntityRef key: DROPPED gate:stale_key, the new entity untouched (") + stale.reason + ")");
     // a player's: the session in its slot decides, not the generation
     const uint64_t p1 = 1ull << 60 | 0x0800015400001b5bull;
     f.world.spawn(16, 1.0, 1);
@@ -361,11 +874,17 @@ void test_gen0_burst_beside_the_gate() {
         for (uint32_t e = 1000; e < 7000; ++e) f.world.spawn(e);
         const KilnOwner m = f.mod("bulkscaler"), m2 = f.mod("bulkscaler2");  // 4,096 entries per mod per turn at most
         if (gate_burst)
-            for (uint32_t e = 1000; e < 6000; ++e) f.put(e < 3500 ? m : m2, GF::kScaleY, e, 1.5);
+            for (uint32_t e = 1000; e < 6000; ++e) {
+                const auto owner = e < 3500 ? m : m2;
+                if (e % 2) f.put_target(owner, e, vi(12));
+                else f.put(owner, GF::kScaleY, e, 1.5);
+            }
         f.tick();  // the Gate's turn (Pre), then the step
         std::vector<uint64_t> t;
         for (uint32_t e = 1000; e < 6000; ++e) t.push_back(f.world.old_submit(e, 3.0));  // the old mod's handler (Post)
         for (int i = 0; i < 30; ++i) f.tick();
+        if (gate_burst) check(f.world.target_pair_submitted > 0 && f.world.get(1000, GF::kScaleY) == 1.5 && f.world.target(1001) == 12,
+                              "test_gen0_burst_beside_the_gate: the Gate burst really mixes transform and target pairs");
         std::map<uint64_t, uint32_t> st;
         for (const auto& [ticket, status] : f.world.old_results) st[ticket] = status;
         std::vector<int> out;  // per old write: 0 refused at submit, else its status + 1
@@ -387,6 +906,17 @@ void test_gen0_burst_beside_the_gate() {
 }  // namespace
 
 int main() {
+    test_ai_target_same_cell_backlog_order();
+    test_ai_target_field_contract();
+    test_ai_target_pending_once_and_game_change();
+    test_ai_target_equal_pin_and_timer_release();
+    test_ai_target_owner_removal_keep_drift_reload();
+    test_ai_target_after_programs_and_world_change();
+    test_ai_target_internal_forget_noted_keep();
+    test_ai_target_internal_backlog_key_aliases();
+    test_ai_target_internal_prefer_noted_keep();
+    test_extra_frame_field_dispatch();
+    test_extra_frame_field_shared_backlog();
     test_reads_and_budget();
     test_writes_once_per_step();
     test_entity_ref_keys();

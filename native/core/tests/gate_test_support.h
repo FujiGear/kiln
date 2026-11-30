@@ -344,6 +344,113 @@ struct Creatures {
     static KilnGateKey key(uint64_t id, uint32_t gen = 1) { return KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, id, gen}; }
 };
 
+// Synthetic owned scalar: queued calls do not mutate until the receipt is delivered.
+struct OwnedEffects : Creatures {
+    struct Claim {
+        KilnHandle handle;
+        KilnOwner owner;
+        uint32_t generation, removal;
+        KilnContentValue lo, hi;
+        std::string mod, source;
+    };
+    struct Effect {
+        uint32_t event, flags, removal;
+        uint64_t session, ticket, entity;
+        KilnHandle claim;
+        KilnOwner owner;
+        uint32_t generation;
+        KilnContentValue expected, value;
+        std::string mod, source;
+        std::vector<Claim> holds;
+    };
+    std::vector<Effect> effects;
+    unsigned reads = 0, scalar_writes = 0, memory_effects = 0;
+    bool timer = false, fault_effect = false;
+    kiln::gate::Gate* complete_inline = nullptr;
+    void build_owned() {
+        registry = "owned";
+        hold_point = KILN_GATE_POINT_AFTER_PROGRAMS;
+        build();
+        descs.resize(1);
+        descs[0].name = ks("ai.target");
+        descs[0].flags = KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_F_HOLD_STEP_LIMIT;
+        descs[0].holds = 1u << KILN_GATE_PIN;
+        descs[0].save = KILN_GATE_SAVE_SESSION;
+        kind.field_count = 1;
+        kind.flags = KILN_GATE_KIND_NO_SAVE;
+        kind.read = [](void* u, const KilnGateKey* k, uint32_t, KilnContentValue* out) -> KilnResult {
+            auto& c = *static_cast<OwnedEffects*>(static_cast<Creatures*>(u));
+            ++c.reads;
+            auto it = c.ents.find(k->a);
+            if (it == c.ents.end() || it->second.gen != k->b) return KILN_ERR_NOT_FOUND;
+            *out = vi(it->second.health);
+            return KILN_OK;
+        };
+        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult*) -> KilnResult {
+            auto& c = *static_cast<OwnedEffects*>(static_cast<Creatures*>(u));
+            ++c.scalar_writes;
+            c.ents[k->a].health = w->value.i;
+            return KILN_OK;
+        };
+        kind.owned_effect = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w,
+                               const KilnGateBindEffect* e, KilnGateResult* out) -> KilnResult {
+            auto& c = *static_cast<OwnedEffects*>(static_cast<Creatures*>(u));
+            if (c.fault_effect) throw std::runtime_error("effect fault");
+            Effect x{e->event, e->flags, w->removal, e->session, w->ticket, k->a, e->claim, w->owner, w->generation,
+                     e->expected, w->value, std::string(e->mod.ptr ? e->mod.ptr : "", e->mod.len),
+                     std::string(w->source.ptr ? w->source.ptr : "", w->source.len), {}};
+            for (uint32_t i = 0; i < e->hold_count; ++i) {
+                const auto& h = e->holds[i];
+                x.holds.push_back({h.handle, h.owner, h.generation, h.removal, h.lo, h.hi,
+                                   std::string(h.mod.ptr, h.mod.len), std::string(h.source.ptr, h.source.len)});
+            }
+            c.effects.push_back(x);
+            if (e->flags & KILN_GATE_EFFECT_F_NO_MEMORY) { c.timer = false; return KILN_OK; }
+            ++c.memory_effects;
+            if (c.refuse_writes) {
+                out->outcome = KILN_GATE_REFUSED;
+                std::snprintf(out->reason, sizeof out->reason, "gate:drifted: effect guard changed");
+            } else if (c.pending) {
+                out->outcome = KILN_GATE_PENDING;
+                if (c.complete_inline) {
+                    const auto r = c.receipt(c.effects.size() - 1);
+                    c.complete_inline->complete(w->ticket, &r);
+                }
+            } else {
+                out->before = vi(c.ents[k->a].health);
+                if (e->flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) c.ents[k->a].health = w->value.i;
+                out->after = vi(c.ents[k->a].health);
+                c.timer = !x.holds.empty();
+            }
+            return KILN_OK;
+        };
+        kind.journal_json = [](void*, const KilnGateKey*, uint32_t, char* buf, size_t cap, size_t* len) -> KilnResult {
+            const char* text = "{\"owned\":true}";
+            *len = std::strlen(text);
+            std::snprintf(buf, cap, "%s", text);
+            return KILN_OK;
+        };
+    }
+    bool add_owned(kiln::gate::Gate& g, KilnOwner service) {
+        build_owned();
+        return g.register_kind(service, &kind, &kind_id, &first) == KILN_OK;
+    }
+    KilnGateResult receipt(size_t i, uint32_t outcome = KILN_GATE_APPLIED, int64_t before = -1, int64_t after = -1) {
+        const auto& e = effects.at(i);
+        KilnGateResult r{};
+        r.size = sizeof r;
+        r.outcome = outcome;
+        r.before = before < 0 ? vi(ents[e.entity].health) : vi(before);
+        if (outcome == KILN_GATE_APPLIED) {
+            if (e.flags & KILN_GATE_EFFECT_F_WRITE_SCALAR) ents[e.entity].health = e.value.i;
+            timer = !e.holds.empty();
+        }
+        r.after = after < 0 ? vi(ents[e.entity].health) : vi(after);
+        if (outcome == KILN_GATE_REFUSED) std::snprintf(r.reason, sizeof r.reason, "gate:drifted: effect guard changed");
+        return r;
+    }
+};
+
 // ---- a LAYERED definitions kind: items ----
 struct Items {
     std::vector<KilnGateFieldDesc> descs;

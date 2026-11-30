@@ -6,6 +6,7 @@
 #include "../boot_programs.h"
 #include "../transform_layout.h"
 #include "../write_queue.h"
+#include "../gate_frame.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -54,6 +55,8 @@ void check(bool ok, const char* what) {
 struct FakeStore final : WriteStore {
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> blocks;
     int reads = 0, marks = 0, formula_runs = 0, changes = 0;
+    std::map<uint32_t, int> component_marks;
+    uint32_t fault_mark_component = 0;
     bool fault_read = false, fault_mark = false, fault_formulas = false, fault_change = false, move_on_mark = false;
     std::vector<uint8_t> moved;
     bool read(uint32_t entity, const WriteType& type, const uint8_t** data, uint32_t* size) override {
@@ -69,9 +72,10 @@ struct FakeStore final : WriteStore {
     }
     bool mark(uint32_t entity, const WriteType& type, uint8_t** data, uint32_t* size) override {
         ++marks;
+        ++component_marks[type.hash];
         *data = nullptr;
         *size = 0;
-        if (fault_mark) return false;
+        if (fault_mark || type.hash == fault_mark_component) return false;
         auto at = blocks.find({entity, type.hash});
         if (at == blocks.end()) return true;
         if (move_on_mark) {
@@ -375,6 +379,572 @@ void one_write() {
     check(write_run(job, &fuel, KILN_WORLD_WRITES_READY, store), "an attribute write is held too");
     job = job_of(20, fuel.hash, 8, std::vector<uint8_t>(4, 0), KILN_WORLD_WRITE_VERIFY);
     check(!write_run(job, &fuel, KILN_WORLD_WRITES_READY, store) && job.status == KILN_WORLD_WRITE_UNCHANGED, "an unchanged write needs no check");
+}
+
+// A pair prepares both copies and marks both components before either block can change.
+void pair_writes() {
+    WriteType a, b;
+    a.name = "SelectedTargets";
+    a.hash = write_hash(a.name);
+    a.state = KILN_WORLD_WRITES_READY;
+    b.name = "DynamicAggro";
+    b.hash = write_hash(b.name);
+    b.state = KILN_WORLD_WRITES_READY;
+    const std::vector<uint8_t> before_a{1, 2, 3, 4}, before_b{5, 6, 7};
+    const std::vector<uint8_t> after_a{9, 2, 3, 4}, after_b{5, 8, 7};
+    FakeStore store;
+    WritePairJob job;
+    uint32_t seen = 0;
+    auto reset = [&] {
+        store = FakeStore{};
+        store.blocks[{7, a.hash}] = before_a;
+        store.blocks[{7, b.hash}] = before_b;
+        job = WritePairJob{};
+        job.entity = 7;
+        job.component_a = a.hash;
+        job.component_b = b.hash;
+        job.has_generation = true;
+        job.generation = 7;
+        job.mod = "alpha";
+        job.change = [](uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user) -> bool {
+            *static_cast<uint32_t*>(user) = a_size * 100 + b_size;
+            a[0] = 9;
+            b[1] = 8;
+            return true;
+        };
+        seen = 0;
+        job.user = &seen;
+    };
+    auto run = [&] { write_run_pair(job, &a, a.state, &b, b.state, store); };
+    auto untouched = [&] { return store.blocks.at({7, a.hash}) == before_a && store.blocks.at({7, b.hash}) == before_b; };
+    auto snapshots = [&] {
+        return job.read && job.before_a == before_a && job.after_a == before_a && job.before_b == before_b && job.after_b == before_b;
+    };
+    int previous_checks = checks, previous_failures = failures;
+    auto report = [&](const char* name) {
+        std::printf("world pair writes: %s: %d checks, %d failures\n", name, checks - previous_checks, failures - previous_failures);
+        previous_checks = checks;
+        previous_failures = failures;
+    };
+
+    reset();
+    store.blocks.erase({7, a.hash});
+    run();
+    check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason.find(a.name) != std::string::npos && !job.read,
+          "pair missing A: no component, naming A");
+    check(store.blocks.size() == 1 && store.blocks.at({7, b.hash}) == before_b && store.marks == 0 && seen == 0,
+          "pair missing A: B untouched, no mark or callback");
+    report("missing A");
+
+    reset();
+    store.blocks.erase({7, b.hash});
+    run();
+    check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason.find(b.name) != std::string::npos && !job.read,
+          "pair missing B: no component, naming B");
+    check(store.blocks.size() == 1 && store.blocks.at({7, a.hash}) == before_a && store.marks == 0 && seen == 0,
+          "pair missing B: A untouched, no mark or callback");
+    report("missing B");
+
+    reset();
+    store.fault_mark_component = b.hash;
+    run();
+    check(job.status == KILN_WORLD_WRITE_FAULTED && !job.reason.empty(), "pair mark B faults: faulted with a reason");
+    check(untouched() && store.marks == 2 && store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 1,
+          "pair mark B faults: A was marked first, neither component was written");
+    check(snapshots(), "pair mark B faults: both results still describe the original bytes");
+    report("mark B faults");
+
+    reset();
+    store.move_on_mark = true;
+    run();
+    check(job.status == KILN_WORLD_WRITE_FAULTED && job.reason.find("another block") != std::string::npos,
+          "pair marked block differs: faulted, naming another block");
+    check(untouched() && store.moved == before_a && store.marks == 1 && snapshots(),
+          "pair marked block differs: originals and returned block untouched, B not marked");
+    report("marked block differs");
+
+    for (bool absent : {false, true}) {
+        reset();
+        if (absent) store.no_gen.insert(7);
+        else store.gens[7] = 8;
+        run();
+        check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason == write_replaced(7),
+              "pair generation changed or missing: same lifetime refusal as a single write");
+        check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0 && !job.read,
+              "pair generation changed or missing: neither component read, marked or written");
+    }
+    report("generation changed or missing");
+
+    reset();
+    job.lost = true;
+    run();
+    check(job.status == KILN_WORLD_WRITE_NO_COMPONENT && job.reason == write_lost(7, a.name),
+          "pair lost: same lost-entity refusal as a single write");
+    check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0 && !job.read,
+          "pair lost: no read, callback, mark or write");
+    report("lost");
+
+    reset();
+    job.component_b = a.hash;
+    write_run_pair(job, &a, a.state, &a, a.state, store);
+    check(job.status == KILN_WORLD_WRITE_REFUSED && job.reason == "the two components must differ",
+          "pair same component twice: refused with the specified reason");
+    check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0, "pair same component twice: refused before any access");
+    report("same component twice");
+
+    for (WriteType* attribute : {&a, &b}) {
+        reset();
+        attribute->flags = KILN_WORLD_WROTE_ATTRIBUTE;
+        run();
+        attribute->flags = 0;
+        check(job.status == KILN_WORLD_WRITE_REFUSED && job.reason == "attributes are not supported in a pair write",
+              "pair attribute A or B: refused with the specified reason");
+        check(untouched() && store.reads == 0 && store.marks == 0 && store.formula_runs == 0 && seen == 0,
+              "pair attribute A or B: neither component accessed or formulas run");
+    }
+    report("attribute type");
+
+    reset();
+    job.change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void*) -> bool { a[0] = 99; b[0] = 99; return false; };
+    run();
+    check(job.status == KILN_WORLD_WRITE_REFUSED && !job.reason.empty(), "pair change returns false: refused with a reason");
+    check(untouched() && store.marks == 0 && snapshots(), "pair change returns false: only copies changed, both before/after equal");
+    report("change returns false");
+
+    reset();
+    job.change = [](uint8_t*, uint32_t, uint8_t*, uint32_t, void*) -> bool { return true; };
+    run();
+    check(job.status == KILN_WORLD_WRITE_UNCHANGED && job.reason.empty(), "pair unchanged: unchanged without a refusal");
+    check(untouched() && store.marks == 0 && snapshots(), "pair unchanged: both snapshots right and nothing marked");
+    report("unchanged");
+
+    reset();
+    store.fault_change = true;  // internal C++ callback, not the store's guarded mod-callback path
+    run();
+    check(job.status == KILN_WORLD_WRITE_DONE && job.reason.empty() && seen == 403 && store.changes == 0,
+          "pair success: direct callback gets both live sizes and user data");
+    check(store.blocks.at({7, a.hash}) == after_a && store.blocks.at({7, b.hash}) == after_b,
+          "pair success: both prepared copies written");
+    check(store.marks == 2 && store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 1,
+          "pair success: each component marked exactly once");
+    check(job.read && job.before_a == before_a && job.after_a == after_a && job.before_b == before_b && job.after_b == after_b,
+          "pair success: before and after right for both components");
+    report("success");
+
+    for (uint32_t large : {a.hash, b.hash}) {
+        reset();
+        store.blocks[{7, large}].resize(kWriteMaxComponent + 1);
+        const auto before = store.blocks;
+        run();
+        check(job.status == KILN_WORLD_WRITE_OUT_OF_RANGE && job.reason.find(large == a.hash ? a.name : b.name) != std::string::npos,
+              "pair oversize A or B: out of range, naming the component");
+        check(store.blocks == before && store.marks == 0 && seen == 0 && !job.read,
+              "pair oversize A or B: no callback, mark or bytes written");
+    }
+    report("oversize");
+
+    for (bool first : {true, false}) {
+        for (uint32_t state : {KILN_WORLD_WRITES_NOT_DECLARED, KILN_WORLD_WRITES_NOT_LISTED, KILN_WORLD_WRITES_UNKNOWN,
+                               KILN_WORLD_WRITES_OVER_LIMIT, KILN_WORLD_WRITES_PENDING, KILN_WORLD_WRITES_OFF,
+                               KILN_WORLD_WRITES_LIST_REFUSED}) {
+            reset();
+            const WriteType* refused = state == KILN_WORLD_WRITES_NOT_DECLARED ? nullptr : (first ? &a : &b);
+            write_run_pair(job, first ? refused : &a, first ? state : a.state, first ? &b : refused, first ? b.state : state, store);
+            const bool never = state == KILN_WORLD_WRITES_PENDING || state == KILN_WORLD_WRITES_OFF;
+            check(job.status == (never ? KILN_WORLD_WRITE_DROPPED : KILN_WORLD_WRITE_NOT_DECLARED) &&
+                  job.reason == write_refusal(state, refused ? refused->name : "", job.mod),
+                  "pair type A or B not ready: same status and refusal as a single write");
+            check(untouched() && store.reads == 0 && store.marks == 0 && seen == 0, "pair type A or B not ready: no access");
+        }
+    }
+    report("types known and ready");
+
+    reset();
+    store.fault_read = true;
+    run();
+    check(job.status == KILN_WORLD_WRITE_FAULTED && !job.reason.empty(), "pair read faults: faulted with a reason");
+    check(untouched() && store.marks == 0 && seen == 0 && !job.read, "pair read faults: no callback, mark or write");
+    report("read faults");
+
+    for (bool first : {true, false}) {
+        reset();
+        job.user = &first;
+        job.change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void* user) -> bool {
+            if (*static_cast<bool*>(user)) a[0] = 9;
+            else b[1] = 8;
+            return true;
+        };
+        run();
+        check(job.status == KILN_WORLD_WRITE_DONE && store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 1,
+              "pair only one changes: still marks both components before committing");
+        check(job.read && job.before_a == before_a && job.before_b == before_b &&
+              job.after_a == (first ? after_a : before_a) && job.after_b == (first ? before_b : after_b) &&
+              store.blocks.at({7, a.hash}) == job.after_a && store.blocks.at({7, b.hash}) == job.after_b,
+              "pair only one changes: both snapshots and live blocks right");
+    }
+    report("only one component changes");
+}
+
+void test_gate_pair_submit_installs_done() {
+    const int before_checks = checks, before_failures = failures;
+    WriteType a, b;
+    a.name = "SelectedTargets", a.hash = write_hash(a.name), a.state = KILN_WORLD_WRITES_READY;
+    b.name = "DynamicAggro", b.hash = write_hash(b.name), b.state = KILN_WORLD_WRITES_READY;
+    for (int mode = 0; mode < 5; ++mode) {
+        struct State { int changes = 0, callbacks = 0, applied = 0; uint32_t status = 99; } state;
+        auto change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void* u) {
+            ++static_cast<State*>(u)->changes;
+            a[0] = 9, b[1] = 8;
+            return true;
+        };
+        auto callback = [](const KilnWorldWriteResult* r, void* u) {
+            auto& s = *static_cast<State*>(u);
+            ++s.callbacks;
+            s.status = r->status;
+            if (r->status == KILN_WORLD_WRITE_DONE) ++s.applied;
+        };
+        auto job = write_pair_job(91, 7, a.hash, b.hash, change, callback, &state);
+        check(job.callback == callback && job.user == &state && job.pair_change == change,
+              "test_gate_pair_submit_installs_done: shared production constructor installs callback and context");
+        job.epoch = 1, job.has_generation = true, job.generation = 7;
+        FakeStore store;
+        store.blocks[{7, a.hash}] = {1, 2};
+        store.blocks[{7, b.hash}] = {3, 4};
+        WriteQueue q;
+        uint64_t ticket = 0;
+        if (mode == 1) {
+            job.status = KILN_WORLD_WRITE_NOT_DECLARED;
+            q.reject(std::move(job), 10, &ticket);
+        } else {
+            q.submit(std::move(job), 10, &ticket);
+            if (mode == 4) q.drop_stale(2, 11);
+            else {
+                auto batch = q.take(1);
+                if (mode == 2) store.fault_mark_component = b.hash;
+                if (mode == 3) store.blocks.erase({7, b.hash});
+                write_run_pair(batch[0], &a, a.state, &b, b.state, store);
+                q.complete(std::move(batch[0]), 11);
+                q.end_update();
+            }
+        }
+        auto done = q.drain();
+        check(done.size() == 1 && done[0].callback == callback && done[0].ticket == ticket,
+              "test_gate_pair_submit_installs_done: callback survives submit, rejection and application");
+        const auto delivered = write_deliver(q, done, [](KilnOwner) { return true; }, [&](WriteJob& j) {
+            KilnWorldWriteResult r{};
+            r.size = sizeof r, r.status = j.status, r.ticket = j.ticket;
+            r.before = j.read ? j.before.data() : nullptr, r.after = j.read ? j.after.data() : nullptr;
+            j.callback(&r, j.user);
+        });
+        check(delivered == 1 && state.callbacks == 1 && q.outstanding() == 0,
+              "test_gate_pair_submit_installs_done: exactly one callback delivered and its place released");
+        check(state.applied == (mode == 0 ? 1 : 0) &&
+              (mode == 0 || store.blocks.at({7, a.hash}) == std::vector<uint8_t>({1, 2})),
+              "test_gate_pair_submit_installs_done: failed pair commits never create a successful receipt");
+    }
+    const std::string here = std::string(__FILE__).substr(0, std::string(__FILE__).find_last_of('/') + 1);
+    std::ifstream in(here + "../writes.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), {});
+    check(source.find("write_pair_job(g_owner, entity, component_a, component_b, change, done, user)") != std::string::npos,
+          "test_gate_pair_submit_installs_done: production pair submission uses the tested constructor");
+    std::printf("test_gate_pair_submit_installs_done: %d checks, %d failures\n", checks - before_checks, failures - before_failures);
+}
+
+struct DeclarationHost {
+    WriteDeclarations types;
+    KilnOwner owner = 0;
+    std::string who;
+    bool frozen = false;
+    unsigned calls = 0;
+};
+DeclarationHost* g_declaration_host = nullptr;
+
+void test_ai_target_early_declaration() {
+    const int before_checks = checks, before_failures = failures;
+    DeclarationHost host;
+    g_declaration_host = &host;
+    auto declare = [](KilnOwner owner, KilnStr who, const KilnStr* names, uint32_t count) -> KilnResult {
+        auto& h = *g_declaration_host;
+        ++h.calls;
+        if (h.frozen) return KILN_ERR_UNAVAILABLE;
+        h.owner = owner, h.who.assign(who.ptr, who.len);
+        std::vector<std::string> list;
+        for (uint32_t i = 0; i < count; ++i) list.emplace_back(names[i].ptr, names[i].len);
+        return h.types.add(h.who, list).empty() ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    };
+    gateframe::AiTargetDeclaration state;
+    check(state.run(91, declare) && state.attempted && state.result == KILN_OK && state.reason.empty(),
+          "test_ai_target_early_declaration: boot declaration stores success before names freeze");
+    check(host.owner == 91 && host.who == "kiln.world" &&
+          host.types.program_names() == std::vector<std::string>({"DynamicAggro", "SelectedTargets"}),
+          "test_ai_target_early_declaration: exact owner, service and two names, without CurrentTransform");
+    host.frozen = true;
+    check(!state.run(91, declare) && host.calls == 1 && state.result == KILN_OK,
+          "test_ai_target_early_declaration: no late redeclaration after program access freezes");
+    gateframe::AiTargetDeclaration refused;
+    check(refused.run(91, declare) && refused.result == KILN_ERR_UNAVAILABLE &&
+          refused.reason == "gate:unmapped: ai.target: kiln.world could not declare DynamicAggro and SelectedTargets for tracked writes (rc " +
+                            std::to_string(KILN_ERR_UNAVAILABLE) + ")",
+          "test_ai_target_early_declaration: refusal result and exact reason retained for later backend");
+    const auto calls = host.calls;
+    check(!refused.run(91, declare) && host.calls == calls && refused.result == KILN_ERR_UNAVAILABLE,
+          "test_ai_target_early_declaration: failure is attempted and logged only once");
+    const std::string here = std::string(__FILE__).substr(0, std::string(__FILE__).find_last_of('/') + 1);
+    std::ifstream in(here + "../world.cpp");
+    const std::string source((std::istreambuf_iterator<char>(in)), {});
+    const auto init = source.find("const bool hooked = programs_init();");
+    const auto declaration = source.find("gate_frame_declare_ai_target();", init);
+    const auto first_registration = source.find("register_program(owner,", init);
+    const auto defines = source.find("wraps_define_row(F.programs);", init);
+    check(init != std::string::npos && declaration != std::string::npos && declaration < defines && declaration < first_registration,
+          "test_ai_target_early_declaration: production boot declares after programs_init and before registration");
+    g_declaration_host = nullptr;
+    std::printf("test_ai_target_early_declaration: %d checks, %d failures\n", checks - before_checks, failures - before_failures);
+}
+
+// A queued pair is still one WriteJob: the queue owns its ticket, bounds, lifetime watch and completion.
+void queued_pairs() {
+    WriteType a, b;
+    a.name = "SelectedTargets";
+    a.hash = write_hash(a.name);
+    a.state = KILN_WORLD_WRITES_READY;
+    b.name = "DynamicAggro";
+    b.hash = write_hash(b.name);
+    b.state = KILN_WORLD_WRITES_READY;
+    const std::vector<uint8_t> before_a{1, 2}, before_b{3, 4, 5};
+    const std::vector<uint8_t> after_a{9, 2}, after_b{3, 8, 5};
+    FakeStore store;
+    int calls = 0;
+    auto reset = [&] {
+        store = FakeStore{};
+        store.blocks[{7, a.hash}] = before_a;
+        store.blocks[{7, b.hash}] = before_b;
+        store.blocks[{900, a.hash}] = {0};
+        calls = 0;
+    };
+    auto make = [&] {
+        WriteJob job;
+        job.owner = 91;
+        job.entity = 7;
+        job.component = a.hash;
+        job.component_b = b.hash;
+        job.pair_change = [](uint8_t* a, uint32_t, uint8_t* b, uint32_t, void* user) -> bool {
+            ++*static_cast<int*>(user);
+            a[0] = 9;
+            b[1] = 8;
+            return true;
+        };
+        job.user = &calls;
+        job.mod = "internal";
+        job.epoch = 1;
+        job.has_generation = true;
+        job.generation = 7;
+        return job;
+    };
+    auto apply = [&](WriteJob& job) {
+        if (job.component_b) write_run_pair(job, &a, a.state, &b, b.state, store);
+        else write_run(job, &a, a.state, store);
+    };
+    auto unchanged = [&] { return store.blocks.at({7, a.hash}) == before_a && store.blocks.at({7, b.hash}) == before_b; };
+    auto present = [&](const WriteJob& job) {
+        for (uint32_t hash : {job.component, job.component_b}) {
+            if (!hash) continue;
+            const uint8_t* data = nullptr;
+            uint32_t size = 0;
+            if (store.read(job.entity, hash == a.hash ? a : b, &data, &size) && (!data || !size)) return false;
+        }
+        return true;
+    };
+    int previous_checks = checks, previous_failures = failures;
+    auto report = [&](const char* name) {
+        std::printf("world queued pair: %s: %d checks, %d failures\n", name, checks - previous_checks, failures - previous_failures);
+        previous_checks = checks;
+        previous_failures = failures;
+    };
+
+    reset();
+    {
+        WriteQueue q;
+        uint64_t ticket = 0;
+        check(q.submit(make(), 10, &ticket) == KILN_OK && ticket && q.waiting() == 1 && q.outstanding() == 1,
+              "queued pair success: one request and one ticket");
+        auto batch = q.take(1);
+        check(batch.size() == 1 && batch[0].component == a.hash && batch[0].component_b == b.hash && batch[0].owner == 91 &&
+              batch[0].mod == "internal" && batch[0].epoch == 1 && batch[0].pair_change && batch[0].user == &calls,
+              "queued pair success: queue preserves both components and the callback context");
+        apply(batch[0]);
+        check(batch[0].status == KILN_WORLD_WRITE_DONE && calls == 1 && store.component_marks[a.hash] == 1 &&
+              store.component_marks[b.hash] == 1 && store.blocks.at({7, a.hash}) == after_a && store.blocks.at({7, b.hash}) == after_b,
+              "queued pair success: both components written and marked exactly once");
+        q.complete(std::move(batch[0]), 11);
+        q.end_update();
+        auto done = q.drain();
+        check(done.size() == 1 && done[0].ticket == ticket && done[0].status == KILN_WORLD_WRITE_DONE && done[0].steps == 1 && done[0].read &&
+              done[0].before == before_a && done[0].after == after_a && done[0].before_b == before_b && done[0].after_b == after_b,
+              "queued pair success: completion retains both before/after snapshots under the same ticket");
+        check(q.counters().submitted == 1 && q.counters().written == 1 && q.counters().failed == 0 && q.outstanding() == 1,
+              "queued pair success: counted once until delivery");
+        q.end_delivery();
+        check(q.outstanding() == 0, "queued pair success: delivery frees one place");
+    }
+    report("success");
+
+    for (bool missing : {true, false}) {
+        reset();
+        WriteQueue q;
+        q.submit(make(), 0, nullptr);
+        if (missing) store.blocks.erase({7, b.hash});
+        else store.fault_mark_component = b.hash;
+        auto batch = q.take(1);
+        apply(batch[0]);
+        check(batch[0].status == (missing ? KILN_WORLD_WRITE_NO_COMPONENT : KILN_WORLD_WRITE_FAULTED) && !batch[0].reason.empty(),
+              "queued pair all-or-nothing: missing B or faulting mark B reports failure");
+        check(store.blocks.at({7, a.hash}) == before_a && (missing || store.blocks.at({7, b.hash}) == before_b) &&
+              store.marks == (missing ? 0 : 2) && calls == (missing ? 0 : 1),
+              "queued pair all-or-nothing: neither failure writes any component bytes");
+        check(missing ? !batch[0].read : (batch[0].read && batch[0].before == before_a && batch[0].after == before_a &&
+                                         batch[0].before_b == before_b && batch[0].after_b == before_b),
+              "queued pair all-or-nothing: failure snapshots describe actual unchanged bytes");
+        q.complete(std::move(batch[0]), 1);
+        q.end_update();
+        check(q.counters().failed == 1 && q.counters().written == 0, "queued pair all-or-nothing: one failed request counted");
+    }
+    report("all-or-nothing");
+
+    reset();
+    {
+        WriteQueue q;
+        for (size_t i = 0; i < kWriteMaxPending - 1; ++i) q.submit(job_of(900, a.hash, 0, {1}), 0, nullptr);
+        uint64_t ticket = 0;
+        check(q.submit(make(), 0, &ticket) == KILN_OK && ticket && q.outstanding() == kWriteMaxPending,
+              "queued pair pending cap: cap minus one singles plus one pair fits exactly");
+        check(q.submit(job_of(900, a.hash, 0, {1}), 0, nullptr) == KILN_ERR_BUFFER_TOO_SMALL &&
+              q.submit(make(), 0, nullptr) == KILN_ERR_BUFFER_TOO_SMALL && q.outstanding() == kWriteMaxPending,
+              "queued pair pending cap: either kind of extra request is refused");
+        check(q.cancel(ticket) && q.outstanding() == kWriteMaxPending - 1 && q.submit(make(), 0, nullptr) == KILN_OK,
+              "queued pair pending cap: cancelling it frees exactly one place");
+    }
+    report("pending cap");
+
+    reset();
+    {
+        WriteQueue old, gate;
+        for (size_t i = 0; i < kWritePerUpdate - 1; ++i) old.submit(job_of(900, a.hash, 0, {1}), 0, nullptr);
+        gate.submit(make(), 0, nullptr);
+        gate.submit(job_of(900, a.hash, 0, {1}), 0, nullptr);
+        auto share = take_update(old, gate);
+        check(share.old.size() == kWritePerUpdate - 1 && share.gate.size() == 1 && share.gate[0].component_b == b.hash && gate.not_run() == 1,
+              "queued pair update cap: the one remaining place takes the entire pair");
+        for (auto& job : share.old) apply(job);
+        apply(share.gate[0]);
+        check(share.gate[0].status == KILN_WORLD_WRITE_DONE && calls == 1 && store.blocks.at({7, a.hash}) == after_a &&
+              store.blocks.at({7, b.hash}) == after_b && store.component_marks[b.hash] == 1,
+              "queued pair update cap: neither component waits for the next update");
+    }
+    report("update cap");
+
+    reset();
+    {
+        WriteQueue q;
+        uint64_t ticket = 0;
+        q.submit(make(), 0, &ticket);
+        check(q.cancel(ticket) && !q.cancel(ticket) && q.take(kWritePerUpdate).empty() && q.outstanding() == 0,
+              "queued pair cancel: removed once before its run");
+        check(unchanged() && calls == 0 && store.marks == 0 && q.counters().written == 0,
+              "queued pair cancel: no callback or component mutation");
+    }
+    report("cancel before run");
+
+    reset();
+    {
+        WriteQueue q;
+        q.submit(make(), 3, nullptr);
+        q.drop_stale(2, 9);
+        auto done = q.drain();
+        check(q.not_run() == 0 && done.size() == 1 && done[0].status == KILN_WORLD_WRITE_DROPPED &&
+              done[0].reason == write_world_changed() && done[0].steps == 6 && done[0].component_b == b.hash,
+              "queued pair world change: one stale request dropped with the normal reason");
+        check(unchanged() && calls == 0 && store.marks == 0 && q.counters().failed == 1,
+              "queued pair world change: no callback or mutation, one failure counted");
+        q.end_delivery();
+    }
+    report("world change");
+
+    for (uint32_t lost : {a.hash, b.hash}) {
+        reset();
+        WriteQueue q;
+        for (size_t i = 0; i < kWritePerUpdate; ++i) q.submit(job_of(900, a.hash, 0, {1}), 0, nullptr);
+        q.submit(make(), 0, nullptr);
+        for (auto& job : q.take(kWritePerUpdate)) {
+            apply(job);
+            q.complete(std::move(job), 1);
+        }
+        store.blocks.erase({7, lost});
+        q.watch(present);
+        q.end_update();
+        store.blocks[{7, lost}] = lost == a.hash ? before_a : before_b;
+        const int marks = store.marks;
+        auto batch = q.take(kWritePerUpdate);
+        check(batch.size() == 1 && batch[0].lost, "queued pair lost while waiting: either component's absence is remembered");
+        apply(batch[0]);
+        check(batch[0].status == KILN_WORLD_WRITE_NO_COMPONENT && batch[0].reason.find("lost its") != std::string::npos &&
+              unchanged() && calls == 0 && store.marks == marks && !batch[0].read,
+              "queued pair lost while waiting: never writes after the component reappears");
+    }
+    report("entity lost while waiting");
+
+    for (bool missing : {false, true}) {
+        reset();
+        WriteQueue q;
+        q.submit(make(), 0, nullptr);
+        if (missing) store.no_gen.insert(7);
+        else store.gens[7] = 8;
+        auto batch = q.take(1);
+        apply(batch[0]);
+        check(batch[0].status == KILN_WORLD_WRITE_NO_COMPONENT && batch[0].reason == write_replaced(7),
+              "queued pair generation changed or missing: captured generation checked before writing");
+        check(unchanged() && calls == 0 && store.reads == 0 && store.marks == 0 && !batch[0].read,
+              "queued pair generation changed or missing: neither component accessed");
+    }
+    report("generation changed or missing");
+
+    reset();
+    {
+        WriteQueue full, room;
+        for (size_t i = 0; i < kWritePerUpdate; ++i) full.submit(job_of(900, a.hash, 0, {1}), 0, nullptr);
+        WriteJob bare = make();
+        bare.has_generation = false;
+        uint64_t ticket = 0;
+        check(full.submit(WriteJob(bare), 0, &ticket) == KILN_OK && ticket && full.not_run() == kWritePerUpdate,
+              "queued pair no generation: not kept waiting behind a full update");
+        auto done = full.drain();
+        check(done.size() == 1 && done[0].ticket == ticket && done[0].status == KILN_WORLD_WRITE_DROPPED &&
+              done[0].reason == write_no_generation(7) && unchanged() && calls == 0 && store.marks == 0,
+              "queued pair no generation: normal dropped result without a write");
+        full.end_delivery();
+        room.submit(std::move(bare), 0, nullptr);
+        auto batch = room.take(1);
+        apply(batch[0]);
+        check(batch[0].status == KILN_WORLD_WRITE_DONE && calls == 1 && store.blocks.at({7, a.hash}) == after_a &&
+              store.blocks.at({7, b.hash}) == after_b, "queued pair no generation: runs with room in the next update");
+    }
+    report("no generation");
+
+    reset();
+    {
+        WriteJob single = job_of(7, a.hash, 0, {9});
+        check(single.component_b == 0 && single.pair_change == nullptr && single.before_b.empty() && single.after_b.empty(),
+              "queued pair single defaults: zero second component and no pair callback or snapshots");
+        WriteQueue q;
+        q.submit(std::move(single), 0, nullptr);
+        auto batch = q.take(1);
+        apply(batch[0]);
+        check(batch[0].status == KILN_WORLD_WRITE_DONE && batch[0].before == std::vector<uint8_t>({1}) &&
+              batch[0].after == std::vector<uint8_t>({9}) && batch[0].before_b.empty() && batch[0].after_b.empty() && calls == 0 &&
+              store.component_marks[a.hash] == 1 && store.component_marks[b.hash] == 0 && store.blocks.at({7, b.hash}) == before_b,
+              "queued pair single defaults: old single write still changes and marks A only");
+    }
+    report("single jobs unchanged");
 }
 
 int g_delivered = 0;
@@ -1081,8 +1651,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     const nlohmann::json abi_fx = nlohmann::json::parse(abi_in);
+    test_gate_pair_submit_installs_done();
+    test_ai_target_early_declaration();
     declarations();
     one_write();
+    pair_writes();
+    queued_pairs();
     queue();
     saturation();
     saturation_during_delivery();

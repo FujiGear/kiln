@@ -236,6 +236,7 @@ kiln.world registers the Gate's frame back-end (frame leases read its component 
 |---|---|---|
 | `transform.scale.x` / `.y` / `.z` | float | CurrentTransform's scale; writes and holds (pin, min, max, range) |
 | `transform.position.x` / `.y` / `.z` | float (metres) | readable; writes refused `gate:unproven` (the game's movement keeps its own position): use the `teleport` action |
+| `ai.target` | entity id (`EntityId`; 0 = none) | a creature's combat target (since 0.2.0-dev.32.2): readable; writes SET only, holds PIN only (see below) |
 | `programSlots` | list (read-only) | `frame[world].programSlots`: each declared Kiln program's write slot (program, mod, who, writes, updates) |
 | `teleport` | action | `{"to": [x, y, z]}` or `{"spawnPoint": "e:<id>"}`, `yaw`, `findGround` (default true), `checkpoint`; pending, receipt `{"position", "distance", "offTarget"}` |
 
@@ -272,6 +273,40 @@ kiln.world registers the Gate's frame back-end (frame leases read its component 
 - **Old paths** keep their behaviour and are told to the Gate under their owner: a tracked write of CurrentTransform (World.Write*,
   World.SetTransformScale, a native write_submit) is noted (ONCE, revertible with compare-before-write) for each typed field
   whose bytes it named and changed; a mod's `teleport()` is a noted action.
+
+### `ai.target`: a creature's combat target (since 0.2.0-dev.32.2)
+
+`frame[e:<creature>].ai.target` (C#: `FrameState.Ai.Target`, a `GateField<EntityId>`) is the entity the creature's AI fights
+now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means none, never "no value".
+
+- **Write** (`Gate.Write`, SET only: `Add` and `Mul` are refused `gate:not_exact` before anything is queued): selects that
+  entity once, as the game does when it switches targets, in the next step (after the game's programs); the game goes on
+  choosing from there. Writing `EntityId.None` drops the current selection once. It does not make the creature forget its
+  threats (it may pick the same target again), and it is not a shield against attacks.
+- **Hold** (`Gate.Hold`, PIN only: min, max and range are refused `gate:no_hold`; step cadence): re-selects the entity after
+  the game's programs every step and keeps the game from switching away while the hold lasts. It cannot undo what the
+  creature did with another target earlier in that step (an attack already started). A pin of `EntityId.None` keeps it
+  without a target after each step; it is not a hostility shield either.
+- **Several mods**: pins compose as every Gate hold does, in load order (the last pin sets the selection); they share one
+  hold of the game's target switching, and releasing one never lets go of another's. Release and removal follow the
+  hold's removal choice: REVERT puts the selection back when nobody changed it since, KEEP leaves it; either way the
+  target switching is let go only when no pin (and no `CreatureRef.PreferTarget`) still holds it.
+- **Kiln's own writers** go through the same binder and are journaled under this field: `CreatureRef.PreferTarget` (its
+  selection and its hold of the target switching, noted under the calling mod; its expiry, release or the mod's removal
+  lets the switching go and keeps the selection), and `Kiln.Combat`'s shelter (an enemy forgets a sheltered player: the
+  threat it had of them and a selection of them; one effect per enemy shared by every mod sheltering that player, noted
+  under each, never restored when sheltering ends). Their notes are KEEP: the service ends them itself.
+  `CreatureRef.PreferTarget` now selects and reasserts after the game's programs, normally one step later than the
+  former direct Pre write (a busy tracked-write queue can defer it further). Its public timer and expiry are unchanged;
+  the managed call still sends `Command.Attack(target, threat)` before asking for the preference. A Gate pin wins the
+  selection while both share the hold of target switching.
+- **KEEP note side effect**: these internal notes use `set_removal(KEEP)` for the same mod on the same cell
+  (`frame[e:<creature>].ai.target`). That also changes that mod's other ONCE rows and active Gate pins on that cell to
+  KEEP, not only the service's note; their default release/removal will therefore leave the selection. Other mods and
+  other keys/fields are unaffected. This is a cell-wide removal policy, not a separate policy per writer API.
+- **Availability**: the field is writable only where kiln.world could declare tracked writes of the two components it
+  changes when it loaded (else `gate:unmapped`, with that reason; transform fields are unaffected). Not yet proven in a
+  real game: the mapping is the static analysis of the server and client builds and Kiln's host tests.
 
 ## Actions (lane G10: `kiln.gate.actions`, `kiln.internal.gate.actions`)
 

@@ -277,8 +277,15 @@ bool seh_write_cb(KilnWorldWriteFn fn, const KilnWorldWriteResult* result, void*
 // Inside this thread's write-program update: one read-modify-write of `component` now (the Gate's frame holds at the
 // after-programs point). False: not inside an update.
 bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, void* user, uint32_t* status);
+using WritePairChangeFn = bool (*)(uint8_t* a, uint32_t a_size, uint8_t* b, uint32_t b_size, void* user);
+bool writes_now_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
+                     void* user, uint32_t* status);
 // The Gate's frame writes into their own tracked-write queue, run after the old paths' requests (writes.cpp)
 KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out);
+KilnResult gate_write_submit_pair(uint32_t entity, uint32_t component_a, uint32_t component_b, WritePairChangeFn change,
+                                  KilnWorldWriteFn done, void* user, uint64_t* ticket);
+void gate_frame_declare_ai_target();       // boot, immediately after programs_init: before first-world access freezes
+KilnResult gate_frame_ai_target_declaration(std::string* why);  // retained result for the later target backend
 void gate_frame_init();                    // on_ready: the frame kind, the frame back-end, the teleport action
 void gate_frame_pre(uint64_t step);        // server Pre: the frame writes waiting for room; holds when the write program runs off the world's thread
 void gate_frame_world_changing();          // a new server world: the frame writes still waiting are DROPPED
@@ -287,6 +294,12 @@ void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t offset, co
                            uint32_t length, const std::string& mod);  // an old path's CurrentTransform write ran
 void gate_frame_note_teleport(KilnOwner owner, const KilnTeleportRequest& r);  // an old path's teleport was asked
 void gate_frame_count_write(KilnOwner owner, uint32_t component);  // an old path's tracked write ran (Pre): counted
+// kiln.internal.world.aitarget (kiln_world_aitarget_internal.h): Kiln's own writers of a creature's target through the
+// frame ai.target binder; published at boot, live once gate_frame_init attached the binder
+KilnResult gate_frame_register_ai_target(const KilnApi* api, KilnOwner owner);
+// an internal operation's applied change of frame[e:<entity>].ai.target, told to the Gate under `owner` (KEEP)
+void gate_frame_note_ai_target(KilnOwner owner, uint32_t entity, uint32_t before, uint32_t after, const std::string& source);
+std::string gate_frame_owner_mod(KilnOwner owner);  // an owner's mod id (else its label) for the effect journal
 // ecs_prod.cpp: a committed compare-exchange's Gate record under `who` (the CAS's owner, or ecs_compare_exchange_by's
 // on_behalf; G5b): CurrentTransform's frame fields noted, other components nothing
 void cas_noted(KilnOwner who, const KilnObjectRef* ref, uint32_t component, const void* expected, const void* mask, const void* desired,

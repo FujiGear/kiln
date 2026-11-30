@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (kiln.combat.shelter, 0.2.0-dev.32.1: hits dropped in combat.cpp's applyHitToEntity hook and an enemy's buffs answered in applyBuff's Before attachment are behaviour hooks D7; the aggro scan clears an enemy's DynamicAggro slots and SelectedTargets entry as the game resets them, Kiln's own behaviour for Combat.Shelter's holds, not game data a mod writes, and not noted to the Gate yet)
+// gate: binder creatureState (kiln.combat.shelter, 0.2.0-dev.32.1: hits dropped in combat.cpp's applyHitToEntity hook and an enemy's buffs answered in applyBuff's Before attachment are behaviour hooks D7; since 0.2.0-dev.32.2 the aggro scan only reads and decides: an enemy forgets its sheltered players through kiln.world's frame ai.target binder, kiln.internal.world.aitarget, which writes, records the shared effect and notes it under the holds' owners; unproven in a real game)
 // kiln.combat.shelter (0.2.0-dev.32.1): a player who is no one's target. Contract: native/core/abi/services/
 // kiln_combat_shelter.h; the rules: shelter_core.h (host-tested); evidence: docs/re/npc-internals.md 3.7. Published by
 // kiln-combat.dll beside kiln.combat.villagers, whose civilian path this extends to players:
@@ -8,11 +8,15 @@
 //    environment's faction one DynamicAggro lookup: a trap's hit lands, a plant spitter's does not) and drops the hit as
 //    for a civilian villager: no health or stamina change, no reaction, no HitEvent;
 //  - aggro: kiln.npcai shields the sheltered players in the game's Hostile leaf (its Pre reads list()), so no enemy
-//    gathers them as a candidate; and every kScanEvery Pre this file clears what an enemy already had: the aggro slots
-//    that name a sheltered player (as the game resets a slot: 0x167e80 zeroes the 0x1b0-byte AggroTarget and its path
-//    query's nextCheckTime) and a current target that is one (as the game drops a target: targetEntityId 0, changeCounter
-//    + 1, flags 0; and the next target change allowed now). Only when kiln.npcai's shield can run and the reflected
-//    layout was found (status.aggro); otherwise hits only, and the row says why;
+//    gathers them as a candidate; and every kScanEvery Pre this file finds what an enemy already had (reads only) and
+//    asks kiln.world's frame ai.target binder (kiln.internal.world.aitarget forget) to clear it in the coming step: the
+//    aggro slots that name a sheltered player (as the game resets a slot: 0x167e80 zeroes the 0x1b0-byte AggroTarget and
+//    its path query's nextCheckTime) and a current target that is one (as the game drops a target: targetEntityId 0,
+//    changeCounter + 1, flags 0; and the next target change allowed now), unless the switch timer holds it. The binder
+//    re-reads the bytes and the claims when it runs, records one effect per enemy shared by the holds on the players it
+//    forgot, and notes it to the Gate (frame[e:<enemy>].ai.target) under their owners. A hold's end is handed to it at the
+//    next Pre (an ended claim: no write, nothing restored). Only when kiln.npcai's shield can run, the reflected layout
+//    was found and the binder can apply (status.aggro); otherwise hits only, and the row says why;
 //  - buffs: while anyone is sheltered, a Before attachment on the game's applyBuff native (kiln.abilities' native_attach,
 //    no hook of its own; sigdb combat-shelter.json pins the native's arguments and answer) asks buff_drops() for a call
 //    whose target is a sheltered player (a bit test for any other) and answers it as the game does when nothing is
@@ -43,6 +47,7 @@
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 #include "shelter_core.h"
+#include "../world/kiln_world_aitarget_internal.h"  // kiln.internal.world.aitarget: the frame ai.target binder's forget
 
 namespace kc::shelter {
 void boot(const KilnApi* api, KilnOwner owner, bool hits);
@@ -63,6 +68,7 @@ bool g_hits = false;  // the hit hook is in (combat.hits): set once at boot
 Holds g_holds;
 
 const KilnWorldApi* g_world = nullptr;
+const KilnWorldAiTargetInternalApi* g_target = nullptr;  // kiln.world's frame ai.target binder (every aggro write is its)
 const KilnTypesApi* g_types = nullptr;
 const KilnNpcAiApi* g_npcai = nullptr;
 const KilnCapsApi* g_caps = nullptr;
@@ -71,7 +77,7 @@ const KilnCapsApi* g_caps = nullptr;
 constexpr uint32_t kAggroHash = fnv1a("keen::ecs::DynamicAggro");
 constexpr uint32_t kTargetsHash = fnv1a("keen::ecs::SelectedTargets");
 
-// The reflected layout the scan writes through (-1: not found). Server 26430253: DynamicAggro 0xb20 {targets +0 (6 x
+// The reflected layout the scan reads by (-1: not found). Server 26430253: DynamicAggro 0xb20 {targets +0 (6 x
 // AggroTarget 0x1b0: entityId +0x34), pathQueries +0xa20 (6 x 0x28: nextCheckTime +8), nextAllowedTargetChangeTime +0xb10};
 // SelectedTargets {targets +0 (16 x TargetInfo 0x88: targetEntityId +0x64, changeCounter +0x80, flags +0x82)}.
 struct Layout {
@@ -83,7 +89,7 @@ struct Layout {
                query_next >= 0 && next_change >= 0 && targets_size > 0 && target0 >= 0 && target_entity >= 0 &&
                target_counter >= 0 && target_flags >= 0;
     }
-    // every write the scan makes lies inside the component (and the zero buffer covers a slot)
+    // every read the scan makes lies inside the component
     bool sane() const {
         return complete() && slot_size <= 0x400 && slots + kSlots * slot_size <= aggro_size && slot_entity + 4 <= slot_size &&
                queries + kSlots * query_size <= aggro_size && query_next + 8 <= query_size && next_change + 8 <= aggro_size &&
@@ -224,7 +230,27 @@ bool read_layout() {
     return true;
 }
 
-// The aggro state from this file's layout and kiln.npcai's: the row and the log follow a change. Tick.
+// kiln.world's frame ai.target binder: resolved at on_ready, asked again while it is not there (tick)
+const KilnWorldAiTargetInternalApi* target_api() {
+    if (g_target || !g_api) return g_target;
+    const auto* t = static_cast<const KilnWorldAiTargetInternalApi*>(
+        g_api->service(ks(KILN_WORLD_AITARGET_INTERNAL_SERVICE), KILN_WORLD_AITARGET_INTERNAL_VERSION));
+    g_target = t && t->header.version == KILN_WORLD_AITARGET_INTERNAL_VERSION &&
+                       t->header.size >= offsetof(KilnWorldAiTargetInternalApi, forget_release) + sizeof(void*) && t->ready &&
+                       t->forget && t->forget_release
+                   ? t
+                   : nullptr;
+    return g_target;
+}
+// why the binder cannot apply a forget now ("" when it can)
+std::string binder_why() {
+    const auto* t = target_api();
+    if (!t) return "kiln.internal.world.aitarget is not here (kiln-world.dll of another build, or not loaded)";
+    char why[256] = {};
+    return t->ready(why, sizeof why) == KILN_OK ? std::string() : std::string(why[0] ? why : "not ready");
+}
+
+// The aggro state from this file's layout, kiln.npcai's and the binder's: the row and the log follow a change. Tick.
 void refresh_aggro() {
     if (!g_layout && g_layout_tries < kLayoutTries) {
         ++g_layout_tries;
@@ -237,7 +263,7 @@ void refresh_aggro() {
         s.size = sizeof s;
         failed = g_npcai->status(&s) != KILN_OK || (s.reserved & 1u);
     }
-    const std::string why = aggro_why(g_layout, g_npcai != nullptr, failed);
+    const std::string why = aggro_why(g_layout, g_npcai != nullptr, failed, binder_why());
     const int next = !why.empty() ? (layout_decided || !g_npcai || failed ? 0 : -1) : 1;
     const int prev = g_aggro.exchange(next);
     {
@@ -251,7 +277,23 @@ void refresh_aggro() {
 }
 
 // ---- the scan (tick, Pre: no job runs) ----
-const uint8_t kZero[0x400] = {};
+// What a forget did when the binder ran it (tick, a later Pre): the counters and the first log lines
+void KILN_CALL on_forgot(const KilnAiTargetForgetResult* r, void*) {
+    if (!r || (r->status != KILN_WORLD_WRITE_DONE && r->status != KILN_WORLD_WRITE_UNCHANGED)) return;
+    if (r->slots && c_slots.fetch_add(r->slots, std::memory_order_relaxed) == 0)
+        LOGI("an enemy (%u) had a sheltered player in its aggro: %u slot(s) cleared", r->creature, r->slots);
+    if (r->dropped && c_targets.fetch_add(1, std::memory_order_relaxed) == 0)
+        LOGI("an enemy (%u) targeted a sheltered player (%u): it lets go", r->creature, r->dropped);
+}
+
+// The holds that ended since the last Pre go to the binder as ended claims (any thread queued them; no write)
+void hand_over_ended() {
+    const std::vector<uint64_t> ended = g_holds.take_ended();
+    const auto* t = target_api();
+    if (ended.empty() || !t) return;
+    for (size_t at = 0; at < ended.size(); at += 4096)
+        t->forget_release(g_owner, ended.data() + at, static_cast<uint32_t>(std::min<size_t>(4096, ended.size() - at)));
+}
 
 void scan(uintptr_t world) {
     static std::vector<KilnEntity> buf(4096);
@@ -261,17 +303,31 @@ void scan(uintptr_t world) {
         buf.resize(n + 512);
         rc = g_world->find(kAggroHash, buf.data(), static_cast<uint32_t>(buf.size()), &n);
     }
-    if (rc != KILN_OK) return;
+    const auto* target = target_api();
+    if (rc != KILN_OK || !target) return;
     const Bits& bits = g_holds.bits();
+    // the sheltered players and their claims, once per scan: every enemy that needs it forgets all of them (the binder
+    // decides by the bytes of the step it runs in and the claims still live then)
+    const std::vector<Holds::Sheltered> sheltered = g_holds.snapshot();
+    std::vector<KilnAiTargetClaim> claims;
+    std::vector<KilnAiTargetSheltered> entities;
+    for (const auto& s : sheltered)
+        for (const auto& c : s.claims) claims.push_back(KilnAiTargetClaim{c.hold, c.owner});
+    size_t at = 0;
+    for (const auto& s : sheltered) {
+        entities.push_back(KilnAiTargetSheltered{s.player, static_cast<uint32_t>(s.claims.size()), claims.data() + at});
+        at += s.claims.size();
+    }
+    static const char kSource[] = "Combat.Shelter";
     for (uint32_t k = 0; k < n && k < buf.size(); ++k) {
         const KilnEntity e = buf[k];
         uint64_t size = 0, tsize = 0;
-        auto* ag = static_cast<uint8_t*>(component(world, kAggroHash, e, &size));
+        const auto* ag = static_cast<const uint8_t*>(component(world, kAggroHash, e, &size));
         if (!ag || static_cast<int64_t>(size) < L.aggro_size) continue;
         AggroView v;
         for (uint32_t i = 0; i < kSlots; ++i) read_u32(ag + L.slots + i * L.slot_size + L.slot_entity, &v.slots[i]);
         copy_bytes(&v.next_change, ag + L.next_change, 8);
-        auto* sel = static_cast<uint8_t*>(component(world, kTargetsHash, e, &tsize));
+        const auto* sel = static_cast<const uint8_t*>(component(world, kTargetsHash, e, &tsize));
         if (sel && static_cast<int64_t>(tsize) < L.targets_size) sel = nullptr;
         if (sel) read_u32(sel + L.target0 + L.target_entity, &v.target);
         // the Faction only for an enemy that has a sheltered player: two lookups per creature and scan, three for those
@@ -280,28 +336,13 @@ void scan(uintptr_t world) {
         const AggroPlan p = plan(v, bits);
         if (p.kept) c_kept.fetch_add(1, std::memory_order_relaxed);
         if (!p.any()) continue;
-        for (uint32_t i = 0; i < kSlots; ++i) {
-            if (!(p.clear & (1u << i))) continue;
-            // as the game resets a slot (0x167e80): the AggroTarget zeroed, its path query's next check at 0
-            if (copy_bytes(ag + L.slots + i * L.slot_size, kZero, static_cast<size_t>(L.slot_size)) &&
-                copy_bytes(ag + L.queries + i * L.query_size + L.query_next, kZero, 8))
-                if (c_slots.fetch_add(1, std::memory_order_relaxed) == 0)
-                    LOGI("an enemy (%u) had a sheltered player (%u) in its aggro: the slot is cleared", e, v.slots[i]);
-        }
-        if (p.drop_target && sel) {
-            // as the game drops a target (enemy_combat_targets with its AI off): no target, the change counted, flags 0;
-            // and the next change is allowed now, so it may pick someone else at once
-            uint8_t* t0 = sel + L.target0;
-            uint16_t counter = 0;
-            copy_bytes(&counter, t0 + L.target_counter, 2);
-            ++counter;
-            const uint32_t none = 0;
-            const uint8_t flags = 0;
-            const int64_t now = 0;
-            if (copy_bytes(t0 + L.target_entity, &none, 4) && copy_bytes(t0 + L.target_counter, &counter, 2) &&
-                copy_bytes(t0 + L.target_flags, &flags, 1) && copy_bytes(ag + L.next_change, &now, 8))
-                if (c_targets.fetch_add(1, std::memory_order_relaxed) == 0)
-                    LOGI("an enemy (%u) targeted a sheltered player (%u): it lets go", e, v.target);
+        // the binder clears it in the coming step (as the game resets a slot and drops a target), or says why not
+        const KilnResult r = target->forget(g_owner, e, entities.data(), static_cast<uint32_t>(entities.size()),
+                                            KilnStr{kSource, sizeof kSource - 1}, &on_forgot, nullptr);
+        if (r != KILN_OK && r != KILN_ERR_NOT_FOUND) {
+            static bool said = false;
+            if (!said) LOGW("kiln.world's ai.target binder took no forget for enemy %u (rc %d): its aggro stays", e, r);
+            said = true;
         }
     }
 }
@@ -485,6 +526,7 @@ void boot(const KilnApi* api, KilnOwner owner, bool hits) {
 void on_ready() {
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), 1));
     if (g_world && (g_world->header.size < sizeof(KilnWorldApi) || !g_world->find || !g_world->exists)) g_world = nullptr;
+    if (!target_api()) LOGW("kiln.internal.world.aitarget is not here: no enemy's aggro is cleared (hits and buffs still are)");
     g_types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
     if (g_types && g_types->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*)) g_types = nullptr;
     // buffs: the sigdb feature with the layout the attachment reads by, kiln.abilities' attachments, and the reflected
@@ -576,6 +618,7 @@ void pre(uintptr_t world) {
     g_buff_world.store(world, std::memory_order_release);
     sync_buffs();  // every Pre: attached while anyone is sheltered, let go when no one has been for a while
     if (!g_world) return;
+    hand_over_ended();  // every Pre, before a scan takes its snapshot: the binder knows every claim that ended
     const uint64_t n = g_pres++;
     if (n % kScanEvery != 0) return;
     refresh_aggro();
@@ -586,6 +629,7 @@ void pre(uintptr_t world) {
 
 void world_reset() {
     const uint32_t n = g_holds.clear();
+    g_holds.take_ended();  // the binder drops the old world's claims with the world (no hand-over into the next one)
     c_ended.fetch_add(n);
     g_pres = 0;
     g_buff_world.store(0, std::memory_order_release);

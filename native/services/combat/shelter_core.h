@@ -9,16 +9,20 @@
 //     traps and hazards are no creatures (their factions Environment, HitAll and HitOthers, without an enemy's brain):
 //     their hits land;
 //   - an enemy (a creature with DynamicAggro that is not on the players' side) loses every aggro slot that names a
-//     sheltered player, and its current target when that is one, unless a mod holds that target (kiln.creatures'
-//     target_prefer writes the next target change as "never");
+//     sheltered player, and its current target when that is one, unless a mod holds that target (the switch timer at
+//     "never": a preference or a Gate pin). The decision is this file's; the bytes are kiln.world's frame ai.target
+//     binder's (kiln.internal.world.aitarget), which re-reads them when the forget runs and shares one effect between the
+//     holds (claims) on a player: Holds::snapshot gives them, Holds::take_ended the claims that ended since;
 //   - a buff the game's applyBuff native would give a sheltered player is not applied when the creature behind it (the
 //     applying impact's ImpactHierarchy root, else that impact itself) is one whose hit would not land: the same rule.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -80,10 +84,43 @@ private:
 // The holds: one id per hold() call, any number per (owner, player); a player is sheltered while any hold on them is left.
 // An id ends once: release of an ended id (by release_owner, the player leaving, the world stopping) changes nothing, so a
 // stale handle never ends a newer hold. Any thread; a mutex (holds change a few times a second at most).
+// Each hold is a claim of the forget effects the aggro scan asks for its player: snapshot() copies every sheltered player
+// with its claims (hold id, owner), so several mods sheltering one player share one effect (no first owner); every hold
+// that ends, on any thread and by any path, is queued as an ended claim, which the tick hands to the binder (take_ended):
+// an ended hold writes nothing (it is not "target none").
 class Holds {
 public:
     static constexpr size_t kMax = 65536;  // KILN_SHELTER_MAX_HOLDS
     enum class Add { Ok, NotPlayer, Full };
+    struct Claim {
+        uint64_t hold = 0, owner = 0;
+    };
+    struct Sheltered {
+        uint32_t player = 0;
+        std::vector<Claim> claims;  // ascending hold id
+    };
+
+    // every sheltered player (ascending) and the holds on them, copied under the lock
+    std::vector<Sheltered> snapshot() const {
+        std::lock_guard l(mu_);
+        std::vector<Sheltered> out;
+        for (const auto& [id, h] : by_id_) {
+            auto it = std::lower_bound(out.begin(), out.end(), h.player,
+                                       [](const Sheltered& s, uint32_t p) { return s.player < p; });
+            if (it == out.end() || it->player != h.player) it = out.insert(it, Sheltered{h.player, {}});
+            auto at = std::lower_bound(it->claims.begin(), it->claims.end(), id,
+                                       [](const Claim& c, uint64_t x) { return c.hold < x; });
+            it->claims.insert(at, Claim{id, h.owner});
+        }
+        return out;
+    }
+    // the holds that ended since the last call, in the order they ended (any thread; the tick drains it)
+    std::vector<uint64_t> take_ended() {
+        std::lock_guard l(mu_);
+        std::vector<uint64_t> out(ended_.begin(), ended_.end());
+        ended_.clear();
+        return out;
+    }
 
     Add add(uint64_t owner, uint32_t player, uint64_t* id) {
         if (!player_id(player)) return Add::NotPlayer;
@@ -100,7 +137,7 @@ public:
         std::lock_guard l(mu_);
         auto it = by_id_.find(id);
         if (it == by_id_.end()) return false;
-        drop(it->second.player);
+        drop(it->first, it->second.player);
         by_id_.erase(it);
         return true;
     }
@@ -129,8 +166,10 @@ private:
         uint64_t owner;
         uint32_t player;
     };
-    void drop(uint32_t player) {
+    void drop(uint64_t id, uint32_t player) {
         if (--refs_[player] == 0) bits_.set(player, false);
+        if (ended_.size() >= kMax) ended_.pop_front();  // never more than there can be holds (the world's end clears them anyway)
+        ended_.push_back(id);
     }
     template <class F>
     uint32_t release_if(F&& pick) {
@@ -141,7 +180,7 @@ private:
                 ++it;
                 continue;
             }
-            drop(it->second.player);
+            drop(it->first, it->second.player);
             it = by_id_.erase(it);
             ++n;
         }
@@ -151,6 +190,7 @@ private:
     uint64_t next_ = 1;
     std::unordered_map<uint64_t, Hold> by_id_;
     std::array<uint32_t, kMaxPlayer + 1> refs_{};
+    std::deque<uint64_t> ended_;  // claims that ended, not yet taken (mu_)
     Bits bits_;
 };
 
@@ -313,11 +353,13 @@ inline AggroPlan plan(const AggroView& v, const Bits& b) {
 }
 
 // Why aggro does not work here ("" when it does). layout: the reflected DynamicAggro / SelectedTargets fields were found;
-// npcai: kiln.npcai's table is here; npcai_failed: its faction hooks failed to go in (its status' install-failed mark).
-inline std::string aggro_why(bool layout, bool npcai, bool npcai_failed) {
+// npcai: kiln.npcai's table is here; npcai_failed: its faction hooks failed to go in (its status' install-failed mark);
+// binder: why kiln.world's frame ai.target binder cannot apply a forget ("" when it can: it does every write).
+inline std::string aggro_why(bool layout, bool npcai, bool npcai_failed, const std::string& binder = "") {
     if (!npcai) return "kiln.npcai is not loaded (its faction functions are not found on this build, or no kiln-npcai.dll)";
     if (npcai_failed) return "kiln.npcai's faction hooks did not go in (kiln.log: npcai)";
     if (!layout) return "the reflected layout of DynamicAggro or SelectedTargets was not found on this build";
+    if (!binder.empty()) return "kiln.world's ai.target binder cannot clear an enemy's aggro: " + binder;
     return "";
 }
 

@@ -370,6 +370,67 @@ public sealed class GateTests : IDisposable
             $"error diag: json write args {_fake.Writes[^1].Json} {_fake.Writes[^1].Value.Type}");
     }
 
+    // frame.ai.target (0.2.0-dev.32.2): an entity id field, None for 0, through the ordinary backend
+    [Fact]
+    public void AnEntityIdFieldConvertsAsAnInteger()
+    {
+        var v = GateValues.To(new EntityId(4711));
+        Assert.Equal(GateNative.CvInt, v.Type);
+        Assert.Equal(4711, v.I);
+        Assert.Equal(new EntityId(4711), GateValues.From<EntityId>(new GateNative.Value { Type = GateNative.CvInt, I = 4711, F = 4711 }));
+        Assert.Equal(EntityId.None, GateValues.From<EntityId>(new GateNative.Value { Type = GateNative.CvInt }));
+        Assert.Equal(new EntityId(uint.MaxValue), GateValues.From<EntityId>(new GateNative.Value { Type = GateNative.CvInt, I = uint.MaxValue }));
+        Assert.Equal(new EntityId(12), GateValues.From<EntityId>(new GateNative.Value { Type = GateNative.CvFloat, F = 12.0 }));
+        Assert.Throws<OverflowException>(() => GateValues.From<EntityId>(new GateNative.Value { Type = GateNative.CvInt, I = -1 }));
+        Assert.Throws<OverflowException>(() => GateValues.From<EntityId>(new GateNative.Value { Type = GateNative.CvInt, I = 1L << 32 }));
+        Assert.True(GateValues.Supported(typeof(EntityId)));
+        Assert.Contains("EntityId", Assert.Throws<ArgumentException>(() => new GateField<Guid>("frame", "x")).Message);
+    }
+
+    [Fact]
+    public void TheAiTargetFieldIsAFrameFieldOfAnEntity()
+    {
+        var key = GateKey.Of(new EntityId(12));
+        Assert.Equal("frame[e:12].ai.target", FrameState.Ai.Target.RefOf(key));
+        Assert.Equal("frame[e:12.3].ai.target", FrameState.Ai.Target.RefOf(GateKey.Of(new EntityRef(new EntityId(12), 3))));
+        Assert.Equal(GateSpace.Frame, FrameState.Ai.Target.Space);
+        Assert.Equal("frame", FrameState.Ai.Target.Registry);
+        Assert.Equal("frame.ai.target", FrameState.Ai.Target.ToString());
+    }
+
+    [Fact]
+    public void TheAiTargetWritesHoldsReleasesAndReadsUnderTheCallingMod()
+    {
+        var key = GateKey.Of(new EntityId(12));
+        var w = Gate.Write(FrameState.Ai.Target, key, new EntityId(200), source: "my mod's pick");
+        Assert.True(w.Ok, w.Reason);
+        var args = _fake.Writes[^1];
+        Assert.Equal(0x501ul, _fake.LastOwner);  // the calling mod's owner, not a service's
+        Assert.Equal((uint)GateOp.Set, args.Op);
+        Assert.Equal(GateNative.CvInt, args.Value.Type);
+        Assert.Equal(200, args.Value.I);
+        Assert.Null(args.Json);
+        Assert.Equal("my mod's pick", args.Source);
+        Assert.True(Gate.Write(FrameState.Ai.Target, key, EntityId.None).Ok);
+        Assert.Equal(GateNative.CvInt, _fake.Writes[^1].Value.Type);
+        Assert.Equal(0, _fake.Writes[^1].Value.I);  // None is 0, never "no value"
+        using (var pin = Gate.Hold(FrameState.Ai.Target, key, GateHoldKind.Pin, new EntityId(300), removal: GateRemoval.Keep))
+        {
+            Assert.True(pin.Ok, pin.Reason);
+            var h = _fake.Holds[^1];
+            Assert.Equal((uint)GateHoldKind.Pin, h.Kind);
+            Assert.Equal(300, h.Lo.I);
+            Assert.Equal(300, h.Hi.I);
+            Assert.Equal(GateNative.CvInt, h.Lo.Type);
+            Assert.Equal((uint)GateRemoval.Keep, h.Removal);
+        }
+        Assert.Single(_fake.Released);
+        _fake.Values[(FrameState.Ai.Target.Handle, 12, 0)] = new GateNative.Value { Type = GateNative.CvInt, I = 300, F = 300 };
+        Assert.Equal(new EntityId(300), Gate.Read(FrameState.Ai.Target, key));
+        _fake.Values[(FrameState.Ai.Target.Handle, 12, 0)] = new GateNative.Value { Type = GateNative.CvInt };
+        Assert.True(Gate.Read(FrameState.Ai.Target, key).IsNone);
+    }
+
     [Fact]
     public void QueueFullCommitCanRetryOrAbort()
     {
