@@ -149,8 +149,10 @@ public enum UiHintAction
 
 /// <summary>One entry of a hint bar (<see cref="UiDraw.HintBar"/>): "A Select", "B Back".</summary>
 /// <param name="Action">The action whose key cap or controller glyph is drawn.</param>
-/// <param name="Label">The words after it.</param>
-/// <param name="Key">The keyboard legend ("S", "Ctrl+F"); null or empty: the action's default key.</param>
+/// <param name="Label">The words after it; null or empty: this hint belongs to the next one in the bar ([Q][E] Sections).</param>
+/// <param name="Key">The keyboard legend: "+" separates key caps ("Ctrl+F" draws [Ctrl][F]), and an arrow (U+2190 to U+2193)
+/// is drawn as an arrow cap. Null or empty: the action's default key (<see cref="UiHintAction.Move"/> and
+/// <see cref="UiHintAction.Scroll"/>: the up and down arrows).</param>
 /// <param name="Disabled">Shown dimmed: the action is not available now.</param>
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiHint(UiHintAction Action, string Label, string? Key = null, bool Disabled = false);
@@ -461,9 +463,9 @@ public static unsafe class UiWidgets
         get
         {
             var t = WidgetsNative.T;
-            var i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.GlyphsXbox };
+            var i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.PadGlyphsXbox };
             if (t == null || t->GetInput(&i) != 0)
-                i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.GlyphsXbox };
+                i = new WidgetsNative.Input { Size = (uint)sizeof(WidgetsNative.Input), Glyphs = WidgetsNative.PadGlyphsXbox };
             return From(i);
         }
     }
@@ -477,8 +479,8 @@ public static unsafe class UiWidgets
 
     internal static UiWidgetInput From(in WidgetsNative.Input i)
     {
-        var glyphs = i.Glyphs is >= 1 and <= 3 ? (UiGlyphFamily)i.Glyphs : UiGlyphFamily.Xbox;
-        var setting = i.GlyphSetting <= 3 ? (UiGlyphFamily)i.GlyphSetting : UiGlyphFamily.Auto;
+        var glyphs = i.Glyphs is >= WidgetsNative.PadGlyphsXbox and <= WidgetsNative.PadGlyphsSwitch ? (UiGlyphFamily)i.Glyphs : UiGlyphFamily.Xbox;
+        var setting = i.GlyphSetting <= WidgetsNative.PadGlyphsSwitch ? (UiGlyphFamily)i.GlyphSetting : UiGlyphFamily.Auto;
         return new UiWidgetInput(i.Device == WidgetsNative.DeviceGamepad ? UiInputDevice.Gamepad : UiInputDevice.KeyboardMouse,
             glyphs, setting, (i.Flags & WidgetsNative.InputLive) != 0, (i.Flags & WidgetsNative.InputPadConnected) != 0,
             (i.Flags & WidgetsNative.InputPointerMoved) != 0, (i.Flags & WidgetsNative.InputTextActive) != 0, i.LeftTrigger,
