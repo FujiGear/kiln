@@ -167,6 +167,14 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
 "$out/theme_test"
+# kiln.ui.widgets' scroll list rules: rows in view, "12-19 of 46", the rail and thumb, cut fades, the selection-follow
+# rule, key steps, the right stick, positions kept per id (list_scroll.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/list_scroll_test.cpp" -o "$out/list_scroll_test"
+"$out/list_scroll_test"
+# kiln.ui.widgets' pure rules: the ABI's layout, the states, hover and press timing, the slider's numbers and the owner's
+# wheel rule, the search field's clear rules, choices, badge colours, the hint glyphs (widgets_state.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/widgets_test.cpp" -o "$out/widgets_test"
+"$out/widgets_test"
 # the offline render harness's check on its placeholders (no game data; render_harness/README.md): the theme service, the
 # scale from a game canvas, every art name and sound resolved, the four faces, sounds through a fake kiln.audio
 bash "$here/render_harness/run.sh" --check --no-game
