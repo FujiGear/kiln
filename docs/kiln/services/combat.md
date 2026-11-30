@@ -538,3 +538,83 @@ PlayerHostility.SetHostile(1, 2);     // symmetric; SetHostile(1, 1) is friendly
   the target player (58 / 87 / 131 per hit); the target in god mode, 14 hits and health 100; withdrawn, no hit (the
   attachments detach); friendly fire inside one group, the hits apply. The faction leaves' cross-check passed
   (`players' enemy mask 0xf67e`). Not seen in a real game: hits between two real clients, and what they show.
+
+## Shelter
+
+Since the dev.32 next patch (mod API additive, no bump): `Combat.Shelter(EntityId player)` makes a player no one's target
+until the returned handle is disposed, and `Combat.IsSheltered(entity)` says whether one is (any mod, any thread). It is
+the villager guard's civilian path (a civilian villager is never hit and is no one's target) for player entities. Asked
+for Kilnwarden's calm safe zones (Kiln.Admin switches it for the players inside); Kiln provides the mechanism, where it
+applies is the mod's choice.
+
+```csharp
+IDisposable? calm = null;
+if (inside && calm is null) calm = Combat.Shelter(player);   // a hold; holds of any number of mods count up
+else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold once; a second Dispose does nothing
+```
+
+- **Hits.** While a player is sheltered, no hit of a creature that is not on the players' side lands on them: the hit's
+  root source (else its direct source) is not a player, not the target, and has a Faction other than Player,
+  AutomatedPlayer and PlayerAlly. Traps and hazards are no creatures: a source whose Faction is Environment, HitAll or
+  HitOthers lands unless it has an enemy's brain (DynamicAggro), so spike, wall and pendulum traps, saw blades, mines and
+  fog barrels still hurt, and the HitOthers plant spitters don't. Melee, projectiles and area hits are dropped in kiln.combat's applyHitToEntity hook
+  before they apply, as a hit on a civilian villager: no health or stamina change, no reaction, no hit number, no kill
+  credit; `Combat.Damage` with such an attacker answers `Dropped`. Unchanged: heals, hits of players (player against
+  player is `PlayerHostility`'s), of pets, allies and villagers, a hit without a creature behind it (no Faction, or a
+  trap's), the player's own hits on creatures, and damage that is no hit (falls, drowning, the Shroud). Cost while any
+  player is sheltered: a bit test per hit, and for a hit on a sheltered player one Faction read of its attacker (and one
+  DynamicAggro lookup for a trap's faction); nothing at all otherwise.
+- **Aggro.** Enemies don't pick a sheltered player as a target, and let go of one they have: kiln.npcai answers "not
+  hostile" for the player in the game's `Hostile(Faction*, Faction*)` leaf (the shield it keeps for civilian villagers),
+  so the enemies' target gather by sight and their alarm events skip the player; and about every 5th Pre (0.2 s)
+  kiln.combat clears an enemy's aggro slots that name a sheltered player (explicit threats, `AddThreatTargetEvent`, are
+  not filtered by the leaf) and its current target if it is one, the way the game itself resets a slot and drops a
+  target (docs/re/npc-internals.md 3.7); with no other target in view the enemy then leaves combat as when a player
+  logs off. Creatures on the players' side are never touched. A target a mod holds with `CreatureRef.PreferTarget` is
+  kept (its hits still drop). A sheltered player who keeps attacking an enemy can draw it for up to one scan. The scan's
+  cost, only while anyone is sheltered: one kiln.world `find` of the creatures with DynamicAggro, then two component
+  reads each (its aggro and its target) and a Faction read for one that names a sheltered player; it grows with the
+  creatures loaded, not with the players or the holds.
+- **Lifetime.** Each call is one hold, counted per call and per mod; the player is sheltered while any hold is left. A
+  mod's holds end when it unloads; every hold on a player ends when they leave (kiln.players' leave, or the entity gone at
+  a scan) and when the server world stops. Shelter them again after `Players.Joined` if you still want it. A dropped
+  handle that is never disposed keeps its hold until one of those.
+- **Errors.** `ArgumentException` for an entity that is not a player (1..1023); `InvalidOperationException` off the tick
+  thread, on a joined client, or for a player not in the server world; `KilnUnavailableException` naming
+  `combat.shelter` when the table or the hit hook is not there. Server world only (a dedicated server or the host of a
+  local game).
+- **Capability** `combat.shelter` (kiln-combat.dll at its load): on with the hit hook (`combat.hits`). Its text says
+  whether the aggro part runs: `hits: true; aggro: true`, or `hits: true; aggro: false (why)` when kiln.npcai's faction
+  hooks or the reflected DynamicAggro / SelectedTargets layout are not there (then hits still drop, but enemies may keep
+  chasing and swinging). kiln.log: `shelter: aggro on: ...` or `shelter: aggro off, hits only: ...`, `shelter: layout:
+  DynamicAggro 0xb20 ...`, the first dropped hit, cleared slot and released target, and the holds a leave or a world stop
+  ended.
+- **Limits.** An `EntityHurtEvent` handler may still see an enemy's hit on a sheltered player: the hit is held for the
+  handlers first and dropped when it applies (as for a civilian villager). Fall, drowning and Shroud damage are not
+  covered; god mode (`SetInvulnerable`) is the tool for those. Nor are the status effects an enemy's attack puts on its
+  targets (poison, fire, acid, frost: 62 enemy impact templates carry a buff config): the attack's impact program applies
+  them with `applyBuff` beside `applyDamage`, before and apart from the hit Kiln drops, so an area attack or a lingering
+  zone aimed at someone else can still poison or burn a sheltered player, and a debuff's own damage over time lands
+  unless its hit names the enemy as its source (not checked). With aggro on, enemies don't attack the sheltered player
+  themselves. What a dropped hit does not do: the hit's HitEvent is sent inside applyHitToEntity (the `+0x14C` test at
+  server `0x1916d4`, the sends at `0x191736` and `0x19181f`), so a hit dropped before it brings no stagger, push-back
+  or hit reaction.
+- **C table** `kiln.combat.shelter` v1 (`native/core/abi/services/kiln_combat_shelter.h`): `hold(owner, player, &id)`
+  (tick), `release(id)`, `release_owner(owner)`, `sheltered(entity)`, `list(out, capacity)`, `status`
+  (`hits`, `aggro`, `players`, `holds`, the counters `dropped_hits`, `cleared_slots`, `dropped_targets`, `kept_targets`,
+  `ended`, and `detail`). kiln.npcai reads `list` in its Pre.
+- **Tests.** Host: `native/services/combat/tests/run.sh` (`shelter_test.cpp`: holds, the hit rule, the aggro plan, the row
+  text; ASan/UBSan and TSan) and `native/services/npcai/tests/run.sh` (`shelter_test.cpp`: the shield of sheltered
+  players). Managed: `managed/tests/Kiln.Contract.Tests/ShelterTests.cs` (fake table). Lab: `mods/tests/shelter-test`
+  (`/sht run` and `/sht hold`, typed by a lab bot).
+- **Lab results** (a dedicated lab server, server 26430253, one lab bot, a Vukah spawned 1.5 m from it; 18 PASS, 0 FAIL):
+  unsheltered, the Vukah targeted the bot within 15 steps and its swing took 48 of 100 health; sheltered, the first swing
+  after the hold was dropped (`shelter: a hit of 6793 (faction 3) on sheltered player 16 did not land`), the next scan
+  cleared its slot and target, it went to ReturnHome within 1 s, then 25 s beside the bot with no target and no health
+  lost; `Combat.Damage` with the Vukah as attacker Dropped, without an attacker Applied, the bot's own hit on the Vukah
+  Applied; disposed, the Vukah took the bot as its target again and hurt it; a hold ended with the bot's leave
+  (`shelter: player 16 left: 1 shelter hold(s) end`). Not seen with a real client (what it shows), nor in a hosted game.
+  The review's run of the same lab with the trap rule (21 PASS, 0 FAIL): all of the above again (the Vukah targeted the
+  bot within 9 steps), and while sheltered `Combat.Damage` with a spawned `Trap_Wall_Fireball` (HitAll) and a
+  `Prop_Castle_TargetDummy_TrainingDoll_01` (Environment) as the attacker Applied, with the Vukah set to HitOthers (it
+  keeps its DynamicAggro) Dropped. A real trap or fog barrel going off next to a sheltered player was not seen.

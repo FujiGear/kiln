@@ -73,9 +73,11 @@
 - `static Heal(EntityId entity, int amount) -> int` — Heals up to max, silently (no HitEvent).
 - `static HitsAvailable { get; } -> bool` — True when Damage/Kill (the engine hit path) work.
 - `static IsInvulnerable(EntityId entity) -> bool` — Kiln god mode is on for the entity (`Combat.SetInvulnerable`, any mod).
+- `static IsSheltered(EntityId entity) -> bool` `upcoming` — The player is sheltered now (`Combat.Shelter`, any mod).
 - `static Kill(EntityId target, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Kills `target` with a hit of exactly its current health (a killing blow; kill credit for `attacker`).
 - `static SetHealth(EntityId entity, int value) -> int` — Sets current health (clamped to 0..max) silently.
 - `static SetInvulnerable(EntityId entity, bool on = true) -> void` — God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction either), and...
+- `static Shelter(EntityId player) -> IDisposable` `upcoming` — Makes a player no one's target until the returned handle is disposed: no hit of a creature that is not on the...
 - `static Status { get; } -> CombatStatus?` — kiln.combat's state and counters, or null when it is not loaded.
 - `static TryGetHealth(EntityId entity, out Health health) -> bool` — The entity's health; false when it has none.
 

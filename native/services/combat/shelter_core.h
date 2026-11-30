@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+// kiln.combat's shelter (kiln.combat.shelter, native/core/abi/services/kiln_combat_shelter.h): the holds that make a player
+// no one's target, the rule applyHitToEntity's hook applies to the hits on a sheltered player (the villager guard's civilian
+// path, villager_guard.h, extended to players), and what the Pre scan clears in an enemy's aggro. Pure: host-tested by
+// tests/shelter_test.cpp, no game. The game side is shelter.cpp.
+//
+//   - a hit on a sheltered player does not land when the creature behind it (the hit's root source, else its direct
+//     source) is not a player, not the target itself, and has a Faction that is not on the players' side; heals land;
+//     traps and hazards are no creatures (their factions Environment, HitAll and HitOthers, without an enemy's brain):
+//     their hits land;
+//   - an enemy (a creature with DynamicAggro that is not on the players' side) loses every aggro slot that names a
+//     sheltered player, and its current target when that is one, unless a mod holds that target (kiln.creatures'
+//     target_prefer writes the next target change as "never").
+#pragma once
+#include <array>
+#include <atomic>
+#include <bit>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace kc::shelter {
+
+constexpr uint32_t kMaxPlayer = 1023;  // player entities are 1..1023 (16 on a dedicated server: slot + 1)
+inline bool player_id(uint32_t e) { return e >= 1 && e <= kMaxPlayer; }
+// keen::FactionType of the players' side (kiln.creatures' catalog order; villager_guard.h has the same three)
+constexpr uint8_t kFactionPlayer = 7, kFactionAutomatedPlayer = 8, kFactionPlayerAlly = 11;
+inline bool player_side(uint8_t f) { return f == kFactionPlayer || f == kFactionAutomatedPlayer || f == kFactionPlayerAlly; }
+// keen::FactionType of traps, hazards and the environment, not of creatures (game data: spike, wall and pendulum traps,
+// proximity mines and fog barrels are HitAll, saw blades HitOthers, moving platforms and props Environment). A source of
+// one of these is a creature only with an enemy's brain (DynamicAggro: the HitOthers plant spitters, the Environment fish).
+constexpr uint8_t kFactionEnvironment = 0, kFactionHitAll = 1, kFactionHitOthers = 9;
+inline bool hazard_faction(uint8_t f) { return f == kFactionEnvironment || f == kFactionHitAll || f == kFactionHitOthers; }
+
+constexpr uint64_t kScanEvery = 5;   // Pre runs between aggro scans (about 0.2 s on a server)
+constexpr uint32_t kSlots = 6;       // DynamicAggro.targets: StaticArray<AggroTarget, 6>
+constexpr int64_t kHeldTarget = INT64_MAX;  // kiln.creatures' target_prefer: DynamicAggro.nextAllowedTargetChangeTime "never"
+
+// The sheltered players, a bit per player id: the hit hook (a worker thread) and kiln.npcai read it without a lock; Holds
+// writes it under its mutex.
+class Bits {
+public:
+    bool test(uint32_t e) const {
+        return player_id(e) && (w_[e >> 6].load(std::memory_order_acquire) >> (e & 63)) & 1u;
+    }
+    uint32_t count() const { return n_.load(std::memory_order_acquire); }
+    // ascending; returns how many there are, writes at most cap
+    uint32_t list(uint32_t* out, uint32_t cap) const {
+        uint32_t n = 0;
+        for (uint32_t w = 0; w < kWords; ++w) {
+            uint64_t bits = w_[w].load(std::memory_order_acquire);
+            while (bits) {
+                const uint32_t e = w * 64 + static_cast<uint32_t>(std::countr_zero(bits));
+                bits &= bits - 1;
+                if (out && n < cap) out[n] = e;
+                ++n;
+            }
+        }
+        return n;
+    }
+
+private:
+    friend class Holds;
+    static constexpr uint32_t kWords = (kMaxPlayer + 1) / 64;
+    void set(uint32_t e, bool on) {
+        const uint64_t m = 1ull << (e & 63);
+        if (on) w_[e >> 6].fetch_or(m, std::memory_order_acq_rel);
+        else w_[e >> 6].fetch_and(~m, std::memory_order_acq_rel);
+        n_.fetch_add(on ? 1u : static_cast<uint32_t>(-1), std::memory_order_acq_rel);
+    }
+    std::array<std::atomic<uint64_t>, kWords> w_{};
+    std::atomic<uint32_t> n_{0};
+};
+
+// The holds: one id per hold() call, any number per (owner, player); a player is sheltered while any hold on them is left.
+// An id ends once: release of an ended id (by release_owner, the player leaving, the world stopping) changes nothing, so a
+// stale handle never ends a newer hold. Any thread; a mutex (holds change a few times a second at most).
+class Holds {
+public:
+    static constexpr size_t kMax = 65536;  // KILN_SHELTER_MAX_HOLDS
+    enum class Add { Ok, NotPlayer, Full };
+
+    Add add(uint64_t owner, uint32_t player, uint64_t* id) {
+        if (!player_id(player)) return Add::NotPlayer;
+        std::lock_guard l(mu_);
+        if (by_id_.size() >= kMax) return Add::Full;
+        const uint64_t h = next_++;
+        by_id_.emplace(h, Hold{owner, player});
+        if (refs_[player]++ == 0) bits_.set(player, true);
+        *id = h;
+        return Add::Ok;
+    }
+    // true: the hold ended now
+    bool release(uint64_t id) {
+        std::lock_guard l(mu_);
+        auto it = by_id_.find(id);
+        if (it == by_id_.end()) return false;
+        drop(it->second.player);
+        by_id_.erase(it);
+        return true;
+    }
+    // how many ended
+    uint32_t release_owner(uint64_t owner) {
+        return release_if([&](const Hold& h) { return h.owner == owner; });
+    }
+    uint32_t release_player(uint32_t player) {
+        return release_if([&](const Hold& h) { return h.player == player; });
+    }
+    uint32_t clear() {
+        return release_if([](const Hold&) { return true; });
+    }
+    size_t holds() const {
+        std::lock_guard l(mu_);
+        return by_id_.size();
+    }
+    uint32_t refs(uint32_t player) const {
+        std::lock_guard l(mu_);
+        return player_id(player) ? refs_[player] : 0;
+    }
+    const Bits& bits() const { return bits_; }
+
+private:
+    struct Hold {
+        uint64_t owner;
+        uint32_t player;
+    };
+    void drop(uint32_t player) {
+        if (--refs_[player] == 0) bits_.set(player, false);
+    }
+    template <class F>
+    uint32_t release_if(F&& pick) {
+        std::lock_guard l(mu_);
+        uint32_t n = 0;
+        for (auto it = by_id_.begin(); it != by_id_.end();) {
+            if (!pick(it->second)) {
+                ++it;
+                continue;
+            }
+            drop(it->second.player);
+            it = by_id_.erase(it);
+            ++n;
+        }
+        return n;
+    }
+    mutable std::mutex mu_;
+    uint64_t next_ = 1;
+    std::unordered_map<uint64_t, Hold> by_id_;
+    std::array<uint32_t, kMaxPlayer + 1> refs_{};
+    Bits bits_;
+};
+
+// What the hook knows about one entity hit (hold_filter.h hit_entities: target is the root target when the record has
+// one, part what the hit landed on; attacker the root source, source the direct one).
+struct HitFacts {
+    uint32_t target = 0, part = 0, attacker = 0, source = 0;
+    int32_t change = 0;          // the hit's health change: < 0 damage, > 0 a heal
+    bool faction_known = false;  // the Faction of who() was read
+    uint8_t faction = 0;
+    bool brain = false;          // who() has DynamicAggro (an enemy's brain); read only for a hazard faction
+};
+
+// The creature behind the hit: its root source, else its direct source (0: none).
+inline uint32_t who(const HitFacts& f) { return f.attacker ? f.attacker : f.source; }
+
+// The sheltered player the hit is on (0: none).
+inline uint32_t on_sheltered(const HitFacts& f, const Bits& b) {
+    if (b.test(f.target)) return f.target;
+    if (f.part != f.target && b.test(f.part)) return f.part;
+    return 0;
+}
+
+// The hook reads who()'s Faction only for a hit this can still drop: a damage (or zero) hit on a sheltered player by
+// someone who is not a player and not the target.
+inline bool needs_faction(const HitFacts& f, const Bits& b) {
+    if (f.change > 0 || !b.count()) return false;
+    const uint32_t s = on_sheltered(f, b);
+    const uint32_t w = who(f);
+    return s && w && w != s && !player_id(w);
+}
+
+// The hook reads whether who() has an enemy's brain only when its Faction is a trap's or the environment's.
+inline bool needs_brain(const HitFacts& f, const Bits& b) {
+    return needs_faction(f, b) && f.faction_known && hazard_faction(f.faction);
+}
+
+// The rule for one hit: true = it does not land (no health or stamina change, no reaction, no HitEvent). A creature not on
+// the players' side: a creature faction, or a trap's or the environment's faction with an enemy's brain.
+inline bool drops(const HitFacts& f, const Bits& b) {
+    if (!needs_faction(f, b) || !f.faction_known || player_side(f.faction)) return false;
+    return !hazard_faction(f.faction) || f.brain;
+}
+
+// One enemy's aggro as the Pre scan reads it.
+struct AggroView {
+    bool faction_known = false;
+    uint8_t faction = 0;              // the creature's own Faction
+    uint32_t slots[kSlots] = {};      // DynamicAggro.targets[i].entityId (0: a free slot)
+    uint32_t target = 0;              // SelectedTargets.targets[0].targetEntityId
+    int64_t next_change = 0;          // DynamicAggro.nextAllowedTargetChangeTime
+};
+struct AggroPlan {
+    uint8_t clear = 0;         // bit i: zero slot i
+    bool drop_target = false;  // let go of the current target
+    bool kept = false;         // the current target is sheltered and a mod holds it: kept
+    bool any() const { return clear || drop_target; }
+};
+
+// Any of the enemy's slots or its current target names a sheltered player (the scan reads the Faction only then; plan()
+// does nothing for an enemy without one).
+inline bool names_sheltered(const AggroView& v, const Bits& b) {
+    if (!b.count()) return false;
+    for (uint32_t i = 0; i < kSlots; ++i)
+        if (b.test(v.slots[i])) return true;
+    return b.test(v.target);
+}
+
+inline AggroPlan plan(const AggroView& v, const Bits& b) {
+    AggroPlan p;
+    if (!b.count() || !v.faction_known || player_side(v.faction)) return p;  // pets, allies, villagers: not enemies
+    for (uint32_t i = 0; i < kSlots; ++i)
+        if (b.test(v.slots[i])) p.clear |= static_cast<uint8_t>(1u << i);
+    if (b.test(v.target)) {
+        if (v.next_change == kHeldTarget) p.kept = true;
+        else p.drop_target = true;
+    }
+    return p;
+}
+
+// Why aggro does not work here ("" when it does). layout: the reflected DynamicAggro / SelectedTargets fields were found;
+// npcai: kiln.npcai's table is here; npcai_failed: its faction hooks failed to go in (its status' install-failed mark).
+inline std::string aggro_why(bool layout, bool npcai, bool npcai_failed) {
+    if (!npcai) return "kiln.npcai is not loaded (its faction functions are not found on this build, or no kiln-npcai.dll)";
+    if (npcai_failed) return "kiln.npcai's faction hooks did not go in (kiln.log: npcai)";
+    if (!layout) return "the reflected layout of DynamicAggro or SelectedTargets was not found on this build";
+    return "";
+}
+
+// The capability row's text. aggro: -1 not decided yet (no server world so far), 0 off (why), 1 on.
+inline std::string row_text(bool hits, int aggro, const std::string& why) {
+    if (!hits) return "the shelter needs the hit hook: combat.hits did not resolve on this build";
+    if (aggro > 0) return "hits: true; aggro: true";
+    if (aggro < 0) return "hits: true; aggro: decided once a server world runs";
+    return "hits: true; aggro: false (" + why + ")";
+}
+
+}  // namespace kc::shelter

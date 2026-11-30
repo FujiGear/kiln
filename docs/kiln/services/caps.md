@@ -718,3 +718,10 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 |---|---|---|---|---|
 | `items.costs.exact` | managed (since 0.2.0-dev.32) | Kiln.Items, from kiln.item_costs' status every 25 steps: off without the table, without gear writes (`items.gear`, the program `kiln_items_gear`) or the game's inventory transaction, and after kiln_items_gear was switched off | lab | `ItemCosts.Take` and stack refunds: exact costs from a selected slot with receipts ([item-costs.md](item-costs.md)) |
 | `items.costs.wear` | managed (since 0.2.0-dev.32) | Kiln.Items, as `items.costs.exact`, and off where the durability debit's facts (`items.tool_wear_debit`: WearDelta, enableDurability, an approved build) are not known | lab | `ItemCosts.Wear` and gear restores through the game's own durability debit ([item-costs.md](item-costs.md)) |
+
+## Rows added in the dev.32 next patch (the shelter)
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `kiln.combat.shelter` | service | core (the table is registered by kiln-combat.dll) | | kiln.combat.shelter's table is here |
+| `combat.shelter` | service | kiln-combat.dll at its load (`symbol-missing` when `combat.hits` did not resolve); its text again once a server world runs; Kiln.Combat lowers it (`service-older`) without the table | lab (a lab bot next to a Vukah on a dedicated server); not seen with a real client | `Combat.Shelter` works: no hit of a creature that is not on the players' side lands on a sheltered player ([combat.md](combat.md#shelter)). The text reads `hits: true; aggro: true`, or `aggro: false (why)` when kiln.npcai's faction hooks or the reflected aggro layout are not there (hits only then) |

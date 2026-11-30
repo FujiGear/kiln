@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: MIT
+// kiln.combat.shelter (dev.32 next patch): a player who is no one's target. Contract: native/core/abi/services/
+// kiln_combat_shelter.h; the rules: shelter_core.h (host-tested); evidence: docs/re/npc-internals.md 3.7. Published by
+// kiln-combat.dll beside kiln.combat.villagers, whose civilian path this extends to players:
+//  - hits: combat.cpp's applyHitToEntity hook asks drops() for every damage hit while any player is sheltered (a bit
+//    test; for a hit on a sheltered player one Faction read of the creature behind it, and for a trap's or the
+//    environment's faction one DynamicAggro lookup: a trap's hit lands, a plant spitter's does not) and drops the hit as
+//    for a civilian villager: no health or stamina change, no reaction, no HitEvent;
+//  - aggro: kiln.npcai shields the sheltered players in the game's Hostile leaf (its Pre reads list()), so no enemy
+//    gathers them as a candidate; and every kScanEvery Pre this file clears what an enemy already had: the aggro slots
+//    that name a sheltered player (as the game resets a slot: 0x167e80 zeroes the 0x1b0-byte AggroTarget and its path
+//    query's nextCheckTime) and a current target that is one (as the game drops a target: targetEntityId 0, changeCounter
+//    + 1, flags 0; and the next target change allowed now). Only when kiln.npcai's shield can run and the reflected
+//    layout was found (status.aggro); otherwise hits only, and the row says why.
+// Holds end with their release, the owner's release (Kiln.Combat at a mod's unload), the player leaving (kiln.players'
+// LEFT, or the entity gone at a scan) and the server world stopping (combat.cpp's reset_world).
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "combat_internal.h"
+#include "hold_filter.h"
+#include "kiln_api.h"
+#include "services/kiln_caps.h"
+#include "services/kiln_combat_shelter.h"
+#include "services/kiln_npcai.h"
+#include "services/kiln_players.h"
+#include "services/kiln_types.h"
+#include "services/kiln_world.h"
+#include "shelter_core.h"
+
+namespace kc::shelter {
+void boot(const KilnApi* api, KilnOwner owner, bool hits);
+void on_ready();
+bool any();
+bool drops_hit(uintptr_t world, const uint8_t* hit, int32_t change);
+void pre(uintptr_t world);
+void world_reset();
+}  // namespace kc::shelter
+
+namespace {
+using namespace kc;
+using namespace kc::shelter;
+
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 0;
+bool g_hits = false;  // the hit hook is in (combat.hits): set once at boot
+Holds g_holds;
+
+const KilnWorldApi* g_world = nullptr;
+const KilnTypesApi* g_types = nullptr;
+const KilnNpcAiApi* g_npcai = nullptr;
+const KilnCapsApi* g_caps = nullptr;
+
+// the creature components the scan reads (FNV-1a of the qualified name: the key of the game's component lookups)
+constexpr uint32_t kAggroHash = fnv1a("keen::ecs::DynamicAggro");
+constexpr uint32_t kTargetsHash = fnv1a("keen::ecs::SelectedTargets");
+
+// The reflected layout the scan writes through (-1: not found). Server 26430253: DynamicAggro 0xb20 {targets +0 (6 x
+// AggroTarget 0x1b0: entityId +0x34), pathQueries +0xa20 (6 x 0x28: nextCheckTime +8), nextAllowedTargetChangeTime +0xb10};
+// SelectedTargets {targets +0 (16 x TargetInfo 0x88: targetEntityId +0x64, changeCounter +0x80, flags +0x82)}.
+struct Layout {
+    int64_t aggro_size = -1, slots = -1, slot_size = -1, slot_entity = -1, queries = -1, query_size = -1, query_next = -1,
+            next_change = -1;
+    int64_t targets_size = -1, target0 = -1, target_entity = -1, target_counter = -1, target_flags = -1;
+    bool complete() const {
+        return aggro_size > 0 && slots >= 0 && slot_size > 0 && slot_entity >= 0 && queries >= 0 && query_size > 0 &&
+               query_next >= 0 && next_change >= 0 && targets_size > 0 && target0 >= 0 && target_entity >= 0 &&
+               target_counter >= 0 && target_flags >= 0;
+    }
+    // every write the scan makes lies inside the component (and the zero buffer covers a slot)
+    bool sane() const {
+        return complete() && slot_size <= 0x400 && slots + kSlots * slot_size <= aggro_size && slot_entity + 4 <= slot_size &&
+               queries + kSlots * query_size <= aggro_size && query_next + 8 <= query_size && next_change + 8 <= aggro_size &&
+               target0 + target_entity + 4 <= targets_size && target0 + target_counter + 2 <= targets_size &&
+               target0 + target_flags + 1 <= targets_size;
+    }
+};
+Layout L;
+bool g_layout = false;          // tick: L found and sane
+uint32_t g_layout_tries = 0;    // tick: scans that looked for it
+constexpr uint32_t kLayoutTries = 50;  // about 10 s of scans before aggro is decided off for want of the layout
+
+std::atomic<int> g_aggro{-1};  // -1 not decided, 0 off, 1 on (status.aggro, the row)
+std::mutex g_detail_mu;
+std::string g_detail = "decided once a server world runs";  // g_detail_mu
+uint64_t g_pres = 0;           // tick: Pre runs with a server world
+
+std::atomic<uint64_t> c_hits{0}, c_slots{0}, c_targets{0}, c_kept{0}, c_ended{0};
+
+void logf(int32_t level, const char* fmt, ...) {
+    char buf[640];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n < 0) return;
+    if (static_cast<size_t>(n) >= sizeof buf) n = sizeof buf - 1;
+    std::string line = "shelter: ";
+    line.append(buf, static_cast<size_t>(n));
+    g_api->log(g_owner, level, KilnStr{line.data(), line.size()});
+}
+#define LOGI(...) logf(KILN_LOG_INFO, __VA_ARGS__)
+#define LOGW(...) logf(KILN_LOG_WARN, __VA_ARGS__)
+
+bool on_tick() { return g_api->on_tick_thread && g_api->on_tick_thread(); }
+uintptr_t server_world() { return g_api->server_world ? g_api->server_world() : 0; }
+KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
+
+void report_row() {
+    if (!g_caps || !g_caps->report) return;
+    std::string why;
+    {
+        std::lock_guard l(g_detail_mu);
+        why = g_detail;
+    }
+    const std::string text = row_text(g_hits, g_aggro.load(), why);
+    static const char kRow[] = "combat.shelter";
+    g_caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, g_hits ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                   g_hits ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
+}
+
+// ---- the reflected layout (kiln.types) ----
+// A field of `type` (or of a base class) by name: its offset and its type. false: no such field.
+bool field(const KilnType* type, const char* name, int64_t* offset, const KilnType** of = nullptr) {
+    for (const KilnType* s = type; s;) {
+        KilnTypeInfo info{};
+        info.size = sizeof info;
+        if (g_types->type_info(s, &info) != KILN_OK) return false;
+        for (uint32_t i = 0; i < info.field_count; ++i) {
+            KilnTypeField f{};
+            if (g_types->type_field(s, i, &f) != KILN_OK) continue;
+            if (std::strlen(name) == f.name.len && std::memcmp(f.name.ptr, name, f.name.len) == 0) {
+                *offset = static_cast<int64_t>(f.offset);
+                if (of) *of = f.type;
+                return true;
+            }
+        }
+        s = info.inner;  // a base class
+    }
+    return false;
+}
+int64_t size_of(const KilnType* t) {
+    KilnTypeInfo info{};
+    info.size = sizeof info;
+    return t && g_types->type_info(t, &info) == KILN_OK ? static_cast<int64_t>(info.type_size) : -1;
+}
+// The element type of a StaticArray field (its `inner`).
+const KilnType* element(const KilnType* array) {
+    KilnTypeInfo info{};
+    info.size = sizeof info;
+    return array && g_types->type_info(array, &info) == KILN_OK ? info.inner : nullptr;
+}
+
+bool read_layout() {
+    if (!g_types || !g_types->type_by_name || !g_types->type_info || !g_types->type_field) return false;
+    Layout l;
+    const KilnType* aggro = g_types->type_by_name(ks("keen::ecs::DynamicAggro"));
+    const KilnType* sel = g_types->type_by_name(ks("keen::ecs::SelectedTargets"));
+    if (!aggro || !sel) return false;
+    l.aggro_size = size_of(aggro);
+    l.targets_size = size_of(sel);
+    const KilnType *slots = nullptr, *queries = nullptr, *infos = nullptr;
+    field(aggro, "targets", &l.slots, &slots);
+    field(aggro, "pathQueries", &l.queries, &queries);
+    field(aggro, "nextAllowedTargetChangeTime", &l.next_change);
+    field(sel, "targets", &l.target0, &infos);
+    const KilnType* slot = element(slots);
+    const KilnType* query = element(queries);
+    const KilnType* info = element(infos);
+    l.slot_size = size_of(slot), l.query_size = size_of(query);
+    if (slot) field(slot, "entityId", &l.slot_entity);
+    if (query) field(query, "nextCheckTime", &l.query_next);
+    if (info) {
+        field(info, "targetEntityId", &l.target_entity);
+        field(info, "changeCounter", &l.target_counter);
+        field(info, "flags", &l.target_flags);
+    }
+    if (!l.sane()) return false;
+    L = l;
+    LOGI("layout: DynamicAggro 0x%llx (slots +0x%llx x 0x%llx, entityId +0x%llx; path queries +0x%llx x 0x%llx, next check +0x%llx; "
+         "next target change +0x%llx), SelectedTargets 0x%llx (targets[0] +0x%llx: entity +0x%llx, counter +0x%llx, flags +0x%llx)",
+         (unsigned long long)l.aggro_size, (unsigned long long)l.slots, (unsigned long long)l.slot_size,
+         (unsigned long long)l.slot_entity, (unsigned long long)l.queries, (unsigned long long)l.query_size,
+         (unsigned long long)l.query_next, (unsigned long long)l.next_change, (unsigned long long)l.targets_size,
+         (unsigned long long)l.target0, (unsigned long long)l.target_entity, (unsigned long long)l.target_counter,
+         (unsigned long long)l.target_flags);
+    return true;
+}
+
+// The aggro state from this file's layout and kiln.npcai's: the row and the log follow a change. Tick.
+void refresh_aggro() {
+    if (!g_layout && g_layout_tries < kLayoutTries) {
+        ++g_layout_tries;
+        g_layout = read_layout();
+    }
+    const bool layout_decided = g_layout || g_layout_tries >= kLayoutTries;
+    bool failed = false;
+    if (g_npcai) {
+        KilnNpcAiStatus s{};
+        s.size = sizeof s;
+        failed = g_npcai->status(&s) != KILN_OK || (s.reserved & 1u);
+    }
+    const std::string why = aggro_why(g_layout, g_npcai != nullptr, failed);
+    const int next = !why.empty() ? (layout_decided || !g_npcai || failed ? 0 : -1) : 1;
+    const int prev = g_aggro.exchange(next);
+    {
+        std::lock_guard l(g_detail_mu);
+        g_detail = next < 0 ? std::string("decided once a server world runs") : why;
+    }
+    if (next == prev) return;
+    report_row();
+    if (next > 0) LOGI("aggro on: enemies do not target a sheltered player (kiln.npcai's shield) and drop one they have");
+    else if (next == 0) LOGW("aggro off, hits only: %s", why.c_str());
+}
+
+// ---- the scan (tick, Pre: no job runs) ----
+const uint8_t kZero[0x400] = {};
+
+void scan(uintptr_t world) {
+    static std::vector<KilnEntity> buf(4096);
+    uint32_t n = 0;
+    KilnResult rc = g_world->find(kAggroHash, buf.data(), static_cast<uint32_t>(buf.size()), &n);
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+        buf.resize(n + 512);
+        rc = g_world->find(kAggroHash, buf.data(), static_cast<uint32_t>(buf.size()), &n);
+    }
+    if (rc != KILN_OK) return;
+    const Bits& bits = g_holds.bits();
+    for (uint32_t k = 0; k < n && k < buf.size(); ++k) {
+        const KilnEntity e = buf[k];
+        uint64_t size = 0, tsize = 0;
+        auto* ag = static_cast<uint8_t*>(component(world, kAggroHash, e, &size));
+        if (!ag || static_cast<int64_t>(size) < L.aggro_size) continue;
+        AggroView v;
+        for (uint32_t i = 0; i < kSlots; ++i) read_u32(ag + L.slots + i * L.slot_size + L.slot_entity, &v.slots[i]);
+        copy_bytes(&v.next_change, ag + L.next_change, 8);
+        auto* sel = static_cast<uint8_t*>(component(world, kTargetsHash, e, &tsize));
+        if (sel && static_cast<int64_t>(tsize) < L.targets_size) sel = nullptr;
+        if (sel) read_u32(sel + L.target0 + L.target_entity, &v.target);
+        // the Faction only for an enemy that has a sheltered player: two lookups per creature and scan, three for those
+        if (!names_sheltered(v, bits)) continue;
+        if (const void* fc = component(world, kFactionHash, e)) v.faction_known = read_u8(fc, &v.faction);
+        const AggroPlan p = plan(v, bits);
+        if (p.kept) c_kept.fetch_add(1, std::memory_order_relaxed);
+        if (!p.any()) continue;
+        for (uint32_t i = 0; i < kSlots; ++i) {
+            if (!(p.clear & (1u << i))) continue;
+            // as the game resets a slot (0x167e80): the AggroTarget zeroed, its path query's next check at 0
+            if (copy_bytes(ag + L.slots + i * L.slot_size, kZero, static_cast<size_t>(L.slot_size)) &&
+                copy_bytes(ag + L.queries + i * L.query_size + L.query_next, kZero, 8))
+                if (c_slots.fetch_add(1, std::memory_order_relaxed) == 0)
+                    LOGI("an enemy (%u) had a sheltered player (%u) in its aggro: the slot is cleared", e, v.slots[i]);
+        }
+        if (p.drop_target && sel) {
+            // as the game drops a target (enemy_combat_targets with its AI off): no target, the change counted, flags 0;
+            // and the next change is allowed now, so it may pick someone else at once
+            uint8_t* t0 = sel + L.target0;
+            uint16_t counter = 0;
+            copy_bytes(&counter, t0 + L.target_counter, 2);
+            ++counter;
+            const uint32_t none = 0;
+            const uint8_t flags = 0;
+            const int64_t now = 0;
+            if (copy_bytes(t0 + L.target_entity, &none, 4) && copy_bytes(t0 + L.target_counter, &counter, 2) &&
+                copy_bytes(t0 + L.target_flags, &flags, 1) && copy_bytes(ag + L.next_change, &now, 8))
+                if (c_targets.fetch_add(1, std::memory_order_relaxed) == 0)
+                    LOGI("an enemy (%u) targeted a sheltered player (%u): it lets go", e, v.target);
+        }
+    }
+}
+
+// Holds on players no longer in the world end (kiln.players' LEFT is the usual path; this is the backstop).
+void end_gone() {
+    if (!g_world || !g_world->exists) return;
+    uint32_t players[kMaxPlayer + 1];
+    const uint32_t n = std::min<uint32_t>(g_holds.bits().list(players, kMaxPlayer + 1), kMaxPlayer + 1);
+    for (uint32_t i = 0; i < n; ++i)
+        if (!g_world->exists(players[i])) {
+            const uint32_t ended = g_holds.release_player(players[i]);
+            c_ended.fetch_add(ended);
+            LOGI("player %u is gone from the server world: %u shelter hold(s) end", players[i], ended);
+        }
+}
+
+void KILN_CALL on_player(const KilnPlayerEvent* ev, void*) {
+    if (!ev || ev->kind != KILN_PLAYER_LEFT) return;
+    const uint32_t ended = g_holds.release_player(ev->player.entity);
+    if (!ended) return;
+    c_ended.fetch_add(ended);
+    LOGI("player %u left: %u shelter hold(s) end", ev->player.entity, ended);
+}
+
+// ---- the table ----
+KilnResult KILN_CALL t_hold(KilnOwner owner, KilnEntity player, uint64_t* hold) {
+    if (!hold || !player_id(player)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_hits) return KILN_ERR_UNAVAILABLE;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t w = server_world();
+    if (!w || !(g_world && g_world->exists ? g_world->exists(player) : component(w, kFactionHash, player) != nullptr))
+        return KILN_ERR_NOT_FOUND;
+    switch (g_holds.add(owner, player, hold)) {
+        case Holds::Add::Ok: return KILN_OK;
+        case Holds::Add::Full: return KILN_ERR_BUFFER_TOO_SMALL;
+        default: return KILN_ERR_INVALID_ARGUMENT;
+    }
+}
+KilnResult KILN_CALL t_release(uint64_t hold) {
+    g_holds.release(hold);
+    return KILN_OK;
+}
+uint32_t KILN_CALL t_release_owner(KilnOwner owner) {
+    const uint32_t n = g_holds.release_owner(owner);
+    c_ended.fetch_add(n);
+    return n;
+}
+uint32_t KILN_CALL t_sheltered(KilnEntity e) { return g_holds.bits().test(e) ? 1u : 0u; }
+uint32_t KILN_CALL t_list(KilnEntity* out, uint32_t capacity) { return g_holds.bits().list(out, out ? capacity : 0); }
+KilnResult KILN_CALL t_status(KilnShelterStatus* out) {
+    if (!out || out->size < sizeof(KilnShelterStatus)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t size = out->size;
+    *out = KilnShelterStatus{};
+    out->size = size;
+    out->hits = g_hits ? 1u : 0u;
+    out->aggro = g_aggro.load() > 0 ? 1u : 0u;
+    out->players = g_holds.bits().count();
+    out->holds = static_cast<uint32_t>(g_holds.holds());
+    out->dropped_hits = c_hits.load(), out->cleared_slots = c_slots.load(), out->dropped_targets = c_targets.load();
+    out->kept_targets = c_kept.load(), out->ended = c_ended.load();
+    std::string detail;
+    if (!g_hits) detail = row_text(false, 0, "");
+    else if (g_aggro.load() <= 0) {
+        std::lock_guard l(g_detail_mu);
+        detail = g_detail;
+    }
+    std::snprintf(out->detail, sizeof out->detail, "%s", detail.c_str());
+    return KILN_OK;
+}
+const KilnCombatShelterApi kTable = {{sizeof(KilnCombatShelterApi), KILN_COMBAT_SHELTER_VERSION},
+                                     &t_hold, &t_release, &t_release_owner, &t_sheltered, &t_list, &t_status};
+
+}  // namespace
+
+namespace kc::shelter {
+
+void boot(const KilnApi* api, KilnOwner owner, bool hits) {
+    g_api = api;
+    g_owner = owner;
+    g_hits = hits;
+    g_caps = static_cast<const KilnCapsApi*>(api->service(ks(KILN_CAPS_SERVICE), 1));
+    report_row();
+    api->register_service(owner, ks(KILN_COMBAT_SHELTER_SERVICE), &kTable);
+}
+
+void on_ready() {
+    g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), 1));
+    if (g_world && (g_world->header.size < sizeof(KilnWorldApi) || !g_world->find || !g_world->exists)) g_world = nullptr;
+    g_types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
+    if (g_types && g_types->header.size < offsetof(KilnTypesApi, type_field) + sizeof(void*)) g_types = nullptr;
+    g_npcai = static_cast<const KilnNpcAiApi*>(g_api->service(ks(KILN_NPCAI_SERVICE), KILN_NPCAI_VERSION));
+    if (g_npcai && (g_npcai->header.size < sizeof(KilnNpcAiApi) || !g_npcai->status)) g_npcai = nullptr;
+    const auto* players = static_cast<const KilnPlayersApi*>(g_api->service(ks(KILN_PLAYERS_SERVICE), 1));
+    KilnHandle h = 0;
+    if (!players || players->subscribe(g_owner, &on_player, nullptr, &h) != KILN_OK)
+        LOGW("kiln.players is not here: a player's shelter holds end when the scan finds them gone, not at their leave");
+    if (!g_world) {
+        // without kiln.world no scan runs: no aggro clear, no backstop for a player who left
+        std::lock_guard l(g_detail_mu);
+        g_detail = "kiln.world is not here";
+        g_aggro.store(0);
+        report_row();
+    }
+}
+
+bool any() { return g_holds.bits().count() != 0; }
+
+bool drops_hit(uintptr_t world, const uint8_t* hit, int32_t change) {
+    const Bits& b = g_holds.bits();
+    if (!b.count() || change > 0) return false;
+    uint32_t t = 0, rt = 0, rs = 0, s = 0;
+    if (!read_u32(hit + kHitTarget, &t)) return false;
+    read_u32(hit + kHitRootTarget, &rt);
+    read_u32(hit + kHitRootSource, &rs);
+    read_u32(hit + kHitSource, &s);
+    HitFacts f;
+    f.target = rt ? rt : t, f.part = t, f.attacker = rs, f.source = s, f.change = change;
+    if (!needs_faction(f, b)) return false;
+    if (const void* fc = component(world, kFactionHash, who(f))) f.faction_known = read_u8(fc, &f.faction);
+    // a trap's or the environment's faction: a creature only with an enemy's brain (a trap, a fog barrel: the hit lands)
+    if (needs_brain(f, b)) f.brain = component(world, kAggroHash, who(f)) != nullptr;
+    if (!drops(f, b)) return false;
+    if (c_hits.fetch_add(1, std::memory_order_relaxed) == 0)
+        LOGI("a hit of %u (faction %u%s) on sheltered player %u did not land", who(f), f.faction, f.brain ? ", an enemy's brain" : "",
+             on_sheltered(f, b));
+    return true;
+}
+
+void pre(uintptr_t world) {
+    if (!world || !g_world) return;
+    const uint64_t n = g_pres++;
+    if (n % kScanEvery != 0) return;
+    refresh_aggro();
+    if (!g_holds.bits().count()) return;
+    end_gone();
+    if (g_aggro.load() > 0 && g_holds.bits().count()) scan(world);
+}
+
+void world_reset() {
+    const uint32_t n = g_holds.clear();
+    c_ended.fetch_add(n);
+    g_pres = 0;
+    if (n) LOGI("server world closed: %u shelter hold(s) end", n);
+}
+
+}  // namespace kc::shelter

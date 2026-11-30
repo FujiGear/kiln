@@ -64,6 +64,14 @@ namespace kc::hostility {  // hostility.cpp: kiln.combat.hostility (Kiln.PlayerH
 void boot(const KilnApi* api, KilnOwner owner);
 void on_ready();
 }  // namespace kc::hostility
+namespace kc::shelter {  // shelter.cpp: kiln.combat.shelter (Combat.Shelter), published by this plugin too
+void boot(const KilnApi* api, KilnOwner owner, bool hits);
+void on_ready();
+bool any();
+bool drops_hit(uintptr_t world, const uint8_t* hit, int32_t change);
+void pre(uintptr_t world);
+void world_reset();
+}  // namespace kc::shelter
 static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
 
@@ -598,6 +606,22 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
     }
     c_seen.fetch_add(1, std::memory_order_relaxed);
     const bool kiln = (impact & 0xFF000000u) == kKilnImpactTag;
+    // the shelter (shelter.cpp): a hit of a creature not on the players' side on a sheltered player never happens, as on
+    // a civilian villager below; a bit test while any player is sheltered, nothing otherwise
+    if (hc <= 0 && kc::shelter::any() && kc::shelter::drops_hit(world(), hit, hc)) {
+        if (prop) *prop = 0;
+        if (kiln) {
+            std::lock_guard lock(g_mu);
+            if (auto r = g_req_by_impact.find(impact); r != g_req_by_impact.end()) {
+                auto st = g_req_state.find(r->second);
+                if (st != g_req_state.end() && st->second.st.state == KILN_HIT_QUEUED) {
+                    st->second.st.state = KILN_HIT_DROPPED;
+                    st->second.step_done = g_step.load();
+                }
+            }
+        }
+        return;  // no health or stamina change, no HitEvent, no reaction
+    }
     // the villager guard: before god mode and before the original, so a dropped hit never happened
     vguard::Facts vf;
     vguard::Verdict verdict = vguard::Verdict::Pass;
@@ -885,6 +909,7 @@ void reset_world(const char* why) {
         std::lock_guard l(g_vg_mu);
         g_vg_skipped.clear();
     }
+    kc::shelter::world_reset();  // every shelter hold ends with its world
     g_registry.store(nullptr);
     g_system.store(nullptr);
     g_world.store(0, std::memory_order_release);
@@ -1147,6 +1172,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
     god_floors();
     kc::gatebind::pre(tick->step);  // the Gate's damage / kill actions and the old API's hits answered
     villager_guard_pre();
+    kc::shelter::pre(w);  // sheltered players: the aggro scan, holds of players gone
 
     const KilnCombatListenerFn fn = g_listener.load();
     const uint32_t interest = fn ? g_interest.load() : 0;
@@ -2449,6 +2475,7 @@ bool install_hooks() {
 void KILN_CALL on_ready(void*) {
     kc::speed::on_ready();
     kc::hostility::on_ready();
+    kc::shelter::on_ready();
     char path[1024] = {};
     size_t len = 0;
     if (g_api->path(KILN_PATH_DATA, path, sizeof path - 32, &len) == KILN_OK) {
@@ -2545,6 +2572,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                      g_vg_on.load() ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
     }
     api->register_service(owner, KilnStr{KILN_VILLAGER_GUARD_SERVICE, std::strlen(KILN_VILLAGER_GUARD_SERVICE)}, &kGuardTable);
+    // the shelter (kiln.combat.shelter, row combat.shelter): the villager guard's civilian path for players, on the same hook
+    kc::shelter::boot(api, owner, g_hits_ok);
     // Published even when parts are off on this build: those functions return KILN_ERR_UNAVAILABLE, status() says so.
     return api->register_service(owner, KilnStr{KILN_COMBAT_SERVICE, std::strlen(KILN_COMBAT_SERVICE)}, &kTable);
 }
