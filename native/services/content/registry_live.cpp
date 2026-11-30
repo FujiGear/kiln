@@ -69,6 +69,10 @@ struct LiveField {
     FieldSpec spec;
     std::vector<LiveSlot> slots;
     std::function<std::optional<Value>(const std::vector<SlotBytes>&, std::vector<double>*)> decode;
+    // review-abil: a timing.<kind> moment whose every event a list edit sets waits: no slot, no layer, never refused. Its read is
+    // null with this reason; the report names the list edits' writers (by) over the moment's (of). It applies again at the next
+    // binding once a claim ends.
+    std::string waiting, waiting_by, waiting_of;
 };
 
 struct LiveState {
@@ -2253,17 +2257,48 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
                     LOGD("registry (live): %s: its list %s takes no event of this moment: %s", fr.text().c_str(), field.c_str(), why.c_str());
                     break;
                 }
+                std::set<uintptr_t> moment;
+                for (const GdValueSlot& s : slots) moment.insert(s.addr);
+                std::vector<std::string> by;  // the writers whose list edits take an event of this moment
+                auto name = [](std::vector<std::string>* names, const ChainRow& r) {
+                    const std::string& who = r.mod.empty() ? r.who : r.mod;
+                    if (!who.empty() && std::find(names->begin(), names->end(), who) == names->end()) names->push_back(who);
+                };
                 for (const uint8_t band : {uint8_t{0}, uint8_t{1}}) {
                     std::vector<ChainRow> mine;
                     for (const ChainRow* r : edits)
                         if ((r->generation ? 1 : 0) == band) mine.push_back(*r);
                     if (mine.empty() || !list_rows_refusal(mine, list_value(events, leaves, band, SIZE_MAX, SIZE_MAX, nullptr), *list_spec, fr.registry, field, events, leaves).empty())
                         continue;
-                    for (size_t i = 0; i < events.size(); ++i)
-                        if (std::any_of(mine.begin(), mine.end(), [&](const ChainRow& r) { return list_leaf_edited(r, i, "time"); }))
-                            std::erase_if(slots, [&](const GdValueSlot& s) { return s.addr == events[i][at_time].addr; });
+                    for (size_t i = 0; i < events.size(); ++i) {
+                        const uintptr_t at = events[i][at_time].addr;
+                        bool claimed = false;
+                        for (const ChainRow& r : mine)
+                            if (list_leaf_edited(r, i, "time")) {
+                                claimed = true;
+                                if (moment.count(at)) name(&by, r);
+                            }
+                        if (claimed) std::erase_if(slots, [&](const GdValueSlot& s) { return s.addr == at; });
+                    }
                 }
-                if (slots.empty()) return refuse(fr, rows, "every event of this moment has its own list time edit; edit the event times instead");
+                if (slots.empty()) {
+                    // review-abil (coordinator decision): a moment whose every event a list edit sets waits, never refused nor
+                    // switched off: no layer while fully claimed, a read is null with the reason, and the next binding after a
+                    // claim ends (a list edit reverted or removed, its mod unloaded) writes the moment again in this world
+                    auto join = [](const std::vector<std::string>& names) {
+                        std::string s;
+                        for (const std::string& n : names) s += (s.empty() ? "" : ", ") + n;
+                        return s;
+                    };
+                    std::vector<std::string> of;
+                    for (const ChainRow* r : registry_rows(fo)) name(&of, *r);
+                    LiveField waiting{b->spec, {}, [](const std::vector<SlotBytes>&, std::vector<double>*) -> std::optional<Value> { return std::nullopt; }};
+                    waiting.waiting = "every event of this moment is set by a list edit (" + join(by) + ")";
+                    waiting.waiting_by = join(by), waiting.waiting_of = join(of);
+                    LOGD("registry (live): %s waits: %s", fr.text().c_str(), waiting.waiting.c_str());
+                    fields_target().insert_or_assign(b->ref, std::move(waiting));
+                    return;
+                }
                 break;
             }
         }
@@ -3195,6 +3230,19 @@ void report(bool application = true) {
         for (auto it = r.fields.lower_bound({entry.registry, entry.id, ""}); it != r.fields.end() && it->first.registry == entry.registry && it->first.id == entry.id; ++it)
             if (!registry::is_raw_field(it->first.field) && fields.contains(it->first.field)) fields[it->first.field] = it->second.result.to_json();
         g.in->record_entry(entry, fields);
+    }
+    // review-abil: a timing moment whose every event a list edit sets waits (LiveField::waiting): it holds no value in the game
+    // (null, as its read), the list edits decide its events, and one line says why; it is no refusal
+    for (const auto& [ref, field] : g.fields) {
+        if (field.waiting.empty()) continue;
+        const auto fo = r.fields.find(ref);
+        if (fo == r.fields.end()) continue;
+        fo->second.result = Value{}, fo->second.winner = field.waiting_by;
+        registry::Line line;
+        line.field = ref, line.kind = registry::LineKind::Overridden, line.winner = field.waiting_by, line.loser = field.waiting_of;
+        line.text = ref.text() + ": " + field.waiting + "; " + (field.waiting_of.empty() ? std::string("its edit") : field.waiting_of + "'s edit") +
+                    " waits and writes nothing until one of the moment's events is free again";
+        r.lines.push_back(std::move(line));
     }
     const size_t first = r.refused.size();
     for (const registry::Refusal& x : g.refused) r.refused.push_back(x);
@@ -5416,7 +5464,7 @@ RegistryLiveStatus registry_live_status() {
 }
 
 KilnResult registry_live_read(const std::string& reg_name, const std::string& id, const std::string& field, std::string* out,
-                              const std::string& exclude_mod, uint64_t world) {
+                              const std::string& exclude_mod, uint64_t world, std::string* null_reason) {
     if (!out) return KILN_ERR_UNAVAILABLE;
     // world: a pass prepared off the world thread (dev.32, Registry.Reauthor) reads in that world only, on any thread, the
     // store's lock held for the one read; never the first use of the base (its decode belongs to the world thread)
@@ -5586,7 +5634,14 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     // review2 N6: an id this world does not have is NOT_FOUND, as before a world; UNAVAILABLE is an unreadable field
     // dev.32 (review registry-r2a): an entry that has none of the field (a creature without the component, a perk without a
     // value) reads null in a world as its base does before one, so a runtime pass's typed read is 0, never a failed author
-    if (it == g.read_fields.end() && g.read_absent) return *out = "null", KILN_OK;
+    if (it == g.read_fields.end() && g.read_absent) {
+        if (null_reason) *null_reason = g.read_reason;
+        return *out = "null", KILN_OK;
+    }
+    if (it != g.read_fields.end() && !it->second.waiting.empty()) {  // review-abil: a fully claimed timing moment waits
+        if (null_reason) *null_reason = it->second.waiting;
+        return *out = "null", KILN_OK;
+    }
     if (it == g.read_fields.end()) return g.read_reason == "the entry is not in this world" ? KILN_ERR_NOT_FOUND : KILN_ERR_UNAVAILABLE;
     std::vector<SlotBytes> bytes(it->second.slots.size());
     for (size_t i = 0; i < bytes.size(); ++i) {

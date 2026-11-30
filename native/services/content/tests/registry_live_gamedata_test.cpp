@@ -17,7 +17,9 @@
 //   - reg-abilities 2b: per-event flags and configs (absent reads null, targeted absence and not_exact refuse), and individual
 //     list time edits taken out of the first timing moment (the first remaining event anchors it);
 //   - review-abil: a whole element or list that leaves an event's absent config out is written (one that sets it is refused);
-//     list rows the list binder refuses whole take no event out of a timing moment (another mod's moment stays applied).
+//     list rows the list binder refuses whole take no event out of a timing moment (another mod's moment stays applied); a moment
+//     whose every event a list edit sets waits (no refusal, nothing written, reads null with the reason) and applies again once
+//     the claim ends.
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
@@ -972,16 +974,58 @@ void ability_event_time_claim_excludes_only_that_event() {
     check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(SPAWN0) == 800'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll, "a whole-element edit claims its time too: " + reply.reason);
     registry_live_revert(71, h, &reply);
 }
-void ability_event_time_all_claimed_refuses_moment() {
-    for (const std::string& list_edit : {R"("field":"releases[*].time","op":0.4)",
-                                        R"("field":"releases","list":{"replace":[{"time":0.4},{"time":0.5},{"time":0.6}]})"}) {
+// review-abil (coordinator decision): a moment whose every event a list edit sets stays active and writes nothing, reads null with
+// the reason, and applies again when a claim ends (no refusal, no switch-off, no world restart).
+void ability_event_time_all_claimed_moment_waits() {
+    for (const bool replace : {false, true}) {
+        const std::string list_edit = replace ? R"("field":"releases","list":{"replace":[{"time":0.4},{"time":0.5},{"time":0.6}]})"
+                                              : R"("field":"releases[*].time","op":0.4)";
         gd_fresh();
         RegistryLiveReply reply;
         const auto h = begin_change(71, "a", "[{" + cast + R"("field":"timing.release","op":0.3},{)" + cast + list_edit + "}]");
         registry_live_commit(71, h, &reply);
-        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("timing.release") != std::string::npos && reply.reason.find("own list time edit") != std::string::npos,
-              "a moment with every original slot claimed is refused with a reason: " + reply.reason);
-        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll && at<int64_t>(SPAWN2) == 900'000'000ll, "a refused Manual transaction writes neither name");
+        check(reply.outcome == RegistryLiveOutcome::Applied, "a moment with every event claimed waits instead of refusing the change: " + reply.reason);
+        check(at<int64_t>(SPAWN0) == 400'000'000ll && at<int64_t>(SPAWN1) == (replace ? 500'000'000ll : 400'000'000ll) &&
+              at<int64_t>(SPAWN2) == (replace ? 600'000'000ll : 400'000'000ll), "the list edit sets every release; the moment writes none");
+        check(read("abilities", "game:fire_cast", "timing.release") == "null", "the waiting moment reads null: " + read("abilities", "game:fire_cast", "timing.release"));
+        registry_live_revert(71, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll &&
+              at<int64_t>(SPAWN2) == 900'000'000ll, "both names revert");
+    }
+}
+bool waiting_reported(const registry::FieldRef& ref, const std::string& needle) {
+    return std::any_of(g_last_report.lines.begin(), g_last_report.lines.end(),
+                       [&](const registry::Line& line) { return line.field == ref && line.text.find(needle) != std::string::npos; });
+}
+// The probe of the review: a sets timing.release 0.5, b's releases[*].time claims every release. In either order a's change stays
+// applied and writes nothing while b claims all; its read is null with the reason naming b; b reverted, a's 0.5 is back at once.
+void ability_fully_claimed_moment_waits_and_returns() {
+    const registry::FieldRef release{"abilities", "game:fire_cast", "timing.release"};
+    for (const bool moment_first : {true, false}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        uint64_t moment = 0, list = 0;
+        for (const bool is_moment : {moment_first, !moment_first}) {
+            const auto h = begin_change(is_moment ? 71 : 72, is_moment ? "a" : "b", ability_edit(is_moment ? "timing.release" : "releases[*].time", is_moment ? "0.5" : "0.4"));
+            registry_live_commit(is_moment ? 71 : 72, h, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Applied, std::string(is_moment ? "the moment" : "the list edit") + " is accepted: " + reply.reason);
+            (is_moment ? moment : list) = h;
+        }
+        const std::string order = moment_first ? " (moment first)" : " (list edit first)";
+        check(at<int64_t>(SPAWN0) == 400'000'000ll && at<int64_t>(SPAWN1) == 400'000'000ll && at<int64_t>(SPAWN2) == 400'000'000ll,
+              "b sets every release, a's moment writes none" + order);
+        check(read("abilities", "game:fire_cast", "timing.release") == "null", "the fully claimed moment reads null" + order + ": " + read("abilities", "game:fire_cast", "timing.release"));
+        std::string value, why;
+        check(registry_live_read("abilities", "game:fire_cast", "timing.release", &value, {}, 0, &why) == KILN_OK && value == "null" &&
+              why == "every event of this moment is set by a list edit (b)", "the read gives the reason" + order + ": " + why);
+        registry_live_publish();
+        check(waiting_reported(release, "every event of this moment is set by a list edit (b)"), "the report gives the reason, naming b" + order);
+        registry_live_revert(72, list, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(SPAWN0) == 500'000'000ll && at<int64_t>(SPAWN1) == 500'000'000ll &&
+              at<int64_t>(SPAWN2) == 900'000'000ll, "b's claim ends: a's moment applies again in this world" + order + ": " + std::to_string(at<int64_t>(SPAWN0)));
+        check(read("abilities", "game:fire_cast", "timing.release") == "0.5", "and reads 0.5" + order);
+        registry_live_revert(71, moment, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(SPAWN1) == 650'000'000ll, "the moment reverts" + order);
     }
 }
 void ability_event_time_claims_follow_live_changes() {
@@ -1070,7 +1114,8 @@ int main() {
         {"ability_event_whole_element_leaves_absent_configs_out", ability_event_whole_element_leaves_absent_configs_out},
         {"ability_event_config_not_exact", ability_event_config_not_exact},
         {"ability_event_time_claim_excludes_only_that_event", ability_event_time_claim_excludes_only_that_event},
-        {"ability_event_time_all_claimed_refuses_moment", ability_event_time_all_claimed_refuses_moment},
+        {"ability_event_time_all_claimed_moment_waits", ability_event_time_all_claimed_moment_waits},
+        {"ability_fully_claimed_moment_waits_and_returns", ability_fully_claimed_moment_waits_and_returns},
         {"ability_event_time_claims_follow_live_changes", ability_event_time_claims_follow_live_changes},
         {"ability_refused_list_edit_claims_no_moment", ability_refused_list_edit_claims_no_moment},
         {"ability_list_leaf_write_read_revert", ability_list_leaf_write_read_revert},
