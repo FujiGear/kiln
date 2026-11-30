@@ -1,9 +1,9 @@
 # kiln.ui's offline render harness
 
 Runs Kiln's real UI drawing code on a headless Dear ImGui context and writes PNGs, with no game, GPU or Wine: the looks
-and fonts (`style.cpp`), kiln.ui.theme (`theme.cpp`: tokens, `push_look`, styled text, nine-slice), the game's UI art
-and sounds (`game_art.cpp`), the one UI scale (`ui_scale.cpp`, fed a game canvas each frame) and kiln.render's styled
-text (`render.cpp`). A small software rasteriser (`raster.h`) turns ImGui's draw data into pixels over a painted, dimmed
+and fonts (`style.cpp`), kiln.ui.theme (`theme.cpp`: tokens, `push_look`, styled text, nine-slice), the game's UI art and
+sounds (`game_art.cpp`), the one UI scale (`ui_scale.cpp`, fed a game canvas each frame) and kiln.render's styled text
+(`render.cpp`). A small software rasteriser (`raster.h`) turns ImGui's draw data into pixels over a painted, dimmed
 stand-in for the game's picture. Later lanes add their scenes here and compare them with the design's plates
 (`/mnt/Dongus/kiln-wave/dev32/out/kiln-ui-mock/renders`, private).
 
@@ -30,10 +30,10 @@ with the plate at its own size: `run.sh --scene components --size 2400x2520 --ga
 Game data: when the game is installed, `game_ui_data.py` reads what kiln.ui would read at run time with `tools/kfc` (the
 UI configuration `keen::FbUiBundle`, the reflection of its types, the texture resources and pixel blobs of the art the
 harness asks for, the UI font resource and its fonts) into `$KILN_OUT/ui-harness/game/`, outside the tree; never commit
-it. `fake_game.h` serves it through fake kiln.types / kiln.assets (`texture_rgba` decodes as kiln.assets does) /
-kiln.audio and the sigdb constants of the game's canvas. Without the game, `placeholders.h` makes a synthetic
-configuration with the same field paths, neutral grey procedural art with game-like nine-slice borders, and the system's
-serif faces as the "game" fonts, so CI renders and checks the same scenes.
+it. `fake_game.h` serves it through fake kiln.types / kiln.assets (`texture_rgba` decodes as kiln.assets does) / kiln.audio
+and the sigdb constants of the game's canvas. Without the game, `placeholders.h` makes a synthetic configuration with
+the same field paths, neutral grey procedural art with game-like nine-slice borders, and the system's serif faces as the
+"game" fonts, so CI renders and checks the same scenes.
 
 Limits: CPU rasterised (bilinear, straight alpha, no sRGB-linear blending), so close to the GPU result, not equal; the
 backdrop is a stand-in (the backdrop lane's blur is not run); no input beyond what a scene sets.

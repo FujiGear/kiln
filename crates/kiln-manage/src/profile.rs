@@ -970,6 +970,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
         kiln_build: None,
         boot: false,
         updates: n.updates.clone(),
+        icon: None,
         warnings: Vec::new(),
     }
 }

@@ -260,6 +260,81 @@
       "hidden": "{mod}   ·   not in the game's menu now"
     }
   },
+  "modspage": {
+    "title": "Installed mods",
+    "count": {
+      "one": "{count} mod",
+      "other": "{count} mods"
+    },
+    "search": "Search mods or authors",
+    "engines": {
+      "all": "All engines",
+      "other": "Other"
+    },
+    "engine": {
+      "native": "Native DLL",
+      "plugin": "Kiln plugin",
+      "chain": "Chain DLL"
+    },
+    "state": {
+      "all": "All",
+      "on": "On",
+      "off": "Off",
+      "error": "Error",
+      "restart": "Needs restart",
+      "not_loaded": "Not loaded",
+      "do_not_save": "Do not save",
+      "off_this_start": "Off this start"
+    },
+    "list": {
+      "range": "{first}–{last} of {count}",
+      "range_none": "0 of {count}",
+      "device": "Installed on this device",
+      "scroll": "Scroll list",
+      "wheel": "Wheel",
+      "entries": "Menu entries ({count})"
+    },
+    "empty": {
+      "no_match": "No matching mods",
+      "no_match_hint": "Try another name, author, or filter.",
+      "clear": "Clear filters"
+    },
+    "detail": {
+      "caption": "Mod details",
+      "pick": "Select a matching mod",
+      "kind": "{engine} mod",
+      "by_version": "By {author}   ·   Version {version}",
+      "by": "By {author}",
+      "version": "Version {version}",
+      "installation": "Installation",
+      "runs_on": "Runs on",
+      "load_order": "Load order",
+      "position": "Position {number}",
+      "not_loaded": "Not loaded",
+      "missing_requirement": "Missing requirement",
+      "failed": "This mod did not load.",
+      "enable": "Enable mod",
+      "disable": "Disable mod",
+      "view_installation": "View installation",
+      "view_error": "View error",
+      "hide_installation": "Hide installation",
+      "show_details": "Show the folder and ids",
+      "hide_details": "Hide the folder and ids",
+      "settings": "Settings",
+      "raw_id": "Mod id",
+      "raw_engine": "Engine",
+      "raw_folder": "Folder",
+      "needs": "Needs",
+      "status": "Status",
+      "entries": "In the game's menu"
+    },
+    "safety": {
+      "do_not_save": "Do not save",
+      "off_this_start": "Off this start",
+      "hide": "Hide the banner",
+      "hidden": "The banner is hidden. It shows again on entering a world, on a new warning and at each save."
+    }
+  },
   "catalog": {
     "chip": {
       "loaded": "Loaded",

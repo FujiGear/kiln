@@ -96,7 +96,7 @@ fn semver_has_no_unknown_files() {
 }
 
 /// FixtureTests.Describe: "updates" only when the manifest has a readable one, "steamMessages" only when it is true, "views"
-/// only when it is "advanced".
+/// only when it is "advanced", "icon" only when the manifest has a readable one.
 fn describe(m: &KilnManifest) -> Value {
     let mut v = describe_fields(m);
     if m.steam_messages {
@@ -104,6 +104,9 @@ fn describe(m: &KilnManifest) -> Value {
     }
     if m.views_advanced {
         v["views"] = json!("advanced");
+    }
+    if let Some(icon) = &m.icon {
+        v["icon"] = json!(icon);
     }
     match &m.updates {
         Some(manifest::UpdatesSpec::Github { repository, tag_pattern, asset, channel }) => {
