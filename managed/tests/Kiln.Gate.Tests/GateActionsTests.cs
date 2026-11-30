@@ -171,6 +171,10 @@ public sealed class GateActionsTests : IDisposable
         Assert.Equal("frame[e:12].transform.scale.x", FrameState.Transform.Scale.X.RefOf(GateKey.Of(new EntityId(12))));
         Assert.Equal(GateSpace.Frame, FrameState.Transform.Position.Y.Space);
         Assert.Equal("frame[world].programSlots", FrameState.ProgramSlots.RefOf(FrameState.World));
+        // the binder's descriptor (gate_frame.h): "ai.target" of the frame kind, an entity id field
+        Assert.Equal("frame[e:12].ai.target", FrameState.Ai.Target.RefOf(GateKey.Of(new EntityId(12))));
+        Assert.Equal(GateSpace.Frame, FrameState.Ai.Target.Space);
+        Assert.IsType<GateField<EntityId>>(FrameState.Ai.Target);
         var t = FrameState.Teleport(GateKey.Of(new EntityId(7)), new System.Numerics.Vector3(1, 2.5f, 3), faceYaw: 90);
         Assert.Equal("frame[e:7].teleport", t.Ref);
         Assert.Equal("{\"to\":[1,2.5,3],\"findGround\":true,\"yaw\":90}", t.Arguments);

@@ -1,1 +1,3 @@
 #nullable enable
+[KILNX032]Kiln.FrameState.Ai
+[KILNX032]static readonly Kiln.FrameState.Ai.Target -> Kiln.GateField<Kiln.EntityId>!
