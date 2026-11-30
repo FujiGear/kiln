@@ -1606,7 +1606,7 @@ What it takes to use it. item, count, uses and time are the game's own lock, sho
 
 ## resourcePatch
 
-One resource and what to change in it: fields to set, a template's components, lists cleared, replaced or appended to. At least one of set, append, replace, clear, addComponents, removeComponents, copyComponents. Made in the order removeComponents, addComponents, copyComponents, clear, replace, append, set. A patch is applied whole or not at all.
+One resource and what to change in it: fields to set, a template's components, lists cleared, with elements removed, replaced or appended to. At least one of set, append, replace, remove, clear, addComponents, removeComponents, copyComponents. Made in the order removeComponents, addComponents, copyComponents, clear, remove, replace, append, set. A patch is applied whole or not at all.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -1616,6 +1616,7 @@ One resource and what to change in it: fields to set, a template's components, l
 | `copyComponents` | object |  | Component type name to the GUID of the template it is copied from, whole (its lists, strings and nested structs with it): added when the template has none of that type, its own replaced when it has. The source must have the component; CurrentTransform, and what an actor needs to live, are refused. Made after addComponents; set can then change the copy's fields. |
 | `format` | `1` |  |  |
 | `part` | integer |  | The part index; 0 when left out. min 0 |
+| `remove` | object |  | List path to the elements taken out of it (since 0.2.0-dev.32.1): where, by the values of their members (a list of structs or variants: "impactValues.simple": {"where": {"configId": 1585164443}}; "a.b" a member of a member, "$type" the type a variant holds), or values, in a list of numbers, bools or enum members. The elements left keep their order. A path names one list. Made after clear, before replace and append. |
 | `removeComponents` | array of string |  | A template's (keen::ecs::TemplateResource) components to take out, by type name ("SpawnTime"); one it has not got is skipped. Made first. CurrentTransform, and what an actor needs to live, are refused. min items 1 |
 | `replace` | object |  | List path to the values it holds afterwards, exactly: a list of numbers, bools or enum members. Made after clear, before append. |
 | `resource` | string | yes | The resource's GUID. |

@@ -1614,6 +1614,12 @@
     },
     "saved": "Saved in kiln/kiln.json (the launcher's Settings page has them too)."
   },
+  "letterboard": {
+    "capitals": "Shift",
+    "space": "Space",
+    "delete": "Delete",
+    "clear": "Clear"
+  },
   "native": {
     "menu": {
       "mods": "Mods",

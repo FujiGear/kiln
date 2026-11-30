@@ -258,6 +258,29 @@ int main() {
         CHECK(l.frame(3, KILN_UI_DEVICE_GAMEPAD) == 2);
         CHECK(l.frame(9, KILN_UI_DEVICE_KEYBOARD) == 9);
     }
+    // the snapshot's pad is the one ImGui was fed this frame, never a poll that came after the feed (the B press seen by the
+    // snapshot a frame before ImGui's B key: the shell, which reads both, stepped back twice)
+    {
+        FedPad fed;
+        const auto same = [](const PadState& a, const PadState& b) { return std::memcmp(&a, &b, sizeof a) == 0; };
+        CHECK(same(fed.snapshot(true), pad()));  // nothing fed yet: idle
+        CHECK(fed.take(pad()));                  // the first state of a capture is always fed
+        CHECK(!fed.take(pad()));                 // unchanged: ImGui has it
+        CHECK(fed.take(pad(kB)));                // B: fed
+        CHECK(fed.snapshot(true).buttons == kB);
+        // frame N fed an idle pad; a poll with B held lands before the snapshot (input.cpp latches fed.snapshot(), never
+        // the polls again): the snapshot says what ImGui has
+        CHECK(fed.take(pad()));
+        CHECK(fed.snapshot(true).buttons == 0);
+        CHECK(pad_held(fed.snapshot(true)) == 0);
+        // frame N+1 feeds the B: ImGui's key and the snapshot's B together, once
+        CHECK(fed.take(pad(kB)));
+        CHECK(pad_held(fed.snapshot(true)) == KILN_UI_PAD_B);
+        CHECK(same(fed.snapshot(false), pad()));  // not feeding (Kiln does not have the input): idle
+        fed.reset();                              // the capture ended
+        CHECK(same(fed.snapshot(true), pad()));
+        CHECK(fed.take(pad(kB)));  // the next capture feeds afresh, even the same state
+    }
 
     if (failures) {
         std::fprintf(stderr, "input_device_test: %d of %d checks failed\n", failures, checks);

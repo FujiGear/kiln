@@ -4,7 +4,9 @@
 // Facts used (EMF ENGINE_MAP §1.1, rebased for the current build, see docs/re/):
 //   SimStep(storage, bool ticked); storage = world + kWorldStorage; world kind byte at storage+0x8;
 //   u32 tick number at world + kWorldTick.
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 
 #include <algorithm>

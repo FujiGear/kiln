@@ -25,6 +25,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "font_metrics.h"
 #include "game_art.h"
 #include "text_glyphs.h"
 #include "theme.h"
@@ -132,10 +133,12 @@ double region_moved(ImGuiWindow* win) {
     return t;
 }
 
-// A font at exactly `px` pixels (PushFont multiplies its size by the style's and the window's scales).
-bool push_font_px(ImFont* font, float px) {
+// A font at `em_px` pixels per em, as the styled text sizes it (ImGui sizes a font by its height: font_metrics.h), whatever
+// the style's and the window's scales (PushFont multiplies by them).
+bool push_font_em(ImFont* font, float em_px) {
     if (!font) font = ImGui::GetFont();
-    if (!font || !(px > 0)) return false;
+    if (!font || !(em_px > 0)) return false;
+    const float px = em_px * font_em(font);
     ImGuiContext& g = *GImGui;
     float k = g.Style.FontScaleMain * g.Style.FontScaleDpi;
     if (g.CurrentWindow) k *= g.CurrentWindow->FontWindowScale;
@@ -148,6 +151,12 @@ bool push_font_px(ImFont* font, float px) {
 }
 float type_px(const w::Env& e, uint32_t style, float size_units = 0) {
     return theme::type_pixels(e.t, style, size_units, e.s);
+}
+// One line of text `units` UI units per em (at the text scale) tall, pixels: the game's face is font_em ems tall (1.2 for
+// Harmonique Display), CSS's "normal" line height.
+float line_px(const w::Env& e, float units) {
+    ImFont* f = style_font(KILN_UI_FONT_GAME);
+    return units * e.text_scale * e.s * font_em(f ? f : ImGui::GetFont());
 }
 
 // The text of a small inline label before a control (slider, drop-down, text field): drawn and laid out, then the
@@ -197,7 +206,7 @@ void record(const w::Item& it) {
 
 // The line an error message takes under a control (with the edge's offset and the gap), pixels.
 float error_height(const w::Item& it, const w::Env& e) {
-    return (it.error && it.error_len) ? (geo::kErrorEdgeOut + geo::kErrorGap) * e.s + geo::kErrorText * 1.26f * e.s * e.text_scale : 0.0f;
+    return (it.error && it.error_len) ? (geo::kErrorEdgeOut + geo::kErrorGap) * e.s + line_px(e, geo::kErrorText) : 0.0f;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -263,7 +272,8 @@ uint32_t KILN_CALL t_button(KilnStr id, KilnStr label, uint32_t kind, float widt
     // the back glow (hover and focus): the game's glow mask in gold
     if (glow > 0.001f)
         w::art(d, e, plain ? KILN_UI_ART_BUTTON_PLAIN_GLOW : KILN_UI_ART_BUTTON_GLOW, x0 - out, y0 - out, x1 + out, y1 + out,
-               w::color(e, KILN_UI_TOKEN_GOLD), it.alpha * 0.45f * glow, nullptr, nullptr, KILN_UI_NINE_STRETCH);
+               ws::mix(w::color(e, KILN_UI_TOKEN_GOLD), w::color(e, KILN_UI_TOKEN_CAPTION_GOLD), 0.5f), it.alpha * 0.4f * glow, nullptr, nullptr,
+               KILN_UI_NINE_STRETCH);
     // the stone: the caps kept, the gold rail stretched; pressed darkens it
     const float ax0 = x0 - geo::kButtonArtOutX * s, ax1 = x1 + geo::kButtonArtOutX * s;
     const float ay0 = y0 - geo::kButtonArtOutY * s, ay1 = y1 + geo::kButtonArtOutY * s;
@@ -395,7 +405,7 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
         total = nw;
         track_w = std::max(geo::kKnobW * s * 2, total - 2 * pad - gap - vw);
     }
-    const float hpx = std::max(geo::kKnobH * s, type_px(e, KILN_TEXT_STYLE_UI_CONTROL) * 1.26f) + 2 * pad;
+    const float hpx = std::max(geo::kKnobH * s, line_px(e, e.t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size)) + 2 * pad;
     std::string idz;
     zstr(id, idz);
     // while its value is typed the number field has the item (ImGui's button behaviour would end the edit)
@@ -494,7 +504,7 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
     if (start_edit || editing || typing) {
         const ImRect vb(ImVec2(vx0 - 4 * s, it.y0 + pad * 0.5f), ImVec2(vx1 + 4 * s, it.y1 - pad * 0.5f));
         const float fpx = type_px(e, KILN_TEXT_STYLE_UI_CONTROL);
-        const bool font = push_font_px(style_font(KILN_UI_FONT_GAME), fpx);
+        const bool font = push_font_em(style_font(KILN_UI_FONT_GAME), fpx);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6 * s, std::max(0.0f, (vb.GetHeight() - ImGui::GetFontSize()) * 0.5f)));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(im(w::color(e, KILN_UI_TOKEN_FIELD), 1)));
@@ -541,7 +551,7 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
 int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr* choices, uint32_t count, int32_t current, float alpha,
                     bool interactive, bool appearing) {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    const float s = e.s, rh = (geo::kChoiceText * 1.26f + 2 * geo::kChoicePadY) * s * std::max(1.0f, e.text_scale);
+    const float s = e.s, rh = line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * s;
     int32_t chosen = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const float ry0 = y0 + rh * static_cast<float>(i), ry1 = ry0 + rh;
@@ -572,7 +582,7 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
     return chosen;
 }
 float choices_height(const w::Env& e, uint32_t count) {
-    return (geo::kChoiceText * 1.26f + 2 * geo::kChoicePadY) * e.s * std::max(1.0f, e.text_scale) * static_cast<float>(count) +
+    return (line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * e.s) * static_cast<float>(count) +
            2 * e.t.metrics[KILN_UI_METRIC_HAIRLINE] * e.s;
 }
 
@@ -667,7 +677,7 @@ struct FieldStyle {
 };
 FieldStyle push_field(const w::Env& e, float pad_x, float h) {
     FieldStyle f;
-    f.font = push_font_px(style_font(KILN_UI_FONT_GAME), type_px(e, KILN_TEXT_STYLE_UI_CONTROL));
+    f.font = push_font_em(style_font(KILN_UI_FONT_GAME), type_px(e, KILN_TEXT_STYLE_UI_CONTROL));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad_x, std::max(0.0f, (h - ImGui::GetFontSize()) * 0.5f)));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
@@ -1016,7 +1026,7 @@ uint32_t KILN_CALL t_badge(KilnStr text, uint32_t tone, uint32_t flags) {
     w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, text.ptr, text.len, geo::kBadgeText, &tw, &th);
     const float g = geo::kBadgeGlyph * s;
     const float wpx = 2 * geo::kBadgePadX * s + g + geo::kBadgeGap * s + tw;
-    const float hpx = 2 * geo::kBadgePadY * s + std::max(th * 1.12f, g);
+    const float hpx = 2 * geo::kBadgePadY * s + std::max(geo::kBadgeText * geo::kBadgeLine * e.text_scale * s, g);
     w::Item it;
     if (!w::begin(it, e, KilnStr{nullptr, 0}, wpx, hpx, flags & ~static_cast<uint32_t>(KILN_UI_W_ERROR), KilnStr{nullptr, 0}, -1, false)) return 0;
     if (flags & KILN_UI_W_ERROR) it.error = true;
@@ -1056,7 +1066,7 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
     const float s = e.s;
     float tw = 0, th = 0;
     w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, text.ptr, text.len, geo::kTipText, &tw, &th);
-    const float bw = tw + 2 * geo::kTipPadX * s, bh = th * 1.26f + 2 * geo::kTipPadY * s;
+    const float bw = tw + 2 * geo::kTipPadX * s, bh = th + 2 * geo::kTipPadY * s;  // th: one line (the face's height)
     if (flags & KILN_UI_W_INLINE) {
         w::Item it;
         if (!w::begin(it, e, KilnStr{nullptr, 0}, bw, bh, flags, error, -1, false)) return 0;
@@ -1091,13 +1101,13 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
         ImDrawList* d = ImGui::GetWindowDrawList();
         const ImVec2 at = ImGui::GetCursorScreenPos();
         w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, at.x, at.y, text.ptr, text.len, w::color(e, KILN_UI_TOKEN_INK), e.alpha, 0, geo::kTipText);
-        float hgt = th * 1.26f;
+        float hgt = th;
         if (err && error.len) {
             std::string msg = "! ";
             msg.append(error.ptr, error.len);
             w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, at.x, at.y + hgt, msg.data(), msg.size(), w::color(e, KILN_UI_TOKEN_BAD), e.alpha, 0,
                     geo::kErrorText);
-            hgt += eh * 1.26f;
+            hgt += eh;
         }
         ImGui::Dummy(ImVec2(std::max(tw, ew + 2 * s), hgt));
         ImGuiWindow* tipw = ImGui::GetCurrentWindow();
