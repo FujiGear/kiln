@@ -596,7 +596,7 @@ internal static class ConfirmPanel
     /// part: every "##" in the question's own words gets a zero-width space between the two marks (odd runs too).</summary>
     internal static string VisibleText(string label)
     {
-        while (label.Contains("##", StringComparison.Ordinal)) label = label.Replace("##", "#​#", StringComparison.Ordinal);
+        while (label.Contains("##", StringComparison.Ordinal)) label = label.Replace("##", "#\u200B#", StringComparison.Ordinal);
         return label;
     }
 

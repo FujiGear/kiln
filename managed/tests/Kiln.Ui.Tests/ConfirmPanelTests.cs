@@ -9,11 +9,27 @@ using Xunit;
 
 namespace Kiln.ConfirmPanelTests;
 
+[Collection(FakeUi.UiSerial.Name)]
 public sealed class ConfirmPanelTests : IDisposable
 {
-    public ConfirmPanelTests() => ConfirmPanel.ResetForTests();
+    private readonly IKilnBackend _previous = Backend.Current;
 
-    public void Dispose() => ConfirmPanel.ResetForTests();
+    // the panel recounts kiln.ui's frame demand: through this class's fake table, never a table another class freed
+    public ConfirmPanelTests()
+    {
+        FakeUi.FakeUiTable.Install();
+        Backend.Current = new FakeUi.FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ConfirmPanel.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        ConfirmPanel.ResetForTests();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUi.FakeUiTable.Free();
+    }
 
     private static ConfirmQuestion Q(string title = "Reset Flame Altars settings?", ConfirmTone tone = ConfirmTone.Destructive) =>
         new(title, "Restore the editable settings?", "Keep settings", "Reset to defaults", tone);
@@ -348,9 +364,9 @@ public sealed class ConfirmPanelTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Burn##it", "Burn#​#it")]
-    [InlineData("Burn###it", "Burn#​#​#it")]   // an odd run leaves no "##" either
-    [InlineData("####", "#​#​#​#")]
+    [InlineData("Burn##it", "Burn#\u200B#it")]
+    [InlineData("Burn###it", "Burn#\u200B#\u200B#it")]   // an odd run leaves no "##" either
+    [InlineData("####", "#\u200B#\u200B#\u200B#")]
     [InlineData("100% sure", "100% sure")]
     public void DearImGuisButtonShowsTheWordsWithoutAnIdMarker(string words, string shown)
     {
@@ -362,7 +378,7 @@ public sealed class ConfirmPanelTests : IDisposable
     [InlineData("Busy Hands asks", 100, "Busy Hands asks")]
     [InlineData("Kiln Equipment Weapons Armor asks", 20, "Kiln Equipment We...")]
     [InlineData("Kiln asks", 2, "...")]
-    [InlineData("éééé", 6, "é...")]  // never between a letter and its accent
+    [InlineData("e\u0301e\u0301e\u0301e\u0301", 6, "e\u0301...")]  // never between a letter and its accent
     public void TheCaptionIsCutToItsRoom(string text, float width, string shown) =>
         Assert.Equal(shown, ConfirmPanel.Fit(text, width, x => x.Length));
 
@@ -383,17 +399,15 @@ public sealed class ConfirmPanelTests : IDisposable
     {
         public static uint Answer;
         public static (string Id, string Label, uint Kind) Last;
-        private readonly IKilnBackend _previous = Backend.Current;
         private readonly WidgetsNative.Table* _table;
 
+        // beside the class's fake kiln.ui table (its constructor installed it and the backend)
         public FakeButtons()
         {
-            FakeUi.FakeUiTable.Install();
             _table = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(WidgetsNative.Table));
             _table->Header = new ServiceHeader { Size = (uint)sizeof(WidgetsNative.Table), Version = 1 };
             _table->Button = &Button;
             FakeUi.FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
-            Backend.Current = new FakeUi.FakeUiTable.Backend();
             WidgetsNative.ResetForTests();
         }
 
@@ -406,10 +420,8 @@ public sealed class ConfirmPanelTests : IDisposable
 
         public void Dispose()
         {
-            Backend.Current = _previous;
             FakeUi.FakeUiTable.Other.Remove(WidgetsNative.Service);
             WidgetsNative.ResetForTests();
-            FakeUi.FakeUiTable.Free();
             System.Runtime.InteropServices.NativeMemory.Free(_table);
         }
     }
