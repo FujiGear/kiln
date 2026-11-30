@@ -132,6 +132,16 @@ public sealed class CommandIndexServerTests : KilnTest
     }
 
     [Fact]
+    public void Oversized_usage_is_omitted_rather_than_changed_into_actionable_syntax()
+    {
+        As(NewMod("browser"), () => Commands.Register("longusage", _ => { },
+            CommandPermission.Everyone, new string('x', 260)));
+        var reply = Ask(Guest);
+        Assert.True(reply.Truncated);
+        Assert.Empty(reply.Commands.Single(c => c.Name == "longusage").Usage);
+    }
+
+    [Fact]
     public void No_player_and_rate_limit_and_expired_buckets()
     {
         Assert.Null(CommandIndexNetwork.Build(EntityId.None, new(1), 1, 0));
