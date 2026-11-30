@@ -416,4 +416,19 @@ test.describe("only Kilnwarden", () => {
     await launcherMap(page);
     expect(kap.frames.filter((f) => f.t === "req" && ["pvp_get", "pvp_set", "bases_list"].includes(String(f.op)))).toEqual([]);
   });
+
+  test("a web host that is not Kilnwarden shows a server's PvP and safe zones as any zone: no badges, no kinds' colours or words", async ({ page }) => {
+    await kapServer(page, kindsOfZones);
+    await page.goto(HARNESS("zones"));
+    const haven = page.getByRole("row", { name: /Haven/ });
+    await expect(haven).toBeVisible(LOAD);
+    await expect(haven.locator(".k-badge")).toHaveCount(0);
+    await expect(haven).not.toContainText("Safe zone");
+    await page.evaluate(() => { location.hash = "#/servers/lab/admin/map"; });
+    const duel = page.locator(".ka-map-lrow", { hasText: "Duel ring" });
+    await expect(duel).toContainText("40 m", LOAD);
+    await expect(duel).not.toContainText("PvP zone");
+    await expect(page.locator(".ka-zone span", { hasText: "Duel ring" })).toHaveText("⛉ Duel ring");
+    await expect(page.locator(".ka-zone-pvp, .ka-zone-safe, .ka-zone-plain")).toHaveCount(0);
+  });
 });
