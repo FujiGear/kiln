@@ -26,6 +26,7 @@ Code: `launcher/src/community/` (the UI), `launcher/src/api/commands.ts` (the co
   its own random key in the owner-only `<data>/community-reports.json`; it never reaches the window. Never a Discord
   token, a bot token, a webhook URL or a client secret. The application's client ID (`1570849158431244459`) is public:
   it names the app for Rich Presence.
+  Both key files use owner-only permissions on Linux (0600) and Windows (a protected DACL for your user).
 - **Rich Presence** talks only to the Discord app on this PC (its local IPC socket), only while the switch is on and the
   game runs with Kiln. Nothing goes to Frostdev for it. It never shows a server, world, character or mod name; with
   "Show my Crucible pack" also on, the name and page of the Crucible pack being played (nothing else).
