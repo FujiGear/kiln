@@ -121,7 +121,7 @@
       },
       "disable": {
         "title": "Disable {mod}?",
-        "body": "{mod} will not load in this profile until you enable it again.",
+        "body": "{mod} is switched off in its own ShroudForge settings. ShroudForge stops it within a few seconds, or at the next game start if the mod changes game data. If your Kiln profile lists it, change it there too: the launcher sets this switch from the profile when it starts the game.",
         "safe": "Keep enabled",
         "act": "Disable mod"
       },

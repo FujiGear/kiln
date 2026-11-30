@@ -823,3 +823,54 @@ public sealed class SettingsButtonTests
         Assert.True(page.HasSettings("kiln"));  // Kiln's own settings always
     }
 }
+
+/// <summary>Disable asks Kiln's confirmation in the shell (ConfirmPanel) with words for what it really does, and switches only
+/// on the action button; without a surface to ask in it does what it did before (at once).</summary>
+[Collection(UiSerial.Name)]
+public sealed class DisableAsksTests : IDisposable
+{
+    private readonly IKilnBackend _previous = Backend.Current;
+
+    public DisableAsksTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ConfirmPanel.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        ConfirmPanel.ResetForTests();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+    }
+
+    [Fact]
+    public void DisableSwitchesOnlyOnTheActionButton()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+        var switched = 0;
+        Assert.True(PageMods.AskThen(PageMods.ModAsk.Disable, "Busy Hands", () => switched++));
+        Assert.Equal(0, switched);
+        var q = ConfirmPanel.Current!.Question;
+        Assert.Equal("Disable Busy Hands?", q.Title);
+        Assert.StartsWith("Busy Hands is switched off in its own ShroudForge settings.", q.Body);
+        Assert.Contains("the launcher sets this switch from the profile", q.Body);
+        Assert.Equal(("Keep enabled", "Disable mod"), (q.Safe, q.Act));
+        ConfirmPanel.Choose(false);  // Keep enabled
+        Assert.Equal(0, switched);
+        PageMods.AskThen(PageMods.ModAsk.Disable, "Busy Hands", () => switched++);
+        ConfirmPanel.Choose(true);   // Disable mod
+        Assert.Equal(1, switched);
+    }
+
+    [Fact]
+    public void WithoutAKilnSurfaceItSwitchesAtOnceAsBefore()
+    {
+        var switched = 0;
+        Assert.False(PageMods.AskThen(PageMods.ModAsk.Disable, "Busy Hands", () => switched++));
+        Assert.Equal(1, switched);
+    }
+}

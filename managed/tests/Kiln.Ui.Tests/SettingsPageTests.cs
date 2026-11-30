@@ -1011,3 +1011,53 @@ public sealed unsafe class BackOrderTests : IDisposable
         Assert.Equal(ShellBackStep.Close, Esc(nav, ctx, page, 0));                      // the rail: the shell closes
     }
 }
+
+/// <summary>Reset to defaults asks Kiln's confirmation in the shell (plate 11's words); the form's bar asks only where no Kiln
+/// surface is open.</summary>
+[Collection(UiSerial.Name)]
+public sealed class ResetAsksTests : IDisposable
+{
+    private readonly IKilnBackend _previous = Backend.Current;
+
+    public ResetAsksTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ConfirmPanel.ResetForTests();
+    }
+
+    public void Dispose()
+    {
+        ConfirmPanel.ResetForTests();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+    }
+
+    [Fact]
+    public void ResetAsksInTheShellAndRunsOnlyOnTheAction()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+        var page = new PageSettings();
+        var reset = 0;
+        page.AskReset("Flame Altars", () => reset++);
+        Assert.False(page.AsksResetInBar);
+        Assert.Equal("Reset Flame Altars settings?", ConfirmPanel.Current!.Question.Title);
+        ConfirmPanel.Choose(false);
+        Assert.Equal(0, reset);
+        page.AskReset("Flame Altars", () => reset++);
+        ConfirmPanel.Choose(true);
+        Assert.Equal(1, reset);
+    }
+
+    [Fact]
+    public void WithoutAKilnSurfaceTheFormsBarAsks()
+    {
+        var page = new PageSettings();
+        var reset = 0;
+        page.AskReset("Flame Altars", () => reset++);
+        Assert.True(page.AsksResetInBar);
+        Assert.Equal(0, reset);
+    }
+}

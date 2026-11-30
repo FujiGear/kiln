@@ -519,18 +519,26 @@ internal sealed partial class PageMods
     private void ToggleRaw(ModsRow row) => _rawKey = _rawKey == row.Key ? null : row.Key;
 
     /// <summary>What a destructive action asks first.</summary>
-    private enum ModAsk
+    internal enum ModAsk
     {
         Disable = 0,
     }
 
-    // The one way the page asks before a destructive action (lane C5's confirmation, plate 11).
-    // TODO(integration): ConfirmPanel.Ask(ConfirmQuestion.DisableMod(modName), yes => { if (yes) onYes(); }) (dev32/ui-c5);
-    // until it is wired the action runs at once, as today's ShroudForge on/off box does.
-    private static void AskThen(ModAsk ask, string modName, Action onYes)
+    /// <summary>The one way the page asks before a destructive action: Kiln's confirmation in the shell (ConfirmPanel, plate 11);
+    /// <paramref name="onYes"/> runs only on its action button. Without a question to ask it in (ConfirmPanel.Ask null: no Kiln
+    /// surface, or Kiln's own questions full; never in practice, as this page draws only inside the shell and a question up
+    /// keeps its input) the page does what it did before the confirmation was wired: the switch flips at once, as ShroudForge's
+    /// own on/off box does, and kiln.log says so. Returns whether a question was asked.</summary>
+    internal static bool AskThen(ModAsk ask, string modName, Action onYes)
     {
-        _ = (ask, modName);
+        var question = ask switch
+        {
+            _ => ConfirmQuestion.DisableMod(modName),
+        };
+        if (ConfirmPanel.Ask(question, yes => { if (yes) onYes(); }) is not null) return true;
+        UiEngine.Log(LogLevel.Info, $"mods page: no confirmation could be shown, \"{question.Title}\" done at once");
         onYes();
+        return false;
     }
 
     // ---- the menu entries' directory ----

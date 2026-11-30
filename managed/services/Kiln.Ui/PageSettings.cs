@@ -729,10 +729,17 @@ internal sealed partial class PageSettings : IKilnPage
         }
     }
 
-    // Reset to defaults asks first (DESIGN.md: focus starts on keeping the settings). One place, so the integration swaps in the
-    // shell's own confirmation (lane C5, plate 11) in two lines.
-    // TODO(C5): if (ConfirmPanel.Ask(ConfirmQuestion.ResetSettings(ownerName), yes => { if (yes) onYes(); }) is not null) return;
-    private void AskReset(string ownerName, Action onYes) => _confirmReset = onYes;  // today: the question in the form's bar
+    /// <summary>Reset to defaults asks first (DESIGN.md: focus starts on keeping the settings): Kiln's confirmation in the shell
+    /// (ConfirmPanel, plate 11); without one to ask in (ConfirmPanel.Ask null: no Kiln surface, or Kiln's own questions full) the
+    /// question in the form's bar, as before.</summary>
+    internal void AskReset(string ownerName, Action onYes)
+    {
+        if (ConfirmPanel.Ask(ConfirmQuestion.ResetSettings(ownerName), yes => { if (yes) onYes(); }) is not null) return;
+        _confirmReset = onYes;
+    }
+
+    /// <summary>Tests: the form's bar asks the reset question (the fallback of <see cref="AskReset"/>).</summary>
+    internal bool AsksResetInBar => _confirmReset is not null;
 }
 
 /// <summary>Drawing helpers of the Settings page: text in a token's colour, measuring, fitting and wrapping.</summary>
