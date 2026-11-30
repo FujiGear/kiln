@@ -167,6 +167,44 @@ pub async fn crucible_repair(app: AppHandle, game_id: Option<String>, request: R
     }))
 }
 
+/// "Update your profile from the pack" for a pack the player made here (the preview's `own`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnUpdateArgs {
+    /// The Studio pack's id (`own.studio`).
+    pub studio: String,
+    /// The Crucible version shown (pv_...).
+    #[serde(default)]
+    pub target: Option<String>,
+    /// A dropped .kilnpack of the pack instead.
+    #[serde(default)]
+    pub path: Option<std::path::PathBuf>,
+}
+
+/// The pack's own profile takes the mods of the version shown (a task; result `pack::OwnUpdate`): from Crucible
+/// (crucible::own_update: the files checked as an install does) or from the dropped file (studio::update_own_from). A
+/// save backup of each game the profile is loaded on and a copy of the profile come first; nothing is activated or
+/// started, the settings stay the profile's.
+#[tauri::command]
+pub async fn crucible_own_update(app: AppHandle, game_id: Option<String>, request: OwnUpdateArgs) -> Result<TaskId, Error> {
+    let _ = game_id;
+    let d = blocking(dirs).await?;
+    let title = format!("Updating your profile from the pack {}", request.studio);
+    Ok(spawn_task(&app, "crucible_own_update", title, move |p| {
+        let r = match (&request.target, &request.path) {
+            (_, Some(path)) => kiln_manage::modpack::studio::update_own_from(&d, &request.studio, path, None, p)?,
+            (Some(target), None) => {
+                let (ep, t) = enabled()?;
+                let c = Crucible::new(&ep, t.as_ref(), &version());
+                crucible::own_update(&d, &c, &request.studio, target, p)?
+            }
+            (None, None) => return Err(Error::new(ErrorCode::InvalidArgument, "name the version (target) or the pack file (path)")),
+        };
+        launcher_log("crucible", &format!("profile {} updated from its pack {}: {} added, {} updated, {} removed, backup {}", r.profile.id, request.studio, r.added.len(), r.updated.len(), r.removed.len(), r.backup.display()));
+        to_value(r)
+    }))
+}
+
 /// Instances with a newer version on Crucible (cached 5 minutes; `force` asks again).
 #[tauri::command]
 pub async fn crucible_updates(game_id: Option<String>, force: Option<bool>) -> Result<Vec<crucible::UpdateAvailable>, Error> {

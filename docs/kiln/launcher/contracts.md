@@ -1754,12 +1754,13 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | pack | `pack_local_save` | profileId | `Profile` (the player layer into the Library, last; out when empty) |
 | pack | `pack_check` | path | `CheckReport` (the pack analysis of a file; the preview shows it) |
 | crucible | `crucible_status` | - | `{enabled, dev, api, signedIn, account: {id, name} \| null}` (enabled false: no Crucible surface) |
-| crucible | `crucible_open` | gameId?, target (code, share link, pack link, kiln:// link, version id) | `crucible::Preview`; a pack still uploading: `busy` with `{uploading: {version, progress}, pack}` |
+| crucible | `crucible_open` | gameId?, target (code, share link, pack link, kiln:// link, version id) | `crucible::Preview` (`own`: the player made this pack in Pack Studio here, `studio::OwnPack` {studio, profile, profileName, differs}; `pack_inspect`'s `PackPreview` has it too); a pack still uploading: `busy` with `{uploading: {version, progress}, pack}` |
 | crucible | `crucible_install` | gameId?, request: {target (version id), consent, trustAlways?, optional?, name?, play?} | TaskId -> `crucible::InstallResult` {profile, instance, imported, overrides, previous, downloaded} |
 | crucible | `crucible_updates` | gameId?, force? | `UpdateAvailable[]` (cached 5 minutes) |
 | crucible | `crucible_update_plan` | profileId | `{versionId, download, plan: UpdatePlan}` (downloads what it needs) |
 | crucible | `crucible_update` | gameId?, request: {profile, versionId, consent, optional?, resolve?, all?} | TaskId -> `UpdateResult` |
 | crucible | `crucible_repair` | gameId?, request: {profile, path?} | TaskId -> `pack::RepairResult` {profile, version, imported, downloaded, left}: "Download missing mods", the `pack_lacking` parts of the installed version from Crucible (path: from that version's pack file); writes only the Library (no profile, version or setting change, no activation; allowed while the game runs) |
+| crucible | `crucible_own_update` | gameId?, request: {studio, target? (version id), path? (a .kilnpack)} | TaskId -> `pack::OwnUpdate` {profile, backup, saves, imported, added, updated, removed, left}: "Update your profile from the pack", the pack's own profile takes that version's mods after a save backup and a copy of the profile (`<data>/backups/own-pack-<profile>-<time>/`); settings untouched, an installed copy refused, nothing activated |
 | crucible | `crucible_share` | gameId?, request: {profile, title?, overrides?} | TaskId -> `ShareResult` {pack, version, files, uploaded, skipped}; signed out: `auth_failed` |
 | crucible | `crucible_shared` | profileId | `SharedState` {profile, pack, version, changed: {added, updated, removed} \| null, pending} \| null |
 | crucible | `crucible_trust` | - | `Trust[]` {id, name, since} |

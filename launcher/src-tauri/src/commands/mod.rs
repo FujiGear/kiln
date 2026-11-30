@@ -317,6 +317,7 @@ pub const NAMES: &[&str] = &[
     "crucible_update_plan",
     "crucible_update",
     "crucible_repair",
+    "crucible_own_update",
     "crucible_share",
     "crucible_shared",
     "crucible_trust",

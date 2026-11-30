@@ -2581,7 +2581,7 @@ export const COMMANDS = [
   "community_settings_get", "community_settings_set", "community_status", "community_feed", "community_check_member", "community_signout", "community_signin_start", "community_signin_poll", "community_signin_cancel",
   "community_posts", "community_post_seen", "community_post_solved", "community_post_delete", "community_presence_facts", "community_report_prepare", "community_report_send",
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
-  "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_share", "crucible_shared", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
+  "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
@@ -2892,6 +2892,31 @@ export interface PackPreview {
   repair?: PackLacking | null;
   /** This file is the instance's installed version: crucibleRepair can take the missing mods from it. */
   installedVersion?: boolean;
+  /** The player made this pack here (absent otherwise): see OwnPack. */
+  own?: OwnPack | null;
+}
+/** A pack the player made in Pack Studio on this PC (kiln_manage::modpack::studio::OwnPack): the install and join
+ *  dialogs lead with playing its own profile instead of installing another copy (whose settings would be its own). */
+export interface OwnPack {
+  /** The Studio pack's id. */
+  studio: string;
+  /** The pack's own profile (its versions are built from it). */
+  profile: ProfileId;
+  profileName: string;
+  /** Mods that differ between that profile and the version shown (empty: the same mods at the same versions).
+   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. */
+  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null }[];
+}
+/** What "Update your profile from the pack" did (crucible_own_update's task result). */
+export interface OwnUpdateResult {
+  profile: Profile;
+  /** The copy of the profile taken first (meta.json and config/). */
+  backup: string;
+  saves: SaveBackup[];
+  imported: LibraryRef[];
+  added: string[]; updated: string[]; removed: string[];
+  /** Server-only mods of the pack this PC has no file of. */
+  left: string[];
 }
 /** What a pack profile loads from its installed version and the Library lacks ("Download missing mods"): an optional mod
  *  switched off, a mod the player took out or swapped and a server-only mod are not missing. */
@@ -2982,6 +3007,8 @@ export interface CruciblePreview {
   kiln: { needs: string | null; ok: boolean };
   /** The player ticked "Always trust packs from <owner>" before. */
   trusted: boolean;
+  /** The player made this pack here (absent otherwise). */
+  own?: OwnPack | null;
 }
 /** crucible_open's `busy` error detail while the creator's upload is not finished (no preview yet): "still uploading"
  *  + Wait (crucible_open again every ~10 s). */
@@ -3054,6 +3081,9 @@ export const crucibleUpdate = (gameId: GameId, request: CrucibleUpdateRequest) =
  *  from a file from `path`, the file of its installed version. Writes only the Library: nothing is loaded or started,
  *  allowed while the game runs. */
 export const crucibleRepair = (gameId: GameId | null, request: { profile: ProfileId; path?: string }) => call<TaskId>("crucible_repair", { gameId, request });
+/** "Update your profile from the pack" (a task; result OwnUpdateResult): the pack's own profile takes the mods of the
+ *  version shown (`target`, from Crucible) or of a dropped file (`path`), after a copy of the profile and a save backup. */
+export const crucibleOwnUpdate = (gameId: GameId | null, request: { studio: string; target?: string; path?: string }) => call<TaskId>("crucible_own_update", { gameId, request });
 /** Error `auth_failed` when not signed in. */
 export const crucibleShare = (request: CrucibleShareRequest, gameId?: GameId | null) => call<TaskId>("crucible_share", { request, gameId: gameId ?? null });
 export const crucibleShared = (profileId: ProfileId) => call<CrucibleShared | null>("crucible_shared", { profileId });
