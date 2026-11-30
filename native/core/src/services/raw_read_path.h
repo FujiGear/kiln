@@ -131,32 +131,42 @@ struct Queried {
 // base to the end of the run the query saw: only the class's name comes from here (game data, or another module's for
 // executable memory, which the page's protection now tells). Whether a page may be touched never does. Dropped whole when
 // `gen` moves (a module loaded or went: an image can take a freed allocation's addresses); private memory is never shared,
-// so a page there that is shared now is asked again.
+// so a page there that is shared now is asked again. The least recently used entry makes room for a new one (review: a
+// first-in-first-out list forgot the thread's busiest allocation, the game's item data, after any 16 others, and its next
+// read paid VirtualQuery's walk again: 29 µs a read on average on Windows); an entry whose addresses another allocation
+// holds now is dropped when that one is put (its allocation is gone, and it would hide the new one from find).
 template <size_t N>
 class RegionTypes {
 public:
     struct Entry {
         uintptr_t lo = 0, hi = 0;
         bool priv = false;
+        uint64_t used = 0;  // when find or put last used it
     };
 
     const Entry* find(uintptr_t a, uint64_t gen) {
         if (gen != gen_) clear(), gen_ = gen;
-        for (const Entry& e : e_)
-            if (e.hi && a >= e.lo && a < e.hi) return &e;
+        for (Entry& e : e_)
+            if (e.hi && a >= e.lo && a < e.hi) return e.used = ++clock_, &e;
         return nullptr;
     }
 
     // [lo, hi): one allocation (lo its base) that is not an image; the same allocation seen again keeps the longer run
     void put(uintptr_t lo, uintptr_t hi, bool priv) {
         if (hi <= lo) return;
+        Entry* slot = nullptr;
         for (Entry& e : e_)
-            if (e.hi && e.lo == lo) {
-                e.hi = std::max(e.hi, hi), e.priv = priv;
-                return;
-            }
-        e_[next_] = Entry{lo, hi, priv};
-        next_ = (next_ + 1) % N;
+            if (e.hi && e.lo == lo) slot = &e, hi = std::max(hi, e.hi);
+        for (Entry& e : e_)
+            if (e.hi && &e != slot && e.lo < hi && lo < e.hi) e = Entry{};  // another allocation's addresses: it is gone
+        for (Entry& e : e_)
+            if (!slot && !e.hi) slot = &e;
+        if (!slot) {
+            slot = &e_[0];
+            for (Entry& e : e_)
+                if (e.used < slot->used) slot = &e;
+        }
+        *slot = Entry{lo, hi, priv, ++clock_};
     }
 
     void drop(uintptr_t a) {
@@ -164,14 +174,11 @@ public:
             if (e.hi && a >= e.lo && a < e.hi) e = Entry{};
     }
 
-    void clear() {
-        e_ = {};
-        next_ = 0;
-    }
+    void clear() { e_ = {}; }
 
 private:
     std::array<Entry, N> e_{};
-    size_t next_ = 0;
+    uint64_t clock_ = 0;
     uint64_t gen_ = 0;
 };
 
@@ -180,7 +187,8 @@ private:
 //  - `query(a, &lo, &hi, &queried)`: classify_now's VirtualQuery (the class of the run [lo, hi) holding `a`), and what it
 //    says about the allocation for `types`;
 //  - `query_below`: ask `query` instead of `pages` while the run `types` last saw from `a` is shorter than this (under Wine
-//    VirtualQuery's walk is cheap for a short run and its QueryWorkingSetEx costs more; 0 on Windows).
+//    VirtualQuery's walk is cheap for a short run and its QueryWorkingSetEx costs more; 0 on Windows);
+//  - `gen`: the module count; 0 while the loader does not tell when modules load and go: `types` is not used then.
 // The pages from `a` that are touchable now and like the first (executable or not, not shared in private memory) answer
 // game data (another module's when executable) without VirtualQuery; the rest of the span is the next call's. A first page
 // that is not touchable now, memory `types` does not know, or a failed call: `query`, as classify_now.
@@ -196,7 +204,7 @@ uint32_t classify_live(uintptr_t a, uintptr_t stop, uintptr_t* end, RegionTypes<
         *end = hi;
         return cls;
     };
-    const auto* t = types.find(a, gen);
+    const auto* t = gen ? types.find(a, gen) : nullptr;
     if (!t || t->hi - a < query_below) return asked();
     const bool priv = t->priv;
     const uintptr_t first = a & ~uintptr_t{kPageSize - 1};

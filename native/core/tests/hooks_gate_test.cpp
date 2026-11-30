@@ -19,8 +19,8 @@
 //  - fix-read-perf (0.2.0-dev.32.1): reads after a working-set trim, a trimmed page turned guard, a page made executable,
 //    freed memory and its addresses taken by guard pages, a region split by a protection change, reads across region
 //    boundaries and another thread's stack guard page (never touched); read_owned costs the same anywhere in a 344 MB
-//    uniform region (budget: 20 µs on Windows, where dev.32 took 0.5 ms at its start; 100 µs under Wine) and KilnApi.world
-//    from JIT code is priced;
+//    uniform region (budget: 20 µs on Windows, where dev.32 took 0.5 ms at its start; 100 µs under Wine), also while the
+//    thread reads 24 other allocations in turn (10 µs), and KilnApi.world from JIT code is priced;
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
@@ -682,6 +682,33 @@ void test_read_cost_large() {
     const double budget = wine ? 100000 : 20000;
     check(ok && s < budget && m < budget && e < budget, "read_owned in a large uniform region stays within its budget", line);
     check(s < 2 * e + 2000 && m < 2 * e + 2000, "...and costs the same at its start as at its end", line);
+    // The same thread also reads 24 other allocations in turn (a mod following pointers into the heap). What the thread
+    // remembers about the region must stay while it keeps reading there: forgotten, its next read pays VirtualQuery's walk
+    // again (a first-in-first-out list of 16 forgot it after any 16 other allocations: about 31 µs a read on average on
+    // Windows). Budget: 10 µs a read of the region on Windows, 100 µs under Wine; best of five batches of 320 rounds.
+    std::vector<uint8_t*> others;
+    for (int i = 0; i < 24; ++i)
+        if (auto* x = static_cast<uint8_t*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) x[64] = 1, others.push_back(x);
+    double mixed = 1e18;
+    LARGE_INTEGER fq;
+    QueryPerformanceFrequency(&fq);
+    for (int batch = 0; batch < 5 && others.size() == 24; ++batch) {
+        LONGLONG ticks = 0;
+        for (int i = 0; i < 320; ++i) {
+            LARGE_INTEGER a, b;
+            QueryPerformanceCounter(&a);
+            H->read_owned(o, start + (i % 16) * 8, &v, 8);
+            QueryPerformanceCounter(&b);
+            ticks += b.QuadPart - a.QuadPart;
+            H->read_owned(o, reinterpret_cast<uintptr_t>(others[i % others.size()]) + 64, &v, 8);
+        }
+        mixed = std::min(mixed, 1e9 * static_cast<double>(ticks) / static_cast<double>(fq.QuadPart) / 320);
+    }
+    std::snprintf(line, sizeof line, "%s: %.0f ns a read at the start of the 344 MB region, between reads of 24 other allocations",
+                  wine ? "Wine" : "Windows", mixed);
+    check(others.size() == 24 && mixed < (wine ? 100000 : 10000),
+          "...and stays within its budget while the thread reads 24 other allocations in turn", line);
+    for (uint8_t* x : others) VirtualFree(x, 0, MEM_RELEASE);
     VirtualFree(r, 0, MEM_RELEASE);
 }
 

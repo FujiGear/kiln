@@ -1187,6 +1187,30 @@ void test_read_live_classes() {
     t.put(0x20000, 0x21000, false), t.put(0x30000, 0x31000, false), t.put(0x40000, 0x41000, false);
     check(!t.find(0x20000, 0) && t.find(0x40000, 0), "...the oldest entry makes room");
     check(!t.find(0x40000, 7), "...and a new module count drops everything");
+    // review: the least recently used entry makes room, not the oldest (a busy allocation, the game's item data, stays
+    // while the thread reads others: forgotten, its next read paid VirtualQuery's walk of the whole region)
+    kiln::hooks::RegionTypes<2> u;
+    u.put(0x10000, 0x11000, true);
+    u.put(0x20000, 0x21000, true);
+    u.find(0x10800, 0);  // the first one read again
+    u.put(0x30000, 0x31000, true);
+    check(u.find(0x10800, 0) && !u.find(0x20800, 0) && u.find(0x30800, 0), "RegionTypes: the least recently used entry makes room");
+    // an allocation whose addresses another one holds now is gone: its entry is dropped, never found before the new one
+    kiln::hooks::RegionTypes<4> w;
+    w.put(0x50000, 0x60000, true);
+    w.put(0x58000, 0x70000, false);
+    const auto* n = w.find(0x59000, 0);
+    check(!w.find(0x51000, 0) && n && n->lo == 0x58000 && !n->priv, "RegionTypes: a new allocation over a gone one's addresses drops it");
+    w.put(0x58000, 0x62000, false);
+    n = w.find(0x69000, 0);
+    check(n && n->lo == 0x58000 && n->hi == 0x70000, "...the same allocation again keeps its longer run");
+    // without the module count (the loader does not tell): nothing remembered, every read asks VirtualQuery
+    p.gen = 0;
+    const int q4 = p.queries, w4 = p.ws_calls;
+    p.classify(p.at(2, 8), 8);
+    p.classify(p.at(2, 8), 8);
+    check(p.queries == q4 + 2 && p.ws_calls == w4, "no module count: VirtualQuery each time, nothing remembered");
+    p.gen = 1;
 }
 
 // Codex R3-02: the strict budget checks for a free slot before a read takes one. Budget 1: worker A takes the slot and its
