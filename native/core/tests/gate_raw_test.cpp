@@ -1229,11 +1229,12 @@ void test_read_live_classes() {
 // (raw_read_path.h classify_outside, module_lookup, ModuleTable, CallerCache): 64 pages, each free, an image's, private
 // read/write memory or a guard page. `load` maps an image and the loader tells kDllLoaded; an unload tells kDllUnloaded
 // while the image is still mapped, then unmaps it (Windows and Wine: DllMain's detach, the notification, the unmap):
-// `tell_unload` and `unmap`, or `unload` for both. query is classify_queried (VirtualQuery; for an image, module_at: the
-// table's, else `ask`, the image's header now, kept unless the table refuses it), ws QueryWorkingSetEx, image_now
-// MemoryImageInformation, copy the guarded copy (a fault counted; touching a guard page clears its PAGE_GUARD). Each system
-// call holds `mu` (one answer at a time, as the kernel gives it), and `epoch` moves with every change of the pages (the
-// concurrency test: a class asked while it did not move must be the pages' class). Windows' loader: hooks_gate_test.exe.
+// `tell_unload` and `unmap`, or `unload` for both. query is classify_queried (VirtualQuery; a guard page unmapped, an image's
+// too; for an image, module_at: the table's, else `ask`, the image's header now, kept unless the table refuses it, and
+// then only the run asked answers), ws QueryWorkingSetEx, image_now MemoryImageInformation, copy the guarded copy (a fault
+// counted; touching a guard page clears its PAGE_GUARD). Each system call holds `mu` (one answer at a time, as the kernel
+// gives it), and `epoch` moves with every change of the pages (the concurrency test: a class asked while it did not move
+// must be the pages' class). Windows' loader: hooks_gate_test.exe.
 struct Loader {
     struct Mod {
         uintptr_t lo = 0, hi = 0;
@@ -1244,7 +1245,8 @@ struct Loader {
     static constexpr size_t kPage = kiln::hooks::kPageSize, kCount = 64;
     struct Page {
         Kind kind = Kind::free;
-        size_t image = 0;  // an image's page: its first page
+        size_t image = 0;      // an image's page: its first page
+        bool guarded = false;  // an image's page made a guard page while mapped (VirtualProtect PAGE_GUARD)
     };
     struct Image {
         size_t first = 0, count = 0;
@@ -1303,6 +1305,16 @@ struct Loader {
         std::lock_guard l(mu);
         return inside(a) ? page[index(a)].kind : Kind::free;
     }
+    // VirtualProtect of an image's page p: PAGE_GUARD on or off (the image stays mapped)
+    void guard_image_page(size_t p, bool on) {
+        std::lock_guard l(mu);
+        page[p].guarded = on;
+        ++epoch;
+    }
+    bool image_page_guarded(size_t p) {
+        std::lock_guard l(mu);
+        return page[p].kind == Kind::image && page[p].guarded;
+    }
 
     // image_module: the image holding `a` as the system tells it now (its header's size, its file name)
     bool ask(uintptr_t a, Mod* out) {
@@ -1320,25 +1332,32 @@ struct Loader {
     uint32_t query(uintptr_t a, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) {
         ++queries;
         Kind k = Kind::free;
+        bool guarded = false;
         size_t s = 0, n = 0;
         {
             std::lock_guard l(mu);
             if (!inside(a)) return *lo = a, *hi = a + kPage, KILN_GATE_RAW_UNMAPPED;
             const size_t p = index(a);
             k = page[p].kind;
-            auto same = [&](size_t i) { return page[i].kind == k && (k != Kind::image || page[i].image == page[p].image); };
+            guarded = page[p].guarded;
+            auto same = [&](size_t i) {
+                return page[i].kind == k && page[i].guarded == guarded && (k != Kind::image || page[i].image == page[p].image);
+            };
             for (s = p; s > 0 && same(s - 1);) --s;
             for (n = p + 1; n < kCount && same(n);) ++n;
         }
-        if (k == Kind::image) {
+        *lo = at(s), *hi = at(n);
+        if (k == Kind::image && !guarded) {  // the page's protection first, an image's too (review-mu)
             Mod m;
             bool kept = false;
-            if (kiln::hooks::module_lookup(table, a, &m, &kept, [this](uintptr_t x, Mod* o) { return ask(x, o); }))
-                return *lo = m.lo, *hi = m.hi, m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
-            return *lo = at(s), *hi = at(n), KILN_GATE_RAW_OTHER_IMAGE;  // gone meanwhile: what VirtualQuery said
+            if (kiln::hooks::module_lookup(table, a, &m, &kept, [this](uintptr_t x, Mod* o) { return ask(x, o); })) {
+                if (kept) *lo = m.lo, *hi = m.hi;  // the table's: its whole image
+                else *hi = std::min(*hi, m.hi);    // refused (unloading): only this run, as asked now
+                return m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+            }
+            return KILN_GATE_RAW_OTHER_IMAGE;  // gone meanwhile: what VirtualQuery said
         }
-        *lo = at(s), *hi = at(n);
-        if (k != Kind::free) q->alloc = at(s), q->kind = kiln::hooks::RegionKind::private_memory;
+        if (k == Kind::priv || k == Kind::guard) q->alloc = at(s), q->kind = kiln::hooks::RegionKind::private_memory;
         return k == Kind::priv ? KILN_GATE_RAW_GAME_DATA : KILN_GATE_RAW_UNMAPPED;
     }
     bool ws(uintptr_t first, size_t count, kiln::hooks::PageNow* out) {
@@ -1350,7 +1369,7 @@ struct Loader {
             if (!inside(a)) continue;
             const Kind k = page[index(a)].kind;
             if (k == Kind::priv) out[i] = {true, 0x04u, false};
-            if (k == Kind::image) out[i] = {true, 0x02u, true};  // an image's pages are shared
+            if (k == Kind::image && !page[index(a)].guarded) out[i] = {true, 0x02u, true};  // an image's pages are shared
         }
         return true;
     }
@@ -1378,6 +1397,7 @@ struct Loader {
             if (!inside(src + i)) return ++faults, false;
             Page& g = page[index(src + i)];
             if (g.kind == Kind::guard) return ++faults, ++guard_touches, g.kind = Kind::priv, false;  // the guard is gone
+            if (g.guarded) return ++faults, ++guard_touches, g.guarded = false, false;
             if (g.kind == Kind::free) return ++faults, false;
             d[i] = mem[src + i - at(0)];
         }
@@ -1434,6 +1454,46 @@ void test_module_unload() {
     check(L.classify(x, 8) == KILN_GATE_RAW_GAME_DATA && read(x) == KILN_OK && std::memcmp(b, reinterpret_cast<const void*>(x), 8) == 0,
           "...private memory there now: game data, read");
     check(L.faults == 0, "no read faulted");
+}
+
+// review-mu: between the notification and the unmap the image is tombstoned and asked of the system at every read. Only the
+// readable run the system tells now answers, never the image to its end: a guard page in it (VirtualProtect PAGE_GUARD) is
+// refused untouched, also by a read that starts on the readable page before it. A module the table keeps: its whole image
+void test_module_unload_window_guard() {
+    Fixture f;
+    auto loader = std::make_unique<Loader>();
+    Loader& L = *loader;
+    L.build();
+    f.g->register_raw(f.svc, &L.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.turn();
+    uint8_t b[8];
+    auto read = [&](uintptr_t a) {
+        std::memset(b, 0xee, sizeof b);
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b, 8);
+    };
+    auto untouched = [&] { return std::all_of(std::begin(b), std::end(b), [](uint8_t x) { return x == 0xee; }); };
+    L.load(8, 4, "gate-unload-mod.dll");
+    L.classify(L.at(9, 64), 8);
+    L.tell_unload(8);  // the image still mapped
+    L.guard_image_page(10, true);
+    check(L.classify(L.at(9, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE && read(L.at(9, 64)) == KILN_OK && L.table.size() == 0,
+          "unload window: a readable page of the image: another module's, read, not kept");
+    check(L.classify(L.at(10, 64), 8) == KILN_GATE_RAW_UNMAPPED && read(L.at(10, 64)) == KILN_ERR_UNAVAILABLE && untouched() &&
+              L.image_page_guarded(10) && L.guard_touches == 0,
+          "...a guard page of it: refused, PAGE_GUARD kept, never touched");
+    check(L.classify(L.at(10) - 4, 8) == KILN_GATE_RAW_UNMAPPED && read(L.at(10) - 4) == KILN_ERR_UNAVAILABLE && untouched() &&
+              L.image_page_guarded(10) && L.guard_touches == 0,
+          "...a read from the readable page before it into it: refused, never touched");
+    check(L.classify(L.at(11, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE && read(L.at(11, 64)) == KILN_OK,
+          "...the readable page after it: another module's, read");
+    L.guard_image_page(10, false);
+    L.unmap(8);
+    check(L.classify(L.at(9, 64), 8) == KILN_GATE_RAW_UNMAPPED && L.faults == 0, "...unmapped: unmapped; no read faulted");
+    // a module the table keeps is answered to its image's end (the table's fast path, as before)
+    L.load(20, 2, "kept.dll");
+    check(L.classify(L.at(20, 64), 8) == KILN_GATE_RAW_OTHER_IMAGE && L.in_table(L.at(21)) && L.classify(L.at(21) - 4, 8) == KILN_GATE_RAW_OTHER_IMAGE,
+          "a module the table keeps: its whole image from the table");
 }
 
 // The loader tells the unload before it unmaps the image: a lookup in between finds an image there and must not add it to the
@@ -2266,6 +2326,7 @@ int main() {
     test_read_live_pages();
     test_read_live_classes();
     test_module_unload();
+    test_module_unload_window_guard();
     test_module_readd();
     test_module_load_again();
     test_module_tombstones();

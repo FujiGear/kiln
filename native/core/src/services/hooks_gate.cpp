@@ -281,14 +281,11 @@ uintptr_t query_below() {
 }
 
 // the class of the region holding `a` (not the exe's, not a cached module's) from one VirtualQuery: [*lo, *hi) its region;
-// *q: the allocation it is in when that is not an image (RegionTypes)
+// *q: the allocation it is in when that is not an image (RegionTypes). The page's protection first, an image's too
+// (review-mu: an image the table refused, one that is unloading, answered to its SizeOfImage whatever its pages were)
 uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi, Queried* q) {
     MEMORY_BASIC_INFORMATION mbi{};
     if (!VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof mbi)) return *lo = a, *hi = a + 4096, KILN_GATE_RAW_UNMAPPED;
-    if (mbi.Type == MEM_IMAGE) {
-        Module m;  // an image not in the table yet: module_at reads its header and keeps it
-        if (module_at(a, &m)) return *lo = m.lo, *hi = m.hi, m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
-    }
     *lo = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
     *hi = *lo + mbi.RegionSize;
     if (*hi <= a) *hi = a + 1;
@@ -297,7 +294,18 @@ uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi, Queried* q)
         q->kind = mbi.Type == MEM_PRIVATE ? RegionKind::private_memory : RegionKind::mapped;
     }
     if (mbi.State != MEM_COMMIT || !mbi.Protect || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return KILN_GATE_RAW_UNMAPPED;
-    if (mbi.Type == MEM_IMAGE) return KILN_GATE_RAW_OTHER_IMAGE;  // an image module_at could not read the header of
+    if (mbi.Type == MEM_IMAGE) {
+        Module m;
+        bool kept = false;
+        if (module_at(a, &m, &kept)) {
+            // kept: the table's answer, its whole image (as at its next read). Refused (it is unloading: a tombstone, or a
+            // module loaded or went meanwhile): only this readable run of it, as asked now; another page may be a guard
+            if (kept) *lo = m.lo, *hi = m.hi;
+            else *hi = std::min(*hi, m.hi);
+            return m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+        }
+        return KILN_GATE_RAW_OTHER_IMAGE;  // an image module_at could not read the header of
+    }
     if (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))
         return KILN_GATE_RAW_OTHER_IMAGE;  // code outside any module (JIT, trampolines): nobody's game data
     return KILN_GATE_RAW_GAME_DATA;        // the heap, resource memory, ECS chunks, mapped views

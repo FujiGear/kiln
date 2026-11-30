@@ -717,13 +717,24 @@ void test_read_cost_large() {
 }
 
 // ---- module-unload (0.2.0-dev.32.2): Kiln's module table forgets a DLL that unloads ----------------------------------------
+// this thread's access and guard-page faults (the guarded copy still handles them): a read that touches nothing has none
+std::atomic<DWORD> g_fault_thread{0};
+std::atomic<int> g_faults{0};
+LONG CALLBACK count_faults(EXCEPTION_POINTERS* e) {
+    const DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (GetCurrentThreadId() == g_fault_thread.load() && (c == EXCEPTION_ACCESS_VIOLATION || c == STATUS_GUARD_PAGE_VIOLATION)) ++g_faults;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
 // The loader tells the unload before it unmaps the image (DllMain's detach, the notification, the unmap): another
 // notification callback, registered after Kiln's, runs in that window and classifies the image and calls KilnApi.world from
-// its code (each would add the module to the table again before 0.2.0-dev.32.2's tombstone)
+// its code (each would add the module to the table again before 0.2.0-dev.32.2's tombstone). review-mu: the image is
+// tombstoned then, so only the queried readable run of it may answer: a guard or no-access page in it is never touched
 struct UnloadWindow {
     uintptr_t base = 0, code = 0;
     bool told = false, mapped = false;
     uint32_t cls = 0;
+    KilnOwner owner = 0;
+    bool guard_refused = false, crossing_refused = false, noaccess_refused = false;
 };
 UnloadWindow g_window;
 void CALLBACK on_test_unload(ULONG reason, const void* data, void*) {
@@ -741,19 +752,37 @@ void CALLBACK on_test_unload(ULONG reason, const void* data, void*) {
     g_window.mapped = VirtualQuery(d->base, &m, sizeof m) && m.State == MEM_COMMIT && m.Type == MEM_IMAGE;
     g_window.cls = kiln::hooks::raw_classify(g_window.code, 8);
     kiln::hooks::native_world(reinterpret_cast<const void*>(g_window.code), KILN_WORLD_SERVER);
-}
-// this thread's access and guard-page faults (the guarded copy still handles them): a read that touches nothing has none
-std::atomic<DWORD> g_fault_thread{0};
-std::atomic<int> g_faults{0};
-LONG CALLBACK count_faults(EXCEPTION_POINTERS* e) {
-    const DWORD c = e->ExceptionRecord->ExceptionCode;
-    if (GetCurrentThreadId() == g_fault_thread.load() && (c == EXCEPTION_ACCESS_VIOLATION || c == STATUS_GUARD_PAGE_VIOLATION)) ++g_faults;
-    return EXCEPTION_CONTINUE_SEARCH;
+    // The tombstoned image is still mapped. Only its current readable run may answer, not SizeOfImage: a guard or
+    // no-access page in it must not be touched, including when a read starts on the readable page just before it.
+    const uintptr_t page = g_window.code & ~uintptr_t{4095};
+    DWORD was = 0, ignored = 0;
+    constexpr uint64_t kAsWas = 0xeeeeeeeeeeeeeeeeull;
+    auto refused = [&](uintptr_t a) {
+        uint64_t v = kAsWas;
+        const int faults = g_faults.load();
+        const uint32_t cls = kiln::hooks::raw_classify(a, 8);
+        const KilnResult rc = H->read_owned(g_window.owner, a, &v, 8);
+        return cls == KILN_GATE_RAW_UNMAPPED && rc == KILN_ERR_NOT_FOUND && v == kAsWas && g_faults == faults;
+    };
+    if (VirtualProtect(reinterpret_cast<void*>(page), 4096, PAGE_EXECUTE_READ | PAGE_GUARD, &was)) {
+        const bool no_touch = refused(g_window.code);
+        VirtualQuery(reinterpret_cast<void*>(page), &m, sizeof m);
+        g_window.guard_refused = no_touch && (m.Protect & PAGE_GUARD);
+        VirtualProtect(reinterpret_cast<void*>(page), 4096, PAGE_EXECUTE_READ | PAGE_GUARD, &ignored);
+        const bool no_crossing = page > g_window.base && refused(page - 4);
+        VirtualQuery(reinterpret_cast<void*>(page), &m, sizeof m);
+        g_window.crossing_refused = no_crossing && (m.Protect & PAGE_GUARD);
+        VirtualProtect(reinterpret_cast<void*>(page), 4096, PAGE_NOACCESS, &ignored);
+        g_window.noaccess_refused = refused(g_window.code);
+        VirtualProtect(reinterpret_cast<void*>(page), 4096, was, &ignored);
+    }
 }
 
-// gate-unload-mod.dll loaded, read (its image in the module table, and module_caller's memory), freed: its old range is
-// asked of the system after FreeLibrary (unmapped: refused without a fault; guard pages there: refused, PAGE_GUARD kept;
-// private memory there: game data, read), and KilnApi.world from code there now is not the gone module's
+// gate-unload-mod.dll loaded, read (its image in the module table, and module_caller's memory), freed: between the
+// notification and the unmap a guard or no-access page of its image is refused untouched, also by a read that starts on
+// the readable page before it (review-mu); its old range is asked of the system after FreeLibrary (unmapped: refused
+// without a fault; guard pages there: refused, PAGE_GUARD kept; private memory there: game data, read), and KilnApi.world
+// from code there now is not the gone module's
 void test_module_unload() {
     const Mod dll = load_mod(L"gate-unload-mod.dll");
     if (!dll.h || !dll.code) return check(false, "gate-unload-mod.dll loads");
@@ -777,19 +806,26 @@ void test_module_unload() {
     const auto unreg = reinterpret_cast<Unregister>(GetProcAddress(ntdll, "LdrUnregisterDllNotification"));
     void* cookie = nullptr;
     g_window = UnloadWindow{base, code};
+    g_window.owner = o;
+    void* veh = AddVectoredExceptionHandler(1, &count_faults);
+    g_fault_thread = GetCurrentThreadId();
+    g_faults = 0;
     const bool watching = reg && unreg && reg(0, &on_test_unload, nullptr, &cookie) >= 0;
     FreeLibrary(dll.h);
     if (watching) unreg(cookie);
     MEMORY_BASIC_INFORMATION mbi{};
-    if (!VirtualQuery(reinterpret_cast<const void*>(base), &mbi, sizeof mbi) || mbi.State != MEM_FREE)
+    if (!VirtualQuery(reinterpret_cast<const void*>(base), &mbi, sizeof mbi) || mbi.State != MEM_FREE) {
+        RemoveVectoredExceptionHandler(veh);
         return check(false, "FreeLibrary unmapped gate-unload-mod.dll");
+    }
     char line[200];
     std::snprintf(line, sizeof line, "told %d, still mapped %d, class %u", g_window.told, g_window.mapped, g_window.cls);
     check(watching && g_window.told && g_window.mapped && g_window.cls == KILN_GATE_RAW_OTHER_IMAGE,
           "the loader tells the unload while the image is still mapped; a classification then: another module's image", line);
+    check(g_window.guard_refused, "in the unload window: an image guard page is refused without a fault, PAGE_GUARD kept");
+    check(g_window.crossing_refused, "...a read crossing from a readable image page into the guard is refused without touching it");
+    check(g_window.noaccess_refused, "...a no-access image page is refused without a fault");
     // its old range now: asked, never the table's
-    void* veh = AddVectoredExceptionHandler(1, &count_faults);
-    g_fault_thread = GetCurrentThreadId();
     g_faults = 0;
     auto read = [&] {
         v = kAsWas;
