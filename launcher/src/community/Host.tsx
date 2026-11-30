@@ -25,7 +25,7 @@ export function CommunityDesktopHost() {
 }
 
 export function CommunityDeckHost() {
-  useCommunityFeed();
+  useCommunityFeed(true);
   const shown = useShown();
   if (!shown) return null;
   return (

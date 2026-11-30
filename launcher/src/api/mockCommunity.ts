@@ -19,11 +19,16 @@
 //   hidden      Settings' "Show the Community page" is off        noplan   tester, no test build open
 //   nobuild     no test build open (a volunteer gets no checklist)
 //   discordrefused  Discord refuses reports and results (502)     discordlimit  Discord's rate limit holds them (503)
+//   anon        two reports sent without Discord: one waiting, one with two Kiln team replies (one new)
+//   anonoff     the relay takes no reports without a Discord sign-in yet (403 anonymous-off)
+//   anonlimit   the next report without a sign-in is refused (2 from this network this hour)
+//   anonall     the next report without a sign-in is refused (everyone's 100 today)
 // Tests and the console: __kilnMock.community.reply(), .approve(), .setOnline(bool), .setRelay(bool), .readResults(),
-// .setDiscord("refused" | "limited" | null),
+// .setDiscord("refused" | "limited" | null), .anonReply(name?, text?) (the Kiln team replies to the newest open report
+// sent without Discord), .setAnonOff(bool), .anonGone() (the relay forgets the newest report),
 // .requests() (every call that would reach the relay, in order: what the "nothing is sent" tests check), .signins().
 import type {
-  CommunityAccount, CommunityFeed, CommunitySettings, CommunityStatus, Hardware, KnownProblem, ReportDraft, ReportPreview, SendFrom, SignInStart,
+  AnonReport, CommunityAccount, CommunityFeed, CommunitySettings, CommunityStatus, Hardware, KnownProblem, ReportDraft, ReportPreview, SendFrom, SignInStart,
   SignInState, StepResult, SupportPost, TesterStatus, TestPlan, TestStep,
 } from "./commands";
 
@@ -84,6 +89,32 @@ let posts: SupportPost[] = !SIGNED_IN || has("empty") ? [] : [
   { id: "p1", title: "The game crashes when I open the map", url: thread(1), created: min(60 * 24 * 5), status: "solved", replies: 5, unread: 0,
     lastReply: { name: "Rowan", team: true, at: min(60 * 24 * 4) }, tags: ["Crash", "Linux", "Solved"], zip: "public" },
 ];
+
+// ---------------------------------------------------------------- reports sent without Discord (community_report*)
+
+/** The relay takes no reports without a sign-in yet (RELAY_ANON_REPORTS off: 403 anonymous-off). */
+let anonOff = has("anonoff");
+/** The next report without a sign-in meets this limit (the relay's 429 with `sent`). */
+let anonLimit: "hour" | "anonymous" | null = has("anonlimit") ? "hour" : has("anonall") ? "anonymous" : null;
+let anonReports: AnonReport[] = !has("anon") ? [] : [
+  { id: "1573990884210000088", title: "The launcher shows a black window", url: thread(8), created: min(40), status: "waiting", reportId: "KR-9XQM", zip: "team",
+    replies: [], others: 0, unread: 0, notify: true, gone: false, checked: min(1) },
+  { id: "1573990884210000077", title: "Mods don't load after the game update", url: thread(7), created: min(60 * 26), status: "replied", reportId: "KR-7F3Q", zip: "team",
+    replies: [
+      { id: "1573990884210000201", name: "Rowan", at: min(60 * 20), edited: null, text: "Thanks for the report. Your Night Sky is 0.3.1, which crashes with Weather Plus 1.4.\nTurn one of them off until Night Sky 0.4 is out.", attachments: 0 },
+      { id: "1573990884210000202", name: "Kiln support", at: min(25), edited: null, text: "Night Sky 0.4 is out now: update it on the Mods page and both can stay on.", attachments: 1 },
+    ], others: 1, unread: 1, notify: true, gone: false, checked: min(1) },
+];
+const seenOf = new Map<string, number>(anonReports.map((r) => [r.id, r.replies.length - r.unread]));
+const anonView = (): AnonReport[] => anonReports.map((r) => ({ ...r, unread: Math.max(0, r.replies.length - (seenOf.get(r.id) ?? 0)) }));
+const anonUnread = () => anonView().reduce((n, r) => n + r.unread, 0);
+/** The relay's last answer to a call without a sign-in was anonymous-off (the backend believes it for an hour). */
+let anonOffSeen = false;
+/** The relay's 403 anonymous-off, as kiln_manage::community::relay::refusal words it. */
+function anonOffAnswer(): never {
+  anonOffSeen = true;
+  err("refused", "Kiln support takes reports only with a Discord sign-in right now.", "anon_off");
+}
 
 function err(code: string, message: string, kind: string, extra: Record<string, unknown> = {}): never {
   throw { code, message, detail: { kind, ...extra } };
@@ -191,8 +222,9 @@ export function communityMockHandlers({ emit, gameRunning }: CommunityMockDeps):
     relay: relayUp ? "ok" : "down",
     presence: { on: settings.presence, discordRunning: settings.presence && !has("nodiscord"), showing: settings.presence && !has("nodiscord") && gameRunning() },
     notify: settings.notify,
-    unread: settings.shown && account ? posts.reduce((n, p) => n + p.unread, 0) : 0,
+    unread: (settings.shown && account ? posts.reduce((n, p) => n + p.unread, 0) : 0) + (settings.shown ? anonUnread() : 0),
     postsAsOf,
+    anonOff: anonOffSeen,
   });
   return {
     community_settings_get: () => ({ ...settings }),
@@ -302,6 +334,62 @@ export function communityMockHandlers({ emit, gameRunning }: CommunityMockDeps):
       changed();
       return post;
     },
+    community_report_send_anonymous: (a): AnonReport => {
+      const d = a.draft as ReportDraft;
+      const p = prepared.get(String(a.prepared));
+      if (!p) err("not_found", "This report was not prepared.", "not_found");
+      if ((d.title?.trim().length ?? 0) < 3) err("invalid_argument", "Write one line first.", "title");
+      if (d.zip === "public") err("invalid_argument", "Without a Discord sign-in the zip goes to the Kiln team or nowhere.", "zip");
+      relay("reports-anonymous");
+      if (anonOff) anonOffAnswer();
+      anonOffSeen = false;
+      if (anonLimit) err("busy", "Kiln support asks you to wait before sending again.", "rate_limited", { limit: anonLimit, sent: anonLimit === "hour" ? 2 : 100, waitMin: anonLimit === "hour" ? 38 : 300, last: null });
+      if (has("toobig") && d.zip !== "none") err("refused", "The report is too big to send.", "too_big", { size: 21_400_000, limit: 8 * 1024 * 1024 });
+      discordAnswer();
+      const r: AnonReport = { id: `15739908842100${String(Date.now()).slice(-5)}`, title: d.title, url: thread(9), created: new Date().toISOString(), status: "waiting",
+        reportId: "KR-H4VW", zip: d.zip === "none" ? "none" : "team", replies: [], others: 0, unread: 0, notify: a.notify !== false, gone: false, checked: new Date().toISOString() };
+      anonReports = [r, ...anonReports];
+      seenOf.set(r.id, 0);
+      prepared.delete(String(a.prepared));
+      changed();
+      return { ...r };
+    },
+    community_reports: (): AnonReport[] => anonView(),
+    community_reports_refresh: (): AnonReport[] => {
+      // only the reports still open are asked about; with none, nothing reaches the relay
+      if (anonReports.some((r) => !r.gone && (r.status === "waiting" || r.status === "replied"))) {
+        // the backend asks no more for an hour after the relay said it is off
+        if (anonOffSeen) return anonView();
+        relay("anonymous-posts");
+        if (anonOff) anonOffAnswer();
+        anonReports = anonReports.map((r) => (r.gone ? r : { ...r, checked: new Date().toISOString() }));
+      }
+      return anonView();
+    },
+    community_report_seen: (a): AnonReport[] => {
+      const r = anonReports.find((x) => x.id === a.id);
+      if (!r) err("not_found", "That report is not in the list.", "not_found");
+      seenOf.set(r!.id, r!.replies.length);
+      changed();
+      return anonView();
+    },
+    community_report_notify: (a): AnonReport[] => {
+      anonReports = anonReports.map((r) => (r.id === a.id ? { ...r, notify: !!a.on } : r));
+      changed();
+      return anonView();
+    },
+    community_report_delete: (a): AnonReport[] => {
+      const r = anonReports.find((x) => x.id === a.id);
+      if (r && !r.gone) relay("anonymous-delete");
+      anonReports = anonReports.filter((x) => x.id !== a.id);
+      changed();
+      return anonView();
+    },
+    community_report_forget: (a): AnonReport[] => {
+      anonReports = anonReports.filter((x) => x.id !== a.id);
+      changed();
+      return anonView();
+    },
     // testers
     tester_status: (): TesterStatus => {
       if (account && settings.shown && online && relayUp) requests.push("tester");
@@ -358,6 +446,18 @@ export function communityMockHooks(emit: Emit) {
       posts = posts.map((x) => (x === p ? { ...x, status: "replied" as const, replies: x.replies + 1, unread: x.unread + 1, lastReply: { name, team: true, at: new Date().toISOString() } } : x));
       emit("kiln://community", { kind: "reply", post: p.id, title: p.title, url: p.url, by: name });
     },
+    /** The Kiln team replies to the newest open report sent without Discord (as the backend's 5-minute read finds it). */
+    anonReply: (name = "Rowan", text = "Try turning Night Sky off, then start the game again.") => {
+      const r = anonReports.find((x) => !x.gone && x.status !== "solved" && x.status !== "closed");
+      if (!r) return;
+      const reply = { id: `15739908842100${String(300 + r.replies.length)}${String(Date.now()).slice(-2)}`, name, at: new Date().toISOString(), edited: null, text, attachments: 0 };
+      anonReports = anonReports.map((x) => (x === r ? { ...x, status: "replied" as const, replies: [...x.replies, reply] } : x));
+      emit("kiln://community", { kind: "reply", post: r.id, title: r.title, url: r.url, by: name, anonymous: true, notify: r.notify });
+    },
+    /** The relay forgets the newest report sent without Discord (deleted by the team, or gone after its time). */
+    anonGone: () => { const r = anonReports.find((x) => !x.gone); if (r) anonReports = anonReports.map((x) => (x === r ? { ...x, gone: true } : x)); emit("kiln://community", { kind: "changed" }); },
+    setAnonOff: (on: boolean) => { anonOff = on; },
+    setAnonLimit: (l: "hour" | "anonymous" | null) => { anonLimit = l; },
     approve: () => { for (const p of pending.values()) p.done = "approved"; },
     setOnline: (on: boolean) => { online = on; emit("kiln://community", { kind: "changed" }); },
     setRelay: (up: boolean) => { relayUp = up; emit("kiln://community", { kind: "changed" }); },

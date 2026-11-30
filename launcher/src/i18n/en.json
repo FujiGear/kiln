@@ -6043,7 +6043,11 @@
       },
       "offline": "You're offline. Your posts show as they were at {time}.",
       "offlineOut": "You're offline. This page needs the internet.",
-      "relay": "Kiln support isn't answering right now. Your posts show as they were at {time}."
+      "relay": "Kiln support isn't answering right now. Your posts show as they were at {time}.",
+      "unreadOut": {
+        "one": "{count} new reply from Kiln support.",
+        "other": "{count} new replies from Kiln support."
+      }
     },
     "join": "Join the Kiln Discord",
     "openDiscord": "Open the Kiln Discord",
@@ -6053,7 +6057,7 @@
       "text": "Send a report and the launcher writes the post for you: your words, what the report found, and your logs for the Kiln team.",
       "send": "Send a report",
       "save": "Save report instead",
-      "needsSignIn": "Sending needs a Discord sign-in. You can write the report first."
+      "noSignIn": "No sign-in needed: Kiln support's replies show here."
     },
     "posts": {
       "title": "Your support posts",
@@ -6121,7 +6125,8 @@
       "label": "Tell me when Kiln support replies",
       "hint": "A system notification, also while the launcher is in the background.",
       "title": "Kiln support replied",
-      "detail": "{by} replied to “{title}”."
+      "detail": "{by} replied to “{title}”.",
+      "show": "Show"
     },
     "presence": {
       "title": "Rich Presence",
@@ -6253,7 +6258,14 @@
         "send": "Send to Kiln support",
         "signInToSend": "Sign in with Discord to send",
         "signInHint": "Sending needs a Discord sign-in. Your draft stays here while you sign in.",
-        "sending": "Sending"
+        "sending": "Sending",
+        "sendAnon": "Send without Discord",
+        "signInInstead": "Sign in with Discord instead",
+        "anonTitle": "Sending without Discord",
+        "anonText": "Your post won't name you. Kiln support's replies show here in the launcher. You can't answer them here: for more help, join the Kiln Discord.",
+        "anonMember": "You're not in the Kiln Discord, so this report goes without your name. Kiln support's replies show here in the launcher. You can't answer them here: for more help, join the Kiln Discord.",
+        "anonPublicHint": "Posted by the Kiln app without your name.",
+        "notify": "Show a desktop notification when Kiln support replies"
       },
       "err": {
         "offlineTitle": "You're offline",
@@ -6261,7 +6273,7 @@
         "relayTitle": "Kiln support can't be reached",
         "relay": "frostdev.io isn't answering. Your draft is kept. Try again in a few minutes.",
         "notMemberTitle": "You're not in the Kiln Discord yet",
-        "notMember": "Replies happen on Discord, so join the server first. Then come back and press Send.",
+        "notMember": "Kiln support posts in your name only for members of the Kiln Discord. Join it and press I've joined, or send this report without Discord.",
         "joined": "I've joined",
         "rateTitle": "That's a lot of reports",
         "rate": "You sent {sent} reports in the last hour. Wait for a reply, or add to your last post on Discord. You can send again in {wait}.",
@@ -6282,7 +6294,12 @@
         "discord": "Discord said: {reason}. This is on Kiln's side, not your connection. Your report is kept: try again later, or save the report and post it yourself.",
         "discordNoReason": "This is on Kiln's side, not your connection. Your report is kept: try again later, or save the report and post it yourself.",
         "discordLimitTitle": "Discord asks Kiln support to wait",
-        "discordLimit": "Discord limits how often Kiln support can post, and the limit is reached right now. This is not your connection. Your report is kept: try again in {wait}."
+        "discordLimit": "Discord limits how often Kiln support can post, and the limit is reached right now. This is not your connection. Your report is kept: try again in {wait}.",
+        "anonOffTitle": "Reports without Discord aren't available yet",
+        "anonOff": "Kiln support doesn't take reports without a Discord sign-in yet. Your draft is kept: sign in with Discord to send it, or save the report and post it yourself.",
+        "rateAnon": "{sent} reports were sent from your network in the last hour without a sign-in. You can send again in {wait}, or sign in with Discord to send now.",
+        "rateAnonDay": "{sent} reports were sent from your network in the last 24 hours without a sign-in. You can send again in {wait}, or sign in with Discord to send now.",
+        "rateAnonAll": "Kiln support has taken all the reports without a sign-in it can for today. Sign in with Discord to send now, or try again in {wait}."
       },
       "sent": {
         "title": "Sent",
@@ -6291,7 +6308,11 @@
         "public": "The report zip is attached to your post.",
         "none": "The post went without the zip.",
         "replies": "Replies show on the Community page, and Discord tells you too.",
-        "open": "Open in Discord"
+        "open": "Open in Discord",
+        "anonText": "Your report is up in #support without your name: “{title}”.",
+        "anonReplies": "Kiln support's replies show on the Community page, under Your reports.",
+        "anonNotify": "A desktop notification tells you when they reply.",
+        "showReports": "Show my reports"
       }
     },
     "privacy": {
@@ -6320,7 +6341,9 @@
       "ai": "The Kiln team uses AI assistants. They help read support posts and reports, and they write many of the replies. The privacy page names them.",
       "page": "The full privacy page",
       "terms": "Terms",
-      "pageUrl": "frostdev.io/kiln/privacy"
+      "pageUrl": "frostdev.io/kiln/privacy",
+      "anonTitle": "When you send without Discord",
+      "anon": "The post names nobody, and the report zip goes to the Kiln team or nowhere. frostdev.io keeps a fingerprint of a random key this launcher holds, the post's title and state, and the Kiln team's replies with their words, so the launcher can show them: until you delete the post, 90 days after it's solved or closed, or 30 days after the launcher last asked."
     },
     "banner": {
       "send": "Send to Kiln support",
@@ -6483,6 +6506,32 @@
     "settings": {
       "show": "Show the Community page",
       "showHint": "Kiln's Discord in the launcher. Off hides the page, its Deck tab and every Send to Kiln support, and the launcher stops everything it does with Discord."
+    },
+    "reports": {
+      "title": "Your reports",
+      "sub": "Sent without Discord. Kiln support's replies show here.",
+      "empty": "Reports you send show here with Kiln support's replies.",
+      "read": "Read the replies",
+      "hide": "Hide the replies",
+      "team": "Kiln team",
+      "unreadable": "Read this reply in Discord.",
+      "attachments": {
+        "one": "With {count} attachment: open the post in Discord to see it.",
+        "other": "With {count} attachments: open the post in Discord to see them."
+      },
+      "edited": "edited",
+      "others": {
+        "one": "{count} message from another player is in the post on Discord.",
+        "other": "{count} messages from other players are in the post on Discord."
+      },
+      "noAnswer": "You can't answer here. For more help, join the Kiln Discord.",
+      "notifyOn": "Turn notifications on",
+      "notifyOff": "Turn notifications off",
+      "remove": "Remove from this list",
+      "removed": "Removed from the list. The post stays in #support.",
+      "gone": "No longer followed",
+      "goneText": "Kiln support no longer passes on replies for this report: it was removed, or the launcher didn't ask for 30 days.",
+      "off": "Kiln support isn't passing on replies to reports sent without Discord right now."
     }
   },
   "crucible": {

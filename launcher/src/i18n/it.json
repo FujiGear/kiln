@@ -4933,7 +4933,11 @@
       },
       "offline": "Sei offline. I tuoi post appaiono come erano alle {time}.",
       "offlineOut": "Sei offline. Questa pagina richiede internet.",
-      "relay": "Il supporto Kiln non risponde in questo momento. I tuoi post appaiono come erano alle {time}."
+      "relay": "Il supporto Kiln non risponde in questo momento. I tuoi post appaiono come erano alle {time}.",
+      "unreadOut": {
+        "one": "{count} nuova risposta dal supporto Kiln.",
+        "other": "{count} nuove risposte dal supporto Kiln."
+      }
     },
     "join": "Entra nel Discord di Kiln",
     "openDiscord": "Apri il Discord di Kiln",
@@ -4943,7 +4947,7 @@
       "text": "Invia un report e il launcher scrive il post per te: le tue parole, cosa ha trovato il report e i tuoi log per il team di Kiln.",
       "send": "Invia un report",
       "save": "Salva invece il report",
-      "needsSignIn": "Per inviare serve l'accesso con Discord. Puoi scrivere prima il report."
+      "noSignIn": "Non serve accedere: le risposte del supporto Kiln compaiono qui."
     },
     "posts": {
       "title": "I tuoi post di supporto",
@@ -5011,7 +5015,8 @@
       "label": "Avvisami quando risponde il supporto Kiln",
       "hint": "Una notifica di sistema, anche mentre il launcher è in background.",
       "title": "Il supporto Kiln ha risposto",
-      "detail": "{by} ha risposto a “{title}”."
+      "detail": "{by} ha risposto a “{title}”.",
+      "show": "Mostra"
     },
     "presence": {
       "title": "Rich Presence",
@@ -5143,7 +5148,14 @@
         "send": "Invia al supporto Kiln",
         "signInToSend": "Accedi con Discord per inviare",
         "signInHint": "Per inviare serve l'accesso con Discord. La tua bozza resta qui mentre accedi.",
-        "sending": "Invio"
+        "sending": "Invio",
+        "sendAnon": "Invia senza Discord",
+        "signInInstead": "Accedi invece con Discord",
+        "anonTitle": "Invio senza Discord",
+        "anonText": "Il tuo post non ti nomina. Le risposte del supporto Kiln compaiono qui nel launcher. Qui non puoi rispondere: per altro aiuto, entra nel Discord di Kiln.",
+        "anonMember": "Non sei nel Discord di Kiln, quindi questo report parte senza il tuo nome. Le risposte del supporto Kiln compaiono qui nel launcher. Qui non puoi rispondere: per altro aiuto, entra nel Discord di Kiln.",
+        "anonPublicHint": "Pubblicato dall'app Kiln senza il tuo nome.",
+        "notify": "Mostra una notifica sul desktop quando il supporto Kiln risponde"
       },
       "err": {
         "offlineTitle": "Sei offline",
@@ -5151,7 +5163,7 @@
         "relayTitle": "Il supporto Kiln non è raggiungibile",
         "relay": "frostdev.io non risponde. La tua bozza è conservata. Riprova tra qualche minuto.",
         "notMemberTitle": "Non sei ancora nel Discord di Kiln",
-        "notMember": "Le risposte arrivano su Discord, quindi prima entra nel server. Poi torna qui e premi Invia.",
+        "notMember": "Il supporto Kiln pubblica a tuo nome solo per i membri del Discord di Kiln. Entra e premi «Sono entrato», oppure invia questo report senza Discord.",
         "joined": "Sono entrato",
         "rateTitle": "Sono tanti report",
         "rate": "Hai inviato {sent} report nell'ultima ora. Aspetta una risposta, o aggiungi al tuo ultimo post su Discord. Puoi inviare di nuovo tra {wait}.",
@@ -5172,7 +5184,12 @@
         "discord": "Discord dice: {reason}. Il problema è dalla parte di Kiln, non nella tua connessione. Il tuo report è conservato: riprova più tardi, o salva il report e pubblicalo tu.",
         "discordNoReason": "Il problema è dalla parte di Kiln, non nella tua connessione. Il tuo report è conservato: riprova più tardi, o salva il report e pubblicalo tu.",
         "discordLimitTitle": "Discord chiede al supporto Kiln di aspettare",
-        "discordLimit": "Discord limita quanto spesso il supporto Kiln può pubblicare, e il limite è raggiunto proprio ora. Non dipende dalla tua connessione. Il tuo report è conservato: riprova tra {wait}."
+        "discordLimit": "Discord limita quanto spesso il supporto Kiln può pubblicare, e il limite è raggiunto proprio ora. Non dipende dalla tua connessione. Il tuo report è conservato: riprova tra {wait}.",
+        "anonOffTitle": "I report senza Discord non sono ancora disponibili",
+        "anonOff": "Il supporto Kiln non accetta ancora report senza accesso a Discord. La bozza resta: accedi con Discord per inviarla, oppure salva il report e pubblicalo tu.",
+        "rateAnon": "Dalla tua rete sono stati inviati {sent} report senza accesso nell'ultima ora. Puoi inviare di nuovo tra {wait}, oppure accedere con Discord per inviare ora.",
+        "rateAnonDay": "Dalla tua rete sono stati inviati {sent} report senza accesso nelle ultime 24 ore. Puoi inviare di nuovo tra {wait}, oppure accedere con Discord per inviare ora.",
+        "rateAnonAll": "Per oggi il supporto Kiln ha già ricevuto tutti i report senza accesso che può accettare. Accedi con Discord per inviare ora, oppure riprova tra {wait}."
       },
       "sent": {
         "title": "Inviato",
@@ -5181,7 +5198,11 @@
         "public": "Lo zip del report è allegato al tuo post.",
         "none": "Il post è andato senza lo zip.",
         "replies": "Le risposte appaiono nella pagina Community, e te lo dice anche Discord.",
-        "open": "Apri in Discord"
+        "open": "Apri in Discord",
+        "anonText": "Il tuo report è in #support senza il tuo nome: “{title}”.",
+        "anonReplies": "Le risposte del supporto Kiln compaiono nella pagina Community, in I tuoi report.",
+        "anonNotify": "Una notifica sul desktop ti avvisa quando rispondono.",
+        "showReports": "Mostra i miei report"
       }
     },
     "privacy": {
@@ -5210,7 +5231,9 @@
       "ai": "Il team di Kiln usa assistenti IA. Aiutano a leggere post e report di supporto, e scrivono molte delle risposte. La pagina sulla privacy li nomina.",
       "page": "La pagina completa sulla privacy",
       "terms": "Termini",
-      "pageUrl": "frostdev.io/kiln/privacy"
+      "pageUrl": "frostdev.io/kiln/privacy",
+      "anonTitle": "Quando invii senza Discord",
+      "anon": "Il post non nomina nessuno, e lo zip del report va al team di Kiln o da nessuna parte. frostdev.io conserva un'impronta di una chiave casuale che ha questo launcher, il titolo e lo stato del post, e le risposte del team di Kiln con il loro testo, perché il launcher le mostri: finché non elimini il post, 90 giorni dopo che è risolto o chiuso, o 30 giorni dopo l'ultima richiesta del launcher."
     },
     "banner": {
       "send": "Invia al supporto Kiln",
@@ -5373,6 +5396,32 @@
     "settings": {
       "show": "Mostra la pagina Community",
       "showHint": "Il Discord di Kiln nel launcher. Spento nasconde la pagina, la sua scheda Deck e ogni Invia al supporto Kiln, e il launcher smette di fare qualsiasi cosa con Discord."
+    },
+    "reports": {
+      "title": "I tuoi report",
+      "sub": "Inviati senza Discord. Le risposte del supporto Kiln compaiono qui.",
+      "empty": "I report che invii compaiono qui con le risposte del supporto Kiln.",
+      "read": "Leggi le risposte",
+      "hide": "Nascondi le risposte",
+      "team": "Team di Kiln",
+      "unreadable": "Leggi questa risposta su Discord.",
+      "attachments": {
+        "one": "Con {count} allegato: apri il post su Discord per vederlo.",
+        "other": "Con {count} allegati: apri il post su Discord per vederli."
+      },
+      "edited": "modificato",
+      "others": {
+        "one": "Nel post su Discord c'è {count} messaggio di un altro giocatore.",
+        "other": "Nel post su Discord ci sono {count} messaggi di altri giocatori."
+      },
+      "noAnswer": "Qui non puoi rispondere. Per altro aiuto, entra nel Discord di Kiln.",
+      "notifyOn": "Attiva le notifiche",
+      "notifyOff": "Disattiva le notifiche",
+      "remove": "Togli da questa lista",
+      "removed": "Tolto dalla lista. Il post resta in #support.",
+      "gone": "Non più seguito",
+      "goneText": "Il supporto Kiln non inoltra più le risposte di questo report: è stato rimosso, oppure il launcher non ha chiesto per 30 giorni.",
+      "off": "Al momento il supporto Kiln non inoltra le risposte ai report inviati senza Discord."
     }
   },
   "crucible": {

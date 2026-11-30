@@ -5334,7 +5334,7 @@
         "relayTitle": "暂时连不上 Kiln 支持服务",
         "relay": "frostdev.io 暂无响应。草稿已保留，请几分钟后重试。",
         "notMemberTitle": "尚未加入 Kiln Discord",
-        "notMember": "支持团队会在 Discord 上回复。请先加入 Kiln Discord，再回到启动器发送报告。",
+        "notMember": "Kiln 支持团队只为 Kiln Discord 成员以其名义发帖。加入后按“我已加入”，或不用 Discord 发送这份报告。",
         "joined": "我已加入",
         "rateTitle": "报告发送过于频繁",
         "rate": "过去一小时内你已发送 {sent} 份报告。可以先等回复，或在 Discord 的上一条帖子中补充说明。{wait}后可以再次发送。",
@@ -5349,7 +5349,12 @@
         "big": "报告大小为 {size}，发送上限为 {limit}。可以先选择「仅发送帖子」，再把保存的报告通过 Discord 发给 Kiln 团队。",
         "sendWithout": "仅发送帖子",
         "saveReport": "保存报告",
-        "stillNot": "还没有检测到你加入 Kiln Discord。请通过邀请链接加入，然后点击「我已加入」。"
+        "stillNot": "还没有检测到你加入 Kiln Discord。请通过邀请链接加入，然后点击「我已加入」。",
+        "anonOffTitle": "暂不支持不用 Discord 的报告",
+        "anonOff": "Kiln 支持团队暂不接受未登录 Discord 的报告。草稿已保留：用 Discord 登录后发送，或保存报告自行发布。",
+        "rateAnon": "过去一小时内，你的网络已在未登录的情况下发送了 {sent} 份报告。你可以在 {wait}后再发送，或用 Discord 登录后立即发送。",
+        "rateAnonDay": "过去 24 小时内，你的网络已在未登录的情况下发送了 {sent} 份报告。你可以在 {wait}后再发送，或用 Discord 登录后立即发送。",
+        "rateAnonAll": "Kiln 支持团队今天能接收的未登录报告已满。用 Discord 登录即可立即发送，或在 {wait}后再试。"
       },
       "title": "发送给 Kiln 支持团队",
       "checking": "正在读取配置信息",
@@ -5412,7 +5417,14 @@
         "send": "发送给 Kiln 支持团队",
         "signInToSend": "用 Discord 登录后发送",
         "signInHint": "发送前需要用 Discord 登录。登录期间会保留草稿。",
-        "sending": "正在发送"
+        "sending": "正在发送",
+        "sendAnon": "不用 Discord 发送",
+        "signInInstead": "改用 Discord 登录",
+        "anonTitle": "不用 Discord 发送",
+        "anonText": "帖子不会显示你的名字。Kiln 支持团队的回复会显示在启动器里。你不能在这里回复：如需更多帮助，请加入 Kiln Discord。",
+        "anonMember": "你不在 Kiln Discord 中，所以这份报告会以匿名方式发送。Kiln 支持团队的回复会显示在启动器里。你不能在这里回复：如需更多帮助，请加入 Kiln Discord。",
+        "anonPublicHint": "由 Kiln 应用发布，不显示你的名字。",
+        "notify": "Kiln 支持团队回复时显示桌面通知"
       },
       "sent": {
         "title": "已发送",
@@ -5421,7 +5433,11 @@
         "public": "报告压缩包已附在帖子上。",
         "none": "帖子已发布，未附报告压缩包。",
         "replies": "回复会显示在「社区」页，Discord 也会通知你。",
-        "open": "在 Discord 打开"
+        "open": "在 Discord 打开",
+        "anonText": "你的报告已匿名发布到 #support：「{title}」。",
+        "anonReplies": "Kiln 支持团队的回复会显示在社区页面的“你的报告”中。",
+        "anonNotify": "他们回复时会有桌面通知提醒你。",
+        "showReports": "查看我的报告"
       }
     },
     "tester": {
@@ -5550,7 +5566,9 @@
       "ai": "Kiln 团队会用 AI 助手阅读求助帖和报告，许多回复也由 AI 助手撰写。所用助手列在隐私说明中。",
       "page": "完整隐私说明",
       "terms": "使用条款",
-      "pageUrl": "frostdev.io/kiln/privacy"
+      "pageUrl": "frostdev.io/kiln/privacy",
+      "anonTitle": "不用 Discord 发送时",
+      "anon": "帖子不显示任何人的名字，报告 zip 只发给 Kiln 团队或不发送。frostdev.io 会保存此启动器持有的随机密钥的指纹、帖子的标题和状态，以及 Kiln 团队的回复及其内容，以便启动器显示：直到你删除帖子、帖子解决或关闭后 90 天，或启动器最后一次查询后 30 天。"
     },
     "signIn": {
       "title": "用 Discord 登录",
@@ -5595,7 +5613,10 @@
       },
       "offline": "当前离线，显示截至 {time} 的帖子记录。",
       "offlineOut": "当前离线，联网后即可使用此页面。",
-      "relay": "暂时连不上 Kiln 支持服务，显示截至 {time} 的帖子记录。"
+      "relay": "暂时连不上 Kiln 支持服务，显示截至 {time} 的帖子记录。",
+      "unreadOut": {
+        "other": "Kiln 支持团队发来 {count} 条新回复。"
+      }
     },
     "join": "加入 Kiln Discord",
     "openDiscord": "打开 Kiln Discord",
@@ -5605,7 +5626,7 @@
       "text": "启动器会根据你填写的说明和诊断结果生成求助帖，你也可以将日志发给 Kiln 团队。",
       "send": "发送诊断报告",
       "save": "去保存报告",
-      "needsSignIn": "你可以先写报告，发送时再用 Discord 登录。"
+      "noSignIn": "无需登录：Kiln 支持团队的回复会显示在这里。"
     },
     "posts": {
       "title": "你的求助帖",
@@ -5672,7 +5693,8 @@
       "label": "收到 Kiln 支持回复时通知我",
       "hint": "即使启动器在后台运行，也会收到系统通知。",
       "title": "Kiln 支持团队已回复",
-      "detail": "{by} 回复了「{title}」。"
+      "detail": "{by} 回复了「{title}」。",
+      "show": "查看"
     },
     "deck": {
       "tab": "社区",
@@ -5754,6 +5776,30 @@
     "settings": {
       "show": "显示「社区」页",
       "showHint": "在启动器中显示 Kiln 的 Discord 社区。关闭后会隐藏「社区」页、Steam Deck 的社区选项卡，以及所有向 Kiln 支持团队发送报告的入口。启动器也会停止与 Discord 交互。"
+    },
+    "reports": {
+      "title": "你的报告",
+      "sub": "不用 Discord 发送的报告。Kiln 支持团队的回复会显示在这里。",
+      "empty": "你发送的报告会和 Kiln 支持团队的回复一起显示在这里。",
+      "read": "阅读回复",
+      "hide": "隐藏回复",
+      "team": "Kiln 团队",
+      "unreadable": "请在 Discord 中阅读这条回复。",
+      "attachments": {
+        "other": "含 {count} 个附件：在 Discord 中打开帖子查看。"
+      },
+      "edited": "已编辑",
+      "others": {
+        "other": "Discord 帖子里还有其他玩家的 {count} 条消息。"
+      },
+      "noAnswer": "你不能在这里回复。如需更多帮助，请加入 Kiln Discord。",
+      "notifyOn": "开启通知",
+      "notifyOff": "关闭通知",
+      "remove": "从此列表移除",
+      "removed": "已从列表移除。帖子仍在 #support 中。",
+      "gone": "已不再跟踪",
+      "goneText": "Kiln 支持团队不再转发这份报告的回复：报告已被删除，或启动器 30 天没有查询。",
+      "off": "Kiln 支持团队目前不转发不用 Discord 发送的报告的回复。"
     }
   },
   "crucible": {

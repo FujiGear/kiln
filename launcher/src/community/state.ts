@@ -31,6 +31,7 @@ export const cq = {
   settings: ["community", "settings"] as const,
   status: ["community", "status"] as const,
   posts: ["community", "posts"] as const,
+  reports: ["community", "reports"] as const,
   feed: ["community", "feed"] as const,
   tester: ["community", "tester"] as const,
 };
@@ -49,6 +50,16 @@ export function useCommunity() {
 export function usePosts(enabled: boolean) {
   return useQuery({ queryKey: cq.posts, queryFn: api.communityPosts, enabled, refetchInterval: 5 * 60_000, retry: false });
 }
+/** The reports sent without Discord, as last read (no request): the Community page and the Deck's tab. */
+export function useReports() {
+  const shown = useShown();
+  return useQuery({ queryKey: cq.reports, queryFn: api.communityReports, enabled: shown, staleTime: 30_000 });
+}
+/** Asks Kiln support about the reports still open (the Community page, when it opens; the backend every 5 minutes). */
+export function refreshReports(qc: ReturnType<typeof useQueryClient>) {
+  return api.communityReportsRefresh().then((r) => { qc.setQueryData(cq.reports, r); return r; });
+}
+
 /** News and events: only the Community page asks, when it opens. */
 export const useFeed = () => useQuery({ queryKey: cq.feed, queryFn: api.communityFeed, retry: false, staleTime: 10 * 60_000 });
 export const useTester = (enabled = true) => useQuery({ queryKey: cq.tester, queryFn: api.testerStatus, enabled, retry: false });
@@ -67,12 +78,16 @@ export async function setCommunity(qc: ReturnType<typeof useQueryClient>, patch:
 /** Where a report was started: its preselected kind. */
 const KIND_OF: Record<SendFrom, ProblemKind> = { logs: "noload", banner: "noload", crash: "crash", community: "noload", deck: "noload" };
 
-/** `session`: the prepared report this dialog shows and sends (a new one for another place or a new report). */
-interface SendState { from: SendFrom; target: LogTarget | null; step: "write" | "check" | "sent"; draft: ReportDraft; sentUrl: string | null; session: number }
+/** `session`: the prepared report this dialog shows and sends (a new one for another place or a new report).
+ *  `sentAnon`: the report went without Discord (its replies show on the Community page). */
+interface SendState { from: SendFrom; target: LogTarget | null; step: "write" | "check" | "sent"; draft: ReportDraft; sentUrl: string | null; session: number; sentAnon?: string | null }
 let sendSession = 0;
 const sameTarget = (a: LogTarget | null, b: LogTarget | null) => JSON.stringify(a) === JSON.stringify(b);
 interface CommunityUi {
   send: SendState | null;
+  /** The report sent without Discord whose replies are open on the Community page (a notification's Show opens it). */
+  report: string | null;
+  setReport: (id: string | null) => void;
   signIn: { resumeSend: boolean } | null;
   privacy: boolean;
   openSend: (from: SendFrom, target: LogTarget | null, kind?: ProblemKind) => void;
@@ -86,6 +101,8 @@ interface CommunityUi {
 
 export const useCommunityUi = create<CommunityUi>((set, get) => ({
   send: null,
+  report: null,
+  setReport: (id) => set({ report: id }),
   signIn: null,
   privacy: false,
   openSend: (from, target, kind) => {
@@ -119,23 +136,35 @@ export function openSendReport(from: SendFrom, target: LogTarget | null, kind?: 
   useSendOpen.setState({ open: true });
 }
 
+/** The Community page with a report sent without Discord open at its replies (`deck`: the Deck's tab). */
+export function showReport(id: string | null, deck = false) {
+  useCommunityUi.getState().setReport(id);
+  const want = deck ? "#/deck/community" : "#/community";
+  if (typeof location !== "undefined" && location.hash !== want) location.hash = want;
+}
+
 /** The backend's live feed: refreshes the queries. A reply's system notification comes from the backend (when the
- *  player asked for them); the browser mock, which has none, shows the launcher's own notice instead. Mounted once by
- *  each shell. */
-export function useCommunityFeed() {
+ *  player asked for them: the setting for a signed-in post, the report's own switch for one sent without Discord); the
+ *  browser mock, which has none, shows the launcher's own notice instead. A notification's Show (`show`) opens the
+ *  report. Mounted once by each shell. */
+export function useCommunityFeed(deck = false) {
   const qc = useQueryClient();
   useEffect(() => {
     let off: (() => void) | undefined;
     let live = true;
     api.onKilnEvent("kiln://community", (e) => {
       void refreshCommunity(qc);
+      if (e.kind === "show") { showReport(e.post ?? null, deck); return; }
       if (e.kind !== "reply" || api.isTauri()) return;
-      const st = qc.getQueryData<{ notify: boolean }>(cq.status);
-      if (st?.notify) toast.info(t("community.notify.title"), t("community.notify.detail", { by: e.by ?? "", title: e.title ?? "" }),
-        { actions: e.url ? [{ label: t("community.posts.open"), onClick: () => openInDiscord(e.url!) }] : [] });
+      const on = e.anonymous ? e.notify === true : qc.getQueryData<{ notify: boolean }>(cq.status)?.notify;
+      if (!on) return;
+      const action = e.anonymous
+        ? { label: t("community.notify.show"), onClick: () => showReport(e.post ?? null, deck) }
+        : e.url ? { label: t("community.posts.open"), onClick: () => openInDiscord(e.url!) } : null;
+      toast.info(t("community.notify.title"), t("community.notify.detail", { by: e.by ?? "", title: e.title ?? "" }), { actions: action ? [action] : [] });
     }).then((f) => (live ? (off = f) : f()));
     return () => { live = false; off?.(); };
-  }, [qc]);
+  }, [qc, deck]);
 }
 
 /** "2 hours ago" from an ISO time (rough, as the rest of the launcher says it). */
@@ -171,6 +200,11 @@ export function sayLine(s: api.CommunityStatus | undefined, deck = false): strin
   const acct = s.account;
   if (!s.online) return acct && !deck ? t("community.say.offline", { time: clockTime(s.postsAsOf) }) : t("community.say.offlineOut");
   if (s.relay !== "ok" && acct) return t("community.say.relay", { time: clockTime(s.postsAsOf) });
-  if (!acct) return deck ? t("community.deck.sayOut") : t("community.say.out");
+  // signed out, a reply to a report sent without Discord: the count says so
+  if (!acct) return s.unread ? t("community.say.unreadOut", { count: s.unread }) : deck ? t("community.deck.sayOut") : t("community.say.out");
   return s.unread ? t("community.say.unread", { name: acct.name, count: s.unread }) : t("community.say.in", { name: acct.name });
 }
+
+/** Whether a report goes without Discord: signed out, or signed in but not in the Kiln Discord (the owner: no sign-in
+ *  or membership needed to send; replies show in the launcher; for more help, join the Discord). */
+export const sendsAnonymously = (acct: api.CommunityAccount | null | undefined) => !acct || !acct.member;
