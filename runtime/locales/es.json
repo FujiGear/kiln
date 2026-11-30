@@ -264,6 +264,8 @@
       "eml_press_play": "Pulsa Jugar en el Kiln Launcher (o vuelve a activar el perfil): Kiln lo activa en los ajustes de ShroudForge. Luego vuelve a iniciar el juego.",
       "eml_other_side": "ShroudForge solo lo ejecuta en {sides}.",
       "and": " y ",
+      "side_client": "el cliente",
+      "side_server": "el servidor",
       "eml_unconfirmed": "Su interruptor de ShroudForge está activado, pero el registro de ShroudForge de la pasada de arranque de este inicio no lo incluye en esta versión, así que Kiln no puede confirmar que se aplicó.",
       "startup_failed": "La pasada de datos del juego de ShroudForge al arrancar falló en este inicio del juego.",
       "startup_failed_why": "La pasada de datos del juego de ShroudForge al arrancar falló en este inicio del juego: {error}",

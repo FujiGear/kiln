@@ -1286,6 +1286,16 @@ internal static class ModCatalog
     internal static string NoSwitchFile => KilnText.T("catalog.sf.no_switch_file");
 
     /// <summary>The folder is a copy of an EML mod Kiln's launcher placed (its marker says eml), not the player's own.</summary>
+    /// <summary>The sides a ShroudForge package runs on, as the player reads them (kiln#93): "client" and "server" by their
+    /// own words (catalog.sf.side_client, side_server: a language gives each its article, "el cliente"), joined with
+    /// catalog.sf.and; a target Kiln does not know as ShroudForge wrote it.</summary>
+    internal static string SideNames(IEnumerable<string> targets) => string.Join(KilnText.T("catalog.sf.and"), targets.Select(t => t switch
+    {
+        "client" => KilnText.T("catalog.sf.side_client"),
+        "server" => KilnText.T("catalog.sf.side_server"),
+        _ => t,
+    }));
+
     private static bool KilnsEml(string folder) => string.Equals(PlacedKind(folder), "eml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An EML row while ShroudForge runs the EML mods: a package in ShroudForge's mods folder runs only while its
@@ -1317,7 +1327,7 @@ internal static class ModCatalog
                 Help = kilns ? KilnText.T("catalog.sf.eml_press_play") : HandEmlOffProfileHelp,
             };
         if (side.Length > 0 && p.Targets.Count > 0 && !(side == "server" ? p.Targets.Contains("server") : p.Targets.Contains("client") || !p.Targets.Contains("server")))
-            return m with { State = ModRunState.NotLoaded, Word = "other side", Reason = KilnText.T("catalog.sf.eml_other_side", ("sides", string.Join(KilnText.T("catalog.sf.and"), p.Targets))), Help = null };
+            return m with { State = ModRunState.NotLoaded, Word = "other side", Reason = KilnText.T("catalog.sf.eml_other_side", ("sides", SideNames(p.Targets))), Help = null };
         if (!p.Capabilities.Any(c => c is "patch" or "export")) return m;
         if (assets is not null && SfStartup(m, p, assets, side) is { } startup) return startup;
         return m with
@@ -1563,7 +1573,7 @@ internal static class ModCatalog
                 Help = KilnText.T("catalog.sf.repair_help"),
             };
         if (side.Length > 0 && p.Targets.Count > 0 && !p.Targets.Contains(side))
-            return m with { State = ModRunState.NotLoaded, Word = "other side", Reason = KilnText.T("catalog.sf.other_side", ("sides", string.Join(KilnText.T("catalog.sf.and"), p.Targets))), Help = null };
+            return m with { State = ModRunState.NotLoaded, Word = "other side", Reason = KilnText.T("catalog.sf.other_side", ("sides", SideNames(p.Targets))), Help = null };
         var hasRuntime = p.Capabilities.Any(c => c is "runtime" or "runtime-register-dll");
         if (!hasRuntime && assets is not null && SfStartup(m, p, assets, side) is { } startup) return startup;
         if (runtime is null) return m with { State = ModRunState.Waiting, Word = "unconfirmed", Reason = KilnText.T("catalog.sf.no_runtime"), Help = null };
