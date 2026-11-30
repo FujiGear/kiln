@@ -312,8 +312,6 @@ static void backend_lifetime() {
     run(core, b, frame_at(14, 14));
     CHECK(e.live_previews.size() == 1 && b.live_engine_previews() == 1);
     core.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the client session ended");
-    b.teardown(0xC2);  // another client: nothing
-    CHECK(e.live_previews.size() == 1);
     b.teardown(0xC1);
     CHECK(e.live_previews.empty() && e.destroyed_with == 0xC1 && e.live_refs.size() == 1 && info(core, t).state == KILN_PREVIEW_ENDED);
     const unsigned destroys = e.destroys;
@@ -338,6 +336,21 @@ static void backend_lifetime() {
     run(core, b, frame_at(20, 20));
     CHECK(info(core, c).state == KILN_PREVIEW_FAILED && e.allocs == allocs && core.demand() == 0);
     core.revoke_owner(8);
+}
+
+static void backend_foreign_teardown() {
+    FakeEngine e;
+    Backend b(e, DescriptionConstants{});
+    Core core(&b, false);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0;
+    CHECK(core.create(1, 64, 48, &h) == KILN_OK);
+    run(core, b, frame_at(1, 1));  // built from client C1
+    core.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the client session ended");
+    b.teardown(0xC2);  // C1's shutdown was missed: only a different, now-live client is known
+    CHECK(b.live_engine_previews() == 0 && e.destroys == 0);  // C1 must be abandoned NOW
+    run(core, b, frame_at(3, 3, true, 0xC1));  // a new client can reuse C1's numeric address before the fence drains
+    CHECK(e.destroys == 0 && b.instances() == 0 && e.live_refs.empty() && !core.busy());
 }
 
 static void backend_publication() {
@@ -768,6 +781,7 @@ int main() {
     backend_contract();
     backend_zero_presents();
     backend_lifetime();
+    backend_foreign_teardown();
     backend_publication();
     backend_fault();
     glue();

@@ -232,13 +232,15 @@ public:
     }
 
     // The client's shutdown is about to destroy its own preview and the shared services Kiln's instances borrow:
-    // destroy every engine preview built from this client NOW (the engine's own destroy point). Their targets belong to
-    // the application and still retire through their fences.
+    // destroy every engine preview built from this client NOW (the engine's own destroy point). A different client
+    // means its shutdown was missed: abandon that instance now, before its numeric client address can be reused. The
+    // caller ended every handle; application-owned targets still retire through their fences.
     void teardown(uintptr_t client) {
         for (auto& [id, i] : instances_) {
-            if (i.destroyed || i.client != client) continue;
-            if (engine_.destroy(client, i.preview) == Call::faulted) fault("destroying a preview instance at the client's shutdown");
-            i.destroyed = true;  // destroyed, or faulted and abandoned: never touched again
+            if (i.destroyed) continue;
+            if (i.client == client && engine_.destroy(client, i.preview) == Call::faulted)
+                fault("destroying a preview instance at the client's shutdown");
+            i.destroyed = true;  // destroyed, foreign or faulted and abandoned: never touched again
         }
     }
 
