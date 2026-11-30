@@ -26,6 +26,10 @@ pub const KILN_RULES_HOOK_GLIDE_STEER: i32 = 8192;
 pub const KILN_RULES_HOOK_MAP: i32 = 128;
 pub const KILN_RULES_HOOK_NOCLIP: i32 = 16384;
 pub const KILN_RULES_HOOK_PAYMENT: i32 = 32768;
+pub const KILN_RULES_HOOK_PLAYER_COMPASS: i32 = 262144;
+pub const KILN_RULES_HOOK_PLAYER_NAMEPLATE: i32 = 524288;
+pub const KILN_RULES_HOOK_PLAYER_NEAR: i32 = 1048576;
+pub const KILN_RULES_HOOK_PLAYER_NEAR_EXTRA: i32 = 2097152;
 pub const KILN_RULES_HOOK_SHROUD: i32 = 32;
 pub const KILN_RULES_HOOK_ZONE: i32 = 16;
 pub const KILN_RULES_IGNORE_BASE_PERMISSIONS: i32 = 32;
@@ -64,6 +68,9 @@ pub struct KilnRulesPlayer {
     pub glide_coast: f32,
     pub glide_climb: f32,
     pub glide_steer_limit: f32,
+    pub player_compass_distance: f32,
+    pub player_nameplate_distance: f32,
+    pub player_near_distance: f32,
 }
 
 #[repr(C)]

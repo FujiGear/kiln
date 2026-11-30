@@ -120,6 +120,12 @@ typedef struct KilnRulesPlayer {
     float glide_climb;     /* GLIDE_BOOST: the highest climb rate while the player looks up, m/s (0 = never climbs) */
     float glide_steer_limit; /* since 0.2.0-dev.24 (was reserved, 0): GLIDE_STEER: how far above level the nose may rise,
                                 degrees (0..85; held there natively) */
+    /* since 0.2.0-dev.32.2 (size 68): client HUD distances for the LOCAL viewer, in metres. 0, a negative or
+     * non-finite value, or an older struct without the field keeps vanilla (200 / 70 / 50). No shared getter or
+     * inventory-transfer range is changed; the nameplate fade is unchanged. */
+    float player_compass_distance;   /* horizontal distance; the hook supplies its square */
+    float player_nameplate_distance; /* three-axis distance; the game squares it */
+    float player_near_distance;      /* three-axis distance; both near-flag paths use its square */
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -151,6 +157,10 @@ enum {
     KILN_RULES_HOOK_CURSOR_OCCUPIED = 0x10000u, /* the cursor flags' collider query (AreaOccupied right after it: IGNORE_OCCUPIED) */
     KILN_RULES_HOOK_CURSOR_REPORTED = 0x20000u, /* the server world's cursor program, after it takes the bits the player's game
                                                    reported (0, 8, 10, 15): IGNORE_OCCUPIED and IGNORE_SURFACE_ANGLE there */
+    KILN_RULES_HOOK_PLAYER_COMPASS = 0x40000u,   /* client: local viewer's player-compass cutoff */
+    KILN_RULES_HOOK_PLAYER_NAMEPLATE = 0x80000u, /* client: local viewer's player-nameplate cutoff (not its fade) */
+    KILN_RULES_HOOK_PLAYER_NEAR = 0x100000u,     /* client: near flag, primary player-row path */
+    KILN_RULES_HOOK_PLAYER_NEAR_EXTRA = 0x200000u, /* client: near flag, additional player-row path; independent hook */
 };
 
 /* map_reveal modes (client) */

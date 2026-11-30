@@ -86,6 +86,12 @@ uint64_t cleared();  // cursor checks a rule changed
 uint64_t faults();
 }  // namespace kiln_rules_cursor
 
+namespace kiln_rules_view_ranges {
+// Client HUD only: local viewer's compass, nameplate and two near-flag thresholds. Each site is optional independently;
+// returns its KILN_RULES_HOOK_PLAYER_* bits, with missing sites in `off`. A dedicated server installs nothing.
+uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off);
+}  // namespace kiln_rules_view_ranges
+
 namespace kiln_rules_steer {
 // Glider steering's mid hook (steer.cpp; feature rules.glide_steer). Returns KILN_RULES_HOOK_GLIDE_STEER (steering is
 // available) or 0 (`off` says why). Called at boot with the other gliding hooks; it resolves and checks everything but

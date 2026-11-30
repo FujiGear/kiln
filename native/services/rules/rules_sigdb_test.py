@@ -645,6 +645,101 @@ def check_cursor_failures(side, image, doc, symbols, baseline):
                   side + " " + reason + " " + name + " disables only " + feature)
 
 
+VIEW_SITES = [
+    ("rules/client.PlayerCompassDistance", "rules.player_compass", 0xBE3915, 0xBE34C0, "xor", "ebx, ebx"),
+    ("rules/client.PlayerNameplateDistance", "rules.player_nameplate", 0xB6D763, 0xB6D5B0, "mulss", "xmm6, xmm6"),
+    ("rules/client.PlayerNearDistance", "rules.player_near", 0x2BB577, 0x2B8430, "comiss", "xmm0, xmm6"),
+    ("rules/client.PlayerNearDistanceExtra", "rules.player_near_extra", 0x2BB7BE, 0x2B8430, "comiss", "xmm0, xmm6"),
+]
+
+
+def view_document(doc):
+    features = {f: doc["features"][f] for _, f, *_ in VIEW_SITES}
+    selected = {s for f in features.values() for s in f.get("symbols", [])}
+    pending = list(selected)
+    while pending:
+        for spec in doc["symbols"].get(pending.pop(), {}).get("find", []):
+            dep = spec.get("scope", {}).get("symbol")
+            if dep and dep not in selected:
+                selected.add(dep)
+                pending.append(dep)
+    return {"symbols": {s: doc["symbols"][s] for s in selected if s in doc["symbols"]},
+            "constants": {c: doc["constants"][c] for f in features.values() for c in f.get("constants", [])},
+            "features": features}
+
+
+def check_view_ranges(side, path, image):
+    # Apply the client definitions to BOTH exes. Scan all executable sections, not only the pinned function's scope.
+    import struct
+    client = Tree(ROOT / "sigdb" / "symbols" / "client.json").doc
+    subset = view_document(client)
+    syms, _, baseline = Resolver(image, subset).run()
+    check(all(baseline.values()) if side == "client" else not any(baseline.values()),
+          side + " client-only view-distance features all resolve / all stay off")
+    raw = path.read_bytes()
+    pe = struct.unpack_from("<I", raw, 0x3C)[0]
+    count = struct.unpack_from("<H", raw, pe + 6)[0]
+    header = pe + 24 + struct.unpack_from("<H", raw, pe + 20)[0]
+    executable = []
+    for n in range(count):
+        at = header + n * 40
+        if struct.unpack_from("<I", raw, at + 36)[0] & 0x20000000:
+            size, rva = struct.unpack_from("<II", raw, at + 8)
+            executable.append((rva, rva + size))
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    patched = image
+    for name, feature, expected, entry, mnemonic, operands in VIEW_SITES:
+        spec = client["symbols"][name]["find"][0]
+        rx, _, size = parse(spec["pattern"])
+        hits = [hit for lo, hi in executable for hit in Resolver(image, {}).scan(rx, lo, hi)]
+        check(len(hits) == (1 if side == "client" else 0), side + " " + name + ": one client / zero server executable-section matches")
+        if side != "client":
+            continue
+        site = syms[name]["rva"]
+        check(site == expected and syms[spec["scope"]["symbol"]]["rva"] == entry,
+              f"client {name}: pinned entry {entry:#x}, hook {site:#x}")
+        ins = next(decoder.disasm(image.img[site:site + 16], site))
+        check(ins.mnemonic == mnemonic and ins.op_str == operands, name + ": intended instruction and register")
+        at = hits[0]
+        check(any(i.address == site for i in decoder.disasm(image.img[at:site + 16], at)), name + ": instruction boundary")
+        duplicate = entry + spec["scope"]["size"] - size
+        outside = image.text_va + len(image.text) - size
+        for edits, why in [([(at, b"\x90")], "missing"),
+                           ([(duplicate, image.img[at:at + size])], "ambiguous in its function"),
+                           ([(at, b"\x90"), (outside, image.img[at:at + size])], "only outside its function")]:
+            _, _, features = Resolver(changed(image, edits), subset).run()
+            check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
+                  name + ": " + why + " refuses only this hook")
+        # The RIP literal or direct-call target must still be the pinned one, not merely any matching wildcard.
+        field = at + (4 if "Compass" in name else 1)
+        old = int.from_bytes(image.img[field:field + 4], "little", signed=True)
+        _, _, features = Resolver(changed(image, [(field, (old + 16).to_bytes(4, "little", signed=True))]), subset).run()
+        check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
+              name + ": changed helper/literal target refuses only this hook")
+        patched, _ = kiln_patch(patched, site)
+    if side != "client":
+        return
+    for name, expected, value in [("CompassLiteral", 0x13D6B98, 40000.0), ("NameplateBaseLiteral", 0x15181EC, 50.0),
+                                  ("NameplateExtraLiteral", 0x1527F98, 20.0), ("NearLiteral", 0x13D528C, 2500.0),
+                                  ("NearExtraLiteral", 0x13D528C, 2500.0)]:
+        at = syms["rules/client." + name]["rva"]
+        check(at == expected and struct.unpack_from("<f", image.img, at)[0] == value,
+              f"{name}: target {at:#x} contains {value} (also checked at hook install)")
+        check(patched.img[at:at + 4] == image.img[at:at + 4], name + ": four mid-hook patches leave the literal untouched")
+    for helper, affected in [(0xE96C40, {"rules.player_nameplate"}),
+                             (0xE96C50, {"rules.player_near", "rules.player_near_extra"})]:
+        check(patched.img[helper:helper + 9] == image.img[helper:helper + 9],
+              f"shared getter {helper:#x} untouched (inventory transfer and fade preserved)")
+        for edits in [[(helper, b"\x90")], [(helper + 4, b"\x00\x00\x00\x00")]]:
+            _, _, features = Resolver(changed(image, edits), subset).run()
+            check(all(ok == (f not in affected) for f, ok in features.items()),
+                  f"getter {helper:#x}: changed fingerprint / literal target refuses exactly its consumers")
+    # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too.
+    _, _, features = Resolver(changed(image, [(0xB6D766, b"\xf5")]), subset).run()
+    check(not features["rules.player_nameplate"] and all(ok for f, ok in features.items() if f != "rules.player_nameplate"),
+          "changed nameplate square register refuses only the nameplate hook")
+
+
 def run(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     check(not tree.problems, side + " definition tree has no duplicate entries")
@@ -654,7 +749,8 @@ def run(side, path):
     required = {"rules." + name for name in ("fly", "zone", "cursor", "cursor_occupied", "cursor_reported", "shroud", "glide",
                                              "glide_view", "glide_stick", "glide_steer", "costs", "dig", "flight", "noclip")}
     if side == "client":
-        required |= {"rules.healthbar_guard", "rules.camera_check"}
+        required |= {"rules.healthbar_guard", "rules.camera_check", "rules.player_compass", "rules.player_nameplate",
+                     "rules.player_near", "rules.player_near_extra"}
     check(required.issubset(rules), side + " defines every expected rules feature")
     for name, ok in rules.items():
         check(ok, side + " " + name + " resolves")
@@ -672,6 +768,7 @@ def run(side, path):
     check_cursor_failures(side, image, tree.doc, symbols, features)
     check_glide_stick(side, image, tree.doc, symbols, constants, features)
     check_glide_steer(side, image, tree.doc, symbols, constants, features)
+    check_view_ranges(side, path, image)
     if side == "client":
         check_guard_failures(image, tree.doc, symbols, constants)
 
