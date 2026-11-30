@@ -259,6 +259,16 @@ fn greyscale(texture: &raster::Texture) -> bool {
     n > 0 && sum < 12 * n
 }
 
+/// Kiln: the pack style's vertex colours: kept on alpha-tested cards drawn in grey (fur and hair tufts), whose colour
+/// is in them; cleared elsewhere, where they are masks (a robe's (3, 3, 3) would draw it black).
+fn keep_card_colours(meshes: &mut [raster::Mesh], materials: &[raster::Material]) {
+    for mesh in meshes {
+        if !materials.get(mesh.material).is_some_and(|m| m.alpha_cut && m.texture.as_ref().is_some_and(greyscale)) {
+            mesh.colors.clear();
+        }
+    }
+}
+
 /// Kiln: poses the decoded meshes (record meshes `from`) for the pack style. On a failure the meshes stay in the bind
 /// pose and a note says why.
 fn pose_meshes(
@@ -391,13 +401,7 @@ impl Source for Archive {
             .map(|(i, (slot, flags, albedo))| material(i, slot, flags, albedo.as_ref(), &mut read, &mut notes))
             .collect();
         if style == Style::Pack {
-            // Vertex colours colour alpha-tested cards drawn in grey (fur and hair tufts); elsewhere they are masks
-            // (a robe's (3, 3, 3) would draw it black).
-            for mesh in &mut meshes {
-                if !materials.get(mesh.material).is_some_and(|m| m.alpha_cut && m.texture.as_ref().is_some_and(greyscale)) {
-                    mesh.colors.clear();
-                }
-            }
+            keep_card_colours(&mut meshes, &materials);
             if let Some(pose) = &records.pose {
                 pose_meshes(&mut meshes, &from, &records.info, &blob, pose, &mut notes);
             }
@@ -471,6 +475,23 @@ mod tests {
         holes.rgba[..4].copy_from_slice(&[90, 90, 90, 255]);
         assert!(greyscale(&holes));
         assert!(!greyscale(&tex([200, 200, 200, 0])));
+    }
+
+    #[test]
+    fn the_pack_style_keeps_vertex_colours_only_on_grey_alpha_tested_cards() {
+        let tex = |rgba: [u8; 4]| Some(raster::Texture { width: 2, height: 2, rgba: rgba.repeat(4) });
+        let materials = [
+            raster::Material { texture: tex([128, 128, 128, 255]), alpha_cut: true, double_sided: true }, // a fur card
+            raster::Material { texture: tex([128, 128, 128, 255]), alpha_cut: false, double_sided: false }, // grey cloth
+            raster::Material { texture: tex([150, 90, 60, 255]), alpha_cut: true, double_sided: true }, // coloured leaves
+            raster::Material { texture: None, alpha_cut: true, double_sided: false }, // drawn plain
+        ];
+        // A robe's mask colour (3, 3, 3) on each, and on a mesh naming no material.
+        let mesh = |material| raster::Mesh { positions: vec![[0.0; 3]], colors: vec![[3.0 / 255.0; 3]], material, ..Default::default() };
+        let mut meshes: Vec<raster::Mesh> = (0..5).map(mesh).collect();
+        keep_card_colours(&mut meshes, &materials);
+        let kept: Vec<bool> = meshes.iter().map(|m| !m.colors.is_empty()).collect();
+        assert_eq!(kept, [true, false, false, false, false]);
     }
 
     #[test]
