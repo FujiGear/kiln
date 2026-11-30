@@ -6,11 +6,13 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <map>
 #include <stdexcept>
 #include <string>
 
 #include "../registry/report.h"
+#include "../registry/report_writer.h"
 #include "../registry/status_fill.h"
 #include "services/kiln_registry.h"
 
@@ -465,6 +467,46 @@ int main(int argc, char** argv) {
         CHECK(again && again.get() == stage.get(), "refresh: other members: the stage text the file got, as it is (not read again, not parsed)");
         f.written(again, "k2");
         CHECK(!f.stale("k2"), "refresh: written, the file has them");
+    }
+
+    {
+        ReportWriter writer;
+        std::promise<void> busy, release;
+        auto released = release.get_future().share();
+        int stages = 0;
+        int stages_before_plan = -1;
+        std::function<void()> stage = [&] {
+            if (++stages < 8) writer.post(stage);
+        };
+        writer.post([&] { busy.set_value(); released.wait(); });
+        busy.get_future().wait();
+        writer.post(stage);
+        writer.post([&] { stages_before_plan = stages; }, ReportWriter::Job::Plan);
+        release.set_value();
+        writer.wait_idle();
+        CHECK(stages_before_plan == 1 && stages == 8, "continuous stage publishes cannot starve a queued plan");
+    }
+
+    {
+        ReportWriter writer;
+        std::promise<void> busy, release;
+        auto released = release.get_future().share();
+        std::vector<std::string> jobs;
+        writer.post([&] { busy.set_value(); released.wait(); });
+        busy.get_future().wait();
+        writer.post([&] { jobs.push_back("old stage"); });
+        GateRefresh state;
+        const auto named = std::make_shared<const std::string>(R"({"fields":[{"displayName":"Logs"}]})");
+        writer.post([&] {
+            jobs.push_back(state.latest_stage() == named ? "assets with names" : "assets lost names");
+        }, ReportWriter::Job::Assets);
+        writer.post([&] { jobs.push_back("plan"); }, ReportWriter::Job::Plan);
+        writer.post([&] { state.written(named, "old"); jobs.push_back("stage with names"); });
+        writer.post([&] { jobs.push_back("gate"); }, ReportWriter::Job::Gate);
+        release.set_value();
+        writer.wait_idle();
+        CHECK((jobs == std::vector<std::string>{"stage with names", "assets with names", "plan", "gate"}),
+              "an asset or Gate refresh cannot displace the newest stage report or each other");
     }
 
     // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000

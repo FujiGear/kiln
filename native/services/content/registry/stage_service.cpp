@@ -598,6 +598,7 @@ Env make_env() {
     e.write_report = [](const std::string& text) { return write_registry_json(text); };
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
+    e.post_plan = [](std::function<void()> fn) { report_writer().post(std::move(fn), ReportWriter::Job::Plan); };
     e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn)); };
     e.warm_views = [] { base_worker().post([] { views::warm_catalog(); }); };  // review of J1d
     e.write_data = [](const std::string& rel, const std::string& text) { return write_whole(data_root() / u8(rel), text); };
@@ -1096,16 +1097,16 @@ void assets_report_tick() {
         g_assets_refresh.posted();
     }
     report_writer().post([] {
-        std::string text;
-        if (runner().report_json(&text) == KILN_OK) {
-            // the newest report, as the file has it (indented), with the registry now
-            const json doc = json::parse(text, nullptr, false);
-            if (!write_registry_json(doc.is_discarded() ? text : doc.dump(1, ' ', false, json::error_handler_t::replace)))
-                LOGW("registry: state/registry.json could not be written (the asset registry changed)");
+        std::shared_ptr<const std::string> stage;
+        {
+            std::lock_guard r(g_gate_refresh_mu);
+            stage = g_gate_refresh.latest_stage();
         }
+        if (stage && !write_registry_json(std::move(stage)))
+            LOGW("registry: state/registry.json could not be written (the asset registry changed)");
         std::lock_guard r(g_assets_refresh_mu);
         g_assets_refresh.done();
-    });
+    }, ReportWriter::Job::Assets);
 }
 
 // G14: the Gate's members change with every hold, write, removal and action, and no registry report follows them. So the tick
@@ -1135,7 +1136,7 @@ void gate_report_tick() {
             LOGW("registry: state/registry.json could not be written (the Gate's live values changed)");
         std::lock_guard r(g_gate_refresh_mu);
         g_gate_refresh.done();
-    });
+    }, ReportWriter::Job::Gate);
 }
 
 void hooks_tick() {

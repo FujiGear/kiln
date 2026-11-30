@@ -149,6 +149,7 @@ class GateRefresh {
     void posted() { waiting_ = true; }
     void done() { waiting_ = false; }
     void written(std::shared_ptr<const std::string> stage, std::string key) { stage_ = std::move(stage), key_ = std::move(key); }
+    std::shared_ptr<const std::string> latest_stage() const { return stage_; }
     // the stage text to write again with members of `key`; null: no file written yet, or the file has these members
     std::shared_ptr<const std::string> stale(const std::string& key) const { return stage_ && key != key_ ? stage_ : nullptr; }
 
