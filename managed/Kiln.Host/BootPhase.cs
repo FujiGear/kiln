@@ -432,7 +432,7 @@ internal static unsafe class BootPhase
 
         // What each side-both boot mod committed, for the join (BootFingerprint.cs, Kiln.Network's BootGate): its envelope documents and
         // its blocks files' resource patches. A mod left out has none; one that cannot be hashed is not compared. Beside it, the shared
-        // fingerprint without personal resource patches and whether the mod has one (EMBER #11 step 2a; nothing sends them yet): both
+        // fingerprint without personal resource patches and whether the mod has one (Kiln.Network's negotiated shared comparison): both
         // or neither, so a hashing failure leaves the mod out of both maps.
         private void PublishFingerprints(ulong gen)
         {

@@ -72,6 +72,13 @@ has a personal patch: its warning (or, under `refuse`, its refusal) says `person
 a registry edit, or a mod built for the Gate's patch as its registry edits) still applies on the player's game, but no
 registry value, field digest or order digest of the join counts it.
 
+**Known limit — conflict-dependent shared edits.** The registry join projection removes personal contributions from
+an already-composed chain; it does not rerun `exclusive` or `yield` decisions. If a personal write caused a shared edit
+to be refused or yielded, leaving that personal contribution out does not restore the shared edit that the server may
+apply. A shared refusal can make the registry part unavailable; a different shared chain can still produce a join
+difference under the existing policy. The marker does not guarantee equivalent joins for these conflict-dependent
+compositions.
+
 ## Paths
 
 | Form | Means |

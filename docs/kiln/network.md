@@ -177,7 +177,9 @@ The registry part (`kiln.registry.boot`, below) leaves personal patches out the 
 what the registry composes from a personal document (the rows of an older mod's patch below the registry's edits, or
 the registry edits a mod built for the Gate's patch becomes) applies on this game and stays in its `registry.json`, and
 each value, field digest and order digest of the part is the field composed without it, as a dedicated server (which
-skips the document) composes it. A refusal of such an edit does not stop the part either.
+skips the document) composes it. A refusal of such an edit does not stop the part either. This projection does not rerun
+`exclusive` or `yield` decisions: a shared edit refused or yielded because of a personal write is not restored. See the
+[conflict-dependent shared-edit limit](modding/resource-patches.md#personal-patches).
 
 ### Registry boot values and order
 

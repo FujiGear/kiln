@@ -15,8 +15,8 @@
 // The shared fingerprint (SharedOf, EMBER #11 step 2a): the same rows, after the same file-over-staged precedence, minus each winning
 // resource patch document marked "personal": true (the whole row; a personal blocks-file document still shadows the staged document of
 // its key), hashed the same way under its own scheme line. Base rules, villager combat blocks and their bodies, gear rules and every other
-// collector always count. It is published beside the legacy fingerprint (SharedCurrent, PersonalCurrent) and nothing sends it yet: the
-// join still compares the legacy fingerprint, which still counts personal documents, so older peers keep matching.
+// collector always count. It is published beside the legacy fingerprint (SharedCurrent, PersonalCurrent). Kiln.Network offers it in
+// HELLO and compares it when selected by the server; older peers keep using the unchanged legacy fingerprint, personal documents counted.
 using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -70,7 +70,7 @@ internal static class BootFingerprint
 
     /// <summary><see cref="Current"/> for the shared fingerprint (<see cref="SharedOf"/>), on the same publication and the same rule: each
     /// side-both boot mod of this process's generation, id -> 64 hex digits, or <see cref="Out"/>. Empty without a published generation or
-    /// shared values. Nothing sends it yet (EMBER #11 step 3).</summary>
+    /// shared values. Kiln.Network offers these in HELLO for the server to select.</summary>
     internal static IReadOnlyDictionary<string, string> SharedCurrent() =>
         SharedLive().ToDictionary(e => e.Key, e => e.Value?.Hash ?? Out, StringComparer.Ordinal);
 
