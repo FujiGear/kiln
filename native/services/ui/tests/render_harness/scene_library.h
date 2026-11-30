@@ -535,6 +535,78 @@ int check_list_edges() {
         for (const KilnUiWidgetState& s : w) ok = ok && std::isfinite(s.x0) && std::isfinite(s.x1) && s.x1 > s.x0 && s.x1 - s.x0 < 1920;
         req(ok, "meter: set_next_item_width(inf) and (NaN) give a finite meter");
     }
+    // kiln.ui's window end (ui.cpp t_window_end: widgets_window_ending, then ImGui::End) after a callback that returned
+    // with lists open: a list alone, a list in a panel in a list, a panel in a list in a panel. The lists end as list_end
+    // ends them, innermost first with the panels, without touching the callback's list states (freed here before the end:
+    // ASan reports a write); ImGui's window stack is as before and the next window draws its own list in itself
+    {
+        struct Shape {
+            const char* name;
+            const char* order;  // l: a list, p: a panel, outermost first
+        };
+        const Shape shapes[] = {{"a list", "l"}, {"a list in a panel in a list", "lpl"}, {"a panel in a list in a panel", "plp"}};
+        for (const Shape& sh : shapes) {
+            int stack_before = -1, stack_after = -2, open_after = -1, opened = 0;
+            bool ended_in_window = false, next_ok = false, next_frame_ok = true;
+            for (int f = 0; f < 2; ++f)
+                frame([&] {
+                    ImGuiContext& g = *GImGui;
+                    stack_before = g.CurrentWindowStack.Size;
+                    ImGui::SetNextWindowPos(ImVec2(0, 0));
+                    ImGui::SetNextWindowSize(ImVec2(900, 900));
+                    ImGui::Begin("##kiln.unwind.mod", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+                    kui::widgets_window_begun();
+                    ImGuiWindow* home = ImGui::GetCurrentWindow();
+                    std::vector<KilnUiListState*> states;
+                    opened = 0;
+                    for (const char* k = sh.order; *k; ++k) {
+                        char id[24];
+                        std::snprintf(id, sizeof id, "##u%d", static_cast<int>(k - sh.order));
+                        if (*k == 'p') {
+                            if (!LW()->panel_begin(lks(id), KILN_UI_PANEL_PLAIN, 0, 0)) break;
+                        } else {
+                            auto* s = static_cast<KilnUiListState*>(std::calloc(1, sizeof(KilnUiListState)));
+                            s->size = sizeof *s;
+                            s->selected = -1;
+                            states.push_back(s);
+                            if (!LW()->list_begin(lks(id), 30, 40, s)) break;
+                        }
+                        ++opened;
+                    }
+                    for (KilnUiListState* s : states) std::free(s);  // the callback's states are gone with it
+                    kui::widgets_window_ending();
+                    ended_in_window = ImGui::GetCurrentWindow() == home;
+                    ImGui::End();
+                    stack_after = g.CurrentWindowStack.Size;
+                    open_after = kui::lists_open();
+                    // the next window: its own list, in itself
+                    ImGui::SetNextWindowPos(ImVec2(950, 0));
+                    ImGui::SetNextWindowSize(ImVec2(500, 500));
+                    ImGui::Begin("##kiln.unwind.next", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+                    kui::widgets_window_begun();
+                    ImGuiWindow* next = ImGui::GetCurrentWindow();
+                    KilnUiListState ns{};
+                    ns.size = sizeof ns;
+                    ns.selected = -1;
+                    bool ok = LW()->list_begin(lks("##next"), 30, 40, &ns);
+                    if (ok) {
+                        ok = ImGui::GetCurrentWindow()->ParentWindow == next && ns.first == 0;
+                        LW()->list_end(&ns);
+                        ok = ok && ImGui::GetCurrentWindow() == next && kui::lists_open() == 0;
+                    }
+                    kui::widgets_window_ending();
+                    ImGui::End();
+                    if (f == 0) next_ok = ok;
+                    else next_frame_ok = ok;
+                });
+            char what[200];
+            std::snprintf(what, sizeof what, "window end after %s left open (%d of %zu opened): ended in the window, stack %d -> %d, %d lists open",
+                          sh.name, opened, std::strlen(sh.order), stack_before, stack_after, open_after);
+            req(opened == static_cast<int>(std::strlen(sh.order)) && ended_in_window && stack_after == stack_before && open_after == 0, what);
+            std::snprintf(what, sizeof what, "after %s: the next window draws its own list in itself, this frame and the next", sh.name);
+            req(next_ok && next_frame_ok, what);
+        }
+    }
     // lists begun and never ended (a mod's callback threw between list_begin and list_end; ImGui's error recovery ends the
     // child window) must not use up the stack of lists in progress: every later list would stop drawing (last: it would
     // stop the lists of the checks above too)

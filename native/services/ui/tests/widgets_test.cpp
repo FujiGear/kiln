@@ -243,20 +243,6 @@ static void search_and_choices() {
 }
 
 static void hints() {
-    char path[96];
-    CHECK(ws::hint_art_path(path, sizeof path, KILN_UI_HINT_CONFIRM, KILN_UI_PAD_GLYPHS_XBOX) &&
-          std::string(path) == "inputAssets.gamepadButtons.xbox.faceBottom");
-    CHECK(ws::hint_art_path(path, sizeof path, KILN_UI_HINT_BACK, KILN_UI_PAD_GLYPHS_PLAYSTATION) &&
-          std::string(path) == "inputAssets.gamepadButtons.playstation.faceRight");
-    CHECK(ws::hint_art_path(path, sizeof path, KILN_UI_HINT_NEXT, KILN_UI_PAD_GLYPHS_SWITCH) &&
-          std::string(path) == "inputAssets.gamepadButtons.nintendoSwitch.shoulderRightUpper");
-    // the D-pad and the sticks are shared (the xbox family's fields)
-    CHECK(ws::hint_art_path(path, sizeof path, KILN_UI_HINT_MOVE, KILN_UI_PAD_GLYPHS_PLAYSTATION) &&
-          std::string(path) == "inputAssets.gamepadButtons.xbox.dpad");
-    CHECK(ws::hint_art_path(path, sizeof path, KILN_UI_HINT_SCROLL, KILN_UI_PAD_GLYPHS_SWITCH) &&
-          std::string(path) == "inputAssets.gamepadButtons.xbox.rightStick");
-    CHECK(ws::hint_art_path(path, sizeof path, KILN_UI_HINT_COUNT, KILN_UI_PAD_GLYPHS_XBOX) == 0 && path[0] == '\0');
-    CHECK(ws::hint_art_path(path, 8, KILN_UI_HINT_CONFIRM, KILN_UI_PAD_GLYPHS_XBOX) == 0);  // does not fit: nothing
     // every action has a pad word in every family; keyboard legends where the design names a key
     for (uint32_t a = 0; a < KILN_UI_HINT_COUNT; ++a)
         for (uint32_t f = KILN_UI_PAD_GLYPHS_XBOX; f <= KILN_UI_PAD_GLYPHS_SWITCH; ++f) CHECK(ws::hint_pad_text(a, f)[0] != '\0');

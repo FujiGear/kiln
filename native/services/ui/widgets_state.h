@@ -381,57 +381,6 @@ inline const char* hint_key(uint32_t action) {
         default: return "";
     }
 }
-// The game's glyph field for an action (inputAssets.gamepadButtons.<family>.<field>; the D-pad and sticks are the
-// xbox family's, shared by all).
-// TODO(integration): only the flat stand-in (widgets_list_flat.cpp) still uses hint_pad_field / hint_art_path; B2's hint
-// bar draws kiln.ui.theme's pad_glyph. Delete both (and their widgets_test.cpp checks) with the stand-in.
-inline const char* hint_pad_field(uint32_t action, bool* shared) {
-    if (shared) *shared = false;
-    switch (action) {
-        case KILN_UI_HINT_CONFIRM: return "faceBottom";
-        case KILN_UI_HINT_BACK: return "faceRight";
-        case KILN_UI_HINT_ALT: return "faceLeft";
-        case KILN_UI_HINT_SEARCH: return "faceTop";
-        case KILN_UI_HINT_PREV: return "shoulderLeftUpper";
-        case KILN_UI_HINT_NEXT: return "shoulderRightUpper";
-        case KILN_UI_HINT_LT: return "shoulderLeftLower";
-        case KILN_UI_HINT_RT: return "shoulderRightLower";
-        case KILN_UI_HINT_MENU: return "systemRight";
-        case KILN_UI_HINT_VIEW: return "systemLeft";
-        case KILN_UI_HINT_MOVE:
-            if (shared) *shared = true;
-            return "dpad";
-        case KILN_UI_HINT_SCROLL:
-            if (shared) *shared = true;
-            return "rightStick";
-        default: return nullptr;
-    }
-}
-inline const char* family_name(uint32_t family) {
-    switch (family) {
-        case KILN_UI_PAD_GLYPHS_PLAYSTATION: return "playstation";
-        case KILN_UI_PAD_GLYPHS_SWITCH: return "nintendoSwitch";
-        default: return "xbox";
-    }
-}
-// The configuration path of an action's pad glyph for a family; 0 when the action has none.
-inline size_t hint_art_path(char* out, size_t cap, uint32_t action, uint32_t family) {
-    bool shared = false;
-    const char* field = hint_pad_field(action, &shared);
-    if (!out || !cap) return 0;
-    out[0] = '\0';
-    if (!field) return 0;
-    static constexpr char kPrefix[] = "inputAssets.gamepadButtons.";
-    const char* fam = shared ? "xbox" : family_name(family);
-    const size_t np = sizeof kPrefix - 1, nf = std::strlen(fam), nd = std::strlen(field), n = np + nf + 1 + nd;
-    if (n >= cap) return 0;
-    std::memcpy(out, kPrefix, np);
-    std::memcpy(out + np, fam, nf);
-    out[np + nf] = '.';
-    std::memcpy(out + np + nf + 1, field, nd);
-    out[n] = '\0';
-    return n;
-}
 // The words a pad glyph falls back to when the game's art is not there (the button's printed name; positions as the
 // game's glyphs: Switch's bottom face button is B).
 inline const char* hint_pad_text(uint32_t action, uint32_t family) {

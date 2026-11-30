@@ -613,17 +613,12 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     return true;
 }
 
-void KILN_CALL w_list_end(KilnUiListState* st) {
-    (void)st;  // the list in progress (list_begin's state) is the one ended
-    if (!GImGui) return;
-    ImGuiContext& g = *GImGui;
-    drop_stale_lists(g);
-    if (!g_depth) return;
+namespace {
+// Ends the innermost list (its child window is the current window): the outline and fades over its rows, its child, the
+// rail, the parent's cursor, its remembered position; with `report`, the caller's KilnUiListState (list_begin's) gets the
+// selection and flags. Unwinding passes false: that state may be gone with the callback that left the list open.
+void end_top_list(ImGuiContext& g, bool report) {
     ListCtx& c = g_lists[g_depth - 1];
-    if (g.CurrentWindow != c.child) {  // a child begun in a row and not ended: ImGui's own checks report it
-        g_lists[--g_depth] = ListCtx{};
-        return;
-    }
     const w::Env e = w::env();
     // over the rows: a focused row's outline, then the fades at the cut edges
     if (c.focus_drawn)
@@ -650,7 +645,7 @@ void KILN_CALL w_list_end(KilnUiListState* st) {
     mem.focus_id = c.focus_id;
     mem.count = c.g.count;
     mem.fresh = false;
-    if (c.st) {
+    if (report && c.st) {
         c.st->selected = c.sel;
         if (c.sel != c.sel_in) c.st->flags |= KILN_UI_LIST_SELECTION_MOVED;
         if (c.focus_row >= 0) c.st->flags |= KILN_UI_LIST_FOCUSED;
@@ -662,6 +657,38 @@ void KILN_CALL w_list_end(KilnUiListState* st) {
                           w::on(c.sel != c.sel_in, KILN_UI_W_CHANGED));
     if (c.focus_row >= 0) g_focus_owner = FocusOwner{c.id, c.focus_id, g.FrameCount};
     g_lists[--g_depth] = ListCtx{};
+}
+}  // namespace
+
+void KILN_CALL w_list_end(KilnUiListState* st) {
+    (void)st;  // the list in progress (list_begin's state) is the one ended
+    if (!GImGui) return;
+    ImGuiContext& g = *GImGui;
+    drop_stale_lists(g);
+    // only while its child is the current window: a child a row began and did not end is in the way (ImGui's checks
+    // report it), and the list stays open for widgets_unwind to end properly after that child (lists_end_to)
+    if (!g_depth || g.CurrentWindow != g_lists[g_depth - 1].child) return;
+    end_top_list(g, true);
+}
+
+// ---- the lists half of widgets_unwind (widgets.h) ----
+
+int lists_open() {
+    if (!ImGui::GetCurrentContext() || !in_frame()) return 0;
+    drop_stale_lists(*GImGui);
+    return static_cast<int>(g_depth);
+}
+
+void lists_end_to(int depth) {
+    if (!ImGui::GetCurrentContext() || !in_frame()) return;
+    ImGuiContext& g = *GImGui;
+    drop_stale_lists(g);
+    const size_t keep = depth > 0 ? static_cast<size_t>(depth) : 0;
+    while (g_depth > keep && g.CurrentWindow == g_lists[g_depth - 1].child) {
+        g_lists[g_depth - 1].st = nullptr;  // the caller's state is never touched again
+        end_top_list(g, false);
+        drop_stale_lists(g);
+    }
 }
 
 // ---- a row ----
