@@ -10,7 +10,7 @@
 // Tests and the console: __kilnStudioMock.requests() (every studio call with its arguments), .state().
 import type {
   BuiltPack, CatalogFieldInfo, StudioItemCategory, CruciblePack, CrucibleVersion, Json, LibraryEntry, LintDiagnostic, LintReport, ModKind, PackCheckReport, PackCredit,
-  PackEnv, PackSourceDoc, Profile, Studio, StudioCaptureChoice, StudioCaptureFile, StudioLayerFile, StudioMod, StudioNewPack, StudioOrder, StudioPickHit,
+  PackEnv, PackSourceDoc, Profile, Studio, StudioCaptureChoice, StudioCaptureFile, StudioCaptureReport, StudioLayerFile, StudioMod, StudioNewPack, StudioOrder, StudioPickHit,
   StudioCatalogStatus, StudioPublishRequest, StudioPublishResult, StudioSummary, StudioTestReport,
 } from "./commands";
 import { MOD_KINDS, emptyMods } from "./kinds";
@@ -295,6 +295,12 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
       keys: f.keys.map((k) => ({ ...k, chosen: !k.secret && !!spec && (spec.keys.length === 0 || spec.keys.includes(k.key)) })) };
   });
 
+  const reportOf = (s: MockStudio): StudioCaptureReport => {
+    const t = s.source.testProfile;
+    return { profile: s.source.profile, profileName: d.profiles.get(s.source.profile)?.name, files: captureOf(s),
+      copies: t && d.profiles.has(t) ? [{ profile: t, name: d.profiles.get(t)!.name, settings: CAPTURE.length, test: true, active: false }] : [] };
+  };
+
   const needsOf = (s: MockStudio, r: StudioPublishRequest): string[] => {
     const out: string[] = [];
     if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(r.version.trim())) out.push(r.version + " is not a version like 1.2.0");
@@ -358,7 +364,13 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
       s.source.updated = now();
       return view(s.source.id);
     },
-    studio_capture: (a) => captureOf(of(a)),
+    studio_capture: (a) => reportOf(of(a)),
+    studio_take_settings: (a) => {
+      const s = of(a);
+      const copy = reportOf(s).copies.find((c) => c.profile === S(a.from)) ?? err("not_found", S(a.from) + " is no installed copy of the pack " + s.source.name);
+      if (!copy.settings) err("not_found", "the copy " + copy.profile + " has no settings files yet");
+      return [{ from: copy.profile, files: CAPTURE.map((f) => f.path) }, reportOf(s)];
+    },
     studio_capture_set: (a) => {
       const s = of(a);
       const offered = captureOf(s);

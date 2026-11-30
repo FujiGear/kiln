@@ -237,6 +237,7 @@ Kiln.SelectedEntity
 Kiln.SelectedEntity.Deconstruct(out Kiln.EntityId Entity, out Kiln.WorldPosition? Position, out string? TemplateName, out string? DisplayName, out Kiln.TemplateKind Kind, out Kiln.Player? Player) -> void
 Kiln.SelectedEntity.DisplayName.get -> string?
 Kiln.SelectedEntity.DisplayName.init -> void
+Kiln.SelectedEntity.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SelectedEntity.Entity.get -> Kiln.EntityId
 Kiln.SelectedEntity.Entity.init -> void
 Kiln.SelectedEntity.Equals(Kiln.SelectedEntity other) -> bool

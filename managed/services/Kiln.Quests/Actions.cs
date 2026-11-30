@@ -219,6 +219,7 @@ internal static class QuestActions
                     var r = await Progression.AddExperience(e, a.Value, ExperienceSource.Quest).OnTick();
                     Note($"{label}: xp {a.Value} to {e}: {(r.Ok ? "ok" : r.Reason)}");
                     if (!r.Ok) problem = r.Reason;
+                    else if (QuestDialogueXp.Granted(e, a.Value)) Note($"{label}: xp {a.Value} to {e}: paid at the dialogue, its +XP line goes to the game's +XP column");
                 }
                 return problem;
             }

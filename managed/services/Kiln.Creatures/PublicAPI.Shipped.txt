@@ -241,6 +241,8 @@ Kiln.CreatureInfo.Dead.init -> void
 Kiln.CreatureInfo.Deconstruct(out Kiln.EntityId Entity, out System.Guid Template, out string! TemplateName, out Kiln.CreatureKind Kind, out bool HasAi, out Kiln.EnemyState State, out byte AwarenessState, out float Awareness, out Kiln.Faction Faction, out int Level, out int LevelMax, out int Health, out int HealthMax, out float Scale, out float XpFactor, out float SpeedFactor, out float DamageMultiplier, out Kiln.EnemyFeatures TemplateFeatures, out Kiln.EnemyFeatures EnabledFeatures, out Kiln.EnemyFeatures DisabledFeatures, out Kiln.EntityId Target, out Kiln.EntityId Guard, out Kiln.WorldPosition Home, out System.Guid LootLabels, out int LootSlotsMin, out int LootSlotsMax, out bool LootDisabled, out bool Dead, out bool Ready, out bool ForcedReady, out int Layers, out int PrivateCopies) -> void
 Kiln.CreatureInfo.DisabledFeatures.get -> Kiln.EnemyFeatures
 Kiln.CreatureInfo.DisabledFeatures.init -> void
+Kiln.CreatureInfo.DisplayName.get -> string!
+Kiln.CreatureInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.CreatureInfo.EnabledFeatures.get -> Kiln.EnemyFeatures
 Kiln.CreatureInfo.EnabledFeatures.init -> void
 Kiln.CreatureInfo.Entity.get -> Kiln.EntityId
@@ -406,6 +408,7 @@ Kiln.CreatureTemplate.CreatureTemplate(System.Guid Id, string! Name, string! Dis
 Kiln.CreatureTemplate.Deconstruct(out System.Guid Id, out string! Name, out string! DisplayName, out Kiln.CreatureKind Kind, out Kiln.CreatureFlags Flags, out Kiln.Faction Faction, out int Level, out int LevelMax, out int EnemyClass, out System.Guid Arsenal, out System.Guid LootLabels, out int LootSlotsMin, out int LootSlotsMax, out float XpMod, out float Scale, out System.Guid Model, out System.Guid AnimationGraph) -> void
 Kiln.CreatureTemplate.DisplayName.get -> string!
 Kiln.CreatureTemplate.DisplayName.init -> void
+Kiln.CreatureTemplate.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.CreatureTemplate.EnemyClass.get -> int
 Kiln.CreatureTemplate.EnemyClass.init -> void
 Kiln.CreatureTemplate.Equals(Kiln.CreatureTemplate? other) -> bool
@@ -831,6 +834,7 @@ Kiln.VillagerCombatChange.ModUnloaded = 8 -> Kiln.VillagerCombatChange
 Kiln.VillagerCombatChange.Order = 0 -> Kiln.VillagerCombatChange
 Kiln.VillagerCombatChange.PlayerLeft = 6 -> Kiln.VillagerCombatChange
 Kiln.VillagerCombatChange.Recovered = 5 -> Kiln.VillagerCombatChange
+Kiln.VillagerCombatChange.Refused = 10 -> Kiln.VillagerCombatChange
 Kiln.VillagerCombatChange.Stand = 1 -> Kiln.VillagerCombatChange
 Kiln.VillagerCombatChange.TargetGone = 7 -> Kiln.VillagerCombatChange
 Kiln.VillagerCombatChangedEvent
@@ -838,6 +842,8 @@ Kiln.VillagerCombatChangedEvent.From.get -> Kiln.VillagerCombatMode
 Kiln.VillagerCombatChangedEvent.Order.get -> Kiln.VillagerFightOrder?
 Kiln.VillagerCombatChangedEvent.Owner.get -> Kiln.ModInfo?
 Kiln.VillagerCombatChangedEvent.Reason.get -> Kiln.VillagerCombatChange
+Kiln.VillagerCombatChangedEvent.Refusal.get -> Kiln.VillagerCombatRefusal
+Kiln.VillagerCombatChangedEvent.RefusalReason.get -> string?
 Kiln.VillagerCombatChangedEvent.To.get -> Kiln.VillagerCombatMode
 Kiln.VillagerCombatChangedEvent.Villager.get -> Kiln.Villager!
 Kiln.VillagerCombatMode

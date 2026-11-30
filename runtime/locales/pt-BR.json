@@ -367,7 +367,9 @@
       "one": "{count} mudança aplicada (salva quando um mundo roda)",
       "other": "{count} mudanças aplicadas (salvas quando um mundo roda)"
     },
-    "saved": "{id}: salvo"
+    "saved": "{id}: salvo",
+    "saved_restart": "{id}: salvo, vale a partir da próxima inicialização",
+    "pending_restart": "Salvo. Vale a partir da próxima inicialização (agora: {value})."
   },
   "configpage": {
     "caption": "CONFIGURAÇÕES"

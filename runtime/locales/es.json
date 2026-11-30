@@ -367,7 +367,9 @@
       "one": "{count} cambio aplicado (se guarda cuando hay un mundo en marcha)",
       "other": "{count} cambios aplicados (se guardan cuando hay un mundo en marcha)"
     },
-    "saved": "{id}: guardado"
+    "saved": "{id}: guardado",
+    "saved_restart": "{id}: guardado, se aplica en el próximo inicio",
+    "pending_restart": "Guardado. Se aplica en el próximo inicio (ahora: {value})."
   },
   "configpage": {
     "caption": "AJUSTES"

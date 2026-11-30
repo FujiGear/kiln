@@ -11,6 +11,17 @@ namespace Kiln;
 /// <param name="Level">Its level, when known.</param>
 public sealed record EntityBuff(uint Id, string Slot, TimeSpan? Remaining = null, int Level = 0)
 {
+    /// <summary>The name players see for the buff, never null or empty (since 0.2.0-dev.31.35): the game's text of its
+    /// name (in the game's text language on a game client; English from a Kiln catalog on a server), else one made from
+    /// its id ("Buff 1a2b3c4d").</summary>
+    /// <remarks>Any thread; never waits (the game's buff list is read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.Buff(Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.Buff(Id).Source;
+    /// <summary>The buff's name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.Buff(Id, language).Name;
+
     /// <summary>True for this buff id.</summary>
     public bool Is(uint id) => Id == id;
 

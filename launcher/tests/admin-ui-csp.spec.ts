@@ -60,7 +60,16 @@ const PAGES: [string, (page: Page) => Promise<void>][] = [
   ["admin/crashes", async () => undefined],
   // Kilnwarden only (catalog.ts): routed because the host says it is Kilnwarden
   ["admin/spawners", async () => undefined],
-  ["admin/raids", async () => undefined],
+  // a picker's open list is drawn on the page's body with its place set from script: no violation either
+  ["admin/raids", async (p) => {
+    await p.getByRole("button", { name: "Add group" }).click(LOAD);
+    const box = p.locator(".k-card", { hasText: "New group" }).getByRole("combobox", { name: "Creature" });
+    await box.click();
+    await expect(p.getByRole("listbox", { name: "Creature" }).getByRole("option").first()).toBeVisible(LOAD);
+    await box.press("ArrowDown");
+    await box.press("Enter");
+    await expect(p.getByRole("listbox", { name: "Creature" })).toBeHidden();
+  }],
   ["admin/teams", async () => undefined],
   ["admin/bases", async () => undefined],
   ["configs", async () => undefined],

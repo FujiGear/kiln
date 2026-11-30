@@ -5,7 +5,9 @@
 // dragging). Edits are staged on the page and saved with "Apply" (validated and written by ConfigFile.TrySet
 // on the tick thread; until that ran, the page keeps showing what was applied, also while the game is paused and no
 // tick comes). Client configs are the player's; a server config is read-only while connected to a server, and
-// entries that hold the server's value (config sync, [Synced]) are read-only too. docs/kiln/sync.md, docs/kiln/ui.md.
+// entries that hold the server's value (config sync, [Synced]) are read-only too. An entry marked [RequiresRestart]
+// shows the value saved in the file, with a line while it differs from the running one (it applies at the next start):
+// showing the running value made a saved change look thrown away. docs/kiln/sync.md, docs/kiln/ui.md.
 using System.Collections.Concurrent;
 using System.Globalization;
 
@@ -187,7 +189,7 @@ internal static class ConfigScreens
             ui.NextColumn();
             return;
         }
-        var shown = staged ?? pending ?? Display(e, e.Value);
+        var shown = staged ?? pending ?? Display(e, Edited(e));
         switch (e.Type)
         {
             case "bool":
@@ -252,6 +254,9 @@ internal static class ConfigScreens
             }
         }
         if (error is not null) ui.Text(Color.Red, error);
+        // saved, not running yet: the next start applies it (the mod reads it when it loads)
+        else if (staged is null && pending is null && WaitsForRestart(e))
+            ui.TextDisabled(KilnText.T("config.pending_restart", ("value", Show(e, e.Value))));
         ui.NextColumn();
         if (staged is not null || !IsDefault(e, pending))
         {
@@ -436,7 +441,15 @@ internal static class ConfigScreens
     /// nothing to go back to). <paramref name="pending"/>: the applied value that waits to be saved, which the row shows
     /// in place of the entry's own.</summary>
     private static bool IsDefault(ConfigEntry e, object? pending) =>
-        e.Default is null || (pending is null ? ConfigSchemaEquals(e.Value, e.Default) : Equals(pending, Display(e, e.Default)));
+        e.Default is null || (pending is null ? ConfigSchemaEquals(Edited(e), e.Default) : Equals(pending, Display(e, e.Default)));
+
+    /// <summary>The value the page edits: the one saved in the file for an entry that waits for a restart (its running
+    /// value stays until the mod loads again), the running value for any other. A value from the server is the running
+    /// one (the row is read-only).</summary>
+    internal static object? Edited(ConfigEntry e) => WaitsForRestart(e) ? e.FileValue : e.Value;
+
+    /// <summary>A [RequiresRestart] entry whose saved value is not running yet.</summary>
+    private static bool WaitsForRestart(ConfigEntry e) => e.RequiresRestart && e.PendingRestart;
 
     internal static void Stage(ConfigFile f, string path, object value)
     {
@@ -509,6 +522,8 @@ internal static class ConfigScreens
         Backend.Current.Log(0, failed.Count > 0 ? LogLevel.Warn : LogLevel.Info,
             $"ui: config {f.Id}: {ok} change(s) saved from the Kiln menu{(failed.Count > 0 ? "; refused: " + string.Join("; ", failed) : "")}");
         if (failed.Count > 0) Hud.Toast($"{f.Id}: {failed[0]}", ToastKind.Error, 5);
+        else if (edits.Any(x => f.Entries.FirstOrDefault(e => string.Equals(e.Path, x.Path, StringComparison.OrdinalIgnoreCase)) is { } e && WaitsForRestart(e)))
+            Hud.Toast(KilnText.T("config.saved_restart", ("id", f.Id)), ToastKind.Success, 4);
         else Hud.Toast(KilnText.T("config.saved", ("id", f.Id)), ToastKind.Success, 2);
     }
 }

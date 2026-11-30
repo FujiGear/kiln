@@ -624,7 +624,7 @@ pub fn runtime_build(dirs: &DataDirs, receipt: &crate::install::InstallReceipt) 
 }
 
 /// Kiln.Mods.ApiVersion of this Kiln (managed/Kiln.Api/Mods.cs; a test keeps them equal).
-pub const KILN_API: &str = "0.2.31";
+pub const KILN_API: &str = "0.2.32";
 pub const META: &str = "meta.json";
 
 use crate::library::LibraryRef;
@@ -1840,10 +1840,12 @@ fn config_tree(root: &Path) -> Result<ConfigTree> {
         let dir = root.join(rel);
         for e in std::fs::read_dir(&dir).map_err(io_at(&dir, "reading"))? {
             let e = e?;
-            let ft = e.file_type()?;
+            let ft = std::fs::symlink_metadata(e.path())?;
             let r = rel.join(e.file_name());
-            if ft.is_symlink() {
+            if crate::quick::import_is_link(&ft) {
                 return Err(Error::new(ErrorCode::Refused, format!("{}: symlinks are not copied", e.path().display())));
+            } else if !(ft.is_dir() || ft.is_file()) {
+                return Err(Error::new(ErrorCode::Refused, format!("{}: expected a settings file or directory", e.path().display())));
             } else if ft.is_dir() {
                 out.1.push(r.clone());
                 walk(root, &r, out)?;
@@ -1873,7 +1875,13 @@ fn write_config_sync_record(dirs: &DataDirs, profile_id: &str, install: &GameIns
     let (files, _) = config_tree(game_cfg)?;
     let files = files.into_iter().map(|(k, rel)| Ok((k, synced_file(&game_cfg.join(rel))?))).collect::<Result<_>>()?;
     let record = ConfigSyncRecord { format: 1, files };
-    crate::util::write_json_atomic(&config_sync_record(dirs, profile_id, &install.id), &record)
+    store_sync_record(&config_sync_record(dirs, profile_id, &install.id), &record)
+}
+
+fn store_sync_record(path: &Path, record: &ConfigSyncRecord) -> Result<()> {
+    let mut json = serde_json::to_vec_pretty(record)?;
+    json.push(b'\n');
+    crate::util::write_atomic_exclusive(path, &json)
 }
 
 /// `<file>.conflict-<time>` beside `file`, a name not taken yet.
@@ -1903,12 +1911,17 @@ fn conflict_name(file: &Path) -> PathBuf {
 /// The record is updated to the game's copy as it is now. Nothing is copied while the game's `profile.json` is another
 /// data folder's profile of the same id ([`game_profile_owner`]): that copy was written for the other one.
 pub fn copy_back(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Result<ConfigSync> {
+    check_id(profile_id)?;
+    crate::game::check_install_id(&install.id)?;
     let from = install.path.join(crate::paths::game::COPY_PROFILES).join(profile_id).join("config");
+    crate::engine_mods::refuse_symlink_path(&install.path, &from)?;
     if !from.is_dir() || foreign_same_id(dirs, profile_id, install) {
         return Ok(ConfigSync::default());
     }
     let to = dirs.profile(profile_id).join("config");
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &to)?;
     let record_path = config_sync_record(dirs, profile_id, &install.id);
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &record_path)?;
     let record = crate::util::read_json::<ConfigSyncRecord>(&record_path).ok().flatten()
         .filter(|r| r.format == 1 && to.is_dir());
     let (game, game_dirs) = config_tree(&from)?;
@@ -1949,12 +1962,12 @@ pub fn copy_back(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> Re
             if let Some(parent) = d_path.parent() {
                 std::fs::create_dir_all(parent).map_err(io_at(parent, "creating"))?;
             }
-            std::fs::copy(&g_path, &d_path).map_err(io_at(&d_path, "copying to"))?;
+            crate::util::copy_atomic_exclusive(&g_path, &d_path)?;
             out.copied += 1;
         }
         seen.insert(key.clone(), g);
     }
-    crate::util::write_json_atomic(&record_path, &ConfigSyncRecord { format: 1, files: seen })?;
+    store_sync_record(&record_path, &ConfigSyncRecord { format: 1, files: seen })?;
     Ok(out)
 }
 
@@ -1971,7 +1984,7 @@ fn conflict(out: &mut ConfigSync, profile_id: &str, key: &str, why: &str, game: 
     if game_newer {
         std::fs::rename(data, &aside).map_err(io_at(&aside, "keeping the launcher's copy as"))?;
     } else {
-        std::fs::copy(game, &aside).map_err(io_at(&aside, "keeping the game's copy as"))?;
+        crate::util::copy_atomic_exclusive(game, &aside)?;
     }
     let (kept, other) = if game_newer { ("the game's", "the launcher's") } else { ("the launcher's", "the game's") };
     out.conflicts.push(format!(

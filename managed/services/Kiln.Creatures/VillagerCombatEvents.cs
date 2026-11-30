@@ -26,6 +26,13 @@ public enum VillagerCombatChange
     ModUnloaded,
     /// <summary>He is gone from the world (his order is forgotten; no villager to stand down).</summary>
     Gone,
+    /// <summary>The game refused a part of the brain switch after the order was taken (a sleeper's switch waits for him to
+    /// get up; a recovery switches him back; a new <see cref="VillagerCombat.Fight"/> or <see cref="VillagerCombat.Order"/>
+    /// replaced the order he had): he is a civilian again. An <see cref="VillagerFightOrder.Watch"/> stays his and
+    /// he keeps watching; any other order is gone (<see cref="VillagerCombatChangedEvent.Order"/> null).
+    /// <see cref="VillagerCombatChangedEvent.Refusal"/> and <see cref="VillagerCombatChangedEvent.RefusalReason"/> say why.
+    /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    Refused,
 }
 
 /// <summary>A villager's fight changed: his mode, his order, or both. Posted after the change, on the tick thread.</summary>
@@ -33,8 +40,11 @@ public enum VillagerCombatChange
 public sealed class VillagerCombatChangedEvent : KilnEvent
 {
     internal VillagerCombatChangedEvent(Villager villager, VillagerCombatMode from, VillagerCombatMode to, VillagerFightOrder? order,
-        VillagerCombatChange reason, ModInfo? owner)
+        VillagerCombatChange reason, ModInfo? owner, VillagerCombatRefusal refusal = VillagerCombatRefusal.None,
+        string? refusalReason = null)
     {
+        Refusal = refusal;
+        RefusalReason = refusalReason;
         Villager = villager;
         From = from;
         To = to;
@@ -55,8 +65,16 @@ public sealed class VillagerCombatChangedEvent : KilnEvent
     public VillagerCombatChange Reason { get; }
     /// <summary>The mod whose order it is or was.</summary>
     public ModInfo? Owner { get; }
+    /// <summary>Why Kiln refused his order after taking it (<see cref="VillagerCombatChange.Refused"/>);
+    /// <see cref="VillagerCombatRefusal.None"/> for every other change. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    public VillagerCombatRefusal Refusal { get; }
+    /// <summary>The refusal in words, for a log line (<see cref="VillagerCombatChange.Refused"/>); null for every other change.
+    /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    public string? RefusalReason { get; }
     /// <summary>The villager and the change, for a log line.</summary>
-    public override string ToString() => $"{Villager}: {From} -> {To} ({Reason})";
+    public override string ToString() => RefusalReason is { } why
+        ? $"{Villager}: {From} -> {To} ({Reason}: {why})"
+        : $"{Villager}: {From} -> {To} ({Reason})";
 }
 
 /// <summary>A lethal hit downed a fighting villager (kiln.combat kept him at 1 health): his mod may choose what comes next,

@@ -197,5 +197,5 @@ public sealed class LoadoutsMod : Mod
     }
 
     private static string Named(ItemId item) =>
-        item.Value == 0 ? "nothing" : Items.Get(item) is { } info ? info.DisplayName ?? info.Name : $"item {item.Value:x8}";
+        item.Value == 0 ? "nothing" : Items.Get(item) is { } info ? info.DisplayName : $"item {item.Value:x8}";
 }

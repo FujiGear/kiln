@@ -11,6 +11,7 @@ public sealed class NoticesTests
     {
         public long Now = 50_000;
         public EntityId Host = new(1), Joined = new(2), Vanilla = new(3), Gone = new(9);
+        public EntityId Old = new(4);  // a joined player whose Kiln is 0.2.0-dev.31.34: it knows the places up to TopCenter
         public bool HostDraws = true, SendWorks = true, ChatWorks = true;
         public readonly List<string> Toasts = [], Sent = [], Chat = [];
         public readonly List<NoticePlace> Places = [];
@@ -19,8 +20,9 @@ public sealed class NoticesTests
         {
             Clock = () => Now,
             IsLocalDrawable = p => HostDraws && p == Host,
-            HasChannel = p => p == Joined,
-            InGame = p => p == Host || p == Joined || p == Vanilla,
+            HasChannel = p => p == Joined || p == Old,
+            InGame = p => p == Host || p == Joined || p == Vanilla || p == Old,
+            PeerPlaces = p => p == Old ? NoticePlace.TopCenter : NoticePlace.Banner,
             ToastHere = (t, _, _, place) =>
             {
                 Toasts.Add(t);
@@ -201,5 +203,150 @@ public sealed class NoticesTests
         Assert.NotNull(all);
         Assert.NotNull(allAt);
         Assert.Equal(0, (int)NoticePlace.BottomRight);  // the default on the wire
+    }
+
+    // Living Legends #41 (since 0.2.0-dev.31.35): the game's own HUD. GameLine is a line in the column of the game's
+    // +XP line, Banner a centre message like its LEVEL UP!; both come after TopCenter, so a place byte of 0.2.0-dev.31.34
+    // keeps its meaning.
+    [Fact]
+    public void TheGamesOwnHudPlacesComeAfterTopCenter()
+    {
+        Assert.Equal(5, (int)NoticePlace.GameLine);
+        Assert.Equal(6, (int)NoticePlace.Banner);
+        Assert.Equal(NoticePlace.Banner, NoticeWire.LastPlace);
+        Assert.Equal(NoticePlace.GameLine, NoticeWire.PlaceOf(new NoticeMsg("x", 0, 10, 5)));
+        Assert.Equal(NoticePlace.Banner, NoticeWire.PlaceOf(new NoticeMsg("x", 0, 10, 6)));
+        Assert.Equal(NoticePlace.BottomRight, NoticeWire.PlaceOf(new NoticeMsg("x", 0, 10, 7)));
+    }
+
+    // A 0.2.0-dev.31.34 client draws a place byte it does not know in the bottom right corner (its PlaceOf), so the
+    // server sends such a client TopCenter for the game's HUD places: the fallback a 0.2.0-dev.31.35 client uses where
+    // its game cannot draw them either.
+    [Fact]
+    public void AnOlderKilnClientGetsTopCenterForTheHudPlacesAndEveryOtherPlaceAsItIs()
+    {
+        var w = new World();
+        var n = w.Engine();
+        n.Show(w.Joined, "a", ToastKind.Info, 5, true, NoticePlace.GameLine);
+        n.Show(w.Joined, "b", ToastKind.Info, 5, true, NoticePlace.Banner);
+        n.Show(w.Old, "c", ToastKind.Info, 5, true, NoticePlace.GameLine);
+        n.Show(w.Old, "d", ToastKind.Info, 5, true, NoticePlace.Banner);
+        n.Show(w.Old, "e", ToastKind.Info, 5, true, NoticePlace.TopLeft);
+        Assert.Equal([NoticePlace.GameLine, NoticePlace.Banner, NoticePlace.TopCenter, NoticePlace.TopCenter, NoticePlace.TopLeft], w.Places);
+        // the host's own screen gets the place: this game decides what it can draw (NoticeLocal)
+        n.Show(w.Host, "f", ToastKind.Info, 5, true, NoticePlace.GameLine);
+        Assert.Equal(NoticePlace.GameLine, w.Places[^1]);
+    }
+
+    [Theory]
+    [InlineData(NoticePlace.GameLine, NoticePlace.Banner, NoticePlace.GameLine)]
+    [InlineData(NoticePlace.Banner, NoticePlace.Banner, NoticePlace.Banner)]
+    [InlineData(NoticePlace.GameLine, NoticePlace.TopCenter, NoticePlace.TopCenter)]
+    [InlineData(NoticePlace.Banner, NoticePlace.TopCenter, NoticePlace.TopCenter)]
+    [InlineData(NoticePlace.TopRight, NoticePlace.TopCenter, NoticePlace.TopRight)]
+    [InlineData(NoticePlace.BottomRight, NoticePlace.BottomRight, NoticePlace.BottomRight)]
+    [InlineData(NoticePlace.GameLine, NoticePlace.BottomRight, NoticePlace.BottomRight)]
+    public void ThePlaceSentIsOneThePeerKnows(NoticePlace place, NoticePlace known, NoticePlace sent) =>
+        Assert.Equal(sent, NoticeWire.ForPeer(place, known));
+
+    // The client says in kiln.net's handshake which places it knows (property kiln.notice.places, the highest value);
+    // a client without the property is 0.2.0-dev.31.34 or older.
+    [Theory]
+    [InlineData(null, NoticePlace.TopCenter)]
+    [InlineData("6", NoticePlace.Banner)]
+    [InlineData("5", NoticePlace.GameLine)]
+    [InlineData("9", NoticePlace.Banner)]    // a later Kiln with more places: what this one knows
+    [InlineData("x", NoticePlace.TopCenter)]
+    [InlineData("-1", NoticePlace.TopCenter)]
+    public void TheHandshakeSaysWhichPlacesAClientKnows(string? value, NoticePlace known)
+    {
+        var props = new Dictionary<string, string>();
+        if (value is not null) props[NoticeChannel.PlacesProperty] = value;
+        Assert.Equal(known, NoticeChannel.PlacesOf(props));
+        Assert.Equal("6", NoticeChannel.PlacesValue());
+        Assert.Equal("kiln.notice.places", NoticeChannel.PlacesProperty);
+    }
+
+    // On the wire to an older client a HUD place is the TopCenter byte its decoder knows.
+    [Fact]
+    public void AnOlderClientDecodesTheFallbackItKnows()
+    {
+        var w = new NetWriter();
+        NoticeWire.Encode(new NoticeMsg("Cade waits", 0, 50, (byte)NoticeWire.ForPeer(NoticePlace.GameLine, NoticePlace.TopCenter)), w);
+        var r = new NetReader(w.ToArray());
+        var m = NoticeWire.Decode(ref r);
+        Assert.Equal((byte)NoticePlace.TopCenter, m.Place);
+        Assert.True(m.Place <= (byte)NoticePlace.TopCenter);  // 0.2.0-dev.31.34's enum ends at TopCenter
+    }
+
+    private sealed class Screen
+    {
+        public uint Ready = NoticeHud.Lines | NoticeHud.Banner;
+        public bool Accept = true;
+        public readonly List<string> Lines = [], Banners = [], Toasts = [];
+        public readonly List<uint> Tenths = [];
+        public readonly List<NoticePlace> ToastPlaces = [];
+
+        public NoticeLocal Local() => new()
+        {
+            Ready = () => Ready,
+            PostLine = (t, tenths) =>
+            {
+                if (!Accept) return false;
+                Lines.Add(t);
+                Tenths.Add(tenths);
+                return true;
+            },
+            PostBanner = t =>
+            {
+                if (!Accept) return false;
+                Banners.Add(t);
+                return true;
+            },
+            Toast = (t, _, _, at) =>
+            {
+                Toasts.Add(t);
+                ToastPlaces.Add(at);
+            },
+        };
+    }
+
+    [Fact]
+    public void ThisGameDrawsTheHudPlacesItselfWhenItCanAndTopCenterOtherwise()
+    {
+        var s = new Screen();
+        var l = s.Local();
+        Assert.Equal(NoticePlace.GameLine, l.Show("Quest\nXP +50", ToastKind.Info, 8, NoticePlace.GameLine));
+        Assert.Equal(NoticePlace.Banner, l.Show("Marshall's caravan arrives", ToastKind.Success, 5, NoticePlace.Banner));
+        Assert.Equal(["Quest\nXP +50"], s.Lines);
+        Assert.Equal([80u], s.Tenths);
+        Assert.Equal(["Marshall's caravan arrives"], s.Banners);
+        Assert.Empty(s.Toasts);
+        // the game's hooks did not resolve (another game build), or a kind faulted: Kiln's toast at the top
+        s.Ready = NoticeHud.Banner;
+        Assert.Equal(NoticePlace.TopCenter, l.Show("a line", ToastKind.Info, 5, NoticePlace.GameLine));
+        s.Ready = 0;
+        Assert.Equal(NoticePlace.TopCenter, l.Show("a banner", ToastKind.Info, 5, NoticePlace.Banner));
+        // the game's HUD is full (eight wait) or the text store said no
+        s.Ready = NoticeHud.Lines | NoticeHud.Banner;
+        s.Accept = false;
+        Assert.Equal(NoticePlace.TopCenter, l.Show("full", ToastKind.Info, 5, NoticePlace.GameLine));
+        Assert.Equal(["a line", "a banner", "full"], s.Toasts);
+        Assert.Equal([NoticePlace.TopCenter, NoticePlace.TopCenter, NoticePlace.TopCenter], s.ToastPlaces);
+        // the other places stay Kiln's toast
+        Assert.Equal(NoticePlace.TopLeft, l.Show("corner", ToastKind.Info, 5, NoticePlace.TopLeft));
+        Assert.Equal(NoticePlace.TopLeft, s.ToastPlaces[^1]);
+        Assert.Single(s.Lines);
+    }
+
+    [Fact]
+    public void TheHudPlacesUseTheGamesTimeLimits()
+    {
+        var s = new Screen();
+        var l = s.Local();
+        l.Show("one second", ToastKind.Info, 1, NoticePlace.GameLine);
+        l.Show("thirty", ToastKind.Info, 30, NoticePlace.GameLine);
+        l.Show("odd", ToastKind.Info, 2.46, NoticePlace.GameLine);
+        Assert.Equal([10u, 300u, 25u], s.Tenths);
     }
 }

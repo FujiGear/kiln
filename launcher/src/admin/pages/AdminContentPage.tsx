@@ -10,13 +10,15 @@ import { rich, t as tr, useT } from "../../i18n";
 import { FIELD, NeedsOp, definitionName, useModItemNames, useServerId, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
-import { ContentEntryPicker, entryKey, type EntryRef } from "../pick/EntryPicker";
+import { ContentEntryPicker, EntryIcon, entryKey, type EntryRef } from "../pick/EntryPicker";
 import { AdvancedJson, LiveInput, contentSpec, parseContentValue, toContentValue } from "../pick/fields";
 import { ItemIcon } from "../pick/icons";
+import { categoryLabel, rarityTone, rarityWord } from "../pick/ItemPicker";
+import { Name, entryLabel, itemLabel, useGameNames } from "../pick/names";
 import type { ContentEntry, ContentField, ContentKind, ContentStatus, ContentValue, PackReport, RecipeStack } from "../types";
 import {
   Badge, Banner, Button, Card, EmptyState, KeyValue, NameId, Page, PageHeader, Stat, Stats, Table, Tabs, TextInput, Toggle,
-  toast, toastError, toastOk,
+  cx, toast, toastError, toastOk,
 } from "../ui";
 
 const kinds = (): { id: ContentKind; label: string }[] => [{ id: "items", label: tr("admin.content.kindItems") }, { id: "recipes", label: tr("admin.content.kindRecipes") }, { id: "loot", label: tr("admin.content.kindLoot") }, { id: "drops", label: tr("admin.content.kindDrops") }];
@@ -82,20 +84,24 @@ function Lookup() {
   );
 }
 
-/** A recipe's ingredients or results as rows: the item's icon and name, and how many (a stepper where the registry lets
- *  the count be set). */
+/** A recipe's ingredients or results as rows: the item's icon and the name players see (its debug name small under
+ *  it), and how many (a stepper where the registry lets the count be set). */
 function IngredientRows({ title, stacks, prefix, count }: { title: string; stacks?: RecipeStack[]; prefix: string; count: (path: string, shown: ReactNode) => ReactNode }) {
   const t = useT();
-  const names = useModItemNames();
+  const mod = useModItemNames();
+  const game = useGameNames();
   if (!stacks?.length) return null;
   return (
     <div className="ka-ingredients" role="group" aria-label={title}>
       <b className="ka-ingredients-title">{title}</b>
       {stacks.map((i, n) => (
         <div key={n} className="ka-ingredient">
-          <ItemIcon name={i.name ?? null} size={30} />
-          <span className="ka-ingredient-name">{i.name ? names.get(i.name) ?? i.name : i.category && i.category !== "0" ? t("admin.content.anyOfCategory", { category: String(i.category) }) : i.item}
-            {i.name && names.get(i.name) ? <span className="k-hint k-mono"> {i.name}</span> : null}</span>
+          <ItemIcon name={i.name ?? null} size={36} />
+          <span className="ka-ingredient-name">
+            {i.name
+              ? <><span className="ka-ingredient-shown"><Name label={itemLabel({ id: i.id ?? i.item, debug: i.name, name: i.display }, { game, mod })} /></span><small className="k-mono">{i.name}</small></>
+              : <span className="ka-ingredient-shown">{i.category && i.category !== "0" ? t("admin.content.anyOfCategory", { category: String(i.category) }) : i.item}</span>}
+          </span>
           <span className="ka-ingredient-count">{count(`${prefix}[${n}].count`, <span className="k-mono">× {i.count}</span>)}</span>
         </div>
       ))}
@@ -117,6 +123,8 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   // a role whose session has no content_set (a moderator on Kilnwarden) reads the values, it does not get controls
   const canSet = useHasOp("content_set");
   const canReset = useHasOp("content_reset");
+  const game = useGameNames();
+  const mod = useModItemNames();
   const patchField = (path: string, r: ContentValue) =>
     qc.setQueriesData<ContentEntry>({ queryKey: ["admin", id, "content_entry", { kind, entry: name }] }, (old) => old && {
       ...old,
@@ -124,7 +132,9 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
     });
   if (q.error) return <Banner tone="warn">{q.error.message}</Banner>;
   const x = q.data;
-  if (!x) return <div className="k-muted">{t("admin.content.readingName", { name })}</div>;
+  if (!x) return <div className="k-muted">{t("admin.content.readingName", { name: entryLabel({ kind, name }, { game, mod }).name })}</div>;
+  // what players call the entry: it leads the card and the toasts; the debug name is in the small line
+  const shown = entryLabel({ kind, id: x.id, name: x.name, display: x.display, item: x.item, icon: x.icon }, { game, mod });
   const f0 = filter.toLowerCase();
   const list = x.fields.filter((f) => (!editable || f.writable) && (!changedOnly || f.changed) && (!f0 || f.path.toLowerCase().includes(f0))).sort((a, b) => Number(!!b.changed) - Number(!!a.changed));
   // the rows above the fields (ingredients, results, a drop table's stacks) show part of the same entry: read it again
@@ -140,12 +150,12 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
     return set.mutateAsync({ kind, entry: x.name, field: f.path, value }).then((r) => {
       patchField(f.path, r);
       setErrors(({ [f.path]: _d, ...rest }) => rest);
-      toast.ok(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: before.changed || canReset ? [{ label: t("common.undo"), onClick: () => back(f, before) }] : [] });
+      toast.ok(`${shown.name}: ${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: before.changed || canReset ? [{ label: t("common.undo"), onClick: () => back(f, before) }] : [] });
       if (inRows(f.path)) void q.refetch();
     }, (e: Error) => { setErrors((o) => ({ ...o, [f.path]: e.message })); });
   };
   const undo = (f: ContentField) => reset.mutate({ kind, entry: x.name, field: f.path }, {
-    onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
+    onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: shown.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
     onError: (e) => toastError(e),
   });
   /** A toast's Undo: the field as it was before that change. */
@@ -153,7 +163,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
     if (!before.changed) return undo(f);
     const spec = contentSpec(f);
     set.mutate({ kind, entry: x.name, field: f.path, value: toContentValue(spec, parseContentValue(spec, before.value)) }, {
-      onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
+      onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: shown.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
       onError: (e) => toastError(e),
     });
   };
@@ -169,16 +179,31 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
     return f && f.writable && !f.error && canSet ? editor(f) : shown;
   };
   return (
-    <Card title={<span className="ka-item-cell">{kind === "items" ? <ItemIcon name={x.name} size={30} /> : null}<span>{x.name}</span></span>} sub={<><span className="k-mono">{x.id}</span> · {x.kind} · <span className="k-mono">{x.guid}</span></>} actions={x.modified ? <Badge tone="ember" title={t("admin.content.changedTip")}>{t("admin.gameData.changed")}</Badge> : null}>
+    <Card className="ka-entry" title={
+      <span className="ka-entry-head">
+        <EntryIcon hit={{ kind, name: x.name, icon: x.icon, rarity: x.rarity, category: x.category }} size={48} />
+        <span className="ka-entry-titles">
+          <span className={cx("ka-entry-name", rarityTone(x.rarity))}><Name label={shown} /></span>
+          <span className="ka-entry-sub">
+            <span className="k-badge k-tone-ember">{kinds().find((k) => k.id === kind)?.label ?? kind}</span>
+            {x.category && !/^\d+$/.test(x.category) ? <span className="k-badge k-tone-idle">{categoryLabel(x.category)}</span> : null}
+            {x.rarity && !/^\d+$/.test(x.rarity) ? <span className={cx("k-badge", rarityTone(x.rarity))}>{rarityWord(x.rarity)}</span> : null}
+            <span className="k-mono">{x.name}</span><span className="k-mono">{x.id}</span><span className="k-mono">{x.guid}</span>
+          </span>
+        </span>
+      </span>}
+      actions={x.modified ? <Badge tone="ember" title={t("admin.content.changedTip")}>{t("admin.gameData.changed")}</Badge> : null}>
       <div className="k-stack" style={{ gap: 12 }}>
         <IngredientRows title={t("admin.content.needs")} stacks={x.inputs} prefix="inputs" count={cell} />
         <IngredientRows title={t("admin.content.makes")} stacks={x.outputs} prefix="outputs" count={cell} />
         {x.stacks?.length ? (
-          <table className="ka-fields"><thead><tr><th>#</th><th>{t("admin.items.colItem")}</th><th className="num">{t("admin.creatures.count")}</th><th className="num">{t("admin.content.chance")}</th><th className="num">{t("admin.content.weight")}</th></tr></thead>
+          <table className="ka-fields ka-fields-wide"><thead><tr><th>#</th><th>{t("admin.items.colItem")}</th><th className="num">{t("admin.creatures.count")}</th><th className="num">{t("admin.content.chance")}</th><th className="num">{t("admin.content.weight")}</th></tr></thead>
             <tbody>{x.stacks.map((s) => (
               <tr key={s.index}>
                 <td>{s.index}</td>
-                <td><span className="ka-item-cell"><ItemIcon name={s.name ?? null} size={26} /><span>{s.name ?? s.item}</span></span></td>
+                <td><span className="ka-item-cell"><ItemIcon name={s.name ?? null} size={34} /><span className="ka-ingredient-name">{s.name
+                  ? <><span className="ka-ingredient-shown"><Name label={itemLabel({ id: s.id ?? s.item, debug: s.name, name: s.display }, { game, mod })} /></span><small className="k-mono">{s.name}</small></>
+                  : <span className="ka-ingredient-shown k-mono">{s.item}</span>}</span></span></td>
                 <td className="num"><span className="ka-inline" style={{ justifyContent: "flex-end" }}>{cell(`[${s.index}].countMin`, s.countMin)}<span>–</span>{cell(`[${s.index}].countMax`, s.countMax)}</span></td>
                 <td className="num">{cell(`[${s.index}].spawnProbability`, s.chance)}</td>
                 <td className="num">{cell(`[${s.index}].weight`, s.weight)}</td>
@@ -234,7 +259,7 @@ function SingleField({ kind, entry }: { kind: ContentKind; entry: string }) {
   const ok = () => (FIELD.test(field.trim()) ? true : (toastError({ message: t("admin.content.fieldRule") }), false));
   const parsed = (): Json => (val === "true" ? true : val === "false" ? false : val.trim() !== "" && Number.isFinite(Number(val)) ? Number(val) : val);
   return (
-    <Card title={entry} sub={t("admin.content.singleSub")}>
+    <Card title={<Name label={entryLabel({ kind, name: entry })} />} sub={<><span className="k-mono">{entry}</span> · {t("admin.content.singleSub")}</>}>
       <div className="k-stack">
         <div className="ka-inline">
           <TextInput aria-label={t("admin.creatures.field")} placeholder={t("admin.content.fieldPlaceholder")} value={field} onChange={(e) => setField(e.target.value)} mono style={{ width: 260 }} />
@@ -298,8 +323,8 @@ function DefinitionStacks({ title, list, names, defs }: { title: string; list: u
       <b className="ka-ingredients-title">{title}</b>
       {rows.map((i, n) => (
         <div key={n} className="ka-ingredient">
-          <ItemIcon name={i.item} size={30} />
-          <span className="ka-ingredient-name">{own(i.item) ?? i.item}{own(i.item) ? <span className="k-hint k-mono"> {i.item}</span> : null}</span>
+          <ItemIcon name={i.item} size={36} />
+          <span className="ka-ingredient-name"><span className="ka-ingredient-shown"><Name label={itemLabel({ debug: i.item, name: own(i.item) })} /></span><small className="k-mono">{i.item}</small></span>
           <span className="ka-ingredient-count k-mono">× {i.count ?? 1}</span>
         </div>
       ))}
@@ -317,7 +342,7 @@ function Definitions() {
   const shown = useMemo(() => {
     const items = new Map<string, string>();
     for (const d of defs.data ?? []) if (d.kind === "item") { const n = definitionName(d); if (n) items.set(d.name, n); }
-    return new Map((defs.data ?? []).map((d) => [d.guid, definitionName(d, items) ?? d.name]));
+    return new Map((defs.data ?? []).flatMap((d) => { const n = definitionName(d, items); return n ? [[d.guid, n] as [string, string]] : []; }));
   }, [defs.data]);
   const sel = defs.data?.find((d) => d.guid === open) ?? null;
   return (
@@ -335,7 +360,7 @@ function Definitions() {
           selectedKey={open}
           onRowClick={(d) => setOpen(open === d.guid ? null : d.guid)}
           columns={[
-            { key: "n", header: t("admin.spawn.colName"), sort: (a, b) => (shown.get(a.guid) ?? a.name).localeCompare(shown.get(b.guid) ?? b.name), render: (d) => <NameId name={shown.get(d.guid) ?? d.name} id={d.name} /> },
+            { key: "n", header: t("admin.spawn.colName"), sort: (a, b) => (shown.get(a.guid) ?? a.name).localeCompare(shown.get(b.guid) ?? b.name), render: (d) => <NameId name={<Name label={itemLabel({ debug: d.name, name: shown.get(d.guid) })} />} id={d.name} /> },
             { key: "k", header: t("admin.items.colKind"), width: "80px", render: (d) => d.kind },
             { key: "b", header: t("admin.content.basedOn"), render: (d) => <span className="k-mono">{d.base ?? "-"}</span> },
             { key: "m", header: t("admin.content.mod"), width: "120px", render: (d) => d.mod ?? d.owner ?? "" },
@@ -345,7 +370,7 @@ function Definitions() {
         />
       </Card>
       {sel ? (
-        <Card title={<span className="ka-item-cell">{sel.kind === "item" ? <ItemIcon name={sel.name} size={30} /> : null}<span>{shown.get(sel.guid) ?? sel.name}</span></span>} sub={<span className="k-mono">{sel.name} · {sel.guid} · {sel.id}</span>}>
+        <Card title={<span className="ka-item-cell">{sel.kind === "item" ? <ItemIcon name={sel.name} size={44} /> : null}<span className="ka-entry-name"><Name label={itemLabel({ debug: sel.name, name: shown.get(sel.guid) })} /></span></span>} sub={<span className="k-mono">{sel.name} · {sel.guid} · {sel.id}</span>}>
           <div className="k-stack">
             <KeyValue rows={[
               [t("admin.items.colKind"), sel.kind],

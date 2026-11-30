@@ -8,6 +8,8 @@
 - `static Cast(EntityId caster, string abilityId, CastOrigin origin = CastOrigin.Server) -> CastResult` — Casts an ability for `caster` (a player or any actor with the attributes it costs): the same checks as a key press...
 - `static CooldownLeft(EntityId caster, string abilityId) -> TimeSpan` — The time left on `caster`'s cooldown for this ability; zero when there is none.
 - `static readonly GenericImpactTemplate -> Guid` — The default template the game spawns for a SpawnImpact sequence event without its own template (an entity with only...
+- `static GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default(EntityId)) -> Task<BuffGrant>` `0.2.32` — Gives `target` the buff `buffId` for `duration` as a share of the calling mod's own (Living Legends #31): the task...
+- `static GrantsOf(EntityId target) -> IReadOnlyList<BuffGrant>` `0.2.32` — The grants on an entity that still hold (every mod's; `Abilities.GrantBuff`).
 - `static HashOf(string name) -> uint` — FNV-1a of a name (native hashes: "ApplyDamage" 0xb04d0e7a, "mymod.Chill").
 - `static HoldPrograms(params uint[] programIds) -> IDisposable` — Holds only instances of these programs for `ImpactStartingEvent` (the union over all callers; no filter = every new...
 - `static IdOf(Guid guid) -> uint` — FNV-1a of a GUID's bytes (program, sequence, skill ids).
@@ -162,6 +164,15 @@ enum: Self, Forward, NearestEnemy
 - `Ok { get; init; } -> bool` — The handler is attached.
 - `Reason { get; init; } -> string?` — Why not; null when `Ok`.
 
+## BuffGrant `0.2.32` — One mod's share of a buff on an entity (`Abilities.GrantBuff`): ending it ends only this share.
+- `Active { get; } -> bool` — The grant still holds: not removed, its time not out, its mod, its target and its world still there.
+- `BuffId { get; } -> uint` — The game's buff id (`GameBuffs.Ids.X`, `EntityBuff.Id`).
+- `Owner { get; } -> ModInfo?` — The mod whose grant it is (null: Kiln's own or a test's).
+- `Remaining { get; } -> TimeSpan` — This grant's own time left (`TimeSpan.Zero` once it has ended).
+- `Remove() -> Task<BuffRemoveResult>` — Ends this grant.
+- `Renew(TimeSpan duration) -> Task<EntityId>` — This grant gets `duration` from now, with no gap (as `Abilities.RenewBuff`): the buff's end becomes the latest end...
+- `Target { get; } -> EntityId` — The entity that has the buff.
+
 ## BuffRemovedEvent `0.2.2` — A buff was taken off an entity through `Abilities.RemoveBuff`: the game's removeBuff said it removed it.
 - `Buff { get; } -> uint` — The buff's id (FNV-1a of its GUID).
 - `Mod { get; } -> string?` — The id of the mod that removed it; null when Kiln did, outside any mod.
@@ -221,6 +232,9 @@ enum: Key, Command, Server
 
 ## EntityBuff `0.2.2` — A buff on an entity: a player, a creature or an NPC (the game keeps them in the entity's BuffContainer, on the server).
 - `EntityBuff(uint Id, string Slot, TimeSpan? Remaining = null, int Level = 0)`
+- `DisplayName { get; } -> string` `0.2.32` — The name players see for the buff, never null or empty (since 0.2.0-dev.31.35): the game's text of its name (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.32` — The buff's name in `language` ("de-de"; null or "" for the game's text language), as `EntityBuff.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `EntityBuff.DisplayName` comes from.
 - `Id { get; init; } -> uint` — The game's BuffTypeId: FNV-1a of the buff's GUID (`GameBuffs.Ids.X`, `Abilities.IdOf`).
 - `Is(Guid buff) -> bool` — True for this buff's GUID (its id is FNV-1a of the GUID).
 - `Is(uint id) -> bool` — True for this buff id.
@@ -347,7 +361,8 @@ enum: Held, Shield, Head, Chest, Hands, Legs, Feet, Ring1, Ring2, Ammo, Spell
 ## GemInfo `0.2.5` — A gem item definition (category WeaponGem) from the catalog: the game's own gems and any mod's.
 - `GemInfo(ItemId Item, string Name, string? DisplayName, ItemRarity Rarity, int LevelMin, int LevelMax, Guid Program, IReadOnlyDictionary<uint, GemConfigValue> Configs, bool FromMod)`
 - `Configs { get; init; } -> IReadOnlyDictionary<uint, GemConfigValue>` — The program's config values by config id (the gem's `impactValues`).
-- `DisplayName { get; init; } -> string?` — The English display name, or the name a mod's definition gave; null without one.
+- `DisplayName { get; init; } -> string?` — The name players see, never null or empty (since 0.2.0-dev.31.35; before, the English or the mod's name, else null)...
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `GemInfo.DisplayName` comes from.
 - `FromMod { get; init; } -> bool` — True for a gem a mod defined: a mod's own item, or a clone of a game item.
 - `Item { get; init; } -> ItemId` — The gem's item id.
 - `LevelMax { get; init; } -> int` — The highest level the gem can reach (the high end of the item's level range).

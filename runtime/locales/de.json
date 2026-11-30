@@ -369,7 +369,9 @@
       "one": "{count} Änderung angewendet (wird gespeichert, wenn eine Welt läuft)",
       "other": "{count} Änderungen angewendet (werden gespeichert, wenn eine Welt läuft)"
     },
-    "saved": "{id}: gespeichert"
+    "saved": "{id}: gespeichert",
+    "saved_restart": "{id}: gespeichert, gilt ab dem nächsten Start",
+    "pending_restart": "Gespeichert. Gilt ab dem nächsten Start (läuft jetzt: {value})."
   },
   "configpage": {
     "caption": "EINSTELLUNGEN"

@@ -4,13 +4,14 @@
 import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer } from "../../api/admin";
 import { useT } from "../../i18n";
-import { CoordInputs, NeedsOp, PlayerSelect, coordText, itemNames, parseCoords, playerName, useModItemNames, withAdmin, type CoordText } from "../common";
+import { CoordInputs, NeedsOp, PlayerSelect, coordText, parseCoords, playerName, useModItemNames, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { hostHasFeature, useHostOp } from "../catalog";
 import type { GiveResult, ItemHit } from "../types";
 import { Stepper } from "../pick/controls";
 import { ItemIcon } from "../pick/icons";
-import { RarityChoice, categoryLabel, itemTags, rarityTone, rarityWord } from "../pick/ItemPicker";
+import { RarityChoice, categoryLabel, itemDebugName, itemTags, rarityTone, rarityWord } from "../pick/ItemPicker";
+import { Name, itemLabel, useGameNames } from "../pick/names";
 import { PickTags } from "../pick/EntityPicker";
 import { Button, Card, Field, NameId, Page, Segmented, Select, SplitPage, Table, WellInput, toastError, toastOk, useDebounced } from "../ui";
 import { ItemEditsPanel } from "./items/ItemEditsPanel";
@@ -18,7 +19,7 @@ import { ProgressionRulesPanel } from "./items/ProgressionRulesPanel";
 
 const RARITIES = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
 /** A search hit as the page shows it: the name players see, the debug name where it differs, the icon's key. */
-type ItemRow = Omit<ItemHit, "debug"> & { debug: string | null; icon: string | null };
+type ItemRow = Omit<ItemHit, "debug"> & { debug: string | null; icon: string | null; guess: boolean };
 
 function ItemsPage() {
   const t = useT();
@@ -29,7 +30,14 @@ function ItemsPage() {
   const search = useAdminQuery<ItemHit[]>("item_search", { q: dq }, { enabled: dq.length >= 2, staleTime: 60_000 });
   const [selId, setSel] = useState<number | null>(null);
   const mod = useModItemNames();
-  const rows = useMemo<ItemRow[]>(() => (search.data ?? []).map((r) => { const n = itemNames(r, mod); return { ...r, ...n, icon: r.debug ?? n.debug }; }), [search.data, mod]);
+  // each row by the name players see (pick/names.tsx: the game's own in the UI language, the server's, a mod's, else a
+  // marked guess); the debug name is the small text
+  const game = useGameNames();
+  const rows = useMemo<ItemRow[]>(() => (search.data ?? []).map((r) => {
+    const debug = itemDebugName(r, mod);
+    const shown = itemLabel({ id: r.id, debug, name: r.name }, { game, mod });
+    return { ...r, name: shown.name, guess: shown.guess, debug: debug && debug !== shown.name ? debug : null, icon: debug };
+  }), [search.data, mod, game]);
   const sel = rows.find((r) => r.id === selId) ?? rows[0] ?? null;
   // Kilnwarden only (catalog.ts "itemEdits", "progression"): the kept item stat edits and the progression settings
   // each tab where the session lists its view (a moderator's has both; a viewer's neither)
@@ -58,7 +66,7 @@ function ItemsPage() {
           <WellInput label={t("admin.items.searchLabel")} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} note={count} style={{ fontSize: 16 }} />
           <Table aria-label={t("admin.pages.items")} fill rows={rows} rowKey={(r) => String(r.id)} rowHeight={44} selectedKey={sel ? String(sel.id) : null} onRowClick={(r) => setSel(r.id)}
             columns={[
-              { key: "n", header: t("admin.items.colItem"), sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="ka-item-cell"><ItemIcon name={r.icon} size={30} /><NameId name={<span className={rarityTone(r.rarity)}>{r.name}</span>} id={r.debug ?? undefined} /></span> },
+              { key: "n", header: t("admin.items.colItem"), sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <span className="ka-item-cell"><ItemIcon name={r.icon} size={34} rarity={r.rarity} category={r.category} /><NameId name={<span className={rarityTone(r.rarity)}><Name label={r} /></span>} id={r.debug ?? undefined} /></span> },
               // an older Kiln.Admin's hit has no category: gear or stacks, as before
               ...(rows.some((r) => r.category) ? [
                 { key: "c", header: t("admin.items.colKind"), width: "124px", sort: (a: ItemRow, b: ItemRow) => (a.category ?? "").localeCompare(b.category ?? ""), render: (r: ItemRow) => <span className={`k-badge k-tone-${r.gear ? "ember" : "idle"}`}>{r.category && !/^\d+$/.test(r.category) ? categoryLabel(r.category) : r.gear ? t("admin.items.gear") : t("admin.items.stacks")}</span> },
@@ -117,9 +125,9 @@ function GiveForm({ item, players }: { item: ItemRow; players: AdminPlayer[] }) 
     <>
       <form className="k-stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); send(); }}>
         <div className="ka-item-head">
-          <ItemIcon name={item.icon} size={48} />
+          <ItemIcon name={item.icon} size={56} rarity={item.rarity} category={item.category} />
           <div style={{ minWidth: 0 }}>
-            <span className={rarityTone(item.rarity)} style={{ fontSize: 20, fontWeight: 500, color: rarityTone(item.rarity) ? undefined : "var(--k-text-0)", overflowWrap: "anywhere" }}>{item.name}</span>
+            <span className={rarityTone(item.rarity)} style={{ fontSize: 20, fontWeight: 500, color: rarityTone(item.rarity) ? undefined : "var(--k-text-0)", overflowWrap: "anywhere" }}><Name label={item} /></span>
             <div className="k-mono k-muted" style={{ fontSize: 14.5, overflowWrap: "anywhere" }}>{item.debug ? `${item.debug}, ` : ""}#{item.id}{item.category ? "" : `, ${item.gear ? t("admin.items.gear") : t("admin.items.stacks")}`}</div>
             {item.category ? <PickTags tags={itemTags({ ...item, debug: item.debug ?? undefined })} /> : null}
           </div>

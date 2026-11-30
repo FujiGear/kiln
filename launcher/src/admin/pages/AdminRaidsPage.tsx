@@ -9,9 +9,11 @@ import { NeedsOp, withAdmin } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice, Stepper } from "../pick/controls";
-import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
+import { X } from "lucide-react";
+import { Badge, Button, Card, EmptyState, Field, IconButton, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
-import { useCreatureName } from "../pick/CreaturePicker";
+import { useCreatureLabel } from "../pick/CreaturePicker";
+import { Name } from "../pick/names";
 import { FactorInputs, WhatInput, problemText, usePlaces } from "./AdminSpawnersPage";
 
 interface ZoneRow { name: string }
@@ -131,8 +133,8 @@ function RaidList({ raids, groups, onEdit }: { raids: Raid[]; groups: Group[]; o
                     : <span>{t("admin.raids.everyN", { dur: dur(r.everyMinutes * 60) })} · {r.nextAt ? t("admin.spawners.inDur", { dur: dur((r.nextAt - now) / 1000) }) : "-"}</span>,
           },
           ...(canLaunch || canSet || canRemove ? [{
-            key: "x", header: "", width: "230px", render: (r: Raid) => (
-              <span className="ka-inline" style={{ gap: 4 }}>
+            key: "x", header: "", width: "236px", align: "right" as const, render: (r: Raid) => (
+              <span className="ka-row-actions">
                 {canLaunch ? <Button size="s" disabled={!!r.running} loading={launch.isPending} onClick={async () => {
                   if (await confirm({ title: t("admin.raids.launchTitle", { name: r.name }), body: <p>{t("admin.raids.launchBody", { warn: r.warnSeconds })}</p>, ok: t("admin.raids.launch") })) launch.mutate({ id: r.id });
                 }}>{t("admin.raids.launch")}</Button> : null}
@@ -193,7 +195,7 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
   const canSet = useHostOp("groups_set");
   const canRemove = useHostOp("groups_remove");
   const canLaunch = useHostOp("raid_launch");
-  const creature = useCreatureName();
+  const creature = useCreatureLabel();
   const remove = useAdminCall<Group[]>("groups_remove", { invalidates: ["groups_list"], onError: (e) => toastError(e) });
   const launch = useAdminCall<RaidRun>("raid_launch", { invalidates: ["raids_list"], onSuccess: (r) => toastOk(t("admin.raids.launched", { name: r.name, n: r.total })), onError: (e) => toastError(e) });
   const [target, setTarget] = useState<{ zone: string | null; place: string | null }>({ zone: null, place: null });
@@ -209,11 +211,12 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
           empty={<EmptyState title={t("admin.raids.noGroups")} hint={t("admin.raids.noGroupsHint")} />}
           columns={[
             { key: "n", header: t("admin.raids.name"), render: (g) => <b>{g.name}</b>, sort: (a, b) => a.name.localeCompare(b.name) },
-            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint" title={g.lines.map((l) => `${l.count}× ${l.what}`).join(", ")}>{g.lines.map((l) => `${l.count}× ${creature(l.what)}${l.level ? ` L${l.level}` : ""}`).join(", ")}</span> },
+            // each line by what players call the creature (a template name only in the tooltip)
+            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint" title={g.lines.map((l) => `${l.count}× ${l.what}`).join(", ")}>{g.lines.map((l, i) => <span key={i}>{i ? ", " : ""}{l.count}× <Name label={creature(l.what)} />{l.level ? ` L${l.level}` : ""}</span>)}</span> },
             { key: "s", header: t("admin.spawners.count"), width: "70px", align: "right", render: (g) => g.size ?? 0 },
             ...(canLaunch || canSet || canRemove ? [{
-              key: "x", header: "", width: "230px", render: (g: Group) => (
-                <span className="ka-inline" style={{ gap: 4 }}>
+              key: "x", header: "", width: "236px", align: "right" as const, render: (g: Group) => (
+                <span className="ka-row-actions">
                   {canLaunch ? <Button size="s" loading={launch.isPending} onClick={() => now(g)}>{t("admin.raids.launchNow")}</Button> : null}
                   {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(g)}>{t("admin.spawners.edit")}</Button> : null}
                   {canRemove ? <Button size="s" variant="ghost" onClick={() => remove.mutate({ name: g.name })}>{t("common.remove")}</Button> : null}
@@ -246,12 +249,14 @@ function GroupForm({ group, onDone }: { group: Group | null; onDone: () => void 
       <div className="k-stack">
         <Field label={t("admin.raids.name")}><TextInput value={name} maxLength={LIMITS.nameMax} onChange={(e) => setName(e.target.value)} /></Field>
         {lines.map((l, i) => (
-          <div key={i} className="k-stack" style={{ gap: 6, borderTop: "1px solid var(--k-line, #333)", paddingTop: 8 }}>
-            <div className="ka-inline">
-              <Field label={t("admin.spawners.what")}><WhatInput value={l.what} onChange={(what) => upLine(i, { what })} /></Field>
-              <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={l.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => upLine(i, { count: count ?? LIMITS.count.min })} /></Field>
-              <Button size="s" variant="ghost" disabled={lines.length <= 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>{t("common.remove")}</Button>
+          // a line: its number and its remove button on the head; the creature the whole width; then its numbers
+          <div key={i} className="ka-line" role="group" aria-label={t("admin.raids.lineN", { n: i + 1 })}>
+            <div className="ka-line-head">
+              <span className="k-label">{t("admin.raids.lineN", { n: i + 1 })}</span>
+              <IconButton size="s" label={t("admin.raids.removeLine", { n: i + 1 })} icon={<X aria-hidden />} disabled={lines.length <= 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} />
             </div>
+            <Field label={t("admin.spawners.what")}><WhatInput value={l.what} onChange={(what) => upLine(i, { what })} /></Field>
+            <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={l.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => upLine(i, { count: count ?? LIMITS.count.min })} /></Field>
             <FactorInputs level={l.level ?? null} health={l.health ?? null} damage={l.damage ?? null} onChange={(v) => upLine(i, v)} />
             <div className="ka-inline">
               <Field label={t("admin.raids.loot")}>

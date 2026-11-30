@@ -92,7 +92,13 @@ public static unsafe class Factions
     }
 
     /// <summary>What the game's checks answer now for two entities, a about b, with Kiln's table, a's own relations and its SenseFilter in them.
-    /// A creature's own relations and filter answers count from the next step. Tick thread.</summary>
+    /// A creature's own relations and filter answers count from the next step. Tick thread. <see cref="TryBetween"/> answers null
+    /// instead of throwing for a target without a faction or without kiln.npcai.</summary>
+    /// <exception cref="KeyNotFoundException">a or b has no faction: a prop, a pot, a crate, a container, an entity that is gone,
+    /// <see cref="EntityId.None"/> (only creatures and players have one).</exception>
+    /// <exception cref="NotSupportedException">kiln.npcai is not loaded here (a <see cref="KilnUnavailableException"/>: an
+    /// unknown game build, or not a server world), or its hooks are not available on this build.</exception>
+    /// <exception cref="InvalidOperationException">Off the tick thread (or in a program wrap's handler, or in OnBoot).</exception>
     [TickThreadOnly]
     [RequiresCapability("kiln.npcai")]
     public static (bool Fights, bool Friends) Between(EntityId a, EntityId b)
@@ -102,6 +108,25 @@ public static unsafe class Factions
         uint h = 0, f = 0;
         AiNative.Check(t->Query(a.Value, b.Value, &h, &f), $"Factions.Between({a}, {b})");
         return (h != 0, f != 0);
+    }
+
+    /// <summary>As <see cref="Between"/>, but null where Between throws because there is no answer: a or b has no faction (a
+    /// prop, a pot, a crate, an entity that is gone, <see cref="EntityId.None"/>), or kiln.npcai is not loaded or its hooks
+    /// are off on this build. Never throws on the tick thread; check <see cref="Available"/> once if null has
+    /// to tell "no faction" from "no kiln.npcai". Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    /// <exception cref="InvalidOperationException">Off the tick thread (or in a program wrap's handler, or in OnBoot): a call in
+    /// the wrong place, as for <see cref="Between"/>.</exception>
+    [TickThreadOnly]
+    public static (bool Fights, bool Friends)? TryBetween(EntityId a, EntityId b)
+    {
+        RequireTick("Factions.TryBetween");
+        var t = AiNative.T;
+        if (t == null) return null;
+        uint h = 0, f = 0;
+        var rc = t->Query(a.Value, b.Value, &h, &f);
+        if (rc == AiNative.Ok) return (h != 0, f != 0);
+        if (rc == AiNative.WrongThread) AiNative.Check(rc, $"Factions.TryBetween({a}, {b})");
+        return null;
     }
 
     /// <summary>What kiln.npcai reports, or null without it.</summary>

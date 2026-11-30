@@ -180,6 +180,9 @@ Kiln.PlayerBannedEvent.Ban.get -> Kiln.BanEntry!
 Kiln.PlayerBuff
 Kiln.PlayerBuff.<Clone>$() -> Kiln.PlayerBuff!
 Kiln.PlayerBuff.Deconstruct(out uint Id, out string! Slot, out System.TimeSpan? Remaining, out int Level) -> void
+Kiln.PlayerBuff.DisplayName.get -> string!
+Kiln.PlayerBuff.DisplayNameIn(string? language) -> string!
+Kiln.PlayerBuff.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.PlayerBuff.Equals(Kiln.PlayerBuff? other) -> bool
 Kiln.PlayerBuff.Id.get -> uint
 Kiln.PlayerBuff.Id.init -> void
@@ -307,6 +310,8 @@ Kiln.PlayerHotbarChangedEvent.Now.get -> int
 Kiln.PlayerHotbarChangedEvent.Player.get -> Kiln.Player!
 Kiln.PlayerItem
 Kiln.PlayerItem.Category.get -> string!
+Kiln.PlayerItem.DisplayName.get -> string!
+Kiln.PlayerItem.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.PlayerItem.Equals(Kiln.PlayerItem other) -> bool
 Kiln.PlayerItem.Id.get -> uint
 Kiln.PlayerItem.IsNone.get -> bool
@@ -1093,6 +1098,9 @@ Kiln.SkillNode.ClassAlignment.init -> void
 Kiln.SkillNode.Cost.get -> int
 Kiln.SkillNode.Cost.init -> void
 Kiln.SkillNode.Deconstruct(out uint Id, out Kiln.SkillNodeType Type, out int Cost, out int MaxLevel, out int LevelIndex, out int ClassAlignment, out uint ActiveSkillItem, out int Incoming, out int Outgoing, out int Index, out float UiX, out float UiY) -> void
+Kiln.SkillNode.DisplayName.get -> string!
+Kiln.SkillNode.DisplayNameIn(string? language) -> string!
+Kiln.SkillNode.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SkillNode.Equals(Kiln.SkillNode other) -> bool
 Kiln.SkillNode.Id.get -> uint
 Kiln.SkillNode.Id.init -> void
@@ -1123,6 +1131,8 @@ Kiln.UnlockedSkillNode
 Kiln.UnlockedSkillNode.Cost.get -> int
 Kiln.UnlockedSkillNode.Cost.init -> void
 Kiln.UnlockedSkillNode.Deconstruct(out uint Id, out int Level, out int MaxLevel, out int Cost) -> void
+Kiln.UnlockedSkillNode.DisplayName.get -> string!
+Kiln.UnlockedSkillNode.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.UnlockedSkillNode.Equals(Kiln.UnlockedSkillNode other) -> bool
 Kiln.UnlockedSkillNode.Id.get -> uint
 Kiln.UnlockedSkillNode.Id.init -> void

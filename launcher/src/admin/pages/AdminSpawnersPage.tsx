@@ -9,7 +9,8 @@ import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, PlayerSelect,
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Stepper } from "../pick/controls";
-import { CreaturePicker, useCreatureName } from "../pick/CreaturePicker";
+import { CreaturePicker, useCreatureLabel } from "../pick/CreaturePicker";
+import { Name } from "../pick/names";
 import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useNow } from "../ui";
 import {
   LIMITS, nameProblem, spawnerProblem, useAdminTopic, withLive,
@@ -160,7 +161,7 @@ function SpawnersPage() {
 function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string; onEdit: (s: Spawner | "new") => void }) {
   const t = useT();
   const now = useNow(1000);
-  const creature = useCreatureName();
+  const creature = useCreatureLabel();
   const canSet = useHostOp("spawners_set");
   const canReset = useHostOp("spawners_reset");
   const canRemove = useHostOp("spawners_remove");
@@ -177,7 +178,7 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
       <Table aria-label={t("admin.spawners.listTitle")} rows={rows} rowKey={(s) => s.id} maxHeight={460}
         empty={<EmptyState title={t("admin.spawners.noneTitle")} hint={t("admin.spawners.noneHint")} />}
         columns={[
-          { key: "n", header: t("admin.spawners.name"), render: (s) => <span><b>{s.name}</b> <span className="k-hint" title={s.what}>{creature(s.what)}</span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
+          { key: "n", header: t("admin.spawners.name"), render: (s) => <span><b>{s.name}</b> <span className="k-hint" title={s.what}><Name label={creature(s.what)} /></span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
           { key: "w", header: t("admin.spawners.where"), width: "150px", render: (s) => (s.place ? <Badge>{s.place}</Badge> : <span className="k-mono">{fmtPos(s.pos)}</span>) },
           { key: "a", header: t("admin.spawners.alive"), width: "90px", align: "right", render: (s) => `${s.status.alive} / ${s.count}` },
           {
@@ -191,7 +192,7 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
           ...(canSet ? [{ key: "on", header: "", width: "60px", render: (s: Spawner) => <Toggle aria-label={t("admin.spawners.enabled")} checked={s.enabled} onChange={(on) => toggle(s, on)} /> }] : []),
           ...(canSet || canReset || canRemove ? [{
             key: "x", header: "", width: "210px", render: (s: Spawner) => (
-              <span className="ka-inline" style={{ gap: 4 }}>
+              <span className="ka-row-actions">
                 {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(s)}>{t("admin.spawners.edit")}</Button> : null}
                 {canReset ? <Button size="s" variant="ghost" onClick={() => reset.mutate({ id: s.id })}>{t("common.reset")}</Button> : null}
                 {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
@@ -291,7 +292,7 @@ export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; pl
             { key: "p", header: t("admin.spawners.position"), width: "150px", render: (p) => <span className="k-mono">{fmtPos(p.pos)}</span> },
             {
               key: "x", header: "", width: "190px", render: (p) => (
-                <span className="ka-inline" style={{ gap: 4 }}>
+                <span className="ka-row-actions">
                   {hasTp ? <Button size="s" variant="ghost" disabled={who == null} onClick={() => who != null && tp.mutate({ entity: who, ...p.pos })}>{t("admin.spawners.teleport")}</Button> : null}
                   {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                     if (await confirm({ title: t("admin.spawners.removePlaceTitle", { name: p.name }), body: <p>{t("admin.spawners.removePlaceBody")}</p>, ok: t("common.remove") })) remove.mutate({ name: p.name });

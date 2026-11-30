@@ -1,0 +1,3 @@
+/* For tests/admin-picker-goldens.spec.ts: what moves by itself is not drawn while a golden is compared (the map's
+   canvas with its walking players, the live rows with their coordinates). Their boxes stay, so the layout is compared. */
+.ka-map, .ka-map-panel { visibility: hidden !important; }

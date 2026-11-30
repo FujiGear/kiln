@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EntityPicker } from "../src/admin/pick/EntityPicker";
-import { categoryLabel, itemOptions, itemTags, rarityTone, rawItemId } from "../src/admin/pick/ItemPicker";
+import { RarityChoice, categoryLabel, itemOptions, itemTags, rarityTone, rawItemId } from "../src/admin/pick/ItemPicker";
 import type { ItemHit } from "../src/admin/types";
 
 const SWORD: ItemHit = { id: 328060575, name: "Iron Sword", debug: "Weapon_Sword_T2", gear: true, category: "Weapons", rarity: "Rare", maxStack: 1, levelMin: 5, levelMax: 12, blueprint: false };
@@ -62,4 +62,30 @@ test("in the list a row carries its icon, its facts and its colour", () => {
   expect(h).toMatch(/class="ka-pick-name ka-rarity-rare">Iron Sword</);
   expect(h).toContain("Weapons");
   expect(h).toContain("Weapon_Sword_T2 · #328060575");
+});
+
+test("the name players see leads: the host's game names first, a debug name never; a guess is marked", () => {
+  // the launcher's own game names, in the UI language, by item number
+  const game = { items: { "328060575": "Eisenschwert" } };
+  const [sword, logs] = itemOptions([SWORD, LOGS], new Map(), "id", game);
+  expect(sword).toMatchObject({ name: "Eisenschwert", guess: false, sub: "Weapon_Sword_T2 · #328060575" });
+  expect(sword.data?.name).toBe("Eisenschwert");
+  expect(logs).toMatchObject({ name: "Wood Logs", guess: false });
+  // an item the server has no name for (it sends the debug name) and nobody else either: a readable guess, marked
+  const [ore] = itemOptions([{ id: 5, name: "Material_T2_Ore_Copper", debug: "Material_T2_Ore_Copper", gear: false }]);
+  expect(ore).toMatchObject({ name: "Copper Ore (T2)", guess: true, sub: "Material_T2_Ore_Copper · #5", icon: "Material_T2_Ore_Copper" });
+  // the same from an older Kiln.Admin, which sends no debug field at all
+  expect(itemOptions([{ id: 5, name: "Material_T2_Ore_Copper", gear: false }])[0]).toMatchObject({ name: "Copper Ore (T2)", guess: true, icon: "Material_T2_Ore_Copper" });
+});
+
+test("the rarity to give at: one compact line of gems, each named, and the chosen one's word beside them", () => {
+  const h = renderToStaticMarkup(<RarityChoice value="Rare" onChange={() => {}} own="Item's own" />);
+  expect(h).toMatch(/role="radiogroup"[^>]*aria-label="Rarity"|aria-label="Rarity"[^>]*role="radiogroup"/);
+  expect((h.match(/role="radio"/g) ?? []).length).toBe(6);
+  expect((h.match(/aria-checked="true"/g) ?? []).length).toBe(1);
+  expect(h).toMatch(/aria-checked="true"[^>]*aria-label="Rare"/);
+  expect(h).toContain('aria-label="Item&#x27;s own"');
+  expect(h).toMatch(/class="ka-rarity-word ka-rarity-rare">Rare</);
+  // nothing chosen: the item's own
+  expect(renderToStaticMarkup(<RarityChoice value="" onChange={() => {}} own="Item's own" />)).toMatch(/class="ka-rarity-word">Item&#x27;s own</);
 });

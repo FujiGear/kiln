@@ -189,6 +189,9 @@ default and **All to defaults** stages every one.
   it applies when you host.
 - Saving needs a running world (the tick thread). In the main menu, Apply waits, shown as "(saved when a world
   runs)".
+- A `[RequiresRestart]` entry saved with Apply keeps its running value until the mod loads again. Its row shows and
+  edits the saved value (`ConfigEntry.FileValue`), with "Saved. Applies at the next start (running now: …)" under it,
+  and **default** / **All to defaults** go by the saved value. The launcher's admin Configs page shows the same.
 - Mod pages added with `Ui.AddConfigPage` still show below the generated one.
 
 ## Wire format

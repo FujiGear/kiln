@@ -9,6 +9,7 @@
 // any other, an `admin_call` through this transport (kapOps.serverRestart); the launcher's own Tauri command
 // `server_restart` (it stops and starts a server it manages) is only launcherAdminHost.restartManagedServer.
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { pickGameNames } from "../admin/pick/names";
 import { useAssetsStatus } from "../components/GameArt";
 import { configureAdmin, type AdminHost, type AdminTransport } from "./admin";
 import {
@@ -40,6 +41,13 @@ export const launcherAdminHost: AdminHost = {
     if (!isTauri() || import.meta.env.DEV) return "/assets-local/editor/";
     const base = convertFileSrc("", "kiln-asset");
     return `${base.endsWith("/") ? base : `${base}/`}editor/`;
+  },
+  /** the display names of the launcher's own game art (names/names.json beside the icons: every item in 15 languages,
+   *  made from the user's installed game); none where the art is not made yet, and the pages then show the server's */
+  gameNames: async (language) => {
+    const r = await fetch(`${launcherAdminHost.itemIconsRoot!()}names/names.json`);
+    if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return null;
+    return pickGameNames(await r.json(), language);
   },
   useArtStatus: () => useAssetsStatus().data?.admin,
   /** the launcher's own words for a map without art (its Game art prepares it) */

@@ -2,6 +2,7 @@
 // rights it gives, the Kiln permission groups, the team, the admin powers that are on, and how long they have been on, their
 // last seen, time played and joins from the host's own log (AdminHost.usePlayerActivity). Each line is left out when the
 // server or the host does not know it.
+import { teamColor } from "../../api/protect-admin";
 import type { AdminPlayer, AdminPlayerActivity, AdminRight } from "../../../api/admin";
 import { useT } from "../../../i18n";
 import { userGroupName } from "../../sessions";
@@ -27,7 +28,7 @@ export default function SessionPanel({ p, perms, activity }: { p: AdminPlayer; p
     groupLine ? [t("kwDeck.players.group"), groupLine] : null,
     p.rights ? [t("kwDeck.players.rights"), p.rights.length ? <span className="ka-inline">{p.rights.map((r) => <Badge key={r} tone="info">{t(RIGHT_KEYS[r] ?? r)}</Badge>)}</span> : <span className="k-muted">{t("kwDeck.players.rightsNone")}</span>] : null,
     kilnGroups.length ? [t("kwDeck.players.kilnGroups"), <span key="kg" className="ka-inline">{kilnGroups.map((g) => <Badge key={g} tone="idle">{g}</Badge>)}</span>] : null,
-    p.team ? [t("kwDeck.players.team"), <span key="team" className="ka-inline"><span className="ka-team-dot" style={p.team.color ? { background: p.team.color } : undefined} aria-hidden />{p.team.name}{p.team.leader ? <Badge tone="ember">{t("kwDeck.players.leader")}</Badge> : null}</span>] : null,
+    p.team ? [t("kwDeck.players.team"), <span key="team" className="ka-inline"><span className="ka-team-dot" style={{ backgroundColor: teamColor(p.team.color) ?? undefined }} aria-hidden />{p.team.name}{p.team.leader ? <Badge tone="ember">{t("kwDeck.players.leader")}</Badge> : null}</span>] : null,
     powers.length ? [t("kwDeck.players.powers"), <span key="pw" className="ka-inline">{powers.map((k) => <Badge key={k} tone="ember">{t(POWER_KEYS[k] ?? k)}</Badge>)}</span>] : null,
     activity?.sessionSeconds != null ? [t("kwDeck.players.onFor"), dur(activity.sessionSeconds)] : null,
     activity && !activity.online && iso(activity.lastSeen) ? [t("kwDeck.players.lastSeen"), <span key="ls" title={whenS(iso(activity.lastSeen))}>{agoS(iso(activity.lastSeen))}</span>] : null,

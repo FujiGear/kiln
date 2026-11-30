@@ -66,6 +66,11 @@ relations and filter are **its own view**: a Scavenger still fights a creature t
 Scavenger's own block says otherwise. `Factions.Between(a, b)` answers what the game's checks say now; `Factions.Fights(a, b)` and `Friends` by faction;
 `Factions.Status` counts what Kiln answered.
 
+`Factions.Between` throws when there is no answer: `KeyNotFoundException` when a or b has no faction (a prop, a pot, a crate, an
+entity that is gone: only creatures and players have one), `NotSupportedException` when kiln.npcai is off (a
+`KilnUnavailableException`), `InvalidOperationException` off the tick thread. A hit or sense handler that sees any entity should
+call `Factions.TryBetween(a, b)` instead (since 0.2.0-dev.31.35, mod API 0.2.32): the same answer, or null for the first two.
+
 The five faction hooks go in at the next Pre with the first effective relation and come out at the next Pre after the last is cleared or expires.
 kiln.hooks keeps every link slot for the process, so after 64 such in-and-out rounds the hooks stay in through quiet spells and simply answer nothing.
 Rows and pairs apply to pointer forms, which carry the creatures' Faction component addresses; value forms see only the world table.

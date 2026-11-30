@@ -367,7 +367,9 @@
       "one": "{count} changement appliqué (enregistré quand un monde tourne)",
       "other": "{count} changements appliqués (enregistrés quand un monde tourne)"
     },
-    "saved": "{id} : enregistré"
+    "saved": "{id} : enregistré",
+    "saved_restart": "{id} : enregistré, s'applique au prochain démarrage",
+    "pending_restart": "Enregistré. S'applique au prochain démarrage (actuellement : {value})."
   },
   "configpage": {
     "caption": "PARAMÈTRES"

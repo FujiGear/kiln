@@ -1,6 +1,50 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.35",
+      "date": "2026-11-29",
+      "title": "Names players see, finished admin pickers and notices in the game's HUD",
+      "summary": "Every game thing in Kiln's API has a name for players; the admin pages' pickers look finished and show those names, with pictures and names from your own game or Kiln's public asset API; restart settings keep their saved value in the Mod Manager and the Studio's Capture takes an installed copy's settings; quest XP from a conversation shows its +XP line; mods get notices in the game's own HUD, the game's named places, free-only beds, owned buff grants and dropped-order events.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Every game thing has a display name",
+          "text": "Items, creatures, buffs, skill nodes, quests, NPCs, stations, recipes, gems, props and places have a DisplayName for players that is never null and never a debug name: the game's text, Kiln's names, the mod's, else a readable name made from the debug name (DisplayNames.FromDebugName).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Admin pickers look finished and show real names",
+          "text": "The server admin pages' pickers keep names whole in narrow lists, show what players call each item, creature and recipe (from your own game in the launcher, from Kiln's public asset API assets.kiln.nexus in Kilnwarden), with bigger icons on rarity tiles, phone layouts and nearby chests for Lock an object (thanks AlphaNovaLight).",
+          "area": "servers",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Restart settings and the Studio's Capture",
+          "text": "A \"(restart)\" setting in the in-game Mod Manager shows the value Apply saved instead of looking thrown away, and the modpack Studio's Capture names its profile and can take the settings of an installed copy of your pack (thanks AlphaNovaLight).",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Places, free beds, owned buffs and dropped orders",
+          "text": "Mods can name the game's place a player is in (Places, PlaceChangedEvent), give a bed only while it is free (Survivors.AssignBedIfFree), keep their own share of a buff (Abilities.GrantBuff), hear when a fight order is dropped (VillagerCombatChange.Refused) and ask factions without a throw (Factions.TryBetween) (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Notices in the game's own HUD, and quest XP lines",
+          "text": "Mods can show a notice as a line under the game's +XP line (NoticePlace.GameLine) or as a banner like LEVEL UP! (NoticePlace.Banner), and quest XP given while you talk to an NPC now shows its +XP line when the dialogue closes (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.34",
       "date": "2026-11-29",
       "title": "Saved world settings that stick, and Living Legends' next asks",

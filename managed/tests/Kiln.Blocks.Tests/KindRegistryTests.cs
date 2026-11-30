@@ -298,6 +298,10 @@ public sealed class KindCapabilityTests
     {
         var reported = new List<(string Name, CapabilityState State)>();
         var (was, report) = (KindCapabilities.BlocksAvailable, BlockCapabilities.Report);
+        // Require also reads the registry's own row: any test before this one that was Kiln.Blocks' first use in the binding
+        // (Factions.Between without kiln.npcai, for one) reported blocks.kinds off there, since no kiln.content is loaded in
+        // tests. A registry of this test's own, as Apply_refuses_the_selected_primary_when_its_reported_row_is_off has.
+        Capabilities.Reset();
         try
         {
             BlockCapabilities.Report = (name, row) => reported.Add((name, row.State));
@@ -314,6 +318,7 @@ public sealed class KindCapabilityTests
         finally
         {
             (KindCapabilities.BlocksAvailable, BlockCapabilities.Report) = (was, report);
+            Capabilities.Reset();
             KindCapabilities.Rearm();
         }
     }

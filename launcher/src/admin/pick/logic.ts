@@ -27,6 +27,11 @@ export interface PickOption<T = unknown> {
   tone?: string;
   /** what its picture is looked up by (an item's debug name); none: the neutral tile */
   icon?: string | null;
+  /** the name is only a guess made from a debug name (./names.tsx): drawn as one */
+  guess?: boolean;
+  /** what it also goes by, exactly (never shown as its name): its debug name, its registry id. Typed or pasted whole,
+   *  one of these is this entry, not a raw id beside it. */
+  aliases?: readonly string[];
   /** the row it was made from */
   data?: T;
 }
@@ -88,13 +93,23 @@ export function optionFor<O extends PickOption>(options: readonly O[], id: strin
   return options.find((o) => o.id.toLowerCase() === want) ?? null;
 }
 
-/** Exact ids take precedence. A shared display name needs an explicit choice from the list. */
+/** Exact ids take precedence, then names, then what an entry also goes by (its debug name). A name or an alias that
+ *  several entries share needs an explicit choice from the list. */
 export function exactPick<O extends PickOption>(options: readonly O[], text: string): O | "ambiguous" | null {
   const id = optionFor(options, text);
   if (id) return id;
   const name = fold(text);
   const matches = options.filter((o) => fold(o.name) === name);
-  return matches.length > 1 ? "ambiguous" : matches[0] ?? null;
+  if (matches.length) return matches.length > 1 ? "ambiguous" : matches[0];
+  const want = text.trim().toLowerCase();
+  const also = want ? options.filter((o) => o.aliases?.some((a) => a.toLowerCase() === want)) : [];
+  return also.length > 1 ? "ambiguous" : also[0] ?? null;
+}
+
+/** True when the text is exactly an entry of the list (its id, its name, or what it also goes by): nothing to offer
+ *  "as typed" beside it. */
+export function isExact(options: readonly PickOption[], text: string): boolean {
+  return exactPick(options, text) !== null;
 }
 
 // ---------------------------------------------------------------- the list's keys (the ARIA combobox pattern)
@@ -131,6 +146,74 @@ export function keyStep(s: ListState, key: string, count: number): { state: List
     default:
       return { state: s, action: "none", handled: false };
   }
+}
+
+// ---------------------------------------------------------------- where the open list goes
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Where the open list stands in the window (px, for `position: fixed`): under its box and at least `LIST_MIN_WIDTH`
+ *  wide, so a picker in a narrow column (a 300 px aside) still shows whole rows; moved left where it would leave the
+ *  window; above the box where there is little room below and more above; never taller than what fits. `top` is set
+ *  for a list below its box, `bottom` (from the window's foot) for one above it. On a phone-width window it is a
+ *  sheet: the window's whole width, from under the box to the window's foot. */
+export interface ListPlace {
+  sheet: boolean;
+  above: boolean;
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
+export const LIST_MIN_WIDTH = 360;
+export const LIST_MAX_HEIGHT = 360;
+/** A window this wide or narrower shows the list as a sheet. */
+export const SHEET_BELOW = 640;
+
+export function placeList(box: Box, view: { width: number; height: number }): ListPlace {
+  const sheet = view.width <= SHEET_BELOW;
+  const margin = 8;
+  const gap = sheet ? 6 : 4;
+  const width = sheet ? view.width : Math.min(Math.max(box.right - box.left, LIST_MIN_WIDTH), view.width - 2 * margin);
+  const left = sheet ? 0 : Math.max(margin, Math.min(box.left, view.width - margin - width));
+  const below = view.height - box.bottom - gap - (sheet ? 0 : margin);
+  const over = box.top - gap - margin;
+  const above = below < Math.min(220, LIST_MAX_HEIGHT) && over > below;
+  const room = Math.max(96, above ? over : below);
+  const maxHeight = sheet ? room : Math.min(LIST_MAX_HEIGHT, room);
+  return above
+    ? { sheet, above, left, width, bottom: view.height - box.top + gap, maxHeight }
+    : { sheet, above, left, width, top: box.bottom + gap, maxHeight };
+}
+
+/** True while a box can be seen: it overlaps every one of `clips` (the window and each box around it that scrolls or
+ *  cuts off what overflows it). A list whose box was scrolled away is not drawn: drawn on the body, it would float over
+ *  the page's head or foot with no box to belong to. */
+export function inView(box: Box, clips: readonly Box[]): boolean {
+  return clips.every((c) => box.right > c.left && box.left < c.right && box.bottom > c.top && box.top < c.bottom);
+}
+
+/** A node as far as listHost walks it (a DOM node; a plain object in the tests). */
+export interface HostNode {
+  parentNode: HostNode | null;
+  getAttribute?: (name: string) => string | null;
+}
+
+/** Where a picker's open list is drawn: in the modal dialog the picker is in (its element with aria-modal="true"),
+ *  else (null) on the page's body. While an aria-modal dialog is open, screen readers leave out everything outside it,
+ *  so a list on the body would be out of their reach (the options aria-activedescendant names); inside the dialog it
+ *  is still `position: fixed` (a dialog has no transform once it has opened), above the dialog's own content. */
+export function listHost<N extends HostNode>(from: N | null): N | null {
+  for (let n: HostNode | null = from; n; n = n.parentNode)
+    if (typeof n.getAttribute === "function" && n.getAttribute("aria-modal") === "true") return n as N;
+  return null;
 }
 
 // ---------------------------------------------------------------- raw ids

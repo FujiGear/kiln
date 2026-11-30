@@ -19,7 +19,8 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient()}>
       <HashRouter>
-        <div className="k-app" style={{ height: "100%", overflow: "auto" }}>
+        {/* a web host's page is as narrow as its window (a phone): not the launcher window's least size (.k-app) */}
+        <div className="k-app" style={{ height: "100%", overflow: "auto", minWidth: 0, minHeight: 0 }}>
           <Routes>
             <Route path="servers/:id/admin/*" element={<AdminRoutes />} />
             {/* as Kilnwarden mounts it: Configs is the server's own page in the launcher */}

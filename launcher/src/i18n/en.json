@@ -235,7 +235,9 @@
       "noInventories": "No inventories reported.",
       "slotsUsed": "{slots} slots used",
       "levelBadge": "Level {level}",
-      "equipped": "equipped"
+      "equipped": "equipped",
+      "giveWhat": "Give {count} × {item}",
+      "levelOwn": "item's own"
     },
     "connection": {
       "transportAuto": "Auto (TCP, then file bridge)",
@@ -351,7 +353,8 @@
       "baseHint": "The zone covers that base's box and moves when the base grows or shrinks; no centre or radius needed.",
       "noBase": "No: a sphere",
       "kindsLabel": "Open & use, loot and item moves cover",
-      "kindsHint": "Tick nothing for every kind of thing. Building and the other actions are not limited by this."
+      "kindsHint": "Tick nothing for every kind of thing. Building and the other actions are not limited by this.",
+      "orWhere": "or where a player stands:"
     },
     "history": {
       "waypointName": "Waypoint names: 1 to 40 characters.",
@@ -803,7 +806,8 @@
           "animal": "Animals",
           "villager": "Villagers",
           "misc": "Other creatures"
-        }
+        },
+        "emptyHint": "This server listed no creatures. A template name works with the # button."
       },
       "spot": {
         "button": "Pick on the map",
@@ -820,7 +824,9 @@
         "inWorld": "In the world",
         "seen": "Seen before",
         "add": "Add a player: search by name, or paste a SteamID64",
-        "open": "Open a player: search by name, or paste a SteamID64"
+        "open": "Open a player: search by name, or paste a SteamID64",
+        "emptyHint": "Players show here once they have been on the server. A SteamID64 works with the # button.",
+        "here": "Where a player stands"
       },
       "node": {
         "placeholder": "Search permission nodes",
@@ -853,6 +859,17 @@
           "WeaponGem": "Weapon gems",
           "ColorPalette": "Dyes"
         }
+      },
+      "name": {
+        "guess": "A readable guess made from the game's internal name: no display name is known for this one."
+      },
+      "typeHint": "By name. An id works too: paste it, or use the # button.",
+      "noneTitle": "No match for “{text}”",
+      "emptyTitle": "Nothing to choose from yet",
+      "emptyHint": "If you know the id, the # button takes it as it is.",
+      "noneClosed": "Nothing matches. Try another word.",
+      "team": {
+        "members": "{n} member(s)"
       }
     },
     "crashes": {
@@ -1292,7 +1309,9 @@
       "groupFormSub": "Up to {max} lines",
       "addLine": "Add a line",
       "groupSaved": "Group {name} saved",
-      "footHint": "Raids spawn at the target and go for the nearest player inside it (or close by). A raid that is not over after {minutes} minutes ends and takes its creatures away."
+      "footHint": "Raids spawn at the target and go for the nearest player inside it (or close by). A raid that is not over after {minutes} minutes ends and takes its creatures away.",
+      "lineN": "Line {n}",
+      "removeLine": "Remove line {n}"
     },
     "configs": {
       "empty": "(empty)",
@@ -1349,7 +1368,7 @@
       "pickPlaceholder": "Search entries by name",
       "anyOfCategory": "any item of category {category}",
       "languages": "Languages",
-      "debugHint": "The game's debug names; ids work too.",
+      "debugHint": "By the name players see or the game's own debug name; ids work too.",
       "lookEmpty": "Look something up",
       "lookEmptyHint": "Search above, then read and change its fields.",
       "readingName": "Reading {name}…",
@@ -1685,7 +1704,7 @@
       "lockSub": "Strangers are refused what you tick, before any zone.",
       "byEntity": "By entity id",
       "entity": "Entity",
-      "entityHint": "From the world chests view or the map.",
+      "entityHint": "Pick one of the world's chests below. For anything else (a chest a player built, a door, a prop) type its id: the server lists no such objects by place, the map and the world's chests show the id.",
       "template": "Template GUID",
       "position": "Position",
       "slots": "Only these slots",
@@ -1700,7 +1719,19 @@
       "chestLabelSub": "The game's own rename: players see it in the game.",
       "labelClears": "empty clears the name",
       "rename": "Rename",
-      "unavailable": "Bases cannot be read here"
+      "unavailable": "Bases cannot be read here",
+      "entityWhy": "This server can't list objects near a spot (its Kiln.Admin has no world_chests, or your role can't use it), so the id is typed. The map and the world's chests show it.",
+      "nearTitle": "World chests near",
+      "nearPlayer": "World chests near {name}",
+      "nearHint": "Pick a player or a spot: the world's chests within 64 m are listed.",
+      "nearNobody": "Nobody is in the world to look near.",
+      "nearLooking": "Looking…",
+      "nearNone": "No chest within 64 m of there.",
+      "nearChest": "Chest",
+      "nearNotLoaded": "not loaded",
+      "nearNotLoadedTip": "Nobody is near it, so it has no entity now: stand next to it and look again.",
+      "nearOpened": "opened",
+      "nearLooted": "looted"
     },
     "powers": {
       "title": "Powers",
@@ -6777,6 +6808,31 @@
       },
       "saveFailed": "The settings were not taken",
       "none": "This profile has no settings files yet. Play it once, change what you like, then capture.",
+      "from": "Capture reads the settings of the profile “{name}”: the pack is built from it.",
+      "playingCopyTitle": "You are playing a copy of this pack",
+      "playingCopy": "Your game has “{copy}” loaded, an installed copy of this pack. Settings you change while playing land in that copy, not in “{name}”. Take them from the copy below, or load “{name}” and play that.",
+      "copy": {
+        "one": "“{copy}”, an installed copy of this pack, has {count} settings file.",
+        "other": "“{copy}”, an installed copy of this pack, has {count} settings files."
+      },
+      "copyTest": {
+        "one": "The test instance “{copy}” has {count} settings file.",
+        "other": "The test instance “{copy}” has {count} settings files."
+      },
+      "takeHint": "Taking them copies them into “{name}”; files there that differ are kept in Kiln's backups folder.",
+      "take": "Take its settings",
+      "takeFailed": "The settings were not taken from the copy",
+      "taken": {
+        "one": "Took {count} settings file from “{copy}” into “{name}”",
+        "other": "Took {count} settings files from “{copy}” into “{name}”"
+      },
+      "kept": "The files they replaced are kept in {path}",
+      "read": {
+        "one": "Read {count} settings file from “{name}”",
+        "other": "Read {count} settings files from “{name}”"
+      },
+      "readNone": "“{name}” has no settings files yet",
+      "readNoneCopy": "An installed copy of this pack has some: take them from it below.",
       "refused": "can't travel: {why}",
       "wholeOnly": "travels as a whole file",
       "differs": {

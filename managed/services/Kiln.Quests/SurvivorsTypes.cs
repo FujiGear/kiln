@@ -88,7 +88,16 @@ public enum SurvivorCompletion
 /// <param name="BaseId">The base whose build zone holds its home; null when none.</param>
 /// <param name="Home">The point it lives around (set by Summon and by the game's summon tool); null when not in the world.</param>
 public sealed record SurvivorInfo(SurvivorId Id, string DebugName, bool Unlocked, ItemId SummonTool, EntityId Entity, EntityId Bed,
-    Guid? BaseId, WorldPosition? Home);
+    Guid? BaseId, WorldPosition? Home)
+{
+    /// <summary>A name for players, never null or empty (since 0.2.0-dev.31.35): made from <see cref="DebugName"/>
+    /// (<c>NPC_Workshop_Blacksmith_Assistant_01</c> is "Workshop Blacksmith Assistant"). The game's own name of the NPC is
+    /// <see cref="KnowledgeNpc.DisplayName"/> and <see cref="Survivor.DisplayName"/> (its roster entry has the name tag).</summary>
+    public string DisplayName => DisplayNames.Derived(DebugName, $"survivor_{Id.Value:x8}");
+    /// <summary>Where <see cref="DisplayName"/> comes from: always <see cref="DisplayNameSource.Derived"/> (the roster
+    /// read behind this type carries no name tag). Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNameSource.Derived;
+}
 
 /// <summary>The end of a survivor request. <see cref="Ok"/> only for Done and NoChange.</summary>
 /// <param name="Ok">Done or NoChange.</param>

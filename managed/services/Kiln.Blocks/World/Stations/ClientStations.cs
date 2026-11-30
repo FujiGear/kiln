@@ -333,11 +333,18 @@ public sealed record ClientStationInfo(EntityId Station, uint Workshop, uint Sel
     public bool IsRunning => State == StationState.Running;
 
     /// <summary>The workshop's name in the player's language ("Charcoal Kiln"), from the game's data
-    /// (<see cref="Stations.WorkshopName"/>); null until the names are read.</summary>
-    public string? DisplayName => Stations.WorkshopName(Workshop);
+    /// (<see cref="Stations.WorkshopName"/>); until the names are read (before 0.2.0-dev.31.35 that was null), a name made
+    /// from the workshop id ("Workshop 1a2b3c4d"). Never null or empty. <see cref="DisplayNameSource"/> says where it comes
+    /// from (<see cref="DisplayNameSource.Derived"/>: not known yet).</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    [System.Diagnostics.CodeAnalysis.NotNull]
+    public string? DisplayName => Stations.WorkshopLabel(Workshop, Stations.WorkshopName(Workshop), null).Name;
 
     /// <summary>The selected recipe's name (<see cref="Stations.RecipeName"/>); null without a recipe.</summary>
     public string? RecipeName => Stations.RecipeName(SelectedRecipe);
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Stations.WorkshopLabel(Workshop, Stations.WorkshopName(Workshop), null).Source;
 
     /// <summary>The station's id, workshop, state and time on one line.</summary>
     public override string ToString() =>

@@ -469,6 +469,8 @@ Kiln.PlaceOnceResult.Record.init -> void
 Kiln.PlacedProp
 Kiln.PlacedProp.<Clone>$() -> Kiln.PlacedProp!
 Kiln.PlacedProp.Deconstruct(out Kiln.EntityId Entity, out System.Guid Template, out string! TemplateName, out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out System.Numerics.Vector3 Scale, out uint ItemId, out Kiln.TemplateKind Kind, out Kiln.PropFlags Flags) -> void
+Kiln.PlacedProp.DisplayName.get -> string!
+Kiln.PlacedProp.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.PlacedProp.Entity.get -> Kiln.EntityId
 Kiln.PlacedProp.Entity.init -> void
 Kiln.PlacedProp.Equals(Kiln.PlacedProp? other) -> bool
@@ -545,6 +547,8 @@ Kiln.Schematic.this[int x, int y, int z].get -> Kiln.Voxel
 Kiln.SchematicProp
 Kiln.SchematicProp.<Clone>$() -> Kiln.SchematicProp!
 Kiln.SchematicProp.Deconstruct(out System.Guid Template, out string! Name, out System.Numerics.Vector3 Offset, out System.Numerics.Quaternion Rotation, out uint ItemId) -> void
+Kiln.SchematicProp.DisplayName.get -> string!
+Kiln.SchematicProp.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.SchematicProp.Equals(Kiln.SchematicProp? other) -> bool
 Kiln.SchematicProp.ItemId.get -> uint
 Kiln.SchematicProp.ItemId.init -> void

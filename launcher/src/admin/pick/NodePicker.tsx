@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { useT } from "../../i18n";
 import type { PermissionsModel } from "../types";
 import { EntityPicker } from "./EntityPicker";
+import { Tile } from "./icons";
 import type { PickOption } from "./logic";
 
 type NodeRow = NonNullable<PermissionsModel["nodes"]>[number];
@@ -22,6 +23,8 @@ export function nodeOptions(nodes: readonly NodeRow[], words: { everyNodeOf: (mo
   return out;
 }
 
+const icon = () => <Tile kind="node" size={32} />;
+
 export function NodePicker({ nodes, value, onChange, placeholder, id, "aria-label": aria }: { nodes: readonly NodeRow[]; value: string; onChange: (node: string) => void; placeholder?: string; id?: string; "aria-label"?: string }) {
   const t = useT();
   const options = useMemo(() => nodeOptions(nodes, { everyNodeOf: (mod) => t("admin.permissions.everyNodeOf", { mod }), everyNode: t("admin.permissions.everyNode") }), [nodes, t]);
@@ -33,6 +36,7 @@ export function NodePicker({ nodes, value, onChange, placeholder, id, "aria-labe
       onChange={(node) => onChange(node)}
       options={options}
       normalizeRaw={(s) => s.trim().toLowerCase() || null}
+      renderIcon={icon}
       placeholder={placeholder ?? t("admin.pick.node.placeholder")}
       rawPlaceholder={t("admin.pick.node.raw")}
     />

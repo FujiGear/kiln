@@ -8,13 +8,23 @@
 //   - the "#" button turns the picker into a plain id box ("Advanced: paste a raw id") and back;
 //   - where the server has no list at all (`unavailable`: an older Kiln.Admin, a role without the op) it is that plain
 //     box with a hint, as before the picker.
-// Looks: the design system's input and the suggestion list's classes (admin.css .ka-suggest), plus .ka-pick-*; only
-// the launcher's --k-* tokens, so a host's theme layer styles it.
-import { Hash, List as ListIcon } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+// A row is two lines: the name on top, always whole (a guessed name in its own style: ./names.tsx), and under it,
+// muted, the row's facts and its id. A debug name or an id is never the first line.
+// The open list is drawn on the page's body (a portal, `position: fixed`, ./logic.ts placeList), so it can be wider
+// than a picker in a narrow column and no scroll box clips it; in a modal dialog it is drawn inside the dialog instead
+// (./logic.ts listHost: screen readers keep to an open aria-modal dialog). It follows its box, and is not drawn while
+// the box is scrolled out of sight (./logic.ts inView). On a phone-width window it is a sheet from under the box to
+// the window's foot. It fades in and out (about 150 ms; none with reduced motion: a closed list then goes at
+// once, else it stays for its fade, no longer a listbox, hidden from the keyboard and screen readers), shows skeleton
+// rows while a search is on its way, and says what to do when it has nothing.
+// Looks: the design system's input, plus .ka-pick-* (admin.css); only the launcher's --k-* tokens, so a host's theme
+// layer styles it.
+import { Check, Hash, Inbox, List as ListIcon, Search, SearchX, X } from "lucide-react";
+import { cloneElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import { IconButton, TextInput, cx } from "../ui";
-import { exactPick, fold, groupOptions, keyStep, optionFor, pickOnBlur, rankOptions, type ListState, type PickOption, type PickTag } from "./logic";
+import { exactPick, groupOptions, inView, isExact, keyStep, listHost, optionFor, pickOnBlur, placeList, rankOptions, type Box, type HostNode, type ListPlace, type ListState, type PickOption, type PickTag } from "./logic";
 
 export interface EntityPickerProps<T = unknown> {
   /** the stored id ("": nothing chosen) */
@@ -41,9 +51,13 @@ export interface EntityPickerProps<T = unknown> {
   rawPlaceholder?: string;
   /** a raw id as it is stored (an item's "#123" as "123"); null: not an id here, nothing changes */
   normalizeRaw?: (text: string) => string | null;
+  /** the list is all there is (a team, a base, a player in the world): no raw id, no "#" button, no "use as typed" */
+  closed?: boolean;
   renderIcon?: (o: PickOption<T>) => ReactNode;
   /** rows shown at most; default 60 */
   limit?: number;
+  /** what the list says under "nothing to choose from" when it is empty before anything is typed */
+  emptyHint?: ReactNode;
   disabled?: boolean;
   id?: string;
   "aria-label"?: string;
@@ -61,6 +75,34 @@ export function PickTags({ tags }: { tags?: PickTag[] }) {
   return <span className="ka-pick-tags">{tags.map((g, i) => <span key={i} className={`k-badge k-tone-${g.tone ?? "idle"}`} title={g.title}>{g.label}</span>)}</span>;
 }
 
+// the layout effect where there is a window; a static render (the unit tests) has no layout to measure
+const useLayout = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Rows that stand for an answer on its way. */
+function SkeletonRows({ icons, n = 4 }: { icons: boolean; n?: number }) {
+  return (
+    <div className="ka-pick-skeletons" aria-hidden>
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="ka-pick-skel" style={{ animationDelay: `${i * 90}ms` }}>
+          {icons ? <span className="ka-pick-skel-tile" /> : null}
+          <span className="ka-pick-skel-text"><i style={{ width: `${46 + ((i * 17) % 30)}%` }} /><i style={{ width: `${28 + ((i * 23) % 26)}%` }} /></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What the list says when it has no rows: a glyph, what is the matter, and what to do. */
+function EmptyRows({ icon, title, hint }: { icon: ReactNode; title: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="ka-pick-empty">
+      <span className="ka-pick-empty-icon" aria-hidden>{icon}</span>
+      <span className="ka-pick-empty-text"><b>{title}</b>{hint ? <small>{hint}</small> : null}</span>
+    </div>
+  );
+}
+
 export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const t = useT();
   const auto = useId();
@@ -72,10 +114,21 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const [st, setSt] = useState<ListState>({ open: !!p.defaultOpen, at: p.defaultAt ?? -1 });
   // the plain id box's text while it is typed in (null: the stored id)
   const [rawText, setRawText] = useState<string | null>(null);
+  // where the open list stands in the window (null: not measured yet, or no window: it hangs under the box); `away`:
+  // its box is scrolled out of sight, so the list is not drawn
+  const [place, setPlace] = useState<(ListPlace & { away: boolean }) | null>(null);
+  // a closed list stays for its fade: what it showed last, and whether it is still fading
+  const [leaving, setLeaving] = useState(false);
+  const lastList = useRef<ReactElement | null>(null);
+  // the sheet's Close is the phone's Escape: the box's blur it causes drops the typed text instead of taking it
+  const dropTyped = useRef(false);
   const box = useRef<HTMLInputElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
   const selected = p.selected !== undefined ? p.selected : optionFor(p.options, p.value);
+  // a closed set takes no typed id at all
+  const normalizeRaw = p.closed ? () => null : p.normalizeRaw;
   const query = text ?? "";
   const tooShort = !!p.ranked && query.trim().length < (p.minChars ?? 0);
   const { rows, more } = useMemo(() => {
@@ -85,11 +138,11 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   }, [p.options, p.ranked, p.limit, query]);
   const flat = useMemo(() => rows.flatMap((g) => g.options), [rows]);
   const typed = query.trim();
-  const exact = !!typed && flat.some((o) => o.id.toLowerCase() === typed.toLowerCase() || fold(o.name) === fold(typed));
+  const exact = !!typed && isExact(flat, typed);
   // the raw-id row waits for a server search to answer (else it is the only row for a moment, and a click meant for a
   // hit takes the text instead)
   // a raw id this picker takes (a SteamID64 picker: 17 digits; an item picker: a number)
-  const typedRaw = typed ? (p.normalizeRaw ? p.normalizeRaw(typed) : typed) : null;
+  const typedRaw = typed ? (normalizeRaw ? normalizeRaw(typed) : typed) : null;
   const offerTyped = !!typed && !exact && !tooShort && !(p.ranked && p.loading) && typedRaw !== null;
   const count = flat.length + (offerTyped ? 1 : 0);
 
@@ -98,20 +151,57 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
     if (st.open && st.at >= 0) list.current?.querySelector<HTMLElement>(`[id="${id}-opt-${st.at}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [st, id]);
 
-  const done = () => { setText(null); setSt({ open: false, at: -1 }); p.onQuery?.(""); };
+  // the open list follows its box: measured when it opens (before it is painted), and then with every frame while it
+  // is open, so it stays with the box whatever moves it: the page scrolling, the window changing (a phone's keyboard
+  // coming up is the visual viewport growing smaller), or the page above it growing as its data arrives
+  const open = st.open && !(raw && !p.closed) && !p.unavailable;
+  useLayout(() => {
+    if (!open || typeof window === "undefined") { setPlace(null); return; }
+    // the boxes around the picker that cut off what leaves them (a scrolling page, a dialog's body): found once
+    const clipping: Element[] = [];
+    for (let a = frame.current?.parentElement ?? null; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      // (a box without a box of its own, `display: contents` or inline, cuts nothing off whatever its overflow says)
+      if ((cs.overflowX !== "visible" || cs.overflowY !== "visible") && cs.display !== "contents" && cs.display !== "inline") clipping.push(a);
+    }
+    const rect = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    const measure = () => {
+      const el = frame.current;
+      if (!el) return;
+      const box = rect(el.getBoundingClientRect());
+      const view = { width: window.innerWidth, height: window.visualViewport?.height ?? window.innerHeight };
+      const away = !inView(box, [{ left: 0, top: 0, right: view.width, bottom: view.height }, ...clipping.map((a) => rect(a.getBoundingClientRect()))]);
+      const next = { ...placeList(box, view), away };
+      setPlace((was) => (was && was.sheet === next.sheet && was.above === next.above && was.left === next.left && was.width === next.width && was.top === next.top && was.bottom === next.bottom && was.maxHeight === next.maxHeight && was.away === next.away ? was : next));
+      return next;
+    };
+    const first = measure();
+    // a sheet wants room: the box moves to the top of what scrolls (the list then has the rest of the window)
+    if (first?.sheet && frame.current && frame.current.getBoundingClientRect().top > 140) frame.current.scrollIntoView?.({ block: "start" });
+    let frameId = requestAnimationFrame(function follow() { measure(); frameId = requestAnimationFrame(follow); });
+    return () => cancelAnimationFrame(frameId);
+  }, [open]);
+
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => setLeaving(false), 130);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+  const fade = () => { if (st.open && !reducedMotion()) setLeaving(true); };
+  const done = () => { fade(); setText(null); setSt({ open: false, at: -1 }); p.onQuery?.(""); };
   const pick = (o: PickOption<T>) => { p.onChange(o.id, o); done(); };
   const takeRaw = (s: string) => {
-    const v = p.normalizeRaw ? p.normalizeRaw(s) : s.trim();
+    const v = normalizeRaw ? normalizeRaw(s) : s.trim();
     // not an id here: the text stays for the admin to finish or fix (Enter used to drop it without a word)
     if (v === null) return;
     if (v !== p.value) p.onChange(v);
     done();
   };
   const leave = () => {
-    if (text !== null) {
+    if (text !== null && !dropTyped.current) {
       const r = pickOnBlur(p.ranked ? flat : p.options, text, p.value);
       if (r.kind === "pick") p.onChange(r.option.id, r.option);
-      else if (r.kind === "raw") { const v = p.normalizeRaw ? p.normalizeRaw(r.id) : r.id; if (v !== null && v !== p.value) p.onChange(v); }
+      else if (r.kind === "raw") { const v = normalizeRaw ? normalizeRaw(r.id) : r.id; if (v !== null && v !== p.value) p.onChange(v); }
       else if (r.kind === "clear") p.onChange("");
     }
     done();
@@ -135,11 +225,12 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
       return takeRaw(typed);
     }
     if (r.action === "revert") return done();
+    if (!r.state.open) fade();
     setSt(r.state);
   };
 
   // ---- the plain id box: no list on this server, or the advanced mode
-  if (p.unavailable || raw) {
+  if (p.unavailable || (raw && !p.closed)) {
     return (
       <div className={cx("ka-picker", p.className)} data-mode="raw">
         <div className="ka-pick-box">
@@ -158,11 +249,80 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
 
   const shown = text ?? selected?.name ?? p.value;
   const unknown = !!p.value && !selected && !p.loading && p.options.length > 0 && !p.ranked;
+  const guessTitle = t("admin.pick.name.guess");
+  const current = (p.value ?? "").trim().toLowerCase();
+  const waiting = !!p.loading && !flat.length && !tooShort;
   let n = 0;
+  const listbox = st.open ? (
+    <div ref={list} id={listId} role="listbox" aria-label={p["aria-label"] ?? t("admin.pick.results")} aria-busy={p.loading || undefined}
+      className={cx("ka-pick-list", place?.sheet && "sheet", place?.away && "away")} data-placed={place ? "" : undefined} data-above={place?.above ? "" : undefined}
+      style={place ? { left: place.left, width: place.width, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight, height: place.sheet && !place.above ? place.maxHeight : undefined } : undefined}
+      // the list's own scroll bar and its gaps are not a way out of the box: the focus stays where the typing is
+      onMouseDown={(e) => e.preventDefault()}>
+      {place?.sheet ? (
+        <div className="ka-pick-sheethead">
+          <span>{p["aria-label"] ?? p.placeholder ?? t("admin.pick.results")}</span>
+          <button type="button" className="ka-pick-sheetclose" tabIndex={-1} aria-label={t("common.close")} onClick={() => { dropTyped.current = true; box.current?.blur(); dropTyped.current = false; done(); }}><X aria-hidden /></button>
+        </div>
+      ) : null}
+      {rows.map((g) => {
+        const opts = g.options.map((o) => {
+          const i = n++;
+          const sub = o.sub ?? o.id;
+          const isCurrent = !!current && o.id.toLowerCase() === current;
+          return (
+            <button key={`${o.id}\u0000${i}`} id={`${id}-opt-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === st.at} className={cx("ka-pick-row", i === st.at && "sel", isCurrent && "cur")}
+              onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
+              {p.renderIcon ? <span className="ka-pick-icon">{p.renderIcon(o)}</span> : null}
+              <span className="ka-pick-text">
+                <span className={cx("ka-pick-name", o.tone, o.guess && "ka-name-guess")} title={o.guess ? guessTitle : undefined}>{o.name}</span>
+                {o.tags?.length || sub !== o.name ? (
+                  <span className="ka-pick-meta">
+                    <PickTags tags={o.tags} />
+                    {sub !== o.name ? <small className="k-mono">{sub}</small> : null}
+                  </span>
+                ) : null}
+              </span>
+              {isCurrent ? <Check className="ka-pick-check" aria-hidden /> : null}
+            </button>
+          );
+        });
+        return g.name ? (
+          <div key={g.name} role="group" aria-label={g.name} className="ka-pick-group">
+            <div className="ka-pick-head" aria-hidden>{g.name}</div>
+            {opts}
+          </div>
+        ) : opts;
+      })}
+      {offerTyped ? (
+        <button id={`${id}-opt-${flat.length}`} type="button" role="option" tabIndex={-1} aria-selected={st.at === flat.length} className={cx("ka-pick-row ka-pick-typed", st.at === flat.length && "sel")}
+          onMouseDown={(e) => { e.preventDefault(); takeRaw(typed); }} onMouseEnter={() => setSt((s) => (s.at === flat.length ? s : { ...s, at: flat.length }))}>
+          <span className="ka-pick-icon"><Hash aria-hidden /></span>
+          <span className="ka-pick-text"><span className="ka-pick-name">{t("admin.pick.useTyped", { text: typed })}</span></span>
+        </button>
+      ) : null}
+      {tooShort ? <EmptyRows icon={<Search />} title={t("admin.pick.typeMore", { n: p.minChars ?? 0 })} hint={p.closed ? undefined : t("admin.pick.typeHint")} />
+        : waiting ? <><SkeletonRows icons={!!p.renderIcon} /><div className="k-sr-only" role="status">{p.ranked ? t("admin.pick.searching") : t("admin.pick.loading")}</div></>
+          : !flat.length ? (typed
+            ? <EmptyRows icon={<SearchX />} title={t("admin.pick.noneTitle", { text: typed })} hint={p.closed ? t("admin.pick.noneClosed") : t("admin.pick.none")} />
+            : <EmptyRows icon={<Inbox />} title={t("admin.pick.emptyTitle")} hint={p.emptyHint ?? (p.closed ? undefined : t("admin.pick.emptyHint"))} />)
+            : more > 0 ? <div className="ka-pick-note">{t("admin.pick.more", { n: more })}</div> : null}
+    </div>
+  ) : null;
+  if (listbox) lastList.current = listbox;
+  // the list that just closed, for the length of its fade: the same rows where they stood, no longer a list to anyone
+  const ghost = !listbox && leaving && lastList.current
+    ? cloneElement(lastList.current as ReactElement<Record<string, unknown>>, { ref: undefined, id: undefined, role: undefined, "aria-label": undefined, "aria-hidden": true, inert: "", className: `${(lastList.current.props as { className?: string }).className ?? ""} leaving` })
+    : null;
+  const drawn = listbox ?? ghost;
+  // on the page's body (or in the modal dialog the picker is in) once it is placed there; where there is no window (a
+  // static render) it hangs under the box
+  const onBody = !!drawn && (drawn.props as { "data-placed"?: string })["data-placed"] !== undefined && typeof document !== "undefined";
+  const host = onBody ? (listHost<HostNode>(frame.current) as HTMLElement | null) ?? document.body : null;
   return (
-    <div className={cx("ka-picker", p.className)} data-mode="list">
-      <div className="ka-pick-box">
-        {selected && p.renderIcon && text === null ? <span className="ka-pick-icon">{p.renderIcon(selected)}</span> : null}
+    <div className={cx("ka-picker", st.open && "open", p.className)} data-mode="list">
+      <div ref={frame} className="ka-pick-box">
+        {selected && p.renderIcon && text === null ? <span key={selected.id} className="ka-pick-icon ka-pick-chosen">{p.renderIcon(selected)}</span> : null}
         <TextInput
           ref={box}
           id={id}
@@ -174,7 +334,8 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           aria-haspopup="listbox"
           aria-activedescendant={st.open && st.at >= 0 ? `${id}-opt-${st.at}` : undefined}
           data-esc-clears={st.open ? "" : undefined}
-          className={cx(text === null && selected?.tone)}
+          className={cx(text === null && selected?.tone, text === null && selected?.guess && "ka-name-guess")}
+          title={text === null && selected?.guess ? guessTitle : undefined}
           value={shown}
           placeholder={p.placeholder}
           disabled={p.disabled}
@@ -186,45 +347,14 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
           onBlur={leave}
           onKeyDown={key}
         />
-        <IconButton size="s" className="ka-pick-mode" label={t("admin.pick.rawToggle")} icon={<Hash aria-hidden />} disabled={p.disabled}
-          onMouseDown={(e) => e.preventDefault()} onClick={() => { setRaw(true); done(); }} />
-      {st.open ? (
-        <div ref={list} id={listId} role="listbox" aria-label={p["aria-label"] ?? t("admin.pick.results")} className="ka-suggest ka-pick-list">
-          {rows.map((g) => {
-            const opts = g.options.map((o) => {
-              const i = n++;
-              return (
-                <button key={`${o.id}\u0000${i}`} id={`${id}-opt-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === st.at} className={i === st.at ? "sel" : ""}
-                  onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setSt((s) => (s.at === i ? s : { ...s, at: i }))}>
-                  {p.renderIcon ? <span className="ka-pick-icon">{p.renderIcon(o)}</span> : null}
-                  <span className={cx("ka-pick-name", o.tone)}>{o.name}</span>
-                  <PickTags tags={o.tags} />
-                  <small className="k-mono">{o.sub ?? o.id}</small>
-                </button>
-              );
-            });
-            return g.name ? (
-              <div key={g.name} role="group" aria-label={g.name} className="ka-pick-group">
-                <div className="ka-pick-head" aria-hidden>{g.name}</div>
-                {opts}
-              </div>
-            ) : opts;
-          })}
-          {offerTyped ? (
-            <button id={`${id}-opt-${flat.length}`} type="button" role="option" tabIndex={-1} aria-selected={st.at === flat.length} className={cx("ka-pick-typed", st.at === flat.length && "sel")}
-              onMouseDown={(e) => { e.preventDefault(); takeRaw(typed); }}>
-              <span>{t("admin.pick.useTyped", { text: typed })}</span>
-            </button>
-          ) : null}
-          {tooShort ? <div className="ka-pick-note">{t("admin.pick.typeMore", { n: p.minChars ?? 0 })}</div>
-            : p.loading && !flat.length ? <div className="ka-pick-note">{p.ranked ? t("admin.pick.searching") : t("admin.pick.loading")}</div>
-              : !flat.length ? <div className="ka-pick-note">{t("admin.pick.none")}</div>
-                : more > 0 ? <div className="ka-pick-note">{t("admin.pick.more", { n: more })}</div> : null}
-        </div>
-      ) : null}
+        {p.closed ? null : (
+          <IconButton size="s" className="ka-pick-mode" label={t("admin.pick.rawToggle")} icon={<Hash aria-hidden />} disabled={p.disabled}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => { setRaw(true); done(); }} />
+        )}
+        {drawn ? (host ? createPortal(drawn, host) : drawn) : null}
       </div>
       {p.value && text === null ? (
-        <div className="ka-pick-line">
+        <div key={p.value} className="ka-pick-line">
           {selected && (selected.sub ?? selected.id) !== selected.name ? <span className="ka-pick-id k-mono" title={selected.sub ?? selected.id}>{selected.sub ?? selected.id}</span> : null}
           {selected ? <PickTags tags={selected.tags} /> : null}
           {unknown ? <span className="k-hint">{t("admin.pick.notListed")}</span> : null}

@@ -363,7 +363,9 @@
     "applied": {
       "other": "已应用 {count} 项更改（进入世界后保存）"
     },
-    "saved": "{id} 已保存"
+    "saved": "{id} 已保存",
+    "saved_restart": "{id} 已保存，下次启动时生效",
+    "pending_restart": "已保存，下次启动时生效（当前运行值：{value}）。"
   },
   "configpage": {
     "caption": "设置"

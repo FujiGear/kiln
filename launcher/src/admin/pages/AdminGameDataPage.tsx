@@ -10,17 +10,27 @@ import { useT } from "../../i18n";
 import { NeedsOp, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
-import { GAMEDATA_SECTIONS, GameDataEntryPicker } from "../pick/EntryPicker";
+import { useCreatureRows } from "../pick/CreaturePicker";
+import { EntryIcon, GAMEDATA_SECTIONS, GameDataEntryPicker, gameDataHit, type GameDataRow as Hit } from "../pick/EntryPicker";
+import { Name, entryLabel, useGameNames } from "../pick/names";
 import { LiveInput, entryLeaves, gameDataSpec, sameValue, showValue } from "../pick/fields";
-import { Badge, Button, Card, EmptyState, JsonView, Page, PageHeader, Table, TextInput, confirm, toast, toastError, toastOk } from "../ui";
+import { Badge, Button, Card, EmptyState, JsonView, NameId, Page, PageHeader, Table, TextInput, confirm, toast, toastError, toastOk } from "../ui";
 
-interface Hit { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean }
 interface Field { path: string; type: string; value: unknown; writable: boolean; original: unknown }
 // template_fields returns null for original until the game records a layer on this field.
 const templateFieldChanged = (f: Field) => f.original != null && !sameValue(f.value, f.original);
 interface Status { ready: boolean; sections?: Record<string, { count: number; changed: number }> }
 
 const SECTIONS: readonly string[] = GAMEDATA_SECTIONS;
+
+/** A template can also have a name in the creature catalog. */
+function useEntryHit() {
+  const creatures = useCreatureRows();
+  return useMemo(() => {
+    const shown = new Map(creatures.rows.filter((c) => c.display).map((c) => [c.name.toLowerCase(), c.display!]));
+    return (h: Hit) => gameDataHit(h, h.section === "templates" ? shown.get(h.name.toLowerCase()) : undefined);
+  }, [creatures.rows]);
+}
 
 /** A value text as pack JSON: JSON when it parses (numbers, true, {"mul": 1.5}, ["Move"]), else a plain string. */
 function packValue(text: string): unknown {
@@ -40,6 +50,9 @@ function GameDataPage() {
   const browse = useAdminQuery<Hit[]>("gamedata_search", { section: only, q: "", limit: 200 }, { enabled: !!only, staleTime: 30_000 });
   const sec = status.data?.sections;
   const label = useCallback((s: string) => s, []);
+  const asHit = useEntryHit();
+  const game = useGameNames();
+  const shown = (h: Hit) => entryLabel(asHit(h), { game });
   return (
     <Page>
       <PageHeader title={t("admin.gameData.title")} sub={sec ? SECTIONS.filter((s) => sec[s]).map((s) => (sec[s].changed ? t("admin.gameData.sectionChanged", { section: s, count: sec[s].count, changed: sec[s].changed }) : t("admin.gameData.section", { section: s, count: sec[s].count }))).join(" · ") : t("admin.gameData.sub")} />
@@ -51,14 +64,14 @@ function GameDataPage() {
               <Choice aria-label={t("admin.gameData.sectionLabel")} value={only} onChange={setOnly} segmentedMax={8}
                 options={[{ value: "", label: t("admin.pick.entry.all") }, ...SECTIONS.map((s) => ({ value: s, label: s }))]} />
               <GameDataEntryPicker aria-label={t("admin.gameData.search")} only={only || null} label={label} placeholder={t("admin.gameData.pickPlaceholder")}
-                value={entry ? { kind: entry.section, name: entry.name } : null}
-                onChange={(ref, hit) => setEntry(ref ? { section: ref.kind, name: ref.name, id: hit?.id ?? "", guid: hit?.guid ?? null, modified: !!hit?.modified, clone: !!hit?.clone } : null)} />
+                value={entry ? { kind: entry.section, name: entry.name, hit: asHit(entry) } : null}
+                onChange={(ref, hit) => setEntry(ref ? { id: "", ...hit, section: ref.kind, name: ref.name } : null)} />
               {browse.error ? <div className="k-error-text">{browse.error.message}</div> : null}
               {only ? (
                 <Table aria-label={t("admin.gameData.entries")} rows={browse.data ?? []} rowKey={(h) => h.id} maxHeight={420} selectedKey={entry?.section === only ? entry.id : null} onRowClick={setEntry}
                   empty={<EmptyState title={t("admin.gameData.nothingFound")} hint={t("admin.gameData.nothingFoundHint")} />}
                   columns={[
-                    { key: "n", header: t("admin.gameData.entry"), render: (h) => <span>{h.name} {h.modified ? <Badge tone="ember">{t("admin.gameData.changed")}</Badge> : null} {h.clone ? <Badge tone="info">{t("admin.gameData.clone")}</Badge> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
+                    { key: "n", header: t("admin.gameData.entry"), render: (h) => <span className="ka-item-cell"><EntryIcon hit={{ kind: h.section, name: h.name }} size={30} /><NameId name={<><Name label={shown(h)} /> {h.modified ? <Badge tone="ember">{t("admin.gameData.changed")}</Badge> : null} {h.clone ? <Badge tone="info">{t("admin.gameData.clone")}</Badge> : null}</>} id={h.name} /></span>, sort: (a, b) => shown(a).name.localeCompare(shown(b).name) },
                     { key: "i", header: t("admin.items.colId"), width: "110px", render: (h) => <span className="k-mono">{h.id}</span> },
                   ]} />
               ) : <span className="k-hint">{t("admin.gameData.browseHint")}</span>}
@@ -74,6 +87,8 @@ function GameDataPage() {
 
 function EntryCard({ hit }: { hit: Hit }) {
   const t = useT();
+  const asHit = useEntryHit();
+  const game = useGameNames();
   const isTemplate = hit.section === "templates";
   const hasFields = useHasOp("template_fields");
   const typed = isTemplate && hasFields;
@@ -124,7 +139,14 @@ function EntryCard({ hit }: { hit: Hit }) {
   const changed = (f: Field) => (typed ? templateFieldChanged(f) : touched.has(f.path));
   const error = (typed ? fields.error : whole.error)?.message;
   return (
-    <Card title={hit.name} sub={`${hit.section}${hit.id ? ` · ${hit.id}` : ""}${hit.guid ? ` · ${hit.guid}` : ""}`}
+    <Card className="ka-entry" title={
+      <span className="ka-entry-head">
+        <EntryIcon hit={{ kind: hit.section, name: hit.name }} size={48} />
+        <span className="ka-entry-titles">
+          <span className="ka-entry-name"><Name label={entryLabel(asHit(hit), { game })} /></span>
+          <span className="ka-entry-sub"><span className="k-badge k-tone-ember">{hit.section}</span><span className="k-mono">{hit.name}</span>{hit.id ? <span className="k-mono">{hit.id}</span> : null}{hit.guid ? <span className="k-mono">{hit.guid}</span> : null}</span>
+        </span>
+      </span>}
       actions={canReset && (hit.modified || touched.size) ? <Button size="s" variant="ghost" loading={reset.isPending} title={t("admin.gameData.resetAllTip")} onClick={() => void resetAll()}>{t("admin.gameData.resetAll")}</Button> : null}>
       <div className="k-stack">
         {error ? <div className="k-error-text">{error}</div> : null}

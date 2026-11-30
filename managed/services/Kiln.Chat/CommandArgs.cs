@@ -160,7 +160,7 @@ public static class Arg
             if (info is null) continue;
             var tmpl = info.Template is { } g ? Spawn.Template(g) : null;
             list.Add(new SelectedEntity(id, info.Position, tmpl?.Name ?? info.TemplateName,
-                tmpl is { DisplayName.Length: > 0 } ? tmpl.DisplayName : null, tmpl?.Kind ?? TemplateKind.Unknown, null));
+                tmpl is { DisplayNameSource: not DisplayNameSource.Derived } ? tmpl.DisplayName : null, tmpl?.Kind ?? TemplateKind.Unknown, null));
         }
         return list;
     }

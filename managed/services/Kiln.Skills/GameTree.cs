@@ -315,7 +315,14 @@ public sealed class GameNodeDefinition
 /// that is not in a tree, and in a <see cref="GameTree.Define(GameNodeDefinition[])"/> report.</param>
 /// <param name="Error">Why the definition is refused; null when it is not.</param>
 public sealed record GameNodeInfo(Guid Guid, uint Id, string Name, string Owner, string Source, string State, int Index,
-    int LevelIndex, string? Error);
+    int LevelIndex, string? Error)
+{
+    /// <summary>The name players see for the node, never null or empty (since 0.2.0-dev.31.35): the game's text of its
+    /// name in the game's skill tree (a node copies its <c>Like</c> node's texts), else one made from <see cref="Name"/>.</summary>
+    public string DisplayName => DisplayNames.SkillNode(Id, Name).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.SkillNode(Id, Name).Source;
+}
 
 /// <summary>One step of <see cref="GameTree.Simulate"/>.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]

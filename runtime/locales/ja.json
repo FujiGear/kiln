@@ -363,7 +363,9 @@
     "applied": {
       "other": "{count} 件の変更を適用しました（ワールドの実行中に保存）"
     },
-    "saved": "{id}: 保存しました"
+    "saved": "{id}: 保存しました",
+    "saved_restart": "{id}: 保存しました。次回の起動から適用されます",
+    "pending_restart": "保存しました。次回の起動から適用されます（現在の値: {value}）。"
   },
   "configpage": {
     "caption": "設定"

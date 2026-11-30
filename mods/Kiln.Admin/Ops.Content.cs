@@ -34,31 +34,57 @@ internal static partial class Ops
             var reg = Content.Registry(ContentKindOf(req));
             return new JsonArray([.. reg.Fields.Select(f => (JsonNode)FieldJson(f))]);
         });
-        // {kind, q, limit?} -> entries whose name contains q (or whose id is q): [{id, name, modified}]
+        // {kind, q, limit?} -> entries whose debug name or display name contains q (or whose id is q):
+        // [{id, name, modified, display?, item?, icon?, rarity?, category?, gear?}]. Since 0.2.0-dev.31.35 an entry says
+        // what players call it (ContentHitJson): the admin pages never show a debug name as the name. An item and its loot
+        // data are found by the item's display name, a recipe by the display name of what it makes, and an entry whose
+        // display name is q comes first as one whose debug name is q does (ContentSearchRank).
         bridge.Register("content_search", req =>
         {
-            var reg = Content.Registry(ContentKindOf(req));
+            var kind = ContentKindOf(req);
+            var reg = Content.Registry(kind);
             var q = req["q"]?.GetValue<string>()?.Trim() ?? "";
             if (q.Length == 0) throw new AdminError("q required");
             var limit = req["limit"] is JsonValue lv && lv.TryGetValue<double>(out var l) ? (int)Math.Clamp(l, 1, 200) : 30;
+            // the kinds that stand for an item (an item, its loot data, a recipe: what it makes); a drop table stands for none
+            var named = (kind is ContentKind.Items or ContentKind.Loot or ContentKind.Recipes) && Items.Available;
+            var mod = named ? ModItemNames() : NoNames;
+            var recipes = named && kind == ContentKind.Recipes ? RecipeResultsOf(reg) : null;
+            var matchingItems = named ? ItemsCalled(q, mod) : [];
+            var outputs = recipes is null ? null : matchingItems.Select(i => i.Id.Value).ToHashSet();
             var hits = new List<ContentEntry>();
-            if (reg.Get(q) is { } exact) hits.Add(exact);
+            var seen = new HashSet<uint>();
+            void Add(ContentEntry e) { if (hits.Count < 400 && seen.Add(e.Id)) hits.Add(e); }
+            if (reg.Get(q) is { } exact) Add(exact);
             var n = reg.Count;
             for (var i = 0; i < n && hits.Count < 400; i++)
             {
                 var e = reg[i];
-                if (e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) && hits.All(h => h.Id != e.Id)) hits.Add(e);
+                if (e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (outputs is { Count: > 0 } && outputs.Contains(recipes!.ResultOf(e)))) Add(e);
             }
+            if (recipes is null)
+                foreach (var item in matchingItems)
+                {
+                    if (hits.Count >= 400) break;
+                    if (reg.Get(item.Id.Value) is { } e) Add(e);
+                }
+            ItemInfo? Subject(ContentEntry e) => !named ? null : recipes is null ? ContentSubject(kind, e) : ItemOf(new ItemId(recipes.ResultOf(e)));
             return new JsonArray([.. hits
-                .OrderBy(e => e.Name.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
-                .ThenBy(e => e.Name.Length).Take(limit)
-                .Select(e => (JsonNode)new JsonObject { ["id"] = $"0x{e.Id:x8}", ["name"] = e.Name, ["modified"] = e.Modified })]);
+                .Select(e => (Entry: e, Item: Subject(e)))
+                .OrderBy(x => ContentSearchRank(x.Entry.Name, x.Item is { } i ? ItemShownName(i, mod) : null, q))
+                .ThenBy(x => x.Entry.Name.Length).Take(limit)
+                .Select(x => (JsonNode)ContentHitJson(x.Entry.Id, x.Entry.Name, x.Entry.Modified, x.Item, mod))]);
         });
-        // {kind, entry} -> {id, name, guid, modified, fields[{path, type, writable, value, original, changed}], inputs/outputs | stacks}
+        // {kind, entry} -> {id, name, guid, modified, displayName, display?, item?, icon?, rarity?, category?, gear?,
+        // fields[{path, type, writable, value, original, changed}], inputs/outputs | stacks}; the stacks name their items
+        // (`display`, `id`: since 0.2.0-dev.31.35); displayName (ContentEntry.DisplayName, since 0.2.0-dev.31.35) is never
+        // empty, display only where the entry's item has a name
         bridge.Register("content_entry", req =>
         {
             var kind = ContentKindOf(req);
             var entry = ContentEntryOf(kind, req["entry"]?.GetValue<string>());
+            var mod = ModItemNames();
             var fields = new JsonArray();
             var schema = Content.Registry(kind).Fields;
             var stacks = kind == ContentKind.Drops ? entry.Stacks : null;
@@ -84,18 +110,24 @@ internal static partial class Ops
             var r = new JsonObject
             {
                 ["kind"] = kind.ToString().ToLowerInvariant(), ["id"] = $"0x{entry.Id:x8}", ["name"] = entry.Name,
-                ["guid"] = entry.Guid.ToString(), ["modified"] = entry.Modified, ["fields"] = fields,
+                ["guid"] = entry.Guid.ToString(), ["modified"] = entry.Modified, ["fields"] = fields, ["displayName"] = entry.DisplayName,
             };
+            AddContentSubject(r, ContentSubject(kind, entry), mod);
             if (kind == ContentKind.Recipes)
             {
-                r["inputs"] = RecipeStacksJson(entry.Inputs);
-                r["outputs"] = RecipeStacksJson(entry.Outputs);
+                r["inputs"] = RecipeStacksJson(entry.Inputs, mod);
+                r["outputs"] = RecipeStacksJson(entry.Outputs, mod);
             }
             else if (stacks is not null)
-                r["stacks"] = new JsonArray([.. stacks.Select((s, i) => (JsonNode)new JsonObject
+                r["stacks"] = new JsonArray([.. stacks.Select((s, i) =>
                 {
-                    ["index"] = i, ["item"] = s.Item.ToString(), ["name"] = Content.Items.Get(s.Item)?.Name, ["countMin"] = s.CountMin,
-                    ["countMax"] = s.CountMax, ["chance"] = Math.Round(s.Chance, 4), ["weight"] = Math.Round(s.Weight, 4), ["group"] = s.Group,
+                    var o = new JsonObject
+                    {
+                        ["index"] = i, ["item"] = s.Item.ToString(), ["id"] = s.Item.Value, ["name"] = Content.Items.Get(s.Item)?.Name, ["countMin"] = s.CountMin,
+                        ["countMax"] = s.CountMax, ["chance"] = Math.Round(s.Chance, 4), ["weight"] = Math.Round(s.Weight, 4), ["group"] = s.Group,
+                    };
+                    if (ItemOf(s.Item) is { } item && ItemShownName(item, mod) is { } shown) o["display"] = shown;
+                    return (JsonNode)o;
                 })]);
             return r;
         });
@@ -132,9 +164,10 @@ internal static partial class Ops
         bridge.Register("content_recipe", req =>
         {
             var entry = ContentEntryOf(ContentKind.Recipes, req["entry"]?.GetValue<string>());
+            var mod = ModItemNames();
             return new JsonObject
             {
-                ["inputs"] = RecipeStacksJson(entry.Inputs), ["outputs"] = RecipeStacksJson(entry.Outputs),
+                ["inputs"] = RecipeStacksJson(entry.Inputs, mod), ["outputs"] = RecipeStacksJson(entry.Outputs, mod),
                 ["durationSeconds"] = entry.CraftingDuration.TotalSeconds,
             };
         });
@@ -172,10 +205,116 @@ internal static partial class Ops
         return o;
     }
 
-    private static JsonArray RecipeStacksJson(IEnumerable<RecipeStack> s) => new([.. s.Select(x => (JsonNode)new JsonObject
+    private static JsonArray RecipeStacksJson(IEnumerable<RecipeStack> s, IReadOnlyDictionary<string, string> modNames) =>
+        new([.. s.Select(x => (JsonNode)RecipeStackJson(x, Content.Items.Get(x.Item)?.Name, ItemOf(x.Item), modNames))]);
+
+    /// <summary>One ingredient or result of a recipe: <c>{item ("0x..."), id, name (the debug name), display?, count,
+    /// category}</c>. <c>display</c> is what players call the item (<see cref="ItemShownName"/>); left out where nobody
+    /// has a name for it, and for "any item of a category".</summary>
+    internal static JsonObject RecipeStackJson(RecipeStack s, string? debugName, ItemInfo? item, IReadOnlyDictionary<string, string> modNames)
     {
-        ["item"] = x.Item.ToString(), ["name"] = Content.Items.Get(x.Item)?.Name, ["count"] = x.Count, ["category"] = x.Category,
-    })]);
+        var o = new JsonObject { ["item"] = s.Item.ToString(), ["id"] = s.Item.Value, ["name"] = debugName, ["count"] = s.Count, ["category"] = s.Category };
+        if (item is not null && ItemShownName(item, modNames) is { } shown) o["display"] = shown;
+        return o;
+    }
+
+    /// <summary>One content_search hit: <c>{id, name, modified}</c> as before, and for an entry that stands for an item
+    /// (<paramref name="subject"/>: an item or its loot data, itself; a recipe, its first result) what the admin pages
+    /// show it by (<see cref="AddContentSubject"/>).</summary>
+    internal static JsonObject ContentHitJson(uint id, string name, bool modified, ItemInfo? subject, IReadOnlyDictionary<string, string> modNames)
+    {
+        var o = new JsonObject { ["id"] = $"0x{id:x8}", ["name"] = name, ["modified"] = modified };
+        AddContentSubject(o, subject, modNames);
+        return o;
+    }
+
+    /// <summary>Adds what an entry's item is to a player: <c>display</c> (its name; left out where nobody has one, never
+    /// the debug name), <c>item</c> (its number: the key of a host's own game names), <c>icon</c> (its debug name: the
+    /// key of its icon), <c>rarity</c> and <c>category</c> (as item_search names them) and <c>gear: true</c>.</summary>
+    internal static void AddContentSubject(JsonObject o, ItemInfo? subject, IReadOnlyDictionary<string, string> modNames)
+    {
+        if (subject is null) return;
+        if (ItemShownName(subject, modNames) is { } shown) o["display"] = shown;
+        o["item"] = subject.Id.Value;
+        o["icon"] = subject.Name;
+        o["rarity"] = EnumName(subject.Rarity);
+        o["category"] = EnumName(subject.Category);
+        if (subject.IsGear) o["gear"] = true;
+    }
+
+    private static readonly Dictionary<string, string> NoNames = new(StringComparer.Ordinal);
+
+    /// <summary>Where a content_search hit stands: 0 when its debug name or the name players see is the text typed, 1 when
+    /// one starts with it, else 2 (it has it, or was found by its id). Whichever of the two names ranks better counts, so
+    /// "iron sword" puts the Iron Sword first although no debug name holds that text.</summary>
+    internal static int ContentSearchRank(string debug, string? shown, string q)
+    {
+        static int Of(string? s, string q) =>
+            s is null ? 3 : s.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : s.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+        return Math.Min(Of(debug, q), Of(shown, q));
+    }
+
+    /// <summary>First outputs of unmodified recipes. Code and registry edits can replace an output without changing
+    /// the pack generation or recipe count. While the entry is marked modified, read its current stacks.</summary>
+    internal sealed class RecipeResults
+    {
+        private readonly Dictionary<uint, uint> _original = [];
+
+        public uint ResultOf(ContentEntry e)
+        {
+            try { return ResultOf(e.Id, e.Modified, () => e.Outputs.FirstOrDefault().Item.Value); }
+            catch (Exception x) when (x is ArgumentException or KeyNotFoundException or InvalidOperationException)
+            {
+                return 0; // a recipe whose results cannot be read is still found by its debug name
+            }
+        }
+
+        internal uint ResultOf(uint recipe, bool modified, Func<uint> read)
+        {
+            if (modified)
+            {
+                _original.Remove(recipe);
+                return read();
+            }
+            if (!_original.TryGetValue(recipe, out var item)) _original[recipe] = item = read();
+            return item;
+        }
+    }
+
+    // tick thread only (the bridge's ops run there); read again when the registries were applied again (a world load, a
+    // pack reload) or hold another number of recipes (a mod's new ones)
+    private static (ulong Generation, int Count, RecipeResults Results)? _recipeResults;
+
+    private static RecipeResults RecipeResultsOf(ContentRegistry recipes)
+    {
+        var generation = Content.Status()?.Generation ?? 0;
+        var count = recipes.Count;
+        if (_recipeResults is { } c && c.Generation == generation && c.Count == count) return c.Results;
+        var results = new RecipeResults();
+        _recipeResults = (generation, count, results);
+        return results;
+    }
+
+    /// <summary>The item a registry entry stands for: an item entry and its loot data are the item itself (the entry's
+    /// id is the item's), a recipe its first result. Null for a drop table, and without kiln.items.</summary>
+    private static ItemInfo? ContentSubject(ContentKind kind, ContentEntry e)
+    {
+        try
+        {
+            return kind switch
+            {
+                ContentKind.Items or ContentKind.Loot => ItemOf(new ItemId(e.Id)),
+                ContentKind.Recipes => e.Outputs.FirstOrDefault() is { Item.IsNone: false } first ? ItemOf(first.Item) : null,
+                _ => null,
+            };
+        }
+        catch (Exception x) when (x is ArgumentException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;  // a recipe whose results cannot be read still lists by its debug name
+        }
+    }
+
+    private static ItemInfo? ItemOf(ItemId id) => Items.Available && !id.IsNone ? Items.Get(id) : null;
 
     /// <summary>Unknown fields and bad values are the operator's mistakes: send the message, no stack trace.</summary>
     private static JsonObject ContentErrors(Func<JsonObject> f)

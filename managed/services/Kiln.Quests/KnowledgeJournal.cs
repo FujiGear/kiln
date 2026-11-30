@@ -101,6 +101,17 @@ public sealed record JournalQuest(int Index, uint EntryId, uint NameTag, QuestSo
 {
     /// <summary>"quest:0x&lt;entryId&gt;".</summary>
     public string Name => $"quest:0x{EntryId:x8}";
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of
+    /// <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server, whose own data has no texts), else one made from <see cref="Name"/> ("Quest 0x8755c335"). <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits (the game's texts are read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.OfTag(NameTag, Name).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.OfTag(NameTag, Name).Source;
+    /// <summary>The name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, Name, null, language).Name;
+
     /// <summary>The quest's name, its source and type, whether it is a main quest, and the number of steps.</summary>
     public override string ToString() => $"{Name} {Source}/{Type}{(IsMain ? " main" : "")}, {Steps.Count} step(s)";
 }

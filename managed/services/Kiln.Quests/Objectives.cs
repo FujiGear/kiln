@@ -296,6 +296,8 @@ internal static class QuestObjectives
             QuestsInternals.Warn($"which NPC: {x.Message}");
         }
         var def = Dialogues.NpcOf(e.Npc, template);
+        // XP this line pays (a talk objective that completes a quest) is paid under the open menu (Living Legends #42)
+        using var at = QuestDialogueXp.UnderMenu(e.Action, e.LineId) ? QuestDialogueXp.Enter(e.PlayerEntity) : null;
         OnTalk(h, e.Npc, template, def, e.LineId, null);
         Dialogues.OnGameLine(h, e, def);
     }

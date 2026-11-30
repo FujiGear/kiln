@@ -76,6 +76,21 @@ public sealed record VoxelMaterial(int CellId, VoxelMaterialKind Kind, Guid Guid
 {
     /// <summary>The cell id, the name and the label.</summary>
     public override string ToString() => $"{CellId} {Name}" + (Label is null ? "" : $" ({Label})");
+
+    /// <summary>What players call the material, never null or empty (since 0.2.0-dev.31.35): <see cref="Label"/> (an
+    /// item's name) when there is one, else a name made from <see cref="Name"/> ("TerrainStone" is "Terrain Stone",
+    /// "Cell12" is "Cell 12"). <see cref="DisplayNameSource"/> says where it comes from.</summary>
+    public string DisplayName => Label is { Length: > 0 } l ? l
+        : Name.StartsWith("Cell", StringComparison.Ordinal) && int.TryParse(Name.AsSpan(4), out _) ? $"Cell {CellId}" : DisplayNames.Derived(Name, $"Cell {CellId}");
+
+    /// <summary>Where <see cref="DisplayName"/> comes from: the source of the labelling item's name, or
+    /// <see cref="DisplayNameSource.Derived"/> without a label. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Label is not { Length: > 0 } ? DisplayNameSource.Derived
+        : DisplayNames.Item((LabelSource == VoxelMaterialLabelSource.LootItem ? LootItem : PlacingItems.Count > 0 ? PlacingItems[0] : LootItem).Value, null).Source switch
+        {
+            DisplayNameSource.Derived => DisplayNameSource.Game,  // the label is a text the item's name was in: the game's
+            var s => s,
+        };
 }
 
 /// <summary>

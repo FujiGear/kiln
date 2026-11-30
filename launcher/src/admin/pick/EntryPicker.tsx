@@ -2,28 +2,60 @@
 // game data (templates, arsenals, sequences, buffs, perks, skills, item data: gamedata_search), found by name and
 // listed in groups by kind, instead of typing a name or an id. Every kind is searched at once (`only` narrows it to
 // one); a name or a 0x id typed as it is still opens that entry (the picker's raw id).
+// A row leads with the name players see (./names.tsx entryLabel: an item's name, a recipe's result's, a creature
+// template's; a marked guess where nobody has one), on a tile with the item's icon (a recipe shows what it makes) or
+// the kind's glyph; the debug name and the id are the small line.
 import { useMemo, useState } from "react";
 import { useAdminQuery, useHasOp } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
+import { useModItemNames } from "../common";
 import { useDebounced } from "../ui";
+import { useCreatureRows } from "./CreaturePicker";
 import { EntityPicker } from "./EntityPicker";
-import { ItemIcon } from "./icons";
+import { ItemIcon, Tile, tileEdge } from "./icons";
+import { categoryLabel, rarityTone, rarityWord } from "./ItemPicker";
 import type { PickOption, PickTag } from "./logic";
+import { entryLabel, useGameNames, type NameSources } from "./names";
 
-/** A search hit: content_search's `{id, name, modified}` with its kind, or gamedata_search's row (kind = section). */
+/** A search hit: content_search's `{id, name, modified}` with its kind, or gamedata_search's row (kind = section).
+ *  Since 0.2.0-dev.31.35 content_search also says what the entry is to a player (Ops.Content.cs AddContentSubject). */
 export interface EntryHit {
   kind: string;
   id: string;
+  /** the entry's debug name */
   name: string;
   modified?: boolean;
   /** game data: an entry a mod added */
   clone?: boolean;
   guid?: string | null;
+  /** the name players see: an item's, a recipe's first result's, a creature template's (the picker fills that one) */
+  display?: string | null;
+  /** the number of the item it stands for (an item or its loot data: itself; a recipe: its first result) */
+  item?: number | null;
+  /** that item's debug name: its icon's key */
+  icon?: string | null;
+  rarity?: string | null;
+  category?: string | null;
+  gear?: boolean;
+}
+
+/** A gamedata_search row. Older servers omit the display name. */
+export interface GameDataRow extends Omit<EntryHit, "kind"> {
+  section: string;
+  displayName?: string;
+  displayNameDerived?: boolean;
+}
+
+export function gameDataHit(row: GameDataRow, templateName?: string): EntryHit {
+  const display = templateName || row.display || (row.displayNameDerived ? undefined : row.displayName);
+  return { ...row, kind: row.section, display };
 }
 
 export interface EntryRef {
   kind: string;
   name: string;
+  /** the hit it was picked as (its display name, its icon), where it came from the list */
+  hit?: EntryHit;
 }
 
 export const CONTENT_KINDS = ["items", "recipes", "loot", "drops"] as const;
@@ -41,17 +73,37 @@ export function parseEntryKey(key: string, fallback: string, kinds: readonly str
   return { kind: fallback, name: s };
 }
 
-/** The hits as the picker lists them, in the order they came (the server's, kind by kind). */
-export function entryOptions(hits: readonly EntryHit[], label: (kind: string) => string): PickOption<EntryHit>[] {
-  return hits.map((h) => {
-    const tags: PickTag[] = [];
-    if (h.modified) tags.push({ label: tr("admin.gameData.changed"), tone: "ember" });
-    if (h.clone) tags.push({ label: tr("admin.gameData.clone"), tone: "info" });
-    return { id: entryKey(h.kind, h.name), name: h.name, sub: h.id, tags, group: label(h.kind), icon: h.kind === "items" ? h.name : null, keywords: h.guid ?? "", data: h };
-  });
+/** The debug name of the item whose icon an entry shows: its own for an item (or what the server says), a recipe's
+ *  first result's; none for the other kinds. */
+export const entryIcon = (h: Pick<EntryHit, "kind" | "name" | "icon">): string | null => h.icon ?? (h.kind === "items" ? h.name : null);
+
+/** One hit as the picker lists it: the name players see, the debug name and id in the small line, its facts. */
+export function entryOption(h: EntryHit, label: (kind: string) => string, src: NameSources = {}): PickOption<EntryHit> {
+  const shown = entryLabel(h, src);
+  const tags: PickTag[] = [];
+  if (h.category && !/^\d+$/.test(h.category)) tags.push({ label: categoryLabel(h.category) });
+  if (h.rarity && !/^\d+$/.test(h.rarity) && (h.gear || h.rarity !== "Common")) tags.push({ label: rarityWord(h.rarity), tone: h.rarity === "Common" ? "idle" : h.rarity === "Legendary" ? "gold" : "info" });
+  if (h.modified) tags.push({ label: tr("admin.gameData.changed"), tone: "ember" });
+  if (h.clone) tags.push({ label: tr("admin.gameData.clone"), tone: "info" });
+  return {
+    id: entryKey(h.kind, h.name), name: shown.name, guess: shown.guess, sub: h.id ? `${h.name} · ${h.id}` : h.name, tags, group: label(h.kind), tone: rarityTone(h.rarity),
+    icon: entryIcon(h), keywords: `${h.guid ?? ""} ${h.display ?? ""}`, aliases: h.id ? [h.name, h.id] : [h.name], data: h,
+  };
 }
 
-const icon = (o: PickOption<EntryHit>) => (o.data?.kind === "items" || o.id.startsWith("items/") ? <ItemIcon name={o.icon} size={24} /> : null);
+/** The hits as the picker lists them, in the order they came (the server's, kind by kind). */
+export function entryOptions(hits: readonly EntryHit[], label: (kind: string) => string, src: NameSources = {}): PickOption<EntryHit>[] {
+  return hits.map((h) => entryOption(h, label, src));
+}
+
+/** An entry's tile: the item's icon (its own, or the one a recipe makes), else the glyph of its kind. */
+export function EntryIcon({ hit, size = 38 }: { hit: Pick<EntryHit, "kind" | "name" | "icon" | "rarity" | "category">; size?: number }) {
+  const name = entryIcon(hit);
+  if (name) return <ItemIcon name={name} size={size} rarity={hit.rarity} category={hit.category ?? (hit.kind === "recipes" ? "recipes" : null)} />;
+  return <Tile size={size} kind={hit.kind} edge={tileEdge(hit.rarity)} />;
+}
+
+const icon = (o: PickOption<EntryHit>) => (o.data ? <EntryIcon hit={o.data} /> : null);
 
 interface Props {
   value: EntryRef | null;
@@ -66,10 +118,13 @@ interface Props {
 
 function View({ kinds, hits, has, loading, minChars, onText, value, onChange, only, label, ...rest }: Props & { kinds: readonly string[]; hits: EntryHit[]; has: boolean; loading: boolean; minChars: number; onText: (s: string) => void }) {
   const t = useT();
-  const options = useMemo(() => entryOptions(hits, label), [hits, label, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const game = useGameNames();
+  const mod = useModItemNames();
+  const options = useMemo(() => entryOptions(hits, label, { game, mod }), [hits, label, game, mod, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the stored entry: as it was picked; an entry opened by a typed name or id is only known by that
   const selected = useMemo<PickOption<EntryHit> | null>(
-    () => (value ? { id: entryKey(value.kind, value.name), name: value.name, sub: label(value.kind), icon: value.kind === "items" ? value.name : null } : null),
-    [value, label],
+    () => (value ? entryOption(value.hit ?? { kind: value.kind, id: "", name: value.name }, label, { game, mod }) : null),
+    [value, label, game, mod, t], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const fallback = only ?? value?.kind ?? kinds[0];
   return (
@@ -82,8 +137,8 @@ function View({ kinds, hits, has, loading, minChars, onText, value, onChange, on
       minChars={minChars}
       loading={loading}
       onQuery={onText}
-      onChange={(key, o) => onChange(o?.data ? { kind: o.data.kind, name: o.data.name } : parseEntryKey(key, fallback, kinds), o?.data)}
-      renderIcon={kinds.includes("items") ? icon : undefined}
+      onChange={(key, o) => onChange(o?.data ? { kind: o.data.kind, name: o.data.name, hit: o.data } : parseEntryKey(key, fallback, kinds), o?.data)}
+      renderIcon={icon}
       unavailable={!has}
       rawPlaceholder={t("admin.pick.entry.raw")}
     />
@@ -117,18 +172,20 @@ export function GameDataEntryPicker(p: Props) {
   const S = GAMEDATA_SECTIONS;
   const on = (k: string) => has && (!p.only || p.only === k);
   const limit = p.only ? 60 : 8;
-  type Row = { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean };
-  const r0 = useAdminQuery<Row[]>("gamedata_search", { section: S[0], q, limit }, { enabled: on(S[0]), staleTime: 30_000 });
-  const r1 = useAdminQuery<Row[]>("gamedata_search", { section: S[1], q, limit }, { enabled: on(S[1]), staleTime: 30_000 });
-  const r2 = useAdminQuery<Row[]>("gamedata_search", { section: S[2], q, limit }, { enabled: on(S[2]), staleTime: 30_000 });
-  const r3 = useAdminQuery<Row[]>("gamedata_search", { section: S[3], q, limit }, { enabled: on(S[3]), staleTime: 30_000 });
-  const r4 = useAdminQuery<Row[]>("gamedata_search", { section: S[4], q, limit }, { enabled: on(S[4]), staleTime: 30_000 });
-  const r5 = useAdminQuery<Row[]>("gamedata_search", { section: S[5], q, limit }, { enabled: on(S[5]), staleTime: 30_000 });
-  const r6 = useAdminQuery<Row[]>("gamedata_search", { section: S[6], q, limit }, { enabled: on(S[6]), staleTime: 30_000 });
+  const r0 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[0], q, limit }, { enabled: on(S[0]), staleTime: 30_000 });
+  const r1 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[1], q, limit }, { enabled: on(S[1]), staleTime: 30_000 });
+  const r2 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[2], q, limit }, { enabled: on(S[2]), staleTime: 30_000 });
+  const r3 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[3], q, limit }, { enabled: on(S[3]), staleTime: 30_000 });
+  const r4 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[4], q, limit }, { enabled: on(S[4]), staleTime: 30_000 });
+  const r5 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[5], q, limit }, { enabled: on(S[5]), staleTime: 30_000 });
+  const r6 = useAdminQuery<GameDataRow[]>("gamedata_search", { section: S[6], q, limit }, { enabled: on(S[6]), staleTime: 30_000 });
   const all = [r0, r1, r2, r3, r4, r5, r6];
+  // a template is a creature's: the creature catalog knows what players call it
+  const creatures = useCreatureRows();
+  const shown = useMemo(() => new Map(creatures.rows.filter((c) => c.display).map((c) => [c.name.toLowerCase(), c.display!])), [creatures.rows]);
   const hits = useMemo(
-    () => all.flatMap((r, i) => (on(S[i]) ? (r.data ?? []).map((h) => ({ kind: S[i] as string, id: h.id, name: h.name, guid: h.guid, modified: h.modified, clone: h.clone })) : [])),
-    [r0.data, r1.data, r2.data, r3.data, r4.data, r5.data, r6.data, p.only, has], // eslint-disable-line react-hooks/exhaustive-deps
+    () => all.flatMap((r, i) => (on(S[i]) ? (r.data ?? []).map((h) => gameDataHit(h, h.section === "templates" ? shown.get(h.name.toLowerCase()) : undefined)) : [])),
+    [r0.data, r1.data, r2.data, r3.data, r4.data, r5.data, r6.data, p.only, has, shown], // eslint-disable-line react-hooks/exhaustive-deps
   );
   return <View {...p} kinds={GAMEDATA_SECTIONS} hits={hits} has={has} minChars={0} onText={setText} loading={q !== text.trim() || all.some((r) => r.isFetching)} />;
 }
