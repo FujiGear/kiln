@@ -126,9 +126,19 @@ public sealed unsafe class CreativeEffectsIntegrationTests
     [Fact]
     public void EveryOptionalRuleBelongsToExactlyOneStableEffectGroup()
     {
-        // SkillCost (mod API 0.2.30) is no Creative effect: Creative never changes levels, skill points or unlocks.
+        // These opt-in rules are not Creative effects. Keep the existing preset and effect IDs unchanged:
+        // SkillCost never changes levels/unlocks through Creative; dev.32.2's placement waivers are mod choices.
+        string[] optIn = [nameof(PlayerRules.SkillCost), nameof(PlayerRules.IgnoreTooFarAway),
+            nameof(PlayerRules.IgnoreAreaOccupied), nameof(PlayerRules.IgnoreSurfaceAngle),
+            nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater)];
+        foreach (var name in optIn)
+        {
+            var property = typeof(PlayerRules).GetProperty(name)!;
+            Assert.Null(property.GetValue(PlayerRules.Creative));
+            Assert.Null(property.GetValue(PlayerRules.CreativeExtras));
+        }
         var fields = typeof(PlayerRules).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(f => f.Name)
-            .Where(n => n != nameof(PlayerRules.SkillCost)).Order().ToArray();
+            .Where(n => !optIn.Contains(n)).Order().ToArray();
         Assert.Equal(fields, CreativeEffects.All.SelectMany(e => e.Fields).Select(f => f.Name).Order().ToArray());
         Assert.Equal(Enumerable.Range(1, 22).Select(x => (byte)x), CreativeEffects.All.Select(e => e.Id));
     }

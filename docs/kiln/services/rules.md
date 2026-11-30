@@ -62,6 +62,11 @@ Every member is optional (null: no opinion).
 | `BuildOutsideBases` | switch | the player is "near a building zone" everywhere: the hammer's "Needs a Flame Altar nearby" goes, the cursor's "outside a building zone" is lifted (this also opens the game's own fly mode, whose gate is the same zone test) | server + client |
 | `IgnoreNoBuildZones` | switch | the game's no-build zones (points of interest, dungeons, altars) lifted | server + client |
 | `IgnoreEnemiesNearby` | switch | "enemies nearby" lifted | server + client |
+| `IgnoreTooFarAway` | switch | cursor reach refusal lifted (since 0.2.0-dev.32.2) | server + client |
+| `IgnoreAreaOccupied` | switch | occupied area refusal lifted, including the collider query (since 0.2.0-dev.32.2) | server + client |
+| `IgnoreSurfaceAngle` | switch | unsuitable surface angle refusal lifted (since 0.2.0-dev.32.2) | server + client |
+| `IgnoreTerrainMaterial` | switch | unsuitable terrain material refusal lifted (since 0.2.0-dev.32.2) | server + client |
+| `BuildInWater` | switch | cursor inside water refusal lifted (since 0.2.0-dev.32.2) | server + client |
 | `BuildInShroud` | switch | "inside the Shroud" lifted | server + client |
 | `IgnoreBasePermissions` | switch | "no permission" (other players' bases) lifted; only when the server's rules.json allows it | server + client |
 | `KeepBuildsOutsideBases` | switch | placements outside bases kept in the save (Kiln.Build's regions); default: with `BuildOutsideBases` | server |
@@ -110,6 +115,12 @@ session state: nothing is saved, so a restart starts from the game's rules.
 `RuleScope.Cylinder(center, r, minY, maxY)`, and `.Only(player)` on an area. Areas are checked against player
 positions four times a second.
 
+The five additional placement waivers apply to the next cursor evaluation. Bits for occupied area and surface angle
+can also come from the player's client; the server reapplies its effective rules after merging those reported flags
+(`rules.cursor_reported`). `rules.cursor_occupied` clears the collider result after the earlier cursor hook. Unrelated
+refusals remain. The Creative preset and its menu effects are unchanged: these five waivers are opt-in mod rules,
+not new grants for everyone using Creative.
+
 ### Other API
 - `Rules.Status()`: which hooks are installed on this build and side (`Flight`, `BuildingZone`, `Placement`, `Costs`,
   `Mining`, `ShroudTimer`, `Gliding`, `GlideSteer`, `CharacterFlight`, `NoClip`), with counters (`FlyAllowed`, `ZoneForced`, `CursorCleared`, `CostsScaled`,
@@ -147,7 +158,8 @@ could name a preset too (an item that applies one while held, a quest reward of 
 
 ### The server's limits: `<configDir>/rules.json`
 `allowFlyAnywhere`, `allowBuildOutsideBases`, `allowIgnoreNoBuildZones`, `allowIgnoreEnemiesNearby`,
-`allowBuildInShroud`, `allowIgnoreBasePermissions` (**false** by default: other players' bases stay theirs),
+`allowIgnoreTooFarAway`, `allowIgnoreAreaOccupied`, `allowIgnoreSurfaceAngle`, `allowIgnoreTerrainMaterial`,
+`allowBuildInWater` (all true; since 0.2.0-dev.32.2), `allowBuildInShroud`, `allowIgnoreBasePermissions` (**false** by default: other players' bases stay theirs),
 `allowInvulnerable`, `allowWater`, `minBuildCost`, `maxDigDamage`, `maxHealthFloor`, `maxStaminaFloor`, `maxManaFloor`,
 `allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s),
 `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),

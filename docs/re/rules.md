@@ -174,7 +174,7 @@ u32)`: `0x9e850` (the main checks), then bit 0 (invalid transform) from the acto
 - **Where Kiln hooks it (0.2.0-dev.31.13): `rules/CursorFlagsStored`, entry + `0xfa` (S `0x9fc1a`, C `0x29c0aa`), not the
   entry** [dis]. The function stores the flags with bit 12 decided (`mov [rbx], edx`, + `0xf8`) and every path passes the
   next instruction (`cmp byte [rdi+0x54], r15b; jne`: no branch before it jumps past it, the one `ret` is after it);
-  after it the game only ORs bit 8 into `[rbx]` (the collider query), which no rule waives. There `rbx` is the flags
+  after it the game only ORs bit 8 into `[rbx]` (the collider query; cleared by the later site since dev.32.2). There `rbx` is the flags
   pointer and `rsi` the cursor context (`mov rbx, rcx` / `mov rsi, rdx` at the entry, the only writes; rsi is the material
   check's `rcx` right before the store). kiln-rules clears the waived bits in `[rbx]`; the patch moves the cmp and the
   jne (10 bytes). Until 31.13 Kiln hooked the entry (a 5-byte jump installed when kiln-rules loads): Building Tools 0.34.0
@@ -190,10 +190,39 @@ u32)`: `0x9e850` (the main checks), then bit 0 (invalid transform) from the acto
 | 1 | CursorOutsideBuildingZone | `BuildOutsideBases` |
 | 2 | CursorInsideFogZone | `BuildInShroud` |
 | 4, 5 | CursorInside(Lenient/Strict)BuildInhibitorZone | `IgnoreNoBuildZones` |
+| 3 | CursorTooFarAway | `IgnoreTooFarAway` (since 0.2.0-dev.32.2) |
+| 8 | AreaOccupied | `IgnoreAreaOccupied` (since 0.2.0-dev.32.2) |
+| 10 | InvalidSurfaceNormal | `IgnoreSurfaceAngle` (since 0.2.0-dev.32.2) |
+| 11 | InvalidCursorVoxelMaterial | `IgnoreTerrainMaterial` (since 0.2.0-dev.32.2) |
+| 17 | CursorInsideWater | `BuildInWater` (since 0.2.0-dev.32.2) |
 | 9 | EnemiesNearby | `IgnoreEnemiesNearby` |
 | 12 | MissingMaterials | `BuildCost` 0 |
 | 14 | NoPermission | `IgnoreBasePermissions` (denied unless the server's rules.json allows it) |
-| others | invalid transform, too far, altar and water-source limits, occupied, normal, material, not unlocked, disabled, tame-animal limit, in water, save and factory budgets | never |
+| others | invalid transform, altar and water-source limits, not unlocked, disabled, tame-animal limit, save and factory budgets | never |
+
+#### Additional placement waivers (since 0.2.0-dev.32.2) **[dis] [cap]**
+Both pinned executables were read as data. The main checks (S `0x9e850`, C `0x29ad70`) start with
+`and [flags], 0xfffc9581`, preserving bits 8 and 10 from the client pre-pass. They set bit 3 at
+S `0x9ecb2`/`0x9efd2`, C `0x29b1d2`/`0x29b45d`; bit 11 at S `0x9ed11`/`0x9ed3b`,
+C `0x29b231`/`0x29b25b`; bit 17 at S `0x9ea1a`, C `0x29af3a`; and bit 8 at
+S `0x9ed1a`/`0x9f12b`/`0x9fa64`, C `0x29b23a`/`0x29b5bb`/`0x29bef4`. These precede the stored-flags hook.
+The client pre-pass (`0x2994d0`) sets bit 10 through `0x29c250(flags, 10, value)` at `0x299b5c`
+and derives bit 8 from it. The dedicated server has no local client pre-pass.
+
+Two more hook sites close the later paths:
+- `rules/CursorFlagsOccupied`, CursorFlags +`0x252` (S `0x9fd72`, C `0x29c202`): after the collider's
+  OR of bit 8 at +`0x24c`, where its branches meet. The moved seven bytes are `xor r8d,r8d; lea rcx,[rbp-0x60]`;
+  `rbx` still points to the flags and `rsi` to the cursor context. It does not overlap Unified Tweaks Live at +`0x27f`.
+- `rules/CursorReported` (S `0x9ded8`, C `0x298b58`): after the server cursor program merges the player's
+  ClientCursorInput primary/secondary flags (ClientPlayerInputData +`0x2f8`, flags +`0x70`/`0x74`). It ORs
+  bits 0, 10, 15 and 8 into ServerCursor +`0xc`/`0x10` after both CursorFlags calls. The moved instruction is
+  `mov rcx,[rbp+0x118]` (seven bytes); `rax` is ServerCursor and `rbp+0x520` the cursor context.
+  Captures `rules/cursor.primary`, `.secondary`, `.cctx` guard the layout. The effective **server** rules clear
+  waived flags here using server rules, not the client’s policy.
+
+The existing cursor host tests cover unrelated bits, per-player decisions, both new sites and unavailable sites;
+`rules_sigdb_test.py` resolves and disassembles both exes. Placement programs may have independent checks after the
+cursor; those were not proven in a real game.
 
 ### 2.2 What else a placement checks **[dec] [hyp]**
 `player_building_blueprints` (`0xc4410`): the cursor's error code must be 0 (2.1); with an undo storage it needs the
