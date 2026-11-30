@@ -31,6 +31,8 @@
 #include "kiln_progression.h"
 #include "../skills/kiln_skills.h"
 #include "progression.h"
+#include "progression_caches.h"
+#include "progression_internal.h"
 #include "gate_players.h"  // the Gate's playerState binder (lane G8)
 #include "services/kiln_world.h"
 
@@ -148,7 +150,8 @@ struct KnowEntry {
     uint8_t amount;
 };
 std::vector<KnowEntry> g_know;  // tick thread + program (read only after setup)
-std::atomic<uint32_t> g_level_cap{0}, g_per_level{0}, g_know_plus1{0};
+ProgressionCaches g_balance;
+std::atomic<uint32_t> g_know_plus1{0};
 
 void set_reason(const char* fmt, ...) {
     char buf[160];
@@ -372,7 +375,6 @@ void setup_world() {
         set_reason("the level cap / experience table did not read (cap %u, need(1) %u)", cap, need1);
         g_level_ok = false;
     }
-    g_level_cap = cap;
     // The tree: every node of the resource must be the node the game's lookup returns for its id.
     std::vector<KilnSkillNode> tree;
     if (g_skills_ok && !g_w.tree) {
@@ -425,7 +427,7 @@ void setup_world() {
             g_skills_ok = false;
         }
     }
-    g_per_level = per;
+    g_balance.initialize({cap, per});
     // Skill-point knowledge (GameKnowledgeResource.skillPoints) through the knowledge system the game's sum reads.
     std::vector<KnowEntry> know;
     if (g_know_ok && (!g_w.knowledge || !g_w.queue)) {
@@ -559,8 +561,9 @@ KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) 
     p.size = sizeof p;
     p.entity = e;
     p.step = step;
-    p.level_cap = g_level_cap;
-    p.points_per_level = g_per_level;
+    const auto balance = g_balance.values();
+    p.level_cap = balance.level_cap;
+    p.points_per_level = balance.per_level;
     if (g_level_ok && c.level && c.exp) {
         uint32_t* lv = attr_slot(c.level, L.attr_level, x.reg);
         uint32_t* xp = attr_slot(c.exp, L.attr_xp, x.reg);
@@ -596,7 +599,7 @@ KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) 
             const int64_t total = g_points_total(x.know, x.bal, p.level, e);
             if (total >= 0) {
                 p.points_total = static_cast<uint32_t>(total);
-                p.points_from_level = g_per_level * (p.level - 1);
+                p.points_from_level = balance.points_from_level(p.level);
                 p.points_from_knowledge = p.points_total >= p.points_from_level ? p.points_total - p.points_from_level : 0;
                 p.flags |= KILN_PROG_HAS_POINTS;
                 if (p.flags & KILN_PROG_HAS_SKILLS) {
@@ -716,10 +719,9 @@ bool set_attr(void* comp, uint32_t id, void* reg, uint32_t value) {
 
 void apply_level(Pending& q, const Comps& c, const Ctx& x) {
     KilnProgressionResult& r = q.res;
-    uint32_t level = q.req.value;
-    const uint32_t cap = g_level_cap.load();
-    if (level < 1) level = 1;
-    if (cap && level > cap) level = cap;
+    const auto balance = g_balance.values();
+    const uint32_t level = balance.clamp_level(q.req.value);
+    const uint32_t cap = balance.level_cap;
     uint32_t need = 0;
     if (!g_xp_for_level(level, x.bal, &need)) {
         r.status = KILN_ERR_INTERNAL;
@@ -1148,8 +1150,9 @@ KilnResult KILN_CALL t_status(KilnProgressionStatus* out) {
     s.events = g_events_ok;
     s.program = program_active();
     s.world = g_world_ok;
-    s.level_cap = g_level_cap;
-    s.points_per_level = g_per_level;
+    const auto balance = g_balance.values();
+    s.level_cap = balance.level_cap;
+    s.points_per_level = balance.per_level;
     s.knowledge_plus1 = g_know_plus1;
     s.submitted = g_submitted;
     s.applied = g_applied_n;
@@ -1340,7 +1343,7 @@ KilnResult KILN_CALL t_xp_for_level(uint32_t level, uint32_t* out_needed, uint32
     setup_world();
     if (!g_w.balancing) return KILN_ERR_UNAVAILABLE;
     if (!g_xp_for_level(level, g_w.balancing, out_needed)) return KILN_ERR_INTERNAL;
-    if (out_cap) *out_cap = g_level_cap;
+    if (out_cap) *out_cap = g_balance.values().level_cap;
     return KILN_OK;
 }
 
@@ -1532,6 +1535,26 @@ void main(const KilnApi* api, KilnOwner owner) {
         return;
     }
     api->register_service(owner, kstr(KILN_PROGRESSION_SERVICE), &kTable);
+    static const KilnProgressionInternalApi internal = {
+        {sizeof(KilnProgressionInternalApi), KILN_PROGRESSION_INTERNAL_VERSION}, &progression_balance_changed};
+    api->register_service(owner, kstr(KILN_PROGRESSION_INTERNAL_SERVICE), &internal);
+}
+
+void progression_balance_changed() {
+    if (!on_tick()) return;  // kiln.progression's caches belong to the server world
+    const uintptr_t world = g_api->server_world();
+    if (!world) return;
+    // Only the resident balance getters: do not force the world's full tree/knowledge setup from inside a content flush.
+    void* balancing = reinterpret_cast<void*>(g_api->singleton(world, kstr("BalancingRegistry")));
+    if (!balancing) return;
+    auto next = g_balance.values();
+    // These getters dereference the BalancingRegistry's resident table, exactly as setup_world does.
+    if ((F.level_cap && !g_u32_of(F.level_cap, balancing, &next.level_cap)) ||
+        (F.per_level && !g_u32_of(F.per_level, balancing, &next.per_level))) {
+        PW("resident balance refresh failed; the previous cache pair was retained");
+        return;
+    }
+    g_balance.refresh(next);
 }
 
 void ready() {
@@ -1586,8 +1609,8 @@ void pre(uint64_t step) {
         }
     }
     for (Pending& q : done) finish(q);
-    // Snapshot + events every 8 steps.
-    if (step % 8 != 0 || !W) return;
+    // Snapshot + events every 8 steps, or the next sample after a changed balance pair.
+    if (!W || !g_balance.sample_due(step)) return;
     for (KilnEntity e = 1; e <= 64; ++e) {
         if (!kiln::players::in_game(e)) {
             if (g_seen[e].valid || g_seen[e].skills) {
@@ -1621,6 +1644,7 @@ void session_end() {
         finish(p);
     }
     g_w = World{};
+    g_balance.reset();
     g_world_logged = false;
 }
 

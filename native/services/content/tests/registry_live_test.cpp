@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include "../content.h"
+#include "../../players/progression_internal.h"
 #include "services/kiln_gamedata.h"
 #include "../registry/formulas.h"
 #include "../registry/report.h"
@@ -226,6 +227,22 @@ bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, s
 }
 int g_gd_written = 0;  // gd_section_written calls: kiln.gamedata is told after every flush
 void gd_section_written() { ++g_gd_written; }
+#if KC_GAMEDATA
+// Reflection/path metadata is synthetic; effective-change detection in store.cpp and the internal table dispatch are real.
+bool gd_balance_progression_field(int32_t field) {
+    for (const auto& [key, slot] : g_gd_sections[KILN_GD_BALANCE].slots)
+        if (slot.field == field) return kiln::progression::balance_cache_field(key.second);
+    return false;
+}
+void gd_section_written(uint32_t section) {
+    if (section == KILN_GD_BALANCE) kiln::progression::notify_balance_changed(g_api);
+}
+std::string gd_slot_what(const Slot& s, std::string* field) {
+    *field = std::to_string(s.field);
+    return "synthetic gamedata " + std::to_string(s.id) + "." + *field;
+}
+std::string gd_layer_value(const Slot&, const uint8_t*) { return "synthetic gamedata value"; }
+#endif
 // The made-up skill tree (dev.32): two nodes' costs (u16) where kiln.gamedata's skills section has them, the regmap row's "costs",
 // in the gamedata-section fake above (the one writer, R2a's): skill nodes have no GUID, so they are found by their 32-bit id.
 constexpr uint32_t SKILL_NODE = 0x4475e8dd, ROOT_NODE = 0x8efcc472;

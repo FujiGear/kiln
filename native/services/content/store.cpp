@@ -901,12 +901,21 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         *error = b;
     }
     // What is in memory now, whatever happened.
+#if KC_GAMEDATA
+    bool balance_changed = false;
+#endif
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
     for (auto& it : dirty) {
         Slot& s = it->second;
         uint8_t now[kSlotBytes] = {};
-        if (rd(it->first, now, s.n)) std::memcpy(s.current, now, s.n);
+        if (rd(it->first, now, s.n)) {
+#if KC_GAMEDATA
+            if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0 && gd_balance_progression_field(s.field))
+                balance_changed = true;
+#endif
+            std::memcpy(s.current, now, s.n);
+        }
         s.dirty = false;
         if (max_stack && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_stack)
             guard_maybe(*max_stack, s.kind, s.original, s.current);
@@ -917,6 +926,10 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         }
     }
     if (!dirty.empty()) ++g_gen;
+#if KC_GAMEDATA
+    // All leaves have landed before consumers re-read the pair. No-op, failed and unrelated writes never notify.
+    if (balance_changed) gd_section_written(KILN_GD_BALANCE);
+#endif
     return done;
 }
 

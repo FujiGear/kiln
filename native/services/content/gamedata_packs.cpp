@@ -27,6 +27,7 @@
 
 #include "gamedata.h"
 #include "registry_entries.h"
+#include "../players/progression_internal.h"
 
 namespace kc {
 namespace gd {
@@ -1450,6 +1451,20 @@ bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, s
         if (sub0 && sub0->addr + ev->offset == header) g_touched[header] = e.id;
     }
     return true;
+}
+
+bool gd_balance_progression_field(int32_t field) {
+    return kiln::progression::balance_cache_field(slot_path(field));
+}
+
+void gd_section_written(uint32_t section) {
+    if (section != KILN_GD_BALANCE) return;
+    // Called once after the effective batch, including owner removal; a metadata-only/identical write does not reach here.
+    if (!kiln::progression::notify_balance_changed(g_api)) {
+        static bool warned = false;
+        if (!warned) LOGW("gamedata: balance cache refresh unavailable: no matching kiln.internal.progression");
+        warned = true;
+    }
 }
 
 void gd_section_written() {

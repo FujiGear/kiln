@@ -1312,7 +1312,10 @@ restores the client's own layers. Value-only changes with an unchanged generatio
 export (up to about 10 seconds), plus transport time and retries. This is eventual delivery, not a same-step activation barrier.
 
 This synchronization backend does **not** activate live balance registry rows: their schema/regmap timing remains restart/boot
-until the separate activation work. It also does not refresh XP, progression or initialized-item durability caches.
+until the separate activation work. Effective cap/per-level-point changes (including restoration and sync) refresh Kiln's own
+progression cache pair immediately and make its next snapshot sample recompute the breakdown. Identical values do not trigger
+refresh work. The game's cached XP requirement, copied Level maximum and initialized-item durability still need separate refresh
+work; this backend does not repair those caches.
 
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content

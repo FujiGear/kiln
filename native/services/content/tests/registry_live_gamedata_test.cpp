@@ -788,6 +788,70 @@ void balance_fresh(bool storage_bounds = false) {
     registry_live_world_begin();
     apply_registry_files({});  // the first pack application consumes the staged result; later calls are reloads
 }
+int balance_notifications = 0, balance_lookups = 0;
+KilnProgressionInternalApi balance_notify_table = {
+    {sizeof(KilnProgressionInternalApi), KILN_PROGRESSION_INTERNAL_VERSION}, [] { ++balance_notifications; }};
+const void* balance_service(KilnStr name, uint32_t version) {
+    if (std::string_view(name.ptr, name.len) != KILN_PROGRESSION_INTERNAL_SERVICE) return nullptr;
+    ++balance_lookups;
+    return version == KILN_PROGRESSION_INTERNAL_VERSION ? &balance_notify_table : nullptr;
+}
+void balance_progression_notification() {
+    balance_fresh();
+    KilnApi api{}; api.service = &balance_service;
+    const auto* previous = g_api;
+    struct Restore { const KilnApi* previous; ~Restore() { g_api = previous; } } restore{previous};
+    g_api = &api;
+    balance_notifications = balance_lookups = 0;
+    RegistryLiveReply reply;
+    const auto cap = begin_change(71, "old", balance_edit("levelCap", "60"));
+    registry_live_commit(71, cap, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && balance_notifications == 1, "changed level cap notifies progression once");
+    const auto points = begin_change(72, "old", balance_edit("skillPointsPerLevel", "5"));
+    registry_live_commit(72, points, &reply);
+    check(balance_notifications == 2, "changed per-level points notify once");
+    const auto same = begin_change(73, "old", balance_edit("skillPointsPerLevel", "5"));
+    registry_live_commit(73, same, &reply);
+    check(balance_notifications == 2 && balance_lookups == 2, "identical values do no notification or service lookup work");
+    registry_live_revert(73, same, &reply);
+    check(balance_notifications == 2, "removing an identical layer does no work");
+    const auto other = begin_change(74, "old", balance_edit("fogResistance.base", "20"));
+    registry_live_commit(74, other, &reply);
+    registry_live_revert(74, other, &reply);
+    check(balance_notifications == 2, "other balance rows do not notify progression");
+    registry_live_revert(72, points, &reply);
+    check(balance_notifications == 3, "per-level revert notifies");
+    registry_live_revert(71, cap, &reply);
+    check(balance_notifications == 4, "cap revert notifies");
+    // The sync owner's writes/removal take this same store flush, without the registry's additional bookkeeping seam.
+    auto& B = g_gd_sections[KILN_GD_BALANCE];
+    for (const auto& [path, value] : {std::pair{"playerLevelCap", 50u}, std::pair{"skillPointsPerLevel", 3u}}) {
+        const auto& slot = B.slots.at({BALANCE_ID, path});
+        store_put(99, 1000, slot.kind, slot.id, slot.field, -1, slot.addr, 4, reinterpret_cast<const uint8_t*>(&value), "server sync");
+    }
+    store_flush(nullptr);
+    check(balance_notifications == 5, "one complete two-field flush notifies once");
+    store_flush(nullptr);
+    check(balance_notifications == 5, "empty flush does no work");
+    store_drop_owner(99); store_flush(nullptr);
+    check(balance_notifications == 6, "sync owner removal notifies once");
+    // A failed physical write is not an effective change.
+    const auto& s = B.slots.at({BALANCE_ID, "playerLevelCap"});
+    uint32_t value = 55;
+    g_fail_addrs.insert(s.addr);
+    store_put(99, 1001, s.kind, s.id, s.field, -1, s.addr, 4, reinterpret_cast<const uint8_t*>(&value), "server sync");
+    store_flush(nullptr);
+    check(balance_notifications == 6, "failed write does not notify");
+    g_fail_addrs.clear(); store_drop_owner(99); store_flush(nullptr);
+    balance_notify_table.header.version++;
+    check(!kiln::progression::notify_balance_changed(&api), "wrong internal version is refused");
+    balance_notify_table.header.version--;
+    balance_notify_table.header.size = sizeof(KilnServiceHeader);
+    check(!kiln::progression::notify_balance_changed(&api), "short internal table is refused");
+    balance_notify_table.header.size = sizeof(KilnProgressionInternalApi);
+    check(!kiln::progression::notify_balance_changed(nullptr), "absent internal provider is safe");
+}
+
 void balance_all_scalar_rows_read_write_revert() {
     for (const auto& leaf : balance_scalars) {
         balance_fresh();
@@ -1015,6 +1079,7 @@ int main() {
     if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errs)) return 2;
     int failed = 0;
     const std::pair<const char*, void (*)()> tests[] = {
+        {"balance_progression_notification", balance_progression_notification},
         {"balance_all_scalar_rows_read_write_revert", balance_all_scalar_rows_read_write_revert},
         {"balance_scalar_set_add_mul", balance_scalar_set_add_mul},
         {"balance_scalar_storage_bounds", balance_scalar_storage_bounds},
