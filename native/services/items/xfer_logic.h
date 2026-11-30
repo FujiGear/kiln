@@ -62,12 +62,22 @@ inline int tx_why_text(const TxWhy& w, const char* const* names, int count, char
         case TxCheck::NoItems: return std::snprintf(out, cap, "its item registry word (tx[1]) is null");
         case TxCheck::NoRegistry: return std::snprintf(out, cap, "its entity storage has no component registry");
         case TxCheck::NullAccessor: return std::snprintf(out, cap, "its %s accessor word is null", acc);
-        case TxCheck::Accessor:
-            return std::snprintf(out, cap, "its %s accessor is not the world's %s component type", acc, acc);
+        case TxCheck::Accessor: return std::snprintf(out, cap, "its %s accessor is not the world's component type", acc);
         case TxCheck::Fault: return std::snprintf(out, cap, "reading it faulted");
     }
     return std::snprintf(out, cap, "unknown check");
 }
+
+// The status detail (status2.detail, Items.Transfers.Status().Detail, the items.transfer row) of hooks that a server-world
+// transaction turned off: the failed check (tx_why_text) in a sentence, whole in status2.detail's 160 bytes for every check
+// and accessor (review of jace-fix: five of the seven accessor checks were cut off). Returns what snprintf returns.
+#define KITEMS_BROKEN_DETAIL "the transfer hooks are off until a restart: a server-world transaction did not check out (%s)"
+inline int broken_detail(const TxWhy& w, const char* const* names, int count, char* out, size_t cap) {
+    char why[160 - (sizeof KITEMS_BROKEN_DETAIL - 3)];  // what is left of the 160 bytes for the check's words
+    tx_why_text(w, names, count, why, sizeof why);
+    return std::snprintf(out, cap, KITEMS_BROKEN_DETAIL, why);
+}
+#undef KITEMS_BROKEN_DETAIL
 
 // ---- the game's sort (gameplay/InventorySort, docs/re/items.md section 13) ----
 // The sort takes every stack off the inventory's Generic pages (not a player's action bars), orders and merges them,

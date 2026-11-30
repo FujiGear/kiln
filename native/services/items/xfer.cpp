@@ -142,7 +142,7 @@ std::atomic<bool> g_installed{false};
 bool g_install_failed = false;  // g_mu
 std::atomic<bool> g_broken{false};  // a server-world transaction did not match what the hook expects: pass through
 char g_detail[160] = "";         // g_mu
-char g_broken_why[120] = "";     // g_mu: the check that failed (set once, with g_broken)
+TxWhy g_broken_tx;               // g_mu: the check that failed (set once, with g_broken): the status detail (broken_detail)
 std::atomic<uint64_t> g_other_world{0};  // calls of another world (a hosting client's prediction) passed through
 
 // The game's sort (EMBER #1): its three mid hooks, all in or none (g_sort_on), installed with the transfer hooks.
@@ -213,12 +213,12 @@ TxWhy prepare(Call* c) {
 // says why, and Items.Transfers.Available follows (kiln.items' status: transfer_hooks 0).
 void break_hooks(const TxWhy& why) {
     if (g_broken.load(std::memory_order_acquire)) return;
-    char text[sizeof g_broken_why];
+    char text[120];
     tx_why_text(why, kAccNames, A_COUNT, text, sizeof text);
     {
         std::lock_guard lock(g_mu);
         if (g_broken.load(std::memory_order_relaxed)) return;
-        std::snprintf(g_broken_why, sizeof g_broken_why, "%s", text);
+        g_broken_tx = why;
         g_broken.store(true, std::memory_order_release);
     }
     items_log(KILN_LOG_WARN, "transfer hooks: the game's transaction does not match the layout kiln.items knows (%s); quick stack "
@@ -821,9 +821,7 @@ void xfer_status(KilnItemsStatus2* st) {
     st->transfers_canceled = g_canceled.load();
     // the sort keeps kept stacks where the sort hooks are (or can be) in, while the transfer hooks run
     if (E.transfer_ok && E.sort_ok && !broken && !g_sort_failed && !g_install_failed) st->reserved |= KILN_ITEMS_HAS_SORT_KEEP;
-    if (broken)
-        std::snprintf(st->detail, sizeof st->detail, "the transfer hooks pass through until a restart: a server-world transaction did not "
-                      "check out (%s)", g_broken_why);
+    if (broken) broken_detail(g_broken_tx, kAccNames, A_COUNT, st->detail, sizeof st->detail);
     else if (g_detail[0]) std::snprintf(st->detail, sizeof st->detail, "%s", g_detail);
     else if (g_sort_failed && E.transfer_ok) std::snprintf(st->detail, sizeof st->detail, "a sort ignores the keep rules: %s", g_sort_detail);
 }

@@ -54,6 +54,30 @@ void worlds() {
     check(why(TxCheck::Accessor, 9).find("? accessor") != std::string::npos, "an accessor index out of range reads ?");
 }
 
+// review of jace-fix: the status detail of hooks a server-world transaction turned off (Items.Transfers.Status().Detail, the
+// items.transfer row) is whole in status2.detail (159 characters and the NUL) for every check and every accessor the hooks
+// read; it was cut off for five of the seven accessors ("... is not the world's InventoryEmptyState compo")
+void details() {
+    // engine.cpp's kAccNames, in its order
+    const char* names[] = {"Fuel", "Inventory", "InventoryEmptyState", "InventorySetup", "ItemState", "OwnerRelationship", "SlotSelection"};
+    constexpr int count = static_cast<int>(std::size(names));
+    char out[sizeof(KilnItemsStatus2{}.detail)];
+    bool whole = true;
+    std::string worst;
+    for (TxCheck c : {TxCheck::NoSymbols, TxCheck::NoContext, TxCheck::NoJob, TxCheck::NoStorage, TxCheck::NoItems,
+                      TxCheck::NoRegistry, TxCheck::NullAccessor, TxCheck::Accessor, TxCheck::Fault})
+        for (int a = -1; a < count; ++a) {
+            const int n = broken_detail(TxWhy{c, a}, names, count, out, sizeof out);
+            const bool ok = n > 0 && static_cast<size_t>(n) < sizeof out && out[n - 1] == ')';
+            if (!ok && whole) worst = std::to_string(n) + " characters: " + out;
+            whole &= ok;
+        }
+    check(whole, ("every broken-hooks detail fits status2.detail whole" + (worst.empty() ? std::string() : " (" + worst + ")")).c_str());
+    broken_detail(TxWhy{TxCheck::Accessor, 2}, names, count, out, sizeof out);
+    check(std::string(out).find("InventoryEmptyState accessor") != std::string::npos && std::string(out).find("until a restart") != std::string::npos,
+          "the detail names the accessor and says the hooks are off until a restart");
+}
+
 void kinds() {
     check(kinds_cover_sort(0) && kinds_cover_sort(KILN_TRANSFER_ANY) && kinds_cover_sort(KILN_TRANSFER_SORT) &&
               kinds_cover_sort(KILN_TRANSFER_ANY | KILN_TRANSFER_SORT) && kinds_cover_sort(KILN_TRANSFER_QUICK_STACK | KILN_TRANSFER_SORT),
@@ -110,6 +134,7 @@ void puts() {
 
 int main() {
     worlds();
+    details();
     kinds();
     keeps();
     puts();
