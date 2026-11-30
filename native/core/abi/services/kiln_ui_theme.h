@@ -370,12 +370,15 @@ enum {
  * stick pictures are shared). Buttons are named by position, as the game names them: FACE_BOTTOM is A on Xbox, Cross on
  * PlayStation. Kiln's hint actions map: confirm FACE_BOTTOM, back FACE_RIGHT, alternate FACE_LEFT, search FACE_TOP,
  * previous section SHOULDER_LEFT, next SHOULDER_RIGHT, the triggers TRIGGER_*, move DPAD (or LEFT_STICK), scroll
- * RIGHT_STICK_VERTICAL, menu MENU, view VIEW. */
+ * RIGHT_STICK (the plain right stick, as plate 12 draws it; RIGHT_STICK_VERTICAL stays available), menu MENU, view VIEW.
+ * The families have the values of kiln_ui_widgets.h's KILN_UI_PAD_GLYPHS_XBOX / _PLAYSTATION / _SWITCH (the player's glyph
+ * setting); CURRENT (0, that header's AUTO) is the family the hints draw now. */
 enum {
-    KILN_UI_PAD_XBOX = 0,           /* xbox */
-    KILN_UI_PAD_PLAYSTATION = 1,    /* playstation */
-    KILN_UI_PAD_SWITCH = 2,         /* nintendoSwitch */
-    KILN_UI_PAD_FAMILY_COUNT = 3,
+    KILN_UI_PAD_CURRENT = 0,        /* the family the hints draw now (kiln.ui.widgets' input snapshot; Xbox until it is known) */
+    KILN_UI_PAD_XBOX = 1,           /* xbox (= KILN_UI_PAD_GLYPHS_XBOX) */
+    KILN_UI_PAD_PLAYSTATION = 2,    /* playstation (= KILN_UI_PAD_GLYPHS_PLAYSTATION) */
+    KILN_UI_PAD_SWITCH = 3,         /* nintendoSwitch (= KILN_UI_PAD_GLYPHS_SWITCH) */
+    KILN_UI_PAD_FAMILY_COUNT = 3,   /* the families: 1..3 */
 };
 enum {
     KILN_UI_PAD_FACE_BOTTOM = 0,    /* A / Cross */
@@ -472,8 +475,9 @@ typedef struct KilnUiThemeApi {
     /* status: what was read (KilnUiThemeStatus; set out->size first). Any thread. */
     KilnResult(KILN_CALL* status)(KilnUiThemeStatus* out);
 
-    /* pad_glyph: the game's picture of a controller button (KILN_UI_PAD_*) for a family (KILN_UI_PAD_XBOX...), as art
-     *   answers. Pictures several fields share are loaded once. Any thread. NOT_FOUND: no such family or button. */
+    /* pad_glyph: the game's picture of a controller button (KILN_UI_PAD_FACE_BOTTOM...) for a family (KILN_UI_PAD_XBOX...,
+     *   or KILN_UI_PAD_CURRENT for the family the hints draw now), as art answers. Pictures several fields share are loaded
+     *   once. Any thread; allocates nothing once a glyph was asked for. NOT_FOUND: no such family or button. */
     KilnResult(KILN_CALL* pad_glyph)(uint32_t family, uint32_t button, KilnUiArt* out);
 } KilnUiThemeApi;
 

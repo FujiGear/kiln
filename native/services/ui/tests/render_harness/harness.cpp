@@ -145,8 +145,8 @@ const std::vector<std::string> kExtraArt = {
 // glyph of every family, the extras.
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
-    for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
-        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.push_back(kui::art::pad_path(f, b));
+    for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
+        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.emplace_back(kui::art::pad_path(f, b));
     for (const std::string& p : kExtraArt) {
         const std::string field = p.substr(0, p.find('#'));
         if (std::find(v.begin(), v.end(), field) == v.end()) v.push_back(field);
@@ -657,7 +657,7 @@ int check() {
         int missing = 0, loading = 1;
         for (int i = 0; i < 800 && loading; ++i) {
             loading = missing = 0;
-            for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
+            for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
                 for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) {
                     const uint32_t st = pad(f, b).state;
                     loading += st == KILN_UI_ART_LOADING;
@@ -672,7 +672,14 @@ int check() {
         req(missing == 0 && loading == 0, b);
         KilnUiArt bad{};
         bad.size = sizeof bad;
-        req(T()->pad_glyph(KILN_UI_PAD_FAMILY_COUNT, 0, &bad) == KILN_ERR_NOT_FOUND, "no fourth pad family");
+        req(T()->pad_glyph(KILN_UI_PAD_FAMILY_COUNT + 1, 0, &bad) == KILN_ERR_NOT_FOUND, "no fourth pad family");
+        // CURRENT: Xbox until the widgets tell the theme, then their family
+        req(pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM).image == pad(KILN_UI_PAD_XBOX, KILN_UI_PAD_FACE_BOTTOM).image,
+            "the current family is Xbox until it is known");
+        kui::theme_set_pad_family(KILN_UI_PAD_PLAYSTATION);
+        req(pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM).image == pad(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_FACE_BOTTOM).image,
+            "then the family the widgets set");
+        kui::theme_set_pad_family(KILN_UI_PAD_XBOX);
         // shared pictures load once: Xbox's and PlayStation's d-pad are one image
         if (G().source == "game")
             req(pad(KILN_UI_PAD_XBOX, KILN_UI_PAD_DPAD).image == pad(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_DPAD).image,

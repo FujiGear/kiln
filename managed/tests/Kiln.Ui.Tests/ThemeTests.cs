@@ -179,7 +179,7 @@ public sealed unsafe class ThemeTests : IDisposable
     private static int PadGlyph(uint family, uint button, ThemeNative.Art* a)
     {
         if (!_quiet) Calls.Add($"pad {family} {button}");
-        if (family >= 3 || button >= 25) return 2;
+        if (family > 3 || button >= 25) return 2;
         a->State = 2;
         a->Image = 7000 + family * 100 + button;
         a->Width = a->Height = 64;
@@ -215,7 +215,9 @@ public sealed unsafe class ThemeTests : IDisposable
         Assert.Equal(50, Enum.GetValues<UiArt>().Length);
         Assert.Equal(49, (int)UiArt.Attention);
         Assert.Equal(18, Enum.GetValues<UiSound>().Length);
-        Assert.Equal(3, Enum.GetValues<UiPadFamily>().Length);
+        Assert.Equal(4, Enum.GetValues<UiPadFamily>().Length);
+        Assert.Equal(1, (int)UiPadFamily.Xbox);    // kiln.ui.widgets' KILN_UI_PAD_GLYPHS_XBOX
+        Assert.Equal(3, (int)UiPadFamily.Switch);
         Assert.Equal(25, Enum.GetValues<UiPadButton>().Length);
         Assert.Equal(24, (int)UiPadButton.RightStickHorizontal);
         Assert.Equal(32u, (uint)GameTextStyle.UiScreenTitle);
@@ -376,8 +378,8 @@ public sealed unsafe class ThemeTests : IDisposable
         var lb = UiGameLook.PadGlyph(UiPadFamily.PlayStation, UiPadButton.ShoulderLeft)!;
         Assert.Equal(UiArtState.Ready, lb.State);
         Assert.Equal((64, 64), (lb.Width, lb.Height));
-        Assert.Contains("pad 1 4", Calls);
-        Assert.Null(UiGameLook.PadGlyph((UiPadFamily)3, UiPadButton.FaceBottom));
+        Assert.Contains("pad 2 4", Calls);
+        Assert.Null(UiGameLook.PadGlyph((UiPadFamily)4, UiPadButton.FaceBottom));
     }
 
     // Pages read tokens, the scale and art every frame: in a steady state that allocates nothing.

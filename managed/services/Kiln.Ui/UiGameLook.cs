@@ -625,12 +625,14 @@ public enum UiSound
 [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public enum UiPadFamily
 {
+    /// <summary>The family Kiln's hints draw now (the last controller and the player's glyph setting); Xbox until known.</summary>
+    Current = 0,
     /// <summary>Xbox: A, B, X, Y, LB, RB.</summary>
-    Xbox = 0,
+    Xbox = 1,
     /// <summary>PlayStation: Cross, Circle, Square, Triangle, L1, R1.</summary>
-    PlayStation = 1,
+    PlayStation = 2,
     /// <summary>Nintendo Switch.</summary>
-    Switch = 2,
+    Switch = 3,
 }
 
 /// <summary>A controller button by its position, as the game names them (<see cref="UiGameLook.PadGlyph"/>).</summary>
@@ -792,9 +794,9 @@ public static unsafe class UiGameLook
     {
         var table = ThemeNative.T;
         if (table == null || table->Header.Size < (uint)sizeof(ThemeNative.Table) || table->GetPadGlyph == null) return null;
-        if ((uint)family >= 3 || (uint)button >= 25) return null;
+        if ((uint)family > 3 || (uint)button >= 25) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
-        var i = (int)family * 25 + (int)button;
+        var i = (int)family * 25 + (int)button;  // Current has slots of its own: it can change family
         return table->GetPadGlyph((uint)family, (uint)button, &a) == 0 ? Cached(ref PadCache[i], a, PadNames[i]) : null;
     }
 
@@ -833,8 +835,8 @@ public static unsafe class UiGameLook
     // every frame allocates nothing. Reference writes are atomic: a race makes an equal object twice, nothing worse.
     private static readonly UiGameArt?[] ArtCache = new UiGameArt?[Enum.GetValues<UiArt>().Length];
     private static readonly string[] ArtNames = Enum.GetNames<UiArt>();
-    private static readonly UiGameArt?[] PadCache = new UiGameArt?[3 * 25];
-    private static readonly string[] PadNames = Enumerable.Range(0, 3 * 25)
+    private static readonly UiGameArt?[] PadCache = new UiGameArt?[4 * 25];
+    private static readonly string[] PadNames = Enumerable.Range(0, 4 * 25)
         .Select(i => $"{(UiPadFamily)(i / 25)}.{(UiPadButton)(i % 25)}").ToArray();
     private static readonly Dictionary<string, UiGameArt> PathCache = new(StringComparer.Ordinal);
 
