@@ -434,3 +434,18 @@ enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Set
 
 ## SlotButton `0.2.12` — A mouse button on a slot.
 enum: Left, Right, Pad `0.2.14`
+
+## SlotClick `0.2.12` — A click on a slot the game drew.
+- `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
+- `Button { get; init; } -> SlotButton` — The button that was pressed.
+- `Holder { get; } -> EntityId` — The entity whose inventory holds the slot (the player, a chest), when the game's models said.
+- `Item { get; } -> ItemId` — The item in the slot (`VisibleSlot.Item`); 0 for an empty slot.
+- `ItemEntity { get; } -> EntityId` — The item entity (weapons, tools, armour, cans).
+- `Level { get; } -> int` `0.2.14` — The item's level as the game drew the slot (`VisibleSlot.Level`).
+- `Modifiers { get; init; } -> SlotModifiers` — The modifier keys held with it.
+- `Pad { get; init; } -> KeyChord?` `0.2.14` — The controller chord pressed, for a `SlotClickOptions.Pad` click (`SlotButton.Pad`); null for a mouse click.
+- `Pointer { get; init; } -> Vector2?` `0.2.13` — Where the button went down, in the overlay's pixels: the space `UiDraw` draws in and `UiDraw.Pointer` reports, with...
+- `Rarity { get; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (`VisibleSlot.Rarity`).
+- `Screen { get; init; } -> GameScreen` — The game screen the click was on.
+- `Slot { get; init; } -> VisibleSlot` — The slot that was clicked, as the game drew it.
+- `Taken { get; init; } -> bool` — True when Kiln kept the press from the game (`SlotClickOptions.Take`).
