@@ -9,6 +9,7 @@ generated [../status.generated.md](../status.generated.md); what has no API yet 
 | [mdk.md](mdk.md) | The MDK: `dotnet new kiln-mod`, Kiln.Sdk, build, deploy, pack, local NuGet feed |
 | [baked.md](baked.md) | Definitions baked at build: quests, game-tree nodes, VFX and materials a mod defines in code, there at the first start |
 | [manifest.md](manifest.md) | `kiln.mod.json` v2: fields, version ranges, dependencies, load order, exports, sides |
+| [mod-icons.md](mod-icons.md) | Mod icons for every framework: `mod-icon.png`, the picture's spec, the default emblems |
 | [lifecycle.md](lifecycle.md) | Mod and server lifecycle events, the `Mods` API, inter-mod messages, hot reload |
 | [testing.md](testing.md) | Kiln.Testing: `[KilnTest]` methods that run inside the server |
 | [unit-tests.md](unit-tests.md) | Kiln.TestKit: a mod under dotnet test with no game, dotnet new kiln-unit-test, [KilnTest] methods as xunit tests, what is real offline |

@@ -84,6 +84,11 @@ internal sealed record CatalogMod
 
     /// <summary>Lower-case name, id and engine, for the search box.</summary>
     public string SearchText { get; init; } = "";
+
+    /// <summary>The mod's picture (<see cref="ModIcons.For"/> over <see cref="Engine"/> and <see cref="Folder"/>): its own
+    /// icon, or its engine's default emblem. Read with the rest of the row, off the render thread; null only in a row made
+    /// by hand (tests, the preview), which the pages draw with <see cref="ModIcons.Default"/>.</summary>
+    public ModIcon? Icon { get; init; }
 }
 
 /// <summary>One engine (a group of mods).</summary>
@@ -698,6 +703,8 @@ internal static class ModCatalog
             all.AddRange(mods);
         }
         UniqueKeys(all);
+        for (var i = 0; i < all.Count; i++)
+            all[i] = all[i] with { Icon = IconOf(all[i]) };
         string? profileLine = profile.Mode switch
         {
             "no-mods" => KilnText.T("catalog.profile.no_mods"),
@@ -715,6 +722,13 @@ internal static class ModCatalog
     }
 
     private static long _version;
+
+    /// <summary>A row's picture; its engine's emblem when its icon cannot be read.</summary>
+    internal static ModIcon IconOf(CatalogMod m)
+    {
+        try { return ModIcons.For(m.Engine, m.Folder); }
+        catch (Exception) { return ModIcons.Default(m.Engine); }
+    }
 
     /// <summary>Gives each row its own <see cref="ModManagerLogic.KeyOf"/>: the mod manager's ImGui ids and its selection
     /// are made from it, and two rows with one ImGui id raise ImGui's "conflicting ID" popup and cannot be chosen apart.

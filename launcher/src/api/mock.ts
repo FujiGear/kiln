@@ -1632,6 +1632,7 @@ const handlers: Record<string, Handler> = {
   // library
   library_list: (a) => clone(a.kind ? library.filter((l) => l.kind === a.kind) : library),
   library_detect: (a) => detect(S(a.path)),
+  library_icon: () => null,
   library_import: (a) => {
     const paths = (a.paths as string[]) ?? [];
     if (!paths.length) reject("invalid_argument", "Nothing to import.");

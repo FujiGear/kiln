@@ -31,6 +31,7 @@ import { otherVersions, rollBack, rollbackTargets } from "../../shell/rollback";
 import { NONE, all as selectAll, ownerOf, pick as pickSelected, pruneSelection, range as selectRange, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
 import type { useMods } from "../../shell/useMods";
 import { withDropin } from "../profiles/dropins";
+import { ModIcon, iconRef } from "../../shell/modIcons";
 import { Badge, Button, ConfirmDanger, FlameToggle, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
 import { useT } from "../../i18n";
 
@@ -332,6 +333,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {r.found ? <span className="k-mod-place" aria-hidden title={t("mods.list.inGameFolder")} /> : (
                 <FlameToggle asSwitch on={r.on} label={r.name} disabled={!loaded} title={loaded ? undefined : t("mods.list.loadProfileFirst")} onChange={(on) => mods.toggle(r, on)} />
               )}
+              <ModIcon kind={r.kind ?? r.found?.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} />
               <span className="k-mod-text">
                 <span className="k-mod-name" title={r.name !== r.id ? t("mods.list.nameWithId", { name: r.name, id: r.id }) : r.name}>{r.name}</span>
                 {(r.found || r.note || (r.lib && noticeable(statusOf(updates.data, r.kind, r.id), r.entry?.version))) && (

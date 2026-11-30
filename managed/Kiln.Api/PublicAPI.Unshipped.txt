@@ -1,1 +1,3 @@
 #nullable enable
+[KILNX033]Kiln.ModInfo.Icon.get -> string?
+[KILNX033]Kiln.ModInfo.Icon.init -> void

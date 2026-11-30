@@ -143,6 +143,7 @@ pub fn run() {
             commands::profile::notices_shown,
             commands::library::library_list,
             commands::library::library_detect,
+            commands::library::library_icon,
             commands::library::library_import,
             commands::library::library_remove,
             commands::library::library_remove_many,
