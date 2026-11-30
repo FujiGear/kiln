@@ -371,7 +371,9 @@ input.ka-name-guess { cursor: text; }
 /* what a picked tile opens to (the tiles stand in narrow places: a form's side column, the map's menu, a phone) */
 .ka-zkind-more { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 14px; animation: ka-unfold .22s var(--k-out) backwards; }
 .ka-zkind-fx { display: flex; min-width: 0; }
-.ka-zkind .k-toggle input:checked + .k-toggle-track { background: var(--zk); }
+/* (one class more than a host theme's switch: Kilnwarden's `.kw .k-toggle input:checked + .k-toggle-track` is ember and
+   loads after this file; the safe tile's switches stay green) */
+.ka-zkinds .ka-zkind .k-toggle input:checked + .k-toggle-track { background: var(--zk); }
 .ka-zkind-more .k-toggle-text .k-label { font-size: 16px; }
 .ka-zkind-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; font-size: 15px; line-height: 1.3; color: var(--k-text-1); }
 .ka-zkind-note.warn { color: var(--k-warn); }
