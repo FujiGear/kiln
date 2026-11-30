@@ -96,6 +96,7 @@ internal static unsafe class UiCaps
                 RenderNative.Available ? CapabilityReason.ServiceOlder : CapabilityReason.ServiceMissing,
                 RenderNative.Available ? "kiln.render has no text_styled (older than 0.2.0-dev.32.2)" : "kiln.render is not here");
         ReportThroughWalls();
+        ReportCharacterPreview();
     }
 
     /// <summary>ui.world_outline.through_walls (0.2.0-dev.30.5): Kiln.Ui's own row for OutlineOptions.ThroughWalls. Kiln.Ui draws
@@ -120,6 +121,23 @@ internal static unsafe class UiCaps
     {
         var (ok, reason, why) = ThroughWallsState();
         Capabilities.Report(Ui.World.ThroughWallsCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+    }
+
+    // ui.character_preview (0.2.0-dev.32.2): kiln.preview's status says whether this build has the backend (installed) and,
+    // in its detail, why not or that it faulted this session. kiln-ui reports the same row natively: pending until its
+    // overlay draws with Vulkan on the game's device, unavailable with the reason otherwise; the worst report is shown.
+    private static void ReportCharacterPreview()
+    {
+        var status = PreviewNative.ReadStatus();
+        var installed = status is { Installed: not 0 };
+        var detail = status is { } s ? PreviewNative.DetailOf(in s) : "kiln.preview is missing or incomplete";
+        if (installed && string.IsNullOrEmpty(detail))
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Available, CapabilityReason.None, "");
+        else if (installed)
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.Faulted, detail);
+        else
+            Capabilities.Report(Ui.CharacterPreviewCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                string.IsNullOrEmpty(detail) ? PreviewNative.NoBackend : detail);
     }
 
     // kiln.ui's screen answers "unavailable" exactly when the game-UI integration is off (feature or frame hook)

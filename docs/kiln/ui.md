@@ -1153,6 +1153,64 @@ With `mods/tests/item-icons-check` deployed (`dotnet build mods/tests/item-icons
    and `Workshop` 0x2546ae49 (the kiln's) or 0/another station's (record which: the field is not proven for factories).
 5. Join a Kiln server as a client (or leave and host again): the icons and names still draw; the panel at a kiln still shows.
 
+## The player's character in a window (since 0.2.0-dev.32.2)
+A live picture of the local player's character, in their current gear and look, in any Kiln window or on the HUD layer:
+```csharp
+UiCharacterPreview? preview = null;
+// in your window's callback:
+if (preview == null && Capabilities.Is(Ui.CharacterPreviewCapability)) preview = Ui.CreateCharacterPreview(256, 384);
+if (preview != null) ui.Image(preview);                  // its requested size times ui.Scale; nothing until its first frame
+// on the HUD layer: draw.Image(preview, x0, y0, x1, y1);
+// when the window closes:
+preview?.Dispose();
+preview = null;
+```
+- **What is drawn**: Kiln runs its own copy of the game's character-preview renderer (the one behind the equipment and
+  customization screens) inside the game's frame, with the player's gear and appearance as the game keeps them, and the
+  full-body camera of the equipment screen. It renders into two pictures of the size you asked for (one per frame the GPU
+  may still be working on), and Kiln's overlay draws the newest finished one straight from the GPU: no copy, no readback.
+  No game menu opens, and the gameplay camera, input and the game's own preview are not touched.
+- **The capability** `ui.character_preview` (`Capabilities.Is(Ui.CharacterPreviewCapability)`): available only on the
+  measured client executable 26430625, with every engine site qualified, once Kiln's overlay draws with Vulkan on the
+  game's device; pending before the overlay's first frame. An unmeasured executable is refused even with the runtime's
+  "any build" policy. Unavailable otherwise, and `Capabilities.Why` says why: an unmeasured executable, missing engine sites, a dedicated
+  server, a hook that could not go in, the preview faulted earlier this session, or the overlay does not draw (its crash
+  guard, frame generation presenting from its own queue, a lost device).
+- **States** (`UiCharacterPreview.State`, with `UiCharacterPreview.Detail` saying why): `Waiting` until the first frame,
+  while the character's scene and model load, after a resize (the old size is never stretched) and for a frame after the
+  game's swapchain was recreated (a window resize); `Ready` while a picture is drawn; `Ended` when you disposed it or the
+  session, world or local player changed (it never rebinds: create a new one); `Failed` when it cannot work this session;
+  `Unavailable` where there is no backend. Drawing a preview that is not `Ready` draws nothing; its place in the layout is
+  kept.
+- **Sizes and cost**: 1 to 4096 pixels each way; `UiCharacterPreview.Resize` keeps the object. No preview, no work at all.
+  Each preview renders the character at most once a frame into its own pictures (two of its size, in the game's own format) and
+  runs its own animation graph. Up to eight previews draw at once; more wait (`Detail` says so) until one is disposed.
+  Create, resize, read and dispose on any thread; draw inside Kiln's UI and render callbacks only. Mod unload disposes a
+  mod's previews.
+- **C** (native plugins): `kiln.preview` v1, [`native/core/abi/services/kiln_preview.h`](../../native/core/abi/services/kiln_preview.h):
+  its `image` handle is a kiln.ui image for the existing image and kiln.render image calls; `status.installed` and kiln.caps'
+  `ui.character_preview` row say whether it works here.
+
+### Not yet seen in a real game (0.2.0-dev.32.2)
+Every engine address is checked on client build 26430625 byte by byte and every rule runs in host tests with a fake
+engine, a fake GPU and the real bookkeeping; nothing of it has rendered in a running game yet. To be seen:
+- **Framing and aspect**: the equipment screen's full-body camera at your size. A tall picture (2:3) should look like the
+  equipment screen; a wide or square one may crop or leave space; the picture is not letterboxed.
+- **Colour, alpha and format**: the picture's pixel format is the one the game picks for its own preview (often RGBA8, in
+  HDR another); whether its colours, gamma and background transparency look right in Kiln's overlay.
+- **Animation**: the character idles with the game's own animation graph for previews, not the gameplay pose. Reuse
+  waits for both engine frames and the overlay's last read, and never overwrites the newest published picture. Skipped
+  recording stages can therefore produce half-rate animation (or slower); its actual smoothness has not been measured.
+- **Present thread**: if the game presents on another thread than the one that recorded the preview, the preview is not
+  drawn: the required submit-before-sampling order is not proven there. Kiln logs why once; the capability can still be
+  available because the Vulkan overlay itself initialized. That case has not been tested in a running game.
+- **GPU cost**: up to one more character render per preview per frame, at the size asked for.
+- **Next to the game's own screens**: the equipment and character customization screens keep their own preview; Kiln's
+  is a separate instance. Both open together has not been seen.
+- **Windows and Proton**: the same Vulkan path; seen on neither.
+- **Frame generation and HDR**: with frame generation presenting from its own queue the overlay does not draw, so the
+  capability says unavailable; HDR swapchains are untested.
+
 ## Radial wheel
 A wheel in the middle of the screen: 1 to 64 entries, 8 per page. It is what EMF's `wheel_open` draws. From any thread:
 ```csharp

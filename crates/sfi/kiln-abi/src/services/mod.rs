@@ -60,6 +60,7 @@ pub mod kiln_pins;
 pub mod kiln_playeranim;
 pub mod kiln_players;
 pub mod kiln_playerstate;
+pub mod kiln_preview;
 pub mod kiln_profile;
 pub mod kiln_progress;
 pub mod kiln_queries;

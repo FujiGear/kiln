@@ -13,9 +13,29 @@ Kiln.GameTextStyle.Title = 6 -> Kiln.GameTextStyle
 Kiln.HudLine.PlayHudOnly.get -> bool
 Kiln.HudLine.PlayHudOnly.set -> void
 Kiln.RenderDraw.GameText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left) -> void
+Kiln.RenderDraw.Image(Kiln.UiCharacterPreview! preview, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void
 Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!
 Kiln.RenderFrameEvent.PlayHudShown.get -> bool
+Kiln.UiCharacterPreview
+Kiln.UiCharacterPreview.Detail.get -> string!
+Kiln.UiCharacterPreview.Dispose() -> void
+Kiln.UiCharacterPreview.Frame.get -> ulong
+Kiln.UiCharacterPreview.Height.get -> int
+Kiln.UiCharacterPreview.Reason.get -> uint
+Kiln.UiCharacterPreview.Resize(int width, int height) -> void
+Kiln.UiCharacterPreview.Session.get -> ulong
+Kiln.UiCharacterPreview.State.get -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreview.Width.get -> int
+Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Ended = 2 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Failed = 3 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Ready = 1 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Unavailable = 4 -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreviewState.Waiting = 0 -> Kiln.UiCharacterPreviewState
+Kiln.UiDraw.Image(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void
+const Kiln.Ui.CharacterPreviewCapability = "ui.character_preview" -> string!
 const Kiln.Ui.ConfirmCapability = "ui.confirm" -> string!
 static Kiln.Ui.CanConfirm.get -> bool
 static Kiln.Ui.Confirm(string! title, string! body, string! yes, string! no, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 static Kiln.Ui.ConfirmUnavailableReason.get -> string!
+static Kiln.Ui.CreateCharacterPreview(int width, int height) -> Kiln.UiCharacterPreview!

@@ -1,0 +1,85 @@
+/* SPDX-License-Identifier: MIT
+ * kiln.preview v1 (since 0.2.0-dev.32.2): a local-character preview, registered by kiln-ui.dll next to kiln.render.
+ * Client only: a dedicated server answers UNAVAILABLE (or has no table). Bound to the current client session/world
+ * and local-player incarnation; never rebinds after any of them changes. No engine pointers cross this contract.
+ *
+ * create/resize/info/release/image/status: any thread, lock-protected. Backend hooks run only on the main loop, never
+ * in a managed drawing callback. Sizes are 1..4096 in each dimension. Resize is coalesced (last size wins at the next
+ * backend tick when the previous use is complete). Info's width/height are the latest requested size; frame is the
+ * last completed frame, not a promise of gameplay-pose mirroring. Zero previews means zero production work; resources
+ * already in flight are drained before retirement. With no backend installed, create still returns KILN_OK and an
+ * UNAVAILABLE handle whose detail explains why. status.installed, not table presence, determines the capability.
+ *
+ * image returns a borrowed kiln.ui image handle, drawable with the EXISTING kiln.ui image and kiln.render image calls.
+ * It draws nothing before a frame is produced. Do not image_free it: release owns it. Ended/released handles return
+ * image 0. release is idempotent (also after owner revocation); info after release is ENDED until owner revocation
+ * frees the owner's records. Revoked owners cannot create again. Owner 0 is Kiln's own managed UI.
+ *
+ * Every table starts with KilnServiceHeader; check header.size through the end of each function slot before calling.
+ * Output records require size >= sizeof(the record); short or NULL records, NULL out handles and invalid dimensions
+ * return KILN_ERR_INVALID_ARGUMENT. Unknown info/resize/image handles return KILN_ERR_NOT_FOUND; resize of a terminal
+ * handle returns KILN_ERR_UNAVAILABLE. Outputs contain values only. */
+#ifndef KILN_PREVIEW_H
+#define KILN_PREVIEW_H
+#include "../kiln_api.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define KILN_PREVIEW_SERVICE "kiln.preview"
+#define KILN_PREVIEW_VERSION 1u
+
+enum {
+    KILN_PREVIEW_WAITING = 0,
+    KILN_PREVIEW_READY = 1,
+    KILN_PREVIEW_ENDED = 2,       /* terminal: released or session/world/player changed */
+    KILN_PREVIEW_FAILED = 3,      /* terminal: detail explains the failure */
+    KILN_PREVIEW_UNAVAILABLE = 4  /* no backend on this build/side */
+};
+/* KilnPreviewInfo.reason */
+enum {
+    KILN_PREVIEW_NONE = 0,
+    KILN_PREVIEW_NO_BACKEND = 1,
+    KILN_PREVIEW_RELEASED = 2,
+    KILN_PREVIEW_BINDING_CHANGED = 3,
+    KILN_PREVIEW_OWNER_REVOKED = 4,
+    KILN_PREVIEW_BACKEND_FAILED = 5
+};
+
+typedef struct KilnPreviewInfo {
+    uint32_t size;
+    uint32_t state;
+    uint32_t reason;
+    uint32_t width, height;
+    uint32_t player;
+    uint64_t session;
+    uint64_t frame;
+    char detail[128];
+} KilnPreviewInfo;
+
+typedef struct KilnPreviewStatus {
+    uint32_t size;
+    uint32_t installed;
+    uint32_t live_handles;
+    char detail[128];
+} KilnPreviewStatus;
+
+typedef struct KilnPreviewApi {
+    KilnServiceHeader header; /* { sizeof(KilnPreviewApi), KILN_PREVIEW_VERSION } */
+    KilnResult(KILN_CALL* create)(KilnOwner owner, uint32_t width, uint32_t height, KilnHandle* out);
+    KilnResult(KILN_CALL* resize)(KilnHandle handle, uint32_t width, uint32_t height);
+    KilnResult(KILN_CALL* info)(KilnHandle handle, KilnPreviewInfo* out);
+    KilnResult(KILN_CALL* release)(KilnHandle handle);
+    KilnResult(KILN_CALL* image)(KilnHandle handle, KilnHandle* out_ui_image);
+    KilnResult(KILN_CALL* status)(KilnPreviewStatus* out);
+} KilnPreviewApi;
+
+#ifdef __cplusplus
+static_assert(sizeof(KilnPreviewInfo) == 168 && offsetof(KilnPreviewInfo, session) == 24 &&
+              offsetof(KilnPreviewInfo, frame) == 32 && offsetof(KilnPreviewInfo, detail) == 40, "KilnPreviewInfo: 168 bytes");
+static_assert(sizeof(KilnPreviewStatus) == 140 && offsetof(KilnPreviewStatus, detail) == 12, "KilnPreviewStatus: 140 bytes");
+static_assert(offsetof(KilnPreviewApi, create) == 8 && offsetof(KilnPreviewApi, image) == 40 &&
+              offsetof(KilnPreviewApi, status) == 48 && sizeof(KilnPreviewApi) == 56, "kiln.preview v1: 56 bytes");
+} /* extern C */
+#endif
+#endif /* KILN_PREVIEW_H */
