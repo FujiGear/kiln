@@ -219,6 +219,54 @@ public sealed class CommandsTests : KilnTest
         Assert.Equal(3, json["tree"]!["children"]!.AsArray().Count);
     }
 
+    /// <summary>/help &lt;command&gt;'s argument line names only what the source may use: the arguments of a subcommand it
+    /// may not use (their names and descriptions) stay out, as that subcommand's usage line does.</summary>
+    [Fact]
+    public void Help_names_only_the_arguments_of_branches_the_source_may_use()
+    {
+        As(NewMod("vault"), () => Commands.Register(Commands.Literal("vault")
+            .Then(Commands.Literal("open").Then(Commands.Argument("slot", Arg.Int(1, 9)).Describe("the slot to open").Executes(_ => { })))
+            .Then(Commands.Literal("wipe").Requires(CommandPermission.Console)
+                .Then(Commands.Argument("passphrase", Arg.Word()).Describe("the server's wipe secret").Executes(_ => { })))));
+        // an admin player: the admin group's "*" does not grant a Console subcommand
+        var admin = CommandSource.ForPlayer(Alder.Entity, "Alder");
+        Assert.True(Commands.Execute(admin, "vault wipe x").Denied);
+        var help = Commands.Execute(admin, "help vault");
+        Assert.True(help.Ok, help.Text);
+        Assert.Contains("  /vault open <slot>", help.Output);
+        Assert.Contains(help.Output, l => l.Contains("<slot>: whole number 1..9 - the slot to open"));
+        Assert.DoesNotContain(help.Output, l => l.Contains("/vault wipe"));
+        Assert.DoesNotContain(help.Output, l => l.Contains("passphrase") || l.Contains("wipe secret"));
+        // the console may use both: it is told both
+        var all = Run("help vault");
+        Assert.Contains("  /vault wipe <passphrase>", all.Output);
+        Assert.Contains(all.Output, l => l.Contains("<slot>: whole number 1..9") && l.Contains("<passphrase>: ") && l.Contains("the server's wipe secret"));
+    }
+
+    /// <summary>The other ways a typed command's usage reaches a source say only what it may use too: a handler's
+    /// <c>c.Usage(...)</c> and the dashboard's description (Kiln.Admin's commands_describe) take the first usage line
+    /// the source can see, not the first one of the tree (here a Console-only branch registered first).</summary>
+    [Fact]
+    public void A_handlers_usage_and_the_description_name_only_what_the_source_may_use()
+    {
+        As(NewMod("vault"), () => Commands.Register(Commands.Literal("vault")
+            .Then(Commands.Literal("wipe").Requires(CommandPermission.Console)
+                .Then(Commands.Argument("passphrase", Arg.Word()).Describe("the server's wipe secret").Executes(_ => { })))
+            .Then(Commands.Literal("open").Then(Commands.Argument("slot", Arg.Int(1, 9))
+                .Executes(c => throw c.Usage("that slot is locked"))))));
+        var admin = CommandSource.ForPlayer(Alder.Entity, "Alder");
+        var open = Commands.Execute(admin, "vault open 3");
+        Assert.False(open.Ok);
+        Assert.Equal("that slot is locked; usage: /vault open <slot>", open.Error);
+        var described = Commands.Describe(admin).Select(n => n!.AsObject()).Single(o => o["name"]!.GetValue<string>() == "vault");
+        Assert.Equal("open <slot>", described["usage"]!.GetValue<string>());
+        Assert.DoesNotContain("passphrase", described.ToJsonString());
+        // the console may use both: as before, the tree's first line
+        Assert.Equal("that slot is locked; usage: /vault wipe <passphrase>", Run("vault open 3").Error);
+        Assert.Equal("wipe <passphrase>", Commands.Describe().Select(n => n!.AsObject()).Single(o => o["name"]!.GetValue<string>() == "vault")["usage"]!.GetValue<string>());
+        Assert.Equal("wipe <passphrase>", Commands.Find("vault")!.Usage);
+    }
+
     [Fact]
     public void Permissions_decide_for_players()
     {

@@ -206,6 +206,22 @@ public sealed class CommandInfo
     /// <summary>"/name usage".</summary>
     public string Syntax => $"{Commands.Prefix}{Name}{(Usage.Length > 0 ? " " + Usage : "")}";
 
+    /// <summary><see cref="Usage"/> as <paramref name="source"/> may see it: a typed command's first usage line of the
+    /// branches the source may use, as <see cref="CommandTree.Usage"/> gives them (null: <see cref="Usage"/>).</summary>
+    internal string UsageFor(CommandSource? source)
+    {
+        if (Tree is null || source is null) return Usage;
+        var first = CommandTree.Usage(Tree, source).FirstOrDefault() ?? Name;
+        return first.Length > Name.Length ? first[(Name.Length + 1)..] : "";
+    }
+
+    /// <summary><see cref="Syntax"/> with <see cref="UsageFor"/>.</summary>
+    internal string SyntaxFor(CommandSource? source)
+    {
+        var usage = UsageFor(source);
+        return $"{Commands.Prefix}{Name}{(usage.Length > 0 ? " " + usage : "")}";
+    }
+
     /// <summary>Name, aliases, description, permission, usage and the argument tree (for the dashboard).</summary>
     public JsonObject ToJson(CommandSource? visibleTo = null)
     {
@@ -213,7 +229,7 @@ public sealed class CommandInfo
         {
             ["name"] = Name,
             ["aliases"] = new JsonArray([.. Aliases.Select(a => (JsonNode)a)]),
-            ["usage"] = Usage,
+            ["usage"] = UsageFor(visibleTo),
             ["description"] = Description,
             ["permission"] = Permission.ToString().ToLowerInvariant(),
             ["node"] = PermissionNode,
@@ -415,7 +431,8 @@ public sealed class CommandContext
 
     /// <summary>A <see cref="CommandException"/> with the usage line appended.</summary>
     public CommandException Usage(string? problem = null) =>
-        new(problem is null ? $"usage: {Command.Syntax}" : $"{problem}; usage: {Command.Syntax}");
+        // a typed command's: the first line of the branches the source may use (as /help and a parse error show them)
+        new(problem is null ? $"usage: {Command.SyntaxFor(Source)}" : $"{problem}; usage: {Command.SyntaxFor(Source)}");
 
     /// <summary>An async handler's task that had not finished when the handler returned: <see cref="Commands.Execute"/>
     /// logs its outcome, and tells the source about a failure, when it ends.</summary>
@@ -1180,7 +1197,7 @@ public static class Commands
             }
             foreach (var u in usage.Take(12)) ctx.Reply("  " + Prefix + u);
             if (usage.Count > 12) ctx.Reply($"  ... {usage.Count - 12} more");
-            var args = CommandTree.Arguments(tree);
+            var args = CommandTree.Arguments(tree, ctx.Source);
             if (args.Count > 0) ctx.Reply("  " + string.Join("; ", args));
         }
         else ctx.Reply("  " + info.Syntax);
