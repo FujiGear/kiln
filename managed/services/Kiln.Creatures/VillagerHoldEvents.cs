@@ -16,7 +16,10 @@ public enum VillagerHoldMove
 
 /// <summary>A teleport took a villager Kiln holds at a spot (<see cref="Villager.HoldAt"/>) off it: mostly the game's own
 /// unstuck step, which teleports a villager whose walk makes no headway for about a second (in place, then home, then to
-/// his bed), whatever holds him; also the game's way home, or another mod's teleport. The hold goes on
+/// his bed), whatever holds him; also the game's way home, or another mod's teleport. Also posted when two of the step's
+/// teleports in a row each moved him less than 4 m and left him off the spot (a spot near his home: its "home" teleport
+/// barely moves him, and his walk to the spot never gets anywhere): then <see cref="From"/> and <see cref="To"/> are a few
+/// metres apart at most. The hold goes on
 /// (<see cref="Villager.IsHeld"/> stays true). Unless a handler sets <see cref="Return"/> to false, Kiln then takes him back
 /// to the spot with the engine's teleport (fast travel's, which leaves his home alone), at most once every 10 s (a move in
 /// between waits for that, the hold's GoTo meanwhile); where it lands (the game's ground search) counts as the spot from

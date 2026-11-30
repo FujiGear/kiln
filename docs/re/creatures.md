@@ -1340,7 +1340,10 @@ of 51 m: Kiln's own layer reads 256 m). The leash was not what took him home. Wh
   reads `TeleportCount.counter`; a change that moved him at least 4 m and off his spot posts `VillagerHoldMovedEvent`
   (`Home` when he is within 4 m of his home) and, unless a handler says no, Kiln's own engine teleport takes him back to
   the spot (at most once every 10 s); where it lands counts as the spot, so no new walk feeds the steps. Without a
-  readable counter, a jump of more than 12 m between two looks counts.
+  readable counter, a jump of more than 12 m between two looks counts. Since fix-hold-walk (0.2.0-dev.32) the second of
+  the step's teleports since he last stood on his spot counts too when each moved him less than 4 m: for a spot near
+  his home, step 2's "home" is where he stands already (the INT3g lab's symptom: idle at home, 7 m from his spot, no
+  event).
 
 **FinishTask's teleport (the same reading).** `ActiveNpcStateSaved.teleportPositionAfterFinishing` (`+0x18`, a
 `WorldPosition`) is written by the Sleep state alone (`0x1fe02d`: where he stood when he got into bed, before the teleport

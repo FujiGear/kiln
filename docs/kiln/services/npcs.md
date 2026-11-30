@@ -777,7 +777,10 @@ then Kiln takes him back to the spot with the engine's teleport (fast travel's: 
 `Release` him or give him another hold. The hold goes on either way: `IsHeld` stays true. Where Kiln's teleport lands
 (the game's ground search: the nearest walkable floor within about 10 m) counts as the spot from then on, also for a
 `HoldAt` at the same spot again, so no new walk of the unreachable spot starts the steps again. A teleport that leaves
-him on the spot, or moves him less than 4 m (the step's first, where he stands), is no move. Without kiln.world's
+him on the spot is no move; one that moves him less than 4 m (the step's first, where he stands) is none by itself, but
+the second such since he last stood on the spot is (a spot near his home: its "home" teleport moves him a few metres or
+centimetres, so before this he stood at home for the whole hold while every resent GoTo fed the steps; then `From` and
+`To` are close together). Without kiln.world's
 teleport (`Teleport.Available` false) the event comes and the GoTo walks him back. A spot beyond a leash Kiln could
 not widen on this build (the warning in kiln.log) has `Return` false to start with: the game's way home would take him
 straight back.
