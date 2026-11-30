@@ -219,6 +219,30 @@ public sealed class CommandsTests : KilnTest
         Assert.Equal(3, json["tree"]!["children"]!.AsArray().Count);
     }
 
+    /// <summary>/help &lt;command&gt;'s argument line names only what the source may use: the arguments of a subcommand it
+    /// may not use (their names and descriptions) stay out, as that subcommand's usage line does.</summary>
+    [Fact]
+    public void Help_names_only_the_arguments_of_branches_the_source_may_use()
+    {
+        As(NewMod("vault"), () => Commands.Register(Commands.Literal("vault")
+            .Then(Commands.Literal("open").Then(Commands.Argument("slot", Arg.Int(1, 9)).Describe("the slot to open").Executes(_ => { })))
+            .Then(Commands.Literal("wipe").Requires(CommandPermission.Console)
+                .Then(Commands.Argument("passphrase", Arg.Word()).Describe("the server's wipe secret").Executes(_ => { })))));
+        // an admin player: the admin group's "*" does not grant a Console subcommand
+        var admin = CommandSource.ForPlayer(Alder.Entity, "Alder");
+        Assert.True(Commands.Execute(admin, "vault wipe x").Denied);
+        var help = Commands.Execute(admin, "help vault");
+        Assert.True(help.Ok, help.Text);
+        Assert.Contains("  /vault open <slot>", help.Output);
+        Assert.Contains(help.Output, l => l.Contains("<slot>: whole number 1..9 - the slot to open"));
+        Assert.DoesNotContain(help.Output, l => l.Contains("/vault wipe"));
+        Assert.DoesNotContain(help.Output, l => l.Contains("passphrase") || l.Contains("wipe secret"));
+        // the console may use both: it is told both
+        var all = Run("help vault");
+        Assert.Contains("  /vault wipe <passphrase>", all.Output);
+        Assert.Contains(all.Output, l => l.Contains("<slot>: whole number 1..9") && l.Contains("<passphrase>: ") && l.Contains("the server's wipe secret"));
+    }
+
     [Fact]
     public void Permissions_decide_for_players()
     {

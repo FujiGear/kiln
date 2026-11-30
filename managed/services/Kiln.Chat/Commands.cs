@@ -1180,7 +1180,7 @@ public static class Commands
             }
             foreach (var u in usage.Take(12)) ctx.Reply("  " + Prefix + u);
             if (usage.Count > 12) ctx.Reply($"  ... {usage.Count - 12} more");
-            var args = CommandTree.Arguments(tree);
+            var args = CommandTree.Arguments(tree, ctx.Source);
             if (args.Count > 0) ctx.Reply("  " + string.Join("; ", args));
         }
         else ctx.Reply("  " + info.Syntax);
