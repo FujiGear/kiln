@@ -37,7 +37,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         public fixed byte Reason[192];
     }
     private const uint Manual = 4, Applied = 0, Refused = 2, Reverted = 5;
-    private static readonly string[] Live = { "items", "recipes", "loot", "drops", "creatures", "arsenals", "perks", "lootRules", "randomLoot", "storage" };
+    private static readonly string[] Live = { "items", "recipes", "loot", "drops", "creatures", "arsenals", "perks", "lootRules", "randomLoot", "storage",
+                                                     "movement" };  // movement: 0.2.0-dev.32.1 (the player templates; boot and live rows, as storage)
     private byte* _table;
     private ulong _owner;
     private int _pass, _fail;
@@ -148,6 +149,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     {
         "creatures" => Content.Templates, "arsenals" => Content.Arsenals, "perks" => Content.Perks,
         "storage" => Content.Templates, "skills" => Content.Skills,  // dev.32 R3c: a container's template; the skill tree's nodes
+        "movement" => Content.Templates,  // 0.2.0-dev.32.1: a player template
         _ => null,
     };
 
@@ -177,6 +179,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         "perks" => ("keen::Perk", false),
         "arsenals" => ("keen::enemy::EnemyArsenalRegistryResource", true),
         "storage" => ("keen::ecs::TemplateResource", false),
+        "movement" => ("keen::ecs::TemplateResource", false),  // 0.2.0-dev.32.1
         "skills" => ("keen::SkillTreeResource", true),
         "randomLoot" => ("keen::DefaultLootLabelCollectionResource", true),  // a label table; a world table: Scene below
         _ => ("keen::LootableItemsResource", true),
