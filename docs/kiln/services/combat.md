@@ -572,13 +572,14 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   after the last hold ends. For a call whose target is a sheltered player it reads the applying impact (the source the game
   passes on: the iterator's entity), its ImpactHierarchy root (an enemy's attack, its projectile, its explosion and its pool all
   have the enemy as root), and decides by the hit rule above on the root, else the impact itself (the impact's own Faction
-  when the root's does not read: an enemy gone while its pool lingers); a dropped call is answered as the game answers a buff
-  it does not apply (error 0, value 0: every vanilla call ignores it). Unchanged: the player's own buffs (food, potions,
+  when the root's does not read: an enemy gone while its pool lingers, though most pools have no Faction of their own and
+  then apply); a dropped call is answered as the game answers a buff it does not apply (error 0, value 0: every vanilla call
+  ignores it). Unchanged: the player's own buffs (food, potions,
   spells), other players', pets', allies' and villagers', a trap's or hazard's (a fire trap's burn, a fog barrel's Shroud: no
   creature behind them), and environmental ones (a campfire, a jump pad, the ground, water, cold, hunger). Cost, only while
-  anyone is sheltered: Kiln's thunk on each applyBuff call and a bit test; for a sheltered target the game's IterSelf, one
-  ImpactHierarchy read and one or two Faction reads (and a DynamicAggro lookup for a trap's faction). Evidence:
-  docs/re/abilities.md 13.
+  anyone is sheltered: kiln.abilities' attachment dispatch on each applyBuff call (its thunk is on applyBuff anyway: the game's
+  buffs are observed by default) and a bit test; for a sheltered target the game's IterSelf, one ImpactHierarchy read and one
+  or two Faction reads (and a DynamicAggro lookup for a trap's faction). Evidence: docs/re/abilities.md 13.
 - **Aggro.** Enemies don't pick a sheltered player as a target, and let go of one they have: kiln.npcai answers "not
   hostile" for the player in the game's `Hostile(Faction*, Faction*)` leaf (the shield it keeps for civilian villagers),
   so the enemies' target gather by sight and their alarm events skip the player; and about every 5th Pre (0.2 s)
@@ -602,8 +603,9 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   whether the aggro and buffs parts run: `hits: true; aggro: true; buffs: true`, `aggro: false (why)` when kiln.npcai's
   faction hooks or the reflected DynamicAggro / SelectedTargets layout are not there (then hits still drop, but enemies may
   keep chasing and swinging), `buffs: false (why)` when sigdb's `combat.shelter.buffs` does not resolve, its captured layout
-  differs, kiln.abilities has no native attachments, the reflected `ImpactHierarchy.rootImpactId` is missing, or kiln.abilities
-  refused the attachment (then enemies' debuffs still land). kiln.log: `shelter: aggro on: ...` or `shelter: aggro off, hits
+  differs, kiln.abilities has no native attachments (or its natives are off on this build: native_counters' NATIVES flag),
+  the reflected `ImpactHierarchy.rootImpactId` is missing, or kiln.abilities refused the attachment (then enemies' debuffs
+  still land). kiln.log: `shelter: aggro on: ...` or `shelter: aggro off, hits
   only: ...`, `shelter: layout: DynamicAggro 0xb20 ...`, `shelter: buffs: ready (...)` or `shelter: buffs off: ...`,
   `shelter: buffs: attached to applyBuff ...` (kiln.abilities logs each attachment too), the first dropped hit, buff, cleared
   slot and released target, and the holds a leave or a world stop ended.
@@ -616,8 +618,10 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   attributes without a hit or a buff is not covered: the fog zones' drain of the Shroud timer (`FogResistance`, whole
   seconds; 19 enemy templates: the Fogger Jelly's fog streams, the fog grenades and spit zones, the Vorgoth's organs; 1 s
   every 0.48 s through `setAttribute`), the bat's and the Fogger Heavy's mana drain and the fog dragon's Germinate stamina
-  drain (`changeAttributeValue`). A mod's own `Abilities.Natives.Wrap` of applyBuff (the older job-thread wrap) runs before
-  every attachment: when it lets the game's native run, the buff is applied. What a dropped hit does not do: the hit's
+  drain (`changeAttributeValue`). The shelter's Before runs at priority 1000: a mod's own Before or `Abilities.Natives.Wrap`
+  on applyBuff with a higher priority runs first, and one that calls `CallOriginal` runs the game's native, so the buff is
+  applied; so does a lower one (0 by default) that calls `CallOriginal` without checking `NativeCall.Decided` (and the
+  native table's older `native_wrap` dispatcher, which runs before every attachment). What a dropped hit does not do: the hit's
   HitEvent is sent inside applyHitToEntity (the `+0x14C` test at server `0x1916d4`, the sends at `0x191736` and
   `0x19181f`), so a hit dropped before it brings no stagger, push-back or hit reaction.
 - **C table** `kiln.combat.shelter` v1 (`native/core/abi/services/kiln_combat_shelter.h`): `hold(owner, player, &id)`
