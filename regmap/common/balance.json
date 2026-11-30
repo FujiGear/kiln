@@ -13,73 +13,80 @@
         "experienceNeedPerLevel"
       ],
       "conv": "list",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
       "clientNeeds": true,
-      "evidence": "docs/kiln/modding/typed-fields.md: an OnLoad write did not change XpForLevel; a boot patch did"
+      "evidence": "docs/re/content.md section 15 (EMBER #6): XpForLevel 0x93e900 reads experienceNeedPerLevel, killToLevelUPStart/End, playerLevelMax, xpSeedEnemy and xpNeededFromKnowledge from the resident balancing table (the BalancingRegistry's +0x20) at each call; player_level (0xd3c34, every step) and the admin set-level (0xbc0ff) call it; docs/kiln/modding/typed-fields.md: an OnLoad write did not change XpForLevel; a boot patch did"
     },
     "xpCurve.start": {
       "paths": [
         "killToLevelUPStart"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): XpForLevel 0x93e900 reads experienceNeedPerLevel, killToLevelUPStart/End, playerLevelMax, xpSeedEnemy and xpNeededFromKnowledge from the resident balancing table (the BalancingRegistry's +0x20) at each call; player_level (0xd3c34, every step) and the admin set-level (0xbc0ff) call it"
     },
     "xpCurve.end": {
       "paths": [
         "killToLevelUPEnd"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): XpForLevel 0x93e900 reads experienceNeedPerLevel, killToLevelUPStart/End, playerLevelMax, xpSeedEnemy and xpNeededFromKnowledge from the resident balancing table (the BalancingRegistry's +0x20) at each call; player_level (0xd3c34, every step) and the admin set-level (0xbc0ff) call it"
     },
     "xpCurve.levelMax": {
       "paths": [
         "playerLevelMax"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6) and docs/re/progression.md 2: XpForLevel 0x93e900 and the enemy-versus-player formulas 0x91e710 / 0x91ea30 (each new impact) read playerLevelMax from the resident table at each call"
     },
     "xpCurve.seed": {
       "paths": [
         "xpSeedEnemy"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): XpForLevel 0x93e900 reads experienceNeedPerLevel, killToLevelUPStart/End, playerLevelMax, xpSeedEnemy and xpNeededFromKnowledge from the resident balancing table (the BalancingRegistry's +0x20) at each call; player_level (0xd3c34, every step) and the admin set-level (0xbc0ff) call it"
     },
     "xpCurve.fromKnowledge": {
       "paths": [
         "xpNeededFromKnowledge"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): XpForLevel 0x93e900 reads experienceNeedPerLevel, killToLevelUPStart/End, playerLevelMax, xpSeedEnemy and xpNeededFromKnowledge from the resident balancing table (the BalancingRegistry's +0x20) at each call; player_level (0xd3c34, every step) and the admin set-level (0xbc0ff) call it"
     },
     "levelCap": {
       "paths": [
         "playerLevelCap"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): LevelCap 0x940570 (playerLevelCap +0x10 of the resident table) is called by player_level (0xd3c34) every step"
     },
     "skillPointsPerLevel": {
       "paths": [
         "skillPointsPerLevel"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x944aa0 (skillPointsPerLevel +0xb4 of the resident table) is called by SkillPointsTotal 0xaa810, at each skill unlock (0xbbc60) and tree check (0xe00b0)"
     },
     "flameLevelMax": {
       "paths": [
@@ -95,10 +102,10 @@
         "altarsPerFlameLevel"
       ],
       "conv": "list",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
       "clientNeeds": true,
-      "evidence": "release notes 0.2.0-dev.29: More Flame Altars patched before the game read them, confirmed in a real game"
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x93dea0 reads altarsPerFlameLevel[level] (+0x1b8, capped at 16) from the resident table at each placement (player_building_place_prop 0xc62c5 and two more placement paths); release notes 0.2.0-dev.29: More Flame Altars patched before the game read them, confirmed in a real game"
     },
     "waterSourcesPerFlameLevel": {
       "paths": [
@@ -150,81 +157,90 @@
         "playerBaseFogResistance"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x91f430 reads playerBaseFogResistance / playerFogResistancePerFlameLevel from the resident table; fog_power_max_scaling (0x56aa0, every step) calls it"
     },
     "fogResistance.perFlameLevel": {
       "paths": [
         "playerFogResistancePerFlameLevel"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x91f430 reads playerBaseFogResistance / playerFogResistancePerFlameLevel from the resident table; fog_power_max_scaling (0x56aa0, every step) calls it"
     },
     "durability.start": {
       "paths": [
         "durabilityStart"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "durability.growth": {
       "paths": [
         "durabilityGrowth"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "unlockCost.seed": {
       "paths": [
         "perkUpgradeCostSeed"
       ],
       "conv": "int",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md sections 13 and 15 (EMBER #6): the upgrade cost 0x93fa30 reads perkUpgradeCostSeed, perkCostCreep and the slot factors from the resident table at each call (the Trash 0x93baf1, the upgrade 0x93fb86)"
     },
     "unlockCost.creep": {
       "paths": [
         "perkCostCreep"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md sections 13 and 15 (EMBER #6): the upgrade cost 0x93fa30 reads perkUpgradeCostSeed, perkCostCreep and the slot factors from the resident table at each call (the Trash 0x93baf1, the upgrade 0x93fb86)"
     },
     "unlockCost.weapons": {
       "paths": [
         "perkCostFactorWeaponsShield"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md sections 13 and 15 (EMBER #6): the upgrade cost 0x93fa30 reads perkUpgradeCostSeed, perkCostCreep and the slot factors from the resident table at each call (the Trash 0x93baf1, the upgrade 0x93fb86)"
     },
     "unlockCost.armor": {
       "paths": [
         "perkCostFactorArmor"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md sections 13 and 15 (EMBER #6): the upgrade cost 0x93fa30 reads perkUpgradeCostSeed, perkCostCreep and the slot factors from the resident table at each call (the Trash 0x93baf1, the upgrade 0x93fb86)"
     },
     "unlockCost.rings": {
       "paths": [
         "perkCostFactorRings"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md sections 13 and 15 (EMBER #6): the upgrade cost 0x93fa30 reads perkUpgradeCostSeed, perkCostCreep and the slot factors from the resident table at each call (the Trash 0x93baf1, the upgrade 0x93fb86)"
     },
     "unlockCost.advanced": {
       "paths": [
@@ -281,90 +297,100 @@
         "rarityDurabilityMod.common"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "socketChance.common": {
       "paths": [
         "gemSlotProbability.common"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x939130 copies gemSlotProbability (+0x1ec, 20 bytes) out of the resident table; createPide (0x1b1d17) calls it for each new item"
     },
     "rarityDurability.uncommon": {
       "paths": [
         "rarityDurabilityMod.uncommon"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "socketChance.uncommon": {
       "paths": [
         "gemSlotProbability.uncommon"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x939130 copies gemSlotProbability (+0x1ec, 20 bytes) out of the resident table; createPide (0x1b1d17) calls it for each new item"
     },
     "rarityDurability.rare": {
       "paths": [
         "rarityDurabilityMod.rare"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "socketChance.rare": {
       "paths": [
         "gemSlotProbability.rare"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x939130 copies gemSlotProbability (+0x1ec, 20 bytes) out of the resident table; createPide (0x1b1d17) calls it for each new item"
     },
     "rarityDurability.epic": {
       "paths": [
         "rarityDurabilityMod.epic"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "socketChance.epic": {
       "paths": [
         "gemSlotProbability.epic"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x939130 copies gemSlotProbability (+0x1ec, 20 bytes) out of the resident table; createPide (0x1b1d17) calls it for each new item"
     },
     "rarityDurability.legendary": {
       "paths": [
         "rarityDurabilityMod.legendary"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x933160 reads the rarity's durability factor (+0x220..+0x230) and durabilityStart / durabilityGrowth from the resident table at each call (its caller 0x579fb, not named)"
     },
     "socketChance.legendary": {
       "paths": [
         "gemSlotProbability.legendary"
       ],
       "conv": "float",
-      "read": "restart",
+      "read": "now",
       "backend": "boot",
-      "clientNeeds": true
+      "clientNeeds": true,
+      "evidence": "docs/re/content.md section 15 (EMBER #6): 0x939130 copies gemSlotProbability (+0x1ec, 20 bytes) out of the resident table; createPide (0x1b1d17) calls it for each new item"
     },
     "salvage.start": {
       "paths": [

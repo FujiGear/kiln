@@ -773,6 +773,34 @@ function. Both exes resolve every row (`regmap_check.py --exe`, server and clien
   the kind an ammunition item is and the kind a weapon or rod shoots (`Weapon_T1_2H_Bow_02` Arrow, `Weapon_T2_2H_Staff_01` Spell,
   `Ammo_T1_Arrow_Flare_lvl10` Arrow, `Material_T1_Fire_Fly_FishingBait` FishingBait). `items.ammunition`: read-only (EMBER #10).
 
+## 15. When the game reads the balancing table (EMBER #6, 0.2.0-dev.32.1, lane jace-b1; server f0d824be) **[dis]**
+Method: section 14's index (every `.pdata` function and the leaf functions between them), each function that loads a pointer
+from `[X+0x20]` (the BalancingRegistry's table: the resident `keen::BalancingTable` resource's data, section 13) and reads a
+member through it; then each such getter's callers. The getters are small leaves in `0x91e000..0x945000` that take the
+registry, return the game's default when the table is missing, and read the member at each call: nothing is copied into a
+cache of their own. So a write into the resident table changes the next use.
+
+| Kiln field | getter (member) | its callers: when |
+|---|---|---|
+| `levelCap` | `0x940570` (`playerLevelCap` +0x10) | `player_level` (`0xd3c34`): every step |
+| `xpPerLevel`, `xpCurve.*` | XpForLevel `0x93e900` (+0x1d8, +0x74, +0x78, +0x0c, +0xd4, +0x80) | `player_level` every step, the admin set-level `0xbc0ff` |
+| `xpCurve.levelMax` | also `0x91e710`, `0x91ea30` | each new impact (`0x190f39`, `0x191cfa`): docs/re/progression.md 2 |
+| `skillPointsPerLevel` | `0x944aa0` (+0xb4) | SkillPointsTotal `0xaa810`: each skill unlock (`0xbbc60`) and tree check (`0xe00b0`) |
+| `altarsPerFlameLevel` | `0x93dea0` (`[+0x1b8][level]`, capped at 16) | each placement (`player_building_place_prop` and two more placement paths) |
+| `fogResistance.*` | `0x91f430` (+0x64, +0x68) | `fog_power_max_scaling` (`0x56aa0`): every step |
+| `durability.*`, `rarityDurability.*` | `0x933160` (+0x220..+0x230, +0x234, +0x238) | `0x579fb` (not named) |
+| `socketChance.*` | `0x939130` (`gemSlotProbability` +0x1ec, 20 bytes) | createPide (`0x1b1d17`): each new item |
+| `unlockCost.seed`, `.creep`, `.weapons`, `.armor`, `.rings` | `0x93fa30` / `0x93f990` | the Trash (`0x93baf1`), the upgrade (`0x93fb86`) |
+| `salvage.*` | `0x93fb40` (+0xe8, +0xec) | `inventory_actions` (`0x1a0d45`): each Trash (section 13) |
+| `gemSalvage`, `fishing.*` | `0x939060`, `0x9375b0` | each gem recycle, each bite (section 14) |
+
+Not traced: `unlockCost.advanced` / `.advancedFrom` (+0x120, +0x124: three readers, `0x368020`, `0x36a1d0`, `0x36c180`, callers
+not followed), `waterSourcesPerFlameLevel` (a read at `0x21f90e`), `buildzoneSizesPerAltarLevel` (no read through the
+registry's pointer found: the zone's size may be copied when an altar is placed or raised). Their regmap rows keep `read:
+restart`. Every row above says `read: now`; they still bind through the boot back-end (the table is written at the start,
+applies restart): Kiln has no live back-end for the balancing table yet (a store kind for its one resident resource, and the
+content sync of its values to joined clients, which read the same getters for their UI and the local player's prediction).
+
 ## Boot consumer ordering (dev.28; server 26430253 / client 26430625)
 
 S `f0d824be…`, C `5d9ef2f1…`. Dossier chapter 08, events REPORT delta/VERIFY; engine contracts [static],

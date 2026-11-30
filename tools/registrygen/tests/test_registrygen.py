@@ -1088,6 +1088,23 @@ class Repository(unittest.TestCase):
             page = (REPO / "docs" / "kiln" / "modding" / "registries" / f"{reg}.md").read_text(encoding="utf-8")
             self.assertIn("component:", page, reg)
 
+    def test_ember_6_balance_read_times_are_traced(self):
+        """EMBER #6 (dev.32 jace-b1): the game reads these balance fields from the resident table at each use (getters that take
+        the BalancingRegistry and read the member at each call: docs/re/content.md section 15), so their rows say read now; they
+        still bind through the boot back-end (applies restart) until the table has a live back-end. The untraced ones stay
+        restart."""
+        rows = json.loads((REPO / "regmap" / "common" / "balance.json").read_text(encoding="utf-8"))["rows"]
+        traced = ["xpPerLevel", "xpCurve.start", "xpCurve.end", "xpCurve.levelMax", "xpCurve.seed", "xpCurve.fromKnowledge", "levelCap",
+                  "skillPointsPerLevel", "altarsPerFlameLevel", "fogResistance.base", "fogResistance.perFlameLevel", "durability.start",
+                  "durability.growth", "unlockCost.seed", "unlockCost.creep", "unlockCost.weapons", "unlockCost.armor", "unlockCost.rings",
+                  "salvage.start", "salvage.end", "gemSalvage"]
+        traced += [f"{k}.{r}" for k in ("rarityDurability", "socketChance") for r in ("common", "uncommon", "rare", "epic", "legendary")]
+        for k in traced:
+            self.assertEqual((rows[k]["read"], rows[k]["backend"]), ("now", "boot"), k)
+            self.assertIn("docs/re/content.md section", rows[k]["evidence"], k)
+        for k in ("waterSourcesPerFlameLevel", "buildzoneSizesPerAltarLevel", "unlockCost.advanced", "unlockCost.advancedFrom"):
+            self.assertEqual(rows[k]["read"], "restart", k)
+
     def test_review_g11_spawns_max_alive_zero_is_no_limit(self):
         """Review of G11: a spawner's maxEntitiesAlive 0 is the game's "no limit" (random_spawner skips its alive cap when the
         byte is 0: server f0d824be 0x14010466b), and 583 of the 606 natural spawners hold 0 (every wolf den among them). So

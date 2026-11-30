@@ -87,3 +87,7 @@ change a value. `gear.*` is server-only (read-only).
 - Not yet seen in a real game: the level cap and experience values in a client's UI after a join, and the base limits past 16.
 - Not yet seen in a real game: gem recycling and a fishing fight after an edit of `gemSalvage` or `fishing.*` (traced in the game's
   code only).
+- Every field applies at the next start, though the game reads most of them at each use (the level cap every step, the
+  experience curve at each level, the skill points at each unlock, the altars at each placement, the Shroud timer every
+  step, the upgrade costs, durability and socket chances when an item is made or upgraded: docs/re/content.md section 15
+  traces each). Kiln has no live back-end for the balance table yet; when it has one, these fields can apply at once.
