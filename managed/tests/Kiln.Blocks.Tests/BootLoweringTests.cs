@@ -98,6 +98,50 @@ public sealed class BootLoweringTests : IDisposable
         finally { Lowered._sinkOverride = previous; }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_resource_patch_personal_marker_round_trips_through_DefineJson_and_lowering(bool personal)
+    {
+        var f = new BootContext("boot-gallery", 1, BootRoles.Client | BootRoles.HostedServer, new UnavailableGameData());
+        var json = """{"resource":"82706b40-61b1-4b8f-8b23-dcec6971bda1","type":"keen::BalancingTable","set":{"value":42},"personal":PERSONAL}"""
+            .Replace("PERSONAL", personal ? "true" : "false");
+        Assert.True(BootDefinitions.For(f).DefineJson("resourcePatches", "local-look", json).Ok);
+        var staged = Assert.Single(f.Staged);
+        var parsed = BlockJson.Parse<ResourcePatchBlock>(staged.Json);
+        Assert.Equal(personal, parsed.Personal);
+        Assert.False(new ResourcePatchBlock().Personal);
+        var g = new BootContext("boot-gallery", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+        Assert.True(BootDefinitions.For(g).Define("local-look", parsed with { Personal = personal }).Ok);
+        Assert.Equal(staged.Json, Assert.Single(g.Staged).Json);
+        if (personal)
+            Assert.True(JsonNode.Parse(staged.Json)!["personal"]!.GetValue<bool>());
+        else
+            Assert.Equal("""{"part":0,"resource":"82706b40-61b1-4b8f-8b23-dcec6971bda1","set":{"value":42},"type":"keen::BalancingTable"}""", staged.Json);
+        var r = Lower(Request(f.Staged));
+        Assert.True(r["ok"]!.GetValue<bool>(), (string?)r["reason"]);
+        var doc = Assert.Single(r["docs"]!["patches"]!.AsArray())!["document"]!;
+        Assert.Equal(personal, doc["personal"]?.GetValue<bool>() ?? false);
+        Assert.Equal(JsonNode.Parse(staged.Json)!.ToJsonString(), doc.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("\"true\"")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    public void A_resource_patch_personal_marker_must_be_a_JSON_boolean(string marker)
+    {
+        var f = new BootContext("boot-gallery", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+        var json = """{"resource":"82706b40-61b1-4b8f-8b23-dcec6971bda1","type":"keen::BalancingTable","set":{"value":42},"personal":PERSONAL}"""
+            .Replace("PERSONAL", marker);
+        var e = Assert.Throws<ArgumentException>(() => BootDefinitions.For(f).DefineJson("resourcePatches", "bad-marker", json));
+        Assert.Contains("personal", e.Message);
+        Assert.Empty(f.Staged);
+    }
+
     [Fact]
     public void A_resource_patch_that_names_nothing_or_mixes_a_value_with_a_change_is_refused()
     {

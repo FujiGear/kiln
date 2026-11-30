@@ -828,6 +828,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     const bool missed_deadline = g_ready_before_publication.load();
     const kiln::boot::Input input = kiln::boot::parse(in);
     if (!input.ok) return kiln::boot::refuse(out, issue, "", "", "", "kiln.content: the boot envelope is not JSON");
+    KilnBuildInfo bi{};
+    bi.size = sizeof bi;
+    // Physical process side: a client hosting a world still applies its own personal patches.
+    const bool dedicated = g_api && g_api->build_info && g_api->build_info(&bi) == KILN_OK && bi.side == KILN_SIDE_SERVER;
     auto plan = std::make_unique<BootPlan>();
     const bool types = gd::type_named("keen::ItemInfo") != nullptr;  // the exe's reflection is readable before the entry point
     struct Claim {
@@ -1014,8 +1018,17 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         auto refused = [&](const std::string& path, const std::string& why) {
             return kiln::boot::refuse(out, issue, d.owner, kKind, d.key, (path.empty() ? std::string() : "\"" + path + "\": ") + why);
         };
-        if (g_off) return refused("", std::string("resource patches are not applied here: ") + g_off);
         const nlohmann::json& doc = d.document;
+        if (doc.is_object() && doc.contains("personal")) {
+            if (!doc["personal"].is_boolean()) return refused("", "\"personal\": a boolean (true or false)");
+            // File-over-staged precedence is already resolved. A skipped winner must not resurrect a staged patch,
+            // look up a client-only type/resource, claim a field, enter the base-view check or consume the budget.
+            if (dedicated && doc["personal"].get<bool>()) {
+                LOGI("boot: personal resource patch %s/%s: skipped on a dedicated server", d.owner.c_str(), d.key.c_str());
+                continue;
+            }
+        }
+        if (g_off) return refused("", std::string("resource patches are not applied here: ") + g_off);
         auto nonempty = [&](const char* k) {  // present and not empty (a value of the wrong kind is its own member's error)
             return doc.is_object() && doc.contains(k) && !doc[k].is_null() && !((doc[k].is_object() || doc[k].is_array()) && doc[k].empty());
         };
@@ -1031,10 +1044,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             return refused("", kMissedDeadline);
         }
         for (const auto& [k, x] : doc.items())
-            if (k != "format" && k != "resource" && k != "type" && k != "part" && k != "set" && k != "removeComponents" && k != "addComponents" &&
+            if (k != "format" && k != "resource" && k != "type" && k != "part" && k != "personal" && k != "set" && k != "removeComponents" && k != "addComponents" &&
                 k != "copyComponents" && k != "clear" && k != "remove" && k != "replace" && k != "append" && !(body && k == villagercombat::kMergeColliders))
                 return refused("", "unknown member \"" + k +
-                                       "\" (resource, type, part, set, removeComponents, addComponents, copyComponents, clear, remove, replace, append)");
+                                       "\" (resource, type, part, personal, set, removeComponents, addComponents, copyComponents, clear, remove, replace, append)");
         ResPatch rp;
         rp.guid = doc["resource"].get<std::string>();
         rp.type = doc["type"].get<std::string>();

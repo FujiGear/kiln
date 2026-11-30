@@ -38,6 +38,32 @@ A start in which the game's resource service was already up before the boot gene
   `copyComponents` (below). A member the patch does not know (`"sett"`) is refused.
 - The file is read as every blocks file is: comments (`//`, `/* */`) and trailing commas are fine.
 
+## Personal patches
+
+For 0.2.0-dev.32.2, a resource patch document can declare `"personal": true` (in C#, set
+`Personal = true` on the `ResourcePatchBlock`). The marker covers **every effect of that document**, not the whole mod or blocks
+file. Split shared changes and personal changes into different `resourcePatches` keys. An absent marker or `false` keeps
+the existing shared behavior; any value other than a JSON boolean is refused.
+
+A dedicated server skips its own winning personal documents, with one INFO line in `kiln.log` naming the mod and patch
+key. It does not look up their resources or types, claim their fields or count their operations against the boot budget.
+Unmarked documents in the same mod still apply normally. A blocks-file document still wins over a staged document with
+the same key, even when the winning file document is personal: skipping it does not bring the staged one back.
+
+A client process applies personal documents with all the usual checks, **including when that client hosts a world**.
+The host's client and hosted server use the same process's resource overrides; the marker does not give those roles
+separate copies. Like other boot patches, changes take effect on the next game start, not when joining a server.
+
+**The marker is the author's claim that every effect is client-local, not proof from Kiln.** A resource being readable
+by the client does not mean it is unused by the server. A personal patch that changes something the server also uses
+will desync the player. Do not mark shared simulation changes personal. This marker is only for `resourcePatches`;
+`baseRules`, `villagerCombat`, `gearRules` and other collectors remain shared and unchanged.
+
+**Join checks have not changed in this step.** Until the next Kiln step, the join check still counts personal patches.
+A player whose personal patch differs from the server's copy may still receive a boot-content warning (or be refused
+under the server's refusal policy). Skipping application on a dedicated server does not exclude a document from that
+check.
+
 ## Paths
 
 | Form | Means |

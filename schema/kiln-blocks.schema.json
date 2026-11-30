@@ -322,6 +322,7 @@
         "resource": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The resource's GUID." },
         "type": { "type": "string", "minLength": 1, "description": "The resource's qualified type name, as keen::BalancingTable." },
         "part": { "type": "integer", "minimum": 0, "description": "The part index; 0 when left out." },
+        "personal": { "type": "boolean", "default": false, "description": "Declares every effect of this document client-local. Dedicated server processes skip it; clients, including hosts, apply it normally. The author's claim, not proof: changing a value the server also uses will desync the player. Only resource patches; other collectors remain shared." },
         "set": {
           "type": "object",
           "minProperties": 1,

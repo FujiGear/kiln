@@ -7,6 +7,8 @@ Kiln.ResourceListRemove.Values.get -> System.Collections.Generic.List<Kiln.Resou
 Kiln.ResourceListRemove.Values.init -> void
 Kiln.ResourceListRemove.Where.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceValue>?
 Kiln.ResourceListRemove.Where.init -> void
+Kiln.ResourcePatchBlock.Personal.get -> bool
+Kiln.ResourcePatchBlock.Personal.init -> void
 Kiln.ResourcePatchBlock.Remove.get -> System.Collections.Generic.Dictionary<string!, Kiln.ResourceListRemove!>?
 Kiln.ResourcePatchBlock.Remove.init -> void
 override Kiln.ResourceListRemove.Equals(object? obj) -> bool
