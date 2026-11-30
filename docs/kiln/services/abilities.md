@@ -90,6 +90,32 @@ Abilities.Attributes.Add(player, AbilityResource.Stamina, -10);
 uint id = Abilities.Programs.Register(File.ReadAllBytes("my.kimp.bin"));   // usually: kiln.assets resources (below)
 ```
 
+## Resolved critical-hit attributes
+
+Since 0.2.0-dev.32.2, `Abilities.Crit(entity)` reads a `CritStats` snapshot of the caster's resolved attributes, including
+active gear, talents and buffs. It returns null if any of the seven reads fails. The read is **tick thread only**;
+`ChanceFor` and `FactorFor` are pure calculations on the snapshot.
+
+| Value | Meaning |
+|---|---|
+| `Chance` | Generic critical chance, already clamped by the game to its maximum before the adders |
+| `MeleeAdder`, `RangedAdder`, `MagicAdder` | Additional chance for each selected attack category; categories are independent |
+| `VsSoakedAdder` | Additional chance against a soaked target |
+| `DamageMod` | Generic raw critical factor |
+| `DamageModVsSoaked` | Additional raw critical factor against a soaked target |
+
+`ChanceFor(melee, ranged, magic, soaked)` returns `Chance + (melee ? MeleeAdder : 0) + (ranged ? RangedAdder : 0) +
+(magic ? MagicAdder : 0) + (soaked ? VsSoakedAdder : 0)`, **without clamping**. The game compares that sum to its roll:
+1 or more always crits, 0 or less never. This does not override a hit's own critical-hit eligibility.
+
+`FactorFor(soaked)` returns `DamageMod + (soaked ? DamageModVsSoaked : 0)`. This is the game's **raw critical factor**:
+a critical hit adds `(factor - 1) * reference damage`. It is **not a multiplier of the final hit**, which can include
+other additive bonuses.
+
+For other float-valued attributes, `Abilities.Attributes.GetFloat(entity, component, attribute)` reads the same slot as
+`Abilities.Attributes.Get`, reinterpreting its four bytes as a float rather than returning the integer bit pattern.
+It is tick thread only and returns null on a failed read. Use `Get` for attributes the game stores as integers.
+
 ## Scripted abilities
 `Abilities.Register(AbilityDefinition)` returns an `AbilityHandle` (Dispose to remove; also on mod unload).
 

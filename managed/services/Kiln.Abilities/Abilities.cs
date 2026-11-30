@@ -383,6 +383,22 @@ public static unsafe partial class Abilities
 
     // ---------------------------------------------------------------------------------------------- attributes ------
 
+    /// <summary>The caster's seven resolved critical-hit attributes, or null if any read fails. Tick thread only.
+    /// Since 0.2.0-dev.32.2.</summary>
+    [TickThreadOnly]
+    public static CritStats? Crit(EntityId entity)
+    {
+        Game.AssertTickThread();
+        if (Attributes.GetFloat(entity, "CritChance", 0x67369c1b) is not { } chance ||
+            Attributes.GetFloat(entity, "CritChance", 0xaca624c1) is not { } melee ||
+            Attributes.GetFloat(entity, "CritChance", 0xf07290d0) is not { } ranged ||
+            Attributes.GetFloat(entity, "CritChance", 0x18f5e41f) is not { } magic ||
+            Attributes.GetFloat(entity, "CritChance", 0x28eb0ba4) is not { } soaked ||
+            Attributes.GetFloat(entity, "CritDamageMod", 0x91b73308) is not { } damage ||
+            Attributes.GetFloat(entity, "CritDamageMod", 0xb70f3a9f) is not { } damageSoaked) return null;
+        return new CritStats(chance, melee, ranged, magic, soaked, damage, damageSoaked);
+    }
+
     /// <summary>Health, mana, stamina and the special-ability charge of an entity, through the game's attribute system
     /// (writes re-run its formulas; replicated to clients like the game's own). Tick thread.</summary>
     public static class Attributes
@@ -448,6 +464,15 @@ public static unsafe partial class Abilities
             int v;
             return t->AttrGet(entity.Value, SpawnComponent.HashOf(component), attribute, &v) == AbilitiesNative.Ok ? v : null;
         }
+
+        /// <summary>Reads attributes the game stores as floats (crit chance, crit damage);
+        /// <see cref="Get(EntityId, string, uint)"/> returns their bit pattern. Null if the read fails. Tick thread only.
+        /// Since 0.2.0-dev.32.2.</summary>
+        [TickThreadOnly]
+        public static float? GetFloat(EntityId entity, string component, uint attribute) =>
+            Get(entity, component, attribute) is { } bits ? FloatFromBits(bits) : null;
+
+        internal static float FloatFromBits(int bits) => BitConverter.Int32BitsToSingle(bits);
     }
 
     // ---------------------------------------------------------------------------------------------- programs --------

@@ -1,4 +1,32 @@
 #nullable enable
+Kiln.CritStats
+Kiln.CritStats.Chance.get -> float
+Kiln.CritStats.Chance.init -> void
+Kiln.CritStats.ChanceFor(bool melee, bool ranged, bool magic, bool soaked) -> float
+Kiln.CritStats.CritStats() -> void
+Kiln.CritStats.CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder, float VsSoakedAdder, float DamageMod, float DamageModVsSoaked) -> void
+Kiln.CritStats.DamageMod.get -> float
+Kiln.CritStats.DamageMod.init -> void
+Kiln.CritStats.DamageModVsSoaked.get -> float
+Kiln.CritStats.DamageModVsSoaked.init -> void
+Kiln.CritStats.Deconstruct(out float Chance, out float MeleeAdder, out float RangedAdder, out float MagicAdder, out float VsSoakedAdder, out float DamageMod, out float DamageModVsSoaked) -> void
+Kiln.CritStats.Equals(Kiln.CritStats other) -> bool
+Kiln.CritStats.FactorFor(bool soaked) -> float
+Kiln.CritStats.MagicAdder.get -> float
+Kiln.CritStats.MagicAdder.init -> void
+Kiln.CritStats.MeleeAdder.get -> float
+Kiln.CritStats.MeleeAdder.init -> void
+Kiln.CritStats.RangedAdder.get -> float
+Kiln.CritStats.RangedAdder.init -> void
+Kiln.CritStats.VsSoakedAdder.get -> float
+Kiln.CritStats.VsSoakedAdder.init -> void
+~override Kiln.CritStats.Equals(object obj) -> bool
+override Kiln.CritStats.GetHashCode() -> int
+~override Kiln.CritStats.ToString() -> string
+static Kiln.CritStats.operator !=(Kiln.CritStats left, Kiln.CritStats right) -> bool
+static Kiln.CritStats.operator ==(Kiln.CritStats left, Kiln.CritStats right) -> bool
+static Kiln.Abilities.Attributes.GetFloat(Kiln.EntityId entity, string! component, uint attribute) -> float?
+static Kiln.Abilities.Crit(Kiln.EntityId entity) -> Kiln.CritStats?
 Kiln.CombatPreview
 Kiln.CombatPreviewContext
 Kiln.CombatPreviewContext.Actor.get -> Kiln.EntityId

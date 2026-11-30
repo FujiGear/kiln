@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>A caster's resolved critical-hit attributes, read by <see cref="Abilities.Crit"/>.
+/// Since 0.2.0-dev.32.2.</summary>
+/// <param name="Chance">Generic critical chance, already clamped by the game to its maximum before the adders.</param>
+/// <param name="MeleeAdder">Additional chance for a melee hit.</param>
+/// <param name="RangedAdder">Additional chance for a ranged hit.</param>
+/// <param name="MagicAdder">Additional chance for a magic hit.</param>
+/// <param name="VsSoakedAdder">Additional chance against a soaked target.</param>
+/// <param name="DamageMod">The game's generic raw critical factor, not a multiplier of the final hit.</param>
+/// <param name="DamageModVsSoaked">Additional raw critical factor against a soaked target.</param>
+public readonly record struct CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder,
+    float VsSoakedAdder, float DamageMod, float DamageModVsSoaked)
+{
+    /// <summary>Adds the independently selected category and soaked bonuses to <see cref="Chance"/>, without clamping.
+    /// The game compares this sum to its roll: 1 or more always crits, 0 or less never; <see cref="Chance"/> itself is
+    /// already clamped by the game to its maximum. Since 0.2.0-dev.32.2.</summary>
+    public float ChanceFor(bool melee, bool ranged, bool magic, bool soaked) =>
+        Chance + (melee ? MeleeAdder : 0) + (ranged ? RangedAdder : 0) + (magic ? MagicAdder : 0) +
+        (soaked ? VsSoakedAdder : 0);
+
+    /// <summary>The game's raw critical factor: <see cref="DamageMod"/> plus <see cref="DamageModVsSoaked"/> when soaked.
+    /// A critical hit adds (factor - 1) times the hit's reference damage, so this is NOT a multiplier of the final hit.
+    /// Since 0.2.0-dev.32.2.</summary>
+    public float FactorFor(bool soaked) => DamageMod + (soaked ? DamageModVsSoaked : 0);
+}
