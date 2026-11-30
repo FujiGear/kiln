@@ -137,6 +137,7 @@ struct Env {
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
 const KilnUiHudLineApi* hudline_table();
+void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*);
 void hudline_reset_for_tests();
 size_t hudline_texts_for_tests();  // the texts kiln.ui.hudline keeps for the game now
 Env& env();

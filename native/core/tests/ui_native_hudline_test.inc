@@ -296,6 +296,34 @@ void run() {
     CHECK(s.ready == KILN_UI_HUDLINE_BANNER && fake::mids.size() == 1,
           "hudline: staged line preparation checks the current draw instruction before hooking it");
 
+    // Leaving world A with notices waiting under a menu must not replay them in world B.
+    setup();
+    state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+    line("already shown");
+    T()->post_banner(KilnStr{"in ring", 7});
+    frame();
+    ring(6, 3);
+    line("under menu");
+    T()->post_banner(KilnStr{"waiting", 7});
+    KilnWorldEvent world{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, 0};
+    hudline_world_event(&world, nullptr);
+    CHECK(state_now().banners == 1, "hudline: a hosted server boundary leaves the client HUD alone");
+    world.kind = KILN_WORLD_CLIENT;
+    hudline_world_event(&world, nullptr);
+    s = state_now();
+    CHECK(s.waiting == 0 && s.shown == 0 && s.banners == 0, "hudline: a client stop clears its pending and visible notices");
+    line("during disconnect");
+    world.event = KILN_WORLD_STARTED;
+    ++world.session;
+    hudline_world_event(&world, nullptr);
+    rows.clear();
+    for (int f = 0; f < 20; ++f) frame();
+    CHECK(rows.empty() && pushed.size() == 1 && hudline_texts_for_tests() == 1,
+          "hudline: entering the next world clears stale posts and preserves text still owned by the game ring");
+    line("new world");
+    frame();
+    CHECK(rows == std::vector<std::string>{"new world"}, "hudline: the new world's HUD accepts fresh notices");
+
     // ---- faults and refusals ----
     setup();
     state_now(KILN_UI_HUDLINE_LINES);

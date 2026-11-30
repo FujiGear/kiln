@@ -20,6 +20,7 @@
 #include "../log.h"
 #include "../registry.h"
 #include "../sigdb.h"
+#include "../tick.h"
 #include "hooks_internal.h"
 #include "service.h"
 #include "services/kiln_caps.h"
@@ -572,6 +573,12 @@ KILN_SERVICE(ui_values, KILN_UI_VALUES_SERVICE, KILN_UI_VALUES_VERSION, kiln::ui
 namespace {
 // kiln.ui.inventory shares kiln.ui.values' registry, environment and slot frames: available where that one is.
 bool inventory_init() { return kiln::image().side == KILN_SIDE_CLIENT; }
+
+bool hudline_init() {
+    if (!inventory_init()) return false;
+    KilnHandle h = 0;
+    return kiln::tick::subscribe_world(0, &kiln::uivalues::hudline_world_event, nullptr, &h) == KILN_OK;
+}
 }  // namespace
 KILN_SERVICE(ui_inventory, KILN_UI_INVENTORY_SERVICE, KILN_UI_INVENTORY_VERSION, kiln::uivalues::inventory_table(),
              &inventory_init);
@@ -586,5 +593,5 @@ KILN_SERVICE(ui_tints, KILN_UI_TINTS_SERVICE, KILN_UI_TINTS_VERSION, kiln::uival
 
 KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uivalues::chest_table(), &inventory_init);
 
-// Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): hooks go in at its first prepare, nothing at boot.
-KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &inventory_init);
+// Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): draw hooks go in at its first prepare.
+KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &hudline_init);

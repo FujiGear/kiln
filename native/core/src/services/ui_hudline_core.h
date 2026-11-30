@@ -14,7 +14,7 @@
 //                        menu, where the HUD's window is not built, shows when the menu closes) and a gap of more than
 //                        kGapMs between two draws (a menu opened while it was up) does not count either.
 //   next_banner()        the UI thread: the oldest banner, taken out; the caller pushes it into the game's ring and says
-//                        where (in_ring), or gives it back (unpush_banner)
+//                        where (in_ring)
 //   ring_seen(...)       the UI thread: the game's ring as it is now; a banner the game has popped lets go of its text
 //
 // Texts are Kiln's own copies, not kiln.ui.values' process-lifetime store: that store frees nothing and is shared by every
@@ -146,7 +146,7 @@ public:
                     if (n < kRows) rows[n++] = r;
             }
         }
-        // the bytes stay: only frame() and clear_lines(), on this thread, let a text go, and never at once
+        // the bytes stay: only frame() on this UI thread purges released texts
         for (size_t i = 0; i < n; ++i)
             if (!fn(rows[i])) return;
     }
@@ -160,12 +160,6 @@ public:
         return true;
     }
 
-    // A banner taken by next_banner that could not go into the game's ring after all goes back to the front.
-    void unpush_banner(const Row& r) {
-        std::lock_guard lk(mu_);
-        banners_.push_front(r);
-    }
-
     // Hold the text while the game can read the entry in this physical slot.
     void in_ring(const Row& r, uintptr_t ring, uint64_t slot) {
         std::lock_guard lk(mu_);
@@ -175,7 +169,7 @@ public:
 
     // CenterMessagePush periodically subtracts the capacity from both counters. Slots and their distance
     // from the tail survive that adjustment. A slot outside the occupied interval can release its text.
-    void ring_seen(uintptr_t ring, uint64_t head, uint64_t tail, uint64_t capacity) {
+    bool ring_seen(uintptr_t ring, uint64_t head, uint64_t tail, uint64_t capacity) {
         std::lock_guard lk(mu_);
         for (auto it = ring_.begin(); it != ring_.end();) {
             const uint64_t distance = (it->slot + capacity - tail % capacity) % capacity;
@@ -186,6 +180,7 @@ public:
                 ++it;
             }
         }
+        return !banners_.empty();
     }
 
     struct Counts {
@@ -199,13 +194,18 @@ public:
                 drawn_, gone_, pushed_};
     }
 
-    // UI thread: the lines go (the lines were turned off). Banners are not touched: the game may hold some in its ring.
-    void clear_lines() {
+    // Stop displaying these lines. At a world boundary also discard banners still waiting for the HUD.
+    // Entries already handed to the game keep their references until we observe the ring again.
+    void clear_display(bool discard_waiting_banners) {
         std::lock_guard lk(mu_);
         for (const Line& l : waiting_)
             for (const Row& r : l.rows) release(r);
         for (const Line& l : shown_)
             for (const Row& r : l.rows) release(r);
+        if (discard_waiting_banners) {
+            for (const Row& r : banners_) release(r);
+            banners_.clear();
+        }
         waiting_.clear();
         shown_.clear();
         shown_rows_ = 0;

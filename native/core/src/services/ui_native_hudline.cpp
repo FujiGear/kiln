@@ -202,17 +202,13 @@ void push_banner() {
     if (!read_ring(&ring)) return;
     const auto capacity = static_cast<uint64_t>(g_l.capacity);
     if (ring.head < ring.tail || ring.head - ring.tail > capacity) return;
-    g_q->ring_seen(ring.data, ring.head, ring.tail, capacity);
-    if (ring.head - ring.tail == capacity) return;
-    hudline::Row r;
-    if (!g_q->next_banner(&r)) return;
+    if (!g_q->ring_seen(ring.data, ring.head, ring.tail, capacity) || ring.head - ring.tail == capacity) return;
     uintptr_t app = 0, cfg = 0;
     alignas(16) uint8_t e[kEntryBytes] = {};
     if (!game_read(g_l.ui_app, &app) || !game_read(app + static_cast<uintptr_t>(g_l.config), &cfg) || !cfg ||
-        !env().read(e + 0x40, cfg + static_cast<uintptr_t>(g_l.door_sound), 16)) {
-        g_q->unpush_banner(r);
-        return;
-    }
+        !env().read(e + 0x40, cfg + static_cast<uintptr_t>(g_l.door_sound), 16)) return;
+    hudline::Row r;
+    if (!g_q->next_banner(&r)) return;
     const uint32_t type = static_cast<uint32_t>(g_l.door_type);
     std::memcpy(e, &type, 4);
     e[4] = 1;  // new: the drawer plays the sound once and starts the message
@@ -289,7 +285,7 @@ void KILN_CALL on_draw_call(KilnRegisters* r, void*) {
             });
             if (failed) {
                 off(KILN_UI_HUDLINE_LINES, "drawing a line in the +XP column faulted");
-                g_q->clear_lines();
+                g_q->clear_display(false);
             }
         }
     }
@@ -421,6 +417,10 @@ const KilnUiHudLineApi g_api = {{sizeof(KilnUiHudLineApi), KILN_UI_HUDLINE_VERSI
 }  // namespace hl
 
 const KilnUiHudLineApi* hudline_table() { return &hl::g_api; }
+
+void KILN_CALL hudline_world_event(const KilnWorldEvent* event, void*) {
+    if (event && event->kind == KILN_WORLD_CLIENT) hl::g_q->clear_display(true);
+}
 
 void hudline_reset_for_tests() {
     std::lock_guard lk(hl::g_mu);
