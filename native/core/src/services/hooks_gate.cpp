@@ -274,9 +274,11 @@ KilnResult KILN_CALL b_resolve(void*, KilnStr ref, uintptr_t* a, size_t* n) {
     if (!ref.ptr || !a || !n) return KILN_ERR_INVALID_ARGUMENT;
     return raw_symbol_ref(std::string_view(ref.ptr, ref.len), a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
-// guarded, and the destination left as it was unless every byte was read (Codex R2-01: memory that changed since its class)
+// guarded, and the destination left as it was unless every byte was read (Codex R2-01: memory that changed since its class);
+// the copy into the destination guarded too (Codex R3-01: a destination that cannot be written is the read's refusal)
 KilnResult KILN_CALL b_read(void*, uintptr_t a, void* out, size_t n) {
-    return out && n && copy_whole(out, a, n, copy_bytes) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    auto put = [](void* dst, const unsigned char* tmp, size_t k) { return copy_bytes(dst, reinterpret_cast<uintptr_t>(tmp), k); };
+    return out && n && copy_whole(out, a, n, copy_bytes, put, heap_scratch) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL b_write(void*, uintptr_t a, const void* bytes, size_t n) { return write_bytes(a, bytes, n, 0); }
 KilnResult KILN_CALL b_patch(void*, KilnOwner owner, uintptr_t a, const void* bytes, size_t n, KilnHandle* out) {

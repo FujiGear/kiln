@@ -12,8 +12,10 @@
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <memory>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gate_test_support.h"
 #include "services/raw_read_path.h"
@@ -765,8 +767,10 @@ void test_batches_across_steps() {
 // read run (raw_read_path.h: classify_span, classify_now, copy_whole): four pages, each committed or decommitted, readable
 // or no-access, and guarded. query is VirtualQuery (the run of pages like the asked one: game data when committed, readable
 // and not guarded, else unmapped); copy is the SEH-guarded __movsb (byte by byte up to the first page it cannot read;
-// touching a guard page clears its PAGE_GUARD and faults, as Windows does). Windows' own faults and VirtualQuery are
-// hooks_gate_test.exe's (Windows only).
+// touching a guard page clears its PAGE_GUARD and faults, as Windows does); put is the SEH-guarded copy from the bounce
+// buffer into the caller's destination (refused when that cannot be written), scratch the bounce buffer over 512 bytes
+// (null when it cannot be allocated: Codex R3-01). Windows' own faults and VirtualQuery are hooks_gate_test.exe's
+// (Windows only).
 struct Pages {
     static constexpr size_t kPage = 4096, kCount = 4;
     struct Page {
@@ -774,7 +778,9 @@ struct Pages {
     };
     alignas(16) uint8_t mem[kPage * kCount] = {};
     Page page[kCount];
-    int queries = 0;
+    int queries = 0, copies = 0;
+    bool dst_readonly = false;  // the caller's destination cannot be written
+    bool no_scratch = false;    // the bounce buffer over 512 bytes cannot be allocated
     std::function<void()> between;  // once, between the class and the copy: another thread changes a page meanwhile
     KilnGateRawBackend backend{};
     uintptr_t at(size_t p, size_t off = 0) const { return reinterpret_cast<uintptr_t>(mem) + p * kPage + off; }
@@ -790,6 +796,7 @@ struct Pages {
         return page[p].committed && page[p].readable && !page[p].guard ? KILN_GATE_RAW_GAME_DATA : KILN_GATE_RAW_UNMAPPED;
     }
     bool copy(void* dst, uintptr_t src, size_t n) {
+        ++copies;
         if (between) std::exchange(between, nullptr)();
         auto* d = static_cast<uint8_t*>(dst);
         for (size_t i = 0; i < n; ++i) {
@@ -800,6 +807,14 @@ struct Pages {
             d[i] = mem[src + i - at(0)];
         }
         return true;
+    }
+    bool put(void* dst, const unsigned char* tmp, size_t n) {
+        if (dst_readonly) return false;  // STATUS_ACCESS_VIOLATION writing the destination, caught by the guarded copy
+        std::memcpy(dst, tmp, n);
+        return true;
+    }
+    std::unique_ptr<unsigned char[]> scratch(size_t n) {
+        return no_scratch ? nullptr : std::unique_ptr<unsigned char[]>(new unsigned char[n]);
     }
     void build() {
         for (size_t i = 0; i < sizeof mem; ++i) mem[i] = static_cast<uint8_t>(i * 7 + 1);
@@ -814,7 +829,9 @@ struct Pages {
         backend.read = [](void* u, uintptr_t a, void* out, size_t n) -> KilnResult {
             auto* m = static_cast<Pages*>(u);
             auto copy = [m](void* d, uintptr_t s, size_t k) { return m->copy(d, s, k); };
-            return out && n && kiln::hooks::copy_whole(out, a, n, copy) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+            auto put = [m](void* d, const unsigned char* t, size_t k) { return m->put(d, t, k); };
+            auto scratch = [m](size_t k) { return m->scratch(k); };
+            return out && n && kiln::hooks::copy_whole(out, a, n, copy, put, scratch) ? KILN_OK : KILN_ERR_UNAVAILABLE;
         };
         backend.write = [](void*, uintptr_t, const void*, size_t) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
     }
@@ -894,6 +911,59 @@ void test_read_page_changes() {
     check(frame_over(*f.g, "old") - over0 == 1, "soft budget: of four reads one answered, one counted past a budget of 0");
 }
 
+// Codex R3-01: the bounce buffer's other two ways to fail. Its allocation (a read over 512 bytes) fails: refused before
+// anything is copied, the destination untouched (it was copied straight into, so a source that faulted part-way left part
+// of its bytes there). The caller's destination cannot be written: refused like an unreadable source, through the guarded
+// copy into it (a plain memcpy's fault left kiln.gate raw_read, which has no handler, or became kiln.hooks'
+// KILN_ERR_INTERNAL past the strict refund). Either way the strict budget's slot is given back.
+void test_read_scratch_and_destination() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    std::vector<uint8_t> b(2048);
+    auto read = [&](uintptr_t a, size_t n) {
+        std::fill(b.begin(), b.end(), uint8_t{0xee});
+        return f.g->raw_read(o, KilnStr{nullptr, 0}, a, b.data(), n);
+    };
+    auto untouched = [&] { return std::all_of(b.begin(), b.end(), [](uint8_t x) { return x == 0xee; }); };
+    auto holds = [&](uintptr_t a, size_t n) { return std::memcmp(b.data(), reinterpret_cast<const void*>(a), n) == 0; };
+    auto left = [&] {
+        KilnGateFrame fr{};
+        fr.size = sizeof fr;
+        f.g->frame_open(o, KILN_WORLD_SERVER, &fr);
+        const uint32_t n = fr.reads_left;
+        f.g->frame_close(&fr);
+        return n;
+    };
+    f.g->config().frame_hard = true;  // strict: a refused read must not spend the budget
+    f.g->config().frame_reads = 100;
+    f.turn();
+    const uintptr_t big = p.at(1, 512);  // 1,024 bytes inside page 1: more than the 512 on the stack
+    check(read(big, 1024) == KILN_OK && holds(big, 1024), "a 1,024-byte read goes through the heap bounce buffer");
+    p.no_scratch = true;
+    p.copies = 0;
+    check(read(big, 1024) == KILN_ERR_UNAVAILABLE && untouched() && p.copies == 0,
+          "its bounce buffer not allocated: refused before anything is copied, the destination untouched");
+    const uintptr_t cross = p.at(3) - 512;  // 1,024 bytes over pages 2 and 3
+    p.between = [&] { p.page[3].readable = false; };
+    check(read(cross, 1024) == KILN_ERR_UNAVAILABLE && untouched(),
+          "...and a read whose second page faults after its class was asked: none of the first page's bytes in the destination");
+    p.between = nullptr;
+    p.page[3].readable = true;
+    check(read(p.at(1, 8), 8) == KILN_OK && holds(p.at(1, 8), 8), "...a read of 512 bytes or less still answers (the stack)");
+    p.no_scratch = false;
+    p.dst_readonly = true;
+    check(read(p.at(1, 8), 8) == KILN_ERR_UNAVAILABLE && untouched(),
+          "a destination that cannot be written: refused like an unreadable source (8 bytes, the stack)");
+    check(read(big, 1024) == KILN_ERR_UNAVAILABLE && untouched(), "...1,024 bytes (the heap) too");
+    p.dst_readonly = false;
+    check(read(p.at(1, 8), 8) == KILN_OK && holds(p.at(1, 8), 8), "writable again: reads");
+    check(left() == 100 - 3, "strict budget: only the 3 reads that answered are counted (97 left)");
+}
+
 int main() {
     test_int3_raw_index();
     test_classification();
@@ -910,6 +980,7 @@ int main() {
     test_session_end_keeps_raw();
     test_read_batches();
     test_read_page_changes();
+    test_read_scratch_and_destination();
     test_batches_across_steps();
     test_note_raw_bound();
     return finish("gate_raw_test");

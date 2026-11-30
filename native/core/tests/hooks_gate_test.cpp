@@ -13,7 +13,9 @@
 //    generation-1 owner's is the Gate's RAW_WRITE (queued off the world thread, at once on it, refused for game code);
 //  - the old read is a guarded copy as before, counted per module; read_owned is a Gate raw view (classified, budgeted,
 //    REVOKED for a gone owner); pages that turn guarded, no-access or decommitted after a read saw them are refused on the
-//    next read, PAGE_GUARD kept and the destination untouched, across a page boundary too (Codex R2-01);
+//    next read, PAGE_GUARD kept and the destination untouched, across a page boundary too (Codex R2-01); a readable source
+//    and a destination that cannot be written: the normal read refusal (read_owned KILN_ERR_NOT_FOUND, kiln.gate raw_read
+//    KILN_ERR_UNAVAILABLE), no fault out of either table (Codex R3-01);
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
@@ -565,6 +567,33 @@ void test_read_changes() {
     VirtualFree(two, 0, MEM_RELEASE);
 }
 
+// Codex R3-01: a readable source and a destination that cannot be written (a read-only page): the read's normal refusal,
+// 31.33's KILN_ERR_NOT_FOUND through kiln.hooks read_owned and KILN_ERR_UNAVAILABLE through kiln.gate raw_read (whose table
+// has no exception handler: the fault used to leave it), for a read through the stack's bounce buffer and the heap's
+void test_read_destination() {
+    auto* src = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto* dst = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto s = reinterpret_cast<uintptr_t>(src);
+    std::memset(src, 0x5a, 8192);
+    std::memset(dst, 0xee, 8192);
+    DWORD was = 0;
+    VirtualProtect(dst, 8192, PAGE_READONLY, &was);
+    const KilnOwner o = kiln::reg::owner_create("mod:reader-ro");
+    const KilnGateApi* g = kiln::gate::table();
+    check(H->read_owned(o, s + 8, dst, 8) == KILN_ERR_NOT_FOUND, "read_owned into a read-only destination: KILN_ERR_NOT_FOUND");
+    check(H->read_owned(o, s, dst + 4096, 4096) == KILN_ERR_NOT_FOUND, "...4 KiB (the heap's bounce buffer) too");
+    check(g->raw_read(o, KilnStr{nullptr, 0}, s + 8, dst, 8) == KILN_ERR_UNAVAILABLE,
+          "kiln.gate raw_read into it: KILN_ERR_UNAVAILABLE, no fault out of the table");
+    check(g->raw_read(o, KilnStr{nullptr, 0}, s, dst + 4096, 4096) == KILN_ERR_UNAVAILABLE, "...4 KiB too");
+    check(!log_has("read_owned failed"), "...none of them reached kiln.hooks' exception guard (KILN_ERR_INTERNAL)");
+    VirtualProtect(dst, 8192, PAGE_READWRITE, &was);
+    check(std::all_of(dst, dst + 8192, [](uint8_t x) { return x == 0xee; }), "the read-only destination holds what it held");
+    uint64_t v = 0;
+    check(H->read_owned(o, s + 8, &v, 8) == KILN_OK && v == 0x5a5a5a5a5a5a5a5aull, "the same read into a writable destination answers");
+    VirtualFree(dst, 0, MEM_RELEASE);
+    VirtualFree(src, 0, MEM_RELEASE);
+}
+
 void test_patches(const Mod& mod) {
     auto* code = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ));
     const auto p = reinterpret_cast<uintptr_t>(code);
@@ -746,6 +775,7 @@ int main() {
     test_old_members(mod, own, plug);
     test_owned(mod);
     test_read_changes();
+    test_read_destination();
     test_noted();
     test_patches(mod);
     test_views_report(mod);
