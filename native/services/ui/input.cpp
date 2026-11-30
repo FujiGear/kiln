@@ -1173,7 +1173,7 @@ bool g_pad_fed_any = false;
 kui::device::NavStick g_nav_stick;  // render thread: the left stick as the D-pad for ImGui (input_device.h)
 
 // kiln.ui.widgets' input snapshot (kiln_ui_widgets.h input, input_device.h): latched once per overlay frame.
-std::atomic<uint32_t> g_glyph_setting{KILN_UI_GLYPHS_AUTO};  // the player's choice (set_glyphs)
+std::atomic<uint32_t> g_glyph_setting{KILN_UI_PAD_GLYPHS_AUTO};  // the player's choice (set_glyphs)
 kui::device::Latch g_dev_latch;   // render thread
 uint64_t g_input_frame = 0;       // render thread: overlay frames built (input_replay runs once in each, before ui.cpp
                                   // numbers it: the same count as KilnUiFrame.frame)
@@ -1246,7 +1246,7 @@ KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
     return KILN_OK;
 }
 
-// kiln.ui.widgets set_glyphs: the player's controller glyph setting (KILN_UI_GLYPHS_*), shown from this frame's snapshot
+// kiln.ui.widgets set_glyphs: the player's controller glyph setting (KILN_UI_PAD_GLYPHS_*), shown from this frame's snapshot
 // on. Any thread.
 KilnResult input_set_glyphs(uint32_t family) {
     if (!kui::device::valid_setting(family)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1254,7 +1254,7 @@ KilnResult input_set_glyphs(uint32_t family) {
     std::lock_guard<std::mutex> lk(g_snap_mu);
     if (g_snap.size) {
         g_snap.glyph_setting = family;
-        g_snap.glyphs = kui::device::resolve(family, KILN_UI_GLYPHS_AUTO);  // nothing detected yet (latch_snapshot)
+        g_snap.glyphs = kui::device::resolve(family, KILN_UI_PAD_GLYPHS_AUTO);  // nothing detected yet (latch_snapshot)
     }
     return KILN_OK;
 }
@@ -1383,7 +1383,7 @@ void latch_snapshot(bool pointer_moved) {
     f.device = g_dev_now.load(std::memory_order_relaxed);
     f.device_frame = g_dev_latch.frame(f.frame, f.device);
     f.glyph_setting = g_glyph_setting.load(std::memory_order_relaxed);
-    f.detected = KILN_UI_GLYPHS_AUTO;  // the game's own controllerButtonStyle is not read yet (input_device.h)
+    f.detected = KILN_UI_PAD_GLYPHS_AUTO;  // the game's own controllerButtonStyle is not read yet (input_device.h)
     f.flags = KILN_UI_INPUT_LIVE | (connected ? KILN_UI_INPUT_PAD_CONNECTED : 0u) |
               (pointer_moved ? KILN_UI_INPUT_POINTER_MOVED : 0u) | (g_text_input.load() ? KILN_UI_INPUT_TEXT_ACTIVE : 0u);
     std::lock_guard<std::mutex> lk(g_snap_mu);
