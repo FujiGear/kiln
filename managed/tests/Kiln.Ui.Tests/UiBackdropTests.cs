@@ -272,4 +272,26 @@ public sealed unsafe class UiBackdropTests : IDisposable
         Assert.False(UiBackdrop.FlatDim);
         Assert.Empty(Calls());
     }
+
+    [Fact]
+    public void TheShellAsksForTheBackdropAndDimsOnlyWhereItIsNotDrawn()
+    {
+        // the shell over the game page asks too (the old game page host did not), the setting decides what is behind its pages
+        Assert.True(UiEngine.WantsBackdrop(MenuHost.GamePage, shell: true));
+        Assert.False(UiEngine.WantsBackdrop(MenuHost.GamePage));
+        UiBackdrop.Frame(UiEngine.WantsBackdrop(MenuHost.GamePage, shell: true));
+        Assert.Equal(new[] { UiBackdrop.Blur }, Calls());
+        Assert.False(KilnShell.DimsItself(legacyPage: false));  // On: kiln.screen blurs and dims, the shell draws no dim
+        Assert.False(KilnShell.DimsItself(legacyPage: true));
+        UiBackdrop.SettingOverride = BlurBehindMenus.DimOnly;
+        UiBackdrop.Frame(true);
+        Assert.True(KilnShell.DimsItself(legacyPage: false));  // Dim only: Kiln's flat dim behind every page
+        Assert.True(KilnShell.DimsItself(legacyPage: true));
+        UiBackdrop.SettingOverride = BlurBehindMenus.Off;
+        UiBackdrop.Frame(true);
+        Assert.False(KilnShell.DimsItself(legacyPage: false));  // Off: nothing behind the redesign's pages (solid panels)
+        Assert.True(KilnShell.DimsItself(legacyPage: true));    // today's pages keep the menu's dim: no panel behind their text
+        UiBackdrop.Frame(false);
+        Assert.False(KilnShell.DimsItself(legacyPage: true));   // closed: nothing
+    }
 }

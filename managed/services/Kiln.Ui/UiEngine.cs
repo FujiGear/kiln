@@ -379,7 +379,9 @@ internal static unsafe class UiEngine
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
-        UiBackdrop.Frame(WantsBackdrop(host));  // the world behind Kiln's menu and windows, before anything is drawn
+        // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
+        // motion included), so it asks for the backdrop over the game page too
+        UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && (host != MenuHost.None || KilnShell.Visible)));
         ShroudlinkMenu.BeginFrame();
         var menuCompleted = false;
         try
@@ -570,11 +572,11 @@ internal static unsafe class UiEngine
         if (!open) w.SetOpenFromUi(false);
     }
 
-    /// <summary>Kiln's menu over the game, a screen that dims its background or a window that takes input is open: the world behind
-    /// is calmed (UiBackdrop).</summary>
-    internal static bool WantsBackdrop(MenuHost host)
+    /// <summary>Kiln's menu over the game (the stand-alone host, or the shell for any way in: <paramref name="shell"/>), a screen that
+    /// dims its background or a window that takes input is open: the world behind is calmed (UiBackdrop).</summary>
+    internal static bool WantsBackdrop(MenuHost host, bool shell = false)
     {
-        if (host == MenuHost.Standalone) return true;
+        if (shell || host == MenuHost.Standalone) return true;
         lock (Lock) return UiBackdrop.Wanted(_windows, _screens);
     }
 
