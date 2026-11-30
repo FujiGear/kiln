@@ -83,6 +83,7 @@ struct Chain::Impl {
     VkPhysicalDevice physical = VK_NULL_HANDLE;
     Fns fn;
     PFN_vkGetPhysicalDeviceMemoryProperties get_memory = nullptr;
+    PFN_vkGetPhysicalDeviceFormatProperties get_format = nullptr;
     // the device's
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
@@ -156,6 +157,7 @@ struct Chain::Impl {
         KCHAIN_DEVICE_FNS(KCHAIN_FN)
 #undef KCHAIN_FN
         get_memory = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(t.gipa(t.instance, "vkGetPhysicalDeviceMemoryProperties"));
+        get_format = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(t.gipa(t.instance, "vkGetPhysicalDeviceFormatProperties"));
         auto props = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(t.gipa(t.instance, "vkGetPhysicalDeviceProperties"));
         auto families = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(t.gipa(t.instance, "vkGetPhysicalDeviceQueueFamilyProperties"));
         if (!get_memory || !props || !families) return false;
@@ -348,6 +350,14 @@ struct Chain::Impl {
         // the pass's own render pass for the dim and the last step up at full weight (compatible with its framebuffers), LOAD for the fades
         out_pipeline = make_pipeline(t.render_pass, false);
         if (!out_pipeline) return false;
+        // the fades blend over the swapchain image: a format the device cannot blend into (no mandatory support for A2R10G10B10)
+        // shows the blur at full weight from its first frame instead
+        VkFormatProperties fp{};
+        if (get_format) get_format(physical, t.format, &fp);
+        if (get_format && !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) {
+            logf(KILN_LOG_INFO, "screen: the swapchain's format %d cannot be blended into here: the blur shows without its fade", static_cast<int>(t.format));
+            return true;
+        }
         load_pass = make_pass(t.format, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, false);
         if (!load_pass) return false;
         out_blend = make_pipeline(load_pass, true);
@@ -394,8 +404,8 @@ struct Chain::Impl {
         l3a.set = sets[3];
         l3b.set = sets[4];
         write_set(copy_set, t.copy_view);
-        load_framebuffers.assign(t.views.size(), VK_NULL_HANDLE);
-        for (size_t i = 0; i < t.views.size(); ++i) {
+        load_framebuffers.assign(load_pass ? t.views.size() : 0, VK_NULL_HANDLE);  // none where the format cannot blend: no fades
+        for (size_t i = 0; i < load_framebuffers.size(); ++i) {
             VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
             fi.renderPass = load_pass;
             fi.attachmentCount = 1;
@@ -614,8 +624,9 @@ void Chain::record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint
     d.step(cb, d.level_pass, d.l3a.framebuffer, e3, d.level_pipeline, d.l3b.set, push, BlurY, e3, 8);
     d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, d.l3a.set, push, Up, e3, 4);
     d.step(cb, d.level_pass, d.l1.framebuffer, e1, d.level_pipeline, d.l2.set, push, Up, e2, 2);
-    // full weight: written over the picture; while it fades: blended over it by the weight
-    const bool full = push.weight >= 1.0f || slot >= d.load_framebuffers.size();
+    // full weight: written over the picture; while it fades: blended over it by the weight (no framebuffers: the format cannot blend)
+    const bool full = push.weight >= 1.0f || slot >= d.load_framebuffers.size() || !d.out_blend;
+    if (full) push.weight = 1.0f;  // the step's alpha: an opaque write
     d.step(cb, full ? d.made_for : d.load_pass, full ? target : d.load_framebuffers[slot], d.extent, full ? d.out_pipeline : d.out_blend, d.l1.set, push,
            Up, e1, 1);
 }

@@ -177,6 +177,22 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gdpa(VkDevice d, const char* na
     return real;
 }
 
+// sg_no_blend: the swapchain's format without COLOR_ATTACHMENT_BLEND, as on a device with no blending into A2R10G10B10 (not mandatory).
+bool g_no_blend = false;
+PFN_vkGetPhysicalDeviceFormatProperties real_format_props;
+VKAPI_ATTR void VKAPI_CALL w_format_props(VkPhysicalDevice p, VkFormat f, VkFormatProperties* out) {
+    real_format_props(p, f, out);
+    if (g_no_blend) out->optimalTilingFeatures &= ~VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+}
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gipa(VkInstance i, const char* name) {
+    auto real = vkGetInstanceProcAddr(i, name);
+    if (strcmp(name, "vkGetPhysicalDeviceFormatProperties") == 0) {
+        real_format_props = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(real);
+        return reinterpret_cast<PFN_vkVoidFunction>(&w_format_props);
+    }
+    return real;
+}
+
 // ---- the target and the frame ----------------------------------------------------------------------------------------------------------------
 
 struct Target {
@@ -603,6 +619,8 @@ void sg_bench(int on) { g_bench = on != 0; }
 // The low-end rule's budget (ms): tiny makes every GPU too slow.
 void sg_backdrop_budget(float ms) { g_pass->set_backdrop_budget(ms); }
 int sg_backdrop_aside(void) { return g_pass->backdrop_stepped_aside() ? 1 : 0; }
+// on: the swapchain's format reads as one the device cannot blend into (vkGetPhysicalDeviceFormatProperties), for the next build.
+void sg_no_blend(int on) { g_no_blend = on != 0; }
 // off, blur, the median GPU time of the frames with a backdrop (ms, the pass's own timestamps), frames; reason into `reason`.
 void sg_backdrop_status(int* off, int* blur, float* gpu_ms, uint64_t* frames, char* reason, int cap) {
     const kscreen::PassStatus s = g_pass->status();
@@ -672,7 +690,7 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     p.instance = g_instance;
     p.physical_device = g_phys;
     p.device = g_dev;
-    p.get_instance_proc_addr = reinterpret_cast<void*>(&vkGetInstanceProcAddr);
+    p.get_instance_proc_addr = reinterpret_cast<void*>(&wrapped_gipa);
     p.get_device_proc_addr = reinterpret_cast<void*>(&harness_gdpa);
     p.queue = g_queue;
     p.swapchain = t.swapchain ? static_cast<void*>(t.swapchain) : static_cast<void*>(t.images[0]);
