@@ -124,6 +124,11 @@ int main() {
                         n != "terrainMaterials"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
+    for (const gen::Field& f : gen::kFields) {
+        const FieldSpec* x = s.registry(f.registry)->field(f.path);
+        CHECK(x && x->side == (f.side == gen::Side::Client ? "client" : f.side == gen::Side::Server ? "server" : "both") &&
+              x->joined_client == f.joined_client);
+    }
     const RegistrySpec& rec = *s.registry("recipes");
     const FieldSpec* inputs = rec.field("inputs");
     CHECK(inputs && inputs->type == FieldType::List && inputs->element == FieldType::Struct && inputs->element_fields.size() == 3);

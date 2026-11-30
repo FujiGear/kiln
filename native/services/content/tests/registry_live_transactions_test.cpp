@@ -21,6 +21,12 @@ const std::string wood = R"("registry":"items","select":"game:material_t1_wood_l
 const std::string stone = R"("registry":"items","select":"game:material_stone","field":"maxStack",)";
 const std::string sword = R"("registry":"items","select":"game:sword_t2","field":"maxStack",)";
 void fresh_live() { world(); g_files.clear(); stage({}); registry_live_world_begin(); apply_registry_files({}); }
+void fresh_client_live() {
+    fresh_live();
+    auto regmap = std::make_shared<registry::map::RegMap>(*g.in->regmap);
+    regmap->side = "client";  // this synthetic memory also backs client-only fields such as recipes.unlock
+    g.in->regmap = std::move(regmap);
+}
 bool report_names(const std::string& mod, const std::string& needle) {
     return std::any_of(g_last_report.refused.begin(), g_last_report.refused.end(), [&](const registry::Refusal& r) {
         return r.mod == mod && r.reason.find(needle) != std::string::npos;
@@ -765,7 +771,7 @@ void flattened_socket_foreign_revert_is_skipped() {
           "a socket revert preserves another writer's bytes");
 }
 void unlock_read_has_no_write_side_effect() {
-    fresh_live(); std::string value;
+    fresh_client_live(); std::string value;
     const auto generation = store_generation(); const auto owners = store_owners();
     check(registry_live_read("recipes", "game:plank_recipe", "unlock", &value) == KILN_OK && registry::json::parse(value) == "game",
           "unlock reads the existing nonzero knowledge requirement through the live table");
@@ -779,7 +785,7 @@ void unlock_read_has_no_write_side_effect() {
           "an entirely empty query reads as always");
 }
 void unlock_write_read_revert() {
-    fresh_live(); RegistryLiveReply reply; std::string value;
+    fresh_client_live(); RegistryLiveReply reply; std::string value;
     const auto h = change(71, "a", R"([{"registry":"recipes","select":"game:plank_recipe","field":"unlock","op":"always"}])");
     registry_live_commit(71, h, &reply);
     check(reply.outcome == RegistryLiveOutcome::Applied && at<uint32_t>(PLANK_AT + 0x50) == 0, "unlock writes already work");
@@ -792,7 +798,7 @@ void unlock_write_read_revert() {
           "unlock reads observe the restored query");
 }
 void unlock_foreign_revert_is_skipped() {
-    fresh_live(); RegistryLiveReply reply; std::string value;
+    fresh_client_live(); RegistryLiveReply reply; std::string value;
     const auto h = change(71, "a", R"([{"registry":"recipes","select":"game:plank_recipe","field":"unlock","op":"always"}])");
     registry_live_commit(71, h, &reply);
     mem<uint32_t>(PLANK_AT + 0x50, 123);
@@ -917,6 +923,46 @@ void restart_is_refused_at_every_live_point() {
               "each later entry point refuses restart-only edits with RestartRequired");
     }
 }
+void client_owned_live_edits_are_skipped() {
+    for (const auto [mixed, client] : {std::pair{true, false}, std::pair{false, false}, std::pair{false, true}}) {
+        if (client) fresh_client_live(); else fresh_live();
+        auto schema = std::make_shared<registry::Schema>(*g.in->schema);
+        auto& personal = schema->registries.at("balance").fields.at("levelCap");
+        personal.side = "client"; personal.joined_client = "localOnly";
+        g.in->schema = schema;
+        if (!client) g.in->base.registries.at("balance")[0].fields.erase("levelCap");
+        RegistryLiveReply reply; uint64_t h = 0; std::string report;
+        check(registry_live_begin(71, "a", 4, &h) == KILN_OK, "begin mixed ownership change");
+        const auto edits = mixed ? "[{" + wood + R"("op":75},{"registry":"balance","select":"game:balance","field":"levelCap","op":60}])"
+                                 : R"([{"registry":"balance","select":"game:balance","field":"levelCap","op":60}])";
+        g_log_lines.clear();
+        check(registry_live_submit(71, h, doc("a", edits), &reply, &report) == KILN_OK, "submit mixed ownership change");
+        if (client) {
+            check(reply.accepted == 0 && reply.refused == 1 && reply.skipped == 0, "an applicable client boot edit still needs a restart");
+            check(registry_live_commit(71, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::RestartRequired,
+                  "the client retains its normal restart refusal");
+            continue;
+        }
+        check(reply.accepted == (mixed ? 1u : 0u) && reply.refused == 0 && reply.skipped == 0,
+              "a client-owned boot field is informational, not RestartRequired, refused or skipped foreign bytes: " + report);
+        const auto submitted = registry::json::parse(report);
+        check(submitted["refused"].empty() && submitted["skipped"].size() == 1, "live submission partitions informational skips");
+        check(registry_live_commit(71, h, &reply) == KILN_OK && reply.refused == 0 && reply.skipped == 0 &&
+                  reply.outcome == RegistryLiveOutcome::Applied, "client-only skips leave the public result successful");
+        if (!mixed) check(reply.accepted == 0 && reply.reason.empty(), "a personal-only submission is a successful no-op, not a foreign-write warning");
+        check(at<uint32_t>(WOOD_AT) == (mixed ? 75u : 10u), "the shared edit is independent of the personal field");
+        registry_live_publish();
+        const auto published = registry::report_json(*g.in->schema, g_last_report, {});
+        check(published["counts"]["refused"] == 0 && published["counts"]["restartRequired"] == 0 && published["counts"]["skipped"] == 1,
+              "live report keeps client-only skips informational");
+        bool logged = false;
+        for (const auto& line : g_log_lines) if (line.find(registry::CLIENT_ONLY_SKIP_REASON) != std::string::npos) {
+            check(line.starts_with(std::to_string(KILN_LOG_INFO) + " "), "live skip is logged at INFO: " + line); logged = true;
+        }
+        check(logged, "live skip is logged");
+    }
+}
+
 void refused_edits_share_change_budget() {
     fresh_live(); RegistryLiveReply reply; uint64_t h = 0;
     check(registry_live_begin(71, "a", 4, &h) == KILN_OK, "begin bounded change");
@@ -1525,6 +1571,7 @@ int main() {
         {"world_scope_and_admission", world_scope_and_admission},
         {"repeated_submit_numbers_are_distinct", repeated_submit_numbers_are_distinct},
         {"restart_is_refused_at_every_live_point", restart_is_refused_at_every_live_point},
+        {"client_owned_live_edits_are_skipped", client_owned_live_edits_are_skipped},
         {"refused_edits_share_change_budget", refused_edits_share_change_budget},
         {"restart_is_per_edit_and_begin_is_bounded", restart_is_per_edit_and_begin_is_bounded},
         {"candidate_write_failure_keeps_other_owners", candidate_write_failure_keeps_other_owners},
@@ -1568,7 +1615,11 @@ int main() {
         {"loot_fixed_rarity_write_failure_rolls_back", loot_fixed_rarity_write_failure_rolls_back},
         {"loot_fixed_rarity_switch_never_on_over_a_stale_enum", loot_fixed_rarity_switch_never_on_over_a_stale_enum},
         {"staged_loot_flags_and_fixed_rarity_bind", staged_loot_flags_and_fixed_rarity_bind}};
-    for (auto [name, fn] : tests) try { fn(); std::printf("ok %s\n", name); } catch (const std::exception& e) { ++failed; std::printf("FAIL %s: %s\n", name, e.what()); }
+    const char* only = std::getenv("KILN_TEST_ONLY");
+    for (auto [name, fn] : tests) {
+        if (only && *only && std::string(only) != name) continue;
+        try { fn(); std::printf("ok %s\n", name); } catch (const std::exception& e) { ++failed; std::printf("FAIL %s: %s\n", name, e.what()); }
+    }
     std::printf("registry live transactions: %d checks, %d failed groups\n", checks, failed);
     return failed ? 1 : 0;
 }

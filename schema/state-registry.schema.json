@@ -517,6 +517,10 @@
         "additionalProperties": false
       }
     },
+    "skipped": {
+      "$ref": "#/properties/refused",
+      "description": "Optional informational client-only skips (since 0.2.0-dev.32.2), never errors or refused edits. Older readers may ignore this list."
+    },
     "added": {
       "type": "array",
       "items": {
@@ -546,6 +550,10 @@
           "minimum": 0
         },
         "conflicts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
           "type": "integer",
           "minimum": 0
         },
@@ -585,6 +593,10 @@
           "minimum": 0
         },
         "conflicts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
           "type": "integer",
           "minimum": 0
         },

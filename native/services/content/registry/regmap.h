@@ -79,6 +79,7 @@ struct Row {
 };
 
 struct EntrySource {
+    std::string side = "both";  // process availability, separate from a field's personal/shared ownership
     EntryKind kind = EntryKind::Resource;
     std::string resource_type;  // the game's root type of the resource (kind Hooks: none)
     std::string array;          // kind Array: the member holding the entries

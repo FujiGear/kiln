@@ -449,7 +449,7 @@ std::unique_ptr<Source> tree_source(kiln::boot_view::BaseView& view, TreeLister 
 
 // ---- the decoder ----
 std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f, const MemberFn& get, const RefFn& refs,
-                            const std::map<std::string, double>& balance, std::string* why) {
+                            const std::map<std::string, double>& balance, std::string* why, const std::string& side) {
     auto at = [&](size_t i, json* out) {
         if (i >= row.paths.size()) return *why = "the row has no path " + std::to_string(i), false;
         return get(row.paths[i], out, why);
@@ -644,11 +644,12 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         }
         std::vector<std::pair<std::string, Value>> leaves;
         for (const FieldSpec& leaf : f.element_fields) {
+            if (!side_available(leaf.side, side)) continue;
             const auto lr = reg.rows.find(f.name + "[]." + leaf.name);
             if (lr == reg.rows.end()) continue;
             MemberFn in = [&](const std::string& path, json* o, std::string* w) { return jwalk(el, path, false, o, w); };
             std::string w;
-            auto v = decode(reg, lr->second, leaf, in, refs, balance, &w);
+            auto v = decode(reg, lr->second, leaf, in, refs, balance, &w, side);
             leaves.emplace_back(leaf.name, v ? *v : Value{});
         }
         std::sort(leaves.begin(), leaves.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
@@ -724,7 +725,7 @@ bool encode_leaf(const FieldSpec& spec, const map::Row& r, const Value& x, json*
 }
 
 bool encode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f, const Value& v, const Value& below,
-            std::vector<std::pair<std::string, json>>* writes, std::string* why) {
+            std::vector<std::pair<std::string, json>>* writes, std::string* why, const std::string& side) {
     auto scalar_json = [&](const FieldSpec& spec, const map::Row& r, const Value& x, json* out) { return encode_leaf(spec, r, x, out, why); };
     if (row.paths.empty()) return *why = "the row has no path", false;
     if (row.conv != "list") {
@@ -755,6 +756,7 @@ bool encode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f
             if (old && *old == now.list[k]) continue;
             const auto lr = reg.rows.find(f.name + "[]." + now.keys[k]);
             const FieldSpec* leaf = f.element_field(now.keys[k]);
+            if (leaf && !side_available(leaf->side, side)) continue;
             if (lr == reg.rows.end() || !leaf || lr->second.paths.empty()) return *why = f.name + "[]." + now.keys[k] + " has no row", false;
             json j;
             if (!scalar_json(*leaf, lr->second, now.list[k], &j)) return false;
@@ -779,7 +781,7 @@ struct Model::Impl {
     const map::RegMap& rm;
     const Schema& schema;
     struct Reg {
-        bool built = false, failed = false;
+        bool built = false, failed = false, unavailable = false;
         std::string why;
         const map::EntrySource* src = nullptr;
         const map::RegistryMap* map = nullptr;
@@ -809,7 +811,10 @@ Model::~Model() = default;
 
 const std::vector<Entry>* Model::entries(const std::string& registry, std::string* why) {
     auto& R = d_->regs[registry];
-    if (R.built) return R.failed ? (*why = R.why, nullptr) : &R.entries;
+    if (R.built) {
+        if (R.failed || R.unavailable) *why = R.why;
+        return R.failed ? nullptr : &R.entries;
+    }
     R.built = true;
     if (const auto it = d_->rm.registries.find(registry); it != d_->rm.registries.end()) R.map = &it->second, R.src = &it->second.entries;
     else R.src = builtin(registry);
@@ -821,6 +826,14 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
     };
     if (!R.src) return fail("Kiln has no entry source for it on this build");
     const map::EntrySource& s = *R.src;
+    const bool any_source = s.kind != map::EntryKind::Arrays || std::any_of(s.sources.begin(), s.sources.end(),
+        [&](const map::EntrySource& one) { return side_available(one.side, d_->rm.side); });
+    if (!side_available(s.side, d_->rm.side) || !any_source) {
+        R.unavailable = true;
+        R.why = d_->rm.side == "server" ? "client-only: not on this side" : "server-only: not on this side";
+        *why = R.why;
+        return &R.entries;
+    }
     std::vector<KilnAssetKey> keys;
     std::string w;
     if (s.kind == map::EntryKind::Arrays) {
@@ -829,6 +842,7 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
         // node of its first chest; element_num gives its number); no GUID of its own, never named by its index
         std::vector<map::GameEntry> game;
         for (const map::EntrySource& one : s.sources) {
+            if (!side_available(one.side, d_->rm.side)) continue;
             keys.clear();
             if (!src_.list(one.resource_type, &keys, &w)) return fail(w);
             for (const KilnAssetKey& k : keys) {
@@ -1011,6 +1025,12 @@ std::map<std::string, double> Model::balance_constants() {
 }
 
 std::optional<Value> Model::value(const std::string& registry, size_t i, const std::string& field, std::string* why) {
+    const RegistrySpec* rs = d_->schema.registry(registry);
+    const FieldSpec* f = rs ? rs->field(field) : nullptr;
+    if (f && !side_available(f->side, d_->rm.side)) {
+        *why = f->side + "-only: not on this side";
+        return std::nullopt;  // not decoded, not a failed read, and no value cached on the opposite side
+    }
     const auto key = std::make_tuple(registry, i, field);
     if (const auto it = d_->values.find(key); it != d_->values.end()) {
         if (!it->second) *why = d_->failed[key];
@@ -1024,8 +1044,6 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
     const std::vector<Entry>* es = entries(registry, why);
     if (!es || i >= es->size()) return done(std::nullopt, es ? "no such entry" : *why);
     const auto& R = d_->regs[registry];
-    const RegistrySpec* rs = d_->schema.registry(registry);
-    const FieldSpec* f = rs ? rs->field(field) : nullptr;
     if (!f || !R.map) return done(std::nullopt, registry + "." + field + " is not in the schema");
     const auto row = R.map->rows.find(field);
     if (row == R.map->rows.end()) return done(std::nullopt, registry + "." + field + " has no regmap row");
@@ -1112,7 +1130,7 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
     };
     const auto constants = registry == "balance" && field.rfind("gear.", 0) == 0 ? std::map<std::string, double>() : balance_constants();
     std::string w;
-    auto v = decode(*R.map, row->second, *f, get, refs, constants, &w);
+    auto v = decode(*R.map, row->second, *f, get, refs, constants, &w, d_->rm.side);
     if (!v) *why = registry + "." + field + " of " + (*es)[i].id + ": " + w;
     return done(std::move(v), *why);
 }
@@ -1213,6 +1231,7 @@ void Model::fill(const Need& need, BaseModel* out) {
             d_->note("registry " + why + ": its entries are not read in this start; edits naming them are refused");
             continue;
         }
+        if (d_->regs[reg].unavailable) { out->registries[reg]; continue; }
         std::set<std::string> fields;
         if (need.all)
             for (const auto& [fn, f] : rs->fields)
@@ -1244,7 +1263,7 @@ void Model::fill(const Need& need, BaseModel* out) {
                     if (fn.find("[]") == std::string::npos) want.insert(fn);
             }
             for (const std::string& fn : want) {
-                if (!rs->field(fn) || rs->field(fn)->name.find("[]") != std::string::npos) continue;
+                if (!rs->field(fn) || rs->field(fn)->name.find("[]") != std::string::npos || !side_available(rs->field(fn)->side, d_->rm.side)) continue;
                 std::string w;
                 if (auto v = value(reg, i, fn, &w)) {
                     e.fields[fn] = std::move(*v);
@@ -1360,6 +1379,8 @@ void Model::fill(const Need& need, BaseModel* out) {
         // raw paths that are a Kiln field's member on this build
         if (const auto* m = d_->regs[reg].map)
             for (const auto& [fn, r] : m->rows) {
+                const FieldSpec* spec = rs->field(fn);
+                if (spec && !side_available(spec->side, d_->rm.side)) continue;
                 if (r.paths.empty() || r.backend == map::Backend::None || fn.find("[]") != std::string::npos) continue;
                 std::string key, err;
                 if (!raw_key(r.paths[0], &key, &err)) continue;

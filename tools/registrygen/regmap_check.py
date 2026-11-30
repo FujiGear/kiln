@@ -148,13 +148,14 @@ HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap",
 class TypeDb:
     """Types by qualified name: {name, kind, size, inner, fields[{name, type}], values[{name}], layout, count}."""
 
-    def __init__(self, types, exe_sha256=""):
+    def __init__(self, types, exe_sha256="", side=""):
         self.by_name = {t["name"]: t for t in types}
         self.exe_sha256 = exe_sha256
+        self.side = side
 
     @classmethod
     def from_refl(cls, dump):
-        return cls(dump["types"], dump.get("exe_sha256", ""))
+        return cls(dump["types"], dump.get("exe_sha256", ""), dump.get("side", ""))
 
     @classmethod
     def from_dump(cls, dump):
@@ -164,7 +165,7 @@ class TypeDb:
             x = {"name": t["qualifiedName"], "kind": t["kind"], "size": t["size"], "inner": t.get("inner"),
                  "fields": t.get("fields", []), "values": t.get("values", []), "layout": None}
             types.append(x)
-        db = cls(types, dump.get("exe_sha256", ""))
+        db = cls(types, dump.get("exe_sha256", ""), dump.get("side", ""))
         for t in db.by_name.values():  # a static array's count from its size
             if t["kind"] == K_STATIC_ARRAY and t.get("inner") in db.by_name and db.by_name[t["inner"]]["size"]:
                 t["count"] = t["size"] // db.by_name[t["inner"]]["size"]
@@ -177,6 +178,7 @@ class TypeDb:
         dump = refl.extract(str(exe))
         db = cls.from_refl(dump)
         db.exe_path = str(exe)
+        db.side = "server" if "server" in Path(exe).name.lower() else "client"
         db.programs = program_reader(Path(exe), dump)
         return db
 
@@ -646,6 +648,23 @@ def list_element_root(db, root, rows, list_path):
     return el["name"] if el else None
 
 
+def applicable(side, process):
+    return not process or side == "both" or side == process
+
+
+def source_side(e, q, specs, res):
+    """Validate availability independently of the current process and of personal/shared ownership."""
+    side = e.get("side", "both")
+    if side not in ("both", "server", "client"):
+        res.errors.append(f"{q}.side is one of both, server, client")
+        return side
+    for spec in specs.values():
+        field_side = spec.spec.get("side", "both")
+        if side != "both" and field_side != "both" and field_side != side:
+            res.errors.append(f"{spec.qualified}: side {field_side} has no available source on entries side {side}")
+    return side
+
+
 def check(root, db):
     """Every row of regmap/common against the schema and a type source."""
     res = Result()
@@ -687,16 +706,25 @@ def check(root, db):
             spec = specs.get(f)
             if spec is None or spec.read_only or row.get("state") == "unmapped":
                 continue
-            lst = f.split("[]")[0]
-            joined = (specs[lst].spec if "[]" in f and lst in specs else spec.spec).get("joinedClient")
+            joined = spec.spec.get("joinedClient")
+            local = spec.spec.get("side", "both") == "client" and joined == "localOnly"
             in_join = row.get("backend") in ("boot", "hook") and bool(row.get("clientNeeds"))
-            if in_join and joined != "restart":
+            if in_join and joined != "restart" and not local:
                 res.errors.append(f"{name}.{f}: a client-needed boot value takes part in the join's registry part, but the schema's "
                                   f"joinedClient is {joined or 'unknown'} (restart: a joining client needs the same value)")
             elif joined == "restart" and not in_join:
                 res.errors.append(f"{name}.{f}: joinedClient restart (every joining client needs the same value) needs a boot or hook "
                                   "row with clientNeeds, so the join's registry part compares it")
         e = m.get("entries", {})
+        side = source_side(e, f"{name}: entries", specs, res)
+        if e.get("kind") == "arrays":
+            for i, src in enumerate(e.get("sources") or []):
+                child_side = source_side(src, f"{name}: entries.sources[{i}]", specs, res)
+                if side != "both" and child_side != "both" and side != child_side:
+                    res.errors.append(f"{name}: entries.sources[{i}].side {child_side} conflicts with entries.side {side}")
+        specs = {p: s for p, s in specs.items() if applicable(s.spec.get("side", "both"), db.side)}
+        if not applicable(side, db.side) or not specs:
+            continue
         if e.get("kind") == "hooks":
             check_hooks(root, db, name, e, rows, specs, res)
             continue
@@ -854,6 +882,8 @@ def check_arrays(db, name, e, specs, rows, res):
         return
     per = []
     for i, src in enumerate(sources):
+        if not applicable(src.get("side", "both"), db.side):
+            continue
         rtype = src.get("resourceType", "")
         root_t = db.get(rtype)
         if root_t is None:
@@ -891,6 +921,8 @@ def check_arrays(db, name, e, specs, rows, res):
         elif used is not None:
             res.errors.append(f"{name}: entries.sources[{i}].usedBy names the array that uses the elements, its index and its id member")
         per.append(el["name"])
+    if not per:
+        return
     if any(p is None for p in per):
         for path in specs:
             res.rows[f"{name}.{path}"] = "unmapped"
@@ -1009,6 +1041,7 @@ def compute_aliases(root, entries, previous, previous_table, game_build):
 def record(root, db, side, game_build, steam_build, entries=None, previous=None, previous_table=None):
     """(record, id table): the record of this build from the proof; its aliases from the entries when given, else the
     previous record's carried as they are."""
+    db.side = side
     res = check(root, db)
     proof = ("regmap_check.py --exe: every mapped row resolved and type-checked against this exe's own reflection"
              if not res.errors and not res.absent else "regmap_check.py --exe: not every row resolved (see rows)")
@@ -1051,14 +1084,16 @@ def main(argv=None):
     sources = []
     if a.exe:
         db = TypeDb.from_exe(a.exe)
-        db.side = a.side or ""
+        db.side = a.side or db.side
         sources.append((a.exe, db))
     else:
         for side in ("server", "client"):
             for p in sorted((root / "sigdb" / "types" / side).glob("*.json")):
                 d = json.loads(p.read_text(encoding="utf-8"))
                 if d.get("schema") == 2:
-                    sources.append((f"sigdb/types/{side}/{p.name}", TypeDb.from_dump(d)))
+                    db = TypeDb.from_dump(d)
+                    db.side = side
+                    sources.append((f"sigdb/types/{side}/{p.name}", db))
     bad = 0
     if not a.exe:
         # the committed tree (tools/check.sh): every verified record is bound to this regmap/common

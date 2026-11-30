@@ -474,12 +474,14 @@ def check_registry(d, name):
     for k in need:
         if k not in d:
             errs.append(f"{name}: \"{k}\" is missing")
-    allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall", "kind", "aliases"}
+    allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall", "kind", "aliases", "side"}
     if d.get("kind", "definitions") not in ("definitions", "instance", "assets"):
         errs.append(f"{name}: kind is definitions or instance, or assets (the Gate's asset registry)")
     for k in d:
         if k not in allowed:
             errs.append(f"{name}: unknown key \"{k}\"")
+    if d.get("side", "both") not in ("both", "server", "client"):
+        errs.append(f"{name}: side is one of both, server, client")
     if d.get("registrySchema") != 1:
         errs.append(f"{name}: registrySchema must be 1")
     if not NAME.match(name or ""):
@@ -787,10 +789,12 @@ def check_assets_fields(reg):
     return errs
 
 
-def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
+def walk(reg, fields, prefix, applies, list_path, read_only, errors, known, side=None, joined=None):
     if not isinstance(fields, dict) or not fields:
         errors.append(f"{reg.name}.{prefix or '(root)'}: fields must be a non-empty object")
         return
+    if side is None:
+        side = reg.doc.get("side", "both") if not (reg.instance or reg.assets) else "both"
     # the C# properties of one type (this object's fields): a csName names no other one (a definitions registry's Kiln.Registry
     # type; Kiln.Gate's generated classes name a field's GateField after its key: check_gate_cs_names checks those)
     props = {}
@@ -812,6 +816,13 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         for k in spec:
             if k not in FIELD_KEYS:
                 errors.append(f"{q}: unknown key \"{k}\"")
+        # Effective metadata belongs to the row, not to the source JSON (the latter also makes nested C# types).
+        spec = dict(spec)
+        if "side" not in spec and side != "both":
+            spec["side"] = side
+        if "joinedClient" not in spec and joined is not None:
+            spec["joinedClient"] = joined
+        field_side, field_joined = spec.get("side", "both"), spec.get("joinedClient", "unknown")
         t = spec.get("type")
         if t not in TYPES:
             errors.append(f"{q}: type {t!r} is not one of {', '.join(TYPES)}")
@@ -829,6 +840,8 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
             errors.append(f"{q}: side is one of both, server, client")
         if "joinedClient" in spec and spec["joinedClient"] not in JOINED_CLIENT:
             errors.append(f"{q}: joinedClient is one of {', '.join(JOINED_CLIENT)}")
+        if not (reg.instance or reg.assets):
+            errors += ownership_errors(q, field_side, field_joined)
         ro = bool(spec.get("readOnly", read_only))
         if "transactional" in spec and (spec["transactional"] is not True or not reg.instance or ro or list_path or
                                         t not in ("int", "float", "time", "bool", "enum")):
@@ -875,7 +888,7 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         if t == "struct":
             if "ops" in spec:
                 errors.append(f"{q}: a struct has no ops (its fields have)")
-            walk(reg, spec.get("fields"), path + ".", a, list_path, ro, errors, known)
+            walk(reg, spec.get("fields"), path + ".", a, list_path, ro, errors, known, field_side, spec.get("joinedClient"))
             continue
         if t == "list":
             if list_path:
@@ -890,6 +903,14 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
             if of.get("type") == "list":
                 errors.append(f"{q}: a list of lists is not supported")
                 continue
+            element_side = of.get("side", field_side)
+            element_joined = of.get("joinedClient", spec.get("joinedClient"))
+            if element_side not in ("both", "server", "client"):
+                errors.append(f"{q}[]: side is one of both, server, client")
+            if element_joined is not None and element_joined not in JOINED_CLIENT:
+                errors.append(f"{q}[]: joinedClient is one of {', '.join(JOINED_CLIENT)}")
+            if not (reg.instance or reg.assets):
+                errors += ownership_errors(q + "[]", element_side, element_joined or "unknown")
             ops = check_ops(q, spec, "list", ro, errors)
             fixed = spec.get("fixedLength") is not None or spec.get("lengthField") is not None
             if spec.get("fixedLength") is not None and (not isinstance(spec["fixedLength"], int) or isinstance(spec["fixedLength"], bool) or spec["fixedLength"] < 1):
@@ -912,7 +933,7 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
             check_range(q, {"maxItems": spec.get("maxItems")}, errors, "maxItems")
             reg.rows.append(row)
             if of["type"] == "struct":
-                walk(reg, of.get("fields"), path + "[].", a, path, ro, errors, known)
+                walk(reg, of.get("fields"), path + "[].", a, path, ro, errors, known, element_side, element_joined)
             continue
         ops = check_ops(q, spec, t, ro, errors)
         check_scalar(q, spec, errors, known)
@@ -920,6 +941,17 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         if t in ("enum", "flags"):
             row.enum_type = spec.get("typeName") or reg.type_name + pascal(path.replace("[]", ""))
         reg.rows.append(row)
+
+
+def ownership_errors(q, side, joined):
+    """Availability never silently implies personal ownership (or shared join participation)."""
+    if joined == "localOnly" and side != "client":
+        return [f"{q}: joinedClient localOnly requires side client (the client authors its own value)"]
+    if side == "client" and joined not in ("localOnly", "unknown"):
+        return [f"{q}: side client cannot declare joinedClient {joined}: use localOnly for a personal value or unknown"]
+    if side == "server" and joined not in ("serverOnly", "unknown"):
+        return [f"{q}: side server cannot declare joinedClient {joined}: no client copy exists"]
+    return []
 
 
 def text_ok(reg, list_path, ro, q, errors):
@@ -1039,9 +1071,13 @@ def is_breaking_step(was, ver):
 
 
 def contract(row):
-    """What a field promises (kept in ids.lock.json): kind, applies, ops, read-only, range, values, list shape."""
+    """What a field promises: kind, applies, ops, ranges, shape and effective availability/ownership."""
     s, el = row.spec, scalar_spec(row)
     c = {"kind": row.kind, "applies": row.applies, "ops": row.ops, "readOnly": row.read_only}
+    if s.get("side", "both") != "both":
+        c["side"] = s["side"]
+    if s.get("joinedClient", "unknown") != "unknown":
+        c["joinedClient"] = s["joinedClient"]
     if row.kind == "list":
         c["element"] = row.element
     for k in ("min", "max"):
@@ -1060,7 +1096,7 @@ def contract(row):
 
 
 CONTRACT_KEYS = ("kind", "applies", "ops", "readOnly", "element", "min", "max", "values", "optional", "maxItems",
-                 "fixedLength", "lengthField", "lengthOffset", "keys", "tier")
+                 "fixedLength", "lengthField", "lengthOffset", "keys", "tier", "side", "joinedClient")
 
 
 def contract_change(old, new):
@@ -1068,6 +1104,14 @@ def contract_change(old, new):
     add, brk = [], []
     for k in CONTRACT_KEYS:
         a, b = old.get(k), new.get(k)
+        if k == "side":
+            a, b = old.get(k, "both"), new.get(k, "both")
+        elif k == "joinedClient":
+            b = new.get(k, "unknown")
+            # Legacy locks never recorded visibility. Keep their existing shared timing; a new personal
+            # declaration is an ownership change, not an additive marker. Non-default sides are recorded.
+            newly_personal = b == "localOnly" and new.get("side") == "client"
+            a = old.get(k, "unknown" if newly_personal else b)
         if a == b:
             continue
         if k == "min" and a is not None and b is not None and b < a:
@@ -1209,12 +1253,17 @@ def update_lock(root):
         history = lr.setdefault("history", [{"version": lr.get("version", reg.version)}])
         used = [f["id"] for f in fields.values()] + [f["id"] for f in retired.values()]
         for r in reg.rows:
-            if r.path not in fields:
+            previous = fields.get(r.path)
+            if previous is None:
                 nid = max(used, default=0) + 1
                 used.append(nid)
                 fields[r.path] = {"id": nid, "since": reg.version}
             entry = {"id": fields[r.path]["id"], "since": fields[r.path]["since"]}
-            entry.update(contract(r))
+            current = contract(r)
+            if previous is not None and "joinedClient" not in previous and "side" not in previous:
+                if not contract_change(previous, current)[1]:
+                    current.pop("joinedClient", None)
+            entry.update(current)
             fields[r.path] = entry
         if reg.version != lr.get("version"):
             step = is_breaking_step(lr.get("version", "0.0.0"), reg.version)
@@ -1537,6 +1586,8 @@ class CsWriter:
 
     def prop(self, row, name, indent, doc=None):
         marker = f', JoinedClient = "{row.spec["joinedClient"]}"' if "joinedClient" in row.spec else ""
+        if row.spec.get("side", "both") != "both":
+            marker += f', Side = "{row.spec["side"]}"'
         if row.spec.get("tier") == "raw":
             marker += ", Raw = true"
         attr = f'{indent}[RegistryField("{row.qualified}", RegistryApplies.{pascal(row.applies)}{marker})]'
@@ -1763,6 +1814,7 @@ def render_cs_catalog(model, lock):
                          f"{'true' if r.read_only else 'false'}, {'true' if s.get('optional') else 'false'}, {int(s.get('fixedLength') or 0)}, "
                          f"{json.dumps(s['lengthField']) if s.get('lengthField') else 'null'}, {int(s.get('lengthOffset') or 0)}, "
                          f"\"{lock['registries'][reg.name]['fields'][r.path]['since']}\") {{ JoinedClient = \"{s.get('joinedClient', 'unknown')}\"" +
+                         (f', Side = "{s["side"]}"' if s.get("side", "both") != "both" else "") +
                          (", Raw = true" if s.get("tier") == "raw" else "") + " },")
     singles = [reg.name for reg in ordered(model, lock) if singleton(reg)]
     lines += ["    };", "",
@@ -2071,6 +2123,8 @@ def render_doc(model, lock, reg):
             about = (about + " " if about else "") + f"Formula: {code(f)}."
         if r.spec.get("side") == "client":
             about = (about + " " if about else "") + "Read by game clients only."
+        elif r.spec.get("side") == "server":
+            about = (about + " " if about else "") + "Read by game servers only."
         if r.spec.get("tier") == "raw":
             about = (about + " " if about else "") + (f"The raw tier: an edit names one key ({code(r.path + '.0x<8 hex digits>')}); "
                                                      "Kiln proves its read, write and revert per game build, never what a key means.")

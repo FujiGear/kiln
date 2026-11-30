@@ -114,6 +114,8 @@ public sealed class RegistryFieldAttribute : Attribute
 
     /// <summary>Multiplayer visibility: now, worldLoad, rejoin, restart, serverOnly, localOnly, or unknown. Separate from local Applies.</summary>
     public string JoinedClient { get; set; } = "unknown";
+    /// <summary>Which process reads the field: both, server, or client. Since 0.2.0-dev.32.2. Separate from JoinedClient ownership.</summary>
+    public string Side { get; set; } = "both";
     /// <summary>The raw tier (since 0.2.0-dev.32): a raw map, whose keys' meaning is not proven.</summary>
     public bool Raw { get; set; }
 }
@@ -208,6 +210,8 @@ public sealed class RegistryFieldSpec
     public RegistryApplies Applies { get; }
     /// <summary>When a joined Kiln client consumes a server edit: now, worldLoad, rejoin, restart, serverOnly, localOnly, or unknown. See the registry guide.</summary>
     public string JoinedClient { get; internal init; } = "unknown";
+    /// <summary>Effective process availability: both, server, or client. Since 0.2.0-dev.32.2. A personal field also declares JoinedClient localOnly.</summary>
+    public string Side { get; internal init; } = "both";
     /// <summary>The raw tier (since 0.2.0-dev.32, a raw map): Kiln proves on each game build that an edit is read, written and taken
     /// back, never what a key means (the regmap row's meaning is unproven by design). Named fields are never raw.</summary>
     public bool Raw { get; internal init; }

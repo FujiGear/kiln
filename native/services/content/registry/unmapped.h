@@ -39,6 +39,17 @@ inline void refuse_unmapped_edits(const map::RegMap& rm, const Schema& schema, B
             refused->push_back(std::move(r));
             continue;
         }
+        // A client-owned edit in a side-both mod is personal on the client, not a failed shared edit on the server.
+        const RegistrySpec* edit_registry = schema.registry(e.registry);
+        const std::string field_path = e.element.on ? (e.element.leaf.empty() ? e.element.list : e.element.list + "[]." + e.element.leaf) : e.field;
+        const FieldSpec* edit_field = edit_registry ? edit_registry->field(field_path) : nullptr;
+        const auto entry_source = rm.registries.find(e.registry);
+        if (rm.side == "server" && ((edit_field && edit_field->side == "client") ||
+            (entry_source != rm.registries.end() && entry_source->second.entries.side == "client"))) {
+            Refusal skipped{b->mod, b->source, b->stage, e.n, CLIENT_ONLY_SKIP_REASON, "", e.registry, e.select.id, field_path};
+            refused->push_back(std::move(skipped));
+            continue;
+        }
         auto unmapped = [&](const std::string& field) {
             if (field.empty() || is_raw_field(field)) return false;
             const RegistrySpec* rs = schema.registry(e.registry);
