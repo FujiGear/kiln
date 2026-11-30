@@ -10,10 +10,46 @@ namespace Kiln;
 /// <summary>Raw game keen::actor::JumpType bytes, NOT <see cref="PlayerStateId"/> values. Since 0.2.0-dev.32.2.</summary>
 public enum JumpType : byte
 {
-    Invalid = 0, Default = 1, DoubleDefault = 2, DoubleSprint = 3, DoubleMountain = 4, Sprint = 5,
-    DefaultSubmerged = 6, StruggleSubmerged = 7, Glider = 8, HookSwingEnter = 9,
-    HookSwingDefaultExit = 10, HookSwingSprintExit = 11, LadderClimbing = 12, FreeClimbing = 13,
-    Mountain = 14, Slide = 15, Attack = 16, Airwolf = 17, NpcMovement = 18, JumpPad = 19,
+    /// <summary>No jump type; the game's water branch can select it instead of a submerged jump.</summary>
+    Invalid = 0,
+    /// <summary>The ordinary jump from level ground.</summary>
+    Default = 1,
+    /// <summary>The second, mid-air jump after an ordinary jump (double jump).</summary>
+    DoubleDefault = 2,
+    /// <summary>The second, mid-air jump when the player was sprinting.</summary>
+    DoubleSprint = 3,
+    /// <summary>The second, mid-air jump after a <see cref="Mountain"/> jump; the game gives it the same shorter height.</summary>
+    DoubleMountain = 4,
+    /// <summary>The running jump after at least half a second of sprinting.</summary>
+    Sprint = 5,
+    /// <summary>The ordinary jump while submerged in water.</summary>
+    DefaultSubmerged = 6,
+    /// <summary>The struggling jump while submerged in water.</summary>
+    StruggleSubmerged = 7,
+    /// <summary>The game's jump type for the glider.</summary>
+    Glider = 8,
+    /// <summary>The jump that enters a grappling-hook swing.</summary>
+    HookSwingEnter = 9,
+    /// <summary>The jump that leaves a grappling-hook swing.</summary>
+    HookSwingDefaultExit = 10,
+    /// <summary>The jump that leaves a grappling-hook swing when a sprint jump is eligible.</summary>
+    HookSwingSprintExit = 11,
+    /// <summary>A jump off a ladder while climbing it.</summary>
+    LadderClimbing = 12,
+    /// <summary>A jump off a wall while free climbing.</summary>
+    FreeClimbing = 13,
+    /// <summary>The shorter jump from steep ground (slope above 45° but below the sliding angle).</summary>
+    Mountain = 14,
+    /// <summary>The jump from ground steep enough to slide on.</summary>
+    Slide = 15,
+    /// <summary>The game's jump type for a jumping attack.</summary>
+    Attack = 16,
+    /// <summary>The game's jump type for its Airwolf movement (the <c>AirwolfActive</c> locomotion flag).</summary>
+    Airwolf = 17,
+    /// <summary>The game's jump type for NPC movement.</summary>
+    NpcMovement = 18,
+    /// <summary>A launch from a jump pad.</summary>
+    JumpPad = 19,
 }
 
 /// <summary>The world making a jump choice; a host runs both. Since 0.2.0-dev.32.2.</summary>
