@@ -619,3 +619,40 @@ public sealed unsafe class WidgetBackTests : IDisposable
         Assert.Equal("owner/kiln", nav.Route);
     }
 }
+
+/// <summary>The shell tells a page it stopped being shown (IKilnPage.Hidden): another page in its place, the shell closed.</summary>
+[Collection(Kiln.FakeUi.UiSerial.Name)]
+public sealed class PageHiddenTests : IDisposable
+{
+    private sealed class Counting(ShellSection section) : IKilnPage
+    {
+        public int Hidden;
+        public ShellSection Section => section;
+        public int Badge => 0;
+        public void Draw(UiDraw ui, ShellPageContext ctx) { }
+        public bool Back(ShellPageContext ctx) => false;
+        public void Hints(ShellHintList hints, ShellPageContext ctx) { }
+        public bool Open(string target, ShellPageContext ctx) => false;
+        void IKilnPage.Hidden() => Hidden++;
+    }
+
+    public PageHiddenTests() => KilnShell.ResetForTests();
+
+    public void Dispose() => KilnShell.ResetForTests();
+
+    [Fact]
+    public void APageIsToldOnceWhenAnotherTakesItsPlaceOrTheShellCloses()
+    {
+        var mods = new Counting(ShellSection.Mods);
+        var settings = new Counting(ShellSection.Settings);
+        KilnShell.Showing(settings);
+        KilnShell.Showing(settings);  // drawn again: still shown
+        Assert.Equal(0, settings.Hidden);
+        KilnShell.Showing(mods);      // a section switch
+        Assert.Equal(1, settings.Hidden);
+        KilnShell.Showing(null);      // the shell closed
+        Assert.Equal((1, 1), (settings.Hidden, mods.Hidden));
+        KilnShell.Showing(null);
+        Assert.Equal((1, 1), (settings.Hidden, mods.Hidden));
+    }
+}

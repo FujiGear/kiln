@@ -281,6 +281,7 @@ internal static partial class KilnShell
     internal static void ResetForTests()
     {
         _disabled = _leaving = _gameDialog = _backMuted = false;
+        _shown = null;
         SetForTests(open: true, section: ShellSection.Mods);
         SetForTests(open: false);
         Motion.Stop();
@@ -312,6 +313,7 @@ internal static partial class KilnShell
     internal static void TurnOff(Exception e)
     {
         _disabled = true;
+        Showing(null);
         _open = false;
         _holdKeys = false;
         _leaving = false;
@@ -404,6 +406,7 @@ internal static partial class KilnShell
     /// page), so kiln.ui's menu is closed (or the game page left) too.</summary>
     private static void CloseNow(double now, bool asked)
     {
+        Showing(null);
         Nav.Close();
         Motion.Close(now, _t);
         _open = false;
@@ -621,6 +624,7 @@ internal static partial class KilnShell
         var s = L.Scale;
         var section = Nav.Section;
         var page = PageFor(section);
+        Showing(page);  // the page shown last frame is not this one: it is told first
         // a confirmation up as the frame starts traps the keys: the page behind it reads no letters (and no section keys or
         // Back: Input), and is told so for the controller buttons it reads itself
         var trapped = ActiveModal() is not null;
@@ -673,6 +677,32 @@ internal static partial class KilnShell
         using (Fade(ui, alpha)) (back, step) = Footer(ui, L, dy, modal is not null, interactive);
         _holdKeys = Ctx.HoldsKeys;
         if (interactive) Input(ui, now, modal is not null, back, step);
+    }
+
+    // the page drawn last (null: none since the shell opened); told IKilnPage.Hidden when another takes its place or the shell
+    // closes or turns off
+    private static IKilnPage? _shown;
+
+    /// <summary>The page shown this frame (null: none, the shell closed or turned off): the one shown before is told
+    /// <see cref="IKilnPage.Hidden"/> when it is another. Render thread.</summary>
+    internal static void Showing(IKilnPage? page)
+    {
+        if (!ReferenceEquals(page, _shown)) HideShown(page);
+    }
+
+    private static void HideShown(IKilnPage? next)
+    {
+        var was = _shown;
+        _shown = next;
+        if (was is null) return;
+        try
+        {
+            was.Hidden();
+        }
+        catch (Exception e)
+        {
+            UiEngine.Log(LogLevel.Warn, $"the Kiln menu's {was.Section} page failed as it was left: {e.Message}");
+        }
     }
 
     private static void DrawPage(UiDraw ui, IKilnPage page, ShellSection section)

@@ -453,6 +453,21 @@ public sealed class SourceTests : IDisposable
     }
 
     [Fact]
+    public void A_value_being_typed_applies_when_the_page_is_left()
+    {
+        long now = 1000;
+        ConfigScreens.Clock = () => now;
+        var page = new PageSettings();
+        page.Editor.Change(page.Target, Mod, Field("greeting"), "Hail", inGesture: true, 0);  // typed, no Enter yet
+        Assert.Equal("Well met", _file.Get("greeting"));
+        page.Hidden();  // the section changed or the menu closed
+        Assert.False(page.Editor.HoldingAny);
+        ConfigScreens.RunCommits(all: false);  // the next tick: the burst wait is over
+        Assert.Equal("Hail", _file.Get("greeting"));
+        Assert.Equal("Hail", Field("greeting").Value);  // and the next visit shows it
+    }
+
+    [Fact]
     public void A_change_shows_at_once_and_the_tick_saves_it()
     {
         var src = SettingsOwners.Source(Mod)!;

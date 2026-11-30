@@ -88,6 +88,12 @@ internal interface IKilnPage
     /// (Mods: "engine:shroudforge;mod:sf-id"; Settings: "owner:kiln"), before the page's next <see cref="Draw"/>. Push
     /// routes here as needed. False when the page does not know it (the section still shows, at its current route).</summary>
     bool Open(string target, ShellPageContext ctx);
+
+    /// <summary>The page stopped being shown: another section (a switch, a route back to another page), the shell closed, or
+    /// the shell turned itself off. Render thread, once per showing. A page applies what it holds (a value being typed, a drag)
+    /// as losing the focus would, and hurries its saves: nothing waits for the page's next visit, which may never come (the
+    /// game may quit first).</summary>
+    void Hidden() { }
 }
 
 /// <summary>A layer of the shell drawn over the page that takes Back first and traps input (the redesign's confirmation,

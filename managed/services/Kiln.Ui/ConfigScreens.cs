@@ -534,6 +534,22 @@ internal static class ConfigScreens
         }
     }
 
+    /// <summary>The Settings page was left: every live edit that waits for its burst delay is due now, so the next tick saves it
+    /// (ConfigFile.TrySet stays on the tick thread). Any thread.</summary>
+    internal static void SaveLiveSoon()
+    {
+        lock (Lock)
+        {
+            if (LiveDue.Count == 0) return;
+            var now = Now;
+            foreach (var key in LiveDue.Keys.ToArray())
+            {
+                var d = LiveDue[key];
+                if (d.Due > now) LiveDue[key] = (d.File, d.Value, now);
+            }
+        }
+    }
+
     internal static void Stage(ConfigFile f, string path, object value)
     {
         lock (Lock)

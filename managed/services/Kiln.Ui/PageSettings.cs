@@ -87,6 +87,7 @@ internal sealed partial class PageSettings : IKilnPage
 
     public void Draw(UiDraw ui, ShellPageContext ctx)
     {
+        _nowMs = ctx.NowMs;
         if (!UiWidgets.Available)
         {
             ShellLegacyPages.For(ShellSection.Settings).Draw(ui, ctx);  // an older kiln-ui.dll: today's page
@@ -113,6 +114,18 @@ internal sealed partial class PageSettings : IKilnPage
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // the owner went away (its mod unloaded)
             DrawDirectory(ui, ctx, t);
         }
+    }
+
+    private double _nowMs;
+
+    /// <summary>The section changed or the menu closed: a value being typed or dragged applies now, as losing the focus would (a
+    /// valid one is saved, a refused one shows its reason on the next visit), and the waiting live saves are due at the next
+    /// tick instead of after their burst delay: nothing waits for a visit that may never come.</summary>
+    public void Hidden()
+    {
+        _editor.Flush(_target, _nowMs);
+        _inspector.HasFocus = false;
+        ConfigScreens.SaveLiveSoon();
     }
 
     public bool Back(ShellPageContext ctx)
