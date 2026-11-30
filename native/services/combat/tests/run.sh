@@ -51,6 +51,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here
 "$out/guard-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test.cpp" -o "$out/guard-test-tsan"
 "$out/guard-test-tsan"
+# Ready with kiln.caps present and kiln.world unavailable must report the reason and return.
+g++ -std=c++20 -O1 -g -pthread -D__fastcall= -I"$here/../../npcai/tests/stubs" -I"$here/../../../core/abi" \
+    "$here/../shelter.cpp" "$here/shelter_ready_test.cpp" -o "$out/shelter-ready-test"
+timeout 10 "$out/shelter-ready-test"
 # the shelter (kiln.combat.shelter, 0.2.0-dev.32.1): the villager guard's civilian path for players: holds, hits on a
 # sheltered player, the aggro scan's plan, the row text; ASan/UBSan, then TSan
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/shelter_test.cpp" -o "$out/shelter-test"
