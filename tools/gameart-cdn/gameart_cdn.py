@@ -322,18 +322,22 @@ class R2:
             raise RuntimeError(f"HEAD {key}: HTTP {st}")
         return h
 
-    def get(self, key: str) -> bytes | None:
-        st, _, b = self._req("GET", key)
+    def get(self, key: str) -> tuple[bytes | None, str | None]:
+        st, h, b = self._req("GET", key)
         if st == 404:
-            return None
-        if st != 200:
+            return None, None
+        if st != 200 or not h.get("etag"):
             raise RuntimeError(f"GET {key}: HTTP {st}")
-        return b
+        return b, h["etag"]
 
-    def put(self, key: str, data: bytes, content_type: str) -> None:
-        st, _, b = self._req("PUT", key, data, {"Content-Type": content_type, "x-amz-meta-sha256": sha256_hex(data)})
+    def put(self, key: str, data: bytes, content_type: str, *, etag: str | None = None) -> bool:
+        condition = {"If-Match": etag} if etag is not None else {"If-None-Match": "*"}
+        st, _, b = self._req("PUT", key, data, {"Content-Type": content_type, "x-amz-meta-sha256": sha256_hex(data), **condition})
+        if st in (409, 412):
+            return False
         if st != 200:
             raise RuntimeError(f"PUT {key}: HTTP {st} {b[:200]!r}")
+        return True
 
 
 def credentials(a) -> tuple[str, str, str]:
@@ -400,7 +404,9 @@ def verify_pack(build: str, files: list[tuple[str, Path]], publish: dict) -> lis
                 blob = f"blobs/{f.get('sha256')}.{ext}"
                 if not SHA256.match(str(f.get("sha256", ""))) or ext not in CONTENT_TYPES or blob not in keys:
                     problems.append(f"{k}: {id_} names {blob}, which this pack does not have")
-    for kind in publish.get("kinds", {}):
+    for kind, info in publish.get("kinds", {}).items():
+        if not isinstance(info, dict) or info.get("build") != build:
+            problems.append(f"publish.json: {kind} must name build {build}")
         if f"v1/{kind}/{build}/manifest.json" not in manifests:
             problems.append(f"publish.json publishes {kind}, but the pack has no v1/{kind}/{build}/manifest.json")
     return problems
@@ -456,18 +462,31 @@ def cmd_upload(a, r2: R2 | None = None) -> int:
         return 0
     def put(kp):
         key, p = kp
-        r2.put(key, p.read_bytes(), CONTENT_TYPES.get(key.rsplit(".", 1)[-1], "application/octet-stream"))
+        data = p.read_bytes()
+        if r2.put(key, data, CONTENT_TYPES.get(key.rsplit(".", 1)[-1], "application/octet-stream")):
+            return None
+        h = r2.head(key)
+        return None if h and h.get("x-amz-meta-sha256") == sha256_hex(data) else key
 
     # every blob is in before the first manifest that names it, every manifest before builds.json publishes it
     for phase in ([kp for kp in new if kp[0].startswith("blobs/")], [kp for kp in new if not kp[0].startswith("blobs/")]):
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
-            for i, _ in enumerate(pool.map(put, phase), 1):
+            for i, conflict in enumerate(pool.map(put, phase), 1):
+                if conflict:
+                    print(f"  refused: {conflict} changed during upload", file=sys.stderr)
+                    return 3
                 if i % 1000 == 0:
                     print(f"  {i}/{len(phase)}")
     for kind, info in sorted(publish["kinds"].items()):
         key = f"v1/{kind}/builds.json"
-        doc = merge_builds(r2.get(key), kind, info)
-        r2.put(key, canon_json(doc), CONTENT_TYPES["json"])
+        for _ in range(5):
+            current, etag = r2.get(key)
+            doc = merge_builds(current, kind, info)
+            if r2.put(key, canon_json(doc), CONTENT_TYPES["json"], etag=etag):
+                break
+        else:
+            print(f"  refused: {key} kept changing during upload", file=sys.stderr)
+            return 3
         print(f"published {kind} build {info['build']} (latest {doc['latest']})")
     return 0
 

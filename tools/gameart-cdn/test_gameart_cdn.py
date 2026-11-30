@@ -92,12 +92,16 @@ class FakeR2:
         with self.lock:
             self.calls.append(("GET", key))
         o = self.objects.get(key)
-        return None if o is None else o[0]
+        return (None, None) if o is None else (o[0], o[1])
 
-    def put(self, key, data, content_type):
+    def put(self, key, data, content_type, *, etag=None):
         with self.lock:
             self.calls.append(("PUT", key))
+            stored = self.objects.get(key)
+            if etag != (stored[1] if stored else None):
+                return False
             self.objects[key] = (data, g.sha256_hex(data))
+            return True
 
 
 class PackTests(unittest.TestCase):
@@ -221,6 +225,38 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("refused: v1/items/1287369/manifest.json", err)
         self.assertFalse([c for c in r2.calls if c[0] == "PUT"])
+
+    def test_concurrent_manifest_creation_preserves_the_first_writer(self):
+        key = "v1/items/1287369/manifest.json"
+        class RacingR2(FakeR2):
+            def put(self, path, data, content_type, **conditions):
+                if path == key:
+                    self.objects[path] = (b"other", g.sha256_hex(b"other"))
+                return super().put(path, data, content_type, **conditions)
+        r2 = RacingR2()
+        code, _, _ = run(["upload", str(self.root), "--go"], r2)
+        self.assertEqual(code, 3)
+        self.assertEqual(r2.objects[key][0], b"other")
+        self.assertNotIn("v1/items/builds.json", r2.objects)
+
+    def test_concurrent_index_update_preserves_both_builds(self):
+        key = "v1/items/builds.json"
+        class RacingR2(FakeR2):
+            def put(self, path, data, content_type, **conditions):
+                if path == key and key not in self.objects:
+                    other = g.canon_json(g.merge_builds(None, "items", {"build": "123"}))
+                    self.objects[path] = (other, g.sha256_hex(other))
+                return super().put(path, data, content_type, **conditions)
+        r2 = RacingR2()
+        self.assertEqual(run(["upload", str(self.root), "--go"], r2)[0], 0)
+        self.assertEqual([b["build"] for b in json.loads(r2.objects[key][0])["builds"]], ["123", "1287369"])
+
+    def test_publish_record_matches_the_manifest_build(self):
+        p = self.root / "publish.json"
+        doc = json.loads(p.read_bytes())
+        doc["kinds"]["items"]["build"] = "123"
+        p.write_bytes(g.canon_json(doc))
+        self.refused_before_any_call("publish.json")
 
     def refused_before_any_call(self, why: str):
         r2 = FakeR2()
