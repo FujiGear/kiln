@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_movement_1
 {
-#line 74 "docs/kiln/modding/registries/movement.md"
+#line 75 "docs/kiln/modding/registries/movement.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
 public sealed class Climber : Mod
 {
@@ -19,7 +19,7 @@ public sealed class Climber : Mod
             player.FallDamage.Start = player.FallDamage.Start * 2;  // the value below this mod: 8 becomes 16
             player.FallDamage.Lethal = player.FallDamage.Lethal * 2;
             if (context.EntryPoint == RegistryEntryPoint.GameStart)
-                player.Slope.Sliding = 65;                          // restart: GameStart only
+                player.Slope.Sliding = 60;                          // restart: GameStart only
         });
     }
 }

@@ -51,19 +51,20 @@ Groups of fields:
 ## Edit it from a data pack
 
 An entry is a player template. Every player's character is made from `game:1_player`, so select that one (the other two,
-`game:1_player_ag2` and `game:automatedplayer`, are templates the game ships for its own tests and makes no player from).
+`game:1_player_ag2` and `game:automatedplayer`, the game's own test player, are templates no game code makes a player from).
 Edits use the same shape as every registry ([items](items.md#edit-it-from-a-data-pack)):
 
-- `"field": "stepHeight.voxels", "op": 1.5`: walk up steps of terrain and built blocks up to 1.5 m without jumping (the game's
-  own 0.9); `stepHeight.props` is the same over placed objects (0.51). Both apply **now**: the next step of every character.
+- `"field": "stepHeight.voxels", "op": 1.5`: a step height of 1.5 m over terrain and built blocks (the game's own 0.9);
+  `stepHeight.props` is the same over placed objects (0.51). Both apply **now**: the next step of every character.
 - `"field": "fallDamage.start", "op": 15` and `"field": "fallDamage.lethal", "op": 40`: falls hurt from 15 m and kill from 40 m
   (the game's own 8 and 16). A start at or above lethal turns fall damage off. They apply **now**: the next landing.
 - `"field": "discoveryRange", "op": 600`: the map reveals a circle 600 m across around the character (300 around it). It is a
   diameter, as the game keeps it (the game's own 300 reveals 150 m around). It applies **now**, in the player's own game.
-- `"field": "slope.sliding", "op": 65`: characters slide only on ground of 65 degrees or more (the game's own 55), up to
-  `slope.fallDamage`, where the ground is no floor at all (65: steeper ground makes the character fall, and the fall hurts).
-  `slope.slidingMaterial` is where slippery ground starts to slide (10). The slope applies at the **next start** (`restart`):
-  a character takes its angles when it is made, at each join.
+- `"field": "slope.sliding", "op": 60`: characters slide only on ground of 60 degrees or more (the game's own 55), up to
+  `slope.fallDamage` (65), where the ground is no floor at all: steeper ground makes the character fall, and the fall hurts. A
+  sliding angle at or above `slope.fallDamage` leaves no ordinary ground to slide on (slippery ground and a character out of
+  stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10). The slope applies at the **next
+  start** (`restart`): a character takes its angles when it is made, at each join.
 
 `slope.steepFloor` and the five `slide.*` values are in the game's data but no game code reads them on this game build: an edit
 of them is refused with that reason, never silently kept.
@@ -85,7 +86,7 @@ public sealed class Climber : Mod
             player.FallDamage.Start = player.FallDamage.Start * 2;  // the value below this mod: 8 becomes 16
             player.FallDamage.Lethal = player.FallDamage.Lethal * 2;
             if (context.EntryPoint == RegistryEntryPoint.GameStart)
-                player.Slope.Sliding = 65;                          // restart: GameStart only
+                player.Slope.Sliding = 60;                          // restart: GameStart only
         });
     }
 }
@@ -101,7 +102,7 @@ composed. The template view (`RegistryViews.Find("template")`) shows the same me
 
 ## Worked example
 
-Steps of 1.5 m, falls that hurt from 15 m and kill from 40 m, a map revealed 300 m around the character, and sliding only from 65
+Steps of 1.5 m, falls that hurt from 15 m and kill from 40 m, a map revealed 300 m around the character, and sliding only from 60
 degrees:
 
 ```json
@@ -113,7 +114,7 @@ degrees:
       { "registry": "movement", "select": "game:1_player", "field": "fallDamage.start", "op": 15 },
       { "registry": "movement", "select": "game:1_player", "field": "fallDamage.lethal", "op": 40 },
       { "registry": "movement", "select": "game:1_player", "field": "discoveryRange", "op": 600 },
-      { "registry": "movement", "select": "game:1_player", "field": "slope.sliding", "op": 65 }
+      { "registry": "movement", "select": "game:1_player", "field": "slope.sliding", "op": 60 }
     ]
   }
 }
