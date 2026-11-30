@@ -261,6 +261,13 @@ internal static unsafe class UiEngine
         Recount();
     }
 
+    /// <summary>Drops every toast (the UI preview between its plates).</summary>
+    internal static void ClearToasts()
+    {
+        lock (Toasts) Toasts.Clear();
+        Recount();
+    }
+
     public sealed class Handle(Action dispose) : IDisposable
     {
         public void Dispose() => dispose();
