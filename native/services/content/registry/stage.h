@@ -66,6 +66,8 @@ struct Env {
     // Runs fn later on a thread of its own (kiln.content's report writer): a live report's JSON and state/registry.json, so a
     // world tick that publishes a report never makes either (owner 11-26). Unset: at once, on the publishing thread.
     std::function<void(std::function<void()> fn)> post_report;
+    // Uses the same worker, with an independent pending slot for the startup plan cache.
+    std::function<void(std::function<void()> fn)> post_plan;
     // The names state/registry.json gives its entries (report.h add_names: kiln.registry's set_names, dev.32): asked only for the
     // file, on post_report's thread (unset post_report: on the writing thread), never inside the runner's lock. Unset: no names.
     std::function<bool(const std::string& registry, const std::string& id, std::string* name, std::string* source)> names;

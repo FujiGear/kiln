@@ -112,6 +112,8 @@ pub const NAMES: &[&str] = &[
     "logs_crash_reports",
     "registry_report_read",
     "registry_rollback",
+    "registry_replay_opt_ins",
+    "registry_replay_opt",
     "saves_list",
     "saves_backups",
     "saves_backup",

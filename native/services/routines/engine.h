@@ -146,6 +146,37 @@ struct Stats {
     std::atomic<uint64_t> skipped_workers{0};
 };
 
+// The hooks' counters line in kiln.log while the world runs (routines.cpp, Post; tick thread): due at most every
+// kCounterLogSteps steps, and only when the counters it watches changed since the last look.
+// Since 0.2.0-dev.32 (fix-hold-walk): about every 10 s (600 steps at the server's 60 a second; it was 250, ~4.2 s), and
+// it watches only what happens now and then: decisions, the pause and resume phases a player near an owned villager
+// brings, nested chooser calls, repeated sleep checks, manual commands, dropped intents, stale copies. The counts of
+// every update (workers, owned, commands, sleep checks, kept awake and its marks, held awake, skipped workers) grow at
+// each step of an owned or held villager, so they alone wrote a line every 250 steps for as long as one was held, with
+// nothing happening (INT3g's lab: 28 lines in a 2 min soak, about 860 an hour per server). Each line still has them all,
+// and so has the world-stop line.
+constexpr uint64_t kCounterLogSteps = 600;
+// Anything the hooks did (the world-stop line is written when this is not 0).
+inline uint64_t counters_total(const Stats& s) noexcept {
+    return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() +
+           s.manual.load() + s.held_awake.load() + s.skipped_workers.load();
+}
+inline uint64_t counters_watched(const Stats& s) noexcept {
+    return s.decisions.load() + s.paused.load() + s.resumes.load() + s.nested.load() + s.sleep_repeats.load() + s.manual.load() +
+           s.dropped_intents.load() + s.stale.load();
+}
+struct CounterLog {
+    uint64_t step = 0, sum = 0;
+    // True when a "running" line is due at `now`.
+    bool due(uint64_t now, const Stats& s) noexcept {
+        if (now - step < kCounterLogSteps) return false;
+        step = now;
+        const uint64_t was = sum;
+        sum = counters_watched(s);
+        return sum != was;
+    }
+};
+
 class Engine {
 public:
     Layout layout{};

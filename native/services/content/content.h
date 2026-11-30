@@ -265,9 +265,14 @@ public:
     void lock();
     void unlock();
     bool try_lock();
+    // How many times a thread took the lock while it held none, read by a holder (it changes only under the lock). Registry
+    // views' streamed reads (registry/view_snapshot.h): one more than at its last hold when the reader takes it again means no
+    // other thread held it in between, so no writer of the store ran (review of Codex R5-08).
+    uint64_t acquisitions() const { return acquisitions_; }
 
 private:
     std::recursive_mutex m_;
+    uint64_t acquisitions_ = 0;  // under m_
 };
 StoreMutex& store_mutex();
 bool store_locked_here(); // internal admission for first-use work that must run outside the recursive lock

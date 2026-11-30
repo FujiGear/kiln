@@ -532,7 +532,7 @@ pub fn own_diff(profile: &crate::profile::Profile, ix: &pack::PackIndex) -> Vec<
 /// here, or its profile is gone). A Crucible pack (`crucible_pack`: the pack Crucible answered with) is matched by the
 /// Crucible pack the source published to, never by the index id alone (another creator may use the same one). A pack
 /// file (`crucible_pack` None) names any pack it likes, its id and its own Crucible reference alike: it is matched by
-/// its Crucible reference, else its id, and only while the Library already has every mod a game client takes from it
+/// its id and, if present, its Crucible reference, and only while the Library already has every mod a game client takes from it
 /// ([brings_nothing_new]), so another creator's pack with the same id never skips the install's question.
 pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex) -> Result<Option<OwnPack>> {
     let on_crucible = crucible_pack.or_else(|| ix.crucible.as_ref().and_then(|c| c.pack.as_deref()));
@@ -541,7 +541,7 @@ pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex
             Some(p) => s.published.as_ref().is_some_and(|x| x.pack == p),
             None => s.id == ix.id,
         };
-        if !hit || (crucible_pack.is_none() && !brings_nothing_new(dirs, ix)?) {
+        if !hit || (crucible_pack.is_none() && (s.id != ix.id || !brings_nothing_new(dirs, ix)?)) {
             continue;
         }
         let Ok(p) = crate::profile::get(dirs, &s.profile) else { continue };

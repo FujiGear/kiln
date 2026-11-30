@@ -154,8 +154,8 @@ void Service::note(const std::string& line) {
 }
 
 KilnResult Service::prepare(std::string* why) {
-    std::lock_guard lock(mu_);
     if (env_.ready && !env_.ready(why)) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(mu_);
     if (!warmed_) {
         warmed_ = true;
         if (env_.warm) env_.warm();  // posts only: the preparation runs on the registry's worker
@@ -533,7 +533,7 @@ bool Service::kinds_held(const View& v, const Listing& es, size_t i, const std::
             if (t.is_string()) ++(*held)[t.get_ref<const std::string&>()];
             return true;
         };
-        return env_.column(es->keys[i], v.type, list, "$type", count, &err, nullptr);
+        return env_.column(es->keys[i], v.type, list, "$type", count, &err, nullptr) == StreamResult::Ok;
     }
     // the list read whole, each element's type picked out (a fake game's member read)
     json whole;
@@ -610,6 +610,24 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
         *out = made ? std::move(list) : json::array();
         return true;
     };
+    const auto stream = [&](const auto& read) {
+        const Budget initial = budget ? *budget : Budget{};
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            const StreamResult rc = read();
+            if (rc != StreamResult::Changed) return rc;
+            list = nullptr;
+            made = 0;
+            refused_element = false;
+            err.clear();
+            read_err.clear();
+            if (budget) *budget = initial;
+        }
+        return StreamResult::Changed;
+    };
+    const auto changed = [&] {
+        *why = place() + ": the resource changed while being read";
+        return KILN_ERR_UNAVAILABLE;
+    };
     if (p.column) {  // fix-views-perf: every element's member, in the list's order
         const auto one = [&](json&& x) -> std::optional<json> {
             if (!p.kinds) return convert(x);
@@ -622,10 +640,11 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
         if (env_.column) {
             // Codex R3-03, R4-02: each value as the column's read makes it, converted and charged before the next is read
             const Each each = [&](json&& x) { return comma() && add(one(std::move(x))); };
-            const bool ok = env_.column(es->keys[i], v.type, p.game, p.rest, each, &read_err, guard);
+            const auto rc = stream([&] { return env_.column(es->keys[i], v.type, p.game, p.rest, each, &read_err, guard); });
+            if (rc == StreamResult::Changed) return changed();
             if (spent()) return over();
             if (refused_element) return refused();
-            if (!ok) return no_value();
+            if (rc != StreamResult::Ok) return no_value();
             return close() ? KILN_OK : over();
         }
         json whole;  // the list read whole, each element's member picked out (a fake game's member read)
@@ -656,10 +675,11 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
                                          : kiln_element(v, p.one, x, refs, &err, kinds, conv, budget));
         };
         bool listed = false;
-        const bool ok = env_.elements(es->keys[i], v.type, path, each, &game, &listed, &read_err, guard);
+        const auto rc = stream([&] { return env_.elements(es->keys[i], v.type, path, each, &game, &listed, &read_err, guard); });
+        if (rc == StreamResult::Changed) return changed();
         if (spent()) return over();
         if (refused_element) return refused();
-        if (!ok) return no_value();
+        if (rc != StreamResult::Ok) return no_value();
         if (listed) return close() ? KILN_OK : over();
         // no list here: its value converted as it is (the conversion's refusal names it)
     } else {

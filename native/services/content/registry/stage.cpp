@@ -1300,7 +1300,8 @@ struct Runner::Impl {
     }
     // Runs fn on the report writer's thread (a plan of thousands of fields is megabytes of JSON), or here without one.
     void off_stage(std::function<void()> fn) {
-        if (env.post_report) env.post_report(std::move(fn));
+        if (env.post_plan) env.post_plan(std::move(fn));
+        else if (env.post_report) env.post_report(std::move(fn));
         else fn();
     }
     // After a miss: keep this start's plan, then the folder's newest kKeep plans within kMaxBytes (index.json; other files go).

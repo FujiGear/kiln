@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "../gamedata.h"
+#include "../resource_read.h"
 
 namespace kc::rbytes {
 
@@ -97,9 +98,9 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool type
 // json_of's list t at n (Codex R4-02: elements hands each element over as it is made instead of a list of them): after begin(count),
 // each element in order as json_of makes it inside the list (a byte list's bytes as numbers), to each. None: json_of makes no list of
 // it (*none what it gives instead: nullptr, or a null where the depth is used up); Stopped: begin, each or the budget stopped it.
-enum class List { Done, None, Stopped };
+enum class List { Done, None, Stopped, Unreadable };
 template <class Begin, class Each>
-List list_of(const gd::Node& n, const gd::TType* t, int depth, const Node& root, bool typed, Budget* b, Begin begin, Each each, nlohmann::json* none) {
+List list_of(const gd::Node& n, const gd::TType* t, int depth, const Node& root, bool typed, Budget* b, Begin begin, Each each, nlohmann::json* none, bool stream = false) {
     *none = nullptr;
     const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
     if (!el || !el->size) return List::None;
@@ -110,10 +111,17 @@ List list_of(const gd::Node& n, const gd::TType* t, int depth, const Node& root,
     if (el->kind != gd::K_U8 && depth <= 0) return *none = null_of(b), List::None;
     if (!begin(count)) return List::Stopped;
     if (el->kind == gd::K_U8) {
-        std::vector<uint8_t> bytes(count);
-        if (count && !rd(data, bytes.data(), count)) return List::None;
-        for (uint8_t byte : bytes)
+        std::vector<uint8_t> bytes(stream ? 0 : count);
+        if (!stream && count && !gd::read_resource_bytes(data, bytes.data(), count)) return List::None;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint8_t byte;
+            if (stream) {
+                if (!gd::read_resource_bytes(data + i, &byte, 1)) return i ? List::Unreadable : List::None;
+            } else {
+                byte = bytes[i];
+            }
             if (!take(b, byte < 10 ? 1 : byte < 100 ? 2 : 3) || !each(nlohmann::json(byte))) return List::Stopped;
+        }
         return List::Done;
     }
     for (uint32_t i = 0; i < count; ++i) {
@@ -333,7 +341,7 @@ bool column_of(const Node& at, const std::string& list, const std::string& rest,
                 v = json_of(gd::Node{mt, n.addr + off}, kDepth, at, true, budget);
             } else {
                 uint8_t b[16] = {};  // as gd::node_json reads a leaf
-                v = rd(n.addr + off + leaf.offset, b, leaf.bytes) ? plain(gd::leaf_json(leaf, b), budget) : null_of(budget);
+                v = gd::read_resource_bytes(n.addr + off + leaf.offset, b, leaf.bytes) ? plain(gd::leaf_json(leaf, b), budget) : null_of(budget);
             }
         } else if (rest == "$type") {  // a variant element's kind: its qualified type
             uint32_t hash = 0, size = 0;
@@ -387,7 +395,8 @@ bool elements(const Node& at, const std::string& path, const Each& each, nlohman
         Field leaf;
         if (t && (t->kind == gd::K_ARRAY || t->kind == gd::K_BLOBARRAY) && contains(at, n.addr, t->size) && !gd::leaf_of(n.t, &leaf)) {
             nlohmann::json none;
-            const List r = list_of(n, t, kDepth, at, true, budget, [](uint32_t) { return true; }, [&](nlohmann::json&& v) { return each(std::move(v)); }, &none);
+            const List r = list_of(n, t, kDepth, at, true, budget, [](uint32_t) { return true; }, [&](nlohmann::json&& v) { return each(std::move(v)); }, &none, true);
+            if (r == List::Unreadable) return *why = path + " is not readable", false;
             if (r == List::Done) return *listed = true;
             if (r == List::None) return spent(budget) ? over(path, why) : (*out = std::move(none), true);
             return spent(budget) ? over(path, why) : (why->clear(), false);

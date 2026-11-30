@@ -35,7 +35,7 @@
 #include <vector>
 
 #include "kiln_api.h"
-#include "kiln_blocks_json.hpp"
+#include "kiln_manifest_json.hpp"
 #include "nlohmann/json.hpp"
 #include "services/kiln_boot.h"
 
@@ -212,12 +212,12 @@ inline KilnResult refuse(KilnBootPreparedV1* out, KilnBootIssueV1* issue, const 
 }
 
 // kiln.mod.json's "id" of a mod folder; empty when it has none. Read as Kiln.Host reads the file (comments and trailing commas,
-// kiln_blocks_json.hpp; Codex R4-08: a trailing comma hid the mod from the stage's folder fallback and kiln.assets).
+// kiln_manifest_json.hpp; Codex R4-08: a trailing comma hid the mod from the stage's folder fallback and kiln.assets).
 inline std::string mod_id_of(const std::filesystem::path& dir) {
     std::ifstream f(dir / L"kiln.mod.json", std::ios::binary);
     if (!f) return {};
     std::string s((std::istreambuf_iterator<char>(f)), {});
-    const nlohmann::json j = ::kiln::blocks_json::parse_relaxed<nlohmann::json>(s);
+    const nlohmann::json j = ::kiln::manifest_json::parse(s);
     return j.is_object() && j.contains("id") && j["id"].is_string() ? j["id"].get<std::string>() : std::string();
 }
 

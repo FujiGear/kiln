@@ -4,6 +4,8 @@
 // no game memory: write_value writes JSON rows)
 #include "report.h"
 
+#include <cstring>
+
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -239,6 +241,10 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
 
 // ---- names (report.h) ----
 
+bool complete_name(const char* buf, size_t capacity, size_t length) {
+    return length != 0 && length < capacity && buf[length] == '\0' && !std::memchr(buf, '\0', length);
+}
+
 const char* name_source_word(uint32_t source) {
     switch (source) {
         case 0: return "derived";  // KILN_REGISTRY_NAME_DERIVED
@@ -249,10 +255,14 @@ const char* name_source_word(uint32_t source) {
     }
 }
 
+namespace {
+constexpr const char* kNamedRows[] = {"fields", "conflicts", "refused", "added", "removed"};
+}  // namespace
+
 void add_names(json& doc, const NameFn& names) {
     if (!names || !doc.is_object()) return;
     std::map<std::pair<std::string, std::string>, std::optional<std::pair<std::string, std::string>>> known;  // once per entry
-    for (const char* list : {"fields", "conflicts", "refused", "added", "removed"}) {
+    for (const char* list : kNamedRows) {
         const auto rows = doc.find(list);
         if (rows == doc.end() || !rows->is_array()) continue;
         for (json& row : *rows) {
@@ -276,6 +286,30 @@ void add_names(json& doc, const NameFn& names) {
             }
         }
     }
+}
+
+std::string fit_report_names(std::string text, size_t limit) {
+    if (text.size() <= limit) return text;
+    json doc = json::parse(text, nullptr, false);
+    if (!doc.is_object()) return text;
+    std::vector<json*> named;
+    for (const char* list : kNamedRows) {
+        auto rows = doc.find(list);
+        if (rows == doc.end() || !rows->is_array()) continue;
+        for (json& row : *rows)
+            if (row.is_object() && row.contains("displayName") && row.contains("displayNameSource")) named.push_back(&row);
+    }
+    if (named.empty()) return text;
+    std::string compact = doc.dump();
+    if (compact.size() <= limit) return compact;
+    for (json* row : named) {
+        row->erase("displayName");
+        row->erase("displayNameSource");
+    }
+    compact = doc.dump();
+    // The original data alone exceeds the limit. Keep the complete report for file readers.
+    if (compact.size() <= limit) return compact;
+    return text;
 }
 
 // ---- the Gate's members (report.h) ----

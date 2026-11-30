@@ -6,11 +6,14 @@
 // Registry row carries its mod's generation, which the live back-end uses to pick the store's band. Then the stage's order rows
 // ("gate": 0 | 1 from Kiln.Host), the folder-order fallback's kiln.mod.json signals and the shared detection cases
 // (gate_generation_cases.json, also read by Kiln.Host.Tests and kiln-manage's tests).
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 
+#include "kiln_boot_collector.hpp"
 #include "../registry/compose.h"
 #include "../registry/stage_generation.h"
 
@@ -286,9 +289,46 @@ static void detection_cases(const std::string& cases_path) {
     CHECK(gate::gate_mod_order("{}").empty() && gate::gate_mod_order(R"([{"version":"1"}])").empty(), "rows that are not the order hand nothing on");
 }
 
+static void bom_encoded_manifests() {
+    // A JSONC manifest read from disk, including a supplementary-plane character in the name.
+    namespace fs = std::filesystem;
+    const auto serial = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto dir = fs::temp_directory_path() / ("kiln-gate-generation-" + std::to_string(serial));
+    if (!fs::create_directory(dir)) {
+        CHECK(false, "the manifest fixture directory was not created");
+        return;
+    }
+    const std::u32string input = U"{\"id\":\"bom-pack\",\"name\":\"Caf\u00e9 \U0001f43a\",\"version\":\"1.0\",\"apiVersion\":\">=0.2.33\",}";
+    for (const auto& [width, little] : {std::pair{2, true}, std::pair{2, false}, std::pair{4, true}}) {
+        std::string bytes;
+        const auto put = [&](char32_t cp) {
+            for (int n = 0; n < width; ++n) bytes.push_back(static_cast<char>(cp >> (8 * (little ? n : width - 1 - n))));
+        };
+        put(0xfeff);
+        for (char32_t cp : input) {
+            if (width == 2 && cp >= 0x10000) {
+                cp -= 0x10000;
+                put(0xd800 + (cp >> 10));
+                put(0xdc00 + (cp & 0x3ff));
+            } else put(cp);
+        }
+        const auto doc = gate::parse_manifest(bytes);
+        CHECK(doc.is_object() && doc.value("id", "") == "bom-pack" && doc.value("name", "") == "Café 🐺",
+              "BOM-encoded JSONC discovers the same id and name");
+        CHECK(gate::manifest_generation(bytes) == 1, "BOM-encoded JSONC preserves the mod generation");
+        {
+            std::ofstream file(dir / "kiln.mod.json", std::ios::binary);
+            file << bytes;
+        }
+        CHECK(kiln::boot::mod_id_of(dir) == "bom-pack", "the boot folder fallback discovers a BOM-encoded manifest");
+    }
+    fs::remove_all(dir);
+}
+
 int main(int argc, char** argv) {
     compose_partition();
     base_game();
+    bom_encoded_manifests();
     detection_cases(argc > 1 ? argv[1] : "gate_generation_cases.json");
     std::printf("registry stage generation: %d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
