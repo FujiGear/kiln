@@ -69,7 +69,8 @@ public sealed unsafe class EquipLayoutTests
         Bad(new GearLayout(Scope with { WorldEpoch = 0 }, [GearLayoutSlot.Empty(EquipmentSlot.Glider)]), "epoch 0");
         Bad(new GearLayout(Scope, []), "1 to 20 slots");
         Bad(new GearLayout(Scope, [null!]), "slot 0 is null");
-        foreach (var s in new[] { EquipmentSlot.Arrow, EquipmentSlot.Spell, EquipmentSlot.FishingBait, EquipmentSlot.Backpack })
+        // the ranged weapon too (review): the game selects a ranged weapon where it lies, as arrows, spells and bait
+        foreach (var s in new[] { EquipmentSlot.RangedWeapon, EquipmentSlot.Arrow, EquipmentSlot.Spell, EquipmentSlot.FishingBait, EquipmentSlot.Backpack })
             Bad(new GearLayout(Scope, [GearLayoutSlot.Empty(s)]), "not a gear slot");
         Bad(new GearLayout(Scope, [GearLayoutSlot.Empty(EquipmentSlot.Ring0), GearLayoutSlot.Empty(EquipmentSlot.Ring0)]), "named twice");
         Bad(new GearLayout(Scope, [GearLayoutSlot.Clear(EquipmentSlot.Shield, Buckler, default(SlotId))]), "return cell");

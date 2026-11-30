@@ -4,9 +4,10 @@
  * (mod API unchanged: an additive table). Served by kiln-items.dll. Usage: docs/kiln/services/items.md "Equipment
  * layouts". Managed face: Kiln.Items (Items.EquipLayout, EquipmentLayout, EquipmentLayoutResult).
  *
- * What a layout is. Up to 20 gear slots (keen::EquipmentSlot 0-13 and 21-22: vanity, armour, rings, the ranged weapon,
- * the shield, the hook and the glider; not the arrow, spell and bait slots 14-16, whose items the game selects where they
- * lie, nor the backpack 23, whose contents move with it), each with what it is expected to hold now (nothing, or one
+ * What a layout is. Up to 20 gear slots (keen::EquipmentSlot 0-11, 13, 21 and 22: vanity, armour, rings, the shield, the
+ * hook and the glider; not the ranged weapon 12 nor the arrow, spell and bait slots 14-16, whose items the game selects
+ * where they lie (their equip moves nothing), nor the backpack 23, whose contents move with it; each slot once, so 15 at
+ * most), each with what it is expected to hold now (nothing, or one
  * item entity with its kiln.items stamp), what it gets (nothing: an explicit clear, or one item entity from a named
  * cell), and, for a worn item, the cell it goes back to (its return cell). Plus up to 32 cells that must be empty now
  * (explicit empties). Every cell is one of the player's own: a backpack cell (a Generic page of the player's inventory
@@ -58,7 +59,7 @@ extern "C" {
  * an expectation only). incoming_kind ITEM: this item entity, now in source_cell, is worn in the slot afterwards. */
 typedef struct KilnLayoutSlotV1 {
     uint32_t size;          /* sizeof(KilnLayoutSlotV1) */
-    uint8_t equipment_slot; /* keen::EquipmentSlot 0-13, 21, 22 */
+    uint8_t equipment_slot; /* keen::EquipmentSlot 0-11, 13, 21, 22 */
     uint8_t worn_kind, incoming_kind, reserved;
     uint32_t worn_entity, worn_item;
     uint64_t worn_stamp;
@@ -119,7 +120,7 @@ typedef struct KilnItemsLayoutApiV1 {
      * thread in Pre (or when the world stops), with a result valid during the call; a layout every entry of which holds
      * already ends NO_CHANGE, a stale expectation STALE_SNAPSHOT (refusal STALE), a form Kiln refuses REFUSED, all three
      * without a decision or a transaction, in the next Pre. KILN_ERR_INVALID_ARGUMENT: a malformed request (a slot outside
-     * 0-13, 21, 22 or named twice, kinds and fields that disagree, a cell named twice in one role, an item both worn and
+     * 0-11, 13, 21, 22 or named twice, kinds and fields that disagree, a cell named twice in one role, an item both worn and
      * incoming, more than 20 slots or 32 empties, bad flags). KILN_ERR_NOT_FOUND: another process, world or life of the
      * player (the scope), or no such player. KILN_ERR_BUFFER_TOO_SMALL: 256 sets and layouts are waiting.
      * KILN_ERR_UNAVAILABLE: see status. cancel_owner / set_cancel of kiln.items apply to its ticket as to a set's. */

@@ -60,8 +60,10 @@ struct LayoutRules {
     bool (*accepts)(void* ctx, uint64_t cell, uint32_t item, bool pide) = nullptr;
 };
 
-// The gear slots a layout may name: vanity, armour, rings, ranged weapon, shield, hook, glider.
-inline bool layout_slot(uint8_t game_slot) { return game_slot <= 13 || game_slot == 21 || game_slot == 22; }
+// The gear slots a layout may name: vanity, armour, rings, shield, hook, glider. Not the ranged weapon (12): its type
+// (RangeWeapon) is one the game selects where it lies (EquipLocationKind 4, docs/re/items.md section 22), as the arrow,
+// spell and bait slots (14-16), so its equip moves nothing into the slot (a fill would leave the item in its source cell).
+inline bool layout_slot(uint8_t game_slot) { return game_slot <= 11 || game_slot == 13 || game_slot == 21 || game_slot == 22; }
 
 inline bool layout_cell(uint64_t c) { return c != 0 && (c >> 40) == 0 && KILN_SLOT_INDEX(c) < kSlotsPerPage && KILN_SLOT_INVENTORY(c) != 0; }
 
@@ -74,7 +76,11 @@ inline bool valid_layout(const KilnLayoutSlotV1* e, uint32_t count, const uint64
         const KilnLayoutSlotV1& s = e[i];
         if (s.size != sizeof(KilnLayoutSlotV1) || s.reserved) return std::snprintf(why, cap, "slot entry %u: bad size or reserved field", i), false;
         if (!layout_slot(s.equipment_slot))
-            return std::snprintf(why, cap, "slot entry %u: %u is not a gear slot a layout changes (0-13, 21, 22)", i, s.equipment_slot), false;
+            return std::snprintf(why, cap,
+                                 "slot entry %u: %u is not a gear slot a layout changes (0-11, 13, 21, 22: not the ranged weapon, arrow, spell or bait "
+                                 "slot, whose items the game selects where they lie, nor the backpack)",
+                                 i, s.equipment_slot),
+                   false;
         const int x = selection_index(s.equipment_slot);
         if (seen[x]) return std::snprintf(why, cap, "slot entry %u: equipment slot %u is named twice", i, s.equipment_slot), false;
         seen[x] = true;

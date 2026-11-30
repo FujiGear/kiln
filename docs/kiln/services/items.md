@@ -862,9 +862,10 @@ else if (!r.Ok) Log.Info($"{r.Status}: {r.Reason}");         // nothing changed
 | `Unavailable` | no | layouts went off after the call, or the game faulted in a read before the transaction (nothing changed; sets and layouts off) |
 
 The rules:
-- **Gear slots only.** Vanity, armour, the rings, the ranged weapon, the shield, the hook, the glider. Not the arrow, spell
-  and bait slots (the game selects those items where they lie, it does not move them; use `Items.Equip` or
-  `PlayerStorage.Activate`), not the backpack (its contents move with it). Every item is one with its own item entity, named
+- **Gear slots only.** Vanity, armour, the rings, the shield, the hook, the glider. Not the ranged weapon, arrow, spell
+  and bait slots (the game selects those items where they lie, its equip moves nothing into the slot, so a layout's moves
+  do not apply: use `Items.Equip` or `PlayerStorage.Activate`), not the backpack (its contents move with it). A slot
+  outside the layout's set is an `ArgumentException`. Every item is one with its own item entity, named
   by its `ItemInstanceRef` with its kiln.items stamp (`Items.Read`, `Items.Equipped`, a storage read, a capture).
 - **Explicit expectations.** Each named slot must hold its `Worn` item (or nothing), each `Source` cell its `Incoming`
   item, each `ReturnTo` cell must be empty or be the `Source` of an item the layout equips, each `ExpectEmpty` cell empty.

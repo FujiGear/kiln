@@ -26,7 +26,7 @@ void check(bool ok, const char* what) {
 
 // the player 1: two backpack pages (full), three equipment pages, an action bar; a storage holder 900 with two pages
 constexpr uint32_t P = 1, G1 = 2001, G2 = 2002, EQA = 2003, EQB = 2005, EQC = 2006, BAR = 3001, ST = 900, S1 = 2101, S2 = 2102;
-constexpr uint8_t kHead = 5, kRing0 = 10, kRing1 = 11, kShield = 13, kArrow = 14, kBackpack = 23, kGlider = 22;
+constexpr uint8_t kHead = 5, kRing0 = 10, kRing1 = 11, kRanged = 12, kShield = 13, kArrow = 14, kBackpack = 23, kGlider = 22;
 constexpr uint32_t Helm = 0x10000001, Crown = 0x10000002, Ring = 0x20000001, Buckler = 0x30000001, Wood = 0x40000001;
 constexpr uint32_t W1 = 5001, W2 = 5002, W3 = 5003, I1 = 5011, I2 = 5012;  // W2 and I2 are two rings of one item type
 
@@ -412,6 +412,11 @@ void run_rules() {
     check(!ok({}), "no slot: refused");
     check(!ok({lslot(kArrow, 0, 0, 0, I1, Crown, slot(S1, 0))}) && !ok({lslot(kBackpack, W1, Helm, slot(S2, 0), 0, 0, 0)}),
           "the arrow and backpack slots are not layout slots");
+    // review: the ranged weapon's type (RangeWeapon, 5) is one the game selects where it lies (EquipLocationKind 4,
+    // docs/re/items.md section 22), like the arrow, spell and bait slots: its equip moves nothing into the slot, so a fill
+    // would leave the item in its source cell (the commit's check then fails: indeterminate, equips off)
+    check(!ok({lslot(kRanged, 0, 0, 0, I1, Crown, slot(S1, 0))}) && !ok({lslot(kRanged, 0, 0, 0, 0, 0, 0)}),
+          "the ranged weapon slot is not a layout slot (selected where it lies)");
     check(!ok({lslot(kHead, W1, Helm, slot(S2, 0), 0, 0, 0), lslot(kHead, 0, 0, 0, 0, 0, 0)}), "a slot named twice");
     check(!ok({lslot(kHead, W1, Helm, slot(S2, 0), 0, 0, 0), lslot(kShield, W3, Buckler, slot(S2, 0), 0, 0, 0)}), "two worn items, one return cell");
     check(!ok({lslot(kHead, 0, 0, 0, I1, Crown, slot(S1, 0)), lslot(kRing0, 0, 0, 0, I1, Crown, slot(S1, 1))}), "one item comes in twice");

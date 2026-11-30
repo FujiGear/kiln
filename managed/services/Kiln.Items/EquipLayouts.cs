@@ -17,8 +17,9 @@ namespace Kiln;
 /// own: a backpack cell (not an equipment page, not the action bar) or a cell of one of the player's own
 /// <see cref="PlayerStorage"/> storages (<see cref="PlayerStorage.Slot"/>). Since 0.2.0-dev.32.
 /// </summary>
-/// <param name="Slot">A gear slot: vanity, armour, the rings, the ranged weapon, the shield, the hook or the glider (not
-/// the arrow, spell and bait slots, whose items the game selects where they lie, nor the backpack).</param>
+/// <param name="Slot">A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon,
+/// arrow, spell and bait slots, whose items the game selects where they lie: its equip moves nothing; nor the
+/// backpack).</param>
 /// <param name="Worn">The item the slot holds now (with its kiln.items stamp), or none.</param>
 /// <param name="ReturnTo">Where <paramref name="Worn"/> goes: empty now, or the <paramref name="Source"/> of an item
 /// this layout equips (its replacement's own cell, say). None when nothing is worn.</param>
@@ -140,8 +141,11 @@ internal static class GearLayoutRules
 {
     internal const int MaxSlots = 20, MaxEmpties = 32;
 
-    /// <summary>Whether a layout may name <paramref name="slot"/>: every gear slot but the arrow, spell, bait and backpack.</summary>
-    internal static bool GearSlot(EquipmentSlot slot) => Enum.IsDefined(slot) && slot is not (EquipmentSlot.Arrow or EquipmentSlot.Spell or EquipmentSlot.FishingBait or EquipmentSlot.Backpack);
+    /// <summary>Whether a layout may name <paramref name="slot"/>: every gear slot but the ranged weapon, arrow, spell, bait
+    /// and backpack. The game selects a ranged weapon, an arrow, a spell or bait where it lies (its equip moves nothing into
+    /// the slot), so a layout's moves do not apply to them; the backpack's contents move with it.</summary>
+    internal static bool GearSlot(EquipmentSlot slot) => Enum.IsDefined(slot) &&
+        slot is not (EquipmentSlot.RangedWeapon or EquipmentSlot.Arrow or EquipmentSlot.Spell or EquipmentSlot.FishingBait or EquipmentSlot.Backpack);
 
     /// <summary>Checks a layout and returns its wire form. Throws <see cref="ArgumentException"/> for a null layout or
     /// scope, a zero scope, no slot or more than 20, a null slot, a slot that is not a gear slot or is named twice, an item
@@ -162,7 +166,9 @@ internal static class GearLayoutRules
         {
             var s = slots[i] ?? throw new ArgumentException($"slot {i} is null", param);
             var what = $"slot {i} ({s.Slot})";
-            if (!GearSlot(s.Slot)) throw new ArgumentException($"{what}: not a gear slot a layout changes (the arrow, spell, bait and backpack slots are not)", param);
+            if (!GearSlot(s.Slot))
+                throw new ArgumentException($"{what}: not a gear slot a layout changes (the ranged weapon, arrow, spell and bait slots, whose items the game " +
+                    "selects where they lie, and the backpack are not: use Items.Equip for them)", param);
             if (!seen.Add(s.Slot)) throw new ArgumentException($"{what}: the slot is named twice", param);
             ref var w = ref wire[i];
             w.Size = (uint)sizeof_slot;
