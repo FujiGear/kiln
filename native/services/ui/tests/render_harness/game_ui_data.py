@@ -42,7 +42,9 @@ def main():
     if not exe.is_file():
         return 1
     stamp = out / "complete"
-    key = "\n".join(" ".join(w) for w in want)
+    # the paths and the installed build (a game update re-extracts: the harness must not check an older build's data)
+    st = exe.stat()
+    key = f"build {st.st_size} {st.st_mtime_ns}\n" + "\n".join(" ".join(w) for w in want)
     if stamp.is_file() and stamp.read_text() == key:
         print(out)
         return 0
@@ -133,7 +135,7 @@ def main():
         f_off, f_count = struct.unpack_from("<iI", fres, 0)
         for i in range(min(f_count, 64)):
             at = f_off + i * 32
-            if at + 16 > len(fres):
+            if at < 0 or at + 16 > len(fres):
                 break
             h = ContentHash(fres[at:at + 16])
             if h[0] > MAX_FONT:

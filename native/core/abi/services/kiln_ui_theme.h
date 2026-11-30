@@ -372,9 +372,10 @@ enum {
  * previous section SHOULDER_LEFT, next SHOULDER_RIGHT, the triggers TRIGGER_*, move DPAD (or LEFT_STICK), scroll
  * RIGHT_STICK (the plain right stick, as plate 12 draws it; RIGHT_STICK_VERTICAL stays available), menu MENU, view VIEW.
  * The families have the values of kiln_ui_widgets.h's KILN_UI_PAD_GLYPHS_XBOX / _PLAYSTATION / _SWITCH (the player's glyph
- * setting); CURRENT (0, that header's AUTO) is the family the hints draw now. */
+ * setting); CURRENT (0, that header's AUTO) is the family the hints draw now: the player's glyph setting. Kiln does not
+ * detect the controller's family yet, so the setting's Automatic is Xbox. */
 enum {
-    KILN_UI_PAD_CURRENT = 0,        /* the family the hints draw now (kiln.ui.widgets' input snapshot; Xbox until it is known) */
+    KILN_UI_PAD_CURRENT = 0,        /* the family the hints draw now: the player's glyph setting (Automatic: Xbox) */
     KILN_UI_PAD_XBOX = 1,           /* xbox (= KILN_UI_PAD_GLYPHS_XBOX) */
     KILN_UI_PAD_PLAYSTATION = 2,    /* playstation (= KILN_UI_PAD_GLYPHS_PLAYSTATION) */
     KILN_UI_PAD_SWITCH = 3,         /* nintendoSwitch (= KILN_UI_PAD_GLYPHS_SWITCH) */
