@@ -392,6 +392,46 @@ public sealed unsafe class ContentSyncDeliveryTests : FakeTableTest
     }
 
     [Fact]
+    public void Turning_content_sync_back_on_answers_the_unchanged_document()
+    {
+        var peer = Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.SendContent;
+        try
+        {
+            _registryExport = State(40);
+            Round(25);
+            var id = ContentSync.Status.StateId;
+            settings.SendContent = false;
+            Round(50);
+            Assert.Equal(ContentSyncState.Failed, ContentSync.Status.State);
+            settings.SendContent = true;
+            Round(75);
+            Assert.Equal(id, ContentSync.AckedStateOf(peer));
+            Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        }
+        finally { settings.SendContent = previous; }
+    }
+
+    [Fact]
+    public void The_client_refuses_a_document_over_its_limit_on_the_first_part()
+    {
+        Join();
+        var settings = SyncSettings.Current;
+        var previous = settings.MaxContentKiB;
+        try
+        {
+            _registryExport = State(300);
+            _loop.Lose = (to, frame) => to == Peer && PartIndex(frame) > 0;
+            ServerTick(25);
+            settings.MaxContentKiB = 16;
+            _loop.Pump();
+            Assert.Contains(Acks(), a => a.Result == 3 && a.Detail.Contains("maxContentKiB"));
+        }
+        finally { settings.MaxContentKiB = previous; }
+    }
+
+    [Fact]
     public void A_late_refusal_for_an_older_state_does_not_revoke_the_current_ack()
     {
         var peer = Join();

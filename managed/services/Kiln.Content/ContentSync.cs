@@ -246,7 +246,7 @@ public static unsafe class ContentSync
     {
         public readonly uint StateId = stateId;
         public readonly byte[]?[] Parts = new byte[]?[parts];
-        public int Have;
+        public int Have, PackedBytes;
         public int High = -1;  // the highest part that came
         public readonly DateTime Started = Clock();
         public DateTime LastPartAt = Clock();
@@ -265,7 +265,7 @@ public static unsafe class ContentSync
     private static Incoming? _incoming;
     // this connection: the last state that came whole, and the last answer this game gave (sent again when the server sends that
     // state again: it did not get the answer). Under Lock.
-    private static uint _completedState;
+    private static uint? _refusedSizeState;
     private static AckMsg? _lastAnswer;
     private static DateTime _answeredAgainAt;
     private static (uint StateId, string Json, uint Fields, int Compressed)? _pending;
@@ -989,6 +989,8 @@ public static unsafe class ContentSync
             {
                 _incoming = null;
                 _pending = null;
+                _heldAnswered = 0;
+                _refusedSizeState = null;
             }
             _status = _status with { State = ContentSyncState.Failed, StateId = m.StateId, Detail = why };
             Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, "server: " + why));
@@ -1000,7 +1002,7 @@ public static unsafe class ContentSync
         var completed = false;
         lock (Lock)
         {
-            if (m.StateId == _completedState && (_incoming is null || _incoming.StateId != m.StateId))
+            if ((m.StateId == _pending?.StateId || m.StateId == _refusedSizeState) && (_incoming is null || _incoming.StateId != m.StateId))
             {
                 // this game has the state whole: the server sends it again because no answer of it arrived there
                 var now = Clock();
@@ -1012,14 +1014,30 @@ public static unsafe class ContentSync
             }
             else
             {
+                _refusedSizeState = null;
                 if (_incoming is null || _incoming.StateId != m.StateId || _incoming.Parts.Length != m.Parts) _incoming = new Incoming(m.StateId, m.Parts);
                 var inc = _incoming;
+                var limit = Math.Clamp(SyncSettings.Current.MaxContentKiB, 16, 65536) * 1024;
+                // Allow Deflate block overhead for incompressible input. Count a retransmitted part only once.
+                var newBytes = inc.Parts[m.Part] is null ? m.Data.Length : 0;
+                if (m.RawLength > limit || inc.PackedBytes + newBytes > limit + limit / 8 + 1024)
+                {
+                    _incoming = null;
+                    _refusedSizeState = m.StateId;
+                    _answeredAgainAt = Clock();
+                    var why = $"content exceeds this game's limit of {limit / 1024} KiB (maxContentKiB)";
+                    _status = _status with { State = ContentSyncState.Failed, StateId = m.StateId, Detail = why };
+                    Log(LogLevel.Warn, $"content state {m.StateId:x8} from the server refused: {why}");
+                    Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, why));
+                    return;
+                }
                 if (inc.Parts[m.Part] is null)
                 {
                     inc.Parts[m.Part] = m.Data;
+                    inc.PackedBytes += newBytes;
                     inc.Have++;
+                    inc.LastPartAt = Clock();
                 }
-                inc.LastPartAt = Clock();
                 inc.High = Math.Max(inc.High, m.Part);
                 _status = _status with { State = ContentSyncState.Waiting, StateId = m.StateId, Detail = $"receiving {inc.Have}/{m.Parts}" };
                 if (inc.Have < inc.Parts.Length)
@@ -1072,29 +1090,24 @@ public static unsafe class ContentSync
     /// <summary>A state whose parts all came: checked and kept as the pending state (false: refused, answered). Under Lock.</summary>
     private static bool Complete(Incoming inc, PartMsg m)
     {
-        var packed = new byte[inc.Parts.Sum(p => p!.Length)];
+        var packed = new byte[inc.PackedBytes];
         var off = 0;
         foreach (var p in inc.Parts)
         {
             p!.CopyTo(packed, off);
             off += p.Length;
         }
-        var limit = SyncSettings.Current.MaxContentKiB * 1024;
         string? error = null;
         byte[]? raw = null;
-        if (m.RawLength > limit) error = $"{m.RawLength / 1024} KiB of content changes, over this game's limit of {limit / 1024} KiB (maxContentKiB)";
-        else
+        try
         {
-            try
-            {
-                raw = Decompress(packed, (int)m.RawLength);
-                if (raw.Length != m.RawLength) error = $"the document is {raw.Length} bytes, not {m.RawLength}";
-                else if (Fnv(raw) != m.StateId) error = "the document does not match its id";
-            }
-            catch (Exception e) when (e is InvalidDataException or IOException)
-            {
-                error = "bad compressed data: " + e.Message;
-            }
+            raw = Decompress(packed, (int)m.RawLength);
+            if (raw.Length != m.RawLength) error = $"the document is {raw.Length} bytes, not {m.RawLength}";
+            else if (Fnv(raw) != m.StateId) error = "the document does not match its id";
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException)
+        {
+            error = "bad compressed data: " + e.Message;
         }
         if (error is not null || raw is null)
         {
@@ -1103,7 +1116,6 @@ public static unsafe class ContentSync
             Answer(new AckMsg(m.StateId, 3, 0, 0, 0, 0, error ?? ""));
             return false;
         }
-        _completedState = m.StateId;
         _pending = (m.StateId, Encoding.UTF8.GetString(raw), m.Fields, packed.Length);
         Log(LogLevel.Info, $"content state {m.StateId:x8} from the server: {m.Fields} change(s), {raw.Length / 1024.0:F1} KiB ({packed.Length / 1024.0:F1} KiB compressed, {m.Parts} part(s))" +
                            (inc.Asks > 0 ? $"; whole after {inc.Asks} request(s) for lost parts" : ""));
@@ -1130,7 +1142,7 @@ public static unsafe class ContentSync
         lock (Lock)
         {
             // _appliedState is the last connection's while the Leave of a new handshake still waits for a step
-            if (_pending is not { } pp || _heldAnswered == pp.StateId || (!_leavePending && _appliedState == pp.StateId)) return;
+            if (_pending is not { } pp || _heldAnswered == pp.StateId || (!_leavePending && _appliedState == pp.StateId && _lastAnswer?.StateId == pp.StateId)) return;
             p = pp;
         }
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
@@ -1237,7 +1249,7 @@ public static unsafe class ContentSync
         if (Kiln.Client.IsClient && Kiln.Client.IsHosting) return;
         if (!SyncSettings.Current.AcceptContent)
         {
-            if (_appliedState != p.StateId)
+            if (_appliedState != p.StateId || _lastAnswer?.StateId != p.StateId)
             {
                 _appliedState = p.StateId;
                 Log(LogLevel.Info, "the server's content changes are not used (acceptContent is off in kiln/config/sync.json)");
@@ -1262,7 +1274,7 @@ public static unsafe class ContentSync
             _status = _status with { State = ContentSyncState.Waiting, StateId = p.StateId, Detail = "waiting for this game's registries" };
             return;
         }
-        if (_appliedState == p.StateId && _appliedGeneration == st.Generation) return;
+        if (_appliedState == p.StateId && _appliedGeneration == st.Generation && _lastAnswer?.StateId == p.StateId) return;
         try
         {
             Apply(p.StateId, p.Json, p.Fields, p.Compressed, st.Generation);
@@ -1547,7 +1559,7 @@ public static unsafe class ContentSync
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
             // next join may not get first (no menu tick without kiln.ui.tick, nor while a world is there)
             _heldAnswered = 0;
-            _completedState = 0;
+            _refusedSizeState = null;
             _lastAnswer = null;
             _answeredAgainAt = DateTime.MinValue;
         }
