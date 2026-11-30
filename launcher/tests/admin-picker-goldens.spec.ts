@@ -59,7 +59,8 @@ for (const [size, viewport] of SIZES) {
       await still(page);
       await noArt(page);
       await expect(list).toHaveScreenshot(`creature-picker-open-${size}.png`, LOOK);
-      // picked: the creature's tile and name in the box, its template name under it, the line's own fields
+      // picked: the creature's tile and name in the box, its facts under it (the template name only the box's hover
+      // title), the line's own fields
       await box.press("Enter");
       await still(page);
       await expect(form).toHaveScreenshot(`creature-picked-form-${size}.png`, LOOK);
