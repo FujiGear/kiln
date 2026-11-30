@@ -68,6 +68,7 @@ constexpr float kCardW = 215, kCardPadX = 13, kCardPadY = 9, kCardGap = 12, kCar
 constexpr float kCardCaption = 12, kCardTitle = 21;
 // the item slot (.rare, .slot)
 constexpr float kSlot = 54, kSlotCompact = 47, kSlotImage = 0.9f, kSlotOutlineAlpha = 0.38f, kChosenOut = 2;
+constexpr float kSlotLitFrom = 0.2f;              // the slot's light rises from the bottom to here
 // the meter (.spec-progress)
 constexpr float kMeterW = 118, kMeterH = 10, kMeterGap = 14, kMeterPadY = 9, kMeterText = 20;
 // the hint bar (.hintset, .hint, kbd)
@@ -735,7 +736,7 @@ uint32_t KILN_CALL w_card(KilnStr id, const KilnUiCard* card, uint32_t flags) {
     if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);
     uint32_t ground = focus_fill ? tok(e, KILN_UI_TOKEN_FOCUS_FILL) : tok(e, KILN_UI_TOKEN_HOVER);
     if (it.selected && !focus_fill) ground = tok(e, KILN_UI_TOKEN_SELECTED);
-    if (!w::art(d, e, KILN_UI_ART_CARD, x0, y0, x1, y1, ground, a)) w::rect(d, x0, y0, x1, y1, ground, a);
+    w::rect(d, x0, y0, x1, y1, ground, a);  // plate 13's card: a clean raised box (the game's card art has a torn edge)
     if (!focus_fill) w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_FIELD_EDGE), a, w::px(e, 1));
     if (it.selected && !focus_fill)
         w::rect(d, x0, y0, x0 + w::px(e, e.t.metrics[KILN_UI_METRIC_SELECTED_BAR]), y1, tok(e, KILN_UI_TOKEN_SELECTED_BAR), a);
@@ -776,23 +777,19 @@ uint32_t KILN_CALL w_item_slot(KilnStr id, KilnHandle image, uint32_t rarity_rgb
     const bool rare = (rarity_rgba & 0xffu) != 0;
     const uint32_t base = tok(e, KILN_UI_TOKEN_BADGE);
     const uint32_t edge = rare ? (rarity_rgba | 0xffu) : tok(e, KILN_UI_TOKEN_FIELD_EDGE);
-    // the slot: a dark ground lit from below in the rarity's colour (.rare's radial gradient), the game's slot mask
+    // the slot: a dark ground lit from below in the rarity's colour (.rare's radial-gradient(ellipse at bottom, ...)), the
+    // game's slot mask when it is there (hover and press: the toolkit's glow and filter)
     const uint32_t ground = rare ? ws::mix(base, rarity_rgba | 0xffu, 0.10f) : base;
     const uint32_t lit = ws::mix(ground, rare ? (rarity_rgba | 0xffu) : tok(e, KILN_UI_TOKEN_EDGE), rare ? 0.45f : 0.6f);
-    if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);  // hover and press: the toolkit's glow and filter
+    if (it.hover > 0.001f) w::hover_glow(d, e, x0, y0, x1, y1, it.hover, a);
     if (!w::art(d, e, KILN_UI_ART_SLOT, x0, y0, x1, y1, ground, a, nullptr, nullptr, KILN_UI_NINE_STRETCH)) w::rect(d, x0, y0, x1, y1, ground, a);
-    const float sz = x1 - x0;
-    d->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
-    if (!w::art(d, e, KILN_UI_ART_SOFT_GLOW, x0 - sz * 0.2f, y0 + sz * 0.35f, x1 + sz * 0.2f, y1 + sz * 0.5f, lit, a, nullptr, nullptr,
-                KILN_UI_NINE_STRETCH))
-        d->AddRectFilledMultiColor(ImVec2(x0, (y0 + y1) * 0.5f), ImVec2(x1, y1), im(lit, 0), im(lit, 0), im(lit, a * 0.6f),
-                                   im(lit, a * 0.6f));
-    d->PopClipRect();
+    const float mid = y0 + (y1 - y0) * geo::kSlotLitFrom;
+    d->AddRectFilledMultiColor(ImVec2(x0, mid), ImVec2(x1, y1), im(lit, 0), im(lit, 0), im(lit, a), im(lit, a));
     w::art(d, e, KILN_UI_ART_SLOT_OUTLINE, x0, y0, x1, y1, ws::alpha_times(edge, geo::kSlotOutlineAlpha), a, nullptr, nullptr,
            KILN_UI_NINE_STRETCH);
     w::rect(d, x0, y0, x1, y1, edge, a, w::px(e, 1));
     if (image) {
-        const float inset = sz * (1.0f - geo::kSlotImage) * 0.5f;
+        const float inset = (x1 - x0) * (1.0f - geo::kSlotImage) * 0.5f;
         image_fit(image, x0 + inset, y0 + inset, x1 - inset, y1 - inset, a);
     }
     if (it.selected) {  // a chosen slot keeps its own gold outline while focus moves (.slot.chosen)
@@ -829,17 +826,15 @@ uint32_t KILN_CALL w_meter(KilnStr id, float fraction, KilnStr label, uint32_t f
     const float x0 = std::round(it.x0 + pad), x1 = std::round(x0 + track), y0 = std::round(cy - bar_h * 0.5f), y1 = y0 + bar_h;
     const float f = L::meter_fill(fraction);
     if (it.hover > 0.001f) w::hover_glow(d, e, it.x0, it.y0, it.x1, it.y1, it.hover, a);
-    if (!w::art(d, e, KILN_UI_ART_PROGRESS_TRACK, x0, y0, x1, y1, 0, a)) {
-        w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_FIELD), a);
-        w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_DIVIDER), a, w::px(e, 1));
-    }
+    // plate 13's meter (.spec-progress): a sunken track with its edge, the cream-gold fill inside it (the game's loading-bar
+    // art is a thin line of another shape: not used)
+    const float edge = std::max(1.0f, std::round(w::px(e, e.t.metrics[KILN_UI_METRIC_HAIRLINE])));
+    w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_FIELD), a);
     if (f > 0) {
-        const float fx = std::round(x0 + (x1 - x0) * f);
-        d->PushClipRect(ImVec2(x0, y0), ImVec2(fx, y1), true);
-        if (!w::art(d, e, KILN_UI_ART_PROGRESS_BAR, x0, y0, x1, y1, 0, a))
-            w::rect(d, x0 + w::px(e, 1), y0 + w::px(e, 1), x1 - w::px(e, 1), y1 - w::px(e, 1), tok(e, KILN_UI_TOKEN_SLIDER_FILL), a);
-        d->PopClipRect();
+        const float fx = std::round(x0 + edge + (x1 - x0 - 2 * edge) * f);
+        w::rect(d, x0 + edge, y0 + edge, fx, y1 - edge, ws::mix(tok(e, KILN_UI_TOKEN_SLIDER_FILL), tok(e, KILN_UI_TOKEN_CAPTION_GOLD), 0.5f), a);
     }
+    w::rect(d, x0, y0, x1, y1, tok(e, KILN_UI_TOKEN_DIVIDER), a, edge);
     if (lw > 0)
         w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, x1 + w::px(e, geo::kMeterGap), cy, label.ptr, label.len, tok(e, KILN_UI_TOKEN_INK), a,
                 KILN_RENDER_TEXT_CENTER_Y, geo::kMeterText);
