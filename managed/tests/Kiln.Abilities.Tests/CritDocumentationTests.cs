@@ -30,4 +30,15 @@ public sealed class CritDocumentationTests
 
     private static string GuidePath([CallerFilePath] string self = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "../../../docs/kiln/services/abilities.md"));
+
+    [Theory]
+    [InlineData(nameof(CritStats.Chance))]
+    [InlineData(nameof(CritStats.MeleeAdder))]
+    [InlineData(nameof(CritStats.RangedAdder))]
+    [InlineData(nameof(CritStats.MagicAdder))]
+    [InlineData(nameof(CritStats.VsSoakedAdder))]
+    [InlineData(nameof(CritStats.DamageMod))]
+    [InlineData(nameof(CritStats.DamageModVsSoaked))]
+    public void SnapshotPropertyXmlIncludesItsIntroductionVersion(string property) =>
+        Assert.Contains("Since 0.2.0-dev.32.2.", Member($"P:Kiln.CritStats.{property}").Value);
 }

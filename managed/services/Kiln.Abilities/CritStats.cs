@@ -3,13 +3,15 @@ namespace Kiln;
 
 /// <summary>A caster's resolved critical-hit attributes, read by <see cref="Abilities.Crit"/>.
 /// Since 0.2.0-dev.32.2.</summary>
-/// <param name="Chance">Generic critical chance, already clamped by the game to its maximum before the adders.</param>
-/// <param name="MeleeAdder">Additional chance for a melee hit.</param>
-/// <param name="RangedAdder">Additional chance for a ranged hit.</param>
-/// <param name="MagicAdder">Additional chance for a magic hit.</param>
-/// <param name="VsSoakedAdder">Additional chance against a soaked target.</param>
-/// <param name="DamageMod">The game's generic raw critical factor, not a multiplier of the final hit.</param>
-/// <param name="DamageModVsSoaked">Additional raw critical factor against a soaked target.</param>
+/// <param name="Chance">Generic critical chance, already clamped by the game to its maximum before the adders.
+/// Since 0.2.0-dev.32.2.</param>
+/// <param name="MeleeAdder">Additional chance for a melee hit. Since 0.2.0-dev.32.2.</param>
+/// <param name="RangedAdder">Additional chance for a ranged hit. Since 0.2.0-dev.32.2.</param>
+/// <param name="MagicAdder">Additional chance for a magic hit. Since 0.2.0-dev.32.2.</param>
+/// <param name="VsSoakedAdder">Additional chance against a soaked target. Since 0.2.0-dev.32.2.</param>
+/// <param name="DamageMod">The game's generic raw critical factor, not a multiplier of the final hit.
+/// Since 0.2.0-dev.32.2.</param>
+/// <param name="DamageModVsSoaked">Additional raw critical factor against a soaked target. Since 0.2.0-dev.32.2.</param>
 public readonly record struct CritStats(float Chance, float MeleeAdder, float RangedAdder, float MagicAdder,
     float VsSoakedAdder, float DamageMod, float DamageModVsSoaked)
 {
