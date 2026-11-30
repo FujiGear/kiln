@@ -964,6 +964,47 @@ void test_read_scratch_and_destination() {
     check(left() == 100 - 3, "strict budget: only the 3 reads that answered are counted (97 left)");
 }
 
+// Codex R3-02: the strict budget checks for a free slot before a read takes one. Budget 1: worker A takes the slot and its
+// copy is held, then fails; worker B, tried while A holds the slot, is refused and counted only past the budget. Once A's
+// failed copy gave its slot back, a valid read answers (it was refused: B's refused try had taken a slot of its own, so
+// A's refund left the count at 1 with no read answered)
+void test_strict_slot_refund() {
+    Fixture f;
+    auto pages = std::make_unique<Pages>();
+    Pages& p = *pages;
+    p.build();
+    f.g->register_raw(f.svc, &p.backend);
+    const KilnOwner o = f.core.make("mod:old");
+    f.g->config().frame_hard = true;
+    f.g->config().frame_reads = 1;
+    f.turn();
+    const uint64_t over0 = frame_over(*f.g, "old");
+    std::promise<void> in_copy, tried;
+    std::shared_future<void> b_tried = tried.get_future().share();
+    p.between = [&] {
+        in_copy.set_value();
+        b_tried.wait();
+        p.page[0].readable = false;  // A's copy fails: the page changed after its class was asked
+    };
+    KilnResult ra = KILN_ERR_INTERNAL, rb = KILN_ERR_INTERNAL, rc = KILN_ERR_INTERNAL, rd = KILN_ERR_INTERNAL;
+    uint64_t va = 0, vb = 0, vc = 0, vd = 0;
+    std::thread wa([&] { ra = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(0, 8), &va, 8); });
+    in_copy.get_future().wait();
+    Worker wb;
+    wb.run([&] { rb = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vb, 8); });
+    tried.set_value();
+    wa.join();
+    p.page[0].readable = true;
+    check(ra == KILN_ERR_UNAVAILABLE, "strict budget 1: worker A's held copy failed: refused");
+    check(rb == KILN_ERR_UNAVAILABLE, "...worker B, tried while A held the one slot: refused");
+    check(frame_over(*f.g, "old") - over0 == 1, "...B's refused try counted past the budget, once");
+    wb.run([&] { rc = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vc, 8); });
+    check(rc == KILN_OK && std::memcmp(&vc, reinterpret_cast<const void*>(p.at(1, 8)), 8) == 0,
+          "...A's failed copy gave its slot back: a valid read answers (none had in this step)");
+    wb.run([&] { rd = f.g->raw_read(o, KilnStr{nullptr, 0}, p.at(1, 8), &vd, 8); });
+    check(rd == KILN_ERR_UNAVAILABLE && frame_over(*f.g, "old") - over0 == 2, "...then the step's one slot is spent: the next read refused");
+}
+
 int main() {
     test_int3_raw_index();
     test_classification();
@@ -981,6 +1022,7 @@ int main() {
     test_read_batches();
     test_read_page_changes();
     test_read_scratch_and_destination();
+    test_strict_slot_refund();
     test_batches_across_steps();
     test_note_raw_bound();
     return finish("gate_raw_test");

@@ -4658,11 +4658,13 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
         if (!soft) {
             Impl::World& W = impl_->worlds[wk];
             Impl::frame_at(*o, wk, W.step);
-            ++o->frame_reads[wk];
-            if (o->frame_reads[wk] > impl_->cfg.frame_reads) {
+            // a free slot first (Codex R3-02): a refused try takes none, it is counted past the budget only. It took one,
+            // so a read whose copy failed while another was refused gave back a slot and left the count with none answered
+            if (o->frame_reads[wk] >= impl_->cfg.frame_reads) {
                 ++o->frame_over;
                 return KILN_ERR_UNAVAILABLE;
             }
+            ++o->frame_reads[wk];
             charged = true, charged_step = o->frame_step[wk];
         } else {
             // the batch begins in the world's step now (the turn may have begun another one since `step` was read)
