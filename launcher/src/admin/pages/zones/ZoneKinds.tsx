@@ -3,8 +3,9 @@
 // them, each by a switch on the tile, where the server lists the effect in gameplay_status.zoneEffects), and the way to
 // the full form: a third tile ("Custom", the Zones page) or a small link under them ("Advanced…", the map's form).
 // The PvP tile says how the server's PvP mode (pvp_get) bears on the zone: with PvP off it offers "Allow PvP in PvP
-// zones" (pvp_set {mode: "arenas"}, a sensitive op: Kilnwarden asks for the password again), or says who can where the
-// session may not; with PvP everywhere it says the zone matters only in "PvP zones only".
+// zones" (pvp_set {mode: "arenas"} after the Teams page's "Turn PvP on?"; a sensitive op: Kilnwarden asks for the
+// password again), or says who can where the session may not; with PvP everywhere it says the zone matters only in "PvP
+// zones only".
 // Mounted by the Zones page and the map's zone form only where useProtectFeatures() says so: never in the Kiln Launcher.
 import { Check, ShieldCheck, SlidersHorizontal, Swords } from "lucide-react";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
@@ -13,7 +14,7 @@ import { useT } from "../../../i18n";
 import type { PvpState } from "../../api/protect-admin";
 import { useHostOp } from "../../catalog";
 import type { GameplayStatus } from "../../types";
-import { Button, Toggle, cx, toastError, toastOk } from "../../ui";
+import { Button, Toggle, confirm, cx, toastError, toastOk } from "../../ui";
 import { SAFE_HEAL, type ZoneKind } from "../../zones";
 
 /** The zone effects this server has (gameplay_status.zoneEffects), and why calm does nothing on it now, if so. */
@@ -111,6 +112,12 @@ function PvpModeNote() {
   const canSet = useHostOp("pvp_set");
   const pvp = useAdminQuery<PvpState>("pvp_get", {}, { enabled: has, refetchInterval: 10_000 });
   const allow = useAdminCall<PvpState>("pvp_set", { invalidates: ["pvp_get"], onSuccess: () => toastOk(t("admin.zones.pvpNote.allowed")), onError: (e) => toastError(e) });
+  // PvP goes on for the whole server (every PvP zone, not only this one): the Teams page's question first, as there
+  const allowArenas = async () => {
+    const mode = t("admin.teams.mode.arenas");
+    if (!(await confirm({ title: t("admin.teams.pvpOnTitle", { mode }), body: <p>{t("admin.teams.pvpOnBody")}</p>, ok: t("admin.teams.turnOn") }))) return;
+    allow.mutate({ mode: "arenas" });
+  };
   const s = pvp.data;
   if (!has || !s) return null;
   if (!s.available) return <p className="ka-zkind-note warn" data-testid="zone-pvp-mode-note" data-mode="unavailable">{s.reason ? t("admin.zones.pvpNote.unavailable", { reason: s.reason }) : t("admin.teams.pvpUnavailable")}</p>;
@@ -118,7 +125,7 @@ function PvpModeNote() {
     return (
       <div className="ka-zkind-note warn" data-testid="zone-pvp-mode-note" data-mode="off">
         <span>{canSet ? t("admin.zones.pvpNote.off") : t("admin.zones.pvpNote.offAsk", { page: t("admin.pages.teams") })}</span>
-        {canSet ? <Button size="s" variant="secondary" loading={allow.isPending} onClick={() => allow.mutate({ mode: "arenas" })}>{t("admin.zones.pvpNote.allow")}</Button> : null}
+        {canSet ? <Button size="s" variant="secondary" loading={allow.isPending} onClick={() => void allowArenas()}>{t("admin.zones.pvpNote.allow")}</Button> : null}
       </div>
     );
   if (s.mode === "everywhere") return <p className="ka-zkind-note" data-testid="zone-pvp-mode-note" data-mode="everywhere">{t("admin.zones.pvpNote.everywhere", { mode: t("admin.teams.mode.arenas") })}</p>;

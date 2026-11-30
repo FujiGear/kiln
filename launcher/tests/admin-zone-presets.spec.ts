@@ -150,14 +150,24 @@ test.describe("the map's New zone here", () => {
 });
 
 test.describe("the PvP tile's note on the server's PvP mode", () => {
-  test("PvP off: Allow PvP in PvP zones sends pvp_set arenas, and the note goes", async ({ page }) => {
+  test("PvP off: Allow PvP in PvP zones asks as the Teams page does, then sends pvp_set arenas, and the note goes", async ({ page }) => {
     const kap = await kilnwarden(page, "map");
     await newZoneHere(page);
     await expect(page.getByTestId("zone-pvp-mode-note")).toHaveCount(0);
     await page.getByTestId("zone-kind-pvp").click();
     const note = page.getByTestId("zone-pvp-mode-note");
     await expect(note).toContainText("PvP is off on this server, so nobody can fight here yet.");
+    // PvP goes on for the whole server: the Teams page's question first, and nothing is sent until it is answered
+    const ask = page.getByRole("dialog", { name: "Turn PvP on (PvP zones only)?" });
     await note.getByRole("button", { name: "Allow PvP in PvP zones" }).click();
+    await expect(ask).toContainText("Players' weapon, arrow and spell hits will hurt other players.");
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await expect(ask).toHaveCount(0);
+    expect(sent(kap.frames, "pvp_set")).toEqual([]);
+    // the zone's form is still there, its tile still picked
+    await expect(page.getByTestId("zone-kind-pvp")).toHaveAttribute("aria-checked", "true");
+    await note.getByRole("button", { name: "Allow PvP in PvP zones" }).click();
+    await ask.getByRole("button", { name: "Turn on" }).click();
     await expect.poll(() => sent(kap.frames, "pvp_set")).toEqual([{ mode: "arenas" }]);
     await expect(page.getByText("PvP is now allowed in PvP zones.")).toBeVisible();
     await expect(note).toHaveCount(0);
