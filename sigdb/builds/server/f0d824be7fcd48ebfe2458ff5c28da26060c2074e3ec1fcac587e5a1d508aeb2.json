@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 861,
-    "constants": 930,
-    "features": 232
+    "symbols": 862,
+    "constants": 932,
+    "features": 233
   },
   "features": {
     "abilities.attributes": true,
@@ -50,6 +50,7 @@
     "combat.shelter.buffs": true,
     "content.drops": true,
     "content.items": true,
+    "content.level_guard": true,
     "content.loot": true,
     "content.loot_new": true,
     "content.new": true,
@@ -350,6 +351,7 @@
     "content/DefaultInventoryAcquire": "0x19d9b0",
     "content/ItemRegistryFind": "0x93b5b0",
     "content/ItemRegistryUpdate": "0x96abb0",
+    "content/LevelClamp": "0x1ace64",
     "content/LootFind": "0x92f940",
     "content/LootItems": "0x93d3b0",
     "content/RecipeFind": "0x940a20",
@@ -931,7 +933,9 @@
     "combat/shelter.ctx_iter": "0x30",
     "combat/shelter.target_arg": "0x4",
     "combat/shelter.var_offset": "0xe",
+    "content/clamp.max_level": "0x678",
     "content/clamp.max_stack": "0x14",
+    "content/clamp.min_level": "0x674",
     "content/enum.stride": "0x28",
     "content/enum.value": "0x10",
     "content/field.offset": "0x18",
@@ -2248,6 +2252,7 @@
         "content/DefaultInventoryAcquire": "lab",
         "content/ItemRegistryFind": "lab",
         "content/ItemRegistryUpdate": "lab",
+        "content/LevelClamp": "static",
         "content/LootFind": "lab",
         "content/LootItems": "lab",
         "content/RecipeFind": "lab",
@@ -2256,7 +2261,9 @@
         "content/TypeByHash": "lab"
       },
       "constants": {
+        "content/clamp.max_level": "static",
         "content/clamp.max_stack": "lab",
+        "content/clamp.min_level": "static",
         "content/enum.stride": "lab",
         "content/enum.value": "lab",
         "content/field.offset": "lab",
@@ -2302,6 +2309,7 @@
       "features": {
         "content.drops": "lab",
         "content.items": "lab",
+        "content.level_guard": "static",
         "content.loot": "lab",
         "content.loot_new": "lab",
         "content.new": "lab",

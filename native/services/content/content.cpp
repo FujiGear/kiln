@@ -190,10 +190,11 @@ void log_report(const PacksReport& rep, double ms, bool reload) {
     g_conflicts = static_cast<uint32_t>(rep.conflicts.size());
     const WriteStats ws = write_stats();
     LOGI("data packs %s: %zu file(s), %u change(s), %u error(s), %zu conflict(s), %u field(s) differ from the game's "
-         "data, stack guard %s, in %.1f ms (generation %llu); writes since boot: %llu to writable memory, %llu to "
+         "data, stack guard %s, level guard %s, in %.1f ms (generation %llu); writes since boot: %llu to writable memory, %llu to "
          "read-only resource pages (%llu VirtualProtect pairs), %llu refused",
          reload ? "re-applied" : "applied", rep.files.size(), applied, errors, rep.conflicts.size(), store_changed(),
-         guard_on() ? "on" : "off", ms, static_cast<unsigned long long>(rep.generation), (unsigned long long)ws.direct,
+         guard_on() ? "on" : "off", level_guard_on() ? "on" : "off", ms,
+         static_cast<unsigned long long>(rep.generation), (unsigned long long)ws.direct,
          (unsigned long long)ws.unprotected, (unsigned long long)ws.protect_calls, (unsigned long long)ws.refused);
 }
 
@@ -1295,6 +1296,14 @@ void resolve() {
         uint8_t b = 0;
         E.guard = rdv(E.stack_clamp, b) && b == 0x76;
     }
+    int64_t clamp_min_level = 0, clamp_max_level = 0;
+    E.level_guard = feat("content.level_guard") && sym("content/LevelClamp", &E.level_clamp) &&
+                    cst("content/clamp.min_level", &clamp_min_level) && clamp_min_level == 0x674 &&
+                    cst("content/clamp.max_level", &clamp_max_level) && clamp_max_level == 0x678;
+    if (E.level_guard) {
+        uint8_t b = 0;
+        E.level_guard = rdv(E.level_clamp, b) && b == 0xC8;
+    }
     if (E.drops) {
         if (!g_acquire_hook.install(g_api, g_owner, E.default_inventory_acquire, reinterpret_cast<void*>(&hk_acquire),
                                     "content/DefaultInventoryAcquire")) {
@@ -1303,11 +1312,11 @@ void resolve() {
         }
     }
     LOGI("resolved: reflection %s, items %s (map +0x%llx, loading flag +0x%llx), recipes %s (map +0x%llx), random loot %s "
-         "(registry +0x%llx, map +0x%llx), drop tables %s, stack guard %s",
+         "(registry +0x%llx, map +0x%llx), drop tables %s, stack guard %s, level guard %s",
          E.reflection ? "on" : "OFF", E.items ? "on" : "OFF", (unsigned long long)E.items_map,
          (unsigned long long)E.items_loading, E.recipes ? "on" : "OFF", (unsigned long long)E.recipes_map,
          E.loot ? "on" : "OFF", (unsigned long long)E.lootgen_lootreg, (unsigned long long)E.lootreg_map,
-         E.drops ? "on" : "OFF", E.guard ? "available" : "OFF");
+         E.drops ? "on" : "OFF", E.guard ? "available" : "OFF", E.level_guard ? "available" : "OFF");
 }
 
 }  // namespace

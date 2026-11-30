@@ -161,6 +161,7 @@ bool dump_all(const std::string&, std::string*) { return false; }
 std::string export_changes_json(uint32_t, uint32_t*) { return {}; }
 bool guard_on() { return false; }
 bool guard_set(bool, std::string*) { return false; }
+bool level_guard_on() { return false; }
 KilnResult nc_define(KilnOwner, uint32_t, const std::string&, bool, const std::string&, std::string*) { return KILN_ERR_UNAVAILABLE; }
 std::string nc_definitions_json() { return {}; }
 bool nc_icon_alias(const uint8_t[16], const uint8_t[16]) { return false; }

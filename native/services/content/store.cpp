@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write)
+// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write, checked stack / level code-byte guards)
 // kiln.content: the layer store. Every changed field (or recipe list header) is a slot keyed by its address in game
 // memory; the slot keeps the game's original bytes and one layer per owner. The newest layer (highest seq) wins;
 // with no layer left the original comes back. Writes go out in batches (store_flush).
@@ -128,6 +128,7 @@ bool has_registry_layer(const Slot& s) {
 std::unordered_map<KilnOwner, std::string> g_labels;
 std::atomic<uint64_t> g_code_seq{0};
 bool g_guard = false;
+bool g_level_guard = false;
 
 // Open content transactions (store_txn_*): every layer one owner had when it began, and the slot it was in.
 struct TxnSlot {
@@ -1364,6 +1365,26 @@ bool guard_set(bool on, std::string* why) {
     }
     g_guard = on;
     LOGI("stack guard %s: the game %s cut stacks down to their item's max stack size", on ? "on" : "off",
+         on ? "no longer" : "again");
+    return true;
+}
+
+bool level_guard_on() { return g_level_guard; }
+
+bool level_guard_set(bool on, std::string* why) {
+    if (!E.level_guard || !E.level_clamp) {
+        if (why) *why = "the item-level guard is not available on this build";
+        return false;
+    }
+    if (on == g_level_guard) return true;
+    // cmova ecx,eax -> cmova ecx,ecx: only the upper clamp changes, not perk migration or PideRebalanced.
+    const bool ok = on ? patch_code_byte(E.level_clamp, 0xC8, 0xC9) : patch_code_byte(E.level_clamp, 0xC9, 0xC8);
+    if (!ok) {
+        if (why) *why = "the item-level clamp's code is not what kiln.content expects";
+        return false;
+    }
+    g_level_guard = on;
+    LOGI("level guard %s: the game %s cut existing item levels down to their item's max level", on ? "on" : "off",
          on ? "no longer" : "again");
     return true;
 }

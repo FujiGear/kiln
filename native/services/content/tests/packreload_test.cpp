@@ -65,6 +65,28 @@ std::map<uintptr_t, uint8_t> mem;  // the game's memory, byte by byte
 std::vector<std::string> lines;    // kiln.log
 std::string mods;                  // <temp>/kiln/mods
 KilnOwner next_owner = 100;
+constexpr uintptr_t kLevelClamp = 0x9010;
+bool level_feature = false;
+uintptr_t level_symbol = kLevelClamp;
+int64_t level_min = 0x674, level_max = 0x678;
+size_t level_patch_calls = 0, level_patch_writes = 0;
+bool level_patch_fails = false;
+
+bool KILN_CALL feature(KilnStr name) {
+    return level_feature && std::string(name.ptr, name.len) == "content.level_guard";
+}
+KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
+    if (std::string(name.ptr, name.len) != "content/LevelClamp" || !level_symbol) return KILN_ERR_NOT_FOUND;
+    *out = level_symbol;
+    return KILN_OK;
+}
+KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
+    const std::string key(name.ptr, name.len);
+    if (key == "content/clamp.min_level") *out = level_min;
+    else if (key == "content/clamp.max_level") *out = level_max;
+    else return KILN_ERR_NOT_FOUND;
+    return KILN_OK;
+}
 
 void KILN_CALL log(KilnOwner, int32_t, KilnStr text) { lines.emplace_back(text.ptr, text.len); }
 bool KILN_CALL on_world_thread(uint32_t) { return true; }
@@ -82,6 +104,9 @@ KilnApi api = [] {
     KilnApi a{};
     a.size = sizeof a;
     a.log = &log;
+    a.feature = &feature;
+    a.symbol = &symbol;
+    a.constant = &constant;
     a.on_world_thread = &on_world_thread;
     a.service = &service;
     a.owner_create = &owner_create;
@@ -119,7 +144,17 @@ size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
 WriteStats write_stats() { return {}; }
 // the stack clamp's `jbe` (0x76; the guard makes it a `jmp`, 0xEB): only reached once a case sets E.guard
 uint8_t g_clamp_byte = 0x76;
-bool patch_code_byte(uintptr_t, uint8_t expect, uint8_t to) {
+bool patch_code_byte(uintptr_t address, uint8_t expect, uint8_t to) {
+    if (address == fake::kLevelClamp) {
+        ++fake::level_patch_calls;
+        uint8_t now = 0;
+        if (!rdv(address, now) || (now != expect && now != to)) return false;
+        if (now == to) return true;
+        if (fake::level_patch_fails) return false;
+        fake::mem[address] = to;
+        ++fake::level_patch_writes;
+        return true;
+    }
     if (g_clamp_byte != expect) return false;
     g_clamp_byte = to;
     return true;
@@ -911,9 +946,92 @@ void gate_discovery_spellings() {
     fs::remove_all(g_root);
 }
 
+// The level guard is only an internal mechanism in step 1: resolving availability never installs it.
+void level_guard_cases() {
+    g_api = &fake::api;
+    fake::level_feature = true;
+    fake::mem[fake::kLevelClamp - 2] = 0x0f;
+    fake::mem[fake::kLevelClamp - 1] = 0x47;
+    fake::mem[fake::kLevelClamp] = 0xc8;
+    fake::mem[fake::kLevelClamp + 1] = 0x44;
+    fake::lines.clear();
+    resolve();
+    check(E.level_guard && E.level_clamp == fake::kLevelClamp, "level guard: qualified symbol and fields are available");
+    check(!level_guard_on() && fake::mem[fake::kLevelClamp] == 0xc8 && fake::level_patch_calls == 0,
+          "level guard: resolve leaves the guard off and does not write code");
+    check(logged("level guard available"), "level guard: resolution reports its availability beside the stack guard");
+    std::string why;
+    check(level_guard_set(true, &why) && level_guard_on(), "level guard: on succeeds");
+    check(fake::mem[fake::kLevelClamp] == 0xc9 && fake::level_patch_writes == 1,
+          "level guard: on changes only the checked C8 byte to C9");
+    check(logged("level guard on:"), "level guard: on diagnostic is logged");
+    const auto calls = fake::level_patch_calls;
+    check(level_guard_set(true, &why) && fake::level_patch_calls == calls && fake::level_patch_writes == 1,
+          "level guard: on again is idempotent");
+    check(level_guard_set(false, &why) && !level_guard_on() && fake::mem[fake::kLevelClamp] == 0xc8 &&
+          fake::level_patch_writes == 2, "level guard: off restores C8");
+    check(level_guard_set(false, &why) && fake::level_patch_writes == 2, "level guard: off again is idempotent");
+    check(logged("level guard off:"), "level guard: off diagnostic is logged");
+    fake::mem[fake::kLevelClamp] = 0x90;
+    const auto before = fake::mem;
+    check(!level_guard_set(true, &why) && !level_guard_on() && fake::mem == before && fake::level_patch_writes == 2,
+          "level guard: unexpected original byte is refused without a write");
+    check(why == "the item-level clamp's code is not what kiln.content expects",
+          "level guard: unexpected code has the precise refusal diagnostic");
+    fake::mem[fake::kLevelClamp] = 0xc8;
+    fake::level_patch_fails = true;
+    check(!level_guard_set(true, &why) && !level_guard_on() && fake::mem[fake::kLevelClamp] == 0xc8 &&
+          fake::level_patch_writes == 2, "level guard: failed code patch leaves state and memory unchanged");
+    fake::level_patch_fails = false;
+    check(level_guard_set(true, &why), "level guard: can enable after a failed attempt");
+    fake::mem[fake::kLevelClamp] = 0x90;
+    check(!level_guard_set(false, &why) && level_guard_on() && fake::mem[fake::kLevelClamp] == 0x90 &&
+          fake::level_patch_writes == 3, "level guard: unexpected enabled byte refuses off and preserves state");
+    fake::mem[fake::kLevelClamp] = 0xc9;
+    check(level_guard_set(false, &why) && !level_guard_on(), "level guard: can restore after a refused off");
+    check(fake::mem[fake::kLevelClamp - 2] == 0x0f && fake::mem[fake::kLevelClamp - 1] == 0x47 &&
+          fake::mem[fake::kLevelClamp + 1] == 0x44 && g_clamp_byte == 0x76,
+          "level guard: surrounding instructions and independent stack guard are unchanged");
+
+    const auto resolved_calls = fake::level_patch_calls;
+    fake::level_symbol = 0;
+    resolve();
+    check(!E.level_guard && !level_guard_set(true, &why) && fake::level_patch_calls == resolved_calls,
+          "level guard: unavailable symbol cannot patch");
+    check(why == "the item-level guard is not available on this build", "level guard: unavailable diagnostic names the level guard");
+    fake::level_symbol = fake::kLevelClamp;
+    fake::level_feature = false;
+    resolve();
+    check(!E.level_guard && !level_guard_set(true, &why), "level guard: feature off is unavailable even with a symbol");
+    fake::level_feature = true;
+    fake::level_min = 0x670;
+    resolve();
+    check(!E.level_guard, "level guard: wrong captured minLevel offset is unavailable");
+    fake::level_min = 0x674;
+    fake::level_max = 0x67c;
+    resolve();
+    check(!E.level_guard, "level guard: wrong captured maxLevel offset is unavailable");
+    fake::level_max = 0x678;
+    fake::mem[fake::kLevelClamp] = 0x90;
+    resolve();
+    check(!E.level_guard, "level guard: wrong original byte is unavailable at resolve");
+    fake::mem[fake::kLevelClamp] = 0xc9;
+    resolve();
+    check(!E.level_guard, "level guard: resolve requires the original C8, not an unowned C9 patch");
+    fake::mem.erase(fake::kLevelClamp);
+    resolve();
+    check(!E.level_guard, "level guard: unreadable code byte is unavailable");
+    check(fake::level_patch_calls == resolved_calls, "level guard: all availability checks are read-only");
+    fake::level_feature = false;
+    E = Engine{};
+    fake::mem.erase(fake::kLevelClamp - 2);
+    fake::mem.erase(fake::kLevelClamp - 1);
+    fake::mem.erase(fake::kLevelClamp + 1);
+}
 }  // namespace
 
 int main() {
+    level_guard_cases();
     modified_follows_registry_layers();
     gate_packs();
     gate_discovery_spellings();
