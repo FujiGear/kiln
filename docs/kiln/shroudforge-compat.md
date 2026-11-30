@@ -507,6 +507,29 @@ reader needs the record's own `status` (`applied`, `failed`) beside it. Kiln's m
 `ShroudForge startup preparation returned (... ms): the [sf] lines and its record of the pass ... say whether its
 startup asset mods applied` (before this, `ShroudForge startup preparation done`, the line in the evidence below).
 
+**Did the pass run in this start, or does the start reuse an earlier one?** (0.2.0-dev.32, `src/startup_pass.h`.)
+ShroudForge says it only in a debug line; its info line `Early startup asset pass completed in N ms` reads the same
+either way. After a successful preparation kiln-shroudforge reads the record's `completedAt` (unix seconds, written
+at the end of a pass) against the second it called `shroudforge_prepare_startup`, and kiln.log says one of:
+- `ShroudForge's startup asset pass ran in this start (41 s, finished ...)`: this start's startup mods and their
+  settings wrote the game data now (`... ran in this start and failed ...` when the record says `failed`);
+- `ShroudForge's startup asset pass did not run in this start (487 ms): no startup mod, none of their files
+  (config.txt and other settings files included) and no game file changed since its pass of 2026-11-28 18:06 UTC, so
+  this start uses the game data of that pass. Files the startup mods exported in their pass are from that start too`;
+- `ShroudForge ran no startup asset pass` (no `assets` record: no startup asset mod and no earlier pass), or that the
+  record `cannot tell` (`preparing`, no time).
+
+`kiln/state/shroudforge.json` gets `startupPass` (`ran`, `reused`, `none`, `unknown`) and `startupPassAt` (the pass's
+end, unix seconds, or null). What the reuse compares is the fork's `already_applied` (the preparation fingerprint:
+every enabled startup package's manifest and every file in its folder but dot files and `*.log`, by path and SHA-256;
+plus the record of the game files, Steam's build and the export folder above), so a mod's `config.txt` edit makes the
+next start run the pass. What differs between the two kinds of start for a mod: only a pass that ran executes the
+startup Lua and rewrites the exports; the DLL Manager loads the same DLLs in the same order either way, after the
+pass, and everything else (Kiln's plugin step, Greeneye's mods, the host key feed) comes after it in both. A native
+DLL that trusts an export only when it was "written this launch" (Unified EML Tweaks' `ut_native.dll`: its mining fade,
+its keep-gear-levels list) therefore leaves those features off in a reused start. Found for HadToRegister's report
+(2026-11-30, `out/fix-eml-reuse`). Test: `tests/test-startup-pass.sh` (host).
+
 Its early export runs preparation on the main thread while Kiln's gate holds the game entry point. Both runtime DLLs
 are validated before preparation. The `kiln.eml` v2 reservation prevents two startup KFC writers:
 

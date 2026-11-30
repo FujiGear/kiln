@@ -55,6 +55,7 @@
 #include "log_level.h"
 #include "own_skip.h"
 #include "sf_internal.h"
+#include "startup_pass.h"
 #include "contract.h"
 #include "kfc_host.h"
 #include "services/kiln_eml.h"
@@ -1065,6 +1066,7 @@ void KILN_CALL on_ready(void*) {
     set_status("menu", helper_menu());
     set_status("menuKey", helper_menu_key(g_game));
     const auto t0 = std::chrono::steady_clock::now();
+    const auto started = static_cast<int64_t>(std::time(nullptr));  // startup_pass.h: a pass of this start ends after it
     bool prepared = false;
     invoke(prepare, &prepared, g_game.wstring().c_str());
     const double prep_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1088,6 +1090,16 @@ void KILN_CALL on_ready(void*) {
     // only that the record describes the game data of this start; whether any asset mod applied is the record's own
     // "status" ("applied" or "failed"), which a reader checks beside it.
     set_status("startupPrepared", true);
+    // Which of those it was, from the record's time (startup_pass.h): kiln.log says whether the pass ran in this start or
+    // this start reuses the game data of an earlier start's pass, and since when; "startupPass" (ran, reused, none,
+    // unknown) and "startupPassAt" (the pass's end, unix seconds) say it to the launcher and the support report.
+    {
+        const auto pass = startup_pass::classify(
+            read_text(sf_directory(g_game, "state", "shroudforge") / L"state.json"), started);
+        logf(KILN_LOG_INFO, "%s", startup_pass::line(pass, prep_ms).c_str());
+        set_status("startupPass", startup_pass::word(pass.kind));
+        set_status("startupPassAt", pass.completed_at > 0 ? nlohmann::json(pass.completed_at) : nlohmann::json());
+    }
     // Both DLLs and ABI were validated together before startup preparation.
 
     if (g_kfc) {
