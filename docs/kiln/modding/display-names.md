@@ -117,6 +117,10 @@ other `DisplayName`:
 | `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
 | `PetSnapshot`, `PetViewEntry` (since 0.2.0-dev.32) | a pet is a mod's thing: its definition's `Name` (Mod), else its creature's name (a game creature's `CreatureTemplate.DisplayName`: Kiln's catalog, else derived from the template name; a creature block's `Name`, else derived from its block name), else derived from the definition id (`my-mod:hound` is "Hound"). `Label` is the same name. The owner's game gets the server's name and source on `kiln:pets` |
 | `TamingItemChoice`, `TamingCostView`, `CostReceipt` (since 0.2.0-dev.32) | as `ItemInfo.DisplayName` ("Nothing" for no item); `TamingItemChoice.Label` leads with it ("Cat Food Bait x4") |
+| `TamingAttemptView` (since 0.2.0-dev.32 final) | the target's name on the server when the attempt began (`CreatureInfo.DisplayName`: Kiln's catalog, else derived from the template name), sent on `kiln:taming` v2; from a server that sends v1, derived from the target's entity id |
+| Registry entries (since 0.2.0-dev.32 final): every `Kiln.Registry` entry type, `RegistryEntry` and `IRegistryEntry` | by the registry's rule, which [its page](registries/README.md) states under Ids ("Names"); the table below. An id the registry's service does not know: derived from the id |
+| `RegistryViewEntry`, `RegistryViewSnapshot` (since 0.2.0-dev.32 final) | a stable view's entry: its registry entry's name; the `template` view's (also an entry's `Template`): the template's; the `perk` view's: the perk's; another advanced view's: derived from its id |
+| `RegistryView` (since 0.2.0-dev.32 final) | the view's Kiln name as words ("Terrain Materials"), always `Derived` |
 
 Not given one, because they are already names for players or a mod's own text: `Player.Name` (the character's name),
 the definition types a mod fills in (`ItemDefinition`, `AbilityDefinition`, `RecipeDefinition`, `GemDefinition`,
@@ -125,9 +129,28 @@ and `TamingBlock` too), `CreatureVariant.Name`, `TalentTree` and `TalentNode`
 (`UiText` names), the authoring blocks (`ItemBlock.Name`...). Types that only refer to a thing by id (`ItemId`,
 `KnowledgeInfo`, `GameplayRecipe`; dev.32's `ItemSelection`, `TamingProgress` and the native taming events, which name a
 creature by its entity) are named through the thing: `Items.Get(id).DisplayName`, `Spawn.Inspect(entity)?.DisplayName`,
-or `Items.DisplayName(id)` (a method of 0.2.0-dev.29.15 that still answers null for an id Kiln knows no name of). The
-Kiln ids of registry entries and views (`game:enemy_wildbeast_wolf`) are ids, not names: a registry entry has no
-`DisplayName` yet.
+or `Items.DisplayName(id)` (a method of 0.2.0-dev.29.15 that still answers null for an id Kiln knows no name of).
+
+## Registry entries and views
+
+Since 0.2.0-dev.32 final every registry entry and view entry has a `DisplayName` and `DisplayNameSource`, worked out from its
+Kiln id (`game:enemy_wildbeast_wolf` is "Wolf"). The id stays the entry's identity: edits, selectors and searches take it,
+and a UI shows it only where someone asks for it (a raw-id view, a tooltip). The service that knows the thing answers for
+its registries; a registry whose service has no name for an id, and a mod's entry the game's lists do not have yet, get a
+name made from the id: its part after the colon, without a clash suffix (`my-mod:stout_logs` is "Stout Logs").
+
+| Registries (and views) | Named by | From |
+|---|---|---|
+| items, loot, stations, the `itemInfo` view | Kiln.Items | the item's name (`ItemInfo.DisplayName`), by the world's item list, else the catalog Kiln ships (a game client in another's world); a station without an item: its workshop's text |
+| creatures, impacts, storage, spawns, arsenals, drops, the `template` view | Kiln.Spawn | the template's name (`TemplateInfo.DisplayName`: Kiln's catalog, else derived from the template's debug name); an arsenal or drop table: the template it is named after |
+| recipes, perks, buffs, materials, terrainMaterials, the `perk` view | Kiln.Content | a recipe's first result's name, else its text; a perk's or buff's game text, else a clone's mod name; a material's `VoxelMaterial.DisplayName`. kiln.content's recipe and perk lists are the game thread's: read there once when a name is first asked for, so the very first read of a recipe or perk off the game's thread is made from its id |
+| skills | Kiln.Api | the game's text of the node's name, else "Skill 4475e8dd" |
+| balance, world, difficulty, limits, lootRules | Kiln.Registry | the registry's name as words ("Loot Rules"): one entry, no game thing |
+| abilities, randomLoot, a declared registry, another advanced view | - | derived from the id (the game has no names for players for them) |
+
+A name is asked of its service once per id and kept (a name made from the id is asked again after 10 s, so a list the
+service has not read yet is caught up). A service whose lookup fails gives the name made from the id for that read, and
+nothing is kept of it. Nothing runs per tick: kiln.content's lists are read by a service-tick handler that removes itself.
 
 ## Other languages
 

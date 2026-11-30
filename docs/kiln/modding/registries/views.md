@@ -41,6 +41,7 @@ var maxStack = RegistryViews.Find("items")!["game:material_t1_wood_logs"].Get<in
 | `view[id].Snapshot()` | every field of one entry, and per field why the others did not read |
 | `RegistryView.Kind("<field>[<kind>]")`, `RegistryViewField.Kinds`, `Covers` | a variant field's kinds and one kind's fields (below; since 0.2.0-dev.32) |
 | `RegistryViews.EntryOf(registry, id)`, `<Entry>.Template` | the view entry of a registry's entry (impacts, creatures, storage: its template) |
+| `RegistryView.DisplayName`, `view[id].DisplayName`, `Snapshot().DisplayName` (and `DisplayNameSource`) | the names players see, never empty (since 0.2.0-dev.32 final): a view's Kiln name as words ("Npc Dialog"); a stable view's entry has its registry entry's name, a `template` entry (an entry's `Template`) its template's, a `perk` entry its perk's, another advanced view's entry a name made from its id. Reads no field ([display names](../display-names.md#registry-entries-and-views)) |
 
 `Get` throws `KilnUnavailableException` (with the reason) when the field does not read for this entry and
 `KeyNotFoundException` when the view has no such entry or field on this build; `TryGet` and `TryRead` return false with the

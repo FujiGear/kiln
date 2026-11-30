@@ -1283,6 +1283,11 @@ never reused, and keep working across game updates: Kiln keeps an alias table pe
 that follows renames, so a game entry keeps the id it had when the game renames it. A game entry a game update removes
 refuses every edit that names it ("removed by game build ..."). The old debug-name selectors of data packs keep working.
 
+**Names for players.** An id is no name: since 0.2.0-dev.32 final every entry (`ItemEntry.DisplayName`, `RegistryEntry`,
+`IRegistryEntry`) and every view entry has a `DisplayName` that is never empty and a `DisplayNameSource`, by the rule each
+registry's page states under Ids ("Names"); [display names](../display-names.md#registry-entries-and-views) has the table.
+Show the name; keep the id for edits, selectors and searches.
+
 How a game entry's stable name is made (each registry's page repeats its own rule):
 
 | Registry | Stable name | On game build 1287369 (server) |

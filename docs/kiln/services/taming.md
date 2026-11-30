@@ -173,7 +173,7 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
 
 ## Taming progress on the owner channel
 
-Each owner in game gets their own attempts, and nobody else's, on the channel `kiln:taming` v1 (19e 5.4; the same shape
+Each owner in game gets their own attempts, and nobody else's, on the channel `kiln:taming` (19e 5.4; the same shape
 as Kiln.Pets' `kiln:pets`): a full, bounded binary snapshot at most 5 times a second while it changes, once a second as
 a keepalive while attempts run, and one empty snapshot when the last one is gone. A fresh random session token per join
 and a strictly increasing sequence within it; a game without Kiln, or without the channel, gets none built.
@@ -185,8 +185,17 @@ attempt id, the definition, the state, the steps done and in all, the next step'
 (what a mod's own UI echoes back through its own request path), the time left (`TimeLeft`; a view saying more than an
 attempt can last, 3600 s, is malformed and refused), the target's server entity id
 (informational, never an entity to resolve on a client), the costs spent (at most 16, each `TamingCostView` with its
-item's `DisplayName`, named on the owner's game in its language) and the refunds held for the owner.
-An attempt that ended stays 5 s in the view, so the end state reaches the UI. A view never changes gameplay: every
+item's `DisplayName`, named on the owner's game in its language), the refunds held for the owner and, since 0.2.0-dev.32
+final, the target's `DisplayName` and `DisplayNameSource` (the server's name of the creature when the attempt began:
+Kiln's creature catalog, else one made from its template's debug name; never empty).
+An attempt that ended stays 5 s in the view, so the end state reaches the UI.
+
+**Versions.** v1 (the 0.2.0-dev.32 betas) has no target name. v2 (0.2.0-dev.32 final) is v1 with the target's name (at most
+128 bytes of UTF-8) and its source at the end of each attempt's entry, and a first byte of 2. A v1 reader refuses a view whose
+first byte is not 1, so a game that reads v2 says so in its hello (handshake property `kiln.taming.view` = `2`), and the
+server writes v2 to such a game and v1 to every other, a beta 2 game included. The channel's version stays `1`, so the games
+keep matching. A v2 game on a server that writes v1 reads it as before; its `TamingAttemptView.DisplayName` is then made from
+the target's entity id ("Entity 000001f4") and its source is `Derived`. A view never changes gameplay: every
 request is checked again on the server.
 
 | Limit | |
