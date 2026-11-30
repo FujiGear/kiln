@@ -9,7 +9,8 @@
 // and, made before the field writes (gamedata_bootstruct.cpp), in this order: "removeComponents" / "addComponents" (a
 // template's components, by type name; the template's "set" paths start with a component's name), "copyComponents"
 // ({"<component type>": "<template GUID>"}: a component copied whole from another template), "clear" (["<list path>"]: a
-// list made empty), "replace" ({"<list path>": {"values": [...]}}: a list of scalars that holds exactly these) and
+// list made empty), "remove" ({"<list path>": {"where": {"<member>": <value>}}} or {"values": [...]}: the elements that match
+// taken out, EMBER #22), "replace" ({"<list path>": {"values": [...]}}: a list of scalars that holds exactly these) and
 // "append" ({"<list path>": {"values": [...], "aboveLast": true}}: scalars added to the end of a list).
 // path: members by name, "[i]" an element of an existing array, "[*]" every element (gamedata_walk.cpp's forms).
 // value: a plain value (set), or {"mul","add","min","max","raiseOnly","lowerOnly"} on the game's own value (parse_leaf);
@@ -32,7 +33,7 @@
 //     to the bytes. The plan is frozen, with the view's digest.
 //   apply (kiln.assets when_resources_ready: the game's resource service is up and nothing has read through it): each
 //     resource is copied, every document's structural edits are made in the copy (kPhases: removes, adds, copies, clears,
-//     replaces, appends), then every set, with the game's values as the originals, and the copy is served as an override. A document is all or
+//     list removes, replaces, appends), then every set, with the game's values as the originals, and the copy is served as an override. A document is all or
 //     nothing: when one of its edits fails, the copy is made again from the game's bytes without that document, so the
 //     resource is what the other documents make it. What only the bytes can say (the resource is not there, an index
 //     past the array, a component the template has not got) is a fault after the publication, once per document:
@@ -91,15 +92,16 @@ struct Set {
     nlohmann::json value;
 };
 struct StructOp {
-    char op = 0;                      // '-' removeComponents, '+' addComponents, 'c' copyComponents, 'm' $mergeColliders, 'x' clear, 'r' replace, 'a' append
+    char op = 0;                      // '-' removeComponents, '+' addComponents, 'c' copyComponents, 'm' $mergeColliders, 'x' clear, 'd' remove, 'r' replace, 'a' append
     std::vector<std::string> names;   // components ('m': ColliderResourceComponent)
     std::vector<KilnAssetKey> sources;  // copyComponents: the template each of `names` is copied from ('m': the shapes' template)
     std::string path;                 // clear, replace, append
-    std::vector<gjson> values;        // replace, append ('m': the collider flags whose shapes are merged)
+    std::vector<gjson> values;        // replace, append, remove's values ('m': the collider flags whose shapes are merged)
+    gjson where;                      // remove: {"<member>": <value>} (EMBER #22)
     bool above_last = false;
 };
 // the order of the structural edits on one resource ('m', villager combat bodies' collider merge, after the copies)
-constexpr char kPhases[] = {'-', '+', 'c', 'm', 'x', 'r', 'a'};
+constexpr char kPhases[] = {'-', '+', 'c', 'm', 'x', 'd', 'r', 'a'};  // 'd': a list remove (EMBER #22), after the clears
 bool copies_from(char op) { return op == 'c' || op == 'm'; }  // the ops that read another template's bytes
 // One document of one mod: applied whole or not at all.
 struct DocPatch {
@@ -249,7 +251,7 @@ bool through(const std::vector<Seg>& list, const std::vector<Seg>& path) {
 }
 const char* verb_of(std::string what) {
     if (!what.empty() && what.back() == '!') what.pop_back();  // a fragile path (template_path)
-    return what == "append" ? "appends to" : what == "clear" ? "clears" : what == "replace" ? "replaces" : "sets";
+    return what == "append" ? "appends to" : what == "clear" ? "clears" : what == "replace" ? "replaces" : what == "remove" ? "removes elements of" : "sets";
 }
 
 // On a template, what a path's first segment names: a member of the template itself ("components", "name"), or a component by
@@ -628,7 +630,7 @@ Seen list_verdict(const Walk& w, char op, std::string* why) {
         if (n->is_string()) return Seen::Unknown;
         if (n->is_null()) return *why = place_text(at) + " is empty (an optional without a value)" + kInBase, Seen::Refused;
         if (!n->is_array()) return *why = "NotAList: " + place_text(at) + " is not a list" + kInBase, Seen::Refused;
-        if (op != 'x' && !n->empty() && ((*n)[0].is_object() || (*n)[0].is_array()))
+        if (op != 'x' && op != 'd' && !n->empty() && ((*n)[0].is_object() || (*n)[0].is_array()))
             return *why = "NotScalar: " + place_text(at) + " is a list of structs or lists" + kInBase, Seen::Refused;
         return Seen::Ok;
     }
@@ -648,7 +650,7 @@ Shape shape_of(const ResPatch& rp) {
     Shape sh;
     for (const DocPatch& d : rp.docs)
         for (const StructOp& o : d.ops) {
-            if (o.op == 'x' || o.op == 'r' || o.op == 'a') {
+            if (o.op == 'x' || o.op == 'd' || o.op == 'r' || o.op == 'a') {
                 std::vector<Seg> segs;
                 std::string e;
                 if (segments(o.path, &segs, &e)) sh.lists.push_back(normalised(segs, rp.tmpl));
@@ -717,7 +719,7 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
     if (res.found != bootview::Found::Yes) return true;
     // the paths on the resource itself: the first one the view refuses decides (not final: none of them can refuse)
     for (const StructOp& o : d.ops) {
-        if (o.op != 'x' && o.op != 'r' && o.op != 'a') continue;
+        if (o.op != 'x' && o.op != 'd' && o.op != 'r' && o.op != 'a') continue;
         std::vector<Seg> segs;
         std::string why;
         if (!segments(o.path, &segs, &why) || touched(sh, normalised(segs, rp.tmpl), rp.tmpl)) continue;
@@ -725,7 +727,7 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
         w.tmpl = rp.tmpl;
         walk(res.value, segs, 0, "", &w);
         if (list_verdict(w, o.op, &why) == Seen::Refused)
-            return refuse_if_final(rp.res, what, o.path, std::string(o.op == 'x' ? "\"clear\": " : o.op == 'r' ? "\"replace\": " : "\"append\": ") + why);
+            return refuse_if_final(rp.res, what, o.path, std::string(o.op == 'x' ? "\"clear\": " : o.op == 'd' ? "\"remove\": " : o.op == 'r' ? "\"replace\": " : "\"append\": ") + why);
     }
     for (const Set& s : d.sets) {
         std::vector<Seg> segs;
@@ -869,7 +871,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     auto claim = [&](const std::string& res, const std::vector<Seg>& place, RKind kind, const std::string& mod, const std::string& path, const std::string& value) {
         index.add(res, rsegs(place), RClaim{0, mod, kind, path, value});
     };
-    auto what_of = [](const RClaim& c) { return std::string(c.kind == RKind::Clear ? "clear" : "replace"); };
+    auto what_of = [](const RClaim& c) { return std::string(c.kind == RKind::Clear ? "clear" : c.kind == RKind::Remove ? "remove" : "replace"); };
     // where each resource's patch is in plan->resources (the vector keeps the envelope's order)
     std::unordered_map<std::string, size_t> res_at;
     // each mod's files first, then what its OnBoot staged; a key both have stays the file's
@@ -1018,11 +1020,11 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             return doc.is_object() && doc.contains(k) && !doc[k].is_null() && !((doc[k].is_object() || doc[k].is_array()) && doc[k].empty());
         };
         const bool structural = nonempty("addComponents") || nonempty("removeComponents") || nonempty("append") || nonempty("copyComponents") ||
-                                nonempty("clear") || nonempty("replace");
+                                nonempty("clear") || nonempty("replace") || nonempty("remove");
         if (!doc.is_object() || !doc.contains("resource") || !doc["resource"].is_string() || !doc.contains("type") || !doc["type"].is_string() ||
             (doc.contains("set") && !doc["set"].is_object()) || (!nonempty("set") && !structural))
             return refused("", "a resource patch is {\"resource\": \"<GUID>\", \"type\": \"<type name>\", \"set\": {\"<path>\": <value>}} "
-                               "(and/or \"addComponents\", \"removeComponents\", \"copyComponents\", \"clear\", \"replace\", \"append\")");
+                               "(and/or \"addComponents\", \"removeComponents\", \"copyComponents\", \"clear\", \"remove\", \"replace\", \"append\")");
         if (missed_deadline) {
             row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, std::string("resource patch writes were not applied: ") + kMissedDeadline);
             // kiln.boot drops this optional participant and prepares again, or stops for a required one.
@@ -1030,9 +1032,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         }
         for (const auto& [k, x] : doc.items())
             if (k != "format" && k != "resource" && k != "type" && k != "part" && k != "set" && k != "removeComponents" && k != "addComponents" &&
-                k != "copyComponents" && k != "clear" && k != "replace" && k != "append" && !(body && k == villagercombat::kMergeColliders))
+                k != "copyComponents" && k != "clear" && k != "remove" && k != "replace" && k != "append" && !(body && k == villagercombat::kMergeColliders))
                 return refused("", "unknown member \"" + k +
-                                       "\" (resource, type, part, set, removeComponents, addComponents, copyComponents, clear, replace, append)");
+                                       "\" (resource, type, part, set, removeComponents, addComponents, copyComponents, clear, remove, replace, append)");
         ResPatch rp;
         rp.guid = doc["resource"].get<std::string>();
         rp.type = doc["type"].get<std::string>();
@@ -1198,10 +1200,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         }
         // the list edits, in their order: clear (["<path>"]), replace ({"<path>": {"values": [...]}}), append ({"<path>":
         // {"values": [...], "aboveLast": bool}}). A path names one list ([i] on the way, not [*]).
-        for (const char* which : {"clear", "replace", "append"}) {
+        for (const char* which : {"clear", "remove", "replace", "append"}) {
             if (!doc.contains(which) || ((doc[which].is_object() || doc[which].is_array()) && doc[which].empty())) continue;
             const std::string w = which;
-            const bool clear = w == "clear", append = w == "append";
+            const bool clear = w == "clear", append = w == "append", remove = w == "remove";
             if (clear ? !doc[which].is_array() : !doc[which].is_object())
                 return refused("", clear ? "\"clear\" is a list of list paths ([\"noBuildZones\"])"
                                          : "\"" + w + "\" is {\"<list path>\": {\"values\": [...]" + (append ? ", \"aboveLast\": true" : "") + "}}");
@@ -1220,7 +1222,19 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 if (!segments(path, &segs, &err)) return refused(path, err);
                 if (std::any_of(segs.begin(), segs.end(), [](const Seg& s) { return s.index && s.s == "*"; }))
                     return refused(path, "\"" + w + "\": the path names one list ([i], not [*])");
-                if (!clear) {
+                if (remove) {
+                    // EMBER #22: {"where": {"<member>": <value>, ...}} (a list of structs or variants) or {"values": [...]} (of scalars)
+                    const bool where = spec.is_object() && spec.contains("where"), vals = spec.is_object() && spec.contains("values");
+                    if (!spec.is_object() || where == vals || (where && (!spec["where"].is_object() || spec["where"].empty())) ||
+                        (vals && (!spec["values"].is_array() || spec["values"].empty())))
+                        return refused(path, "\"remove\": a list path takes {\"where\": {\"<member>\": <value>, ...}} (a list of structs) or {\"values\": [...]} "
+                                             "(a list of numbers, bools or enum members)");
+                    for (const auto& [k, x] : spec.items())
+                        if (k != "where" && k != "values") return refused(path, "\"remove\": unknown member \"" + k + "\" (where, values)");
+                    for (const auto& x : where ? spec["where"] : spec["values"])
+                        if (!(x.is_number() || x.is_boolean() || x.is_string()))
+                            return refused(path, "\"remove\": a value is a number, a bool, an enum member's name or a reference");
+                } else if (!clear) {
                     if (!spec.is_object() || !spec.contains("values") || !spec["values"].is_array() || spec["values"].empty() ||
                         (append && spec.contains("aboveLast") && !spec["aboveLast"].is_boolean()))
                         return refused(path, append ? "\"append\": a list path takes {\"values\": [<numbers, bools or enum names>], \"aboveLast\": true|false}"
@@ -1239,13 +1253,18 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 bool unknown = !types;
                 const gd::TType* root = nullptr;
                 std::vector<Seg> rest;
-                if (types && (!type_root(type, rp.tmpl, segs, &root, &rest, &err) || !check_types(root, rest, &el, &unknown, &err, !clear, clear)))
+                if (types && (!type_root(type, rp.tmpl, segs, &root, &rest, &err) ||
+                              !check_types(root, rest, &el, &unknown, &err, !clear && !remove, clear || remove)))
                     return refused(path, "\"" + w + "\": " + err);
                 StructOp op;
-                op.op = clear ? 'x' : append ? 'a' : 'r';
+                op.op = clear ? 'x' : append ? 'a' : remove ? 'd' : 'r';
                 op.path = path;
                 op.above_last = append && spec.value("aboveLast", false);
-                if (!clear)
+                if (remove) {  // the element's members and values are checked against the bytes when the copy is made
+                    if (spec.contains("where")) op.where = gjson::parse(spec["where"].dump());
+                    else
+                        for (const auto& v : spec["values"]) op.values.push_back(gjson::parse(v.dump()));
+                } else if (!clear)
                     for (const auto& v : spec["values"]) {
                         op.values.push_back(gjson::parse(v.dump()));
                         uint8_t bytes[16] = {}, zero[16] = {};
@@ -1254,7 +1273,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                     }
                 // two mods on one list
                 const std::vector<Seg> place = normalised(segs, rp.tmpl);
-                const std::string dump = clear ? std::string() : spec["values"].dump();
+                const std::string dump = clear ? std::string() : remove ? spec.dump() : spec["values"].dump();
                 const std::vector<registry::Seg> P = rsegs(place);
                 if (!deep) {
                     const std::string owner = d.owner;
@@ -1263,14 +1282,16 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                             return c.mod != owner && std::find(kinds.begin(), kinds.end(), c.kind) != kinds.end();
                         };
                     };
-                    const auto reshaping = other({RKind::Clear, RKind::Replace});
+                    // a remove (EMBER #22) reshapes a list for clears, replaces and sets of its elements, not for appends or
+                    // other removes: those compose (every document's removes are made before any append)
+                    const auto reshaping = remove || append ? other({RKind::Clear, RKind::Replace}) : other({RKind::Clear, RKind::Replace, RKind::Remove});
                     const RClaim* best = nullptr;
                     bool at_same = false;
                     auto take = [&](const RClaim* c, bool same) {
                         if (c && (!best || c->seq < best->seq)) best = c, at_same = same;
                     };
                     take(index.same_place(res_key, P, [&](const RClaim& c) {
-                        return reshaping(c) && (append || what_of(c) != w || (c.value != dump && nlohmann::json::parse(c.value) != spec["values"]));
+                        return reshaping(c) && (append || remove || what_of(c) != w || (c.value != dump && nlohmann::json::parse(c.value) != spec["values"]));
                     }), true);
                     take(index.list_through(res_key, P, reshaping), false);
                     if (!append) take(index.below_list(res_key, P, reshaping), false);
@@ -1288,7 +1309,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                             return refused(path, "Conflict: mod " + s->mod + " sets every element of this list of " + res_key + " (\"" + s->path +
                                                      "\"), which would change what is appended here too; the later mod is refused");
                     } else {
-                        for (const RKind k : {RKind::Append, RKind::Set}) {
+                        // a remove: another mod's append composes with it (every remove is made before any append)
+                        const std::vector<RKind> against = remove ? std::vector<RKind>{RKind::Set} : std::vector<RKind>{RKind::Append, RKind::Set};
+                        for (const RKind k : against) {
                             best = nullptr;
                             take(index.same_place(res_key, P, other({k})), true);
                             take(index.below_list(res_key, P, other({k})), false);
@@ -1302,7 +1325,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 for (const ListClaim& r : reshaped) {
                     if (r.res != res_key || r.mod == d.owner) continue;
                     // the same values are the same replace however they are written (1 and 1.0)
-                    if (same_place(r.place, place) && (append || r.what != w || (r.value != dump && nlohmann::json::parse(r.value) != spec["values"])))
+                    if (same_place(r.place, place) && (append || r.what != w || (r.value != dump && nlohmann::json::parse(r.value) != (remove ? spec : spec["values"]))))
                         return refused(path, "Conflict: mod " + r.mod + " " + verb_of(r.what) + " this list of " + res_key + " (\"" + r.path +
                                                  "\"); two mods on one list are not combined (the same " + r.what + " from both is)");
                     if (through(r.place, place) || (!append && through(place, r.place)))
@@ -1326,8 +1349,11 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                             if (o.res == res_key && o.mod != d.owner && (same_place(o.place, place) || through(place, o.place)))
                                 return refused(path, "Conflict: mod " + o.mod + (claims == &appended ? " appends to \"" : " sets \"") + o.path + "\" of " +
                                                          res_key + ", and this patch " + verb_of(w) + " that list; the later mod is refused");
-                    reshaped.push_back({res_key, d.owner, path, place, w, dump});
-                    claim(res_key, place, clear ? RKind::Clear : RKind::Replace, d.owner, path, dump);
+                    // a remove's own dump: its where or values (two equal removes are one); in the vector scan (a place deeper than
+                    // the index keeps) it is checked as a replace is, the stricter rule
+                    const std::string& mine = dump;
+                    reshaped.push_back({res_key, d.owner, path, place, w, mine});
+                    claim(res_key, place, clear ? RKind::Clear : remove ? RKind::Remove : RKind::Replace, d.owner, path, mine);
                 }
                 dp.ops.push_back(std::move(op));
             }
@@ -1387,7 +1413,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             const std::vector<registry::Seg> P = rsegs(place);
             if (!deep) {
                 const std::string owner = d.owner;
-                if (const RClaim* r = index.list_through(res_key, P, [&](const RClaim& c) { return c.mod != owner && (c.kind == RKind::Clear || c.kind == RKind::Replace); }))
+                if (const RClaim* r = index.list_through(res_key, P, [&](const RClaim& c) {
+                        return c.mod != owner && (c.kind == RKind::Clear || c.kind == RKind::Replace || c.kind == RKind::Remove);
+                    }))
                     return refused(path, "Conflict: mod " + r->mod + " " + verb_of(what_of(*r)) + " the list \"" + r->path + "\" of " + res_key +
                                              " this path goes through; the later mod is refused");
             }
@@ -1493,6 +1521,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
                               : o.op == 'c' ? gd::boot_copy_components(type->resolved(), from, copy, &n, &err, kMaxResource)
                               : o.op == 'm' ? gd::boot_merge_colliders(type->resolved(), merge, copy, &n, &err, kMaxResource, &skipped)
                               : o.op == 'x' ? gd::boot_clear(root_kind, type->resolved(), o.path, copy, &n, &err)
+                              : o.op == 'd' ? gd::boot_remove(root_kind, type->resolved(), o.path, o.where, o.values, copy, &n, &err)
                               : o.op == 'r' ? gd::boot_replace(root_kind, type->resolved(), o.path, o.values, copy, &n, &err)
                                             : gd::boot_append(root_kind, type->resolved(), o.path, o.values, o.above_last, copy, &n, &err, &first);
                 if (!ok) return *bad = i, *why = err, false;
@@ -1511,6 +1540,7 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
                                   : o.op == 'm' ? ": " + std::to_string(n) + " collider shape(s) of " + merge.from + " added beside its own" +
                                                       (skipped ? " (" + std::to_string(skipped) + " collider mode(s) on another bone kept as they were)" : "")
                                   : o.op == 'x' ? list + "cleared (" + std::to_string(n) + " element(s) were there)"
+                                  : o.op == 'd' ? list + std::to_string(n) + " element(s) removed"
                                   : o.op == 'r' ? list + "replaced by " + std::to_string(n) + " value(s)"
                                                 : ": " + std::to_string(n) + " component(s) " +
                                                       (o.op == '+' ? "added" : o.op == 'c' ? "copied" : "removed")));
@@ -1632,10 +1662,11 @@ std::vector<registry::boothook::OldDoc> old_docs(const BootPlan* plan) {
             for (const StructOp& op : d.ops) {
                 if (op.op == '+' || op.op == 'c' || op.op == '-')
                     for (const std::string& n : op.names) o.components.emplace_back(op.op, n);
-                if (op.op != 'x' && op.op != 'r' && op.op != 'a') continue;
+                if (op.op != 'x' && op.op != 'r' && op.op != 'a' && op.op != 'd') continue;
                 registry::boothook::OldDoc::List l;
                 l.op = op.op, l.path = op.path;
-                for (const gjson& v : op.values) l.values.push_back(nlohmann::json::parse(v.dump()));
+                if (op.op != 'd')  // a remove's conditions name game members: the registry marks the entry, it reads no value of it
+                    for (const gjson& v : op.values) l.values.push_back(nlohmann::json::parse(v.dump()));
                 o.lists.push_back(std::move(l));
             }
             out.push_back(std::move(o));

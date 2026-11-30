@@ -171,8 +171,8 @@ void configs_scan();
 bool parse_leaf(const Field& f, const gjson& v, const uint8_t* original, uint8_t* out, bool* reset, std::string* err);
 
 // ---- structural edits of a boot resource patch (gamedata_bootstruct.cpp) -----------------------------------------
-// Made in the copy of a resource before its field writes, in this order: remove, add, copy (components), clear, replace,
-// append (lists); the copy only grows (a moved list or a new component's data goes behind its own bytes).
+// Made in the copy of a resource before its field writes, in this order: remove, add, copy (components), clear, remove,
+// replace, append (lists); the copy only grows (a moved list or a new component's data goes behind its own bytes).
 // *removed / *added / *appended: how many entries changed (0: nothing to do, still true).
 bool boot_remove_components(const TType* type, const std::vector<std::string>& names, std::vector<uint8_t>* bytes, size_t* removed,
                             std::string* err);
@@ -186,6 +186,13 @@ bool boot_clear(Root kind, const TType* root, const std::string& path, std::vect
 // "replace": the list of scalars at `path` holds exactly `values` (a new list behind the copy). *written: values.size().
 bool boot_replace(Root kind, const TType* root, const std::string& path, const std::vector<gjson>& values, std::vector<uint8_t>* bytes,
                   size_t* written, std::string* err);
+// "remove" (EMBER #22): the elements of the list at `path` that match taken out of it: a list of structs or variants by the
+// values of their members (`where`: {"<member>": <value>, ...}, "a.b" through a struct, "$type" a variant's type by its last
+// name), a list of numbers, bools or enum members by value (`values`: any of them). The kept elements, in their order, go
+// into a new list behind the copy, each list, string, optional and variant inside them still pointing at its own data.
+// *removed: how many matched (0: none, the bytes as they were, still true).
+bool boot_remove(Root kind, const TType* root, const std::string& path, const gjson& where, const std::vector<gjson>& values,
+                 std::vector<uint8_t>* bytes, size_t* removed, std::string* err);
 // "copyComponents": each component (by its type name) copied whole from another template's bytes, its lists, strings,
 // optionals and variants with it (laid out behind the copy, offsets made relative to their new place): added when the
 // template has none of that type, the first of that type replaced when it has. `from` names the source in messages.

@@ -27,7 +27,7 @@ struct OldDoc {
     std::string type;
     std::vector<std::pair<std::string, nlohmann::json>> sets;  // "set": path -> value or op
     struct List {
-        char op = 0;  // 'x' clear, 'r' replace, 'a' append
+        char op = 0;  // 'x' clear, 'r' replace, 'a' append, 'd' remove by condition (EMBER #22: no values; its conditions name game members)
         std::string path;
         std::vector<nlohmann::json> values;
     };

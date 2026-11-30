@@ -33,7 +33,7 @@ struct Seg {
 constexpr size_t kMaxSegs = 64;
 bool parse_path(const std::string& path, std::vector<Seg>* out, std::string* err, bool tmpl = false);
 
-enum class ClaimKind : uint8_t { Set, Append, Clear, Replace, Starred, Registry };
+enum class ClaimKind : uint8_t { Set, Append, Clear, Replace, Starred, Registry, Remove };  // Remove: EMBER #22, a resource patch's list remove
 
 struct Claim {
     uint64_t seq = 0;  // set by add(): the order claims were made

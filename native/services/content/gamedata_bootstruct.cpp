@@ -8,6 +8,9 @@
 //                                             a component copied whole from another template (its lists, strings,
 //                                             optionals and variants with it): added, or the template's own replaced
 //   "clear": ["noBuildZones"]                 a list (any element type) made empty
+//   "remove": {"<list path>": {"where": {"configId": 1}}} / {"values": [3]}
+//                                             the elements that match taken out (structs and variants by their members'
+//                                             values, numbers by value), the others kept in their order (EMBER #22)
 //   "replace": {"<list path>": {"values": [1, 2]}}
 //                                             a list of scalars that holds exactly these values
 //   "append": {"<list path>": {"values": [2.5, 3], "aboveLast": true}}
@@ -17,6 +20,8 @@
 // offset involved is self-relative, and nothing the game's other data points at moves. The components list of a template
 // stays sorted by type name, as the game's are (RegisterTemplateInfo; gamedata_clones.cpp add_components).
 #include <algorithm>
+#include <cctype>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -711,6 +716,199 @@ bool boot_replace(Root kind, const TType* root, const std::string& path, const s
     std::memcpy(bytes->data() + where, &rel, 4);
     std::memcpy(bytes->data() + where + 4, &count, 4);
     *written = out.size();
+    return true;
+}
+
+namespace {
+// The self-relative offsets inside a value's own bytes at `at` (a list's, a string's, an optional's, a variant's), after the value
+// moved by `delta` bytes: each made to point where it pointed before. What they point at does not move, so nothing below them is
+// walked. A kind it does not know is refused, never guessed (as Copier::fix).
+bool relocate(const TType* t, std::vector<uint8_t>* b, size_t at, int64_t delta, int depth, std::string* err) {
+    const TType* r = t ? t->resolved() : nullptr;
+    if (!r) return *err = "a member of a type the game's reflection does not name", false;
+    if (depth > 32) return *err = r->name + " is nested too deep to move", false;
+    if (at > b->size() || b->size() - at < r->size) return *err = r->name + " lies outside the resource's bytes", false;
+    auto shift = [&](size_t slot) {
+        int32_t rel = 0;
+        std::memcpy(&rel, b->data() + slot, 4);
+        if (!rel) return true;  // empty: nothing to point at
+        const int64_t moved = static_cast<int64_t>(rel) - delta;
+        if (moved < INT32_MIN || moved > INT32_MAX) return *err = r->name + ": its data is too far away to point at from the new place", false;
+        const int32_t v = static_cast<int32_t>(moved);
+        std::memcpy(b->data() + slot, &v, 4);
+        return true;
+    };
+    const uint32_t k = r->kind;
+    if ((k >= K_BOOL && k <= K_BM64) || k == K_REF || k == K_GUID) return true;  // plain bytes
+    switch (k) {
+        case K_STRUCT:
+            for (const TField& f : r->fields)
+                if (!relocate(f.type(), b, at + f.offset, delta, depth + 1, err)) return false;
+            return true;
+        case K_ARRAY: {
+            const TType* el = r->inner() ? r->inner()->resolved() : nullptr;
+            const uint32_t es = el && el->size ? el->size : (r->count ? r->size / r->count : 0);
+            if (r->count && !es) return *err = r->name + ": the size of its elements is not known", false;
+            for (uint32_t i = 0; i < r->count; ++i)
+                if (!relocate(el, b, at + size_t{i} * es, delta, depth + 1, err)) return false;
+            return true;
+        }
+        case K_BLOBARRAY:
+        case K_BLOBSTRING:
+        case K_BLOBOPT: return shift(at);
+        case K_BLOBVAR: return shift(at + 4);
+        default: {
+            char kind[16];
+            std::snprintf(kind, sizeof kind, "0x%02x", k);
+            return *err = r->name + " is of a kind (" + kind + ") a list's element cannot be moved with", false;
+        }
+    }
+}
+
+// The member `name` ("a.b": through structs; a variant on the way is followed to the value it holds) of the value of type t at
+// `at` in b: its type and place. false: it has none (*why says so).
+bool member_place(const TType* t, const std::vector<uint8_t>& b, size_t at, const std::string& name, const TType** out, size_t* place, std::string* why) {
+    const TType* cur = t ? t->resolved() : nullptr;
+    size_t pos = 0;
+    while (true) {
+        if (cur && cur->kind == K_BLOBVAR) {  // the value the variant holds
+            uint32_t hash = 0;
+            int32_t rel = 0;
+            if (at + 12 > b.size()) return *why = "a variant lies outside the resource's bytes", false;
+            std::memcpy(&hash, b.data() + at, 4);
+            std::memcpy(&rel, b.data() + at + 4, 4);
+            const TType* vt = hash ? type_hash(hash) : nullptr;
+            const int64_t data = static_cast<int64_t>(at) + 4 + rel;
+            if (!vt || !rel || data < 0 || static_cast<uint64_t>(data) >= b.size()) return *why = "the variant holds no value Kiln can read", false;
+            cur = vt->resolved(), at = static_cast<size_t>(data);
+        }
+        if (pos >= name.size()) break;
+        const size_t dot = name.find('.', pos);
+        const std::string part = name.substr(pos, dot == std::string::npos ? std::string::npos : dot - pos);
+        const TField* f = cur && cur->kind == K_STRUCT ? cur->field(part) : nullptr;
+        if (!f || !f->type()) return *why = (cur ? cur->name : std::string("the element")) + " has no member " + part, false;
+        cur = f->type()->resolved(), at += f->offset;
+        if (dot == std::string::npos) break;
+        pos = dot + 1;
+    }
+    if (!cur || at > b.size() || b.size() - at < cur->size) return *why = name + " lies outside the resource's bytes", false;
+    *out = cur, *place = at;
+    return true;
+}
+
+// A variant's type by its last name, without case ("$type" in a where: "SimpleConfig", "keen::impact::SimpleConfig")
+bool variant_is(const std::vector<uint8_t>& b, size_t at, const std::string& want) {
+    if (at + 4 > b.size()) return false;
+    uint32_t hash = 0;
+    std::memcpy(&hash, b.data() + at, 4);
+    const TType* vt = hash ? type_hash(hash) : nullptr;
+    if (!vt) return false;
+    auto last = [](std::string n) {
+        if (const size_t ns = n.rfind("::"); ns != std::string::npos) n = n.substr(ns + 2);
+        for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return n;
+    };
+    return last(vt->name) == last(want);
+}
+}  // namespace
+
+bool boot_remove(Root kind, const TType* root, const std::string& path, const gjson& where, const std::vector<gjson>& values,
+                 std::vector<uint8_t>* bytes, size_t* removed, std::string* err) {
+    *removed = 0;
+    size_t where_at = 0;
+    const TType* list = nullptr;
+    if (!one_list(kind, root, "remove", path, *bytes, &where_at, &list, err)) return false;
+    const TType* el = list->inner() ? list->inner()->resolved() : nullptr;
+    if (!el || !el->size) return *err = "\"remove\": " + path + ": the size of its elements is not known", false;
+    const bool by_members = el->kind == K_STRUCT || el->kind == K_BLOBVAR;
+    const bool has_where = where.is_object() && !where.empty(), has_values = !values.empty();
+    if (by_members && (!has_where || has_values))
+        return *err = "\"remove\": " + path + " is a list of structs: name the elements by their members (\"where\": {\"<member>\": <value>})", false;
+    Field leaf;
+    if (!by_members && (!leaf_of(el, &leaf) || leaf.ref || leaf.vt == KILN_CV_GUID || !leaf.bytes || leaf.bytes > 8))
+        return *err = "\"remove\": " + path + " is not a list of structs, numbers, bools or enum members", false;
+    if (!by_members && (has_where || !has_values))
+        return *err = "\"remove\": " + path + " is a list of numbers, bools or enum members: name the elements by value (\"values\": [...])", false;
+    int32_t rel = 0;
+    uint32_t count = 0;
+    std::memcpy(&rel, bytes->data() + where_at, 4);
+    std::memcpy(&count, bytes->data() + where_at + 4, 4);
+    if (!rel || !count) return true;  // an empty list: nothing to take out
+    const size_t es = el->size;
+    const int64_t old_at = static_cast<int64_t>(where_at) + rel;
+    if (old_at < 0 || static_cast<uint64_t>(old_at) + uint64_t{count} * es > bytes->size())
+        return *err = "\"remove\": " + path + ": the list lies outside the resource's bytes", false;
+    // the values to compare, parsed once for a list of scalars
+    std::vector<std::vector<uint8_t>> wanted;
+    const std::vector<uint8_t> zero(16, 0);
+    std::string why;
+    for (const gjson& v : values) {
+        uint8_t out[16] = {};
+        bool reset = false;
+        if (v.is_object() || v.is_array() || !parse_leaf(leaf, v, zero.data(), out, &reset, &why))
+            return *err = "\"remove\": " + path + ": " + (why.empty() ? "a value is a number, a bool or an enum member's name" : why), false;
+        wanted.emplace_back(out, out + leaf.bytes);
+    }
+    std::vector<uint32_t> kept;
+    for (uint32_t i = 0; i < count; ++i) {
+        const size_t at = static_cast<size_t>(old_at) + size_t{i} * es;
+        bool match = true;
+        if (!by_members) {
+            match = std::any_of(wanted.begin(), wanted.end(), [&](const std::vector<uint8_t>& w) { return std::memcmp(bytes->data() + at, w.data(), w.size()) == 0; });
+        } else {
+            for (auto it = where.begin(); match && it != where.end(); ++it) {
+                const std::string& name = it.key();
+                if (name == "$type") {
+                    if (el->kind != K_BLOBVAR || !it.value().is_string())
+                        return *err = "\"remove\": " + path + ": \"$type\" names the type a variant holds (a list of variants only)", false;
+                    match = variant_is(*bytes, at, it.value().get<std::string>());
+                    continue;
+                }
+                if (name.empty() || name.find_first_of("[]*") != std::string::npos || name.front() == '.' || name.back() == '.')
+                    return *err = "\"remove\": " + path + ": a where member is a name, or names joined by dots, not \"" + name + "\"", false;
+                const TType* mt = nullptr;
+                size_t place = 0;
+                if (!member_place(el, *bytes, at, name, &mt, &place, &why)) {
+                    // a variant holds one of several types: one without the member is no match; a struct's members are its type's
+                    if (el->kind == K_BLOBVAR) { match = false; continue; }
+                    return *err = "\"remove\": " + path + ": " + why, false;
+                }
+                Field f;
+                if (!leaf_of(mt, &f) || !f.bytes || f.bytes > 16)
+                    return *err = "\"remove\": " + path + ": " + name + " is not a number, a bool, an enum member or a reference", false;
+                uint8_t out[16] = {};
+                bool reset = false;
+                if (it.value().is_object() || it.value().is_array() || !parse_leaf(f, it.value(), zero.data(), out, &reset, &why))
+                    return *err = "\"remove\": " + path + ": " + name + ": " + (why.empty() ? "a value is a plain value" : why), false;
+                match = std::memcmp(bytes->data() + place, out, f.bytes) == 0;
+            }
+        }
+        if (!match) kept.push_back(i);
+    }
+    if (kept.size() == count) return true;  // nothing matched
+    const std::vector<uint8_t> before = *bytes;  // a refused move leaves the bytes as they were
+    if (kept.empty()) {
+        const int32_t zero32 = 0;
+        std::memcpy(bytes->data() + where_at, &zero32, 4);
+        std::memcpy(bytes->data() + where_at + 4, &zero32, 4);
+        *removed = count;
+        return true;
+    }
+    const size_t list_at = align16(bytes->size());
+    bytes->resize(align16(list_at + kept.size() * es), 0);
+    for (size_t j = 0; j < kept.size(); ++j) {
+        const size_t from = static_cast<size_t>(old_at) + size_t{kept[j]} * es, to = list_at + j * es;
+        std::memcpy(bytes->data() + to, bytes->data() + from, es);
+        if (!relocate(el, bytes, to, static_cast<int64_t>(to) - static_cast<int64_t>(from), 0, &why)) {
+            *bytes = before;
+            return *err = "\"remove\": " + path + ": " + why, false;
+        }
+    }
+    const int32_t new_rel = static_cast<int32_t>(static_cast<int64_t>(list_at) - static_cast<int64_t>(where_at));
+    const uint32_t new_count = static_cast<uint32_t>(kept.size());
+    std::memcpy(bytes->data() + where_at, &new_rel, 4);
+    std::memcpy(bytes->data() + where_at + 4, &new_count, 4);
+    *removed = count - kept.size();
     return true;
 }
 

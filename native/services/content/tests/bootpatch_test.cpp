@@ -96,6 +96,13 @@ bool boot_clear(Root, const TType*, const std::string& path, std::vector<uint8_t
     mark(b, 1000000), *n = 1;
     return true;
 }
+// EMBER #22: a list remove (its bytes: bootstruct_test.cpp); the trace shows its place in the order of the edits
+bool boot_remove(Root, const TType*, const std::string& path, const gjson&, const std::vector<gjson>&, std::vector<uint8_t>*, size_t* n, std::string* err) {
+    trace.push_back("remove " + path);
+    if (path == "bad") return *err = "\"remove\": bad is not a list", false;
+    *n = 1;
+    return true;
+}
 bool boot_replace(Root, const TType*, const std::string& path, const std::vector<gjson>& v, std::vector<uint8_t>* b, size_t* n, std::string* err) {
     trace.push_back("replace " + path);
     if (path == "bad") return *err = "\"replace\": bad is not a list", false;
@@ -231,6 +238,12 @@ void copy_clear_replace() {
                                     {"copyComponents", {{"Stock", "magic-chest"}}}, {"addComponents", {"Beta"}}, {"removeComponents", {"Alpha"}}})}}));
     check(faults.empty() && put_count == 1 && patched.marks == 100 + 1000 + 100000 + 1000000 + 10000000 + 10000, "every edit made, once");
     check(gd::trace == std::vector<std::string>{"remove", "add", "copy Stock", "clear zones", "replace steps", "append list"}, "in the order of the docs");
+    // EMBER #22: a list remove comes after the clears, before the replaces and appends
+    gd::trace.clear();
+    run(docs_of({{"a", "k1", templ({{"append", {{"list", {{"values", {1}}}}}}, {"remove", {{"Alpha.steps", {{"values", {2}}}}}}, {"clear", {"zones"}}})}}));
+    check(gd::trace == std::vector<std::string>{"clear zones", "remove Alpha.steps", "append list"}, "a remove after the clears, before the appends");
+    run(docs_of({{"a", "k1", plain({{"remove", {{"bad", {{"values", {3}}}}}}, {"set", {{"value", 5}}}})}}));
+    check(faults.size() == 1 && has(faults[0].reason, "bad is not a list") && put_count == 0, "a failing remove: nothing of its patch");
     // all or nothing: a failing copy, clear or replace takes its document's other edits with it; the other mod's stay
     run(docs_of({{"a", "k1", templ({{"clear", {"zones"}}, {"copyComponents", {{"Broken", "magic-chest"}}}})}, {"b", "k2", templ({{"replace", {{"list", {{"values", {3}}}}}}})}}));
     check(faults.size() == 1 && faults[0].mod == "a" && has(faults[0].reason, "Broken") && patched.marks == 10000000, "a's clear is not kept, b's replace is");
@@ -308,6 +321,39 @@ void reshape_conflicts() {
           "one mod's own clear, append and set of one list are fine (made in that order)");
     check(refused(both(templ({{"clear", {"Alpha.steps"}}}), templ({{"removeComponents", {"Alpha"}}})), "b", "clears \"Alpha.steps\""),
           "removing a component another mod clears a list of is refused");
+}
+
+// EMBER #22: "remove" takes the elements that match out of a list ({"where": {...}} for structs and variants, {"values": [...]}
+// for scalars): its shape, and two mods: removes and appends of one list compose (every remove is made before any append),
+// a clear, a replace or a set of an element of a list another mod removes from is refused, the later mod.
+void list_remove() {
+    auto one = [&](nlohmann::json doc) { return accepted(docs_of({{"a", "k", doc}})); };
+    check(one(plain({{"remove", {{"list", {{"values", {1, 2}}}}}}})), "a remove by value alone is a patch");
+    check(one(plain({{"remove", {{"outer[1].inner", {{"where", {{"configId", 5}}}}}}}})), "a remove by members, [i] on the way");
+    check(!one(plain({{"remove", {{"list", nlohmann::json::object()}}}})) && has(issue.reason, "\"where\""), "a remove names where or values");
+    check(!one(plain({{"remove", {{"list", {{"where", {{"id", 1}}}, {"values", {1}}}}}}})) && has(issue.reason, "\"where\""), "not both");
+    check(!one(plain({{"remove", {{"list", {{"values", nlohmann::json::array()}}}}}})), "no values is refused");
+    check(!one(plain({{"remove", {{"list", {{"where", {{"id", {{"mul", 2}}}}}}}}}})) && has(issue.reason, "a value is"), "a condition is a plain value");
+    check(!one(plain({{"remove", {{"list", {{"values", {1}}, {"limit", 1}}}}}})) && has(issue.reason, "unknown member \"limit\""), "an unknown member");
+    check(!one(plain({{"remove", {{"list[*]", {{"values", {1}}}}}}})) && has(issue.reason, "one list"), "a remove names one list");
+    auto both = [&](nlohmann::json a, nlohmann::json b) { return docs_of({{"a", "k1", a}, {"b", "k2", b}}); };
+    check(accepted(both(plain({{"remove", {{"list", {{"values", {1}}}}}}}), plain({{"remove", {{"list", {{"values", {2}}}}}}}))),
+          "two mods' removes of one list compose");
+    check(accepted(both(plain({{"remove", {{"list", {{"values", {1}}}}}}}), plain({{"append", {{"list", {{"values", {3}}}}}}}))),
+          "a remove and another mod's append compose");
+    check(accepted(both(plain({{"append", {{"list", {{"values", {3}}}}}}}), plain({{"remove", {{"list", {{"values", {1}}}}}}}))),
+          "an append and another mod's remove compose");
+    check(refused(both(plain({{"clear", {"list"}}}), plain({{"remove", {{"list", {{"values", {1}}}}}}})), "b", "clears this list"),
+          "a remove from a list another mod clears is refused");
+    check(refused(both(plain({{"remove", {{"list", {{"values", {1}}}}}}}), plain({{"replace", {{"list", {{"values", {1}}}}}}})), "b", "removes elements of"),
+          "a replace of a list another mod removes from is refused");
+    check(refused(both(plain({{"remove", {{"outer", {{"where", {{"id", 1}}}}}}}}), plain({{"set", {{"outer[2].x", 1}}}})), "b", "goes through"),
+          "a set of an element of a list another mod removes from is refused (its elements move)");
+    check(refused(both(plain({{"set", {{"outer[2].x", 1}}}}), plain({{"remove", {{"outer", {{"where", {{"id", 1}}}}}}}})), "b", "sets \"outer[2].x\""),
+          "a remove from a list another mod sets an element of is refused");
+    check(accepted(docs_of({{"a", "k1", plain({{"remove", {{"list", {{"values", {1}}}}}}, {"append", {{"list", {{"values", {1}}}}}}, {"set", {{"list[0]", 4}}}})}})),
+          "one mod's own remove, append and set of one list are fine (made in that order)");
+    check(accepted(both(plain({{"remove", {{"list", {{"values", {1}}}}}}}), plain({{"set", {{"value", 1}}}}))), "a set elsewhere is fine");
 }
 
 // A document is applied whole or not at all, and the resource is what the other documents make it.
@@ -465,6 +511,10 @@ void typed_prepare() {
     check(refused(docs_of({{"a", "k1", plain({{"clear", {"value"}}})}}), "a", "NotAList"), "a scalar is not cleared");
     check(refused(docs_of({{"a", "k1", plain({{"replace", {{"list", {{"values", {"Hard"}}}}}}})}}), "a", "not a number"), "a replace's value that does not fit is refused");
     check(refused(docs_of({{"a", "k1", plain({{"clear", {"nope"}}})}}), "a", "has no member nope"), "an unknown list is refused");
+    // EMBER #22: a remove's path is a list (any element: the bytes say which elements match)
+    check(accepted(docs_of({{"a", "k1", templ({{"remove", {{"Alpha.steps", {{"values", {1}}}}}}})}})), "a remove from a component's list");
+    check(refused(docs_of({{"a", "k1", plain({{"remove", {{"value", {{"values", {1}}}}}}})}}), "a", "NotAList"), "a scalar is no list to remove from");
+    check(refused(docs_of({{"a", "k1", plain({{"remove", {{"nope", {{"values", {1}}}}}}})}}), "a", "has no member nope"), "an unknown list is refused");
     check(accepted(docs_of({{"a", "k1", templ({{"copyComponents", {{"Beta", "magic-chest"}}}, {"set", {{"Beta.y", 1}}}})}})), "a copy of a component of the game's, then a set");
     check(refused(docs_of({{"a", "k1", templ({{"copyComponents", {{"Nope", "magic-chest"}}}})}}), "a", "not a component type"), "a copy of an unknown type is refused");
     check(refused(docs_of({{"a", "k1", templ({{"clear", {"Alpha.x"}}})}}), "a", "NotAList"), "a component's scalar is not cleared");
@@ -516,6 +566,7 @@ int main() {
         conflicts();
         copy_clear_replace();
         reshape_conflicts();
+        list_remove();
         limit();
         typed_prepare();
         gear_rule_files();
