@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "content.h"
 
@@ -445,6 +446,11 @@ bool encode(const Field& f, const KilnContentValue& v, uint8_t* b, std::string* 
         case KILN_CV_FLOAT:
             if (f.f64) std::memcpy(b, &d, 8);
             else {
+                if (std::abs(d) > std::numeric_limits<float>::max()) {
+                    char m[160];
+                    std::snprintf(m, sizeof m, "%g does not fit %s (32-bit float)", d, f.path.c_str());
+                    return fail(m);
+                }
                 const float x = static_cast<float>(d);
                 std::memcpy(b, &x, 4);
             }

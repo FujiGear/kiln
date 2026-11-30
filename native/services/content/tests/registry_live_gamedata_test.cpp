@@ -720,7 +720,7 @@ std::vector<uint8_t> balance_bytes() { return {g_arena + BALANCE_AT, g_arena + B
 std::string balance_edit(const std::string& field, const std::string& op) {
     return "[{" + balance + "\"field\":\"" + field + "\",\"op\":" + op + "}]";
 }
-void balance_fresh() {
+void balance_fresh(bool storage_bounds = false) {
     gd_world();
     auto schema = std::make_shared<registry::Schema>(registry_schema());
     auto maps = std::make_shared<registry::map::RegMap>(*g_regmap);
@@ -746,7 +746,8 @@ void balance_fresh() {
         return spec;
     };
     for (const auto& leaf : balance_scalars) {
-        activate(leaf.field);
+        auto& spec = activate(leaf.field);
+        if (storage_bounds) spec.min.reset(), spec.max.reset();
         const auto& row = maps->registries.at("balance").rows.at(leaf.field);
         Field f = fld(row.paths.at(0).c_str(), 0, 4, leaf.floating ? KILN_CV_FLOAT : KILN_CV_INT);
         B.slots[{BALANCE_ID, row.paths.at(0)}] = slot(A(BALANCE_AT + leaf.offset), f, GD_BALANCE, BALANCE_ID, field_index++);
@@ -823,6 +824,30 @@ void balance_scalar_set_add_mul() {
             if (byte_scalar) check(at<uint8_t>(BALANCE_AT + offset + 1) == 0xa5, "a u8 scalar does not overwrite its neighbor");
             registry_live_revert(71, h, &reply);
         }
+}
+void balance_scalar_storage_bounds() {
+    for (const auto& [field, byte_scalar, maximum, too_large] : {
+             std::tuple{"durability.start", false, "3.4028234663852886e38", "1e100"},
+             std::tuple{"levelCap", false, "4294967295", "4294967296"},
+             std::tuple{"skillPointsPerLevel", true, "255", "256"}}) {
+        balance_fresh(true);  // exercise storage bounds independently of the schema's tighter gameplay ranges
+        if (byte_scalar) g_gd_sections[KILN_GD_BALANCE].slots.at({BALANCE_ID, "skillPointsPerLevel"}).f.bytes = 1;
+        const auto original = balance_bytes();
+        RegistryLiveReply reply;
+        const auto valid = begin_change(71, "old", balance_edit(field, maximum));
+        registry_live_commit(71, valid, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied, std::string(field) + " accepts its physical maximum: " + reply.reason);
+        registry_live_revert(71, valid, &reply);
+        check(balance_bytes() == original, std::string(field) + " maximum reverts exactly");
+        for (const std::string& op : {std::string(too_large), std::string("-") + too_large,
+                                      std::string("{\"add\":") + too_large + "}", std::string("{\"mul\":") + too_large + "}"}) {
+            const auto invalid = begin_change(72, "bad", balance_edit(field, op));
+            registry_live_commit(72, invalid, &reply);
+            check(reply.outcome == RegistryLiveOutcome::Refused && balance_bytes() == original,
+                  std::string(field) + " refuses physical overflow without writing or clamping: " + reply.reason);
+            registry_live_revert(72, invalid, &reply);
+        }
+    }
 }
 void balance_scalar_lists_and_export_paths() {
     balance_fresh();
@@ -976,6 +1001,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"balance_all_scalar_rows_read_write_revert", balance_all_scalar_rows_read_write_revert},
         {"balance_scalar_set_add_mul", balance_scalar_set_add_mul},
+        {"balance_scalar_storage_bounds", balance_scalar_storage_bounds},
         {"balance_scalar_lists_and_export_paths", balance_scalar_lists_and_export_paths},
         {"balance_generation_bands_and_removal", balance_generation_bands_and_removal},
         {"balance_foreign_writer_is_kept_and_reported", balance_foreign_writer_is_kept_and_reported},
