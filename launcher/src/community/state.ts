@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import * as api from "../api/commands";
 import type { CommunitySettings, LogTarget, ProblemKind, ReportDraft, SendFrom } from "../api/commands";
-import { t } from "../i18n";
+import { currentLocale, t } from "../i18n";
 import { toast } from "../ui";
 
 export const INVITE = "https://discord.gg/7pjr8SMTfU";
@@ -167,16 +167,18 @@ export function useCommunityFeed(deck = false) {
   }, [qc, deck]);
 }
 
-/** "2 hours ago" from an ISO time (rough, as the rest of the launcher says it). */
+/** "2 hours ago" from an ISO time, in the current UI language (rough, as the rest of the launcher says it). */
 export function ago(iso: string, now = Date.now()): string {
   const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
-  if (s < 90) return "just now";
+  if (s < 90) return t("common.time.justNow");
+  const relative = new Intl.RelativeTimeFormat(currentLocale(), { numeric: "auto" });
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} minutes ago`;
+  if (m < 60) return relative.format(-m, "minute");
   const h = Math.round(m / 60);
-  if (h < 36) return h === 1 ? "an hour ago" : `${h} hours ago`;
+  if (h < 36) return relative.format(-h, "hour");
   const d = Math.round(h / 24);
-  return d === 1 ? "yesterday" : `${d} days ago`;
+  // Keep the old fallback for invalid times rather than passing a non-finite value to Intl.
+  return Number.isFinite(d) ? relative.format(-d, "day") : `${d} days ago`;
 }
 
 export const clockTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");

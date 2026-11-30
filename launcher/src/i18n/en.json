@@ -99,6 +99,9 @@
     "show": "Show",
     "undo": "Undo",
     "update": "Update",
+    "time": {
+      "justNow": "just now"
+    },
     "confirmWord": {
       "clean": "clean",
       "delete": "delete",

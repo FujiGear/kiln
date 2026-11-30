@@ -36,7 +36,7 @@ test("ago is said roughly, as the rest of the launcher says it", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
   expect(ago("2026-11-18T11:59:30Z", now)).toBe("just now");
   expect(ago("2026-11-18T11:35:00Z", now)).toBe("25 minutes ago");
-  expect(ago("2026-11-18T11:00:00Z", now)).toBe("an hour ago");
+  expect(ago("2026-11-18T11:00:00Z", now)).toBe("1 hour ago");
   expect(ago("2026-11-17T10:00:00Z", now)).toBe("26 hours ago");
   expect(ago("2026-11-16T12:00:00Z", now)).toBe("2 days ago");
 });
