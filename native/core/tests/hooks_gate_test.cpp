@@ -16,6 +16,11 @@
 //    next read, PAGE_GUARD kept and the destination untouched, across a page boundary too (Codex R2-01); a readable source
 //    and a destination that cannot be written: the normal read refusal (read_owned KILN_ERR_NOT_FOUND, kiln.gate raw_read
 //    KILN_ERR_UNAVAILABLE), no fault out of either table (Codex R3-01);
+//  - fix-read-perf (0.2.0-dev.32.1): reads after a working-set trim, a trimmed page turned guard, a page made executable,
+//    freed memory and its addresses taken by guard pages, a region split by a protection change, reads across region
+//    boundaries and another thread's stack guard page (never touched); read_owned costs the same anywhere in a 344 MB
+//    uniform region (budget: 20 µs on Windows, where dev.32 took 0.5 ms at its start; 100 µs under Wine) and KilnApi.world
+//    from JIT code is priced;
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
@@ -564,7 +569,120 @@ void test_read_changes() {
     VirtualProtect(two + 4096, 4096, PAGE_READWRITE | PAGE_GUARD, &was);
     check(read(p + 4092) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p + 4096),
           "...its second page a guard page since: refused, nothing copied, PAGE_GUARD kept");
+    VirtualProtect(two + 4096, 4096, PAGE_READWRITE, &was);
+    // fix-read-perf: pages outside the working set (trimmed) are asked of VirtualQuery; one that turned guard while it was
+    // out is refused like any other
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+    check(read(p + 8) == KILN_OK && v == kData, "after a working-set trim: reads");
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+    VirtualProtect(two, 4096, PAGE_READWRITE | PAGE_GUARD, &was);
+    check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p), "...a trimmed page made a guard page since: refused, PAGE_GUARD kept");
+    VirtualProtect(two, 4096, PAGE_READWRITE, &was);
+    check(read(p + 8) == KILN_OK && v == kData, "...readable again: reads");
+    // the page's protection now names the class: made executable since, it is another module's (JIT), still readable
+    VirtualProtect(two, 4096, PAGE_EXECUTE_READ, &was);
+    check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_OTHER_IMAGE && read(p + 8) == KILN_OK && v == kData,
+          "made executable since: another module's, read");
+    VirtualProtect(two, 4096, PAGE_READWRITE, &was);
+    check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_GAME_DATA, "...read/write again: game data");
+    // freed since, then its addresses taken by a guard page (an allocation's addresses used again: a new thread's stack)
     VirtualFree(two, 0, MEM_RELEASE);
+    check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas, "freed since: refused, nothing copied");
+    auto* again = static_cast<uint8_t*>(VirtualAlloc(two, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE | PAGE_GUARD));
+    if (again == two)
+        check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p) && read(p + 4100) == KILN_ERR_NOT_FOUND && guarded(p + 4096),
+              "...its addresses a guard page now: refused, PAGE_GUARD kept on both pages");
+    else
+        check(true, "...its addresses a guard page now: not checked (the address was taken meanwhile)");
+    if (again) VirtualFree(again, 0, MEM_RELEASE);
+}
+
+// fix-read-perf: a region split by a protection change after reads saw it whole, and reads across a region boundary
+void test_read_regions() {
+    auto* r = static_cast<uint8_t*>(VirtualAlloc(nullptr, 3 * 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(r);
+    std::memset(r, 0x5a, 3 * 4096);
+    const KilnOwner o = kiln::reg::owner_create("mod:regions");
+    constexpr uint64_t kAsWas = 0xeeeeeeeeeeeeeeeeull, kData = 0x5a5a5a5a5a5a5a5aull;
+    uint64_t v = 0;
+    auto read = [&](uintptr_t a) {
+        v = kAsWas;
+        return H->read_owned(o, a, &v, 8);
+    };
+    check(read(p + 8) == KILN_OK && read(p + 4096 + 8) == KILN_OK && read(p + 2 * 4096 + 8) == KILN_OK && v == kData,
+          "three pages of one region read");
+    DWORD was = 0;
+    VirtualProtect(r + 4096, 4096, PAGE_NOACCESS, &was);  // one region becomes three
+    check(read(p + 8) == KILN_OK && v == kData && read(p + 2 * 4096 + 8) == KILN_OK && v == kData,
+          "its middle page made no-access since: the first and last pages still read");
+    check(read(p + 4096 + 8) == KILN_ERR_NOT_FOUND && v == kAsWas, "...the middle page is refused, nothing copied");
+    check(read(p + 4092) == KILN_ERR_NOT_FOUND && v == kAsWas && read(p + 2 * 4096 - 4) == KILN_ERR_NOT_FOUND && v == kAsWas,
+          "...a read running into it from either side is refused, nothing copied");
+    VirtualProtect(r + 4096, 4096, PAGE_READONLY, &was);  // read/write, read-only, read/write: three readable regions
+    check(read(p + 4092) == KILN_OK && v == kData && read(p + 2 * 4096 - 4) == KILN_OK && v == kData,
+          "read-only now: reads across both region boundaries");
+    // another thread's stack guard page: never touched
+    std::atomic<uintptr_t> guard_page{0};
+    std::atomic<bool> done{false};
+    std::thread t([&] {
+        const auto* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+        guard_page = reinterpret_cast<uintptr_t>(tib->StackLimit) - 4096;
+        while (!done) Sleep(1);
+    });
+    while (!guard_page) Sleep(1);
+    auto guard_now = [&] {
+        MEMORY_BASIC_INFORMATION m{};
+        return VirtualQuery(reinterpret_cast<const void*>(guard_page.load()), &m, sizeof m) && (m.Protect & PAGE_GUARD);
+    };
+    if (guard_now())
+        check(read(guard_page + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && read(guard_page + 8) == KILN_ERR_NOT_FOUND && guard_now(),
+              "another thread's stack guard page: refused twice, its PAGE_GUARD kept");
+    else
+        check(true, "another thread's stack guard page: not checked (no guard page below its stack limit here)");
+    done = true;
+    t.join();
+    VirtualFree(r, 0, MEM_RELEASE);
+}
+
+// fix-read-perf: a read of game data costs the same anywhere in a large uniform region. dev.32's VirtualQuery per read
+// walked the region from the read to its end: 0.55 ms at the start of a 344 MB one on Windows (HadToRegister's item data,
+// 5 FPS), 5-10 µs under Wine. Budget: 20 µs a read on Windows, 100 µs under Wine (a loaded build machine), and the start no
+// dearer than the end, 2x plus 2 µs (under Wine a short run is asked of VirtualQuery, about half QueryWorkingSetEx's cost;
+// dev.32 under Wine: 5.4 µs at the start, 0.8 µs at the end). Reads at the start, middle and end, best of five batches.
+void test_read_cost_large() {
+    const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    const size_t size = size_t{344} << 20;
+    auto* r = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!r) return check(false, "a 344 MB region for the read cost");
+    for (size_t off = 0; off < size; off += 4096) r[off] = static_cast<uint8_t>(off >> 12);
+    DWORD was = 0;
+    VirtualProtect(r, size, PAGE_READONLY, &was);  // one uniform region, as the game's item data
+    const auto p = reinterpret_cast<uintptr_t>(r);
+    const KilnOwner o = kiln::reg::owner_create("mod:large");
+    turn();
+    uint64_t v = 0;
+    auto per_read = [&](uintptr_t at) {
+        double best = 1e18;
+        for (int batch = 0; batch < 5; ++batch) {
+            LARGE_INTEGER fq, a, b;
+            QueryPerformanceFrequency(&fq);
+            QueryPerformanceCounter(&a);
+            for (int i = 0; i < 200; ++i) H->read_owned(o, at + (i % 16) * 8, &v, 8);
+            QueryPerformanceCounter(&b);
+            best = std::min(best, 1e9 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(fq.QuadPart) / 200);
+        }
+        return best;
+    };
+    const uintptr_t start = p + 64, middle = p + size / 2 + 64, end = p + size - 4096 + 64;
+    bool ok = H->read_owned(o, start, &v, 8) == KILN_OK && H->read_owned(o, middle, &v, 8) == KILN_OK && H->read_owned(o, end, &v, 8) == KILN_OK;
+    const double s = per_read(start), m = per_read(middle), e = per_read(end);
+    char line[300];
+    std::snprintf(line, sizeof line, "%s: %.0f ns at the start of a 344 MB read-only region, %.0f ns in the middle, %.0f ns at the end",
+                  wine ? "Wine" : "Windows", s, m, e);
+    const double budget = wine ? 100000 : 20000;
+    check(ok && s < budget && m < budget && e < budget, "read_owned in a large uniform region stays within its budget", line);
+    check(s < 2 * e + 2000 && m < 2 * e + 2000, "...and costs the same at its start as at its end", line);
+    VirtualFree(r, 0, MEM_RELEASE);
 }
 
 // Codex R3-01: a readable source and a destination that cannot be written (a read-only page): the read's normal refusal,
@@ -733,11 +851,17 @@ void test_cost(const Mod& mod, const Mod& own) {
     turn();  // records the 1,000 noted writes
     QueryPerformanceCounter(&b);
     const double turn_us = 1e6 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(fq.QuadPart);
-    char line[400];
+    // fix-read-perf: KilnApi.world from code outside any module (a managed mod's JIT code) and the same through a module
+    auto* jit = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ));
+    const double world_jit = ns([&](int) { kiln::hooks::native_world(jit + 16, KILN_WORLD_SERVER); }, 20000);
+    const double world_mod = ns([&](int) { kiln::hooks::native_world(mod.code(), KILN_WORLD_SERVER); }, 20000);
+    VirtualFree(jit, 0, MEM_RELEASE);
+    char line[500];
     std::snprintf(line, sizeof line,
                   "old read: %.0f ns plain, %.0f ns through the tier; read_owned %.0f ns; old write: %.0f ns plain, %.0f ns "
-                  "through the tier; the turn recording 1,000 noted writes: %.0f us",
-                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us);
+                  "through the tier; the turn recording 1,000 noted writes: %.0f us; KilnApi.world %.0f ns from JIT code, %.0f ns "
+                  "from a module",
+                  plain_read, tier_read, owned_read, plain_write, tier_write, turn_us, world_jit, world_mod);
     check(tier_read < 200000 && tier_write < 200000, "the Native tier's cost", line);
     VirtualFree(page, 0, MEM_RELEASE);
 }
@@ -775,6 +899,8 @@ int main() {
     test_old_members(mod, own, plug);
     test_owned(mod);
     test_read_changes();
+    test_read_regions();
+    test_read_cost_large();
     test_read_destination();
     test_noted();
     test_patches(mod);
