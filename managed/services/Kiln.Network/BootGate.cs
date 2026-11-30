@@ -431,10 +431,14 @@ internal static class BootGate
         var theirs = serverMods.Where(m => m.Side == ModSide.Both).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var personal = own.Where(kv => kv.Value.Personal && theirs.Contains(kv.Key)).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
         if (personal.Count > 0)
-            lines.Add("boot content: this server does not compare boot content without personal resource patches (Kiln older than 0.2.0-dev.32.2 " +
-                      $"there, or the handshake could not carry that comparison): it counts those of {string.Join(", ", personal.Take(8))}" +
-                      (personal.Count > 8 ? $" and {personal.Count - 8} more" : "") +
-                      ", so a personal patch that differs from the server's copy is a boot content difference there");
+        {
+            var fallback = "this server does not compare boot content without personal resource patches (Kiln older than 0.2.0-dev.32.2 " +
+                           $"there, or the handshake could not carry that comparison): it counts those of {string.Join(", ", personal.Take(8))}" +
+                           (personal.Count > 8 ? $" and {personal.Count - 8} more" : "") +
+                           ", so a personal patch that differs from the server's copy is a boot content difference there";
+            if (lines.Count == 0) lines.Add("boot content: " + fallback);
+            else lines[0] += "; " + fallback; // a malformed selection and its personal fallback are one warning
+        }
         return lines;
     }
 

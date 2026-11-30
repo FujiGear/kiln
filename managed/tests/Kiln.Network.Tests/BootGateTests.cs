@@ -926,7 +926,9 @@ public sealed class BootGateTests : IDisposable
         Assert.Equal(1, ClientWarnings(ServerWelcome("yes")));
         Assert.Contains("not understood", Log());
         Shares(personal: true);
-        Assert.Equal(2, ClientWarnings(ServerWelcome("yes")));  // and the personal patch is counted there
+        Assert.Equal(1, ClientWarnings(ServerWelcome("yes")));  // one warning carries both the malformed selection and the personal fallback
+        Assert.Contains("not understood", Log());
+        Assert.Contains("it counts those of more-flame-altars", Log());
     }
 
     // ---- the offer
