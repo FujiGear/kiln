@@ -18,6 +18,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -135,6 +137,38 @@ std::vector<std::string> art_paths() {
 }
 std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
 
+// The folders of the configuration whose every texture game_ui_data.py extracts ("prefix" lines), so art the code asks for
+// by path (art_path: the shell's rail and header icons, the pages' pictures, the pad glyphs of every family) is there to
+// serve, not only the names listed above: the game's icons and its input art.
+const char* const kArtPrefixes[] = {"icons", "inputAssets"};
+
+// Every path the drawn code asked for through the table's art_path, with the last state it answered: what never became
+// READY is listed in each plate's status.json ("art_unresolved"), so a missed request is never silent.
+std::mutex g_asked_mu;
+std::map<std::string, uint32_t, std::less<>> g_asked;
+KilnUiThemeApi g_theme{};
+
+KilnResult KILN_CALL recorded_art_path(KilnStr path, KilnUiArt* out) {
+    const KilnResult r = kui::theme_table()->art_path(path, out);
+    if (path.ptr && path.len && out && out->size >= sizeof(KilnUiArt)) {
+        const uint32_t state = r == KILN_OK ? out->state : KILN_UI_ART_MISSING;
+        const std::string_view p(path.ptr, path.len);
+        std::lock_guard<std::mutex> lk(g_asked_mu);
+        if (auto it = g_asked.find(p); it != g_asked.end()) it->second = state;
+        else g_asked.emplace(std::string(p), state);
+    }
+    return r;
+}
+
+// kiln.ui.theme as the drawn code gets it: the real table, its art_path recorded.
+const KilnUiThemeApi* theme_served() {
+    if (!g_theme.header.size) {
+        g_theme = *kui::theme_table();
+        g_theme.art_path = &recorded_art_path;
+    }
+    return &g_theme;
+}
+
 KilnResult KILN_CALL k_constant(KilnStr name, int64_t* out) {
     const std::string_view n(name.ptr, name.len);
     if (n == "ui/sys.frame_arg") *out = kFrameArg;
@@ -183,7 +217,7 @@ __attribute__((visibility("default"))) int kiln_preview_theme_data(const char* d
 // game data in (kiln_preview_theme_data) the harness's kiln.types, kiln.assets and kiln.audio. Null: not one of these.
 __attribute__((visibility("default"))) const void* kiln_preview_theme_service(KilnStr name) {
     const std::string_view n(name.ptr, name.len);
-    if (n == KILN_UI_THEME_SERVICE) return kui::theme_table();
+    if (n == KILN_UI_THEME_SERVICE) return theme_served();
 #ifdef PREVIEW_HAS_WIDGETS_HEADER
     if (n == KILN_UI_WIDGETS_SERVICE) return widgets();
 #endif
@@ -279,11 +313,21 @@ __attribute__((visibility("default"))) int kiln_preview_theme_status(char* buf, 
     st.size = sizeof st;
     kui::theme_table()->status(&st);
     const void* wt = widgets();
+    // the paths asked by art_path that are not READY (valid paths are [A-Za-z0-9_.#]: nothing to escape)
+    std::string unresolved;
+    {
+        std::lock_guard<std::mutex> lk(g_asked_mu);
+        for (const auto& [p, state] : g_asked) {
+            if (state == KILN_UI_ART_READY) continue;
+            const char* why = state == KILN_UI_ART_LOADING ? "loading" : state == KILN_UI_ART_FAILED ? "failed" : "missing";
+            unresolved += (unresolved.empty() ? "\"" : ", \"") + p + " (" + why + ")\"";
+        }
+    }
     return std::snprintf(buf, static_cast<size_t>(cap),
                          "{\"source\": \"%s\", \"textures\": %zu, \"data_state\": %u, \"art_ready\": %u, \"art_missing\": %u, "
-                         "\"sounds_found\": %u, \"game_faces\": %u, \"widgets\": %s, \"note\": \"%s\"}",
+                         "\"sounds_found\": %u, \"game_faces\": %u, \"widgets\": %s, \"note\": \"%s\", \"art_unresolved\": [%s]}",
                          G().source.empty() ? "none" : G().source.c_str(), G().textures.size(), st.data_state, st.art_ready,
-                         st.art_missing, st.sounds_found, st.game_fonts, wt ? "true" : "false", st.note);
+                         st.art_missing, st.sounds_found, st.game_fonts, wt ? "true" : "false", st.note, unresolved.c_str());
 }
 
 // The configuration paths the theme asks for ("art <path>" / "sound <path>" lines, as the harness's --paths), into `file`
@@ -292,6 +336,7 @@ __attribute__((visibility("default"))) int kiln_preview_theme_paths(const char* 
     std::FILE* f = file ? std::fopen(file, "w") : nullptr;
     if (!f) return 1;
     for (const auto& p : art_paths()) std::fprintf(f, "art %s\n", p.c_str());
+    for (const char* p : kArtPrefixes) std::fprintf(f, "prefix %s\n", p);
     for (const auto& p : sound_paths()) std::fprintf(f, "sound %s\n", p.c_str());
     std::fclose(f);
     return 0;
