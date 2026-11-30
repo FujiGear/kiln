@@ -81,3 +81,4 @@ Weaken: the target's health is at most this share of its maximum. No cost.
 |---|---|---|---|
 | `kind` | `"weaken"` | yes |  |
 | `maxHealthFraction` | number | yes | In (0, 1]. max 1 |
+
