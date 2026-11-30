@@ -986,6 +986,13 @@ void ember_item_fields(const std::string& dir) {
               f.val("items", "game:build_terrainmaterial_t2_ore_copper", "placedMaterial").kind == Value::None,
           "placedTerrain: cell 26 is terrain material 26; it is no building material");
     check(f.val("items", "game:build_block_unknown", "placedMaterial").kind == Value::None, "a cell the materials registry has no entry of: null");
+    // review of jace-b1: cell 0 is the game's "no material" (docs/re/building.md 1.1), the byte of every item that places none:
+    // null, and no "a reference names no entry" note (kiln.log at every start that reads the field)
+    f.m->take_notes();
+    check(f.val("items", "game:altar_flame", "placedTerrain").kind == Value::None, "cell 0 places no terrain material: null");
+    bool zero_noted = false;
+    for (const std::string& n : f.m->take_notes()) zero_noted = zero_noted || n.find("names no entry (0)") != std::string::npos;
+    check(!zero_noted, "cell 0 is no reference that names no entry: no note");
     check(f.val("balance", "game:balance", "gemSalvage") == Value::number(0.5) &&
               f.val("balance", "game:balance", "fishing.hard.rodStrength") == Value::number(0.875) &&
               f.val("balance", "game:balance", "fishing.veryEasy.advancedMinigame") == Value::boolean(false) &&

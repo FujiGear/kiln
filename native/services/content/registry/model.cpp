@@ -513,10 +513,11 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     }
     if (c == "ref" && row.num_range) {
         // EMBER Q1a: the one path is a number (an item's placed material cell); one in [lo, hi] names the entry whose 32-bit id is
-        // the number minus lo (a 32-bit id of 0 included: building material 0 is cell 128), any other none
+        // the number minus lo (a 32-bit id of 0 included: building material 0 is cell 128), 0 and any other none. 0 is the
+        // game's empty cell (docs/re/building.md 1.1), every item that places nothing: none quietly, never "names no entry"
         if (!at(0, &a)) return std::nullopt;
         double n = 0;
-        if (!number_of(a, &n) || n < row.num_lo || n > row.num_hi) return Value{};
+        if (!number_of(a, &n) || n == 0 || n < row.num_lo || n > row.num_hi) return Value{};
         if (refs)
             if (auto id = refs(f.ref, std::string(), static_cast<uint32_t>(n) - row.num_lo)) return Value::text(*id);
         return Value{};
