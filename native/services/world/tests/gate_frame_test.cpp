@@ -430,6 +430,37 @@ void test_ai_target_internal_forget_noted_keep() {
           "test_ai_target_internal_forget_noted_keep: an owner's removal keeps (no restore, no target none, no write)");
 }
 
+KilnResult prefer_through(Fixture& f, KilnOwner owner, uint32_t creature, uint32_t target, bool release = false) {
+    void* work = nullptr;
+    std::string why;
+    const KilnResult rc = release ? f.target_backend->prefer_release(owner, creature, "CreatureRef.PreferTarget", &work)
+                                  : f.target_backend->prefer(owner, creature, target, "CreatureRef.PreferTarget", &work, &why);
+    if (rc != KILN_OK || !work) return rc;
+    return f.b->internal(GF::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
+void test_ai_target_internal_prefer_noted_keep() {
+    Fixture f; target_entities(f);
+    const auto m = f.mod("preferrer");
+    f.world.game_select(11, 100);
+    f.world.game_timer(11, 17);
+    check(prefer_through(f, m, 11, 200) == KILN_OK && f.world.target(11) == 100,
+          "test_ai_target_internal_prefer_noted_keep: PreferTarget's claim is queued, nothing is written at submission");
+    ticks(f, 3);
+    check(f.world.target(11) == 200 && f.world.timer(11) == INT64_MAX,
+          "test_ai_target_internal_prefer_noted_keep: it applies through the binder's tracked pair write");
+    const auto j = journal(*f.g, "frame[e:11].ai.target");
+    check(has(j, "preferrer") && has(j, "\"removal\":\"keep\"") && has(j, "\"via\":\"prefer\"") &&
+              has(j, "\"label\":\"CreatureRef.PreferTarget\""),
+          "test_ai_target_internal_prefer_noted_keep: the calling mod's note is a ONCE row with removal KEEP");
+    // the owner's removal: kiln.creatures releases its claim (the selection stays), the Gate keeps its row
+    check(prefer_through(f, m, 11, 0, true) == KILN_OK, "test_ai_target_internal_prefer_noted_keep: release accepted");
+    f.core.revoke(m);
+    ticks(f, 8);
+    check(f.world.target(11) == 200 && f.world.timer(11) == 0 &&
+              has(report(*f.g), R"({"mod":"preferrer","ref":"frame[e:11].ai.target","outcome":"kept")"),
+          "test_ai_target_internal_prefer_noted_keep: the owner's removal keeps the selection and lets the timer go");
+}
+
 void test_ai_target_after_programs_and_world_change() {
     {
         Fixture f; target_entities(f); const auto m = f.mod("after-programs"); const auto h = f.pin_target(m, 11, vi(200)); ticks(f, 3);
@@ -851,6 +882,7 @@ int main() {
     test_ai_target_owner_removal_keep_drift_reload();
     test_ai_target_after_programs_and_world_change();
     test_ai_target_internal_forget_noted_keep();
+    test_ai_target_internal_prefer_noted_keep();
     test_extra_frame_field_dispatch();
     test_extra_frame_field_shared_backlog();
     test_reads_and_budget();

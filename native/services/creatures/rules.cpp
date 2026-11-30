@@ -32,6 +32,7 @@
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // Context only: mid handlers keep their safetyhook::Context& signature
 #include "services/kiln_time.h"
+#include "../world/kiln_world_aitarget_internal.h"  // kiln.internal.world.aitarget: the frame ai.target binder's preferences
 
 namespace kcr {
 
@@ -123,6 +124,8 @@ void hk_life_destroy(safetyhook::Context& ctx) {
     g_lives.erase(static_cast<KilnEntity>(ctx.rdx));
 }
 
+std::atomic<bool> g_prefer_world_gone{false};  // a server world stopped (its thread): the next Pre forgets the preferences
+
 void clear_rule_work() {
     g_life_storage.store(0, std::memory_order_release);
     std::lock_guard lock(g_want_mu);
@@ -132,7 +135,9 @@ void clear_rule_work() {
 }
 
 void KILN_CALL on_rules_world(const KilnWorldEvent* ev, void*) {
-    if (ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STOPPING) clear_rule_work();
+    if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
+    clear_rule_work();
+    g_prefer_world_gone.store(true, std::memory_order_release);
 }
 
 std::atomic<uint64_t> g_slot_eval[kSlots], g_slot_true[kSlots];
@@ -161,19 +166,25 @@ struct PickEntry {
 PickEntry g_pick[kMaxPick];
 std::atomic<uint32_t> g_pick_n{0};
 
-// Targets being held for a creature.
+// Targets being held for a creature: the API's policy (one per creature, its owner, its expiry). The bytes are kiln.world's
+// frame ai.target binder's (kiln.internal.world.aitarget): a claim under the stored calling owner, reasserted every Pre,
+// released by every way a preference ends (expiry, release, the owner's removal) without touching the selection; a new
+// server world ends them all without a call (the binder drops the old world's claims with it).
 struct Prefer {
     KilnOwner owner;
     KilnEntity target;
     uint64_t until_ms;
 };
 std::unordered_map<KilnEntity, Prefer> g_prefer;
+uintptr_t g_prefer_world = 0;  // tick: the server world the preferences were made in (g_prefer_world_gone: one stopped)
+const KilnWorldAiTargetInternalApi* g_target_api = nullptr;
+constexpr char kPreferSource[] = "CreatureRef.PreferTarget";
 
 // AI switch: creatures Kiln turned off, with the owners who want it so.
 std::unordered_map<KilnEntity, std::vector<KilnOwner>> g_ai_off;
 
 // Layout read from the game's reflection at resolve time.
-int64_t g_off_enabled = -1, g_off_behavior_index = -1, g_off_next_target_change = -1, g_off_target_entity = -1, g_off_target_counter = -1;
+int64_t g_off_enabled = -1, g_off_behavior_index = -1;
 int64_t g_off_phase = -1;
 struct BuffList {
     int64_t first = -1;
@@ -660,36 +671,30 @@ void push_work(uint32_t kind, KilnEntity e, uint32_t id, KilnEntity target, uint
     g_work.push_back(Work{{kind, e, id, target, g_step}, life, target_life});
 }
 
-// enemy_combat_targets switches to its best candidate only once now passes DynamicAggro.nextAllowedTargetChangeTime: with
-// that at "never" it keeps what SelectedTargets holds, and post_enemy_combat_targets fills in where that entity is.
-void hold_target(KilnEntity e, KilnEntity target) {
-    uint32_t na = 0, ns = 0;
-    auto* aggro = static_cast<uint8_t*>(component(e, kAggroDyn, &na));
-    auto* sel = static_cast<uint8_t*>(component(e, H::Targets, &ns));
-    if (!aggro || !sel || static_cast<uint32_t>(g_off_next_target_change) + 8 > na || static_cast<uint32_t>(g_off_target_entity) + 4 > ns) return;
-    const int64_t never = INT64_MAX;
-    seh_write(aggro + g_off_next_target_change, &never, 8);
-    uint32_t cur = 0;
-    seh_read(sel + g_off_target_entity, &cur, 4);
-    if (cur == target) return;
-    seh_write(sel + g_off_target_entity, &target, 4);
-    if (g_off_target_counter >= 0 && static_cast<uint32_t>(g_off_target_counter) + 3 <= ns) {
-        // as the game does on a change
-        uint16_t counter = 0;
-        seh_read(sel + g_off_target_counter, &counter, 2);
-        ++counter;
-        const uint8_t flags = 0;
-        seh_write(sel + g_off_target_counter, &counter, 2);
-        seh_write(sel + g_off_target_counter + 2, &flags, 1);
-    }
+// kiln.world's frame ai.target binder, resolved at first use and asked again while it is not there (tick)
+const KilnWorldAiTargetInternalApi* target_api() {
+    if (g_target_api || !g_api || !g_api->service) return g_target_api;
+    const auto* t = static_cast<const KilnWorldAiTargetInternalApi*>(
+        g_api->service(kstr(KILN_WORLD_AITARGET_INTERNAL_SERVICE), KILN_WORLD_AITARGET_INTERNAL_VERSION));
+    g_target_api = t && t->header.version == KILN_WORLD_AITARGET_INTERNAL_VERSION &&
+                           t->header.size >= offsetof(KilnWorldAiTargetInternalApi, prefer_release) + sizeof(void*) && t->ready &&
+                           t->prefer && t->prefer_release
+                       ? t
+                       : nullptr;
+    return g_target_api;
 }
 
-void let_target_go(KilnEntity e) {
-    uint32_t n = 0;
-    auto* aggro = static_cast<uint8_t*>(component(e, kAggroDyn, &n));
-    if (!aggro || static_cast<uint32_t>(g_off_next_target_change) + 8 > n) return;
-    const int64_t now = 0;
-    seh_write(aggro + g_off_next_target_change, &now, 8);
+// enemy_combat_targets switches to its best candidate only once now passes DynamicAggro.nextAllowedTargetChangeTime: with
+// that at "never" it keeps what SelectedTargets holds, and post_enemy_combat_targets fills in where that entity is. The
+// binder selects the target (as the game does on a change) and arms that timer in the coming step, under `owner`.
+KilnResult hold_target(KilnOwner owner, KilnEntity e, KilnEntity target) {
+    const auto* t = target_api();
+    return t ? t->prefer(owner, e, target, kstr(kPreferSource)) : KILN_ERR_UNAVAILABLE;
+}
+
+// The preference ends: the binder lets the timer go when no other claim holds it; the selection stays as it is.
+void let_target_go(KilnOwner owner, KilnEntity e) {
+    if (const auto* t = target_api()) t->prefer_release(owner, e, kstr(kPreferSource));
 }
 
 void ai_switch_write(KilnEntity e, bool on) {
@@ -755,12 +760,6 @@ void rules_read_layout() {
         if (resolve_path(t, "enabled", &f, &err)) g_off_enabled = f.offset;
         if (resolve_path(t, "currentBehaviorIndex", &f, &err)) g_off_behavior_index = f.offset;
     }
-    if (type_info("keen::ecs::DynamicAggro", &t, &err) && resolve_path(t, "nextAllowedTargetChangeTime", &f, &err))
-        g_off_next_target_change = f.offset;
-    if (type_info("keen::ecs::SelectedTargets", &t, &err)) {
-        if (resolve_path(t, "targets[0].targetEntityId", &f, &err)) g_off_target_entity = f.offset;
-        if (resolve_path(t, "targets[0].changeCounter", &f, &err)) g_off_target_counter = f.offset;
-    }
     if (type_info("keen::ecs::DynamicEnemyPhases", &t, &err) && resolve_path(t, "currentPhase", &f, &err))
         g_off_phase = f.offset;
     if (type_info("keen::ecs::BuffContainer", &t, &err)) {
@@ -779,10 +778,9 @@ void rules_read_layout() {
             }
         }
     }
-    KC_I("rules: layout: AI switch +0x%llx, behaviour index +0x%llx, target change +0x%llx, phase +0x%llx, buff stride %lld",
+    KC_I("rules: layout: AI switch +0x%llx, behaviour index +0x%llx, phase +0x%llx, buff stride %lld",
          static_cast<unsigned long long>(g_off_enabled), static_cast<unsigned long long>(g_off_behavior_index),
-         static_cast<unsigned long long>(g_off_next_target_change), static_cast<unsigned long long>(g_off_phase),
-         static_cast<long long>(g_buff_stride));
+         static_cast<unsigned long long>(g_off_phase), static_cast<long long>(g_buff_stride));
 }
 
 bool rules_dispatcher_resolved() { return g_s_constraint && g_s_action; }
@@ -932,16 +930,21 @@ void rules_pre_work() {
             default: break;
         }
     }
+    // a new server world: the old one's preferences end with it, without a call (the binder dropped their claims)
+    const uintptr_t w = world();
+    if (g_prefer_world_gone.exchange(false, std::memory_order_acq_rel) || (g_prefer_world && w != g_prefer_world))
+        g_prefer.clear();
+    g_prefer_world = w;
     if (!g_prefer.empty()) {
         const uint64_t now = GetTickCount64();
         for (auto it = g_prefer.begin(); it != g_prefer.end();) {
             const bool alive = entity_exists(it->first);
             if (!alive || now >= it->second.until_ms || !entity_exists(it->second.target)) {
-                if (alive) let_target_go(it->first);
+                let_target_go(it->second.owner, it->first);  // its owner's claim ends; the selection stays
                 it = g_prefer.erase(it);
                 continue;
             }
-            hold_target(it->first, it->second.target);
+            hold_target(it->second.owner, it->first, it->second.target);  // the stored calling owner's claim
             ++it;
         }
     }
@@ -1020,7 +1023,7 @@ void rules_release_owner(KilnOwner owner) {
     refresh_override_flag();
     for (auto it = g_prefer.begin(); it != g_prefer.end();) {
         if (it->second.owner == owner) {
-            if (entity_exists(it->first)) let_target_go(it->first);
+            let_target_go(owner, it->first);  // the claim ends; the selection stays
             it = g_prefer.erase(it);
         } else {
             ++it;
@@ -1284,20 +1287,26 @@ KilnResult KILN_CALL ai_switch_get_api(KilnEntity e, uint32_t* out) {
 
 KilnResult KILN_CALL target_prefer_api(KilnOwner owner, KilnEntity e, KilnEntity target, float seconds) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (g_off_next_target_change < 0 || g_off_target_entity < 0) return KILN_ERR_UNAVAILABLE;
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
-    if (!target) {
+    if (!target) {  // a release ends the claim whether or not the binder can write now
         auto it = g_prefer.find(e);
         if (it != g_prefer.end() && it->second.owner == owner) {
-            let_target_go(e);
+            let_target_go(owner, e);
             g_prefer.erase(it);
         }
         return KILN_OK;
     }
+    // the binder writes every byte of it (no raw fallback): without it, or while it cannot apply, unavailable
+    const auto* t = target_api();
+    if (!t || t->ready(nullptr, 0) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     if (!entity_exists(e) || !entity_exists(target)) return KILN_ERR_NOT_FOUND;
     if (!component(e, kAggroDyn) || !component(e, H::Targets)) return KILN_ERR_UNAVAILABLE;
+    const auto held = g_prefer.find(e);
+    const KilnOwner replaced = held != g_prefer.end() && held->second.owner != owner ? held->second.owner : 0;
+    if (const KilnResult rc = hold_target(owner, e, target); rc != KILN_OK) return rc;
+    g_prefer_world = world();
     g_prefer[e] = Prefer{owner, target, GetTickCount64() + static_cast<uint64_t>(std::max(seconds, 0.f) * 1000.f)};
-    hold_target(e, target);
+    if (replaced) let_target_go(replaced, e);  // after the new claim: the timer is never let go in between
     return KILN_OK;
 }
 

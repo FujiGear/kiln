@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Exercise the real queue, private copies' self-relative fields and villager brains on Linux with address and undefined-behaviour sanitizers.
+# Exercise the real queue, private copies' self-relative fields, villager brains and PreferTarget's claims on Linux with address and
+# undefined-behaviour sanitizers.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=/tmp/kiln-review-rulesq}"
@@ -15,3 +16,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/brains_test.cpp" -o "$KILN_OUT/creatures-tests/brains-test"
 "$KILN_OUT/creatures-tests/brains-test"
+# PreferTarget (since 0.2.0-dev.32.2): the API, timer and expiry here, every byte through kiln.world's ai.target binder (a fake)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
+    "$here/prefer_test.cpp" -o "$KILN_OUT/creatures-tests/prefer-test"
+"$KILN_OUT/creatures-tests/prefer-test"

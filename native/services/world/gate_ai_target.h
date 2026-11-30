@@ -83,7 +83,7 @@ class Backend {
   public:
     // Kiln's own writers (kiln.internal.world.aitarget, ai.target step 4): binder-internal operations. A Gate effect's
     // work has op 0.
-    enum : uint32_t { kOpForget = 1 };
+    enum : uint32_t { kOpForget = 1, kOpPrefer = 2, kOpRelease = 3 };
     // One claim of a shared forget effect: a shelter hold of the calling service, and its owner.
     struct ShelterClaim {
         KilnOwner service = 0;
@@ -153,6 +153,19 @@ class Backend {
         std::vector<Guard> timer_guards;
         bool internal = false;  // Kiln's own writers' cell of one entity (internal_), not a Gate cell
         std::atomic<uint32_t> works{0};  // internal operations prepared for it and not destroyed yet
+        // kiln.creatures' PreferTarget (internal cells): one claim per calling owner, the claims' revision, and whether
+        // the preferences armed the switch timer (shared with the Gate cells' pins of the entity: none disarms while
+        // another claim remains)
+        struct Prefer {
+            KilnOwner owner = 0;
+            std::string mod, source;
+            uint32_t target = 0;
+            Lifetime target_life{};
+            uint64_t revision = 0;
+        };
+        std::vector<Prefer> prefers;
+        uint64_t prefer_revision = 0;
+        bool prefer_timer = false;
     };
 
   public:
@@ -181,6 +194,8 @@ class Backend {
         void *extra_user = nullptr;
         // an internal operation (op != 0): what it was asked, and what it did when it ran
         uint32_t op = 0;
+        uint64_t claim_revision = 0;  // kOpPrefer / kOpRelease: the cell's preference revision it was asked under
+        bool drifted = false;         // kOpRelease: the timer was not the preference's any more (left as it was)
         KilnOwner service = 0;
         std::vector<Sheltered> sheltered;
         KilnAiTargetForgetFn forget_done = nullptr;
@@ -301,6 +316,105 @@ class Backend {
             bound_records(*c);
         }
     }
+    // kiln.creatures' PreferTarget: `owner` prefers `target` for `creature`. The claim (the owner's, one per owner) is
+    // the binder's now; the work (when the bytes are not as it asks, or the timer is not the preferences' yet) selects
+    // the target when it differs, unless a Gate pin holds the field (the pin composes the selection), and arms the
+    // switch timer ("never"), when it runs: the claim it was asked under must still be the owner's then. KILN_OK with no
+    // work: nothing to write now.
+    KilnResult prefer(KilnOwner owner, uint32_t creature, uint32_t target, const std::string &source, void **work,
+                      std::string *why) {
+        *work = nullptr;
+        if (!owner || !creature || !target)
+            return KILN_ERR_INVALID_ARGUMENT;
+        if (!ready(why))
+            return KILN_ERR_UNAVAILABLE;
+        const Lifetime src = life(creature), dst = life(target);
+        if ((src.known && !src.generation) || (dst.known && !dst.generation))
+            return KILN_ERR_NOT_FOUND;
+        const std::string mod = h_.mod_of ? h_.mod_of(h_.user, owner) : std::string();
+        uint32_t sn = 0, an = 0;
+        const uint8_t *sel = h_.component ? h_.component(h_.user, creature, kSelected, &sn) : nullptr;
+        const uint8_t *agg = h_.component ? h_.component(h_.user, creature, kAggro, &an) : nullptr;
+        std::lock_guard l(mu_);
+        auto c = internal_cell(creature, src);
+        auto it = std::find_if(c->prefers.begin(), c->prefers.end(), [&](const Cell::Prefer &x) { return x.owner == owner; });
+        if (it == c->prefers.end() || it->target != target || it->target_life != dst) {
+            if (it == c->prefers.end())
+                it = c->prefers.insert(c->prefers.end(), Cell::Prefer{});
+            it->owner = owner, it->mod = mod, it->target = target, it->target_life = dst;
+            it->revision = ++c->prefer_revision;
+        }
+        it->source = source;
+        // as asked already (read on the tick thread, outside the step): no work. The work re-reads when it runs.
+        if (c->prefer_timer && sel && agg && sn == aitarget::kSelectedTargetsSize && an == aitarget::kDynamicAggroSize &&
+            aitarget::switch_timer(agg, an) == std::numeric_limits<int64_t>::max() &&
+            (aitarget::selected(sel, sn) == target || gate_claims(creature)))
+            return KILN_OK;
+        auto w = std::make_unique<Work>();
+        w->self = this, w->op = kOpPrefer, w->owner = owner, w->service = owner, w->mod = mod, w->source = source;
+        w->key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0};
+        w->value = value(target), w->source_life = src, w->target_life = dst, w->claim_revision = it->revision;
+        w->cell = c;
+        c->works.fetch_add(1, std::memory_order_acq_rel);
+        w->epoch = c->epoch;
+        w->revision = ++revision_;
+        *work = w.release();
+        return KILN_OK;
+    }
+    // `owner`'s preference for `creature` ends (its expiry, its release, its owner's removal): the claim goes now; the
+    // owner's record closes ("released") with the selection as it is. The switch timer is released ("now") only by the
+    // last claim (no other preference, no Gate pin of the entity) and only while it is still the preferences' "never":
+    // a work then. Never writes the selection.
+    KilnResult prefer_release(KilnOwner owner, uint32_t creature, const std::string &source, void **work) {
+        *work = nullptr;
+        if (!owner || !creature)
+            return KILN_ERR_INVALID_ARGUMENT;
+        std::lock_guard l(mu_);
+        if (!internal_current())
+            return KILN_OK;
+        auto found = internal_.find(creature);
+        if (found == internal_.end() || !found->second->valid)
+            return KILN_OK;
+        auto c = found->second;
+        const auto it = std::find_if(c->prefers.begin(), c->prefers.end(), [&](const Cell::Prefer &x) { return x.owner == owner; });
+        if (it == c->prefers.end())
+            return KILN_OK;
+        const std::string mod = it->mod;
+        c->prefers.erase(it);
+        ++c->prefer_revision;
+        for (auto &r : c->records)
+            if (r.active && r.via == "prefer" && r.owner == owner)
+                r.active = false, r.terminal = "released";
+        bound_records(*c);
+        // a preference work on its way may still arm the timer: the release goes behind it (per-cell order)
+        if (!c->prefers.empty() || (!c->prefer_timer && !c->works.load(std::memory_order_acquire)))
+            return KILN_OK;
+        if (gate_claims(creature)) {
+            c->prefer_timer = false;  // the Gate's pins hold the timer: theirs to release
+            return KILN_OK;
+        }
+        std::string why;
+        if (!ready(&why))
+            return KILN_OK;
+        auto w = std::make_unique<Work>();
+        w->self = this, w->op = kOpRelease, w->owner = owner, w->service = owner, w->mod = mod, w->source = source;
+        w->key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0};
+        w->source_life = c->source_life, w->claim_revision = c->prefer_revision;
+        w->cell = c;
+        c->works.fetch_add(1, std::memory_order_acq_rel);
+        w->epoch = c->epoch;
+        w->revision = ++revision_;
+        *work = w.release();
+        return KILN_OK;
+    }
+    // an entity's preference claims now (tests)
+    size_t prefers(uint32_t entity) const {
+        std::lock_guard l(mu_);
+        if (!internal_current())
+            return 0;
+        auto it = internal_.find(entity);
+        return it == internal_.end() || !it->second->valid ? 0 : it->second->prefers.size();
+    }
     // an entity's internal records (active ones, or all kept), for the tests
     size_t internal_records(uint32_t entity, bool active_only = true) const {
         std::lock_guard l(mu_);
@@ -341,9 +455,9 @@ class Backend {
                 const Cell &c = *x.second;
                 if (c.busy || c.works.load(std::memory_order_acquire))
                     return false;
-                return !c.valid ||
-                       std::none_of(c.records.begin(), c.records.end(), [](const Record &r) { return r.active; }) ||
-                       !alive(c.source_life, x.first);
+                return !c.valid || !alive(c.source_life, x.first) ||
+                       (c.prefers.empty() &&
+                        std::none_of(c.records.begin(), c.records.end(), [](const Record &r) { return r.active; }));
             });
             prune_at_ = std::max(kInternalCells, internal_.size() * 2);
         }
@@ -356,6 +470,23 @@ class Backend {
             c->key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 0};
         }
         return c;
+    }
+    // mu_ held: a Gate cell of the entity (this epoch) has pin claims (they compose its selection and hold its timer)
+    bool gate_claims(uint64_t entity) const {
+        const uint64_t epoch = epoch_.load(std::memory_order_acquire);
+        for (const auto &[id, c] : cells_) {
+            (void)id;
+            if (c->valid && c->epoch == epoch && c->key.a == entity && !c->desired.empty())
+                return true;
+        }
+        return false;
+    }
+    // mu_ held: kiln.creatures' preferences hold the entity's timer
+    bool internal_claims(uint64_t entity) const {
+        if (!internal_current() || entity > UINT32_MAX)
+            return false;
+        auto it = internal_.find(static_cast<uint32_t>(entity));
+        return it != internal_.end() && it->second->valid && !it->second->prefers.empty();
     }
     // mu_ held: closed internal records are evidence, a few per cell (the oldest go first)
     static void bound_records(Cell &c) {
@@ -741,8 +872,8 @@ class Backend {
             aitarget::select(a, an, target);
         if (!w.applied_holds.empty())
             aitarget::prefer_arm(b, bn);
-        else if (cleanup && w.cell->timer_owned)
-            aitarget::prefer_disarm(b, bn);
+        else if (cleanup && w.cell->timer_owned && !internal_claims(w.key.a))
+            aitarget::prefer_disarm(b, bn);  // the last claim: no pin left, no preference of kiln.creatures either
         if (w.extra_edit)
             w.extra_edit(a, an, b, bn, w.extra_user);
         w.after_a.assign(a, a + an);
@@ -772,6 +903,8 @@ class Backend {
         w.before_life = life(w.before_id);
         w.forgot = KilnAiTargetForgetResult{};
         w.forgotten.clear();
+        if (w.op == kOpPrefer || w.op == kOpRelease)
+            return prefer_bytes(w, a, an, b, bn);
         // kOpForget: an entity is forgotten while one of its claims is live now (its release may have come since)
         const auto claims_of = [&](uint32_t id, std::vector<ShelterClaim> *out) {
             bool any = false;
@@ -812,6 +945,34 @@ class Backend {
         w.prepared = true;
         return true;
     }
+    // mu_ held, inside the coordinated write: a preference's bytes (kOpPrefer: select + arm; kOpRelease: disarm)
+    bool prefer_bytes(Work &w, uint8_t *a, uint32_t an, uint8_t *b, uint32_t bn) {
+        Cell &c = *w.cell;
+        const auto entity = static_cast<uint32_t>(w.key.a);
+        if (w.op == kOpPrefer) {
+            const auto it =
+                std::find_if(c.prefers.begin(), c.prefers.end(), [&](const Cell::Prefer &x) { return x.owner == w.owner; });
+            if (it == c.prefers.end() || it->revision != w.claim_revision)
+                return fail(w, KILN_GATE_DROPPED, "gate:stale_key: superseded ai.target preference");
+            if (!alive(it->target_life, it->target))
+                return fail(w, KILN_GATE_DROPPED, "gate:stale_key: ai.target destination lifetime changed");
+            if (!gate_claims(entity) && w.before_id != it->target)
+                aitarget::select(a, an, it->target);
+            aitarget::prefer_arm(b, bn);
+        } else if (w.claim_revision == c.prefer_revision && c.prefers.empty() && c.prefer_timer && !gate_claims(entity)) {
+            // the last claim's release: the timer goes "now" only while it is still the preferences' "never"
+            if (aitarget::switch_timer(b, bn) == std::numeric_limits<int64_t>::max())
+                aitarget::prefer_disarm(b, bn);
+            else
+                w.drifted = true;
+        }
+        w.after_a.assign(a, a + an);
+        w.after_b.assign(b, b + bn);
+        w.after_id = aitarget::selected(a, an);
+        w.after_life = life(w.after_id);
+        w.prepared = true;
+        return true;
+    }
     // After DONE / UNCHANGED: the internal operation's evidence, and the notes it tells (outside the lock, in finish).
     void promote_internal(Work &w) {
         std::lock_guard l(mu_);
@@ -823,6 +984,10 @@ class Backend {
         auto spans = differences(kSelected, w.before_a, w.after_a);
         auto aggro = differences(kAggro, w.before_b, w.after_b);
         spans.insert(spans.end(), aggro.begin(), aggro.end());
+        if (w.op == kOpPrefer || w.op == kOpRelease) {
+            promote_prefer(w, c, spans);
+            return;
+        }
         if (spans.empty())
             return;
         // One physical forget effect per creature: its claims are shared (no first owner, no second rollback record).
@@ -853,6 +1018,54 @@ class Backend {
             if (std::none_of(w.notes.begin(), w.notes.end(), [&](const Work::Note &n) { return n.owner == claim.owner; }))
                 w.notes.push_back({claim.owner, w.before_id, w.after_id});
         }
+        bound_records(c);
+    }
+    // mu_ held: a preference's evidence (one record per owner while its claim lasts) and its note
+    void promote_prefer(Work &w, Cell &c, const std::vector<Span> &spans) {
+        if (w.op == kOpRelease) {
+            if (w.claim_revision == c.prefer_revision && c.prefers.empty())
+                c.prefer_timer = false;  // released, or no longer the preferences' (drift is left as it is)
+            if (spans.empty() && !w.drifted)
+                return;
+            Record r;
+            r.epoch = w.epoch, r.key = w.key, r.source_life = w.source_life, r.via = "prefer", r.owner = w.owner;
+            r.mod = w.mod, r.source = w.source, r.cause_mod = w.mod, r.cause_source = w.source, r.cause_event = w.op;
+            r.revision = w.revision, r.before_id = r.actual_before_id = w.before_id, r.after_id = w.after_id;
+            r.before_life = w.before_life, r.after_life = w.after_life, r.spans = spans, r.actual = spans;
+            r.active = false, r.terminal = w.drifted ? "drifted" : "released";
+            c.records.push_back(std::move(r));
+            bound_records(c);
+            return;
+        }
+        // it ran while its claim was current, so the timer is the preferences' "never" now (a release behind it disarms)
+        c.prefer_timer = true;
+        if (spans.empty())
+            return;
+        const auto claim =
+            std::find_if(c.prefers.begin(), c.prefers.end(), [&](const Cell::Prefer &x) { return x.owner == w.owner; });
+        const bool live = claim != c.prefers.end() && claim->revision == w.claim_revision;
+        auto it = std::find_if(c.records.begin(), c.records.end(),
+                               [&](const Record &r) { return r.active && r.via == "prefer" && r.owner == w.owner; });
+        if (!live)
+            it = c.records.end();  // released or retargeted since it ran: its evidence is a closed record of its own
+        if (it == c.records.end()) {
+            Record r;
+            r.epoch = w.epoch, r.key = w.key, r.source_life = w.source_life, r.via = "prefer", r.writes = 0;
+            r.before_id = w.before_id, r.before_life = w.before_life, r.owner = w.owner, r.mod = w.mod;
+            c.records.push_back(std::move(r));
+            it = std::prev(c.records.end());
+        }
+        Record &r = *it;
+        ++r.writes;
+        r.revision = w.revision, r.source = w.source, r.cause_mod = w.mod, r.cause_source = w.source, r.cause_event = w.op;
+        r.actual_before_id = w.before_id, r.after_id = w.after_id, r.after_life = w.after_life;
+        r.guard_id = w.after_id, r.guard_life = w.after_life;
+        r.selection |= w.before_id != w.after_id;
+        r.spans = merged(r.spans, spans, w.after_a, w.after_b);
+        r.actual = spans;
+        if (!live)
+            r.active = false, r.terminal = "released";
+        w.notes.push_back({w.owner, w.before_id, w.after_id});
         bound_records(c);
     }
     // After the coordinated write: the notes of what applied, and the caller's result (outside the lock).
@@ -1174,6 +1387,17 @@ class Backend {
                        ",\"owner\":" + std::to_string(h.owner) + "}";
             }
         }
+        out += "],\"preferences\":[";
+        first = true;
+        for (const Cell *c : cells)
+            for (const auto &p : c->prefers) {
+                if (!first)
+                    out += ',';
+                first = false;
+                out += "{\"owner\":" + std::to_string(p.owner) + ",\"mod\":" + quote(p.mod) +
+                       ",\"target\":" + std::to_string(p.target) + ",\"label\":" + quote(p.source) +
+                       ",\"timer\":" + std::string(c->prefer_timer ? "true" : "false") + "}";
+            }
         out += "],\"timers\":[";
         first = true;
         for (const Cell *c : cells) {

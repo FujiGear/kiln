@@ -2,7 +2,7 @@
  * Kiln-internal (NOT core/abi, NOT kiln-abi, NOT the SDK): checked with the build stamp, never an ABI promise.
  *
  * kiln.internal.world.aitarget v1 (0.2.0-dev.32.2, ai.target step 4): Kiln's own writers of a creature's combat target
- * (kiln.combat's shelter) go through kiln.world's frame ai.target binder (gate_ai_target.h) instead of writing
+ * (kiln.combat's shelter, kiln.creatures' PreferTarget) go through kiln.world's frame ai.target binder (gate_ai_target.h) instead of writing
  * DynamicAggro / SelectedTargets themselves. A call submits a binder-internal operation: one coordinated tracked write
  * of both components (after the game's programs of the coming step, in the binder's share and per-creature order of the
  * Gate's frame writes) that re-evaluates the bytes it finds then, records what it actually changed under
@@ -68,6 +68,17 @@ typedef struct KilnWorldAiTargetInternalApi {
      * records they share drop them, and a record whose last claim ended is closed ("released"). Writes nothing: an ended
      * shelter is not "target none", and forgotten threat is not restored. Unknown ids are ignored */
     KilnResult(KILN_CALL* forget_release)(KilnOwner service, const uint64_t* holds, uint32_t count);
+    /* Tick thread: `owner` (the mod that called PreferTarget, not the calling service) prefers `target` for `creature`:
+     * one claim per owner, the binder's from now on. When the bytes are not as it asks, a work selects `target` (the game's
+     * transition: counter + 1, flags 0) unless a Gate pin of frame[e:<creature>].ai.target composes the selection, and arms
+     * the switch timer ("never"), in the coming step; it runs only while the claim is still the owner's, for the same
+     * destination entity. Call it again to reassert (cheap when nothing is to change). Its applied change is noted under
+     * `owner` (KEEP). KILN_ERR_NOT_FOUND: no such creature or target; KILN_ERR_UNAVAILABLE: not ready */
+    KilnResult(KILN_CALL* prefer)(KilnOwner owner, KilnEntity creature, KilnEntity target, KilnStr source);
+    /* Tick thread: `owner`'s preference for `creature` ends (expiry, release, the owner's removal). The claim goes now;
+     * the selection stays as it is (never "target none"). The last claim (no other preference, no Gate pin) releases the
+     * switch timer ("now") in the coming step, while it is still the preferences' "never". Unknown claims: KILN_OK */
+    KilnResult(KILN_CALL* prefer_release)(KilnOwner owner, KilnEntity creature, KilnStr source);
 } KilnWorldAiTargetInternalApi;
 
 }  // extern "C"
@@ -75,7 +86,9 @@ typedef struct KilnWorldAiTargetInternalApi {
 static_assert(sizeof(KilnAiTargetClaim) == 16 && sizeof(KilnAiTargetSheltered) == 16 &&
                   offsetof(KilnAiTargetSheltered, claims) == 8 && sizeof(KilnAiTargetForgetResult) == 24,
               "kiln.internal.world.aitarget v1 records (Kiln-internal)");
-static_assert(sizeof(KilnWorldAiTargetInternalApi) == 32 && offsetof(KilnWorldAiTargetInternalApi, ready) == 8 &&
+static_assert(sizeof(KilnWorldAiTargetInternalApi) == 48 && offsetof(KilnWorldAiTargetInternalApi, ready) == 8 &&
                   offsetof(KilnWorldAiTargetInternalApi, forget) == 16 &&
-                  offsetof(KilnWorldAiTargetInternalApi, forget_release) == 24,
+                  offsetof(KilnWorldAiTargetInternalApi, forget_release) == 24 &&
+                  offsetof(KilnWorldAiTargetInternalApi, prefer) == 32 &&
+                  offsetof(KilnWorldAiTargetInternalApi, prefer_release) == 40,
               "kiln.internal.world.aitarget v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");

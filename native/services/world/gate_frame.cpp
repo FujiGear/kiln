@@ -193,7 +193,8 @@ void gate_frame_init() {
     g_binder = std::move(b);
 }
 
-// ---- kiln.internal.world.aitarget: Kiln's own writers of a creature's target (kiln.combat's shelter) ----
+// ---- kiln.internal.world.aitarget: Kiln's own writers of a creature's target (kiln.combat's shelter, kiln.creatures'
+// PreferTarget) ----
 namespace {
 bool ai_tick() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(); }
 KilnResult KILN_CALL ai_ready(char* why, size_t cap) {
@@ -236,8 +237,31 @@ KilnResult KILN_CALL ai_forget_release(KilnOwner service, const uint64_t* holds,
     g_ai_target->forget_release(service, holds, count);
     return KILN_OK;
 }
+std::string label_of(KilnStr source, const char* fallback) {
+    return source.len && source.ptr ? std::string(source.ptr, source.len) : std::string(fallback);
+}
+KilnResult KILN_CALL ai_prefer(KilnOwner owner, KilnEntity creature, KilnEntity target, KilnStr source) {
+    if (!owner || !creature || !target) return KILN_ERR_INVALID_ARGUMENT;
+    if (!ai_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_binder || !g_ai_target) return KILN_ERR_UNAVAILABLE;
+    void* work = nullptr;
+    std::string why;
+    const KilnResult rc = g_ai_target->prefer(owner, creature, target, label_of(source, "kiln.creatures"), &work, &why);
+    if (rc != KILN_OK || !work) return rc;
+    return g_binder->internal(gateframe::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
+KilnResult KILN_CALL ai_prefer_release(KilnOwner owner, KilnEntity creature, KilnStr source) {
+    if (!owner || !creature) return KILN_ERR_INVALID_ARGUMENT;
+    if (!ai_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_binder || !g_ai_target) return KILN_ERR_UNAVAILABLE;
+    void* work = nullptr;
+    const KilnResult rc = g_ai_target->prefer_release(owner, creature, label_of(source, "kiln.creatures"), &work);
+    if (rc != KILN_OK || !work) return rc;
+    return g_binder->internal(gateframe::kAiTarget, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, 0}, work);
+}
 const KilnWorldAiTargetInternalApi kAiTargetTable = {
-    {sizeof(KilnWorldAiTargetInternalApi), KILN_WORLD_AITARGET_INTERNAL_VERSION}, &ai_ready, &ai_forget, &ai_forget_release};
+    {sizeof(KilnWorldAiTargetInternalApi), KILN_WORLD_AITARGET_INTERNAL_VERSION}, &ai_ready, &ai_forget, &ai_forget_release,
+    &ai_prefer, &ai_prefer_release};
 }  // namespace
 
 KilnResult gate_frame_register_ai_target(const KilnApi* api, KilnOwner owner) {

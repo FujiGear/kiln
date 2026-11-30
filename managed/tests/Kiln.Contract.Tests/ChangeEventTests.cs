@@ -621,11 +621,22 @@ public sealed unsafe class CreatureChangeTests : FakeTableTest
         return _switchGetRc;
     }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakePrefer(ulong owner, uint e, uint target, float seconds) => 0;
+    // what reached the fake table, in order (PreferTarget: the threat event first, then the preference)
+    private static readonly List<string> _calls = [];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeCommand(CreaturesNative.Command* c) => 0;
+    private static int FakePrefer(ulong owner, uint e, uint target, float seconds)
+    {
+        _calls.Add($"prefer {e}->{target} {(int)seconds}s");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeCommand(CreaturesNative.Command* c)
+    {
+        _calls.Add($"command {c->Kind} {c->Entity}->{c->Target} {(int)c->Value}");
+        return 0;
+    }
 
     private readonly CreatureRef _creature;
 
@@ -727,6 +738,19 @@ public sealed unsafe class CreatureChangeTests : FakeTableTest
         seen.Clear();
         Assert.Equal(0, _creature.Reset());
         Assert.Empty(seen);
+    }
+
+    [Fact]
+    public void PreferTarget_still_sends_the_threat_event_before_the_preference()
+    {
+        // 0.2.0-dev.32.2: the preference's bytes moved into kiln.world's ai.target binder; the managed call is unchanged:
+        // the game's AddThreatTargetEvent (Command.Attack) first, so the creature stays in Combat, then the preference
+        _calls.Clear();
+        _creature.PreferTarget(new EntityId(6000), seconds: 60, threat: 750f);
+        Assert.Equal(["command 1 5000->6000 750", "prefer 5000->6000 60s"], _calls);
+        _calls.Clear();
+        _creature.ReleaseTarget();  // a release is the preference call alone (target none = let go), no threat event
+        Assert.Equal(["prefer 5000->0 0s"], _calls);
     }
 
     [Fact]

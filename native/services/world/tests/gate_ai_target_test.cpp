@@ -166,6 +166,33 @@ struct Fixture {
         else if (accepted != KILN_OK)
             ops.destroy(ops.user, work);
     }
+    // kiln.creatures' PreferTarget as kiln.internal.world.aitarget schedules it
+    void schedule(void *work) {
+        KilnGateResult out{};
+        if (ops.write_now(ops.user, work, &out)) {
+            ops.destroy(ops.user, work);
+            return;
+        }
+        const auto accepted = submit(work);
+        if (accepted == KILN_ERR_BUFFER_TOO_SMALL)
+            waiting.push_back({work});
+        else if (accepted != KILN_OK)
+            ops.destroy(ops.user, work);
+    }
+    unsigned prefer_works = 0;
+    void prefer(KilnOwner owner, uint32_t target) {
+        void *work = nullptr;
+        std::string why;
+        last = backend->prefer(owner, 11, target, "CreatureRef.PreferTarget", &work, &why);
+        if (last == KILN_OK && work)
+            ++prefer_works, schedule(work);
+    }
+    void unprefer(KilnOwner owner) {
+        void *work = nullptr;
+        last = backend->prefer_release(owner, 11, "CreatureRef.PreferTarget", &work);
+        if (last == KILN_OK && work)
+            schedule(work);
+    }
     void release(std::vector<uint64_t> holds, KilnOwner service = 5) {
         backend->forget_release(service, holds.data(), static_cast<uint32_t>(holds.size()));
     }
@@ -867,6 +894,141 @@ void test_forget_failed_or_stale_has_no_effect() {
     check(refused.last == KILN_ERR_UNAVAILABLE && refused.queue.outstanding() == 0,
           "test_forget_failed_or_stale_has_no_effect: without both components READY it is refused, no raw fallback");
 }
+// ai.target step 4: kiln.creatures' PreferTarget through the binder (kiln.internal.world.aitarget)
+void test_prefer_selects_and_arms() {
+    for (bool now : {false, true}) {
+        Fixture f;
+        f.immediate = now;
+        const auto counter = f.counter();
+        f.prefer(601, 200);
+        if (!now)
+            check(f.selected() == 100 && f.timer() == 17 && f.notes.empty(),
+                  "test_prefer_selects_and_arms: submission writes and tells nothing");
+        f.flush();
+        check(f.last == KILN_OK && f.selected() == 200 && f.counter() == static_cast<uint16_t>(counter + 1) &&
+                  f.timer() == INT64_MAX,
+              "test_prefer_selects_and_arms: the game's transition and the switch timer at never");
+        check(f.notes.size() == 1 && f.notes[0].owner == 601 && f.notes[0].before == 100 && f.notes[0].after == 200 &&
+                  f.notes[0].source == "CreatureRef.PreferTarget",
+              "test_prefer_selects_and_arms: the applied change is told under the stored calling owner");
+        const auto j = nlohmann::json::parse(f.journal());
+        check(f.internal() == 1 && newest(j).value("via", "") == "prefer" && newest(j).value("owner", 0) == 601 &&
+                  j.at("preferences").size() == 1 && j.at("preferences")[0].at("target") == 200,
+              "test_prefer_selects_and_arms: the owner's record and claim are under ai.target");
+        const auto works = f.prefer_works;
+        f.prefer(601, 200);
+        f.flush();
+        check(f.prefer_works == works && f.notes.size() == 1,
+              "test_prefer_selects_and_arms: a reassertion with nothing to change has no work and tells nothing");
+        at::select(f.sel().data(), f.sel().size(), 300);  // the game picked another one
+        f.prefer(601, 200);
+        f.flush();
+        check(f.selected() == 200 && f.notes.size() == 2,
+              "test_prefer_selects_and_arms: a reassertion after a game change selects again and tells it");
+    }
+}
+void test_prefer_release_keeps_selection() {
+    Fixture f;
+    f.prefer(601, 200);
+    f.flush();
+    const auto selection = f.sel();
+    const auto notes = f.notes.size();
+    f.unprefer(601);
+    check(f.backend->prefers(11) == 0 && f.selected() == 200,
+          "test_prefer_release_keeps_selection: the claim goes at once, nothing is written then");
+    f.flush();
+    check(f.sel() == selection && f.timer() == 0 && f.notes.size() == notes,
+          "test_prefer_release_keeps_selection: the timer is let go, the selection stays, nothing is told");
+    const auto j = nlohmann::json::parse(f.journal());
+    check(f.internal() == 0 && newest(j).value("terminal", "") == "released" && j.at("preferences").empty(),
+          "test_prefer_release_keeps_selection: the owner's record closes released");
+    const auto reads = f.store.reads;
+    f.unprefer(601);
+    f.unprefer(602);
+    check(f.queue.outstanding() == 0 && f.store.reads == reads,
+          "test_prefer_release_keeps_selection: an unknown or ended claim releases nothing");
+}
+void test_prefer_two_owners_share_the_timer() {
+    Fixture f;
+    f.prefer(601, 200);
+    f.flush();
+    f.prefer(602, 300);  // kiln.creatures replaces the preference: the new claim first, then the old one's release
+    f.flush();
+    f.unprefer(601);
+    f.flush();
+    check(f.selected() == 300 && f.timer() == INT64_MAX && f.backend->prefers(11) == 1,
+          "test_prefer_two_owners_share_the_timer: one owner's release cannot disarm the other's claim");
+    f.unprefer(602);
+    f.flush();
+    check(f.selected() == 300 && f.timer() == 0, "test_prefer_two_owners_share_the_timer: the last claim lets it go");
+}
+void test_prefer_and_gate_pins() {
+    Fixture f;
+    auto a = hold(1, "a", 200);
+    f.call(KILN_GATE_EFFECT_APPLY, 200, {a});
+    f.flush();
+    f.prefer(601, 300);
+    f.flush();
+    check(f.selected() == 200 && f.timer() == INT64_MAX,
+          "test_prefer_and_gate_pins: a Gate pin composes the selection; the preference only holds the timer");
+    f.unprefer(601);
+    f.flush();
+    check(f.timer() == INT64_MAX && f.selected() == 200,
+          "test_prefer_and_gate_pins: a preference's release leaves the pin's timer armed");
+    f.prefer(601, 300);
+    f.flush();
+    f.call(KILN_GATE_EFFECT_END_HOLD, 100, {}, KILN_GATE_EFFECT_F_WRITE_SCALAR, "a", 1);
+    f.flush();
+    check(f.timer() == INT64_MAX, "test_prefer_and_gate_pins: the pin's last release cannot disarm a preference's claim");
+    f.prefer(601, 300);
+    f.flush();
+    check(f.selected() == 300, "test_prefer_and_gate_pins: without a pin the preference selects again");
+    f.unprefer(601);
+    f.flush();
+    check(f.timer() == 0, "test_prefer_and_gate_pins: and its release, the last claim, lets the timer go");
+}
+void test_prefer_ordering_and_staleness() {
+    Fixture before;
+    before.prefer(601, 200);
+    before.unprefer(601);  // released before its work ran
+    before.flush();
+    check(before.selected() == 100 && before.timer() == 17 && before.notes.empty() && before.internal(false) == 0,
+          "test_prefer_ordering_and_staleness: a work whose claim ended never applies");
+    Fixture after;
+    after.prefer(601, 200);
+    after.apply();  // it ran; its receipt comes in the next Pre
+    after.unprefer(601);
+    after.deliver();
+    after.flush();
+    check(after.selected() == 200 && after.timer() == 0,
+          "test_prefer_ordering_and_staleness: a release between application and receipt still lets the timer go");
+    Fixture dest;
+    dest.prefer(601, 200);
+    dest.store.lives[200] = 2;  // the target died and its id names another entity now
+    dest.flush();
+    check(dest.selected() == 100 && dest.timer() == 17 && dest.notes.empty(),
+          "test_prefer_ordering_and_staleness: a reused destination id is never selected");
+    Fixture drift;
+    drift.prefer(601, 200);
+    drift.flush();
+    put<int64_t>(drift.aggro(), at::kSwitchTimerOffset, 44);  // someone else set the timer
+    drift.unprefer(601);
+    drift.flush();
+    const auto j = nlohmann::json::parse(drift.journal());
+    check(drift.timer() == 44 && drift.selected() == 200 && newest(j).value("terminal", "") == "drifted",
+          "test_prefer_ordering_and_staleness: a timer that is not the preference's any more is left as it is");
+    Fixture world;
+    world.prefer(601, 200);
+    world.ops.world_changing(world.ops.user);
+    world.flush();
+    check(world.selected() == 100 && world.timer() == 17 && world.backend->prefers(11) == 0 && world.notes.empty(),
+          "test_prefer_ordering_and_staleness: a new world drops the old world's claims and works");
+    Fixture refused;
+    refused.state_a = KILN_WORLD_WRITES_PENDING;
+    refused.prefer(601, 200);
+    check(refused.last == KILN_ERR_UNAVAILABLE && refused.queue.outstanding() == 0 && refused.backend->prefers(11) == 0,
+          "test_prefer_ordering_and_staleness: without both components READY it is refused, no raw fallback");
+}
 } // namespace
 int main() {
     test_target_once_select_and_none();
@@ -885,6 +1047,11 @@ int main() {
     test_forget_claims_released_before_it_runs();
     test_forget_reevaluates_current_bytes();
     test_forget_failed_or_stale_has_no_effect();
+    test_prefer_selects_and_arms();
+    test_prefer_release_keeps_selection();
+    test_prefer_two_owners_share_the_timer();
+    test_prefer_and_gate_pins();
+    test_prefer_ordering_and_staleness();
     std::printf("gate_ai_target_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
