@@ -247,6 +247,30 @@ public sealed class ConfirmTests : IDisposable
         finally { leaving.Retire(); staying.Retire(); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnloadCancelsAnAnswerStillWaitingForItsDispatcher(bool inWorld)
+    {
+        var mod = Mod("confirm-dispatch-unload", 503);
+        var client = new List<Action>();
+        UiConfirm.InWorld = () => inWorld;
+        UiConfirm.PostToClient = client.Add;
+        try
+        {
+            var task = As(mod, () => Ui.Confirm("t", "b", "y", "n", Ct));
+            FakeConfirm.Deliver(UiConfirm.Yes);
+            Assert.False(task.IsCompleted);
+            mod.Retire();
+            Assert.True(task.IsCanceled);
+            Assert.Equal(0, UiConfirm.Open);
+            UiKeyDispatch.Drain();
+            foreach (var work in client) work();
+            Assert.True(task.IsCanceled);
+        }
+        finally { mod.Retire(); }
+    }
+
     [Fact]
     public void UnloadDuringRequestDoesNotOrphanTheNativeQuestion()
     {
