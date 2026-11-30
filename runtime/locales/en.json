@@ -1040,6 +1040,10 @@
     },
     "keys": "Keys: list {open} · pass {pass} · fail {fail} · skip {skip} (Kiln menu, Keys)"
   },
+  "widgets": {
+    "on": "On",
+    "off": "Off"
+  },
   "talents": {
     "key": {
       "category": "Talents",

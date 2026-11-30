@@ -1005,6 +1005,10 @@
     },
     "keys": "Klawisze: lista {open} · zalicz {pass} · nie zalicz {fail} · pomiń {skip} (menu Kiln, Klawisze)"
   },
+  "widgets": {
+    "on": "Wł.",
+    "off": "Wył."
+  },
   "talents": {
     "key": {
       "category": "Talenty",

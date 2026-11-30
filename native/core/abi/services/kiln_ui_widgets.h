@@ -228,7 +228,9 @@ typedef struct KilnUiHint {
     uint32_t action;        /* KILN_UI_HINT_* */
     uint32_t flags;         /* KILN_UI_W_DISABLED: shown dimmed */
     KilnStr label;          /* the words */
-    KilnStr key;            /* the keyboard legend ("S", "Ctrl+F"); empty: the action's default */
+    KilnStr key;            /* the keyboard legend: "+" separates caps ("Ctrl+F" is [Ctrl][F]); an arrow (U+2190..2193)
+                               is drawn as an arrow cap (the game's font has none). Empty: the action's default (Move and
+                               Scroll: [↑][↓]) */
 } KilnUiHint;               /* 40 bytes */
 
 typedef struct KilnUiWidgetsApi {
@@ -237,7 +239,8 @@ typedef struct KilnUiWidgetsApi {
     /* ---- layout, state, input ---- */
 
     /* place: the next widget of this service fills this rectangle (screen pixels) instead of going at the cursor (a
-     *   page that lays out by hand); the cursor does not move. Only for the next widget. */
+     *   page that lays out by hand); the cursor does not move. Only for the next widget, in the same window and frame (one
+     *   not used by then is dropped); outside a frame callback it does nothing. */
     void(KILN_CALL* place)(float x0, float y0, float x1, float y1);
     /* state: the widget drawn last (KilnUiWidgetState; set out->size first). INVALID_ARGUMENT: NULL or too small;
      *   UNAVAILABLE: outside a frame callback. */
@@ -254,8 +257,8 @@ typedef struct KilnUiWidgetsApi {
      *   design's 170 units, COMPACT less), < 0 the available width. CLICKED on release over it or A / Enter. */
     uint32_t(KILN_CALL* button)(KilnStr id, KilnStr label, uint32_t kind, float width_units, uint32_t flags,
                                 KilnStr error);
-    /* toggle: the game's switch art and `label` after it (empty: the state's word, "On" / "Off" in the player's
-     *   language). A click, A or Enter flips *value: CHANGED (sound TOGGLE). */
+    /* toggle: the game's switch art and `label` after it (empty: the state's word, "On" / "Off"; Kiln.Ui passes them in
+     *   the player's language). A click, A or Enter flips *value: CHANGED (sound TOGGLE). */
     uint32_t(KILN_CALL* toggle)(KilnStr id, KilnStr label, bool* value, uint32_t flags, KilnStr error);
     /* check: a check box and `label`. A click, A or Enter flips *value: CHANGED. */
     uint32_t(KILN_CALL* check)(KilnStr id, KilnStr label, bool* value, uint32_t flags, KilnStr error);
@@ -276,8 +279,9 @@ typedef struct KilnUiWidgetsApi {
     uint32_t(KILN_CALL* dropdown)(KilnStr id, KilnStr label, int32_t* index, const KilnStr* choices, uint32_t count,
                                   uint32_t flags, KilnStr error);
     /* text_field: a sunken single-line field editing `buffer` (UTF-8, NUL-terminated, `capacity` bytes with the NUL).
-     *   placeholder: shown in italics while it is empty. CHANGED per edit, SUBMITTED on Enter, CANCELLED on Esc (the
-     *   text stays); GESTURE_BEGIN / _END around an editing session (one Undo). label: drawn before it; empty: none. */
+     *   placeholder: shown in italics while it is empty. CHANGED per edit, SUBMITTED on Enter, CANCELLED on Esc / B (the
+     *   text goes back to what it was when the edit began: CHANGED too if that differs); GESTURE_BEGIN / _END around an
+     *   editing session (one Undo). label: drawn before it; empty: none. */
     uint32_t(KILN_CALL* text_field)(KilnStr id, KilnStr label, char* buffer, size_t capacity, KilnStr placeholder,
                                     uint32_t flags, KilnStr error);
     /* search: a text field with the magnifier, and an "X" inside its right end while it holds a term: one click on the
@@ -333,8 +337,11 @@ typedef struct KilnUiWidgetsApi {
     /* meter: a progress bar (the game's loading-bar art, else flat) filled to `fraction` (0..1) with `label` after it
      *   ("3 / 6"; empty: none). */
     uint32_t(KILN_CALL* meter)(KilnStr id, float fraction, KilnStr label, uint32_t flags, KilnStr error);
-    /* hint_bar: a row of hints (the shell's footer, a dialog's foot), each the last-used device's glyph and its words.
-     *   Answers the index of a hint clicked with the mouse this frame, else -1. */
+    /* hint_bar: a row of hints (the shell's footer, a dialog's foot), each the last-used device's key caps or pad glyph and its
+     *   words. At the cursor the row starts there; placed (place()), it is right-aligned in the rectangle and centred in its
+     *   height, like the game's own hint bar. A hint with an empty label belongs to the hint after it (3 units between
+     *   them instead of 26): (PREV, "") + (NEXT, "Sections") reads [Q][E] Sections, [LB][RB] Sections. Answers the index
+     *   of a hint clicked with the mouse this frame, else -1. */
     int32_t(KILN_CALL* hint_bar)(const KilnUiHint* hints, uint32_t count);
 } KilnUiWidgetsApi;
 

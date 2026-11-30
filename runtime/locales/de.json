@@ -995,6 +995,10 @@
     },
     "keys": "Tasten: Liste {open} · bestanden {pass} · Fehler {fail} · überspringen {skip} (Kiln-Menü, Tasten)"
   },
+  "widgets": {
+    "on": "An",
+    "off": "Aus"
+  },
   "talents": {
     "key": {
       "category": "Talente",

@@ -34,6 +34,8 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "list_scroll.h"
+#include "widgets.h"
 
 // ---- kiln.ui's globals the pieces under test use (ui.cpp, vk.cpp, game.cpp in the game) ----
 namespace kui {
@@ -84,6 +86,19 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
+// kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
+KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
+KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
+    if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = g_harness_input;
+    return KILN_OK;
+}
+KilnResult input_set_glyphs(uint32_t family) {  // as input.cpp's: the setting, and the family it resolves to (nothing detected)
+    if (family > KILN_UI_PAD_GLYPHS_SWITCH) return KILN_ERR_INVALID_ARGUMENT;
+    g_harness_input.glyph_setting = family;
+    g_harness_input.glyphs = wstate::resolve_glyphs(family, KILN_UI_PAD_GLYPHS_AUTO);
+    return KILN_OK;
+}
 }  // namespace kui
 
 namespace {
@@ -201,17 +216,22 @@ void frame(F scene) {
     update_textures(ImGui::GetDrawData());
 }
 
+// A scene's own art that is still loading this frame (art asked for by path, such as the hint bar's pad glyphs: the theme's
+// counts cover Kiln's names only). The scene sets it each frame; render() waits for it too.
+bool g_scene_loading = false;
+
 // Runs frames until the game data the scene uses is in (fonts, art), then the last frame into the picture.
 template <class F>
 void render(F scene) {
     const uint64_t start = kui::now_ms();
     for (int i = 0; i < 2000; ++i) {
+        g_scene_loading = false;
         frame(scene);
         KilnUiThemeStatus st{};
         st.size = sizeof st;
         T()->status(&st);
         const bool fonts = (st.game_fonts & 1) || G().fonts.empty();
-        const bool art = st.data_state == 3 || (st.art_ready + st.art_missing >= KILN_UI_ART_COUNT);
+        const bool art = st.data_state == 3 || (st.art_ready + st.art_missing >= KILN_UI_ART_COUNT && !g_scene_loading);
         if (fonts && art && i > 12) break;
         if (kui::now_ms() - start > 20000) {
             std::fprintf(stderr, "harness: game data still loading after 20 s; rendering what there is\n");
@@ -565,11 +585,16 @@ void scene_masks() {
     }
 }
 
+#include "scene_components.h"  // plate 13: kiln.ui.widgets in every state (lane B1)
+#include "scene_library.h"  // plates 01, 12, 15: kiln.ui.widgets' lists (lane B2)
+
 struct Scene {
     const char* name;
     void (*draw)();
 };
-const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks}};
+const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
+                        {"components", &scene_components}, {"hints", &scene_hints},
+                        {"library", &scene_library}, {"library-scrolled", &scene_library_scrolled}, {"library-pad", &scene_library_pad}};
 
 void setup_imgui() {
     IMGUI_CHECKVERSION();
@@ -785,6 +810,8 @@ int check() {
         std::snprintf(what, sizeof what, "game style text is the font's em (%.1f = %.1f x %.3f)", gc, gplain, gem);
         req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
     }
+    widgets_check(req);  // kiln.ui.widgets (scene_components.h)
+    fail += check_library();
     return fail;
 }
 

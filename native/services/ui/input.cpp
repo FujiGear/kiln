@@ -52,6 +52,7 @@
 #include "pad_keys.h"
 #include "safetyhook.hpp"
 #include "text_keep.h"
+#include "theme.h"
 #include "ui.h"
 #include "raw_input_source.h"
 #include "wndproc_chain.h"
@@ -1387,8 +1388,13 @@ void latch_snapshot(bool pointer_moved, bool feeding) {
     f.detected = KILN_UI_PAD_GLYPHS_AUTO;  // the game's own controllerButtonStyle is not read yet (input_device.h)
     f.flags = KILN_UI_INPUT_LIVE | (connected ? KILN_UI_INPUT_PAD_CONNECTED : 0u) |
               (pointer_moved ? KILN_UI_INPUT_POINTER_MOVED : 0u) | (g_text_input.load() ? KILN_UI_INPUT_TEXT_ACTIVE : 0u);
-    std::lock_guard<std::mutex> lk(g_snap_mu);
-    kui::device::fill(f, &g_snap);
+    uint32_t family = KILN_UI_PAD_GLYPHS_XBOX;
+    {
+        std::lock_guard<std::mutex> lk(g_snap_mu);
+        kui::device::fill(f, &g_snap);
+        family = g_snap.glyphs;
+    }
+    kui::theme_set_pad_family(family);  // kiln.ui.theme's CURRENT pad glyph family follows the snapshot's (theme.h)
 }
 
 }  // namespace

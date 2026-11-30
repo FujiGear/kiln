@@ -21,7 +21,7 @@ internal static unsafe class Program
         {
             if (level >= LogLevel.Warn) Console.Error.WriteLine($"[{level}] {text}");
         }
-        public nint Service(string name, uint minVersion) => name == "kiln.ui" && minVersion <= 4 ? table : 0;
+        public nint Service(string name, uint minVersion) => name == "kiln.ui" && minVersion <= 4 ? table : Plates.Service(name, minVersion);
     }
 
     private static delegate* unmanaged[Cdecl]<int, int, float, byte*, byte*, nint> _open;
@@ -97,6 +97,8 @@ internal static unsafe class Program
         ((delegate* unmanaged[Cdecl]<uint, void>)NativeLibrary.GetExport(lib, "kiln_preview_game_language"))(gameLanguage);
         _atlas = (delegate* unmanaged[Cdecl]<int*, int*, int*, int*, void>)NativeLibrary.GetExport(lib, "kiln_preview_atlas");
         if (locales is not null) KilnText.Directory = Path.GetFullPath(locales);
+        var plates = Arg("--plates");  // plates.json: the design's plates (Plates.cs), with the theme's game data or placeholders
+        if (plates is not null) Plates.Prepare(lib, Arg("--theme-data"));
         nint table;
         var fontBytes = System.Text.Encoding.UTF8.GetBytes((font ?? "") + "\0");
         fixed (byte* f = fontBytes) table = _open(w, h, scale, font is null ? null : f, null);
@@ -109,6 +111,8 @@ internal static unsafe class Program
         UiEngine.EnsureStarted();
         Samples.RegisterExtras();
 
+        if (plates is not null) return Plates.Run(plates, outDir, w, h, only, Arg("--run-id"), Arg("--glyphs"));
+        Plates.SetInput(lib, Arg("--glyphs") ?? "keyboard");
         if (only is "checks") return RenderChecks(outDir, suffix, w, h);
         if (args.Contains("--check-z")) return CheckZ(lib, Path.Combine(work, "check-z"));
         if (args.Contains("--check-text"))
@@ -356,7 +360,7 @@ internal static unsafe class Program
     }
 
     // PNG: RGB, one IDAT (zlib from .NET), CRCs.
-    private static void WritePng(string path, byte* rgba, int w, int h)
+    internal static void WritePng(string path, byte* rgba, int w, int h)
     {
         var raw = new byte[(w * 3 + 1) * h];
         for (var y = 0; y < h; y++)
