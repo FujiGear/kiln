@@ -14,7 +14,7 @@
 //
 // Locking: g_mutex serialises every mutation (install, revoke, rebuild, map). Dispatch never takes it: it reads cells,
 // Link fields that never change after publication, the atomic `live` flag and `handle` (relaxed: a plain load), and
-// counts calls in the calling thread's own table (no shared cache line).
+// counts calls in the calling thread's own table. Handler-exclusive timing uses shared relaxed counters per (target, owner).
 //
 // Link slots: a revoked link is never freed (a call in flight may still be inside it, and a raw link's continuation may
 // be held forever), but it leaves its target's chain order: Target::order holds the live links only, Target::dead the
@@ -80,6 +80,17 @@ constexpr size_t kFootprint = 16;  // bytes of the target compared/recorded for 
 // A Link is created once and never freed: its stubs, cells and this record outlive the handler's owner, so a stale
 // caller (a revoked link's continuation, a dispatch racing a revoke) always lands on valid memory.
 struct Target;
+struct HandlerAccount {
+    Target* target = nullptr;
+    std::string mod, hook;  // cached owner id and installed hook name, retained after the owner/links leave
+    timing::Counter counter;
+};
+struct TscClock {
+    static uint64_t now() { return __rdtsc(); }
+};
+using HandlerTimer = timing::Scope<TscClock>;
+using HandlerPause = timing::Pause<TscClock>;
+
 struct Link {
     std::atomic<KilnHandle> handle{0};       // changes when the link is revived (an old handle must not revoke it)
     KilnOwner owner = 0;
@@ -91,6 +102,7 @@ struct Link {
     Kind kind = Kind::Raw;
     std::atomic<bool> live{true};
     Target* target = nullptr;
+    timing::Counter* handler_time = nullptr;  // shared by this target's links with the same owner
     uint32_t slot = 0;
     void* fn = nullptr;
     void* user = nullptr;
@@ -125,6 +137,7 @@ struct Target {
     uintptr_t trampoline = 0;
     std::vector<Link*> order;                // the live links in chain order (what the map, stats and lookups walk)
     std::vector<Link*> dead;                 // revoked links: never freed, their cells still forward (rebuild only)
+    std::map<KilnOwner, std::unique_ptr<HandlerAccount>> handler_accounts;
     std::string label_cache;
     std::string symbol;                      // sigdb name of addr, cached (refreshed when symbol_gen changes)
     uint64_t symbol_gen = ~uint64_t{0};
@@ -171,6 +184,11 @@ struct State {
     uint32_t next_link = 0;  // index into links
 
     std::atomic<Link*> links[kMaxLinks];
+    // Append-only and published by count's release store, before a handler can enter the new link. Readers of a
+    // numeric snapshot never take mutex. At most one account per non-raw link ever created; no additional limit.
+    HandlerAccount* timing_accounts[kMaxLinks] = {};
+    std::atomic<size_t> timing_count{0};
+    double handler_ms_per_tick = 0;  // calibrated once before ready, not QPC frequency (QPC and RDTSC have different units)
     std::vector<MapExtension> extensions;
     bool warned_75 = false, warned_full = false;  // link-slot use (one warning each)
     uint64_t symbol_gen = 0;                      // bumped by refresh_symbols()
@@ -1338,6 +1356,20 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
         made->user = user;
         made->arg_count = arg_count;
         made->sret_size = sret_size;
+        if (kind != Kind::Raw) {
+            auto& account = t->handler_accounts[owner];
+            if (!account) {
+                auto next = std::make_unique<HandlerAccount>();
+                next->target = t;
+                next->mod = owner_name;
+                next->hook = label;
+                account = std::move(next);
+                const size_t n = s.timing_count.load(std::memory_order_relaxed);
+                s.timing_accounts[n] = account.get();
+                s.timing_count.store(n + 1, std::memory_order_release);
+            }
+            made->handler_time = &account->counter;
+        }
         index = s.next_link;
     }
     // ---- from here nothing fails before the publish ----
@@ -1452,6 +1484,21 @@ const char* kind_name(Kind k) {
     return "?";
 }
 
+// Same calibration technique as kiln.creatures' job timer: sample RDTSC against QPC once over at least 10 ms.
+// Those services' calibrations live in their own DLLs; core cannot use their private state. QPF alone cannot convert
+// RDTSC deltas (Windows commonly reports 10 MHz for QPC, independently of the CPU's invariant TSC frequency).
+double calibrate_handler_ticks() {
+    LARGE_INTEGER freq{}, begin{}, end{};
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0 || !QueryPerformanceCounter(&begin)) return 0;
+    const uint64_t start = __rdtsc();
+    do {
+        if (!QueryPerformanceCounter(&end)) return 0;
+    } while (end.QuadPart - begin.QuadPart < std::max<LONGLONG>(1, freq.QuadPart / 100));
+    const uint64_t ticks = __rdtsc() - start;
+    return ticks ? (static_cast<double>(end.QuadPart - begin.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart)) /
+                       static_cast<double>(ticks) : 0;
+}
+
 bool init(const Env& env) {
     State& s = S();
     if (s.ready) return true;
@@ -1470,11 +1517,33 @@ bool init(const Env& env) {
     s.cell_mid = alloc_cells(1, reinterpret_cast<uintptr_t>(&kiln_hk_mid));
     s.cell_typed = alloc_cells(1, reinterpret_cast<uintptr_t>(&kiln_hk_typed));
     if (!s.cell_slow || !s.cell_structured || !s.cell_mid || !s.cell_typed) return false;
+    s.handler_ms_per_tick = calibrate_handler_ticks();
     s.ready = true;
     return true;
 }
 
 bool ready() { return S().ready; }
+
+void timing_snapshot(timing::Snapshot& out) {
+    State& s = S();
+    const size_t count = s.timing_count.load(std::memory_order_acquire);
+    timing::snapshot(out, count, [&](size_t i) { return s.timing_accounts[i]->counter.read(); });
+}
+
+std::vector<timing::SlowHook> slow_handlers(const timing::Snapshot& before, float step_ms) {
+    if (!(step_ms > timing::kSlowStepMs)) return {};  // no lock, names or sorting on a normal step
+    timing::Snapshot end;
+    timing_snapshot(end);  // close the interval before any metadata lookup, lock wait or sorting
+    State& s = S();
+    std::lock_guard lock(s.mutex);  // target_symbol can refresh the registry's string caches
+    return timing::slow_hooks(step_ms, before, end.size(),
+        [&](size_t i) { return end[i]; },
+        [&](size_t i) {
+            const auto& a = *s.timing_accounts[i];
+            const std::string& symbol = target_symbol(*a.target);
+            return timing::Identity{a.target->slot, symbol.empty() ? a.hook : symbol, a.mod};
+        }, s.handler_ms_per_tick);
+}
 
 KilnResult install_raw(KilnOwner owner, uintptr_t target, const Order& order, void* fn, void** original,
                        KilnHandle* out) {
@@ -1524,6 +1593,7 @@ struct Frame {
 };
 
 uintptr_t run_rest(Frame* f) {
+    HandlerPause pause;
     f->in_original = true;
     f->called = true;
     const uintptr_t* a = f->args;
@@ -1560,6 +1630,7 @@ extern "C" uintptr_t kiln_hk_structured_dispatch(const uintptr_t* regs, const ui
         c.hook = link->h();
         for (int i = 0; i < 4; ++i) c.args[i] = f.args[i];
         c.reserved = &f;
+        HandlerTimer timer(*link->handler_time);
         ok = kiln::hooks::seh::call_detour(reinterpret_cast<KilnDetourFn>(link->fn), &c, link->user, &ret, &code,
                                            &f.in_original);
     } else {
@@ -1570,6 +1641,7 @@ extern "C" uintptr_t kiln_hk_structured_dispatch(const uintptr_t* regs, const ui
         for (int i = 0; i < 12; ++i) c.args[i] = f.args[i];
         c.caller = f.caller;
         c.reserved = &f;
+        HandlerTimer timer(*link->handler_time);
         ok = kiln::hooks::seh::call_detour2(reinterpret_cast<KilnDetourFn2>(link->fn), &c, link->user, &ret, &code,
                                             &f.in_original);
     }
@@ -1598,6 +1670,7 @@ struct TypedState : TypedResult {
 };
 
 void typed_rest(KilnCallFrame* frame, TypedState* st) {
+    HandlerPause pause;
     st->original(*frame, [&] {
         st->in_original = true;
         kiln_hk_call_frame(st->link->cont, frame, st->link->arg_count);
@@ -1638,8 +1711,12 @@ extern "C" void kiln_hk_typed_dispatch(KilnCallFrame* frame, void* lp) {
     frame->reserved = reinterpret_cast<uint64_t>(&st);
     uintptr_t verdict = KILN_TYPED_CONTINUE;
     unsigned long code = 0;
-    const bool ok = kiln::hooks::seh::call_typed(reinterpret_cast<KilnTypedFn>(link->fn), frame, link->user, &verdict,
-                                                 &code, &st.in_original);
+    bool ok;
+    {
+        HandlerTimer timer(*link->handler_time);
+        ok = kiln::hooks::seh::call_typed(reinterpret_cast<KilnTypedFn>(link->fn), frame, link->user, &verdict,
+                                         &code, &st.in_original);
+    }
     frame->reserved = 0;  // the state dies with this function: a frame pointer kept by the handler finds nothing
     if (!ok) {
         link->live.store(false, std::memory_order_release);
@@ -1665,7 +1742,12 @@ extern "C" void kiln_hk_mid_dispatch(void* ctx, void* lp) {
     if (Block* b = current_block())  // this thread's own count (no read-modify-write on a shared line)
         b->mid_calls.store(b->mid_calls.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     unsigned long code = 0;
-    if (!kiln::hooks::seh::call_mid(reinterpret_cast<KilnMidFn>(link->fn), regs, link->user, &code)) {
+    bool ok;
+    {
+        HandlerTimer timer(*link->handler_time);
+        ok = kiln::hooks::seh::call_mid(reinterpret_cast<KilnMidFn>(link->fn), regs, link->user, &code);
+    }
+    if (!ok) {
         link->live.store(false, std::memory_order_release);
         link->target->dirty.store(true, std::memory_order_release);
         kiln::hooks::code::registry().note_chain_fault();
