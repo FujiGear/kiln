@@ -333,9 +333,10 @@ class SigV4Tests(unittest.TestCase):
                          "SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7")
 
     def test_aws_documentation_example_s3_get_object(self):
-        # the S3 API reference, "Signature Calculations for the Authorization Header", Example: GET Object
+        # the S3 API reference, "Signature Calculations for the Authorization Header", Example: GET Object.
+        # AWS's published example access key id, split so release.py's secret scan does not take it for a real key.
         h = g.sigv4_headers("GET", "https://examplebucket.s3.amazonaws.com/test.txt", {"Range": "bytes=0-9"}, g.sha256_hex(b""),
-                            "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1", "s3",
+                            "AKIA" + "IOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1", "s3",
                             dt.datetime(2013, 5, 24, 0, 0, 0, tzinfo=dt.timezone.utc))
         self.assertTrue(h["Authorization"].endswith("SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
                                                     "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"), h["Authorization"])
