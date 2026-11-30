@@ -474,6 +474,120 @@
       "saved": "Kiln's own menus and messages; mods' texts follow the game's language. Saved in kiln/kiln.json (\"ui\"), as the launcher's Settings show."
     }
   },
+  "settingspage": {
+    "title": "Settings",
+    "title_short": "Settings",
+    "search": "Search Kiln or a mod",
+    "group": {
+      "kiln": "Kiln preferences",
+      "mods": "Mod settings"
+    },
+    "count": {
+      "one": "{count} setting",
+      "other": "{count} settings"
+    },
+    "count_page": "Its own settings page",
+    "count_actions": "Actions",
+    "marker": {
+      "restart": "Needs restart",
+      "modified": "Modified"
+    },
+    "empty": {
+      "title": "No matching settings",
+      "hint": "Try another mod name.",
+      "clear": "Clear search"
+    },
+    "on": "On",
+    "off": "Off",
+    "general": "General",
+    "now": "Now",
+    "applies_next": "Applies at the next launch",
+    "actions": "{mod} actions",
+    "undo": "Undo",
+    "reset": {
+      "button": "Reset to defaults",
+      "ask": {
+        "one": "Reset {count} setting to its default?",
+        "other": "Reset {count} settings to their defaults?"
+      },
+      "keep": "Keep settings",
+      "confirm": "Reset"
+    },
+    "locked": {
+      "server": "Server-locked",
+      "server_config": "The server's setting while you are connected"
+    },
+    "who": {
+      "player": "Player",
+      "host": "World host",
+      "server": "Server host",
+      "game": "The game"
+    },
+    "when": {
+      "now": "Immediately",
+      "next_launch": "Next launch"
+    },
+    "inspector": {
+      "caption": "Setting details",
+      "none": "This mod has no settings of its own here: its page and its actions follow.",
+      "value": "Value",
+      "scope": "Scope",
+      "current": "Current",
+      "default": "Default",
+      "range": "Range",
+      "increment": "Increment",
+      "choices": "Choices",
+      "format": "Format",
+      "changed_by": "Changed by",
+      "takes_effect": "Takes effect",
+      "active": "Active this session · {value}",
+      "soft_min": "(lower values can be typed)",
+      "soft_max": "(higher values can be typed)",
+      "soft_both": "(other values can be typed)",
+      "exact": "Exact value",
+      "exact_refused": "Not a value this setting takes.",
+      "raw": "# Show raw ID"
+    },
+    "kiln": {
+      "name": "Kiln",
+      "appearance": "Appearance",
+      "look": "Look",
+      "look_about": "The look of mods' windows in Kiln's UI: the game's own, the game's look translucent, Kiln's classic ember look, or a look a mod offers.",
+      "background": "Background opacity",
+      "background_about": "How solid the background of a translucent window is.",
+      "opacity": "Opacity",
+      "opacity_about": "How opaque Kiln's windows are, text included.",
+      "size": "Size",
+      "size_about": "The size of Kiln's UI, on top of the game's own UI scale. Applies when you let go of the slider.",
+      "text_scale": "Text size",
+      "text_scale_about": "The size of the text in Kiln's menus and windows: rows grow with it, and the lists keep scrolling.",
+      "blur": "Blur behind menus",
+      "blur_about": "What happens to the world behind Kiln's menu and its windows: blurred and dimmed like behind the game's own menus, only dimmed, or a plain dark layer.",
+      "blur_on": "On",
+      "blur_dim": "Dim only",
+      "blur_off": "Off",
+      "feedback": "Sound, motion and controller",
+      "sounds": "Interface sounds",
+      "sounds_about": "The game's own menu sounds when you move between Kiln's controls and change them.",
+      "reduced_motion": "Reduced motion",
+      "reduced_motion_about": "Panels open and notices show at once, without sliding or fading.",
+      "glyphs": "Controller glyphs",
+      "glyphs_about": "The button symbols hints show for a controller. Automatic follows the controller in use; choose one when a generic adapter shows the wrong ones.",
+      "glyph": {
+        "auto": "Automatic",
+        "xbox": "Xbox",
+        "playstation": "PlayStation",
+        "switch": "Nintendo Switch"
+      },
+      "language_caption": "Language",
+      "language": "Language"
+    },
+    "graphics": {
+      "name": "Graphics",
+      "preset_default": "Default",
+      "render_scale": "Render scale"
+    }
+  },
   "set": {
     "about": "SET Mod Settings, Compatibility, Entities, Hooks, Bindings, Console and local support report.",
     "unavailable": "SET tools are unavailable (kiln-set is not running).",

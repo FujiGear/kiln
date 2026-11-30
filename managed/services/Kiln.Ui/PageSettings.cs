@@ -1,0 +1,756 @@
+// SPDX-License-Identifier: MIT
+// The Kiln shell's Settings section (the in-game UI redesign, 0.2.0-dev.32.2, lane C3; DESIGN.md "Settings and actions",
+// "Controller and feedback"; plates 02, 16, 17, 08; the mock's settings.js and style.css as the pixel reference):
+//  - the directory (route ""): the SETTINGS title, the search box with its clear X (Ctrl+F, Y / Triangle), "Kiln preferences"
+//    (Kiln, Graphics) and "Mod settings" (each mod with settings, by name, in the scroll list), each row with its icon, name,
+//    setting count and its Modified / Needs restart badge; a row opens the owner's form;
+//  - an owner's form (route "owner:<id>"): "‹ Settings" back, the owner's name, its fields by section as visual pickers
+//    (toggle, slider with wheel steps and a typed value, drop-down, text), applied as they change (no Apply button), the
+//    mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo (the owner's last
+//    change) and Reset to defaults (asked first, kept locked values, undoable) pinned under it, and the inspector beside it
+//    (SettingsInspector.cs) explaining the field focused or pointed at.
+// Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
+// game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
+// KilnSettingsPage.cs. Render thread.
+using System.Reflection;
+
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface
+
+namespace Kiln;
+
+internal static partial class KilnShell
+{
+    static partial void SettingsPage(ref IKilnPage? page) => page = new PageSettings();
+}
+
+/// <summary>The Settings section: the directory of owners and an owner's form with the inspector.</summary>
+internal sealed partial class PageSettings : IKilnPage
+{
+    // the design's sizes, UI units (style.css: .directory, .ownerrow, .settingrow, .backline, .panelhead, .actions)
+    internal const float DirectoryWidth = 1120, RowUnits = 82, FieldRow = 78, BarHeight = 84;
+    // the form's share of the work area beside the inspector (style.css .form-split: 1.5fr 0.86fr)
+    internal const float FormShare = 1.5f / (1.5f + 0.86f);
+
+    private readonly SettingsEditor _editor = new();
+    private readonly SettingsOwners.Target _target = new();
+    private readonly SettingsInspector _inspector = new();
+    private readonly UiScrollList _list = new();
+    private string _query = "";
+    private List<SettingsOwner>? _owners;
+    private double _ownersAt = double.NegativeInfinity;
+    private string _route = "";
+    private string? _inspected, _lastFocus, _lastHover;
+    private bool _confirmReset;
+    private int _confirmCount;
+
+    /// <summary>Tests and the preview: the field inspected first on an owner's form (null: its first field).</summary>
+    internal string? Inspected
+    {
+        get => _inspected;
+        set => _inspected = value;
+    }
+
+    /// <summary>The directory's search term.</summary>
+    internal string Query
+    {
+        get => _query;
+        set => _query = value ?? "";
+    }
+
+    /// <summary>The form's live-apply model (tests).</summary>
+    internal SettingsEditor Editor => _editor;
+
+    public ShellSection Section => ShellSection.Settings;
+
+    public int Badge => 0;
+
+    /// <summary>The owner a route shows, or null for the directory.</summary>
+    internal static string? OwnerOf(string route) => route.StartsWith("owner:", StringComparison.Ordinal) ? route[6..] : null;
+
+    public void Draw(UiDraw ui, ShellPageContext ctx)
+    {
+        if (!UiWidgets.Available)
+        {
+            ShellLegacyPages.For(ShellSection.Settings).Draw(ui, ctx);  // an older kiln-ui.dll: today's page
+            return;
+        }
+        if (ctx.Entry == ShellEntry.Reselected && ctx.Route.Length > 0) ctx.PopToRoot();
+        if (ctx.Route != _route)
+        {
+            _editor.Flush(_target, ctx.NowMs);  // a gesture left behind applies before the page changes
+            _route = ctx.Route;
+            _confirmReset = false;
+            _lastFocus = _lastHover = null;
+            if (OwnerOf(_route) is null) _inspected = null;
+        }
+        var t = UiGameLook.Tokens;
+        if (OwnerOf(ctx.Route) is { } id && SettingsOwners.Source(id) is { } src) DrawForm(ui, ctx, t, id, src);
+        else
+        {
+            if (ctx.Route.Length > 0) ctx.PopToRoot();  // the owner went away (its mod unloaded)
+            DrawDirectory(ui, ctx, t);
+        }
+    }
+
+    public bool Back(ShellPageContext ctx)
+    {
+        if (_confirmReset)
+        {
+            _confirmReset = false;  // the safe choice: keep the settings
+            return true;
+        }
+        _editor.Flush(_target, ctx.NowMs);
+        return false;  // the shell pops the form (the directory, the owner's row focused) or leaves the section
+    }
+
+    public void Hints(ShellHintList hints, ShellPageContext ctx)
+    {
+        if (OwnerOf(ctx.Route) is null) hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
+    }
+
+    public bool Open(string target, ShellPageContext ctx)
+    {
+        if (!target.StartsWith("owner:", StringComparison.Ordinal)) return false;
+        var id = target[6..];
+        if (SettingsOwners.Source(id) is null) return false;
+        if (OwnerOf(ctx.Route) == id) return true;
+        if (ctx.Route.Length > 0) ctx.PopToRoot();
+        ctx.Focused(RowKey(id));  // Back from the form comes to this row
+        ctx.Push("owner:" + id);
+        return true;
+    }
+
+    private static string RowKey(string ownerId) => "owner:" + ownerId;
+    private static string FieldKey(string key) => "field:" + key;
+
+    // ---- the directory (plate 02) ----
+
+    private List<SettingsOwner> Owners(double nowMs)
+    {
+        // what a row shows (counts, markers) is read twice a second: a config's entries are rebuilt on each read
+        if (_owners is null || nowMs - _ownersAt > 500 || nowMs < _ownersAt)
+        {
+            _owners = SettingsOwners.All();
+            _ownersAt = nowMs;
+        }
+        return _owners;
+    }
+
+    private void DrawDirectory(UiDraw ui, ShellPageContext ctx, UiTokens t)
+    {
+        var s = ctx.Scale;
+        var c = ctx.Content;
+        var pw = Math.Min(c.Width, DirectoryWidth * s);
+        SettingsDraw.MoveTo(ui, c.X + (c.Width - pw) / 2, c.Y);
+        if (!ui.BeginGamePanel("kiln.settings.directory", UiPanelStyle.Book, pw / s, c.Height / s)) return;
+        try
+        {
+            var p = ui.Cursor;
+            float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
+            SettingsDraw.Text(ui, t, px + 33 * s, py + 31 * s, KilnText.T("settingspage.title"), GameTextStyle.UiScreenTitle);
+
+            var wantSearch = ctx.WantsFocus("search");
+            if (wantSearch) ui.FocusKeyboardHere();
+            ui.PlaceNextWidget(px + 31 * s, py + 108 * s, pr - 31 * s, py + 155 * s);
+            if (ui.SearchField("##kiln.settings.search", ref _query, KilnText.T("settingspage.search"))) _list.ScrollToTop();
+            var search = ui.LastWidget;
+            if (search.Active) ctx.HoldKeys();
+            if (search.Focused) ctx.Focused("search");
+
+            var (kiln, mods) = SettingsDirectory.Filter(Owners(ctx.NowMs), _query);
+            float x0 = px + 34 * s, x1 = pr - 34 * s, y = py + 178 * s;
+            var wanted = ctx.Nav.FocusWanted;
+            var first = kiln.Count > 0 ? kiln[0].Id : mods.Count > 0 ? mods[0].Id : null;
+            var defaultFocus = ctx.WantsDefaultFocus();
+            if (kiln.Count + mods.Count == 0)
+            {
+                Empty(ui, ctx, t, x0, y + 40 * s, x1);
+                return;
+            }
+            if (kiln.Count > 0)
+            {
+                ui.PlaceNextWidget(x0, y, x1, y + 24 * s);
+                ui.SectionDivider(KilnText.T("settingspage.group.kiln"));
+                y += 30 * s;
+                foreach (var o in kiln)
+                {
+                    ui.PlaceNextWidget(x0, y, x1, y + RowUnits * s);
+                    OwnerRow(ui, ctx, o, false, defaultFocus && o.Id == first);
+                    y += RowUnits * s;
+                }
+                y += 24 * s;
+            }
+            if (mods.Count == 0) return;
+            ui.PlaceNextWidget(x0, y, x1, y + 24 * s);
+            ui.SectionDivider(KilnText.T("settingspage.group.mods"));
+            y += 30 * s;
+            // a row asked for focus (Back from its form) that the list does not show: select it and bring it into view
+            if (wanted is { Length: > 0 } && wanted.StartsWith("owner:", StringComparison.Ordinal))
+            {
+                var at = mods.ToList().FindIndex(o => RowKey(o.Id) == wanted);
+                if (at >= 0 && !_list.FullyVisible.Contains(at))
+                {
+                    _list.Selected = at;
+                    _list.Reveal();
+                }
+            }
+            SettingsDraw.MoveTo(ui, x0, y);
+            if (!ui.BeginChild("kiln.settings.mods", x1 - x0, Math.Max(RowUnits * s, pb - 20 * s - y), UiChildFlags.NavFlattened,
+                    UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
+            {
+                ui.EndChild();
+                return;
+            }
+            try
+            {
+                if (_list.Begin(ui, "kiln.settings.mods", mods.Count, RowUnits))
+                {
+                    foreach (var i in _list.Visible)
+                        OwnerRow(ui, ctx, mods[i], i == _list.Selected, defaultFocus && mods[i].Id == first, i);
+                    _list.End();
+                }
+            }
+            finally
+            {
+                ui.EndChild();
+            }
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
+    }
+
+    private void OwnerRow(UiDraw ui, ShellPageContext ctx, SettingsOwner o, bool selected, bool defaultFocus, int index = -1)
+    {
+        var key = RowKey(o.Id);
+        if (ctx.WantsFocus(key) || defaultFocus) ui.FocusKeyboardHere();
+        var marker = o.Marker;
+        var row = new UiRowContent
+        {
+            Title = o.Name,
+            Subtitle = o.Fields.Count > 0 ? KilnText.Plural("settingspage.count", o.Fields.Count)
+                : KilnText.T(o.HasActions && !o.HasPage ? "settingspage.count_actions" : "settingspage.count_page"),
+            Badge = marker switch
+            {
+                SettingsMarker.NeedsRestart => KilnText.T("settingspage.marker.restart"),
+                SettingsMarker.Modified => KilnText.T("settingspage.marker.modified"),
+                _ => null,
+            },
+            Tone = marker == SettingsMarker.NeedsRestart ? UiTone.Warn : UiTone.Info,
+            Icon = SettingsIcons.Of(o),
+            Chevron = true,
+        };
+        var clicked = ui.ListRow("##" + key, row, new UiWidgetOptions { Selected = selected });
+        var st = ui.LastWidget;
+        if (st.Focused) ctx.Focused(key);
+        if (!clicked) return;
+        if (index >= 0) _list.Selected = index;
+        ctx.Focused(key);  // Back from the form focuses this row again
+        ctx.Push("owner:" + o.Id);
+        UiGameLook.PlaySound(UiSound.Open);
+    }
+
+    private void Empty(UiDraw ui, ShellPageContext ctx, UiTokens t, float x0, float y, float x1)
+    {
+        var s = ctx.Scale;
+        var cx = (x0 + x1) / 2;
+        SettingsDraw.Text(ui, t, cx, y, KilnText.T("settingspage.empty.title"), GameTextStyle.UiSubsection, align: TextAlign.Center);
+        SettingsDraw.Text(ui, t, cx, y + 44 * s, KilnText.T("settingspage.empty.hint"), GameTextStyle.UiBody, UiToken.Sub, TextAlign.Center);
+        SettingsDraw.MoveTo(ui, cx - 100 * s, y + 92 * s);
+        if (ui.ActionButton(KilnText.T("settingspage.empty.clear"), UiButtonKind.Secondary, new UiWidgetOptions { Width = 200 }))
+        {
+            _query = "";
+            _list.ScrollToTop();
+            ctx.Focused("search");
+        }
+    }
+
+    // ---- an owner's form (plates 16, 17) ----
+
+    private void DrawForm(UiDraw ui, ShellPageContext ctx, UiTokens t, string id, ISettingsSource src)
+    {
+        var owner = src.Owner();
+        var s = ctx.Scale;
+        var c = ctx.Content;
+        var gutter = t.Metric(UiMetric.Gutter) * s;
+        var formW = MathF.Round((c.Width - gutter) * FormShare);
+        if (_inspected is null || owner.Fields.All(f => f.Key != _inspected)) _inspected = owner.Fields.Count > 0 ? owner.Fields[0].Key : null;
+
+        SettingsDraw.MoveTo(ui, c.X, c.Y);
+        if (ui.BeginGamePanel("kiln.settings.form", UiPanelStyle.Book, formW / s, c.Height / s))
+        {
+            try
+            {
+                using (ui.Id("kiln.settings.form." + id)) FormPanel(ui, ctx, t, owner, src);
+            }
+            finally
+            {
+                ui.EndGamePanel();
+            }
+        }
+        var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
+        SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
+        _inspector.Draw(ui, ctx, t, owner, field, field is null ? null : _editor.Shown(owner.Id, field), (key, value) =>
+        {
+            if (owner.Fields.FirstOrDefault(f => f.Key == key) is { } f) _editor.Change(_target, owner.Id, f, value, false, ctx.NowMs);
+        }, src.Typed, (c.Width - formW - gutter) / s, c.Height / s);
+    }
+
+    private void FormPanel(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src)
+    {
+        var s = ctx.Scale;
+        var p = ui.Cursor;
+        float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
+
+        // "‹ Settings": back to the directory (Back does the same)
+        var back = "‹  " + KilnText.T("settingspage.title_short");
+        var (bw, bh) = SettingsDraw.Measure(ui, t, back, GameTextStyle.UiControl);
+        if (ctx.WantsFocus("back")) ui.FocusKeyboardHere();
+        SettingsDraw.MoveTo(ui, px + 24 * s, py + 22 * s);
+        if (ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s))
+        {
+            ctx.PopToRoot();
+            UiGameLook.PlaySound(UiSound.Back);
+        }
+        var backItem = ui.LastItem;
+        if (backItem.Focused) ctx.Focused("back");
+        SettingsDraw.Text(ui, t, px + 32 * s, py + 26 * s, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
+        SettingsDraw.Text(ui, t, px + 33 * s, py + 66 * s, owner.Name, GameTextStyle.UiScreenTitle);
+
+        // the fields, in a region of their own that scrolls; the bar stays under it
+        var barY = pb - BarHeight * s;
+        var bodyY = py + 137 * s;
+        SettingsDraw.MoveTo(ui, px + 20 * s, bodyY);
+        if (ui.BeginChild("kiln.settings.body", pr - px - 40 * s, Math.Max(FieldRow * s, barY - 8 * s - bodyY), UiChildFlags.NavFlattened,
+                UiWindowFlags.NoBackground))
+        {
+            try
+            {
+                Body(ui, ctx, t, owner, src);
+            }
+            finally
+            {
+                ui.EndChild();
+            }
+        }
+        Bar(ui, ctx, t, owner, px, pr, barY);
+    }
+
+    private void Body(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, ISettingsSource src)
+    {
+        var s = ctx.Scale;
+        var b = ui.Cursor;
+        var pad = 12 * s;  // the inspected band reaches this far past the text (style.css .fieldwrap)
+        float x0 = b.ScreenX + pad, x1 = b.WindowX + b.WindowWidth - pad - (b.ScrollMaxY > 0 ? 16 * s : 0);
+        float clipY0 = b.WindowY, clipY1 = b.WindowY + b.WindowHeight;
+        var pointer = ui.Pointer;
+        var pointerIn = pointer is { } pp && pp.X >= b.WindowX && pp.X < b.WindowX + b.WindowWidth && pp.Y >= clipY0 && pp.Y < clipY1;
+        string? section = null;
+        var firstSection = true;
+        string? focusedNow = null, hoveredNow = null;
+        var defaultFocus = ctx.WantsDefaultFocus();
+        var firstEditable = owner.Fields.FirstOrDefault(f => f.Editable)?.Key;
+        foreach (var f in owner.Fields)
+        {
+            if (f.Section is { } sec && sec != section)
+            {
+                section = sec;
+                var h = (firstSection ? 28 : 38) * s;
+                var cy = ui.Cursor.ScreenY + h - 13 * s;
+                ui.PlaceNextWidget(x0, cy - 11 * s, x1, cy + 11 * s);
+                ui.SectionDivider(sec);
+                ui.Space(1, h);
+            }
+            firstSection = false;
+            var top = ui.Cursor;
+            var y = top.ScreenY;
+            var rowH = FieldRow * s + (f.Error is not null ? 22 * s : 0);
+            if (f.Key == _inspected)
+            {
+                ui.DrawRect(UiLayer.Window, x0 - pad, y, x1 + pad, y + rowH, t[UiToken.Selected]);
+                ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
+            }
+            ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
+            var (focused, hovered) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, FieldRow * s,
+                defaultFocus && f.Key == firstEditable);
+            if (focused) focusedNow = f.Key;
+            if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
+            ui.SetCursor(b.X, top.Y);  // the row's own place (its pickers were placed by hand), then under it
+            ui.Space(1, rowH);
+        }
+        // the inspector follows the last move: the focus moving to a field, or the pointer coming onto a row
+        if (focusedNow is not null && focusedNow != _lastFocus) _inspected = focusedNow;
+        else if (hoveredNow is not null && hoveredNow != _lastHover) _inspected = hoveredNow;
+        _lastFocus = focusedNow;
+        _lastHover = hoveredNow;
+
+        // the mod's own pages, drawn by the mod (in the game look's colours, font and frame)
+        if (owner.HasPage && owner.ModId is { } pageMod)
+        {
+            ui.Space(1, 24 * s);
+            using (ui.TokenLook()) UiEngine.DrawConfigPages(ui, pageMod);
+        }
+        if (owner.Kind == SettingsOwnerKind.Mod && owner.ModId is { } mod) Actions(ui, ctx, t, owner, mod, x0, x1);
+        if (src.Notes() is { Count: > 0 } notes)
+        {
+            ui.Space(1, 24 * s);
+            SettingsDraw.MoveTo(ui, x0, ui.Cursor.ScreenY);
+            ui.SectionDivider(KilnText.T("settingspage.now"));
+            foreach (var line in notes) SettingsDraw.Paragraph(ui, t, line, GameTextStyle.UiSecondary, UiToken.Sub, x0, x1 - x0);
+        }
+        ui.Space(1, 16 * s);
+    }
+
+    // One field's row: its name (and under it its note: Needs restart, why it is locked, a refusal), its picker on the right.
+    // Answers whether its picker has the focus and whether the pointer is on it.
+    private (bool Focused, bool Hovered) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
+        float x0, float y, float x1, float h, bool defaultFocus)
+    {
+        var s = ctx.Scale;
+        var shown = _editor.Shown(owner.Id, f);
+        string? note = f.Locked ?? (f.Error is null && f.RequiresRestart && !f.RestartPending ? KilnText.T("settingspage.applies_next") : null);
+        var labelSize = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody);
+        var hasSecond = note is not null || f.RestartPending;
+        var ly = hasSecond ? y + 12 * s : y + (h - labelSize.Height) / 2;
+        var cw = ControlWidth(f, x1 - x0) * s;
+        SettingsDraw.Text(ui, t, x0, ly, SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, x1 - x0 - cw - 24 * s), GameTextStyle.UiBody);
+        if (f.RestartPending)
+        {
+            ui.PlaceNextWidget(x0, y + 44 * s, x0 + 132 * s, y + 68 * s);
+            ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn, new UiWidgetOptions { Compact = true });
+        }
+        else if (note is not null) SettingsDraw.Text(ui, t, x0, y + 44 * s, note, GameTextStyle.UiSecondary, UiToken.Sub);
+        if (f.Error is { } err) SettingsDraw.Text(ui, t, x0, y + h - 2 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
+
+        var key = FieldKey(f.Key);
+        if (ctx.WantsFocus(key) || defaultFocus) ui.FocusKeyboardHere();
+        var ch = ControlHeight(f) * s;
+        float cx0 = x1 - cw, cy0 = y + (h - ch) / 2, cx1 = x1, cy1 = cy0 + ch;
+        var id = "##" + f.Key;
+        if (!f.Editable)
+        {
+            // a locked value: read, never changed here; still focusable so the inspector can say why
+            var text = SettingsText.Value(f, shown);
+            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
+            var tx = x1 - tw;
+            SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
+            ui.Selectable(id, false, tw + 12 * s, th + 12 * s);
+            var it = ui.LastItem;
+            SettingsDraw.Text(ui, t, tx, y + (h - th) / 2, text, GameTextStyle.UiControl, UiToken.Sub);
+            ui.DrawRect(UiLayer.Window, tx, y + (h + th) / 2 + 2 * s, x1, y + (h + th) / 2 + 3 * s, t[UiToken.Muted]);
+            if (it.Focused) ctx.Focused(key);
+            return (it.Focused, it.Hovered);
+        }
+        ui.PlaceNextWidget(cx0, cy0, cx1, cy1);
+        UiWidgetState st;
+        switch (f.Kind)
+        {
+            case SettingKind.Toggle:
+            {
+                var v = shown is true;
+                if (ui.Toggle(id, ref v)) _editor.Change(_target, owner.Id, f, v, false, ctx.NowMs);
+                st = ui.LastWidget;
+                break;
+            }
+            case SettingKind.Slider:
+            {
+                var v = (float)(shown is double d ? d : 0);
+                var changed = ui.ValueSlider(id, ref v, (float)f.Min, (float)f.Max, (float)f.Step, SettingsText.SliderFormat(f));
+                st = ui.LastWidget;
+                if (changed) _editor.Change(_target, owner.Id, f, Math.Round(v, Math.Clamp(f.Digits, 0, 6)), st.Active && !st.Submitted, ctx.NowMs);
+                if (st.GestureEnd || st.Submitted || !st.Active && _editor.Holding(owner.Id, f.Key)) _editor.End(_target, owner.Id, f.Key, ctx.NowMs);
+                if (st.Cancelled) _editor.Cancel(_target, owner.Id, f.Key);
+                break;
+            }
+            case SettingKind.Choice:
+            {
+                var i = f.ChoiceIndex(shown);
+                if (ui.Dropdown(id, ref i, SettingsDraw.Labels(f)) && i >= 0 && i < f.Choices.Count)
+                    _editor.Change(_target, owner.Id, f, f.Choices[i].Value, false, ctx.NowMs);
+                st = ui.LastWidget;
+                break;
+            }
+            default:
+            {
+                var text = shown as string ?? "";
+                if (ui.TextBox(id, ref text, f.Hint ?? "", 512)) _editor.Change(_target, owner.Id, f, text, true, ctx.NowMs);
+                st = ui.LastWidget;
+                if (st.Cancelled) _editor.Cancel(_target, owner.Id, f.Key);
+                else if (st.Submitted || st.GestureEnd || !st.Active && _editor.Holding(owner.Id, f.Key)) _editor.End(_target, owner.Id, f.Key, ctx.NowMs);
+                break;
+            }
+        }
+        if (st.Active) ctx.HoldKeys();  // typing, a drag, an open list: Q / E and the shell's keys stay with it
+        if (st.Focused) ctx.Focused(key);
+        return (st.Focused, st.Hovered);
+    }
+
+    /// <summary>A picker's width in UI units in a row <paramref name="rowPx"/> pixels wide (style.css: .toggle, .ranger,
+    /// .select, a text field).</summary>
+    internal static float ControlWidth(SettingField f, float rowPx) => f.Kind switch
+    {
+        SettingKind.Toggle => 104,
+        SettingKind.Slider => 236,
+        SettingKind.Choice => 240,
+        _ => 320,
+    };
+
+    private static float ControlHeight(SettingField f) => f.Kind switch
+    {
+        SettingKind.Toggle => 40,
+        SettingKind.Slider => 36,
+        _ => 47,
+    };
+
+    // A mod's action rows (plate 17): its caption, what the buttons do, the buttons (its main action in gold), its status.
+    private void Actions(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, string modId, float x0, float x1)
+    {
+        var s = ctx.Scale;
+        var rows = SettingsActions.Of(modId);
+        for (var r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            using var _ = ui.Id("kiln.settings.actions." + r);
+            ui.Space(1, 44 * s);
+            SettingsDraw.MoveTo(ui, x0, ui.Cursor.ScreenY);
+            ui.SectionDivider(row.Actions.Caption ?? KilnText.T("settingspage.actions", ("mod", owner.Name)));
+            if (row.Actions.Description is { Length: > 0 } about)
+            {
+                ui.Space(1, 14 * s);
+                SettingsDraw.Paragraph(ui, t, about, GameTextStyle.UiBody, UiToken.Sub, x0, x1 - x0);
+                ui.Space(1, 6 * s);
+            }
+            else ui.Space(1, 14 * s);
+            SettingsDraw.MoveTo(ui, x0, ui.Cursor.ScreenY);
+            for (var i = 0; i < row.Actions.Buttons.Count; i++)
+            {
+                var a = row.Actions.Buttons[i];
+                if (i > 0) ui.SameLine(0, 14 * s);
+                var key = $"action:{r}:{i}";
+                if (ctx.WantsFocus(key)) ui.FocusKeyboardHere();
+                if (ui.ActionButton(a.Label + "##" + i, a.Kind, new UiWidgetOptions { Disabled = !SettingsActions.Enabled(row, a) }))
+                    SettingsActions.Run(row, a);
+                if (ui.LastWidget.Focused) ctx.Focused(key);
+            }
+            if (SettingsActions.Status(row) is { Length: > 0 } status)
+            {
+                ui.Space(1, 14 * s);
+                SettingsDraw.Paragraph(ui, t, status, GameTextStyle.UiSecondary, UiToken.Sub, x0, x1 - x0);
+            }
+        }
+    }
+
+    // The bar under the form: Undo and Reset to defaults, or the reset's question (keep is focused first).
+    private void Bar(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, float px, float pr, float barY)
+    {
+        var s = ctx.Scale;
+        ui.DrawRect(UiLayer.Window, px + 30 * s, barY, pr - 30 * s, barY + 1 * s, t[UiToken.Rule]);
+        SettingsDraw.MoveTo(ui, px + 30 * s, barY + 18 * s);
+        var plan = SettingsEditor.ResetPlan(owner.Fields);
+        if (_confirmReset)
+        {
+            if (plan.Count == 0)
+            {
+                _confirmReset = false;
+                return;
+            }
+            var ask = KilnText.Plural("settingspage.reset.ask", _confirmCount = plan.Count);
+            if (ui.ActionButton(KilnText.T("settingspage.reset.keep"), UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, DefaultFocus = true }))
+                _confirmReset = false;
+            ui.SameLine(0, 10 * s);
+            if (ui.ActionButton(KilnText.T("settingspage.reset.confirm"), UiButtonKind.DestructivePlain, new UiWidgetOptions { Compact = true }))
+            {
+                _confirmReset = false;
+                _editor.Reset(_target, owner.Id, owner.Fields, ctx.NowMs);
+                _owners = null;
+            }
+            ui.SameLine(0, 18 * s);
+            var q = ui.Cursor;
+            SettingsDraw.Text(ui, t, q.ScreenX, barY + 30 * s, SettingsDraw.Fit(ui, ask, GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX),
+                GameTextStyle.UiSecondary, UiToken.Sub);
+            return;
+        }
+        if (ui.ActionButton(KilnText.T("settingspage.undo"), UiButtonKind.Secondary,
+                new UiWidgetOptions { Compact = true, Disabled = !_editor.History.CanUndo(owner.Id) && !_editor.HoldingAny }))
+        {
+            _editor.Undo(_target, owner.Id, ctx.NowMs);
+            _owners = null;
+        }
+        ui.SameLine(0, 10 * s);
+        if (ui.ActionButton(KilnText.T("settingspage.reset.button"), UiButtonKind.Secondary,
+                new UiWidgetOptions { Compact = true, Disabled = plan.Count == 0 }))
+        {
+            var asked = false;
+            AskReset(owner.Name, plan.Count, yes =>
+            {
+                if (yes) _editor.Reset(_target, owner.Id, owner.Fields, ctx.NowMs);
+                _owners = null;
+            }, ref asked);
+            if (!asked)
+            {
+                _confirmReset = true;  // the question in the bar until lane C5's confirmation takes it
+                _confirmCount = plan.Count;
+            }
+        }
+        if (ConfigScreens.Waiting)
+        {
+            ui.SameLine(0, 18 * s);
+            var q = ui.Cursor;
+            SettingsDraw.Text(ui, t, q.ScreenX, barY + 30 * s, KilnText.T("config.saved_later"), GameTextStyle.UiSecondary, UiToken.Muted);
+        }
+    }
+
+    /// <summary>The reset's confirmation through the shell's own (lane C5's ConfirmPanel, plate 11): set
+    /// <paramref name="asked"/> and call <paramref name="answer"/> with the player's choice (true: reset). Not implemented:
+    /// the page asks in its own bar.</summary>
+    static partial void AskReset(string ownerName, int count, Action<bool> answer, ref bool asked);
+}
+
+/// <summary>Drawing helpers of the Settings page: text in a token's colour, measuring, fitting and wrapping.</summary>
+internal static class SettingsDraw
+{
+    private static readonly Dictionary<(GameTextStyle, UiToken, uint), UiTokenOverride> Inks = [];
+    private static readonly Dictionary<string, (string[] Labels, IReadOnlyList<SettingChoice> Of)> ChoiceLabels = new(StringComparer.Ordinal);
+
+    /// <summary>Text in a type style, in <paramref name="ink"/> (null: the style's own colour).</summary>
+    public static void Text(UiDraw ui, UiTokens t, float x, float y, string text, GameTextStyle style, UiToken? ink = null,
+        TextAlign align = TextAlign.Left)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var type = t.TypeOf(style);
+        if (ink is null || ink == type.Color)
+        {
+            ui.StyledText(x, y, text, style, 0, align);
+            return;
+        }
+        if (!Inks.TryGetValue((style, ink.Value, t.Revision), out var o))
+        {
+            if (Inks.Count > 64) Inks.Clear();
+            Inks[(style, ink.Value, t.Revision)] = o = new UiTokenOverride().SetType(style, type with { Color = ink.Value });
+        }
+        using (ui.TokenOverride(o)) ui.StyledText(x, y, text, style, 0, align);
+    }
+
+    public static (float W, float H) Measure(UiDraw ui, UiTokens t, string text, GameTextStyle style) => ui.MeasureStyledText(text, style);
+
+    /// <summary>Puts the cursor at a point in screen pixels (Dear ImGui's cursor is window-local and moves with the window's
+    /// scroll).</summary>
+    public static void MoveTo(UiDraw ui, float x, float y)
+    {
+        var c = ui.Cursor;
+        ui.SetCursor(x - c.WindowX, y - c.WindowY + c.ScrollY);
+    }
+
+    /// <summary><paramref name="text"/> cut with "…" to fit <paramref name="width"/> pixels.</summary>
+    public static string Fit(UiDraw ui, string text, GameTextStyle style, float width)
+    {
+        if (width <= 0 || ui.MeasureStyledText(text, style).Width <= width) return text;
+        int lo = 0, hi = text.Length;
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) / 2;
+            if (ui.MeasureStyledText(text[..mid] + "…", style).Width <= width) lo = mid;
+            else hi = mid - 1;
+        }
+        return text[..lo].TrimEnd() + "…";
+    }
+
+    /// <summary>A wrapped paragraph at the cursor's line, from <paramref name="x"/>, <paramref name="width"/> pixels wide; the
+    /// cursor moves under it.</summary>
+    public static void Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken ink, float x, float width)
+    {
+        var lines = SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
+        var lh = Math.Max(1, ui.MeasureStyledText("Ag", style).Height);
+        foreach (var line in lines)
+        {
+            var c = ui.Cursor;
+            Text(ui, t, x, c.ScreenY, line, style, ink);
+            ui.Space(1, lh);
+        }
+    }
+
+    /// <summary>A choice field's words for the drop-down (kept while the choices stay the same).</summary>
+    public static IReadOnlyList<string> Labels(SettingField f)
+    {
+        if (ChoiceLabels.TryGetValue(f.Key, out var c) && c.Of.SequenceEqual(f.Choices)) return c.Labels;
+        if (ChoiceLabels.Count > 256) ChoiceLabels.Clear();
+        var labels = f.Choices.Select(x => x.Label).ToArray();
+        ChoiceLabels[f.Key] = (labels, f.Choices);
+        return labels;
+    }
+}
+
+/// <summary>The directory's icons: Kiln's mark, the game's cogwheel for Graphics, each mod's icon (the modicons lane's
+/// ModIcons, found at run time so this page builds without it; none until it is there).</summary>
+internal static class SettingsIcons
+{
+    private static UiImage? _mark, _cog;
+    private static bool _markTried;
+    private static Func<string, UiImage?>? _modIcon;
+    private static bool _modIconTried;
+    private static readonly Dictionary<string, (UiImage? Image, long At)> Mods = new(StringComparer.Ordinal);
+
+    public static UiImage? Of(SettingsOwner o) => o.Kind switch
+    {
+        SettingsOwnerKind.Kiln => Mark(),
+        SettingsOwnerKind.Graphics => Cog(),
+        _ => o.ModId is { } m ? Mod(m) : null,
+    };
+
+    private static UiImage? Mark()
+    {
+        if (_markTried) return _mark;
+        _markTried = true;
+        try
+        {
+            using var st = typeof(SettingsIcons).Assembly.GetManifestResourceStream("Kiln.shell.kiln-mark.png");
+            if (st is null) return null;
+            using var ms = new MemoryStream();
+            st.CopyTo(ms);
+            _mark = Ui.LoadImage(ms.ToArray());
+        }
+        catch (Exception e)
+        {
+            UiEngine.Log(LogLevel.Debug, "settings: Kiln's mark: " + e.Message);
+        }
+        return _mark;
+    }
+
+    // the game's own cogwheel (icons.genericIcons.settings), read at run time; Kiln.Ui never frees game art
+    private static UiImage? Cog()
+    {
+        if (_cog is not null) return _cog;
+        if (UiGameLook.ArtAt("icons.genericIcons.settings") is not { State: UiArtState.Ready } art || art.Handle == 0) return null;
+        return _cog = new UiImage { Handle = art.Handle, Width = art.Width, Height = art.Height };
+    }
+
+    private static UiImage? Mod(string modId)
+    {
+        if (!_modIconTried)
+        {
+            _modIconTried = true;
+            _modIcon = FindModIcons();
+        }
+        if (_modIcon is null) return null;
+        var now = Environment.TickCount64;
+        if (Mods.TryGetValue(modId, out var c) && now - c.At < 2000) return c.Image;
+        UiImage? image = null;
+        try { image = _modIcon(modId); }
+        catch (Exception e) { UiEngine.Log(LogLevel.Debug, $"settings: {modId}'s icon: {e.Message}"); }
+        Mods[modId] = (image, now);
+        return image;
+    }
+
+    // ModIcons.Of(modId) -> ModIcon, ModIcons.Texture(ModIcon) -> UiImage? (lane modicons, 0.2.0-dev.32.2)
+    private static Func<string, UiImage?>? FindModIcons()
+    {
+        var type = typeof(SettingsIcons).Assembly.GetType("Kiln.ModIcons");
+        var of = type?.GetMethod("Of", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(string)]);
+        var tex = type?.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .FirstOrDefault(m => m.Name == "Texture" && m.GetParameters().Length == 1 && of is not null &&
+                                 m.GetParameters()[0].ParameterType == of.ReturnType);
+        if (of is null || tex is null) return null;
+        return id => tex.Invoke(null, [of.Invoke(null, [id])]) as UiImage;
+    }
+}

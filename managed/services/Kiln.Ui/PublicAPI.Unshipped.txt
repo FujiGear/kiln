@@ -449,6 +449,25 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiScrollList.SelectionMoved.get -> bool
 [KILNX033]Kiln.UiScrollList.UiScrollList() -> void
 [KILNX033]Kiln.UiScrollList.Visible.get -> Kiln.UiListRange
+[KILNX033]Kiln.UiSettingsAction
+[KILNX033]Kiln.UiSettingsAction.Enabled.get -> System.Func<bool>?
+[KILNX033]Kiln.UiSettingsAction.Enabled.init -> void
+[KILNX033]Kiln.UiSettingsAction.Kind.get -> Kiln.UiButtonKind
+[KILNX033]Kiln.UiSettingsAction.Kind.init -> void
+[KILNX033]Kiln.UiSettingsAction.Label.get -> string!
+[KILNX033]Kiln.UiSettingsAction.OnClick.get -> System.Action!
+[KILNX033]Kiln.UiSettingsAction.UiSettingsAction(string! label, System.Action! onClick) -> void
+[KILNX033]Kiln.UiSettingsActions
+[KILNX033]Kiln.UiSettingsActions.Buttons.get -> System.Collections.Generic.IReadOnlyList<Kiln.UiSettingsAction!>!
+[KILNX033]Kiln.UiSettingsActions.Buttons.init -> void
+[KILNX033]Kiln.UiSettingsActions.Caption.get -> string?
+[KILNX033]Kiln.UiSettingsActions.Caption.init -> void
+[KILNX033]Kiln.UiSettingsActions.Description.get -> string?
+[KILNX033]Kiln.UiSettingsActions.Description.init -> void
+[KILNX033]Kiln.UiSettingsActions.Status.get -> System.Func<string?>?
+[KILNX033]Kiln.UiSettingsActions.Status.init -> void
+[KILNX033]Kiln.UiSettingsActions.UiSettingsActions() -> void
+[KILNX033]static Kiln.Ui.AddSettingsActions(string! modId, Kiln.UiSettingsActions! actions) -> System.IDisposable!
 [KILNX033]Kiln.UiTone
 [KILNX033]Kiln.UiTone.Bad = 4 -> Kiln.UiTone
 [KILNX033]Kiln.UiTone.Info = 2 -> Kiln.UiTone

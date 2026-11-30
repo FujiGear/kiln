@@ -982,6 +982,27 @@ internal static unsafe class UiEngine
         }
     }
 
+    /// <summary>The mods that added a page of their own with Ui.AddConfigPage (the Settings directory lists them).</summary>
+    internal static IReadOnlyList<string> ConfigPageMods()
+    {
+        lock (Lock) return _configPages.Select(p => p.ModId).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>The pages <paramref name="modId"/> added with Ui.AddConfigPage, drawn as its mod's code (Settings, the mod's form).</summary>
+    internal static void DrawConfigPages(UiDraw ui, string modId)
+    {
+        (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] pages;
+        lock (Lock) pages = _configPages;
+        foreach (var p in pages)
+        {
+            if (p.ModId != modId) continue;
+            var looks = ui.LookDepth;
+            if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
+                p.H.Dispose();
+            ui.RestoreLooks(looks);
+        }
+    }
+
     /// <summary>A mod's config inline in the mod manager's details: the generated pages (ConfigScreens) and the pages it
     /// registered with Ui.AddConfigPage, under a "SETTINGS" label.</summary>
     internal static void DrawConfig(UiDraw ui, string modId, float s, Action<UiDraw, string, float> label)

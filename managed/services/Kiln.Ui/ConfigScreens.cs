@@ -24,12 +24,14 @@ internal static class ConfigScreens
     private static readonly Dictionary<(string Id, string Path), object> Pending = new();
     // what stands in a slider row's number field while it is no value of the entry (half typed, outside the range)
     private static readonly Dictionary<(string Id, string Path), string> Typed = new();
-    private static readonly ConcurrentQueue<(ConfigFile File, (string Path, object Value)[] Edits)> Commits = new();
+    // Live: from the Settings page (PageSettings), which applies each change as it is made: a refused value shows its reason
+    // there and the entry keeps its value (nothing is staged), and a saved one needs no toast (the page shows it)
+    private static readonly ConcurrentQueue<(ConfigFile File, (string Path, object Value)[] Edits, bool Live)> Commits = new();
     private static int _started;
     private static volatile bool _ticking;
     private static DateTime _lastTick;
 
-    private static void EnsureStarted()
+    internal static void EnsureStarted()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
         ServiceTick.Add("kiln config screens", static (in TickInfo _) =>
@@ -43,7 +45,7 @@ internal static class ConfigScreens
     /// <summary>Saves what "Apply" queued (the tick thread; the tests call it as the tick would).</summary>
     internal static void RunCommits()
     {
-        while (Commits.TryDequeue(out var c)) Commit(c.File, c.Edits);
+        while (Commits.TryDequeue(out var c)) Commit(c.File, c.Edits, c.Live);
     }
 
     internal static void ResetForTests()
@@ -66,7 +68,7 @@ internal static class ConfigScreens
     }
 
     /// <summary>Why a config cannot be edited here now (null: it can).</summary>
-    private static string? ReadOnly(ConfigFile f)
+    internal static string? ReadOnly(ConfigFile f)
     {
         if (f.Kind != ConfigKind.Server) return null;
         if (Client.IsClient && Client.IsRemote)
@@ -77,6 +79,16 @@ internal static class ConfigScreens
     }
 
     private static bool TickRunning => _ticking && (DateTime.UtcNow - _lastTick).TotalSeconds < 2;
+
+    /// <summary>Changes are applied and wait for a tick to save them (the main menu, a paused game): the Settings page says so.</summary>
+    internal static bool Waiting
+    {
+        get
+        {
+            if (TickRunning) return false;
+            lock (Lock) return Pending.Count > 0;
+        }
+    }
 
     // ---- drawing (render thread) ----
 
@@ -392,7 +404,7 @@ internal static class ConfigScreens
             ? FormatDuration(TimeSpan.FromSeconds(v)) : v.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>What a widget edits for a value: bool, int, double, enum name, or text (durations, lists, strings).</summary>
-    private static object Display(ConfigEntry e, object? v) => e.Type switch
+    internal static object Display(ConfigEntry e, object? v) => e.Type switch
     {
         "bool" => v is true,
         "int" when e.Min is not null && e.Max is not null && e.Max - e.Min <= 100_000 => IntValue(v),
@@ -405,7 +417,7 @@ internal static class ConfigScreens
     private static object IntValue(object? v) =>
         Convert.ToDecimal(v ?? 0, CultureInfo.InvariantCulture) is var d && d >= int.MinValue && d <= int.MaxValue ? (int)d : v!;
 
-    private static string Show(ConfigEntry e, object? v) => v switch
+    internal static string Show(ConfigEntry e, object? v) => v switch
     {
         null => "",
         bool b => b ? "true" : "false",
@@ -449,7 +461,39 @@ internal static class ConfigScreens
     internal static object? Edited(ConfigEntry e) => WaitsForRestart(e) ? e.FileValue : e.Value;
 
     /// <summary>A [RequiresRestart] entry whose saved value is not running yet.</summary>
-    private static bool WaitsForRestart(ConfigEntry e) => e.RequiresRestart && e.PendingRestart;
+    internal static bool WaitsForRestart(ConfigEntry e) => e.RequiresRestart && e.PendingRestart;
+
+    // ---- the Settings page's live edits (PageSettings, SettingsForm.cs: ConfigFields) ----
+
+    /// <summary>The value the Settings page shows for an entry: an applied value that waits for the tick to save it, else
+    /// the one <see cref="Edited"/> gives (as <see cref="Display"/> makes it).</summary>
+    internal static object Shown(ConfigFile f, ConfigEntry e)
+    {
+        object? pending;
+        lock (Lock) Pending.TryGetValue((f.Id, e.Path), out pending);
+        return pending ?? Display(e, Edited(e));
+    }
+
+    /// <summary>Why the last change of an entry was refused (null: it was not, or it was changed again since).</summary>
+    internal static string? ErrorOf(ConfigFile f, string path)
+    {
+        lock (Lock) return Errors.TryGetValue((f.Id, path), out var e) ? e : null;
+    }
+
+    /// <summary>The Settings page applies one change now: shown at once, validated and saved by ConfigFile.TrySet on the tick
+    /// thread (as "Apply" is). A refused value comes back as <see cref="ErrorOf"/> and the entry keeps its value.</summary>
+    internal static void SetLive(ConfigFile f, string path, object value)
+    {
+        EnsureStarted();
+        lock (Lock)
+        {
+            Errors.Remove((f.Id, path));
+            Staged.Remove((f.Id, path));
+            Typed.Remove((f.Id, path));
+            Pending[(f.Id, path)] = value;
+        }
+        Commits.Enqueue((f, [(path, value)], true));
+    }
 
     internal static void Stage(ConfigFile f, string path, object value)
     {
@@ -482,12 +526,12 @@ internal static class ConfigScreens
                 Pending[(f.Id, p)] = v;  // shown until the tick thread saved it (Commit)
             }
         }
-        if (edits.Length > 0) Commits.Enqueue((f, edits));
+        if (edits.Length > 0) Commits.Enqueue((f, edits, false));
     }
 
     // ---- saving (tick thread) ----
 
-    private static void Commit(ConfigFile f, (string Path, object Value)[] edits)
+    private static void Commit(ConfigFile f, (string Path, object Value)[] edits, bool live)
     {
         var ok = 0;
         var failed = new List<string>();
@@ -513,7 +557,7 @@ internal static class ConfigScreens
                 if (!saved && !Staged.ContainsKey(key) && !Pending.ContainsKey(key))
                 {
                     Errors[key] = error;
-                    Staged[key] = value;
+                    if (!live) Staged[key] = value;  // the Settings page: the entry keeps its value, the reason shows under it
                 }
             }
             if (saved) ok++;
@@ -522,6 +566,7 @@ internal static class ConfigScreens
         Backend.Current.Log(0, failed.Count > 0 ? LogLevel.Warn : LogLevel.Info,
             $"ui: config {f.Id}: {ok} change(s) saved from the Kiln menu{(failed.Count > 0 ? "; refused: " + string.Join("; ", failed) : "")}");
         if (failed.Count > 0) Hud.Toast($"{f.Id}: {failed[0]}", ToastKind.Error, 5);
+        else if (live) return;  // the Settings page shows what was saved (and a restart it waits for) itself
         else if (edits.Any(x => f.Entries.FirstOrDefault(e => string.Equals(e.Path, x.Path, StringComparison.OrdinalIgnoreCase)) is { } e && WaitsForRestart(e)))
             Hud.Toast(KilnText.T("config.saved_restart", ("id", f.Id)), ToastKind.Success, 4);
         else Hud.Toast(KilnText.T("config.saved", ("id", f.Id)), ToastKind.Success, 2);
