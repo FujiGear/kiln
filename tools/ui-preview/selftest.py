@@ -206,6 +206,11 @@ def main():
                plates_extra={"regions": [dict(REGIONS[0], accept=why), dict(REGIONS[1]), dict(REGIONS[2])]})
         expect("another region's failure still fails beside an accepted one", draw(text=False), 1, {"panel": "ACCEPTED", "list": "FAIL"},
                plates_extra={"regions": [dict(REGIONS[0], accept=why), dict(REGIONS[1]), dict(REGIONS[2])]})
+        acc_ph = [dict(REGIONS[0], accept_placeholders=why), dict(REGIONS[1]), dict(REGIONS[2])]
+        expect("accept_placeholders accepts with the placeholders", draw(text=False), 1, {"panel": "ACCEPTED", "list": "FAIL"},
+               plates_extra={"regions": acc_ph}, source="placeholders", contains=("(placeholders only)",))
+        expect("accept_placeholders judges with the game's data", draw(text=False), 1, {"panel": "FAIL"},
+               plates_extra={"regions": acc_ph})
         expect("accept without a reason", plate, 2,
                plates_extra={"regions": [dict(REGIONS[0], accept=" "), dict(REGIONS[1]), dict(REGIONS[2])]})
         # the run's bookkeeping

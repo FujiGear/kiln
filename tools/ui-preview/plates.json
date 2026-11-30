@@ -567,8 +567,7 @@
       541,
       970
      ],
-     "owner": "B4"
-    },
+     "owner": "B4", "accept_placeholders": "the placeholders' stand-in font is wider than the game's: the toasts' lines wrap and run differently (with the game's data the region passes)"},
     {
      "name": "server-notice",
      "rect": [

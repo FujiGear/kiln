@@ -19,6 +19,8 @@ implemented" is reported with its scores as a baseline and never fails, but the 
 gated, and --require OWNER makes a region of that owner that is not implemented a failure. A region plates.json marks
 "accept": "<reason>" (a known, decided difference from the plate) is reported as ACCEPTED with its scores and the reason:
 never a pass, never a failure, counted on its own in the result line; --require counts it as implemented.
+"accept_placeholders": "<reason>" does the same only in a run with the placeholders (no game data): a difference the
+stand-in font or art makes, judged normally with the game's data.
 
   compare.py --plates plates.json --renders DIR [--only ID] [--report-only] [--plates-dir DIR] [--run-id ID]
              [--require OWNER ...]
@@ -90,8 +92,9 @@ def validate(cfg):
             for key in ("limit", "structure_limit", "coverage_min"):
                 if key in reg and not (isinstance(reg[key], (int, float)) and math.isfinite(reg[key]) and reg[key] >= 0):
                     errors.append(f"{pid}:{name}: {key} {reg[key]!r} is not a number >= 0")
-            if "accept" in reg and not (isinstance(reg["accept"], str) and reg["accept"].strip()):
-                errors.append(f"{pid}:{name}: accept {reg['accept']!r} is not a reason (a non-empty text)")
+            for key in ("accept", "accept_placeholders"):
+                if key in reg and not (isinstance(reg[key], str) and reg[key].strip()):
+                    errors.append(f"{pid}:{name}: {key} {reg[key]!r} is not a reason (a non-empty text)")
         if not names:
             errors.append(f"{pid}: no regions")
     if not ids:
@@ -253,10 +256,12 @@ def compare_plate(cfg, plate, renders, plates_dir, out, run_id=None):
             implemented, why = st.get("implemented") is True, str(st.get("why", ""))
             within = score <= limit and structure <= s_limit and coverage >= c_min
             verdict = ("ok" if within else "FAIL") if implemented else "not implemented"
-            if implemented and reg.get("accept"):
+            reason = reg.get("accept") or (None if game else reg.get("accept_placeholders"))
+            if implemented and reason:
                 # a decided difference: scored and shown with its reason, never a pass and never a failure
                 verdict = "ACCEPTED"
-                why = f"accepted: {reg['accept'].strip()}" + ("" if within else " (over its limits)")
+                why = f"accepted: {reason.strip()}" + ("" if game or reg.get("accept") else " (placeholders only)") + \
+                    ("" if within else " (over its limits)")
         res["regions"].append({
             "name": reg["name"], "owner": reg.get("owner", ""), "rect": [x0, y0, x1, y1], "score": round(score, 2),
             "limit": round(limit, 2), "structure": round(structure, 2), "structure_limit": round(s_limit, 2),

@@ -93,7 +93,9 @@ plates.json is not valid (plate ids and files must be plain names: they name the
 rewrites), 3 when `--branch` meets a merge conflict. A pass says how many regions it judged; a run in which every region
 is not implemented reads **NOTHING GATED**, never "pass". A region plates.json marks `"accept": "<reason>"` (a difference
 from the plate the owner decided to keep) reads **ACCEPTED** with its scores and the reason, listed in the report's head
-and counted apart in the result line: never a pass, never a failure, and `--require` counts it as implemented. One run
+and counted apart in the result line: never a pass, never a failure, and `--require` counts it as implemented;
+`"accept_placeholders": "<reason>"` does the same only in a run with the placeholders (a difference the stand-in font or
+art makes; with the game's data the region is judged as usual). One run
 at a time per `KILN_OUT` (a second waits). The
 app builds with `-m:4 -p:UseSharedCompilation=false --disable-build-servers` (no shared compiler servers outside the
 caller's slot) and `LP_NUM_THREADS` defaults to 4.
