@@ -53,7 +53,7 @@
     "levels": {
       "type": "struct",
       "applies": "now",
-      "doc": "The item's level range. New copies are made inside it; a save load clamps existing copies into it.",
+      "doc": "The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.",
       "fields": {
         "min": {
           "type": "int",
