@@ -156,6 +156,7 @@ const std::vector<std::string> kExtraArt = {
     "inputAssets.gamepadButtons.xbox.faceBottom", "inputAssets.gamepadButtons.xbox.faceRight",
     "inputAssets.gamepadButtons.playstation.faceBottom", "inputAssets.gamepadButtons.playstation.faceRight",
     "menu.button.standaloneSmall.background#grey",
+    "icons.baseInfo.iconFlameAltar",  // plate 10's HUD line icon (scenes_chrome.inl)
 };
 
 // The configuration fields the scenes read (a variant reads its field), each once: Kiln's art names, every controller

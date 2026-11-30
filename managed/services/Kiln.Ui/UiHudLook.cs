@@ -6,6 +6,10 @@
 // stay as they were (UiEngine.DrawHud).
 namespace Kiln;
 
+/// <summary>One line of a HUD box as kiln.ui.chrome draws it: the text, its colour, the icon before it and the bold value after
+/// it (<see cref="HudLine.Icon"/>, <see cref="HudLine.Value"/>).</summary>
+internal readonly record struct HudRow(string Text, Color Color, UiImage? Icon = null, string? Value = null);
+
 internal static unsafe class UiHudLook
 {
     [ThreadStatic] private static byte[]? _text;
@@ -17,31 +21,37 @@ internal static unsafe class UiHudLook
     internal static uint ColorOf(Color c) => c == Color.White ? 0u : c.Rgba;
 
     /// <summary>A HUD line's text as the box's lines: a text with line breaks is several lines of its colour (it was in the
-    /// look before: ImGui's text), at most 32 in all.</summary>
-    internal static IReadOnlyList<(string Text, Color Color)> Split(IReadOnlyList<(string Text, Color Color)> lines)
+    /// look before: ImGui's text), the icon on the first and the value on the last, at most 32 in all.</summary>
+    internal static IReadOnlyList<HudRow> Split(IReadOnlyList<HudRow> lines)
     {
         var breaks = false;
-        foreach (var (text, _) in lines) breaks |= text.AsSpan().IndexOfAny('\n', '\r') >= 0;
+        foreach (var l in lines) breaks |= l.Text.AsSpan().IndexOfAny('\n', '\r') >= 0;
         if (!breaks) return lines;  // every frame: no copy
-        var all = new List<(string, Color)>(lines.Count + 2);
-        foreach (var (text, color) in lines)
+        var all = new List<HudRow>(lines.Count + 2);
+        foreach (var l in lines)
         {
-            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0) all.Add((text, color));
-            else foreach (var part in text.Replace("\r\n", "\n").Split('\n', '\r')) all.Add((part, color));
+            if (l.Text.AsSpan().IndexOfAny('\n', '\r') < 0) all.Add(l);
+            else
+            {
+                var parts = l.Text.Replace("\r\n", "\n").Split('\n', '\r');
+                for (var k = 0; k < parts.Length; k++)
+                    all.Add(new HudRow(parts[k], l.Color, k == 0 ? l.Icon : null, k == parts.Length - 1 ? l.Value : null));
+            }
             if (all.Count >= 32) break;
         }
         return all.Count > 32 ? all.GetRange(0, 32) : all;
     }
 
     /// <summary>One anchor's box with its lines (render thread).</summary>
-    internal static void Draw(HudAnchor anchor, IReadOnlyList<(string Text, Color Color)> given)
+    internal static void Draw(HudAnchor anchor, IReadOnlyList<HudRow> given)
     {
         var t = ChromeNative.T;
         if (t == null || given.Count == 0) return;
         var lines = Split(given);
         var n = Math.Min(lines.Count, 32);
         var bytes = 0;
-        for (var i = 0; i < n; i++) bytes += System.Text.Encoding.UTF8.GetByteCount(lines[i].Text);
+        for (var i = 0; i < n; i++)
+            bytes += System.Text.Encoding.UTF8.GetByteCount(lines[i].Text) + System.Text.Encoding.UTF8.GetByteCount(lines[i].Value ?? "");
         if (_text == null || _text.Length < bytes) _text = GC.AllocateArray<byte>(Math.Max(512, bytes * 2), pinned: true);
         var native = stackalloc ChromeNative.Line[n];
         fixed (byte* buf = _text)
@@ -49,9 +59,18 @@ internal static unsafe class UiHudLook
             var at = 0;
             for (var i = 0; i < n; i++)
             {
-                var len = System.Text.Encoding.UTF8.GetBytes(lines[i].Text, 0, lines[i].Text.Length, _text, at);
-                native[i] = new ChromeNative.Line { Text = new NativeStr { Ptr = buf + at, Len = (nuint)len }, Color = ColorOf(lines[i].Color) };
+                var l = lines[i];
+                var len = System.Text.Encoding.UTF8.GetBytes(l.Text, 0, l.Text.Length, _text, at);
+                var text = new NativeStr { Ptr = buf + at, Len = (nuint)len };
                 at += len;
+                var value = default(NativeStr);
+                if (!string.IsNullOrEmpty(l.Value))
+                {
+                    len = System.Text.Encoding.UTF8.GetBytes(l.Value, 0, l.Value.Length, _text, at);
+                    value = new NativeStr { Ptr = buf + at, Len = (nuint)len };
+                    at += len;
+                }
+                native[i] = new ChromeNative.Line { Text = text, Color = ColorOf(l.Color), Icon = l.Icon?.Handle ?? 0, Value = value };
             }
             t->Hud((uint)anchor, native, (uint)n);
         }

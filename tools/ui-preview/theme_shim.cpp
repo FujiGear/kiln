@@ -140,6 +140,7 @@ const char* const kExtraArt[] = {
     "inputAssets.gamepadButtons.xbox.faceBottom", "inputAssets.gamepadButtons.xbox.faceRight",
     "inputAssets.gamepadButtons.xbox.faceLeft", "inputAssets.gamepadButtons.xbox.faceTop",
     "inputAssets.gamepadButtons.playstation.faceBottom", "inputAssets.gamepadButtons.playstation.faceRight",
+    "icons.baseInfo.iconFlameAltar",  // plate 10's HUD line icon (Kiln.Ui.Preview/PlatesChrome.cs)
 };
 
 std::vector<std::string> extra_art() {

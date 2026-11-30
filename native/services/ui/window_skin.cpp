@@ -373,6 +373,14 @@ void KILN_CALL c_end() {
     if (o.alpha_pushed) ImGui::PopStyleVar(1);
 }
 
+// A mod's text as drawn: at most `cap` bytes of it, cut at a character's start (never more is measured or drawn)
+std::string_view view(const KilnStr& k, size_t cap) {
+    if (!k.ptr || !k.len) return {};
+    size_t n = std::min<size_t>(k.len, cap);
+    while (n > 0 && n < k.len && skin::utf8_cont(static_cast<unsigned char>(k.ptr[n]))) --n;
+    return {k.ptr, n};
+}
+
 // ---- HUD boxes of this frame (hud writes, toasts reads), canvas units ----
 int g_hud_frame = -1;
 Box g_hud[KILN_UI_ANCHOR_COUNT];
@@ -407,11 +415,20 @@ void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n)
     const KilnUiTokens t = theme_tokens_now();
     const Canvas cv = canvas();
     const float s = cv.s;
+    constexpr size_t kLineBytes = 512;  // a line is one row: no more of a mod's text is measured than a screen shows
+    constexpr const char* kDot = "\xC2\xB7";
+    const float dot_w = text_w(KILN_TEXT_STYLE_UI_CONTROL, kDot, units::kHudText, s) / s;
     float wmax = 0;
-    std::vector<float> widths(n);
+    std::vector<skin::HudParts> parts(n);
+    std::vector<char> icons(n, 0);  // the line's icon draws (a live kiln.ui image)
     for (uint32_t i = 0; i < n; ++i) {
-        widths[i] = lines[i].text.ptr ? text_w(KILN_TEXT_STYLE_UI_CONTROL, {lines[i].text.ptr, lines[i].text.len}, units::kHudText, s) / s : 0;
-        wmax = std::max(wmax, widths[i]);
+        const KilnUiChromeLine& l = lines[i];
+        const float tw = text_w(KILN_TEXT_STYLE_UI_CONTROL, view(l.text, kLineBytes), units::kHudText, s) / s;
+        const float vw = text_w(KILN_TEXT_STYLE_UI_LIST_NAME, view(l.value, kLineBytes), units::kHudText, s) / s;
+        ImTextureRef tex;
+        icons[i] = l.icon && image_texture(l.icon, &tex);
+        parts[i] = skin::hud_parts(icons[i], tw, dot_w, vw);
+        wmax = std::max(wmax, parts[i].width);
     }
     const float bw = 2 + 2 * units::kHudPadX + wmax, bh = skin::hud_height(n, t.text_scale);
     const skin::Anchor a = skin::anchor(anchor, cv.w, cv.h, t.metrics[KILN_UI_METRIC_OUTER_INSET]);
@@ -422,12 +439,24 @@ void KILN_CALL c_hud(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t n)
     d->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), u32(t.colors[KILN_UI_TOKEN_TOAST]));
     d->AddRect(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), u32(t.colors[KILN_UI_TOKEN_DIVIDER]), 0, 0, std::max(1.0f, s));
     const float line = units::kHudText * units::kLine * t.text_scale;
+    const uint32_t dot_rgba = 0xa5977dffu;  // .hudline i { color: #a5977d }
     float y = u.y0 + 1 + units::kHudPadY;
     for (uint32_t i = 0; i < n; ++i) {
-        const float x = a.ax < 0.25f ? u.x0 + 1 + units::kHudPadX : a.ax > 0.75f ? u.x1 - 1 - units::kHudPadX - widths[i] : (u.x0 + u.x1 - widths[i]) * 0.5f;
-        if (lines[i].text.ptr && lines[i].text.len)
-            text(d, KILN_TEXT_STYLE_UI_CONTROL, cv.x + x * s, cv.y + (y + line * 0.5f) * s, {lines[i].text.ptr, lines[i].text.len}, units::kHudText, s,
-                 lines[i].color ? lines[i].color : t.colors[KILN_UI_TOKEN_INK], KILN_RENDER_TEXT_CENTER_Y);
+        const KilnUiChromeLine& l = lines[i];
+        const skin::HudParts& p = parts[i];
+        const float x = a.ax < 0.25f ? u.x0 + 1 + units::kHudPadX : a.ax > 0.75f ? u.x1 - 1 - units::kHudPadX - p.width : (u.x0 + u.x1 - p.width) * 0.5f;
+        const float cy = cv.y + (y + line * 0.5f) * s;
+        const uint32_t ink = l.color ? l.color : t.colors[KILN_UI_TOKEN_INK];
+        if (p.width > 0) {
+            const float ih = units::kHudIcon * s;
+            if (icons[i])
+                image(d, l.icon, Box{cv.x + (x + p.icon_x) * s, cy - ih * 0.5f, cv.x + (x + p.icon_x) * s + ih, cy + ih * 0.5f}, IM_COL32_WHITE);
+            if (const std::string_view tx = view(l.text, kLineBytes); !tx.empty())
+                text(d, KILN_TEXT_STYLE_UI_CONTROL, cv.x + (x + p.text_x) * s, cy, tx, units::kHudText, s, ink, KILN_RENDER_TEXT_CENTER_Y);
+            if (p.dot) text(d, KILN_TEXT_STYLE_UI_CONTROL, cv.x + (x + p.dot_x) * s, cy, kDot, units::kHudText, s, dot_rgba, KILN_RENDER_TEXT_CENTER_Y);
+            if (const std::string_view v = view(l.value, kLineBytes); !v.empty())
+                text(d, KILN_TEXT_STYLE_UI_LIST_NAME, cv.x + (x + p.value_x) * s, cy, v, units::kHudText, s, ink, KILN_RENDER_TEXT_CENTER_Y);
+        }
         y += line + units::kHudLineGap;
     }
 }
@@ -441,14 +470,8 @@ struct Laid {
     bool body_in_title = false;            // the body's lines are the rest of a long title (skin::toast_lines)
 };
 
-// A notice's text as drawn: a mod's text beyond what four lines can show is never measured (cut at a character's start)
+// A notice's text as drawn: a mod's text beyond what four lines can show is never measured (view, above)
 constexpr size_t kTitleBytes = 512, kBodyBytes = 2048, kCaptionBytes = 128;
-std::string_view view(const KilnStr& k, size_t cap) {
-    if (!k.ptr || !k.len) return {};
-    size_t n = std::min<size_t>(k.len, cap);
-    while (n > 0 && n < k.len && skin::utf8_cont(static_cast<unsigned char>(k.ptr[n]))) --n;
-    return {k.ptr, n};
-}
 
 Laid lay_out(const KilnUiChromeToast& e, float s, float ts) {
     Laid l;

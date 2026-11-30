@@ -323,6 +323,10 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiTypeToken.Uppercase.init -> void
 [KILNX033]Kiln.UiWindowOptions.Backdrop.get -> bool
 [KILNX033]Kiln.UiWindowOptions.Backdrop.init -> void
+[KILNX033]Kiln.HudLine.Icon.get -> Kiln.UiImage?
+[KILNX033]Kiln.HudLine.Icon.set -> void
+[KILNX033]Kiln.HudLine.Value.get -> string?
+[KILNX033]Kiln.HudLine.Value.set -> void
 [KILNX033]Kiln.UiWindowOptions.ClassicLook.get -> bool
 [KILNX033]Kiln.UiWindowOptions.ClassicLook.init -> void
 [KILNX033]Kiln.UiScreenOptions.ClassicLook.get -> bool

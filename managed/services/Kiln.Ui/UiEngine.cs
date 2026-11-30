@@ -677,6 +677,14 @@ internal static unsafe class UiEngine
         return any ? hud.Where(h => !h.PlayHudOnly).ToArray() : hud;
     }
 
+    /// <summary>Tests: this frame's HUD lines, drawn as the frame draws them.</summary>
+    internal static void DrawHudForTests(UiDraw ui)
+    {
+        HudLine[] hud;
+        lock (Lock) hud = _hud;
+        DrawHud(ui, hud);
+    }
+
     private static void DrawHud(UiDraw ui, HudLine[] hud)
     {
         var playHudOnly = false;
@@ -689,9 +697,14 @@ internal static unsafe class UiEngine
         foreach (var group in hud.GroupBy(h => h.Anchor))
         {
             var lines = new List<(string Text, Color Color, float W, float H)>();
+            var rows = gameLook ? new List<HudRow>() : null;
             foreach (var h in group)
             {
                 var text = h.Text;
+#pragma warning disable KILNX033 // the redesign's line parts
+                var value = h.Value;
+                var icon = h.Icon is { Handle: not 0 } im ? im : null;  // a disposed image is no icon
+#pragma warning restore KILNX033
                 if (h.Provider is { } p)
                 {
                     // as the line's mod, like a window's draw: what it reads is read as that mod (05b review)
@@ -703,16 +716,23 @@ internal static unsafe class UiEngine
                         if (Fault(h, h.Owner, $"HUD line '{h.Id}'")) h.Provider = null;
                     }
                 }
+                if (rows != null)
+                {
+                    if (text.Length > 0 || !string.IsNullOrEmpty(value)) rows.Add(new HudRow(text, h.Color, icon, value));
+                    continue;
+                }
+                // in another look the value follows the text (the icon is the game look's)
+                if (!string.IsNullOrEmpty(value)) text = text.Length == 0 ? value : text + " \u00b7 " + value;
                 if (text.Length == 0) continue;
-                var (tw, th) = gameLook ? (0f, 0f) : ui.MeasureText(text);
+                var (tw, th) = ui.MeasureText(text);
                 lines.Add((text, h.Color, tw, th));
             }
-            if (lines.Count == 0) continue;
-            if (gameLook)
+            if (rows != null)
             {
-                UiHudLook.Draw(group.Key, lines.Select(l => (l.Text, l.Color)).ToArray());
+                if (rows.Count > 0) UiHudLook.Draw(group.Key, rows);
                 continue;
             }
+            if (lines.Count == 0) continue;
             var boxW = lines.Max(l => l.W) + pad;
             var boxH = lines.Sum(l => l.H + lineGap) + pad * 0.5f;
             var (ax, ay) = Anchor(group.Key);

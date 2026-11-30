@@ -61,6 +61,8 @@ internal static unsafe class ChromeNative
     {
         public NativeStr Text;
         public uint Color, Reserved;
+        public ulong Icon;
+        public NativeStr Value;
     }
 
     [StructLayout(LayoutKind.Sequential)]

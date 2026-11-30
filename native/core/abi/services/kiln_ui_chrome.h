@@ -117,7 +117,9 @@ typedef struct KilnUiChromeLine {
     KilnStr text;
     uint32_t color;         /* 0xRRGGBBAA; 0: the ink token */
     uint32_t reserved;
-} KilnUiChromeLine;         /* 24 bytes */
+    KilnHandle icon;        /* a kiln.ui image before the text, 23 units square, drawn as it is; 0: none */
+    KilnStr value;          /* drawn bold after the text and a dot ("Cinderwatch · 84 m"), in the line's colour; empty: none */
+} KilnUiChromeLine;         /* 48 bytes */
 
 typedef struct KilnUiChromeOptions {
     uint32_t size;              /* sizeof(KilnUiChromeOptions) */
@@ -143,7 +145,8 @@ typedef struct KilnUiChromeApi {
      *   ones that no longer fit wait out of sight. Writes each one's state and delay. Answers how many are still to show
      *   (not DONE). After hud in a frame (a place moves clear of a HUD box at its anchor). Inside a frame callback. */
     uint32_t(KILN_CALL* toasts)(KilnUiChromeToast* list, uint32_t count);
-    /* hud: one box of `count` lines at a KILN_UI_ANCHOR_*. Inside a frame callback. */
+    /* hud: one box of `count` lines at a KILN_UI_ANCHOR_*: each its icon, text and bold value (a line with none of them is
+     *   an empty line). Inside a frame callback. */
     void(KILN_CALL* hud)(uint32_t anchor, const KilnUiChromeLine* lines, uint32_t count);
 
     /* set_options: the player's choices (KilnUiChromeOptions). Kiln.Ui's call: refused for native plugins (UNAVAILABLE).
@@ -162,7 +165,7 @@ typedef struct KilnUiChromeApi {
 #ifdef __cplusplus
 static_assert(sizeof(KilnUiChromeWindow) == 56, "KilnUiChromeWindow is 56 bytes");
 static_assert(sizeof(KilnUiChromeToast) == 96, "KilnUiChromeToast is 96 bytes");
-static_assert(sizeof(KilnUiChromeLine) == 24, "KilnUiChromeLine is 24 bytes");
+static_assert(sizeof(KilnUiChromeLine) == 48, "KilnUiChromeLine is 48 bytes");
 static_assert(sizeof(KilnUiChromeOptions) == 32, "KilnUiChromeOptions is 32 bytes");
 #endif
 

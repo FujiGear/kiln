@@ -82,7 +82,11 @@ void scene_flame_altars() {
 
 // Plate 10: the HUD line, the server notice and the four toasts over the play view, frozen as the static plate is.
 void scene_notices() {
-    const KilnUiChromeLine line{ks("Cinderwatch  \xC2\xB7  84 m"), 0, 0};
+    // the target's icon (the game's flame altar, a white mask drawn as it is), its name and the distance in bold
+    KilnUiChromeLine line{};
+    line.text = ks("Cinderwatch");
+    line.value = ks("84 m");
+    line.icon = art_path("icons.baseInfo.iconFlameAltar").image;
     C()->hud(KILN_UI_ANCHOR_TOP_LEFT, &line, 1);
     struct Msg {
         uint32_t tone;
@@ -188,7 +192,8 @@ void scene_mod_window() {
     C()->end();
     kui::style_pop();
     // a toast with a long body, wrapped at the stack's width and cut after four lines; a second HUD line at the right
-    const KilnUiChromeLine line{ks("Lanterns lit: 3 of 6"), 0, 0};
+    KilnUiChromeLine line{};
+    line.text = ks("Lanterns lit: 3 of 6");
     C()->hud(KILN_UI_ANCHOR_MIDDLE_RIGHT, &line, 1);
     KilnUiChromeToast e{};
     e.size = sizeof e;

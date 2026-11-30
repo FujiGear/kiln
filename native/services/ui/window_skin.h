@@ -40,6 +40,8 @@ inline constexpr float kToastShadowY = 5, kToastShadowBlur = 15;
 inline constexpr float kNoticePadX = 28, kNoticePadY = 16, kNoticeGap = 18, kNoticeMark = 26;
 inline constexpr float kNoticeCaption = 14, kNoticeTitle = 23, kNoticeMaxWidth = 900;
 inline constexpr float kHudPadX = 16, kHudPadY = 9, kHudText = 21, kHudLineGap = 2;
+inline constexpr float kHudIcon = 23, kHudGap = 10, kHudDotMargin = 5;  // .hudline { gap: 10px }, .icon 23x23; its i elements
+                                                                        // (the icon and the dot) { margin-inline: 5px }
 inline constexpr float kLine = 1.26f;           // body { font: 24px/1.26 }: every line box is 1.26 of its size
 inline constexpr float kStrut = 24;             // ... and a block's inline captions sit in the body's 24-unit strut
 // where the places and anchors sit on the 1920 x 1080 canvas: clear of the game's status bars (top left), compass
@@ -280,6 +282,33 @@ inline float notice_height(size_t title_lines, float ts) {
     if (!(ts > 0)) ts = 1;
     const float text = std::max(kNoticeCaption, kStrut) * kLine * ts + std::max<size_t>(1, title_lines) * kNoticeTitle * kLine * ts;
     return 2 + 2 * kNoticePadY + std::max(kNoticeMark, text);
+}
+
+// One HUD line's parts left to right, units from its start (.hudline: icon, text, a dot, the bold value; flex gap 10, the
+// icon's and the dot's margins 5): what is not there takes no room, and the dot only stands between a text and a value.
+struct HudParts {
+    float icon_x = 0, text_x = 0, dot_x = 0, value_x = 0, width = 0;
+    bool dot = false;
+};
+inline HudParts hud_parts(bool icon, float text_w, float dot_w, float value_w) {
+    using namespace units;
+    HudParts p;
+    float x = 0;
+    auto next = [&](float w) {
+        const float at = x > 0 ? x + kHudGap : 0;
+        x = at + w;
+        return at;
+    };
+    if (icon) p.icon_x = next(kHudDotMargin + kHudIcon + kHudDotMargin) + kHudDotMargin;
+    const bool text = text_w > 0, value = value_w > 0;
+    if (text) p.text_x = next(text_w);
+    if (text && value) {
+        p.dot = true;
+        p.dot_x = next(kHudDotMargin + dot_w + kHudDotMargin) + kHudDotMargin;
+    }
+    if (value) p.value_x = next(value_w);
+    p.width = x;
+    return p;
 }
 
 inline float hud_height(size_t lines, float ts) {

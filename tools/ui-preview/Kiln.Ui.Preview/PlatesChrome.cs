@@ -87,16 +87,26 @@ internal static unsafe class PlatesChrome
     {
         UiEngine.ClearToasts();
         r.Owned.Add(new Cleanup());  // later plates see none of these toasts
-        r.Owned.Add(Hud.Show("plates.target", "Cinderwatch  ·  84 m", HudAnchor.TopLeft));
+        var target = Hud.Show("plates.target", "Cinderwatch", HudAnchor.TopLeft);
+        target.Value = "84 m";  // the plate's distance in bold; the icon once the game's art is read (below)
+        r.Owned.Add(target);
         UiEngine.AddToast("Embervale will restart in ten minutes.", ToastKind.Info, 60, HudAnchor.TopCenter);  // a server notice
         Hud.Toast("Server settings received\nEmbervale has synced its world rules.", ToastKind.Info, 60);
         Hud.Toast("Altar pinned\nCinderwatch is marked on your compass.", ToastKind.Success, 60);
         Hud.Toast("Restart needed\nThe new tracking radius applies next launch.", ToastKind.Warning, 60);
         Hud.Toast("Workshop Orders could not load\nInstall Workshop Library in the launcher.", ToastKind.Error, 60);
         if (!ChromeNative.Available) r.NotImplementedAll("kiln.ui.chrome is not served by the preview shim (today's toasts drawn)");
-        // the plate's line has the target's icon and its distance in bold: Hud.Show has neither (a line's text and colour only)
-        r.NotImplemented("hud-line", "Hud.Show has no icon and no bold part (API gap; the box, place and text are B4's)");
         r.Settle();
+        // the plate's icon: the game's flame altar (icons.baseInfo.iconFlameAltar), Kiln's game art as a kiln.ui image
+        var sw0 = System.Diagnostics.Stopwatch.StartNew();
+        while (UiGameLook.ArtAt(AltarIcon) is not { State: UiArtState.Ready } && sw0.ElapsedMilliseconds < 5000)
+        {
+            r.Frame();
+            Thread.Sleep(10);
+        }
+        if (UiGameLook.ArtAt(AltarIcon) is { State: UiArtState.Ready } art)
+            target.Icon = new UiImage { Handle = art.Handle, Width = art.Width, Height = art.Height };  // Kiln's: never disposed
+        else r.Notes.Add("the HUD line's icon (" + AltarIcon + ") was not read: drawn without it");
         // the toasts enter one after another (the design's stagger): frames until the last one is in
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < 2500)
@@ -106,6 +116,8 @@ internal static unsafe class PlatesChrome
         }
         r.Frame();
     }
+
+    private const string AltarIcon = "icons.baseInfo.iconFlameAltar";
 
     private sealed class Cleanup : IDisposable
     {

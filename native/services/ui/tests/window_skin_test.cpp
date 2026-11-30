@@ -261,6 +261,21 @@ static void sizes() {
     // the HUD line (plate 10's "Cinderwatch · 84 m", 234..279)
     CHECK(std::fabs(skin::hud_height(1, 1) - 46.5f) < 1);
     CHECK(skin::hud_height(2, 1) > skin::hud_height(1, 1) + 20);
+    // its parts (plate 10: the box 72..350, the icon 94..117, "Cinderwatch" from 132, the dot, "84 m" bold to 333): margin 5,
+    // icon, margin 5 + gap 10, text, gap 10 + margin 5, dot, margin 5 + gap 10, value
+    skin::HudParts hp = skin::hud_parts(true, 118, 6, 46);
+    CHECK(near(hp.icon_x, 5) && near(hp.text_x, 43) && hp.dot && near(hp.dot_x, 43 + 118 + 15) && near(hp.value_x, 43 + 118 + 15 + 6 + 15));
+    CHECK(near(hp.width, hp.value_x + 46));
+    CHECK(near(2 + 2 * units::kHudPadX + hp.width, 1 + 16 + 5 + 23 + 5 + 10 + 118 + 15 + 6 + 15 + 46 + 16 + 1));
+    // a plain line (every older caller): just its text, as before
+    hp = skin::hud_parts(false, 118, 6, 0);
+    CHECK(near(hp.text_x, 0) && !hp.dot && near(hp.width, 118));
+    // a value without text: no dot; an icon alone
+    hp = skin::hud_parts(false, 0, 6, 46);
+    CHECK(!hp.dot && near(hp.value_x, 0) && near(hp.width, 46));
+    hp = skin::hud_parts(true, 0, 6, 0);
+    CHECK(!hp.dot && near(hp.icon_x, 5) && near(hp.width, 33));
+    CHECK(near(skin::hud_parts(false, 0, 6, 0).width, 0));
 }
 
 // a measure of 10 units per byte (a monospaced stand-in for the game's font)

@@ -23,6 +23,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
     private static float _scale;
     private static readonly List<(string Caption, string Title, string Body, uint Place, uint Tone, float Age, float Hold, float Delay)> Seen = [];
     private static readonly List<(uint Anchor, string Text, uint Color)> HudLines = [];
+    private static readonly List<(ulong Icon, string Value)> HudParts = [];
     private static readonly List<(string Name, string Caption, uint Flags, uint WindowFlags, float Alpha)> Begun = [];
     private static uint _beginResult;
     private static int _ends;
@@ -90,7 +91,11 @@ public sealed unsafe class WindowChromeTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Hud(uint anchor, ChromeNative.Line* lines, uint n)
     {
-        for (var i = 0; i < n; i++) HudLines.Add((anchor, lines[i].Text.ToString(), lines[i].Color));
+        for (var i = 0; i < n; i++)
+        {
+            HudLines.Add((anchor, lines[i].Text.ToString(), lines[i].Color));
+            HudParts.Add((lines[i].Icon, lines[i].Value.ToString()));
+        }
     }
 
     public WindowChromeTests()
@@ -116,6 +121,7 @@ public sealed unsafe class WindowChromeTests : IDisposable
         Options.Clear();
         Seen.Clear();
         HudLines.Clear();
+        HudParts.Clear();
         Begun.Clear();
         Classic.Clear();
         Styles.Clear();
@@ -140,7 +146,9 @@ public sealed unsafe class WindowChromeTests : IDisposable
     {
         Assert.Equal(56, sizeof(ChromeNative.Window));
         Assert.Equal(96, sizeof(ChromeNative.Toast));
-        Assert.Equal(24, sizeof(ChromeNative.Line));
+        Assert.Equal(48, sizeof(ChromeNative.Line));
+        Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.Line>(nameof(ChromeNative.Line.Icon)));
+        Assert.Equal(32, (int)Marshal.OffsetOf<ChromeNative.Line>(nameof(ChromeNative.Line.Value)));
         Assert.Equal(32, sizeof(ChromeNative.Options));
         Assert.Equal(8 + 7 * 8, sizeof(ChromeNative.Table));
         Assert.Equal(24, (int)Marshal.OffsetOf<ChromeNative.Window>(nameof(ChromeNative.Window.Mark)));
@@ -487,21 +495,57 @@ public sealed unsafe class WindowChromeTests : IDisposable
     [Fact]
     public void Hud_lines_go_to_their_anchor_in_their_colour_or_the_looks_ink()
     {
-        UiHudLook.Draw(HudAnchor.TopLeft, [("Cinderwatch · 84 m", Color.White), ("Pinned", Color.Yellow)]);
+        UiHudLook.Draw(HudAnchor.TopLeft, [new("Cinderwatch · 84 m", Color.White), new("Pinned", Color.Yellow)]);
         Assert.Equal(2, HudLines.Count);
         Assert.Equal((0u, "Cinderwatch · 84 m", 0u), HudLines[0]);  // white is the default: the look's ink
         Assert.Equal((0u, "Pinned", Color.Yellow.Rgba), HudLines[1]);
+        Assert.All(HudParts, p => Assert.Equal((0ul, ""), p));      // an older caller's line: no icon, no value
         UiHudLook.Draw(HudAnchor.BottomRight, []);
         Assert.Equal(2, HudLines.Count);
-        UiHudLook.Draw(HudAnchor.BottomRight, [("x", Color.White)]);
+        UiHudLook.Draw(HudAnchor.BottomRight, [new("x", Color.White)]);
         Assert.Equal(8u, HudLines[^1].Anchor);
-        // a text with line breaks is several lines of the box, in its colour (as ImGui drew it before)
+        // a text with line breaks is several lines of the box, in its colour (as ImGui drew it before); the icon on the first
+        // part, the value on the last
         HudLines.Clear();
-        UiHudLook.Draw(HudAnchor.TopRight, [("Wind 12 m/s\r\nGusts 20", Color.Yellow), ("Calm", Color.White)]);
-        Assert.Equal([(2u, "Wind 12 m/s", Color.Yellow.Rgba), (2u, "Gusts 20", Color.Yellow.Rgba), (2u, "Calm", 0u)], HudLines);
-        var many = Enumerable.Range(0, 20).Select(i => ($"a{i}\nb{i}", Color.White)).ToArray();
+        HudParts.Clear();
+        var icon = new UiImage { Handle = 77, Width = 23, Height = 23 };
+        UiHudLook.Draw(HudAnchor.TopRight, [new("Wind 12 m/s\r\nGusts", Color.Yellow, icon, "20 m/s"), new("Calm", Color.White)]);
+        Assert.Equal([(2u, "Wind 12 m/s", Color.Yellow.Rgba), (2u, "Gusts", Color.Yellow.Rgba), (2u, "Calm", 0u)], HudLines);
+        Assert.Equal([(77ul, ""), (0ul, "20 m/s"), (0ul, "")], HudParts);
+        var many = Enumerable.Range(0, 20).Select(i => new HudRow($"a{i}\nb{i}", Color.White)).ToArray();
         Assert.Equal(32, UiHudLook.Split(many).Count);
-        IReadOnlyList<(string, Color)> plain = [("one", Color.White)];
+        IReadOnlyList<HudRow> plain = [new("one", Color.White)];
         Assert.Same(plain, UiHudLook.Split(plain));  // no copy every frame
+    }
+
+    [Fact]
+    public void A_hud_lines_icon_and_value_reach_kiln_ui_and_older_lines_are_unchanged()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var line = Kiln.Hud.Show("plates.target", "Cinderwatch", HudAnchor.TopLeft);
+        var other = Kiln.Hud.Show("plates.older", "Lanterns lit: 3 of 6", HudAnchor.TopLeft);
+        var icon = new UiImage { Handle = 91, Width = 64, Height = 64 };
+        try
+        {
+            Assert.Null(line.Icon);
+            Assert.Null(line.Value);
+            line.Icon = icon;
+            line.Value = "84 m";
+            UiEngine.DrawHudForTests(UiEngine.DrawContext);
+            Assert.Equal([(0u, "Cinderwatch", 0u), (0u, "Lanterns lit: 3 of 6", 0u)], HudLines);
+            Assert.Equal([(91ul, "84 m"), (0ul, "")], HudParts);
+            // a disposed image is no icon; a line with only a value still shows
+            HudLines.Clear();
+            HudParts.Clear();
+            icon.Handle = 0;
+            line.Text = "";
+            UiEngine.DrawHudForTests(UiEngine.DrawContext);
+            Assert.Equal([(0ul, "84 m"), (0ul, "")], HudParts);
+        }
+        finally
+        {
+            line.Dispose();
+            other.Dispose();
+        }
     }
 }

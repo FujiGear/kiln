@@ -1225,8 +1225,10 @@ Success, Warning, Error) with the game's icon for it, entering one after another
 anchor at the bottom (the default, `BottomRight`) goes to one stack at the left of the play view, the newest at its
 bottom edge; `TopCenter` (a server notice) shows under the compass, `TopLeft` under the status bars and `TopRight` under
 the minimap. HUD lines are boxes at anchors that clear the game's own HUD (TopLeft under the status bars, TopRight under
-the minimap, BottomCenter above the hotbar), and a stack ends before a HUD box it would grow into. In Kiln's ember look or
-a mod's theme, toasts and HUD lines stay as they were.
+the minimap, BottomCenter above the hotbar), and a stack ends before a HUD box it would grow into. A line can carry the
+design's icon and bold value (KILNX033): `line.Icon = myImage; line.Value = "84 m";` draws "[icon] Cinderwatch · **84 m**"
+(the icon 23 units square, as the image is; in another look the value follows the text as " · 84 m" and the icon is left
+out). In Kiln's ember look or a mod's theme, toasts and HUD lines stay as they were.
 
 Kiln's own toast: when a server refuses this client (Kiln.Network's REJECT), Kiln.Ui shows who refused and the mods it
 named (else its reason) for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is

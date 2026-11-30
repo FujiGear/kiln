@@ -844,6 +844,22 @@ public sealed class HudLine : IDisposable
     /// <summary>When set, called every frame for the text instead of <see cref="Text"/> (render thread).</summary>
     public Func<string>? Provider { get; set; }
 
+    /// <summary>A picture before the text (<see cref="Ui.LoadImage(byte[])"/>, <see cref="Ui.ItemImage"/>), drawn as it is, 23
+    /// units square, in the game's look (the player's look is the game's): the design's HUD line ("[icon] Cinderwatch · 84 m").
+    /// Null (the default): none. The line keeps the image only while you do: dispose it after the line. Any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [AnyThread]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public UiImage? Icon { get; set; }
+
+    /// <summary>A value drawn bold after the text and a dot ("Cinderwatch · 84 m": the text "Cinderwatch", the value "84 m"), in
+    /// the line's colour; in another look than the game's it follows the text as " · value". Null or empty (the default): none.
+    /// Any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [AnyThread]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public string? Value { get; set; }
+
     /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world
     /// (<see cref="GameScreen.CoversWorld"/>: map, inventory, crafting, storage, character, journal, skill tree, NPC dialog, pause
     /// and settings, and the main menu, loading and cinematic screens); in the text chat, on a screen Kiln does not know and
