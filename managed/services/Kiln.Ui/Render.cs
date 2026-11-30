@@ -318,7 +318,8 @@ internal static class RenderMath
     private static float Clamp(double v) => double.IsFinite(v) ? (float)Math.Clamp(v, -1e7, 1e7) : (v < 0 ? -1e7f : 1e7f);
 }
 
-/// <summary>Text alignment for <see cref="RenderDraw.Text"/>.</summary>
+/// <summary>Text alignment for <see cref="RenderDraw.Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/>
+/// and its game-style overload.</summary>
 public enum TextAlign
 {
     /// <summary>The text starts at x.</summary>
@@ -329,15 +330,40 @@ public enum TextAlign
     Right,
 }
 
-/// <summary>Text look for <see cref="RenderDraw.Text"/>.</summary>
+/// <summary>Text look for <see cref="RenderDraw.Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/>.</summary>
 public enum TextStyle
 {
     /// <summary>Plain text.</summary>
     Plain,
-    /// <summary>Text with a drop shadow. The default of <see cref="RenderDraw.Text"/>.</summary>
+    /// <summary>Text with a drop shadow. The default of
+    /// <see cref="RenderDraw.Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/>.</summary>
     Shadow,
     /// <summary>Text with an outline.</summary>
     Outline,
+}
+
+/// <summary>Named game text appearances for <see cref="RenderDraw.Text(float, float, string, GameTextStyle, float, TextAlign)"/>.
+/// Since 0.2.0-dev.32.2.</summary>
+public enum GameTextStyle : uint
+{
+    /// <summary>The existing overlay text: white with its default shadow, not a game style.</summary>
+    None = 0,
+    /// <summary>HUD player names: small regular text with a dark outline.</summary>
+    PlayerName = 1,
+    /// <summary>Player names on the map: bold text with a dark outline.</summary>
+    MapPlayerName = 2,
+    /// <summary>Map marker labels: plain regular white text.</summary>
+    MapLabel = 3,
+    /// <summary>Map location names: spaced uppercase text in muted warm grey with an outline.</summary>
+    PlaceName = 4,
+    /// <summary>HUD boss names: bold, spaced uppercase text with a dark outline.</summary>
+    BossName = 5,
+    /// <summary>Menu titles: large bold, spaced uppercase text.</summary>
+    Title = 6,
+    /// <summary>HUD celebration headlines: bold, spaced uppercase text with an outline.</summary>
+    Notice = 7,
+    /// <summary>Menu button hints: small regular white text.</summary>
+    Hint = 8,
 }
 
 /// <summary>Marker shapes for <see cref="WorldDraw.Marker"/>.</summary>
@@ -447,6 +473,33 @@ public sealed unsafe class RenderDraw
         flags |= align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
         if (middle) flags |= 8u;
         T->Text(x, y, (color ?? Color.White).Rgba, size, flags, Utf8.Of(text));
+    }
+
+    /// <summary>Text at (x, y) in a named game style. Since 0.2.0-dev.32.2.</summary>
+    /// <remarks>
+    /// <para>Positions are pixels. Size is in UI units: pixels = units * min(viewport width / 1920, viewport height / 1080),
+    /// without multiplying by Kiln's UI scale. A non-positive size selects the style's default. Alignment places the text's
+    /// left edge, centre or right edge at x. The style supplies the game face, colours, uppercase, tracking and effects;
+    /// outlines approximate the game's shader with eight copies at one pixel, and italic is not supported.</para>
+    /// <para>Only valid inside the frame callback, on its render thread, like the other drawing calls.
+    /// With <see cref="GameTextStyle.None"/> or an older native table (no <c>ui.text_styles</c> capability), calls the existing
+    /// <see cref="Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/> with its default white colour and
+    /// shadow, preserving size and alignment. In that fallback, size is pixels (0 = the overlay's font size), not UI units.</para>
+    /// </remarks>
+    public void Text(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left)
+    {
+        if (T == null || string.IsNullOrEmpty(text)) return;
+        var t = RenderNative.T4;
+        if (style == GameTextStyle.None || t == null)
+        {
+            Text(x, y, text, size: size, align: align);
+            return;
+        }
+        var utf8 = Utf8.Of(text);
+        // Utf8.Of's pinned buffer uses GetMaxByteCount, leaving room for this C-string terminator.
+        utf8.Ptr[utf8.Len] = 0;
+        uint flags = align switch { TextAlign.Center => 4u, TextAlign.Right => 16u, _ => 0u };
+        t->TextStyled((uint)style, x, y, utf8.Ptr, size, flags);
     }
 
     /// <summary>The size in pixels of <paramref name="text"/> at <paramref name="size"/> (0 = the overlay's font size); (0, 0) outside the handler.</summary>

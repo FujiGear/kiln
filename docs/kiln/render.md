@@ -74,6 +74,34 @@ once per frame (`e.Screen` is that reading). On the HUD, in the text chat, on a 
 (`ScreenKind.Other`) and while the screen is not known (no game-UI integration on this build, `ScreenKind.None`) it draws as
 before. A mod that means to draw over a menu uses `e.WorldOverMenus` (the same calls); `e.Draw` (pixels) is never hidden.
 
+### Game text styles
+
+**Since 0.2.0-dev.32.2.** `RenderDraw.Text(x, y, text, GameTextStyle, size, align)` uses a named game appearance:
+`PlayerName`, `MapPlayerName`, `MapLabel`, `PlaceName`, `BossName`, `Title`, `Notice` or `Hint`. The style supplies the game's
+regular/bold face, colours, uppercase, spacing, shadow and outline. For example, inside a frame handler:
+
+```csharp
+private void OnFrame(RenderFrameEvent e)
+{
+    e.Draw.Text(e.Width * 0.5f, 80, "Welcome", GameTextStyle.Title, align: TextAlign.Center);
+    e.Draw.Text(24, 160, "Camp", GameTextStyle.MapLabel, size: 24);
+}
+```
+
+Positions are **screen pixels**, but `size` is **UI units**: pixels = units * `min(e.Width / 1920, e.Height / 1080)`.
+Do not multiply it by `e.Scale`. The default `size: 0` (or a negative size) selects the game's style size: `PlayerName` and
+`Hint` use its small font size, `Title` its caps-extra-large size, and the others their stored style sizes. `TextAlign.Left`
+(the default), `Center` and `Right` place the corresponding horizontal edge or centre at x. The native renderer handles
+scaling; `MeasureText` still measures the existing overlay font in pixels, not this game style.
+
+`Capabilities.Is("ui.text_styles")` is true only when `kiln.render` has the styled-text tail. With an older native table,
+a missing tail function, or `GameTextStyle.None`, the overload calls the existing `Text` with its default **white colour and
+shadow**, keeping size and alignment. In that managed fallback, size is **pixels** (0 = overlay font size), not UI units.
+If the native tail is present but the game style is unreadable or unknown, its separate plain fallback applies
+([native details](#native-game-style-text)). Outlines are an eight-copy, one-pixel approximation, not the game's outline
+shader; italic is not supported. Like every `RenderDraw` call, this draws only inside the current frame callback on its
+render thread; outside it, or without the render service, it does nothing.
+
 ### `RenderCamera`
 `Valid`, `Position`, `Rotation` (quaternion, camera space to world), `Forward` / `Right` / `Up`, `Heading` (degrees: 0
 north, 90 east), `Pitch`, `FovY` (radians, vertical), `Near`, `Far`, `Distance` and `Pivot` (what the third-person
@@ -152,7 +180,7 @@ static void on_frame(const KilnUiFrame* f, void* user) {
 ### Native game-style text
 
 **Since 0.2.0-dev.32.2.** `kiln.render` v4 appends one member to the existing table (160 bytes, offset 152).
-This is a native drawing API only; it does not change markers, managed APIs or network formats.
+The managed game-style overload above wraps this member; it does not change markers or network formats.
 
 ```c
 KilnResult (*text_styled)(uint32_t style, float x, float y, const char* text, float size_units, uint32_t flags);
