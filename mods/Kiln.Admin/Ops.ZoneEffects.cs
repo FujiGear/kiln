@@ -53,6 +53,7 @@ internal sealed class ZoneEffects(IShelter shelter, IZoneHeal heal, Func<WorldPo
         if (!anyCalm || !shelter.Available)
         {
             ReleaseAll();
+            if (!anyCalm) LastError = null;  // a failed call of an earlier calm zone says nothing about the next one
             return;
         }
         var seen = new HashSet<EntityId>();
@@ -170,7 +171,7 @@ internal static partial class Ops
     {
         if (Effects is not { } fx) return;
         var any = AnyCalmZone();
-        if (!any && fx.Sheltered == 0) return;
+        if (!any && fx.Sheltered == 0 && fx.LastError is null) return;
         fx.CalmStep(any ? players ?? GamePvpPlayers() : [], any);
     }
 

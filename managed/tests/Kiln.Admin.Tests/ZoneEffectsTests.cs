@@ -215,6 +215,13 @@ public sealed class ZoneEffectsTests : AdminTest
         Ops.CalmStep([P(A, Ann, 0)]);
         Assert.True(Zone("Haven")["calmActive"]!.GetValue<bool>());
         Assert.True(Ops.GameplayStateJson(null)["calmActive"]!.GetValue<bool>());
+        // a refusal is forgotten once no calm zone is left
+        _shelter.Throws = true;
+        Ops.CalmStep([P(A, Ann, 30), P(B, Bo, 0)]);
+        Assert.False(Ops.GameplayStateJson(null)["calmActive"]!.GetValue<bool>());
+        Ops.ZonesRemove(J.O("""{"name":"Haven"}"""), Log);
+        Ops.CalmStep([P(B, Bo, 0)]);
+        Assert.True(Ops.GameplayStateJson(null)["calmActive"]!.GetValue<bool>());
     }
 
     [Fact]
