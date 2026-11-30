@@ -245,11 +245,14 @@ export type Problem = { field: string; max?: number } | null;
 const STEAM = /^7656119\d{10}$/;
 export const isSteamId = (s: string) => STEAM.test(s.trim());
 
+/** Team colors on the wire use six hexadecimal digits. */
+export const teamColor = (c: unknown): string | null => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : null;
+
 export function teamProblem(t: TeamInput): Problem {
   const n = t.name.trim();
   // eslint-disable-next-line no-control-regex
   if (n.length < 1 || n.length > LIMITS.nameMax || /[\u0000-\u001f\u007f]/.test(n)) return { field: "name", max: LIMITS.nameMax };
-  if (t.color != null && !/^#[0-9a-f]{6}$/i.test(t.color)) return { field: "color" };
+  if (t.color != null && !teamColor(t.color)) return { field: "color" };
   if ((t.members?.length ?? 0) > LIMITS.members) return { field: "members", max: LIMITS.members };
   if (t.members?.some((m) => !isSteamId(m))) return { field: "members" };
   if (t.leaders?.some((l) => !t.members?.includes(l))) return { field: "leaders" };

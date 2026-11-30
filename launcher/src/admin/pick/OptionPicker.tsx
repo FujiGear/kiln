@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import type { AdminPlayer } from "../../api/admin";
 import { useT } from "../../i18n";
 import { playerName } from "../common";
+import { teamColor } from "../api/protect-admin";
 import { Avatar } from "../ui";
 import { EntityPicker } from "./EntityPicker";
 import { Tile } from "./icons";
@@ -40,7 +41,7 @@ export function TeamPicker({ teams, value, onChange, none, id, "aria-label": ari
       options={options}
       onChange={(v) => onChange(!v || v === NONE ? null : v)}
       placeholder={none}
-      renderIcon={(o) => (o.data ? <span className="ka-tile ka-team-tile" style={{ background: o.data.color ?? undefined }} aria-hidden /> : <Tile size={30} kind="villager" />)}
+      renderIcon={(o) => (o.data ? <span className="ka-tile ka-team-tile" style={{ backgroundColor: teamColor(o.data.color) ?? undefined }} aria-hidden /> : <Tile size={30} kind="villager" />)}
     />
   );
 }

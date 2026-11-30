@@ -8,11 +8,12 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AdminPlayer, AdminPos } from "../../api/admin";
 import { formatLocale, t as tr } from "../../i18n";
+import { teamColor } from "../api/protect-admin";
 import { draggedRadius, type AltarShape } from "./altars";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 
 const NATIVE = 5;
-export { WORLD, Height };
+export { WORLD, Height, teamColor };
 
 export interface MarkerCat {
   id: string;
@@ -165,9 +166,6 @@ class PlayerIcon extends L.DivIcon {
     return div;
   }
 }
-
-/** A team colour as the dot takes it: "#rrggbb" only. */
-export const teamColor = (c: unknown): string | null => (typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null);
 
 // ------------------------------------------------------------------ canvas icon markers
 type Img = HTMLImageElement & { waiting: Set<L.Layer & { redraw: () => void; _map?: L.Map }> };

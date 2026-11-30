@@ -153,9 +153,11 @@ test("where a native select stood: a team with its colour, a base, a player in t
   expect(none).not.toContain("<select");
   expect(none).not.toContain("paste a raw id");  // a closed set
   expect(none).not.toContain("ka-pick-id");      // "no team" has no id to show
+  const invalid = renderToStaticMarkup(<TeamPicker teams={[{ ...teams[0], color: "linear-gradient(red, blue)" }]} value="t-ember" onChange={() => {}} none="No team" />);
+  expect(invalid).not.toContain("linear-gradient");
   const picked = renderToStaticMarkup(<TeamPicker teams={teams} value="t-ember" onChange={() => {}} none="No team" />);
   expect(picked.match(/<input[^>]*>/)![0]).toContain('value="Ember Guard"');
-  expect(picked).toMatch(/class="ka-tile ka-team-tile" style="background:#f76b15"/);
+  expect(picked).toMatch(/class="ka-tile ka-team-tile" style="background-color:#f76b15"/);
   expect(picked).toContain("2 member(s)");
   const base = renderToStaticMarkup(<NamedPicker options={[{ id: "b1", name: "Brannoc's hall" }]} value="b1" onChange={() => {}} none="No: a sphere" />);
   expect(base.match(/<input[^>]*>/)![0]).toContain("Brannoc&#x27;s hall");

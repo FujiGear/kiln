@@ -2,6 +2,7 @@
 // form beside it: teleport (to a player, a waypoint, a grave or coordinates), give items, heal, god mode, kill (typed
 // confirmation), progression (level, experience, skill points: kiln.progression), tell, inventory. Plus everyone seen
 // on this server.
+import { teamColor } from "../api/protect-admin";
 import { useState } from "react";
 import { adminHost, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPlayerActivity } from "../../api/admin";
 import { rich, useT } from "../../i18n";
@@ -52,7 +53,7 @@ function PlayersPage() {
                 columns={[
                   { key: "name", header: t("admin.players.colPlayer"), sort: (a, b) => playerName(a).localeCompare(playerName(b)), render: (p) => <NameId name={playerName(p)} id={p.steamId ?? t("admin.players.entityId", { entity: p.entity })} /> },
                   { key: "state", header: t("admin.players.colState"), width: "96px", render: (p) => (p.healthMax && (p.health ?? 0) <= 0 ? <span className="k-badge k-tone-err">{t("admin.players.stateDead")}</span> : p.god ? <span className="k-badge k-tone-ember">{t("admin.players.godMode")}</span> : p.admin ? <span className="k-badge k-tone-warn">{t("admin.players.stateAdmin")}</span> : <span className="k-badge k-tone-ok">{t("admin.players.statePlaying")}</span>) },
-                  ...(sessions && players.some((p) => p.team) ? [{ key: "team", header: t("kwDeck.players.team"), width: "112px", sort: (a: AdminPlayer, b: AdminPlayer) => (a.team?.name ?? "").localeCompare(b.team?.name ?? ""), render: (p: AdminPlayer) => (p.team ? <span className="ka-inline"><span className="ka-team-dot" style={p.team.color ? { background: p.team.color } : undefined} aria-hidden />{p.team.name}</span> : <span className="k-muted">-</span>) }] : []),
+                  ...(sessions && players.some((p) => p.team) ? [{ key: "team", header: t("kwDeck.players.team"), width: "112px", sort: (a: AdminPlayer, b: AdminPlayer) => (a.team?.name ?? "").localeCompare(b.team?.name ?? ""), render: (p: AdminPlayer) => (p.team ? <span className="ka-inline"><span className="ka-team-dot" style={{ backgroundColor: teamColor(p.team.color) ?? undefined }} aria-hidden />{p.team.name}</span> : <span className="k-muted">-</span>) }] : []),
                   { key: "hp", header: t("admin.players.colHealth"), width: sessions ? "110px" : "130px", render: (p) => (p.healthMax ? <HealthBar health={p.health} max={p.healthMax} /> : <span className="k-muted">-</span>) },
                   { key: "pos", header: t("admin.players.colPosition"), width: sessions ? "124px" : "140px", align: "right", render: (p) => <span className="k-mono">{fmtPos(p.pos)}</span> },
                 ]}
