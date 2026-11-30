@@ -333,10 +333,15 @@ internal sealed class FakeBackend : IKilnBackend
     public bool IsTickThread => true;
     public bool HasFeature(string name) => false;
     public void Log(ulong owner, LogLevel level, string text) => Lines.Add($"{level}: {text}");
-    public unsafe nint Service(string name, uint minVersion) =>
+    public Action<string>? DuringService;
+    public unsafe nint Service(string name, uint minVersion)
+    {
+        DuringService?.Invoke(name);
+        return
         name == MarkersNative.Service && FakeMarkers.Table != null && FakeMarkers.Table->Header.Version >= minVersion ? (nint)FakeMarkers.Table
         : name == MarkersNative.BridgeService && FakeBridge.Table != null ? (nint)FakeBridge.Table
         : name == PinsNative.Service && FakePins.Table != null ? (nint)FakePins.Table : 0;
+    }
     public ulong OwnerCreate(string id) => 4242;
 }
 

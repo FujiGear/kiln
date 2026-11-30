@@ -242,6 +242,32 @@ public sealed class PinsTests : MarkersFixture
     }
 
     [Fact]
+    public async Task Retirement_between_caller_check_and_request_registration_cancels_without_queuing()
+    {
+        var mod = Mod("racing.mod", 77);
+        Backend.DuringService = name =>
+        {
+            if (name != PinsNative.Service) return;
+            Backend.DuringService = null;
+            mod.Retire();
+        };
+        var task = As(mod, () => Markers.Pins.CreateAsync(Spec()));
+        Assert.True(task.IsCompletedSuccessfully);
+        Assert.Equal(PinResultStatus.Cancelled, (await task).Status);
+        Assert.Equal(0, PinRequests.WaitingCount);
+        Assert.DoesNotContain(FakePins.Calls, c => c.StartsWith("create ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_subscription_added_after_retirement_does_not_retain_the_mods_handler()
+    {
+        var mod = Mod("late.watch", 77);
+        mod.Retire();
+        using var sub = As(mod, () => Markers.Pins.Subscribe(_ => { }));
+        Assert.Equal(0, PinEvents.Handlers.Count);
+    }
+
+    [Fact]
     public void Events_are_copied_and_raised_as_the_subscribing_mods_code()
     {
         var mod = Mod("watch.mod", 77);

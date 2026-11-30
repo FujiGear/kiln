@@ -251,6 +251,7 @@ public static unsafe partial class Markers
             var t = PinsNative.T;
             if (t == null) return Task.FromResult(PinRequests.Unavailable());
             var request = PinRequests.Begin(mod);
+            if (request.Done.Task.IsCompleted) return request.Done.Task;
             ulong ticket = 0;
             var rc = t->Create(mod.Owner, &pin, &PinRequests.OnDone, (void*)(nint)request.Key, &ticket);
             return PinRequests.Admitted(request, rc, nameof(CreateAsync), null);
@@ -273,6 +274,7 @@ public static unsafe partial class Markers
             var t = PinsNative.T;
             if (t == null) return Task.FromResult(PinRequests.Unavailable());
             var request = PinRequests.Begin(mod);
+            if (request.Done.Task.IsCompleted) return request.Done.Task;
             ulong ticket = 0;
             var rc = t->Remove(mod.Owner, id.Value, &PinRequests.OnDone, (void*)(nint)request.Key, &ticket);
             return PinRequests.Admitted(request, rc, nameof(RemoveAsync), id);
@@ -357,6 +359,9 @@ internal static unsafe class PinRequests
             var request = new Request(++_next, mod);
             Waiting.Add(request.Key, request);
             if (Watched.Add(mod)) mod.Retiring += () => Retire(mod);
+            // Caller checked before the spec/service lookup. Retirement may have taken its cleanup snapshot since then:
+            // register first, then recheck under the same lock as Retire so no request misses both cleanup paths.
+            if (!mod.Alive) Retire(mod);
             return request;
         }
     }

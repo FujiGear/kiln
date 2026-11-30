@@ -158,13 +158,17 @@ internal sealed class MarkerHandlers<T>(string name) where T : Delegate
     {
         if (handler is null) return;
         var owner = ModContext.CurrentMod;
-        bool watch;
         lock (_lock)
         {
             _items = [.. _items, (handler, owner)];
-            watch = owner is not null && _watched.Add(owner);
+            if (owner is not null)
+            {
+                if (_watched.Add(owner)) owner.Retiring += () => Drop(owner);
+                // A retiring mod may have captured its callbacks before ours was attached. Drop here as well;
+                // otherwise a late subscription roots its handler and load context for the process lifetime.
+                if (!owner.Alive) Drop(owner);
+            }
         }
-        if (watch) owner!.Retiring += () => Drop(owner);
     }
 
     public void Remove(T? handler)
