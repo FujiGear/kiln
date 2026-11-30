@@ -18,7 +18,8 @@ public static partial class Ui
 
     /// <summary>The game's own confirmation dialog can ask the player now (capability <c>ui.confirm</c>): a game client
     /// on the build Kiln measured the dialog on, every signature resolved, kiln.ui's game-UI integration on, Kiln's two
-    /// hooks in (the first read puts them in) and no fault since. <see cref="ConfirmUnavailableReason"/> says why not.
+    /// hooks installed or queued for the next post-frame UI tick, and no fault since. The first read only schedules
+    /// installation; it never patches on the caller's thread. <see cref="ConfirmUnavailableReason"/> says why not.
     /// Any thread. Since 0.2.0-dev.32.2.</summary>
     // its true answer is kiln-core's: the native status needs the row ui.confirm available (the analyzers' guard table)
     [AnyThread, CapabilityGuard(ConfirmCapability)]
@@ -119,7 +120,7 @@ internal static unsafe class UiConfirm
 
     internal const string NoService = "kiln.ui.confirm is not here: a dedicated server, or a kiln-core older than 0.2.0-dev.32.2";
 
-    /// <summary>The native status (it puts the hooks in once): available, else why not.</summary>
+    /// <summary>The native status (schedules hooks on the next post-frame UI tick): available, else why not.</summary>
     internal static bool Status(out string why)
     {
         var t = T;
@@ -147,6 +148,7 @@ internal static unsafe class UiConfirm
         public readonly ulong Owner = owner;
         public readonly TaskCompletionSource<bool> Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ulong NativeId;
+        public bool Answered;  // native answer claimed; keep tracking until the dispatcher completes or the mod unloads
         public CancellationTokenRegistration Registration;
     }
 
@@ -220,16 +222,36 @@ internal static unsafe class UiConfirm
                     throw new InvalidOperationException($"Ui.Confirm: kiln.ui.confirm refused the question ({rc})");
             }
         }
+        bool retired;
         lock (Lock)
         {
-            if (!Pendings.ContainsKey(key)) return p.Tcs.Task;  // its end came already (a fault of the renderer)
             p.NativeId = id;
+            retired = !Pendings.ContainsKey(key);
         }
-        if (ct.CanBeCanceled) p.Registration = ct.Register(static state =>
+        if (retired)
         {
-            var (k, token) = ((long, CancellationToken))state!;
-            Cancel(k, token);
-        }, (key, ct));
+            // Unload can remove the pending while Request is still returning its id. Retire could not cancel id 0;
+            // now that the id exists, close the native question as well (an already delivered answer is NOT_FOUND).
+            t->Cancel(owner, id);
+            return p.Tcs.Task;
+        }
+        if (ct.CanBeCanceled)
+        {
+            var registration = ct.Register(static state =>
+            {
+                var (k, token) = ((long, CancellationToken))state!;
+                Cancel(k, token);
+            }, (key, ct));
+            bool finished;
+            lock (Lock)
+            {
+                finished = !Pendings.ContainsKey(key) || p.Answered;
+                if (!finished) p.Registration = registration;
+            }
+            // done(), cancellation or unload may have won before Register returned. Do not leave its registration
+            // attached to the caller's token after the pending has stopped observing cancellation.
+            if (finished) registration.Dispose();
+        }
         if (mod is { Alive: false }) RemoveOwnedBy(mod);  // unload raced the question: never an orphan
         return p.Tcs.Task;
     }
@@ -240,10 +262,16 @@ internal static unsafe class UiConfirm
         Pending? p;
         lock (Lock)
         {
-            if (!Pendings.Remove(key, out p)) return;  // answered first
+            if (!Pendings.TryGetValue(key, out p) || p.Answered) return;  // answered first
         }
         var t = T;
-        if (t != null && p.NativeId != 0) t->Cancel(p.Owner, p.NativeId);
+        // NOT_FOUND also means the native answer has arrived and done() is queued for the post-frame tick. Do not
+        // turn that answer into cancellation just because its managed callback has not run yet.
+        if (t != null && p.NativeId != 0 && t->Cancel(p.Owner, p.NativeId) == NotFound) return;
+        lock (Lock)
+        {
+            if (p.Answered || !Pendings.Remove(key)) return;  // done() won while native cancel was running
+        }
         p.Tcs.TrySetCanceled(ct);
     }
 
@@ -272,15 +300,17 @@ internal static unsafe class UiConfirm
         try
         {
             if (r == null || r->Size < sizeof(Result)) return;
+            var key = (long)user;
             Pending? p;
             lock (Lock)
             {
-                if (!Pendings.Remove((long)user, out p)) return;  // canceled or unloaded first
+                if (!Pendings.TryGetValue(key, out p) || p.Answered) return;  // canceled, unloaded or answered first
+                p.Answered = true;  // token cancellation loses now, but unload still owns this task until completion
             }
             var status = r->Status;
             var why = Text(r->Reason);
             p.Registration.Dispose();
-            Complete(p, status, why);
+            Complete(key, p, status, why);
         }
         catch (Exception e)
         {
@@ -288,15 +318,19 @@ internal static unsafe class UiConfirm
         }
     }
 
-    private static void Complete(Pending p, uint status, string why)
+    private static void Complete(long key, Pending p, uint status, string why)
     {
-        Action work = status switch
+        Action work = () =>
         {
-            Yes => () => p.Tcs.TrySetResult(true),
-            No => () => p.Tcs.TrySetResult(false),
-            Cancelled => () => p.Tcs.TrySetCanceled(),
-            _ => () => p.Tcs.TrySetException(new KilnUnavailableException(Ui.ConfirmCapability,
-                why.Length > 0 ? why : status == Failed ? "the game's confirmation dialog faulted" : "kiln.ui.confirm went unavailable")),
+            lock (Lock)
+            {
+                if (!Pendings.Remove(key)) return;  // unloaded, or the other dispatcher completed first
+                if (p.Mod is { Alive: false } || status == Cancelled) p.Tcs.TrySetCanceled();
+                else if (status == Yes) p.Tcs.TrySetResult(true);
+                else if (status == No) p.Tcs.TrySetResult(false);
+                else p.Tcs.TrySetException(new KilnUnavailableException(Ui.ConfirmCapability,
+                    why.Length > 0 ? why : status == Failed ? "the game's confirmation dialog faulted" : "kiln.ui.confirm went unavailable"));
+            }
         };
         if (InWorld())
         {

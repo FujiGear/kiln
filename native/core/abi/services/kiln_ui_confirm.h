@@ -6,8 +6,10 @@
  *
  * Availability (sigdb feature and capability row ui.confirm): the game client build Kiln measured the dialog on
  * (client 26430625), every ui.confirm signature resolved, kiln.ui's UI tick, and the two hooks kiln-core puts in at the
- * first status() or request(): the renderer's entry (counts the game's own confirmations) and one point inside the
- * game's UI frame (draws Kiln's). Anything else: status() says available 0 and why, request() answers UNAVAILABLE.
+ * next post-frame UI tick after the first status() or request(): the renderer's entry (counts the game's own
+ * confirmations) and one point inside the game's UI frame (draws Kiln's). Available includes requests waiting for that
+ * installation; a refused install completes those requests UNAVAILABLE. Otherwise status() says available 0 and why,
+ * request() answers UNAVAILABLE. The first observed frame yields because previous vanilla calls were not observed.
  *
  * One question shows at a time (the game's window is one window): the others wait in order, at most
  * KILN_UI_CONFIRM_WAITING process-wide. A question waits while the game shows a confirmation of its own (that UI frame
@@ -61,8 +63,8 @@ typedef void(KILN_CALL* KilnUiConfirmDoneFn)(const KilnUiConfirmResult* result, 
 
 typedef struct KilnUiConfirmApi {
     KilnServiceHeader header; /* { sizeof(KilnUiConfirmApi), KILN_UI_CONFIRM_VERSION } */
-    /* Puts the hooks in once when they are not in yet (the first hook on a site briefly stops the game's other
-     * threads) and fills *out (out->size set first). INVALID_ARGUMENT: out NULL or too small. */
+    /* Schedules the hooks once for the next post-frame UI tick, never patches on the calling thread, and fills *out
+     * (out->size set first). INVALID_ARGUMENT: out NULL or too small. Available includes a queued installation. */
     KilnResult(KILN_CALL* status)(KilnUiConfirmStatus* out);
     /* Queues a question for the player. OK: *id is its id (never 0) and done(user) is called once with its end.
      * UNAVAILABLE: the dialog is not available here (status() says why). BUFFER_TOO_SMALL: KILN_UI_CONFIRM_WAITING

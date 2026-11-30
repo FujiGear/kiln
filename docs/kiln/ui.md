@@ -2197,13 +2197,16 @@ catch (KilnUnavailableException e)
 }
 ```
 - **Capability** `ui.confirm`; `Ui.CanConfirm` says whether the dialog can ask now and `Ui.ConfirmUnavailableReason` why
-  not (the first read puts Kiln's two hooks in). Native: kiln-core's `kiln.ui.confirm` v1
+  not. The first read schedules Kiln's two hooks for the next post-frame UI tick; it never patches on the caller's
+  thread. Requests can queue while installation is pending; a refused install faults their tasks with the native
+  reason. Native: kiln-core's `kiln.ui.confirm` v1
   (`native/core/abi/services/kiln_ui_confirm.h`, `native/core/src/services/ui_native_confirm.cpp`), on the client build
   the dialog was measured on (26430625) only. Elsewhere `Ui.Confirm` throws `KilnUnavailableException` (a
   `NotSupportedException`) with kiln-core's reason.
 - **One at a time.** The game's dialog is one window, so one question shows at a time; the others wait in order, at
   most 64 waiting (every mod together; one more throws `InvalidOperationException`). A question waits while the game
-  shows a confirmation of its own (in that UI frame or the one before). It stays across a world change (the main menu
+  shows a confirmation of its own (in that UI frame or the one before). The first frame after hook installation also
+  yields, because the previous frame's vanilla calls were not observed. It stays across a world change (the main menu
   draws it too): cancel it when it no longer applies.
 - **Cancel and unload.** Canceling the token takes the question off the screen and cancels the task
   (`TaskCanceledException`); an answer that came first wins. Unloading the mod cancels its questions; nothing is left

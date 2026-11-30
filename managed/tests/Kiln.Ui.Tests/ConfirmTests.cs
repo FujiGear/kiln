@@ -18,6 +18,7 @@ internal static unsafe class FakeConfirm
     public static int RequestRc, CancelRc, Available;
     public static string Reason = "";
     public static ulong NextId;
+    public static Action? BeforeRequestReturns;
     public static readonly List<(ulong Owner, string Title, string Body, string Yes, string No, ulong Id, nint Done, nint User)> Requests = [];
     public static readonly List<(ulong Owner, ulong Id)> Cancels = [];
 
@@ -30,6 +31,7 @@ internal static unsafe class FakeConfirm
         (RequestRc, CancelRc, Available, Reason, NextId) = (0, 0, 1, "", 40);
         Requests.Clear();
         Cancels.Clear();
+        BeforeRequestReturns = null;
     }
 
     public static void Free()
@@ -58,6 +60,7 @@ internal static unsafe class FakeConfirm
         if (RequestRc != 0) return RequestRc;
         *id = ++NextId;
         Requests.Add((owner, title.ToString(), body.ToString(), yes.ToString(), no.ToString(), *id, (nint)done, (nint)user));
+        BeforeRequestReturns?.Invoke();
         return 0;
     }
 
@@ -206,6 +209,21 @@ public sealed class ConfirmTests : IDisposable
     }
 
     [Fact]
+    public async Task ANativeAnswerWaitingForDeliveryWinsOverTokenCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var task = Ui.Confirm("t", "b", "y", "n", cts.Token);
+        // kiln-core has already drawn the answer and queued done() for its post-frame tick.
+        FakeConfirm.CancelRc = UiConfirm.NotFound;
+        await cts.CancelAsync();
+        Assert.False(task.IsCompleted);
+        FakeConfirm.Deliver(UiConfirm.Yes);
+        UiKeyDispatch.Drain();
+        Assert.True(await task);
+        Assert.Equal(0, UiConfirm.Open);
+    }
+
+    [Fact]
     public async Task UnloadCancelsTheModsQuestionsOnly()
     {
         var leaving = Mod("confirm-leaving", 501);
@@ -227,6 +245,45 @@ public sealed class ConfirmTests : IDisposable
             Assert.Throws<InvalidOperationException>(() => { _ = As(leaving, () => Ui.Confirm("late", "b", "y", "n", Ct)); });
         }
         finally { leaving.Retire(); staying.Retire(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnloadCancelsAnAnswerStillWaitingForItsDispatcher(bool inWorld)
+    {
+        var mod = Mod("confirm-dispatch-unload", 503);
+        var client = new List<Action>();
+        UiConfirm.InWorld = () => inWorld;
+        UiConfirm.PostToClient = client.Add;
+        try
+        {
+            var task = As(mod, () => Ui.Confirm("t", "b", "y", "n", Ct));
+            FakeConfirm.Deliver(UiConfirm.Yes);
+            Assert.False(task.IsCompleted);
+            mod.Retire();
+            Assert.True(task.IsCanceled);
+            Assert.Equal(0, UiConfirm.Open);
+            UiKeyDispatch.Drain();
+            foreach (var work in client) work();
+            Assert.True(task.IsCanceled);
+        }
+        finally { mod.Retire(); }
+    }
+
+    [Fact]
+    public void UnloadDuringRequestDoesNotOrphanTheNativeQuestion()
+    {
+        var mod = Mod("confirm-request-unload", 504);
+        try
+        {
+            FakeConfirm.BeforeRequestReturns = mod.Retire;
+            var task = As(mod, () => Ui.Confirm("t", "b", "y", "n", Ct));
+            Assert.True(task.IsCanceled);
+            Assert.Equal((504ul, Requests.Single().Id), FakeConfirm.Cancels.Single());
+            Assert.Equal(0, UiConfirm.Open);
+        }
+        finally { mod.Retire(); }
     }
 
     [Fact]

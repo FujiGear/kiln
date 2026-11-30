@@ -213,11 +213,13 @@ void setup() {
     };
 }
 
-// The hooks in (status), with the fake renderer behind the entry's detour.
+// First use schedules; the post-frame tick installs, then one empty frame establishes observed vanilla history.
 bool prepared() {
     const KilnUiConfirmStatus s = status_now();
+    tick();
     confirm::g_next = &fake_renderer;
-    return s.available == 1;
+    ui_frame();
+    return s.available == 1 && confirm::g_on.load();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -241,6 +243,9 @@ void confirm_table_and_install() {
     s.size = sizeof s;
     CHECK(T()->status(&s) == KILN_OK && s.available == 1 && s.reason[0] == 0 && s.waiting == 0 && s.showing == 0,
           "confirm: on the measured build with every symbol: available, no reason (%u '%.40s')", s.available, s.reason);
+    CHECK(fake::raws.empty() && fake::mids.empty() && tick_subscriptions == 1,
+          "confirm: first status schedules installation without patching on the caller");
+    tick();
     size_t raw_on = 0, mid_on = 0;
     for (const auto& r : fake::raws) raw_on += r.target == addr(renderer_code) && r.label == kRendererLabel;
     for (const auto& m : fake::mids) mid_on += m.target == addr(insert_code) && m.label == kInsertLabel;
@@ -252,6 +257,52 @@ void confirm_table_and_install() {
     ask_rc(fake::owner("mod:install"), "Q", &id);
     CHECK(fake::raws.size() == 1 && fake::mids.size() == 1 && tick_subscriptions == 1 && fake::writes == 0,
           "confirm: later calls install nothing again and write no game memory");
+}
+
+void confirm_install_on_ui_tick() {
+    setup();
+    const KilnOwner o = fake::owner("mod:worker-install");
+    uint64_t id = 0;
+    bool available = false;
+    std::thread first([&] {
+        available = status_now().available != 0;
+        id = ask(o, "Worker question");
+    });
+    first.join();
+    CHECK(available && id != 0 && fake::raws.empty() && fake::mids.empty() && tick_subscriptions == 1,
+          "confirm lazy install: worker status/request queue work but never patch game code");
+    tick();  // the first post-frame UI tick is the safe installation point
+    confirm::g_next = &fake_renderer;
+    CHECK(fake::raws.size() == 1 && fake::mids.size() == 1 && got.empty(),
+          "confirm lazy install: the post-frame UI tick installs once without answering queued questions");
+    ui_frame();
+    CHECK(kiln_draws() == 0, "confirm lazy install: defer the first observed frame (previous vanilla calls were unobserved)");
+    ui_frame();
+    CHECK(kiln_draws() == 1 && last_title() == "Worker question",
+          "confirm lazy install: after a fully observed previous frame the queued question draws");
+}
+
+void confirm_install_publication() {
+    setup();
+    // The chain publishes its entry before hook_raw returns, after writing *original. A worker doing the first status
+    // can therefore race a vanilla UI call before ensure() regains control.
+    const auto saved_hook_raw = env().hook_raw;
+    env().hook_raw = [](uintptr_t, const char*, int32_t, void* fn, void** original) -> KilnResult {
+        *original = reinterpret_cast<void*>(&fake_renderer);
+        const bool published = confirm::g_next == &fake_renderer;
+        CHECK(published, "confirm install: the continuation is usable as soon as the entry is published");
+        if (published) {
+            uint8_t a = 0;
+            const text::GameText t{"Vanilla", 7, 1};
+            reinterpret_cast<RendererFn>(fn)(&a, &t, &t, &t, &t);
+        }
+        return KILN_OK;
+    };
+    std::thread first([] { status_now(); });
+    first.join();
+    tick();  // the chain's publication can be observed before the post-frame install call returns too
+    env().hook_raw = saved_hook_raw;
+    CHECK(confirm::g_vanilla.load() == 1, "confirm install: a call racing first status forwards and counts vanilla");
 }
 
 void confirm_arguments() {
@@ -303,7 +354,6 @@ void confirm_unavailable() {
         {"another client build", [] { image_sha = std::string(64, '0'); }, "measured", true},
         {"the feature did not resolve", [] { open.clear(); }, "ui.confirm", true},
         {"a symbol is missing", [] { fake::symbols.erase("ui/ConfirmFrameInsert"); }, "ConfirmFrameInsert", true},
-        {"kiln.hooks refuses", [] { fake::hook_result = KILN_ERR_UNAVAILABLE; }, "hook", true},
         {"the capability row is off", [] { fake::rows.erase("ui.confirm"); }, "ui.confirm", false},
     };
     for (const auto& c : cases) {
@@ -337,8 +387,24 @@ void confirm_unavailable() {
     const bool before = s.available == 0 && std::strstr(s.reason, "UI tick") && fake::raws.empty() && fake::mids.empty();
     ticks_ok = true;
     s = status_now();
+    tick();
     CHECK(before && s.available == 1 && tick_subscriptions == 2 && fake::raws.size() == 1,
-          "confirm unavailable: without kiln.ui's UI tick nothing is hooked; once it is there the hooks go in");
+          "confirm unavailable: without kiln.ui's UI tick nothing is hooked; once it is there the next tick installs");
+    setup();
+    fake::hook_result = KILN_ERR_UNAVAILABLE;
+    const KilnOwner o = fake::owner("mod:install-refused");
+    const uint64_t queued = ask(o, "Before install");
+    CHECK(queued != 0 && got.empty() && fake::raws.empty(),
+          "confirm unavailable: a question can queue before the deferred install");
+    tick();
+    uint64_t id = 9;
+    CHECK(status_now().available == 0 && result_of(queued) &&
+              result_of(queued)->status == KILN_UI_CONFIRM_UNAVAILABLE &&
+              std::strstr(result_of(queued)->reason.c_str(), "hook") &&
+              ask_rc(o, "After refusal", &id) == KILN_ERR_UNAVAILABLE && id == 0 && kiln_calls == 0,
+          "confirm unavailable: a refused deferred install ends queued requests UNAVAILABLE once, later calls refuse");
+    tick();
+    CHECK(results_of(queued) == 1, "confirm unavailable: deferred install refusal is delivered exactly once");
 }
 
 void confirm_yes_no_back() {
@@ -462,6 +528,38 @@ void confirm_vanilla() {
           "confirm vanilla: it comes back after and is answered once");
 }
 
+void confirm_reentry_and_exception() {
+    setup();
+    prepared();
+    const KilnOwner o = fake::owner("mod:reentry");
+    ask(o, "Outer");
+    during = [] {
+        draw_point();  // a nested frame must not draw the same fixed window again or clear the outer call's flag
+        vanilla();     // still inside Kiln's renderer call: not a vanilla confirmation to defer against
+    };
+    ui_frame();
+    CHECK(kiln_calls == 1 && confirm::g_vanilla.load() == 0 && !confirm::t_kiln_call,
+          "confirm reentry: one draw, nested entry calls stay excluded, thread flag restored");
+    ui_frame();
+    CHECK(kiln_calls == 2, "confirm reentry: the next frame is not falsely deferred");
+
+    setup();
+    prepared();
+    const KilnOwner fault_owner = fake::owner("mod:exception");
+    const uint64_t a = ask(fault_owner, "A"), b = ask(fault_owner, "B");
+    const auto saved_call = env().call_confirm;
+    env().call_confirm = [](uintptr_t, uint8_t*, const text::GameText*, const text::GameText*, const text::GameText*,
+                            const text::GameText*, bool*) -> bool { throw std::runtime_error("renderer exception"); };
+    bool escaped = false;
+    try { draw_point(); } catch (...) { escaped = true; }
+    in_mid = false;
+    env().call_confirm = saved_call;
+    tick();
+    CHECK(!escaped && !confirm::t_kiln_call && !confirm::g_on.load() && result_of(a) && result_of(b) &&
+              result_of(a)->status == KILN_UI_CONFIRM_FAILED && result_of(b)->status == KILN_UI_CONFIRM_FAILED,
+          "confirm exception: frame continues, thread flag restored, every question FAILED and feature off");
+}
+
 void confirm_cancel() {
     setup();
     prepared();
@@ -554,6 +652,39 @@ void confirm_fault() {
           "confirm fault: the renderer is never called again; each done() came once");
 }
 
+void confirm_fault_status_race() {
+    const auto saved_row = env().row_available;
+    static std::thread* fault_thread = nullptr;
+    bool stayed_off = true;
+    for (int attempt = 0; attempt < 32 && stayed_off; ++attempt) {
+        setup();
+        prepared();
+        // Hold the state lock so the faulting UI thread pauses before recording its permanent refusal. A status on
+        // another thread must not treat an intermediate "drawing off, ready still 1" as permission to reinstall.
+        std::unique_lock lk(confirm::g->mu);
+        std::atomic<bool> started{false};
+        std::thread fault([&] {
+            started.store(true);
+            confirm::off(KILN_UI_CONFIRM_FAILED, "renderer fault");
+        });
+        fault_thread = &fault;
+        while (!started.load()) std::this_thread::yield();
+        for (int spin = 0; spin < 1000 && confirm::g_on.load(); ++spin) std::this_thread::yield();
+        env().row_available = [](const char* name) {
+            const bool available = fake::rows.count(name) != 0;  // the capability read can precede the fault report
+            if (fault_thread && fault_thread->joinable()) fault_thread->join();
+            return available;
+        };
+        lk.unlock();
+        status_now();
+        if (fault.joinable()) fault.join();
+        fault_thread = nullptr;
+        stayed_off = status_now().available == 0;
+        env().row_available = saved_row;
+    }
+    CHECK(stayed_off, "confirm fault race: concurrent first-use status never reinstalls after a renderer fault");
+}
+
 void confirm_delivery() {
     setup();
     prepared();
@@ -637,15 +768,19 @@ void confirm_texts() {
 
 static void native_confirm_tests() {
     cftest::confirm_table_and_install();
+    cftest::confirm_install_publication();
+    cftest::confirm_install_on_ui_tick();
     cftest::confirm_arguments();
     cftest::confirm_unavailable();
     cftest::confirm_yes_no_back();
     cftest::confirm_fifo();
     cftest::confirm_bound();
     cftest::confirm_vanilla();
+    cftest::confirm_reentry_and_exception();
     cftest::confirm_cancel();
     cftest::confirm_revoked();
     cftest::confirm_fault();
+    cftest::confirm_fault_status_race();
     cftest::confirm_delivery();
     cftest::confirm_texts();
 }
