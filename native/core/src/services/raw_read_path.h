@@ -130,11 +130,14 @@ struct Queried {
 // The allocations one thread found are not images (VirtualQuery's Type: MEM_PRIVATE or MEM_MAPPED), from the allocation's
 // base to the end of the run the query saw: only the class's name comes from here (game data, or another module's for
 // executable memory, which the page's protection now tells). Whether a page may be touched never does. Dropped whole when
-// `gen` moves (a module loaded or went: an image can take a freed allocation's addresses); private memory is never shared,
-// so a page there that is shared now is asked again. The least recently used entry makes room for a new one (review: a
-// first-in-first-out list forgot the thread's busiest allocation, the game's item data, after any 16 others, and its next
-// read paid VirtualQuery's walk again: 29 µs a read on average on Windows); an entry whose addresses another allocation
-// holds now is dropped when that one is put (its allocation is gone, and it would hide the new one from find).
+// `gen` moves (a module loaded or went: an image can take a freed allocation's addresses). A page of private memory that
+// is shared now answers only when it is in no image now (classify_live's `image`, no walk): Windows' page combining shares
+// identical private pages, system-wide (review, win1: within minutes, also pages read every 30 s), and asking VirtualQuery
+// there walked the whole region at every read, as dev.32 did; an image mapped without the loader where a remembered
+// private allocation was is still asked. The least recently used entry makes room for a new one (review: a first-in-first-
+// out list forgot the thread's busiest allocation, the game's item data, after any 16 others, and its next read paid
+// VirtualQuery's walk again: 29 µs a read on average on Windows); an entry whose addresses another allocation holds now
+// is dropped when that one is put (its allocation is gone, and it would hide the new one from find).
 template <size_t N>
 class RegionTypes {
 public:
@@ -188,13 +191,15 @@ private:
 //    says about the allocation for `types`;
 //  - `query_below`: ask `query` instead of `pages` while the run `types` last saw from `a` is shorter than this (under Wine
 //    VirtualQuery's walk is cheap for a short run and its QueryWorkingSetEx costs more; 0 on Windows);
-//  - `gen`: the module count; 0 while the loader does not tell when modules load and go: `types` is not used then.
-// The pages from `a` that are touchable now and like the first (executable or not, not shared in private memory) answer
-// game data (another module's when executable) without VirtualQuery; the rest of the span is the next call's. A first page
-// that is not touchable now, memory `types` does not know, or a failed call: `query`, as classify_now.
-template <size_t N, class Pages, class Query>
+//  - `gen`: the module count; 0 while the loader does not tell when modules load and go: `types` is not used then;
+//  - `image(page)`: whether the page is in an image now (true when that cannot be told), asked for a shared page of private
+//    memory only (MemoryImageInformation on Windows: one lookup, no walk; Wine never reports private memory shared).
+// The pages from `a` that are touchable now and like the first (executable or not; shared in private memory only outside
+// every image) answer game data (another module's when executable) without VirtualQuery; the rest of the span is the next
+// call's. A first page that is not touchable now, memory `types` does not know, or a failed call: `query`, as classify_now.
+template <size_t N, class Pages, class Query, class Image>
 uint32_t classify_live(uintptr_t a, uintptr_t stop, uintptr_t* end, RegionTypes<N>& types, uint64_t gen, uintptr_t query_below,
-                       Pages&& pages, Query&& query) {
+                       Pages&& pages, Query&& query, Image&& image) {
     auto asked = [&] {
         uintptr_t lo = 0, hi = 0;
         Queried q;
@@ -214,7 +219,9 @@ uint32_t classify_live(uintptr_t a, uintptr_t stop, uintptr_t* end, RegionTypes<
     if (!pages(first, count, now)) return asked();
     const bool exec = executable(now[0].prot);
     size_t k = 0;
-    while (k < count && touchable(now[k]) && executable(now[k].prot) == exec && !(priv && now[k].shared)) ++k;
+    while (k < count && touchable(now[k]) && executable(now[k].prot) == exec &&
+           !(priv && now[k].shared && image(first + k * kPageSize)))
+        ++k;
     if (!k) return asked();
     *end = first + k * kPageSize;
     return exec ? KILN_GATE_RAW_OTHER_IMAGE : KILN_GATE_RAW_GAME_DATA;

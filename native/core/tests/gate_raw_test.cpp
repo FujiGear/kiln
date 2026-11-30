@@ -979,10 +979,11 @@ struct LivePages {
     static constexpr size_t kPage = kiln::hooks::kPageSize, kCount = 8;
     struct Page {
         bool allocated = true, committed = true, readable = true, guard = false, exec = false, resident = true, image = false;
+        bool combined = false;  // review: Windows' page combining shared it (private memory, in no image)
     };
     alignas(4096) uint8_t mem[kPage * kCount] = {};
     Page page[kCount];
-    int queries = 0, ws_calls = 0, guard_touches = 0;
+    int queries = 0, ws_calls = 0, guard_touches = 0, image_calls = 0;
     bool ws_fails = false;        // the QueryWorkingSetEx call fails
     bool ws_valid_guard = false;  // a hypothetical Windows that says valid (with PAGE_GUARD) for a guard page
     uint64_t gen = 1;             // the module count (a module loaded or went: it moves)
@@ -1009,7 +1010,7 @@ struct LivePages {
                 continue;
             }
             if (!g.allocated || !g.committed || !g.readable || g.guard || !g.resident) continue;
-            out[i] = {true, g.exec ? 0x20u : 0x04u, g.image};  // an image's untouched pages are shared
+            out[i] = {true, g.exec ? 0x20u : 0x04u, g.image || g.combined};  // an image's untouched pages are shared
         }
         return true;
     }
@@ -1044,7 +1045,8 @@ struct LivePages {
             return kiln::hooks::classify_live(
                 cur, stop, end, types, gen, query_below,
                 [this](uintptr_t f, size_t c, kiln::hooks::PageNow* o) { return ws(f, c, o); },
-                [this](uintptr_t x, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) { return query(x, lo, hi, q); });
+                [this](uintptr_t x, uintptr_t* lo, uintptr_t* hi, kiln::hooks::Queried* q) { return query(x, lo, hi, q); },
+                [this](uintptr_t x) { return ++image_calls, inside(x) ? page[index(x)].image : true; });
         });
     }
     void build() {
@@ -1159,6 +1161,14 @@ void test_read_live_classes() {
     const int q1 = p.queries;
     p.classify(p.at(2, 8), 8);
     check(p.queries == q1, "known memory: no VirtualQuery");
+    // review: Windows' page combining shares identical private pages (also ones read often): such a page in no image is
+    // game data without VirtualQuery (one image check), where the shared bit alone asked VirtualQuery's walk every read
+    p.page[2].combined = true;
+    const int ic = p.image_calls;
+    check(p.classify(p.at(2, 8), 8) == KILN_GATE_RAW_GAME_DATA && p.classify(p.at(2, 16), 8) == KILN_GATE_RAW_GAME_DATA &&
+              p.queries == q1 && p.image_calls == ic + 2,
+          "a combined private page (shared, in no image): game data, no VirtualQuery");
+    p.page[2].combined = false;
     ++p.gen;
     p.classify(p.at(2, 8), 8);
     check(p.queries == q1 + 1, "a module loaded since: asked again once");

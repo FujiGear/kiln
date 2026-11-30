@@ -712,6 +712,34 @@ void test_read_cost_large() {
     VirtualFree(r, 0, MEM_RELEASE);
 }
 
+// review: an image mapped without the loader (no module load notification) where a private allocation this thread
+// classified was. Its pages are shared, and a shared page of private memory answers game data only when it is in no image
+// now (Windows' page combining shares private pages too): this one is asked of VirtualQuery, another module's image.
+void test_image_over_private() {
+    auto* r = static_cast<uint8_t*>(VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(r);
+    r[8] = 1;
+    check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_GAME_DATA, "a private allocation: game data");
+    VirtualFree(r, 0, MEM_RELEASE);
+    wchar_t path[MAX_PATH];
+    const UINT n = GetSystemDirectoryW(path, MAX_PATH);
+    wcscpy_s(path + n, MAX_PATH - n, L"\\msimg32.dll");
+    HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE s = f != INVALID_HANDLE_VALUE ? CreateFileMappingW(f, nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr) : nullptr;
+    void* v = s ? MapViewOfFileEx(s, FILE_MAP_READ, 0, 0, 0, r) : nullptr;
+    if (v == r) {
+        volatile uint8_t sink = r[8];  // in the working set: valid, shared (an image page)
+        (void)sink;
+        check(kiln::hooks::raw_classify(p + 8, 8) == KILN_GATE_RAW_OTHER_IMAGE,
+              "...an image mapped there since, without the loader: another module's image");
+    } else {
+        check(true, "...an image mapped there since, without the loader: not checked (the address was taken meanwhile)");
+    }
+    if (v) UnmapViewOfFile(v);
+    if (s) CloseHandle(s);
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+}
+
 // Codex R3-01: a readable source and a destination that cannot be written (a read-only page): the read's normal refusal,
 // 31.33's KILN_ERR_NOT_FOUND through kiln.hooks read_owned and KILN_ERR_UNAVAILABLE through kiln.gate raw_read (whose table
 // has no exception handler: the fault used to leave it), for a read through the stack's bounce buffer and the heap's
@@ -934,6 +962,7 @@ int main() {
     test_views_report(mod);
     test_outside_hookers();
     test_cost(mod, own);
+    test_image_over_private();  // last: module_at keeps the unmapped image in its table (an older gap)
     std::printf("hooks_gate_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

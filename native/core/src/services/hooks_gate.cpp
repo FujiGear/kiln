@@ -250,6 +250,20 @@ bool pages_now(uintptr_t first, size_t count, PageNow* out) {
     return true;
 }
 
+// whether `a` is in an image now (MemoryImageInformation: ~0.19 µs on Windows for any region size, no walk; success with a
+// null ImageBase outside every image); true when it cannot tell (free memory, an older system), and classify_live asks
+// VirtualQuery then. Asked only for a shared page of private memory (review: Windows' page combining)
+bool image_now(uintptr_t a) {
+    struct ImageInfo {  // MEMORY_IMAGE_INFORMATION
+        void* base;
+        SIZE_T size;
+        ULONG flags;
+    } info{};
+    constexpr ULONG kMemoryImageInformation = 6;
+    const NtQueryVm q = nt_query_vm();
+    return !q || q(GetCurrentProcess(), reinterpret_cast<PVOID>(a), kMemoryImageInformation, &info, sizeof info, nullptr) < 0 || info.base;
+}
+
 // Under Wine VirtualQuery walks a byte per page (8 at a time: ~10 µs at the start of a 344 MB region) and its
 // QueryWorkingSetEx costs about two VirtualQuery calls of a short run: a run shorter than this is asked of VirtualQuery
 uintptr_t query_below() {
@@ -297,7 +311,7 @@ uint32_t classify_one(uintptr_t a, uintptr_t stop, uintptr_t* end) {
     // walk of the whole region; VirtualQuery when a page is not in the working set (raw_read_path.h classify_live)
     thread_local RegionTypes<16> t_types;
     watch_modules();
-    return classify_live(a, stop, end, t_types, module_gen(), query_below(), pages_now, classify_queried);
+    return classify_live(a, stop, end, t_types, module_gen(), query_below(), pages_now, classify_queried, image_now);
 }
 
 }  // namespace
