@@ -1043,6 +1043,99 @@ public sealed class BootGateTests : IDisposable
         Assert.Equal(size == "too-big", plain.Length > max);
     }
 
+    [Theory]
+    [InlineData(254)]
+    [InlineData(255)]
+    [InlineData(256)]
+    public void The_offer_respects_the_hello_property_count_limit(int legacyCount)
+    {
+        var legacy = Enumerable.Range(0, legacyCount - 1).ToDictionary(i => $"mod.prop-{i}", _ => "", StringComparer.Ordinal);
+        legacy[BootGate.Key] = $"{Altars}={Same}";
+        var props = new Dictionary<string, string>(legacy, StringComparer.Ordinal)
+        {
+            [BootGate.PersonalKey] = "1",
+            [BootGate.SharedKey] = $"{Altars}={SharedSame}+p",
+        };
+        var hello = new Wire.Hello(Wire.Protocol, "0.2.0-dev.32.2", 7, [], [], props);
+        var frame = NetEngine.HelloFrame(hello, 8000, out var leftOut);
+        var back = Wire.DecodeHello(frame);
+        Assert.Equal(legacyCount > 254, leftOut);
+        Assert.Equal(legacyCount > 254 ? legacyCount : legacyCount + 2, back.Properties.Count);
+        foreach (var (key, value) in legacy) Assert.Equal(value, back.Properties[key]);
+        Assert.Equal(!leftOut, back.Properties.ContainsKey(BootGate.PersonalKey));
+        Assert.Equal(!leftOut, back.Properties.ContainsKey(BootGate.SharedKey));
+    }
+
+    [Theory]
+    [InlineData(255)]
+    [InlineData(256)]
+    public void Shared_selection_respects_the_welcome_property_count_limit(int legacyCount)
+    {
+        _net.MaxFrameBytes = 8000;
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Warn));
+        Shares(personal: true);
+        var baseline = (Dictionary<string, string>)typeof(NetEngine).GetMethod("PropertyValues", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, [false])!;
+        var keys = Enumerable.Range(0, legacyCount - baseline.Count).Select(i => $"review-pd.prop-{i}").ToList();
+        try
+        {
+            foreach (var key in keys) NetEngine.SetProperty(key, () => "");
+            Up();
+            OfferHello($"{Altars}={Other}", $"{Altars}={SharedSame}+p");
+            var welcome = LastWelcome()!;
+            Assert.True(welcome.Properties.Count <= 256);
+            Assert.Equal(legacyCount == 255, welcome.Properties.ContainsKey(BootGate.SharedKey));
+            if (legacyCount == 256) Assert.Contains(welcome.Warnings, w => w.Contains(PersonalText, StringComparison.Ordinal));
+        }
+        finally
+        {
+            var properties = (System.Collections.IDictionary)typeof(NetEngine).GetField("Properties", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+            foreach (var key in keys) properties.Remove(key);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shared_selection_is_not_made_when_its_confirmation_would_overflow_the_welcome_frame(bool sharedDiffers)
+    {
+        NetEngine.UseConfigForTests(Policy(ModSyncPolicy.Warn));
+        Shares(personal: !sharedDiffers);
+        var legacy = sharedDiffers ? Other : Same;
+        Up();
+        Hello($"{Altars}={legacy}");
+        var plain = LastWelcome()!;
+        NetEngine.OnPeer(P, false);
+        const string key = "review-pd.padding";
+        const int max = 1200;
+        Dictionary<string, string> Props(int n, bool selected)
+        {
+            var p = new Dictionary<string, string>(plain.Properties) { [key] = new string('x', n) };
+            if (selected) p[BootGate.SharedKey] = BootGate.Selected;
+            return p;
+        }
+        var padding = Enumerable.Range(0, max).First(n =>
+            Wire.EncodeWelcome(plain with { Properties = Props(n, false) }).Length <= max &&
+            Wire.EncodeWelcome(plain with { Properties = Props(n, true) }).Length > max);
+        var handshakes = 0;
+        using var sub = Events.On<NetClientHandshakeEvent>(_ => handshakes++);
+        try
+        {
+            NetEngine.SetProperty(key, () => new string('x', padding));
+            Up();
+            OfferHello($"{Altars}={legacy}", $"{Altars}={(sharedDiffers ? Other : SharedSame + "+p")}");
+            var welcome = LastWelcome()!;
+            Assert.False(welcome.Properties.ContainsKey(BootGate.SharedKey));
+            Assert.True(LastWelcomeFrame().Length <= max);
+            Assert.Equal(sharedDiffers ? 1 : 0, welcome.Warnings.Count); // fallback preserves the legacy discrepancy, if any
+            Assert.Equal(1, handshakes);
+        }
+        finally
+        {
+            var properties = (System.Collections.IDictionary)typeof(NetEngine).GetField("Properties", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+            properties.Remove(key);
+        }
+    }
+
     [Fact]
     public void Kiln_Hosts_shared_fingerprints_reach_the_hello_through_the_seam()
     {

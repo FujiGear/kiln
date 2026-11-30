@@ -50,7 +50,8 @@ public sealed class AdmissionTests : IDisposable
             Sent.Enqueue((peer, frame));
             return NetNative.Ok;
         }
-        public NetNative.Status Status() => new() { Roles = NetNative.RoleServer, MaxFrame = 1200 };
+        public uint MaxFrameBytes = 1200;
+        public NetNative.Status Status() => new() { Roles = NetNative.RoleServer, MaxFrame = MaxFrameBytes };
         public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo
             { Peer = peer, Flags = Flags.GetValueOrDefault(peer), Entity = Entities.GetValueOrDefault(peer) };
         public int Kick(uint peer, uint reason) => NetNative.Ok;

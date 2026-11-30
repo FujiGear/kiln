@@ -389,8 +389,9 @@ internal static class BootGate
     internal sealed record Comparison(IReadOnlyDictionary<string, string> Server, IReadOnlyDictionary<string, string> Client, bool Shared,
         IReadOnlySet<string> Personal, string? Problem);
 
-    /// <summary>The server's choice for a HELLO with <paramref name="hello"/>'s properties.</summary>
-    internal static Comparison Compare(IReadOnlyDictionary<string, string> hello)
+    /// <summary>The server's choice for a HELLO with <paramref name="hello"/>'s properties. <paramref name="allowShared"/> is false
+    /// when its WELCOME cannot carry the confirmation within the handshake limits.</summary>
+    internal static Comparison Compare(IReadOnlyDictionary<string, string> hello, bool allowShared = true)
     {
         var server = Own();
         var client = Decode(hello.GetValueOrDefault(Key));
@@ -402,7 +403,7 @@ internal static class BootGate
         else if (capability != "1") problem = capability is null ? $"{SharedKey} without {PersonalKey}" : $"{PersonalKey}=\"{Clip(capability)}\"";
         else if ((theirs = DecodeShared(offer, client)) is null) problem = offer is null ? $"{PersonalKey} without {SharedKey}" : $"{SharedKey}=\"{Clip(offer)}\"";
         var own = SharedOwn(server);
-        if (own is not null && theirs is not null)
+        if (allowShared && own is not null && theirs is not null)
             return new Comparison(Digests(own), Digests(theirs), true, new HashSet<string>(), null);
         var personal = new HashSet<string>(StringComparer.Ordinal);
         foreach (var map in new[] { own, theirs })
@@ -431,7 +432,7 @@ internal static class BootGate
         var personal = own.Where(kv => kv.Value.Personal && theirs.Contains(kv.Key)).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
         if (personal.Count > 0)
             lines.Add("boot content: this server does not compare boot content without personal resource patches (Kiln older than 0.2.0-dev.32.2 " +
-                      $"there, or this game could not offer it): it counts those of {string.Join(", ", personal.Take(8))}" +
+                      $"there, or the handshake could not carry that comparison): it counts those of {string.Join(", ", personal.Take(8))}" +
                       (personal.Count > 8 ? $" and {personal.Count - 8} more" : "") +
                       ", so a personal patch that differs from the server's copy is a boot content difference there");
         return lines;

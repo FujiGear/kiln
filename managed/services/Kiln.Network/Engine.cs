@@ -493,7 +493,7 @@ internal static class NetEngine
     private static IReadOnlyList<Wire.ModEntry> RequiredServerMods() =>
         LocalMods(client: false).Where(m => !_config.OptionalMods.Contains(m.Id, StringComparer.Ordinal)).ToList();
 
-    private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame)
+    private static void HandleHello(NetPeer p, ReadOnlySpan<byte> frame, bool allowShared = true)
     {
         if (p.State is NetPeerState.Rejected or NetPeerState.Closed || p.KickAt != null) return;
         Wire.Hello hello;
@@ -534,7 +534,7 @@ internal static class NetEngine
         // OnBoot, or files) is another mod for this client, so it takes a version difference's path through the policy below. A client
         // that offers its fingerprints without personal resource patches has those compared instead (EMBER #11); otherwise kiln.boot,
         // and a difference while either copy has a personal patch is named for that reason.
-        var boot = BootGate.Compare(hello.Properties);
+        var boot = BootGate.Compare(hello.Properties, allowShared);
         if (boot.Problem is { } offerProblem)
             Log(LogLevel.Warn, $"{p.Name}: boot content: its offer to compare without personal resource patches is not understood ({offerProblem}): " +
                                "kiln.boot is compared, personal resource patches counted");
@@ -574,6 +574,36 @@ internal static class NetEngine
             else if (v != ch.Version) missing.Add($"channel {ch.Name} v{ch.Version} (client has v{v})");
         }
         if (hello.Protocol != Wire.Protocol) missing.Add($"Kiln network protocol {Wire.Protocol} (client speaks {hello.Protocol})");
+
+        List<string> WelcomeWarnings()
+        {
+            var lines = new List<string>();
+            if (_config.ModSync != ModSyncPolicy.Off)
+            {
+                lines.AddRange(missing.Select(m => m == registryDifference ? m : bootDiffers.TryGetValue(m, out var b)
+                    ? b.Personal ? BootGate.PersonalWarning(b.Name, b.Id, b.Version) : BootGate.Warning(b.Name, b.Id, b.Version)
+                    : "server mod not on this client: " + m));
+                lines.AddRange(extra.Select(m => "client mod not on the server: " + m));
+                lines.AddRange(replayLines.Where(l => registryDifference is null || !registryDifference.Contains(l, StringComparison.Ordinal)));
+            }
+            return lines;
+        }
+        Dictionary<string, string>? welcomeProperties = null;
+        if (boot.Shared)
+        {
+            welcomeProperties = PropertyValues();
+            welcomeProperties[BootGate.SharedKey] = BootGate.Selected;
+            var confirmation = new Wire.Welcome(Wire.Protocol, Game.KilnVersion, hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(),
+                (uint)_config.MaxMessageBytes, LocalMods(client: false), ChannelTable(), WelcomeWarnings(), welcomeProperties);
+            if (welcomeProperties.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes)
+            {
+                Log(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
+                                   $"{MaxFrameBytes}-byte frame or {Wire.MaxProperties}-property limit: kiln.boot is compared, personal resource patches counted");
+                // No admission handler or decision has run. Re-evaluate once with the legacy comparison, never a partial confirmation.
+                HandleHello(p, frame, allowShared: false);
+                return;
+            }
+        }
 
         var refuse = _config.ModSync == ModSyncPolicy.Refuse && missing.Count > 0;
         var refusedFor = missing;
@@ -655,15 +685,7 @@ internal static class NetEngine
             refuse = true;
             refusedFor = [.. refusedFor, protocol];
         }
-        var warnings = new List<string>();
-        if (_config.ModSync != ModSyncPolicy.Off)
-        {
-            warnings.AddRange(missing.Select(m => m == registryDifference ? m : bootDiffers.TryGetValue(m, out var b)
-                ? b.Personal ? BootGate.PersonalWarning(b.Name, b.Id, b.Version) : BootGate.Warning(b.Name, b.Id, b.Version)
-                : "server mod not on this client: " + m));
-            warnings.AddRange(extra.Select(m => "client mod not on the server: " + m));
-            warnings.AddRange(replayLines.Where(l => registryDifference is null || !registryDifference.Contains(l, StringComparison.Ordinal)));
-        }
+        var warnings = WelcomeWarnings();
         p.Warnings = warnings;
         if (refuse)
         {
@@ -675,7 +697,7 @@ internal static class NetEngine
         }
         p.State = NetPeerState.Ready;
         var reach = RemapServerChannels(p);
-        SendWelcome(p, hello.Nonce, warnings);
+        SendWelcome(p, hello.Nonce, warnings, welcomeProperties);
         NetAdmission.Joined(p);  // OnJoin deciders, before it is let in (under "hold all")
         if (p.State != NetPeerState.Ready) return;
         // A hosted world's own client (machine slot 0) shares this process's templates and gets no content state.
@@ -763,9 +785,9 @@ internal static class NetEngine
     /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
     internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
-    private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings)
+    private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, Dictionary<string, string>? properties = null)
     {
-        var properties = PropertyValues();
+        properties ??= PropertyValues();
         if (p.BootShared) properties[BootGate.SharedKey] = BootGate.Selected;  // its HELLO's offer was compared (EMBER #11)
         var w = new Wire.Welcome(Wire.Protocol, Game.KilnVersion, nonce, _config.ModSync.ToString().ToLowerInvariant(),
             (uint)_config.MaxMessageBytes, LocalMods(client: false), ChannelTable(), warnings, properties);
@@ -1078,7 +1100,7 @@ internal static class NetEngine
         if (offerLeftOut && !link.OfferLeftOutLogged)
         {
             link.OfferLeftOutLogged = true;
-            Log(LogLevel.Warn, $"boot content: the hello does not fit the {MaxFrameBytes}-byte frame with the offer to compare boot content without personal " +
+            Log(LogLevel.Warn, $"boot content: the hello exceeds its {MaxFrameBytes}-byte frame or {Wire.MaxProperties}-property limit with the offer to compare boot content without personal " +
                                "resource patches: that offer is not sent, so the server compares boot content with personal resource patches counted");
         }
     }
@@ -1093,25 +1115,27 @@ internal static class NetEngine
     /// (<see cref="BootGate.RegistryFieldsKey"/>, 0.2.0-dev.32) only name the fields of a values difference: a HELLO they would push
     /// past the frame carries as many as fit (the count still says how many there are), or none. The offer to compare boot content
     /// without personal resource patches (<see cref="BootGate.PersonalKey"/> and <see cref="BootGate.SharedKey"/>, EMBER #11) goes whole or
-    /// not at all: a HELLO that does not fit with it, after that cut, goes without both keys (<paramref name="offerLeftOut"/>), so the
-    /// server compares kiln.boot. Nothing else is cut here.</summary>
+    /// not at all: a HELLO that exceeds its byte or property-count limit with it, after that cut, goes without both keys
+    /// (<paramref name="offerLeftOut"/>), so the server compares kiln.boot. Nothing else is cut here.</summary>
     internal static byte[] HelloFrame(Wire.Hello hello, int max, out bool offerLeftOut)
     {
         offerLeftOut = false;
-        var frame = FitRegistryFields(hello, max);
-        if (frame.Length <= max || !(hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))) return frame;
+        var frame = FitRegistryFields(hello, max, out var propertyCount);
+        if ((frame.Length <= max && propertyCount <= Wire.MaxProperties) ||
+            !(hello.Properties.ContainsKey(BootGate.PersonalKey) || hello.Properties.ContainsKey(BootGate.SharedKey))) return frame;
         var props = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
         props.Remove(BootGate.PersonalKey);
         props.Remove(BootGate.SharedKey);
         offerLeftOut = true;
-        return FitRegistryFields(hello with { Properties = props }, max);
+        return FitRegistryFields(hello with { Properties = props }, max, out _);
     }
 
     /// <inheritdoc cref="HelloFrame(Wire.Hello, int, out bool)"/>
     internal static byte[] HelloFrame(Wire.Hello hello, int max) => HelloFrame(hello, max, out _);
 
-    private static byte[] FitRegistryFields(Wire.Hello hello, int max)
+    private static byte[] FitRegistryFields(Wire.Hello hello, int max, out int propertyCount)
     {
+        propertyCount = hello.Properties.Count;
         var frame = Wire.EncodeHello(hello);
         if (frame.Length <= max || !hello.Properties.TryGetValue(BootGate.RegistryFieldsKey, out var fields)) return frame;
         var props = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
@@ -1126,6 +1150,7 @@ internal static class NetEngine
             var fitted = Wire.EncodeHello(hello with { Properties = props });
             if (fitted.Length <= max) result = fitted;
         }
+        if (result == without) propertyCount--;
         if (Interlocked.Exchange(ref _helloCutLogged, 1) == 0)
             Log(LogLevel.Info, $"handshake: the hello would be {frame.Length} bytes, over the {max}-byte frame: the registry part's field names " +
                 (result == without ? "are left out" : "are cut to fit") + " (a values difference is still refused or warned; it may name fewer fields)");

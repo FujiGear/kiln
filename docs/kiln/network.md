@@ -156,11 +156,15 @@ before (personal patches counted), so older peers compare what they always compa
 - **`kiln.boot.shared`** (WELCOME): `selected` when the server compared those fingerprints for this client.
 
 A client sends both HELLO properties or neither. It sends neither without a boot generation, when its Kiln.Host has no
-such fingerprint for every mod of `kiln.boot`, when they do not fit the property's 2048 bytes, or when the HELLO would not
-fit its frame with them (after the registry fields are cut); its kiln.log says why once. The server, for a HELLO with
+such fingerprint for every mod of `kiln.boot`, when they do not fit the property's 2048 bytes, or when the HELLO would
+exceed its frame or 256-property limit with them (after the registry fields are cut). A budget-limited offer is omitted
+whole, with one warning in its kiln.log. The server, for a HELLO with
 `kiln.boot.personal` `1` and a `kiln.boot.shared` that is whole and well-formed, compares those fingerprints **instead of**
 `kiln.boot` for every mod of the decision above (never both), and answers `selected`. A difference there is a boot content
-difference as before, under the same `modSync` policy and handshake handlers.
+difference as before, under the same `modSync` policy and handshake handlers. Before making its admission decision, the
+server checks that its complete WELCOME (including warnings and `selected`) fits the frame and 256-property limit. If
+not, it logs one warning and instead uses the legacy comparison and existing policy; admission handlers still run once.
+It sends the same frozen properties it checked, never a truncated confirmation or digest map.
 
 Otherwise the server compares `kiln.boot`, personal patches counted. A `kiln.boot.shared` or `kiln.boot.personal` it does
 not understand (an entry that is not one of the three forms, an id twice, another set of mods than `kiln.boot`'s, `out`
@@ -170,7 +174,7 @@ server's own, or a client's offer it cannot select), the detail is `<id> <versio
 resource patches need Kiln 0.2.0-dev.32.2 or newer on both sides)`: the same `modSync` policy decides (REJECT under
 `refuse`, a WELCOME warning under `warn` or not set, nothing under `off`), and `NetClientHandshakeEvent.Missing` has the
 detail. A client that has a personal patch in a mod the server runs, and whose WELCOME has no `selected` (a server older
-than 0.2.0-dev.32.2, or a HELLO that could not carry the offer), logs one warning: that server counts its personal
+than 0.2.0-dev.32.2, or a HELLO/WELCOME that could not carry the negotiation), logs one warning: that server counts its personal
 patches. A `kiln.boot.shared` value other than `selected` in a WELCOME is taken as not selected, with one warning.
 
 The registry part (`kiln.registry.boot`, below) leaves personal patches out the same way, whatever the HELLO offered:
