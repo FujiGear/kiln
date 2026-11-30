@@ -6,10 +6,13 @@
 // while a flush is sending: nothing more goes out; 6 the server world's stop closes the server role until the next
 // start; 7 threads: queue, flush and the shutdown line at once; 8 the drops reach kiln.log, at most one line a second per
 // peer (EMBER #2: they were only counted); 9 a peer the game has refused for longer than the stuck bound (a frozen
-// client) holds back only its own frames, not the other peers' (jace-net).
+// client) holds back only its own frames, not the other peers' (jace-net); 10 threads: kiln.net's send (behind the peer's
+// waiting frames, else straight to the game) racing two flushes keeps each peer's order and the frame bound.
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <map>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -247,6 +250,65 @@ void t9_stuck_peer() {
           "older than 2 s: the frozen peer's frames drop, the other's goes (%zu dropped, %zu sent)", f.dropped, f.sent);
 }
 
+// kiln.net's t_send (net.cpp) on one thread per peer: behind the peer's frames that wait (pending_for), else straight to
+// the game and queued when it refuses; two threads flush (the tick's Pre and the GameServer's drain). A frame the game
+// takes from either path lands in the peer's order, and what waits never passes the bound.
+void t10_threads_order() {
+    constexpr size_t kMax = 32;
+    constexpr uint32_t kPeers = 2, kFrames = 2000;
+    for (int round = 0; round < 40; ++round) {
+        Outbound o(kMax, 1u << 30);
+        std::mutex wire_mu;
+        std::map<uint32_t, std::vector<uint32_t>> wire;  // per peer, the sequence numbers in the order the game took them
+        std::atomic<uint32_t> calls{0};
+        std::atomic<bool> refusing{true}, go{false}, producing{true};
+        std::atomic<int> over{0};
+        auto game = [&](uint32_t peer, const uint8_t* d, size_t) {
+            if (refusing.load() && calls.fetch_add(1) % 3 == 0) return Outbound::Sent::Later;  // the step's budget
+            uint32_t seq = 0;
+            std::memcpy(&seq, d, sizeof seq);
+            std::lock_guard<std::mutex> lk(wire_mu);
+            wire[peer].push_back(seq);
+            return Outbound::Sent::Ok;
+        };
+        std::atomic<uint32_t> full[kPeers] = {};
+        auto producer = [&](uint32_t peer) {
+            while (!go.load()) {}
+            for (uint32_t seq = 0; seq < kFrames; ++seq) {
+                uint8_t b[4];
+                std::memcpy(b, &seq, sizeof b);
+                if (!o.pending_for(peer) && game(peer, b, sizeof b) == Outbound::Sent::Ok) continue;
+                if (o.queue(peer, b, sizeof b, 0) != Outbound::Queued::Yes) full[peer - 0x81].fetch_add(1);
+                if (o.pending() > kMax) over.fetch_add(1);
+            }
+        };
+        auto flusher = [&](uint64_t now) {
+            while (!go.load()) {}
+            while (producing.load()) o.flush(now, game, [](uint32_t) {});
+        };
+        std::thread p0(producer, 0x81u), p1(producer, 0x82u);
+        std::thread f0(flusher, 0), f1(flusher, 1000);  // 1000: past the stuck bound, only the peer's own frames wait
+        go.store(true);
+        p0.join();
+        p1.join();
+        producing.store(false);
+        f0.join();
+        f1.join();
+        refusing.store(false);
+        for (int i = 0; i < 4 && o.pending(); ++i) o.flush(0, game, [](uint32_t) {});
+        CHECK(o.pending() == 0, "round %d: everything went once the game took it (%zu wait)", round, o.pending());
+        CHECK(over.load() == 0, "round %d: the bound held while flushes ran (%d times over)", round, over.load());
+        for (uint32_t k = 0; k < kPeers; ++k) {
+            const auto& seqs = wire[0x81 + k];
+            bool ordered = true;
+            for (size_t i = 1; ordered && i < seqs.size(); ++i) ordered = seqs[i - 1] < seqs[i];
+            CHECK(ordered, "round %d: peer 0x%x's frames reached the game in order", round, 0x81 + k);
+            CHECK(seqs.size() + full[k].load() == kFrames, "round %d: peer 0x%x: %zu sent + %u refused by the bound of %u",
+                  round, 0x81 + k, seqs.size(), full[k].load(), kFrames);
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -259,6 +321,7 @@ int main() {
     t7_threads();
     t8_drop_log();
     t9_stuck_peer();
+    t10_threads_order();
     std::printf("outbound host: %s %d checks\n", g_failures ? "FAIL" : "PASS", g_checks);
     return g_failures ? 1 : 0;
 }
