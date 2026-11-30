@@ -239,6 +239,22 @@ class Checks(unittest.TestCase):
         e = self.run_check(rows, fl).errors  # a whole number
         self.assertTrue(any("items.wear" in x and "toolWear" in x for x in e), e)
 
+    def test_a_number_range_ref_names_an_entry_by_a_number_read_only(self):
+        """EMBER Q1a (items.placedMaterial / placedTerrain): a ref row whose one path is a whole number, not a reference
+        ("numRange": [lo, hi]: a number in it names the entry whose 32-bit id is the number minus lo); read-only, an integer
+        member, lo <= hi; anything else fails."""
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["placed"] = {"type": "ref", "registry": "things", "readOnly": True, "optional": True, "applies": "now"}
+        rows = copy.deepcopy(ROWS)
+        rows["placed"] = {"paths": ["size"], "conv": "ref", "numRange": [128, 255], "read": "now", "backend": "none"}
+        self.assertEqual(self.run_check(rows, s).errors, [])
+        for bad, word in (({"paths": ["ref"]}, "integer"), ({"backend": "live"}, "read-only"), ({"paths": ["id", "ref"]}, "one path"),
+                          ({"numRange": [5, 1]}, "numRange"), ({"numRange": [0]}, "numRange"), ({"numRange": [-1, 3]}, "numRange")):
+            e = self.run_check(dict(rows, placed=dict(rows["placed"], **bad)), s).errors
+            self.assertTrue(any("things.placed" in x and word in x for x in e), (bad, e))
+        e = self.run_check(dict(rows, size=dict(rows["size"], numRange=[0, 9])), s).errors  # a ref row's only
+        self.assertTrue(any("things.size" in x and "numRange" in x for x in e), e)
+
     def test_a_flag_row_is_one_named_bit_of_a_bitmask_read_only(self):
         s = copy.deepcopy(SCHEMA)
         s["fields"]["rare"] = {"type": "bool", "readOnly": True, "applies": "now"}

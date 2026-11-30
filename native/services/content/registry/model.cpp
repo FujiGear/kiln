@@ -502,6 +502,16 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
             if (kiln_enum(row, x)) on = true;  // the row maps exactly one game name
         return Value::boolean(on);
     }
+    if (c == "ref" && row.num_range) {
+        // EMBER Q1a: the one path is a number (an item's placed material cell); one in [lo, hi] names the entry whose 32-bit id is
+        // the number minus lo (a 32-bit id of 0 included: building material 0 is cell 128), any other none
+        if (!at(0, &a)) return std::nullopt;
+        double n = 0;
+        if (!number_of(a, &n) || n < row.num_lo || n > row.num_hi) return Value{};
+        if (refs)
+            if (auto id = refs(f.ref, std::string(), static_cast<uint32_t>(n) - row.num_lo)) return Value::text(*id);
+        return Value{};
+    }
     if (c == "ref") {
         if (!at(0, &a)) return std::nullopt;
         if (row.paths.size() == 1) return ref_of(f.ref, json(), a);  // one path: the reference alone (a creature's arsenal)
@@ -965,7 +975,8 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
         R.entries[i].id = id;
         R.by_id.emplace(id, i);
         if (!R.entries[i].guid.empty()) R.by_guid.emplace(R.entries[i].guid, i);
-        if (R.entries[i].num) R.by_num.emplace(R.entries[i].num, i);
+        // an array's elements by their id member: 0 is an id there too (building material 0, EMBER Q1a's placedMaterial)
+        if (R.entries[i].num || (s.kind == map::EntryKind::Array && !s.id.empty())) R.by_num.emplace(R.entries[i].num, i);
     }
     return &R.entries;
 }
@@ -1084,7 +1095,7 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         const auto& T = d_->regs[reg];
         if (!guid.empty())
             if (const auto it = T.by_guid.find(guid); it != T.by_guid.end()) return T.entries[it->second].id;
-        if (num)
+        if (num || guid.empty())  // a number alone may be 0 (a numRange row's: building material 0)
             if (const auto it = T.by_num.find(num); it != T.by_num.end()) return T.entries[it->second].id;
         d_->note(reg + ": a reference names no entry (" + (guid.empty() ? std::to_string(num) : guid) + "): read as none");
         return std::nullopt;

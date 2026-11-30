@@ -4,7 +4,7 @@
 
 The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.
 
-Schema version 0.1.3, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.4, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BalanceEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -28,6 +28,12 @@ Groups of fields:
 - `unlockCost`: What unlocking a perk costs.
 - `gear`: The constants of the power and armour formulas (items.power, items.armor). Read-only in this version: Kiln's solver follows them.
 - `salvage`: What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.
+- `fishing`: The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.
+- `fishing.veryEasy`: The fishing fight at the difficulty very easy.
+- `fishing.easy`: The fishing fight at the difficulty easy.
+- `fishing.normal`: The fishing fight at the difficulty normal.
+- `fishing.hard`: The fishing fight at the difficulty hard.
+- `fishing.veryHard`: The fishing fight at the difficulty very hard.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -74,6 +80,32 @@ Groups of fields:
 | `gear.armorGradient` | float 0..100000 | restart | read-only | 0.1.0 | mapped | serverOnly | The armour each level adds in the armour formula, before the item's share. |
 | `salvage.start` | int 0..1000 | restart | number | 0.1.2 | mapped | restart | The multiple of an unlocked upgrade's cost the salvage gives back at level 0. |
 | `salvage.end` | int 0..1000 | restart | number | 0.1.2 | mapped | restart | The multiple of an unlocked upgrade's cost the salvage gives back at level 100. |
+| `gemSalvage` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | What recycling a gem at the Gem Forge gives back, as a share of what its upgrades cost (0.5: half, the game's own). Read at each recycle. |
+| `fishing.veryEasy.advancedMinigame` | bool | restart | set | 0.1.4 | mapped | restart | Whether a bite can start the harder fight (the game's own: off at very easy, on at the others). |
+| `fishing.veryEasy.fewerRounds` | int 0..255 | restart | number | 0.1.4 | mapped | restart | How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others). |
+| `fishing.veryEasy.rodStrength` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard). |
+| `fishing.veryEasy.rodEndurance` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard). |
+| `fishing.veryEasy.quickTimeEvents` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard). |
+| `fishing.easy.advancedMinigame` | bool | restart | set | 0.1.4 | mapped | restart | Whether a bite can start the harder fight (the game's own: off at very easy, on at the others). |
+| `fishing.easy.fewerRounds` | int 0..255 | restart | number | 0.1.4 | mapped | restart | How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others). |
+| `fishing.easy.rodStrength` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard). |
+| `fishing.easy.rodEndurance` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard). |
+| `fishing.easy.quickTimeEvents` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard). |
+| `fishing.normal.advancedMinigame` | bool | restart | set | 0.1.4 | mapped | restart | Whether a bite can start the harder fight (the game's own: off at very easy, on at the others). |
+| `fishing.normal.fewerRounds` | int 0..255 | restart | number | 0.1.4 | mapped | restart | How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others). |
+| `fishing.normal.rodStrength` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard). |
+| `fishing.normal.rodEndurance` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard). |
+| `fishing.normal.quickTimeEvents` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard). |
+| `fishing.hard.advancedMinigame` | bool | restart | set | 0.1.4 | mapped | restart | Whether a bite can start the harder fight (the game's own: off at very easy, on at the others). |
+| `fishing.hard.fewerRounds` | int 0..255 | restart | number | 0.1.4 | mapped | restart | How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others). |
+| `fishing.hard.rodStrength` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard). |
+| `fishing.hard.rodEndurance` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard). |
+| `fishing.hard.quickTimeEvents` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard). |
+| `fishing.veryHard.advancedMinigame` | bool | restart | set | 0.1.4 | mapped | restart | Whether a bite can start the harder fight (the game's own: off at very easy, on at the others). |
+| `fishing.veryHard.fewerRounds` | int 0..255 | restart | number | 0.1.4 | mapped | restart | How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others). |
+| `fishing.veryHard.rodStrength` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard). |
+| `fishing.veryHard.rodEndurance` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard). |
+| `fishing.veryHard.quickTimeEvents` | float 0..1000 | restart | number | 0.1.4 | mapped | restart | A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard). |
 
 ## Other names
 
@@ -103,6 +135,10 @@ table once. Edits use the same shape as every registry ([items](items.md#edit-it
 - `flameLevelMax` and `gear.*` are read-only (Kiln's gear formulas follow them).
 - `salvage.start` and `salvage.end` (since round 3): what a salvage (an item's Trash) gives back per unlocked upgrade, as a multiple
   of the upgrade's cost, at level 0 and at level 100. `unlockCost.item` (the rune an upgrade costs and a salvage gives) is read-only.
+- `gemSalvage` and `fishing.<difficulty>.*` (since 0.2.0-dev.32.1): what recycling a gem gives back (a share of its upgrades'
+  cost), and the fishing fight for each value of the world setting `fishingDifficulty` (`veryEasy`, `easy`, `normal`, `hard`,
+  `veryHard`): `"field": "fishing.normal.rodStrength", "op": {"mul": 1.5}`. The game reads both at use (each recycle, each
+  bite), but they go through the start's write like the table's other fields.
 - An older data pack's `gearRules` (durability, rarity durability, socket chance, unlock cost) is a **front-end** of this registry
   since 0.2.0-dev.32: Kiln writes its values through this registry's mapping when that gives the game the same bytes
   ([older paths as front-ends](README.md#older-paths-as-front-ends-020-dev32);
@@ -173,3 +209,5 @@ change a value. `gear.*` is server-only (read-only).
   a shorter `buildzoneSizesPerAltarLevel` is refused.
 - The game's code allows at most 16 altars whatever `altarsPerFlameLevel` says; [limits](limits.md) (`maxAltars`) raises that.
 - Not yet seen in a real game: the level cap and experience values in a client's UI after a join, and the base limits past 16.
+- Not yet seen in a real game: gem recycling and a fishing fight after an edit of `gemSalvage` or `fishing.*` (traced in the game's
+  code only).

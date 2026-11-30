@@ -395,6 +395,266 @@
       "backend": "none",
       "clientNeeds": true,
       "evidence": "docs/re/content.md section 13 (G11): the game's Trash of a gear item (ItemAction 2, inventory_actions 0x1a15de) computes its runes in 0x93bab0 from the resident balancing table: trashStart +0xe8 and trashEnd +0xec (0x93bb4b, 0x93bb55), the upgrade cost 0x93fa30 (perkUpgradeCostSeed, perkCostCreep, the slot factors) and perkCostItem +0x100 (0x93bbd4, the rune it gives)"
+    },
+    "gemSalvage": {
+      "paths": [
+        "gemCrafting.salvageGainPercentage"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/gems-forge.md and docs/re/content.md section 14 (EMBER Q1a): the Gem Forge's Recycle (equipment_actions, server 0x144f9a) computes its yield in 0x939060 (called at 0x145059) from the resident balancing table (the BalancingRegistry's +0x20): maxUpgradeCost +0x200, increasePerLevelPercentage +0x20c, salvageGainPercentage +0x210 (0x9390f5), at each recycle; client twin 0xe91f20"
+    },
+    "fishing.veryEasy.advancedMinigame": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[0].isAdvancedMinigameSupported"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryEasy.fewerRounds": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[0].reduceNumberOfRoundsBy"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryEasy.rodStrength": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[0].rodStrengthFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryEasy.rodEndurance": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[0].rodEnduranceFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryEasy.quickTimeEvents": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[0].quickTimeEventFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.easy.advancedMinigame": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[1].isAdvancedMinigameSupported"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.easy.fewerRounds": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[1].reduceNumberOfRoundsBy"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.easy.rodStrength": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[1].rodStrengthFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.easy.rodEndurance": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[1].rodEnduranceFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.easy.quickTimeEvents": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[1].quickTimeEventFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.normal.advancedMinigame": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[2].isAdvancedMinigameSupported"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.normal.fewerRounds": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[2].reduceNumberOfRoundsBy"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.normal.rodStrength": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[2].rodStrengthFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.normal.rodEndurance": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[2].rodEnduranceFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.normal.quickTimeEvents": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[2].quickTimeEventFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.hard.advancedMinigame": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[3].isAdvancedMinigameSupported"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.hard.fewerRounds": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[3].reduceNumberOfRoundsBy"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.hard.rodStrength": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[3].rodStrengthFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.hard.rodEndurance": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[3].rodEnduranceFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.hard.quickTimeEvents": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[3].quickTimeEventFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryHard.advancedMinigame": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[4].isAdvancedMinigameSupported"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryHard.fewerRounds": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[4].reduceNumberOfRoundsBy"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryHard.rodStrength": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[4].rodStrengthFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryHard.rodEndurance": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[4].rodEnduranceFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
+    },
+    "fishing.veryHard.quickTimeEvents": {
+      "paths": [
+        "fishingDifficultySettings.settingsPerDifficulty[4].quickTimeEventFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/settings.md (fishingDifficulty) and docs/re/content.md section 14 (EMBER Q1a): 0x9375b0 (called from server_player_fishing, 0x1550ee) copies settingsPerDifficulty[the world's fishingDifficulty] (16 bytes at +0x250 + 16 x the difficulty) out of the resident balancing table (the BalancingRegistry's +0x20) at each call: the next bite"
     }
   }
 }

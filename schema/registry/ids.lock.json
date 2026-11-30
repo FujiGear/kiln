@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.7",
+      "version": "0.1.8",
       "since": "0.1.0",
       "history": [
         {
@@ -30,6 +30,9 @@
         },
         {
           "version": "0.1.7"
+        },
+        {
+          "version": "0.1.8"
         }
       ],
       "fields": {
@@ -733,6 +736,102 @@
           "readOnly": false,
           "min": 0,
           "max": 32767
+        },
+        "glider.acceleration": {
+          "id": 66,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -1000,
+          "max": 1000
+        },
+        "glider.dragForward": {
+          "id": 67,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "glider.dragSideways": {
+          "id": 68,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "glider.dragVertical": {
+          "id": 69,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "glider.yawSpeed": {
+          "id": 70,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3600,
+          "max": 3600
+        },
+        "glider.pitchSpeed": {
+          "id": 71,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3600,
+          "max": 3600
+        },
+        "glider.rollSpeed": {
+          "id": 72,
+          "since": "0.1.8",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3600,
+          "max": 3600
+        },
+        "altarSlot": {
+          "id": 73,
+          "since": "0.1.8",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "placedMaterial": {
+          "id": 74,
+          "since": "0.1.8",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        },
+        "placedTerrain": {
+          "id": 75,
+          "since": "0.1.8",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
         }
       },
       "retired": {}
@@ -1001,7 +1100,7 @@
     },
     "balance": {
       "id": 5,
-      "version": "0.1.3",
+      "version": "0.1.4",
       "since": "0.1.0",
       "history": [
         {
@@ -1015,6 +1114,9 @@
         },
         {
           "version": "0.1.3"
+        },
+        {
+          "version": "0.1.4"
         }
       ],
       "fields": {
@@ -1449,6 +1551,256 @@
           "id": 43,
           "since": "0.1.2",
           "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "gemSalvage": {
+          "id": 44,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.veryEasy.advancedMinigame": {
+          "id": 45,
+          "since": "0.1.4",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "fishing.veryEasy.fewerRounds": {
+          "id": 46,
+          "since": "0.1.4",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "fishing.veryEasy.rodStrength": {
+          "id": 47,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.veryEasy.rodEndurance": {
+          "id": 48,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.veryEasy.quickTimeEvents": {
+          "id": 49,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.easy.advancedMinigame": {
+          "id": 50,
+          "since": "0.1.4",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "fishing.easy.fewerRounds": {
+          "id": 51,
+          "since": "0.1.4",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "fishing.easy.rodStrength": {
+          "id": 52,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.easy.rodEndurance": {
+          "id": 53,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.easy.quickTimeEvents": {
+          "id": 54,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.normal.advancedMinigame": {
+          "id": 55,
+          "since": "0.1.4",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "fishing.normal.fewerRounds": {
+          "id": 56,
+          "since": "0.1.4",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "fishing.normal.rodStrength": {
+          "id": 57,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.normal.rodEndurance": {
+          "id": 58,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.normal.quickTimeEvents": {
+          "id": 59,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.hard.advancedMinigame": {
+          "id": 60,
+          "since": "0.1.4",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "fishing.hard.fewerRounds": {
+          "id": 61,
+          "since": "0.1.4",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "fishing.hard.rodStrength": {
+          "id": 62,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.hard.rodEndurance": {
+          "id": 63,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.hard.quickTimeEvents": {
+          "id": 64,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.veryHard.advancedMinigame": {
+          "id": 65,
+          "since": "0.1.4",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "fishing.veryHard.fewerRounds": {
+          "id": 66,
+          "since": "0.1.4",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "fishing.veryHard.rodStrength": {
+          "id": 67,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.veryHard.rodEndurance": {
+          "id": 68,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "fishing.veryHard.quickTimeEvents": {
+          "id": 69,
+          "since": "0.1.4",
+          "kind": "float",
           "applies": "restart",
           "ops": "number",
           "readOnly": false,

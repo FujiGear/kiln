@@ -737,6 +737,39 @@ kiln.content key it by `registry/element_num.h` (FNV-1a 32 of its resource's GUI
 - **`items.fuel.burnTime`** stays as section 11 found it (no reader of `fuelSetup.burnTime` in either exe): unproven with
   that reason. Making it read-only would take the C# setter dev.31 shipped away, so the row keeps its traced reason.
 
+## 14. EMBER's fields: the glider, the altar slot, the placed material, gem salvage, fishing (0.2.0-dev.32.1, lane jace-b1; server f0d824be, build 26430253) **[dis] [refl] [data]**
+Method: capstone over every `.pdata` function of the server exe and a linear sweep of the `.text` between them (leaf functions
+have no unwind data: the balancing table's getters are such leaves), memory operands at the members' displacements
+(`keen::ItemInfo` layout `0x07009d37`, `EquipmentSetup` at `+0x104`; `keen::BalancingTable` `0xe9f12710`), each hit read in its
+function. Both exes resolve every row (`regmap_check.py --exe`, server and client).
+- **Glider** (`equipment.gliderConfig` `+0x4c0`, 32 bytes: accelerationForward, airResistanceLongitudinal / Lateral / Vertical,
+  yaw / pitch / roll angle speed, updraftStrengthChargeStartValue). The glide step (`0x1d2320`; reads at `0x1d2930` `+0x4c0`,
+  `0x1d2b5b` `+0x4c4`, `0x1d29e3` `+0x4c8`, `0x1d2ae6` `+0x4cc`) and `actor_rotation` (`0x815e0` `+0x4d0`, `0x8163b`/`0x8189e`
+  `+0x4d4`, `0x818f1` `+0x4d8`) read the flown glider's ItemInfo at every step (section 7 of docs/re/rules.md); both programs
+  run in a client's prediction. `0x918abf` reads all seven too (not traced further). `items.glider.*`: read now, live,
+  clientNeeds. The drag rule `v *= 1 - min(1, |v| k dt)` grows the speed at every step for a negative k: the fields start at 0.
+- **Altar slot** (`equipment.requiresAltarSlot` `+0x427`, a bool). `player_building_place_prop` (`0xc6280`) tests it at each
+  placement (`0xc6641`) and, when set, calls the altar count `0x93dea0` (the seam `limits.maxAltars` hooks); a cursor
+  function copies it with the item's other placement flags (`0x9aac4`, beside `+0x425`, `+0x426`, `+0x410`; its caller not
+  traced). `items.altarSlot`:
+  read now, live, clientNeeds.
+- **Placed material** (`equipment.voxelData.placeVoxelMaterialId` `+0x454`, one byte; `placeVoxelMaterial` `+0x444`, the
+  material's GUID from the world's `materialGuids`). The cell an item places: 128..212 a building material (absolute; the
+  materials registry's id is the cell minus 128), 1..116 a terrain material (the terrainMaterials registry's id is the cell).
+  Many readers test the byte against `0x80` (`0x9ce6a`). `items.placedMaterial` and `items.placedTerrain`: read-only refs over
+  the byte (`numRange` [128, 255] and [0, 127]); a write would have to keep the GUID in step.
+- **Gem salvage** (`gemCrafting.salvageGainPercentage` `+0x210`, 0.5). The Gem Forge's Recycle (`0x144f9a`) calls
+  `0x939060` (`0x145059`) with the gem's level, its max level and the BalancingRegistry; it reads the table at the registry's
+  `+0x20` (null: 0): `maxUpgradeCost` `+0x200`, `increasePerLevelPercentage` `+0x20c`, and `salvageGainPercentage` (`0x9390f5`)
+  at each recycle. `balance.gemSalvage`: read now (bound at the start, the table's other fields' back-end).
+- **Fishing** (`fishingDifficultySettings.settingsPerDifficulty[5]` `+0x250`, 16 bytes each: isAdvancedMinigameSupported,
+  reduceNumberOfRoundsBy u8, rod strength, rod endurance and quick-time factors; the index is `keen::ecs::GenericDifficulty`
+  VeryEasy 0 .. VeryHard 4). `0x9375b0`, called from `server_player_fishing` (`0x1550ee`), copies element
+  `GameSettings+0x2f` (the world's fishingDifficulty) out of the table at the BalancingRegistry's `+0x20`
+  (`(d + 0x25) * 16`), or `{1, 1.0, 1.0, 1.0}` without a table, at each call. `balance.fishing.<difficulty>.*`: read now.
+  The game's own: very easy 1.5 / 1.5 / 1.5 with no harder fight; easy 6 rounds fewer and 1.25; normal 1 / 1 / 1.25; hard
+  0.9 / 1 / 1; very hard 0.9 / 0.8 / 0.8.
+
 ## Boot consumer ordering (dev.28; server 26430253 / client 26430625)
 
 S `f0d824be…`, C `5d9ef2f1…`. Dossier chapter 08, events REPORT delta/VERIFY; engine contracts [static],

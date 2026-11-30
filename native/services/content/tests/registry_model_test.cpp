@@ -181,7 +181,15 @@ TreeView world() {
     seq(602, "NPC_Turn", json::array({{{"$type", "SpawnImpact"}, {"time", 0.25}}}));  // the same name in another case: a clash
     v.add("keen::BalancingTable", kBalance,
           {{"experienceNeedPerLevel", json::array({1000, 2000, 3000, 4000, 5000})}, {"playerLevelCap", 50}, {"genericWeaponSeed", 10.0}, {"powerCreepWeapon", 0.15},
-           {"armorSetup", {{"offset", 23.0}, {"gradient", 15.0}}}, {"flameLevelMax", 2}, {"altarsPerFlameLevel", json::array({1, 2, 3})}});
+           {"armorSetup", {{"offset", 23.0}, {"gradient", 15.0}}}, {"flameLevelMax", 2}, {"altarsPerFlameLevel", json::array({1, 2, 3})},
+           // EMBER Q1a: gem salvage, the fishing fight per difficulty (VeryEasy .. VeryHard)
+           {"gemCrafting", {{"salvageGainPercentage", 0.5}}},
+           {"fishingDifficultySettings", {{"settingsPerDifficulty", json::array({
+               {{"isAdvancedMinigameSupported", false}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 1.5}, {"rodEnduranceFactor", 1.5}, {"quickTimeEventFactor", 1.5}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 6}, {"rodStrengthFactor", 1.25}, {"rodEnduranceFactor", 1.25}, {"quickTimeEventFactor", 1.25}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 1.0}, {"rodEnduranceFactor", 1.0}, {"quickTimeEventFactor", 1.25}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 0.875}, {"rodEnduranceFactor", 1.0}, {"quickTimeEventFactor", 1.0}},
+               {{"isAdvancedMinigameSupported", true}, {"reduceNumberOfRoundsBy", 0}, {"rodStrengthFactor", 0.875}, {"rodEnduranceFactor", 0.75}, {"quickTimeEventFactor", 0.75}}})}}}});
     // R3b: the world scene (positions in 32.32 fixed-point metres) and the difficulty settings' bounds; a menu scene beside it
     auto fx = [](double metres) { return static_cast<int64_t>(metres * 4294967296.0); };
     auto box = [&](const char* lo, const char* hi, double x0, double y0, double z0, double x1, double y1, double z1) {
@@ -937,6 +945,53 @@ void storage_registry(const std::string& dir) {
               es[2].traits.count("station") && !es[3].traits.count("container"),
           "traits: container (an inventory), station (a production station)");
 }
+
+// EMBER Q1a (dev.32 jace-b1): the glider's flight values and the altar slot as items fields; the material a block or terrain
+// item places as read-only references to the materials registries, by the one byte the item holds (128..255: a building
+// material, game:building_<n - 128>; 1..127: a terrain material, game:terrain_<n>); balance's gem salvage and fishing.
+void ember_item_fields(const std::string& dir) {
+    Fixture f(dir);
+    auto item = [&](int n, const std::string& name, int material, bool building) {
+        f.view.add("keen::ItemInfo", g(n),
+                   {{"itemId", 7000 + n}, {"objectId", g(n)}, {"maxStackSize", 1}, {"debugName", name},
+                    {"equipment", {{"requiresAltarSlot", n == 801}, {"voxelData", {{"isBuildingVoxel", building}, {"placeVoxelMaterialId", material}}},
+                                   {"gliderConfig", {{"accelerationForward", 0.8}, {"airResistanceLongitudinal", 0.39}, {"airResistanceLateral", 1.8},
+                                                     {"airResistanceVertical", 0.7125}, {"yawAngleSpeed", 90.0}, {"pitchAngleSpeed", 45.0},
+                                                     {"rollAngleSpeed", 30.0}}}}}});
+    };
+    item(801, "Altar_Flame", 0, false);
+    item(802, "Build_Block_Wood_Rough", 143, true);
+    item(803, "Build_Block_Refined_Stone", 128, true);  // the first building material: id 0 of materials
+    item(804, "Build_TerrainMaterial_T2_Ore_Copper", 26, false);
+    item(805, "Build_Block_Unknown", 200, true);       // a material the materials registry has no entry of: none
+    f.view.add("keen::TerraformingEfficiencyRegistryResource", g(810),
+               {{"buildingConfigs", json::array({{{"buildingMaterial", 0}, {"hardness", "Hard"}}, {{"buildingMaterial", 15}, {"hardness", "Soft"}}})},
+                {"terrainConfigs", json::array({{{"terrainMaterial", 26}, {"hardness", "VeryHard"}}})}});
+    check(f.val("items", "game:altar_flame", "altarSlot") == Value::boolean(true) &&
+              f.val("items", "game:build_block_wood_rough", "altarSlot") == Value::boolean(false),
+          "altarSlot: the item's own switch");
+    check(f.val("items", "game:altar_flame", "glider.acceleration") == Value::number(0.8) &&
+              f.val("items", "game:altar_flame", "glider.dragSideways") == Value::number(1.8) &&
+              f.val("items", "game:altar_flame", "glider.rollSpeed") == Value::number(30.0),
+          "glider: the item's flight values: " + f.val("items", "game:altar_flame", "glider.acceleration").text_of());
+    check(f.val("items", "game:build_block_wood_rough", "placedMaterial") == Value::text("game:building_0000000f"),
+          "placedMaterial: cell 143 is building material 15: " + f.val("items", "game:build_block_wood_rough", "placedMaterial").text_of());
+    check(f.val("items", "game:build_block_refined_stone", "placedMaterial") == Value::text("game:building_00000000"),
+          "placedMaterial: cell 128 is building material 0 (a 32-bit id of 0 still names it): " +
+              f.val("items", "game:build_block_refined_stone", "placedMaterial").text_of());
+    check(f.val("items", "game:build_block_wood_rough", "placedTerrain").kind == Value::None &&
+              f.val("items", "game:altar_flame", "placedMaterial").kind == Value::None,
+          "a building material is no terrain material, and 0 places nothing: null");
+    check(f.val("items", "game:build_terrainmaterial_t2_ore_copper", "placedTerrain") == Value::text("game:terrain_0000001a") &&
+              f.val("items", "game:build_terrainmaterial_t2_ore_copper", "placedMaterial").kind == Value::None,
+          "placedTerrain: cell 26 is terrain material 26; it is no building material");
+    check(f.val("items", "game:build_block_unknown", "placedMaterial").kind == Value::None, "a cell the materials registry has no entry of: null");
+    check(f.val("balance", "game:balance", "gemSalvage") == Value::number(0.5) &&
+              f.val("balance", "game:balance", "fishing.hard.rodStrength") == Value::number(0.875) &&
+              f.val("balance", "game:balance", "fishing.veryEasy.advancedMinigame") == Value::boolean(false) &&
+              f.val("balance", "game:balance", "fishing.easy.fewerRounds") == Value::integer(6),
+          "balance: gem salvage and the fishing fight per difficulty: " + f.val("balance", "game:balance", "fishing.hard.rodStrength").text_of());
+}
 }  // namespace
 
 // 31.18's kiln.log held 34,207 "items.manaCost/staminaCost is not read on this build (... of game:<item> ...)" lines at every
@@ -1090,7 +1145,7 @@ int main(int argc, char** argv) {
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},
         {"item_configs_and_impact_shapes", item_configs_and_impact_shapes},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
-        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links},
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links}, {"ember_item_fields", ember_item_fields},
         {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
     for (const auto& [name, fn] : groups) {
         try {

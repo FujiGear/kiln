@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "balance",
   "typeName": "Balance",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.",
@@ -445,6 +445,248 @@
           "ops": "number",
           "doc": "The multiple of an unlocked upgrade's cost the salvage gives back at level 100.",
           "joinedClient": "restart"
+        }
+      }
+    },
+    "gemSalvage": {
+      "type": "float",
+      "min": 0,
+      "max": 1000,
+      "applies": "restart",
+      "ops": "number",
+      "doc": "What recycling a gem at the Gem Forge gives back, as a share of what its upgrades cost (0.5: half, the game's own). Read at each recycle.",
+      "joinedClient": "restart"
+    },
+    "fishing": {
+      "type": "struct",
+      "applies": "restart",
+      "typeName": "BalanceFishing",
+      "doc": "The fishing fight per difficulty: one set for each value of the world setting fishingDifficulty (very easy to very hard). Read at each bite, by the world's difficulty then.",
+      "fields": {
+        "veryEasy": {
+          "type": "struct",
+          "typeName": "BalanceFishingVeryEasy",
+          "doc": "The fishing fight at the difficulty very easy.",
+          "fields": {
+            "advancedMinigame": {
+              "type": "bool",
+              "ops": "set",
+              "doc": "Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).",
+              "joinedClient": "restart"
+            },
+            "fewerRounds": {
+              "type": "int",
+              "min": 0,
+              "max": 255,
+              "ops": "number",
+              "doc": "How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).",
+              "joinedClient": "restart"
+            },
+            "rodStrength": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).",
+              "joinedClient": "restart"
+            },
+            "rodEndurance": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            },
+            "quickTimeEvents": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            }
+          }
+        },
+        "easy": {
+          "type": "struct",
+          "typeName": "BalanceFishingEasy",
+          "doc": "The fishing fight at the difficulty easy.",
+          "fields": {
+            "advancedMinigame": {
+              "type": "bool",
+              "ops": "set",
+              "doc": "Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).",
+              "joinedClient": "restart"
+            },
+            "fewerRounds": {
+              "type": "int",
+              "min": 0,
+              "max": 255,
+              "ops": "number",
+              "doc": "How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).",
+              "joinedClient": "restart"
+            },
+            "rodStrength": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).",
+              "joinedClient": "restart"
+            },
+            "rodEndurance": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            },
+            "quickTimeEvents": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            }
+          }
+        },
+        "normal": {
+          "type": "struct",
+          "typeName": "BalanceFishingNormal",
+          "doc": "The fishing fight at the difficulty normal.",
+          "fields": {
+            "advancedMinigame": {
+              "type": "bool",
+              "ops": "set",
+              "doc": "Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).",
+              "joinedClient": "restart"
+            },
+            "fewerRounds": {
+              "type": "int",
+              "min": 0,
+              "max": 255,
+              "ops": "number",
+              "doc": "How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).",
+              "joinedClient": "restart"
+            },
+            "rodStrength": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).",
+              "joinedClient": "restart"
+            },
+            "rodEndurance": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            },
+            "quickTimeEvents": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            }
+          }
+        },
+        "hard": {
+          "type": "struct",
+          "typeName": "BalanceFishingHard",
+          "doc": "The fishing fight at the difficulty hard.",
+          "fields": {
+            "advancedMinigame": {
+              "type": "bool",
+              "ops": "set",
+              "doc": "Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).",
+              "joinedClient": "restart"
+            },
+            "fewerRounds": {
+              "type": "int",
+              "min": 0,
+              "max": 255,
+              "ops": "number",
+              "doc": "How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).",
+              "joinedClient": "restart"
+            },
+            "rodStrength": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).",
+              "joinedClient": "restart"
+            },
+            "rodEndurance": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            },
+            "quickTimeEvents": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            }
+          }
+        },
+        "veryHard": {
+          "type": "struct",
+          "typeName": "BalanceFishingVeryHard",
+          "doc": "The fishing fight at the difficulty very hard.",
+          "fields": {
+            "advancedMinigame": {
+              "type": "bool",
+              "ops": "set",
+              "doc": "Whether a bite can start the harder fight (the game's own: off at very easy, on at the others).",
+              "joinedClient": "restart"
+            },
+            "fewerRounds": {
+              "type": "int",
+              "min": 0,
+              "max": 255,
+              "ops": "number",
+              "doc": "How many rounds fewer a fight has (the game's own: 6 at easy, 0 at the others).",
+              "joinedClient": "restart"
+            },
+            "rodStrength": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's strength in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 0.9, 0.9 at very hard).",
+              "joinedClient": "restart"
+            },
+            "rodEndurance": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the rod's endurance in the fight: higher is easier (the game's own: 1.5 at very easy, 1.25, 1, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            },
+            "quickTimeEvents": {
+              "type": "float",
+              "min": 0,
+              "max": 1000,
+              "ops": "number",
+              "doc": "A factor on the fight's quick-time prompts: higher is easier (the game's own: 1.5 at very easy, 1.25, 1.25, 1, 0.8 at very hard).",
+              "joinedClient": "restart"
+            }
+          }
         }
       }
     }

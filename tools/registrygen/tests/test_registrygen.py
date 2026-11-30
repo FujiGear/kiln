@@ -874,11 +874,12 @@ class Repository(unittest.TestCase):
         # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added), 0.1.2 since G6b (links writable); difficulty 0.1.1 since OWNER-CALLS (bounds reach
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
         # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added); G11b: items 0.1.7 (toolWear added);
-        # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive)
+        # EMBER Q2: balance 0.1.3 (aliases playerLevelMax and shroudTime: other names, additive); EMBER Q1a: items 0.1.8 (glider,
+        # altarSlot, placedMaterial, placedTerrain added), balance 0.1.4 (gemSalvage, fishing added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.3", "drops": "0.1.0", "items": "0.1.7", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
+                         {"balance": "0.1.4", "drops": "0.1.0", "items": "0.1.8", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -989,7 +990,7 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.7")
+        self.assertEqual(m.registries["items"].version, "0.1.8")
 
     def test_round3_g11_registries_and_fields(self):
         """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and
@@ -1033,6 +1034,41 @@ class Repository(unittest.TestCase):
                                                            "timeout.initial", "timeout.max", "timeout.min"])
         self.assertTrue(all(f.applies == "now" and not f.read_only and f.spec["joinedClient"] == "serverOnly" for f in sp.rows))
         self.assertEqual(rows["spawns.timeout.min"].kind, "time")
+
+    def test_ember_q1a_item_and_balance_fields(self):
+        """EMBER Q1a (dev.32 jace-b1): the glider's flight values, whether a placed item takes an altar slot and the material a
+        block or terrain item places (items 0.1.8); gem salvage and the fishing fight per difficulty (balance 0.1.4). The game
+        reads each at use (the glide step and actor_rotation every step, the prop placement, the gem recycle, the bite), so the
+        items fields apply now; the balance ones go through the boot back-end (restart) with their read time traced."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        self.assertEqual((m.registries["items"].version, m.registries["balance"].version), ("0.1.8", "0.1.4"))
+        rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
+        glider = ("acceleration", "dragForward", "dragSideways", "dragVertical", "yawSpeed", "pitchSpeed", "rollSpeed")
+        for k in glider:
+            r = rows["items.glider." + k]
+            self.assertEqual((r.kind, r.applies, r.read_only, r.spec["joinedClient"]), ("float", "now", False, "now"), k)
+        for k in ("dragForward", "dragSideways", "dragVertical"):  # a negative drag grows the speed each step without end
+            self.assertEqual(rows["items.glider." + k].spec["min"], 0, k)
+        self.assertEqual((rows["items.altarSlot"].kind, rows["items.altarSlot"].applies, rows["items.altarSlot"].read_only), ("bool", "now", False))
+        for k, reg in (("placedMaterial", "materials"), ("placedTerrain", "terrainMaterials")):
+            r = rows["items." + k]
+            self.assertEqual((r.kind, r.spec["registry"], r.read_only, r.spec.get("optional")), ("ref", reg, True, True), k)
+        self.assertEqual((rows["balance.gemSalvage"].kind, rows["balance.gemSalvage"].applies), ("float", "restart"))
+        for d in ("veryEasy", "easy", "normal", "hard", "veryHard"):
+            got = {k: rows[f"balance.fishing.{d}.{k}"].kind for k in ("advancedMinigame", "fewerRounds", "rodStrength", "rodEndurance", "quickTimeEvents")}
+            self.assertEqual(got, {"advancedMinigame": "bool", "fewerRounds": "int", "rodStrength": "float", "rodEndurance": "float",
+                                   "quickTimeEvents": "float"}, d)
+            self.assertEqual(rows[f"balance.fishing.{d}.fewerRounds"].spec["max"], 255, d)  # one byte in the game
+        common = REPO / "regmap" / "common"
+        items = json.loads((common / "items.json").read_text(encoding="utf-8"))["rows"]
+        balance = json.loads((common / "balance.json").read_text(encoding="utf-8"))["rows"]
+        for k in glider + ("altarSlot",):
+            row = items["glider." + k if k != "altarSlot" else k]
+            self.assertEqual((row["read"], row["backend"], row.get("clientNeeds")), ("now", "live", True), k)
+        self.assertEqual((items["placedMaterial"]["numRange"], items["placedTerrain"]["numRange"]), ([128, 255], [0, 127]))
+        self.assertEqual((balance["gemSalvage"]["read"], balance["gemSalvage"]["backend"]), ("now", "boot"))
+        self.assertEqual(balance["fishing.hard.rodStrength"]["paths"], ["fishingDifficultySettings.settingsPerDifficulty[3].rodStrengthFactor"])
 
     def test_review_g11_spawns_max_alive_zero_is_no_limit(self):
         """Review of G11: a spawner's maxEntitiesAlive 0 is the game's "no limit" (random_spawner skips its alive cap when the

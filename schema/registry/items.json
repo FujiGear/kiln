@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "items",
   "typeName": "Item",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.",
@@ -693,6 +693,99 @@
       "optional": true,
       "applies": "now",
       "doc": "The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an item without one.",
+      "joinedClient": "serverOnly"
+    },
+    "glider": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemGlider",
+      "doc": "How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.",
+      "fields": {
+        "acceleration": {
+          "type": "float",
+          "unit": "m/s",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The speed the glider adds along its nose at each 1/60 s of a glide, in metres per second (negative: a push backwards). Against the drag it sets the glide's speed: about 11 m/s for the first glider, 20 m/s for the last.",
+          "joinedClient": "now"
+        },
+        "dragForward": {
+          "type": "float",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The drag along the glider's nose: each step takes the share speed x drag x time of that part of the speed away (0: none, so the speed grows while the glide lasts). Never negative: a negative drag would make the speed grow without end.",
+          "joinedClient": "now"
+        },
+        "dragSideways": {
+          "type": "float",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The drag sideways (the same rule as dragForward), what keeps a glider from sliding sideways.",
+          "joinedClient": "now"
+        },
+        "dragVertical": {
+          "type": "float",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The drag up and down (the same rule as dragForward), what slows the sink under gravity: a higher drag sinks more slowly.",
+          "joinedClient": "now"
+        },
+        "yawSpeed": {
+          "type": "float",
+          "unit": "deg/s",
+          "min": -3600,
+          "max": 3600,
+          "ops": "number",
+          "doc": "How fast the glider turns left and right at full input, in degrees per second.",
+          "joinedClient": "now"
+        },
+        "pitchSpeed": {
+          "type": "float",
+          "unit": "deg/s",
+          "min": -3600,
+          "max": 3600,
+          "ops": "number",
+          "doc": "How fast the glider's nose moves up and down at full input, in degrees per second (the game keeps the nose 5 to 80 degrees down; 0: the nose never moves).",
+          "joinedClient": "now"
+        },
+        "rollSpeed": {
+          "type": "float",
+          "unit": "deg/s",
+          "min": -3600,
+          "max": 3600,
+          "ops": "number",
+          "doc": "How fast the glider banks into a turn, in degrees per second.",
+          "joinedClient": "now"
+        }
+      }
+    },
+    "altarSlot": {
+      "type": "bool",
+      "applies": "now",
+      "ops": "set",
+      "doc": "Whether placing the item takes one of the base's altar slots: true on the Flame Altars, so the game's altar limit counts them (limits.maxAltars, balance.altarsPerFlameLevel). Read at each placement: the next placement takes an edit; altars already placed stay.",
+      "joinedClient": "now"
+    },
+    "placedMaterial": {
+      "type": "ref",
+      "registry": "materials",
+      "readOnly": true,
+      "optional": true,
+      "applies": "now",
+      "doc": "The building material a block item places (a wall, floor or roof block); absent for an item that places no building material.",
+      "joinedClient": "serverOnly"
+    },
+    "placedTerrain": {
+      "type": "ref",
+      "registry": "terrainMaterials",
+      "readOnly": true,
+      "optional": true,
+      "applies": "now",
+      "doc": "The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material.",
       "joinedClient": "serverOnly"
     }
   },
