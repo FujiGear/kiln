@@ -301,7 +301,11 @@ KilnResult KILN_CALL t_set_texts(const KilnUiTexts* t) {
 
 // Kiln's graphics tools (0.2.0-dev.29.18): the settings kept, and a sample of what the game would say (a 2560x1440 game
 // at DLSS Quality, the cap holding it) so the Graphics page shows a typical status.
-KilnUiGraphics g_graphics{sizeof(KilnUiGraphics)};
+KilnUiGraphics g_graphics = [] {
+    KilnUiGraphics g{};
+    g.size = sizeof g;
+    return g;
+}();
 KilnResult KILN_CALL t_graphics_set(const KilnUiGraphics* g) {
     if (!g || g->size < sizeof(KilnUiGraphics)) return KILN_ERR_INVALID_ARGUMENT;
     g_graphics = *g;
@@ -312,7 +316,7 @@ KilnResult KILN_CALL t_graphics_status(KilnUiGraphicsStatus* out) {
     KilnUiGraphicsStatus st{};
     st.size = sizeof st;
     st.fps_cap = g_graphics.fps_cap;
-    st.flags = KILN_UI_GFX_DLSS_HOOKED | KILN_UI_GFX_DLSS_ACTIVE | KILN_UI_GFX_COUNTING | (st.fps_cap ? KILN_UI_GFX_CAP_ACTIVE : 0u);
+    st.flags = KILN_UI_GFX_DLSS_HOOKED | KILN_UI_GFX_DLSS_ACTIVE | KILN_UI_GFX_COUNTING | (st.fps_cap ? uint32_t{KILN_UI_GFX_CAP_ACTIVE} : 0u);
     st.rendered_fps = st.output_fps = st.fps_cap ? static_cast<float>(st.fps_cap) - 0.2f : 87.4f;
     st.frame_ms = 1000.0f / st.rendered_fps;
     st.output_width = 2560;
@@ -337,7 +341,7 @@ KilnResult KILN_CALL t_graphics_status(KilnUiGraphicsStatus* out) {
         const bool pinned = g_graphics.amd_upscaler == KILN_UI_AMD_UPSCALER_FSR3;
         st.upscale_running = pinned ? KILN_UI_UPSCALE_RUN_AMD_FSR3 : KILN_UI_UPSCALE_RUN_AMD_FSR4;
         st.upscale_flags = KILN_UI_UPSCALE_HOOKED | KILN_UI_UPSCALE_FSR_SEEN | KILN_UI_UPSCALE_FILES_OK | KILN_UI_UPSCALE_DEVICE_OK |
-                           (pinned ? KILN_UI_UPSCALE_AMD_PINNED : 0u);
+                           (pinned ? uint32_t{KILN_UI_UPSCALE_AMD_PINNED} : 0u);
         st.upscale_version = pinned ? (3u << 22) | (1u << 12) | 6u : (4u << 22) | (1u << 12) | 2u;
     } else if (g_graphics.upscaler == KILN_UI_UPSCALER_XESS) {
         st.upscale_running = KILN_UI_UPSCALE_RUN_GAME_FSR3;
