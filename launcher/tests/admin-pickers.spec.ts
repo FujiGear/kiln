@@ -530,6 +530,11 @@ test.describe("Kilnwarden's Teams and Bases", () => {
     const chests = lock.locator(".ka-nearby-list").getByRole("button");
     await expect(chests).toHaveCount(4, LOAD);
     await expect(chests.nth(3)).toBeDisabled();  // nobody is near it: no entity now
+    // a chest's row is its name and facts; its template, entity and loot id only the row's hover title
+    await expect(chests.nth(1)).toHaveAttribute("title", "Prop_Loot_T2_Chest_Iron · #7202");
+    await expect(chests.nth(3)).toHaveAttribute("title", /\nProp_Loot_T2_Chest_Iron · 0x51c0a004$/);
+    await expect(lock.locator(".ka-nearby-list")).not.toContainText("#720");
+    await expect(lock.locator(".ka-nearby-list")).not.toContainText("0x51c0a0");
     await chests.nth(1).click();
     await expect(lock.getByRole("textbox", { name: "Entity" })).toHaveValue("7202");
     await lock.getByRole("button", { name: "Lock", exact: true }).click();
