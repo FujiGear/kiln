@@ -16,7 +16,9 @@ Two scores per region (plates.json says which rectangles, and the limits):
   (the plate shifted 3 px keeps 0.8-0.9, softer anti-aliasing 0.93, the text gone with the frames kept 0.25-0.65).
 A region is judged against its limits only when its scene drew it with existing code; a region the scene marked "not
 implemented" is reported with its scores as a baseline and never fails, but the report says how many regions were not
-gated, and --require OWNER makes a region of that owner that is not implemented a failure.
+gated, and --require OWNER makes a region of that owner that is not implemented a failure. A region plates.json marks
+"accept": "<reason>" (a known, decided difference from the plate) is reported as ACCEPTED with its scores and the reason:
+never a pass, never a failure, counted on its own in the result line; --require counts it as implemented.
 
   compare.py --plates plates.json --renders DIR [--only ID] [--report-only] [--plates-dir DIR] [--run-id ID]
              [--require OWNER ...]
@@ -88,6 +90,8 @@ def validate(cfg):
             for key in ("limit", "structure_limit", "coverage_min"):
                 if key in reg and not (isinstance(reg[key], (int, float)) and math.isfinite(reg[key]) and reg[key] >= 0):
                     errors.append(f"{pid}:{name}: {key} {reg[key]!r} is not a number >= 0")
+            if "accept" in reg and not (isinstance(reg["accept"], str) and reg["accept"].strip()):
+                errors.append(f"{pid}:{name}: accept {reg['accept']!r} is not a reason (a non-empty text)")
         if not names:
             errors.append(f"{pid}: no regions")
     if not ids:
@@ -249,6 +253,10 @@ def compare_plate(cfg, plate, renders, plates_dir, out, run_id=None):
             implemented, why = st.get("implemented") is True, str(st.get("why", ""))
             within = score <= limit and structure <= s_limit and coverage >= c_min
             verdict = ("ok" if within else "FAIL") if implemented else "not implemented"
+            if implemented and reg.get("accept"):
+                # a decided difference: scored and shown with its reason, never a pass and never a failure
+                verdict = "ACCEPTED"
+                why = f"accepted: {reg['accept'].strip()}" + ("" if within else " (over its limits)")
         res["regions"].append({
             "name": reg["name"], "owner": reg.get("owner", ""), "rect": [x0, y0, x1, y1], "score": round(score, 2),
             "limit": round(limit, 2), "structure": round(structure, 2), "structure_limit": round(s_limit, 2),
@@ -277,11 +285,12 @@ def write_images(plate, res, plate_raw, render_raw, de, out):
     d = ImageDraw.Draw(diff)
     k = max(1, int(round(min(size[0] / 1920, size[1] / 1080))))
     f = font(15 * k)
-    colours = {"ok": (90, 220, 120), "FAIL": (255, 70, 70), "not implemented": (150, 150, 165)}
+    colours = {"ok": (90, 220, 120), "FAIL": (255, 70, 70), "not implemented": (150, 150, 165), "ACCEPTED": (235, 190, 80)}
     for r in res["regions"]:
         c = colours[r["verdict"]]
         d.rectangle(r["rect"], outline=c, width=2 * k)
-        label = f"{r['name']} {r['score']:.1f} / {r['structure']:.2f} / {r['coverage']:.2f}" + ("" if r["verdict"] != "not implemented" else " (n/i)")
+        label = f"{r['name']} {r['score']:.1f} / {r['structure']:.2f} / {r['coverage']:.2f}" + \
+            {"not implemented": " (n/i)", "ACCEPTED": " (accepted)"}.get(r["verdict"], "")
         tx, ty = r["rect"][0] + 4 * k, r["rect"][1] + 3 * k
         box = d.textbbox((tx, ty), label, font=f)
         d.rectangle((box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2), fill=(0, 0, 0))
@@ -299,29 +308,38 @@ def write_images(plate, res, plate_raw, render_raw, de, out):
 
 
 def counts(results):
-    """(regions judged, regions not implemented, all regions) over the plates that rendered."""
+    """(regions judged, regions not implemented, all regions, regions accepted) over the plates that rendered."""
     regs = [x for r in results for x in r["regions"]]
-    gated = sum(1 for x in regs if x["verdict"] != "not implemented")
-    return gated, len(regs) - gated, len(regs)
+    accepted = sum(1 for x in regs if x["verdict"] == "ACCEPTED")
+    ni = sum(1 for x in regs if x["verdict"] == "not implemented")
+    return len(regs) - ni - accepted, ni, len(regs), accepted
 
 
 def summary(results, failing):
     """The one-line result: a pass says how much it judged, and a run that judged nothing never reads as a pass."""
-    gated, ni, total = counts(results)
+    gated, ni, total, accepted = counts(results)
+    acc = f"; {accepted} ACCEPTED: known differences, see the report" if accepted else ""
     if failing:
-        return f"FAIL ({', '.join(failing)})"
+        return f"FAIL ({', '.join(failing)})" + (f" ({accepted} ACCEPTED)" if accepted else "")
     if gated == 0:
-        return (f"NOTHING GATED: none of the {total} regions is implemented (every one is n/i, scored as a baseline only); "
-                "this run checked no drawing")
-    return f"pass ({gated} of {total} regions judged, each within its limits" + \
+        return (f"NOTHING GATED: none of the {total} regions is judged (n/i, scored as a baseline only" +
+                (f", or ACCEPTED: {accepted}" if accepted else "") + "); this run checked no drawing")
+    return f"pass ({gated} of {total} regions judged, each within its limits" + acc + \
         (f"; {ni} NOT GATED: not implemented)" if ni else ")")
 
 
 def report(results, out, failing):
-    gated, ni, total = counts(results)
+    gated, ni, total, accepted = counts(results)
     no_widgets = [r["id"] for r in results if r.get("widgets") is False]
     lines = ["# Visual gate: the preview against the design's plates", "",
              f"**Result: {summary(results, failing)}**", ""]
+    if accepted:
+        lines += [f"**{accepted} of {total} regions ACCEPTED** (plates.json \"accept\": a decided difference from the plate; "
+                  "scored, never a pass, never a failure):", ""]
+        lines += [f"- {r['id']}:{x['name']} ({x['owner']}): {x['why'][len('accepted: '):]} "
+                  f"(colour {x['score']:.1f}, structure {x['structure']:.2f}, coverage {x['coverage']:.2f})"
+                  for r in results for x in r["regions"] if x["verdict"] == "ACCEPTED"]
+        lines += [""]
     if ni:
         lines += [f"**{ni} of {total} regions NOT GATED** (n/i: the scene marked them not implemented; their scores are a "
                   "baseline and cannot fail; `--require OWNER` makes them fail).", ""]
@@ -338,17 +356,20 @@ def report(results, out, failing):
               "| Plate | State | Data | Colour (implemented) | Colour (all regions) | Verdict |", "|---|---|---|---|---|---|"]
     for r in results:
         fails = [x["name"] for x in r["regions"] if x["verdict"] == "FAIL"]
-        judged = sum(1 for x in r["regions"] if x["verdict"] != "not implemented")
+        accepted_here = sum(1 for x in r["regions"] if x["verdict"] == "ACCEPTED")
+        judged = sum(1 for x in r["regions"] if x["verdict"] not in ("not implemented", "ACCEPTED"))
         if fails:
             verdict = "FAIL: " + ", ".join(fails)
         elif r["state"] not in DRAWN:
             verdict = f"FAILED ({r['state']}): " + r.get("error", "")
         elif judged == 0:
-            verdict = f"NOT GATED (0 of {len(r['regions'])} regions implemented)"
+            verdict = f"NOT GATED (0 of {len(r['regions'])} regions judged)"
         elif judged < len(r["regions"]):
             verdict = f"ok ({judged} of {len(r['regions'])} regions judged)"
         else:
             verdict = "ok"
+        if accepted_here and r["state"] in DRAWN:
+            verdict += f"; {accepted_here} ACCEPTED"
         score = "-" if r.get("score") is None else f"{r['score']:.1f}"
         base = "-" if r.get("baseline") is None else f"{r['baseline']:.1f}"
         lines.append(f"| {r['id']} | {r['state']} | {r['source']} | {score} | {base} | {verdict} |")
@@ -372,7 +393,7 @@ def report(results, out, failing):
     with open(os.path.join(out, "report.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"plates": results, "failing": failing, "judged": gated, "not_implemented": ni}, f, indent=1)
+        json.dump({"plates": results, "failing": failing, "judged": gated, "not_implemented": ni, "accepted": accepted}, f, indent=1)
 
 
 def main():
@@ -416,7 +437,7 @@ def main():
     report(results, a.renders, failing)
     for r in results:
         regs = " ".join(f"{x['name']}={x['score']:.1f}/{x['structure']:.2f}/{x['coverage']:.2f}"
-                        f"{'' if x['verdict'] == 'ok' else '!' if x['verdict'] == 'FAIL' else '(n/i)'}" for x in r["regions"])
+                        f"{ {'ok': '', 'FAIL': '!', 'ACCEPTED': '(acc)'}.get(x['verdict'], '(n/i)') }" for x in r["regions"])
         score = "-" if r.get("score") is None else f"{r['score']:.1f}"
         print(f"{r['id']:<20} {r['state']:<16} score {score:>5}  {regs}" + (f"  [{r['error']}]" if r.get("error") else ""))
     no_widgets = [r["id"] for r in results if r.get("widgets") is False]

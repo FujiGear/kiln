@@ -5,7 +5,8 @@ mock), each pair with the verdict the gate must give: the honest renders pass (s
 darker), the broken ones fail (a flat or covered region, text gone with the frames kept, a mostly empty region missing
 its one badge, half a list gone, a scaled render, a render of the wrong size), and the run's bookkeeping fails loudly (a
 scene that failed, did not render, left no status, an earlier run's picture, a missing plate, a required region not
-implemented, plates.json with an unsafe id or a rectangle outside the plate).
+implemented, plates.json with an unsafe id or a rectangle outside the plate), and a region plates.json accepts (a decided
+difference) is reported ACCEPTED, never a pass or a failure.
 
   python3 -I tools/ui-preview/selftest.py        exit 0 when every case gives its verdict
 """
@@ -191,6 +192,22 @@ def main():
                ni=("panel",), state="partial", extra=("--require", "T1"), contains=("NOT GATED",))
         expect("--require an owner no region has", plate, 1, ok3, extra=("--require", "T9"))
         expect("--require an owner, all implemented", plate, 0, ok3, extra=("--require", "T1,T2"))
+        # "accept": a decided difference is ACCEPTED (scored, the reason shown, counted apart), never a pass or a failure
+        why = "the sheet pads its sample box"
+        acc2 = [dict(r, accept=why) if r["name"] in ("panel", "list") else dict(r) for r in REGIONS]
+        expect("accepted regions over their limits do not fail", draw(text=False), 0,
+               {"panel": "ACCEPTED", "list": "ACCEPTED"}, plates_extra={"regions": acc2},
+               contains=("2 of 3 regions ACCEPTED", "01-test:panel (T1): " + why, "2 ACCEPTED: known differences"))
+        expect("an accepted region is listed in the report head, never as a pass", plate, 0,
+               {"panel": "ACCEPTED", "list": "ok", "sparse": "ok"},
+               plates_extra={"regions": [dict(REGIONS[0], accept=why), dict(REGIONS[1]), dict(REGIONS[2])]},
+               contains=("1 of 3 regions ACCEPTED", "pass (2 of 3 regions judged"))
+        expect("an accepted region satisfies --require", plate, 0, {"panel": "ACCEPTED"}, extra=("--require", "T1"),
+               plates_extra={"regions": [dict(REGIONS[0], accept=why), dict(REGIONS[1]), dict(REGIONS[2])]})
+        expect("another region's failure still fails beside an accepted one", draw(text=False), 1, {"panel": "ACCEPTED", "list": "FAIL"},
+               plates_extra={"regions": [dict(REGIONS[0], accept=why), dict(REGIONS[1]), dict(REGIONS[2])]})
+        expect("accept without a reason", plate, 2,
+               plates_extra={"regions": [dict(REGIONS[0], accept=" "), dict(REGIONS[1]), dict(REGIONS[2])]})
         # the run's bookkeeping
         expect("scene failed", plate, 1, state="failed", contains=("scene failed",))
         expect("not rendered", None, 1, contains=("not rendered",))

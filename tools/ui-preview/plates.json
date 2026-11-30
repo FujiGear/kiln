@@ -714,8 +714,7 @@
       2344,
       283
      ],
-     "owner": "B1"
-    },
+     "owner": "B1", "accept": "the mock's component sheet draws its focus outline and error edge around a padded sample box (179x58 px); Kiln's widgets draw the outline 3 units outside the control (176x43), as the design token says and as the page plates 16 and 17 show and pass (owner's decision 2026-11-30)"},
     {
      "name": "secondary-button",
      "rect": [
@@ -754,8 +753,7 @@
       2344,
       707
      ],
-     "owner": "B1"
-    },
+     "owner": "B1", "accept": "the mock's component sheet draws its focus outline and error edge around a padded sample box (179x58 px); Kiln's widgets draw the outline 3 units outside the control (176x43), as the design token says and as the page plates 16 and 17 show and pass (owner's decision 2026-11-30)"},
     {
      "name": "check-clear",
      "rect": [

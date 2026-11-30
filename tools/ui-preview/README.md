@@ -91,7 +91,10 @@ another size, or a picture an earlier run left: every status.json carries its ru
 region is not implemented, or the shim or the preview app did not build (the previous build is never used); exit 2 when
 plates.json is not valid (plate ids and files must be plain names: they name the work folder the run deletes and
 rewrites), 3 when `--branch` meets a merge conflict. A pass says how many regions it judged; a run in which every region
-is not implemented reads **NOTHING GATED**, never "pass". One run at a time per `KILN_OUT` (a second waits). The
+is not implemented reads **NOTHING GATED**, never "pass". A region plates.json marks `"accept": "<reason>"` (a difference
+from the plate the owner decided to keep) reads **ACCEPTED** with its scores and the reason, listed in the report's head
+and counted apart in the result line: never a pass, never a failure, and `--require` counts it as implemented. One run
+at a time per `KILN_OUT` (a second waits). The
 app builds with `-m:4 -p:UseSharedCompilation=false --disable-build-servers` (no shared compiler servers outside the
 caller's slot) and `LP_NUM_THREADS` defaults to 4.
 `--branch` merges into a temporary detached worktree of the first branch (its own `mktemp` folder, removed on every exit,
