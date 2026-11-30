@@ -132,7 +132,8 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
         let mut f = o.open(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         #[cfg(windows)]
         if let Err(e) = windows_permissions::restrict_to_user(&f) {
-            eprintln!("warning: cannot set owner-only permissions on {}: {e}; continuing to save", path.display());
+            // Even an unavailable log sink must not prevent saving the file.
+            let _ = writeln!(std::io::stderr(), "warning: cannot set owner-only permissions on {}: {e}; continuing to save", path.display());
         }
         f.write_all(bytes)?;
         f.sync_all()?;
@@ -161,6 +162,11 @@ mod windows_permissions {
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     pub(super) fn restrict_to_user(file: &File) -> io::Result<()> {
+        // Only a child test process sets this: exercise unsupported filesystems without requiring a FAT volume.
+        #[cfg(test)]
+        if std::env::var_os("KILN_TEST_PRIVATE_FILE_ACL_FAILURE").is_some() {
+            return Err(io::Error::from_raw_os_error(windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED as i32));
+        }
         // SAFETY: the token handle is owned and closed on every exit. The token and ACL buffers are aligned for
         // their structs and sized using the API's lengths. The SID stays in the live token buffer throughout;
         // SetSecurityInfo copies the ACL and does not keep the pointers. The file stays open during the call.
@@ -410,11 +416,67 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn private_file_permission_failure_warns_and_saves_even_when_stderr_cannot_be_written() {
+        const FAILURE: &str = "KILN_TEST_PRIVATE_FILE_ACL_FAILURE";
+        const BROKEN_STDERR: &str = "KILN_TEST_PRIVATE_FILE_BROKEN_STDERR";
+        const SECRET: &[u8] = b"private test key that must not appear in the warning";
+        if std::env::var_os(FAILURE).is_some() {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::HANDLE;
+            use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE};
+
+            struct RestoreStderr(HANDLE);
+            impl Drop for RestoreStderr {
+                fn drop(&mut self) {
+                    // SAFETY: restore the unchanged original handle before the child test finishes or unwinds.
+                    unsafe { SetStdHandle(STD_ERROR_HANDLE, self.0); }
+                }
+            }
+
+            let t = super::super::testing::tmp("session-acl-failure");
+            let path = t.path().join("warning-key.json");
+            let stderr_path = t.path().join("read-only-stderr");
+            std::fs::write(&stderr_path, b"").unwrap();
+            let read_only = std::fs::File::open(&stderr_path).unwrap();
+            let _restore = std::env::var_os(BROKEN_STDERR).map(|_| {
+                // SAFETY: this exact-test child has no other tests running. The read-only file and original handle
+                // remain alive until stderr is restored, and only the child's stderr handle is changed.
+                unsafe {
+                    let original = GetStdHandle(STD_ERROR_HANDLE);
+                    assert_ne!(SetStdHandle(STD_ERROR_HANDLE, read_only.as_raw_handle()), 0);
+                    RestoreStderr(original)
+                }
+            });
+            write_private(&path, SECRET).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), SECRET);
+            return;
+        }
+        // Isolate the process-wide stderr handle and the simulated ACL failure from every other test.
+        for broken in [false, true] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", "community::session::tests::private_file_permission_failure_warns_and_saves_even_when_stderr_cannot_be_written", "--nocapture"])
+                .env(FAILURE, "1").env_remove(BROKEN_STDERR);
+            if broken { child.env(BROKEN_STDERR, "1"); }
+            let out = child.output().unwrap();
+            assert!(out.status.success(), "ACL failure must not prevent saving (broken stderr: {broken}):\n{}\n{}",
+                String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            if !broken {
+                let warning = String::from_utf8(out.stderr).unwrap();
+                assert_eq!(warning.lines().count(), 1);
+                assert!(warning.starts_with("warning: cannot set owner-only permissions on "));
+                assert!(warning.contains("warning-key.json"));
+                assert!(!warning.contains(std::str::from_utf8(SECRET).unwrap()));
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn private_file_has_a_protected_dacl_for_the_process_user() {
         use std::os::windows::ffi::OsStrExt;
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::Foundation::LocalFree;
-        use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW};
         use windows_sys::Win32::Security::{
             ACCESS_ALLOWED_ACE, ACE_HEADER, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityDescriptorControl,
             GetTokenInformation, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER, TokenUser,
@@ -446,8 +508,18 @@ mod tests {
             assert_ne!(GetTokenInformation(token.as_raw_handle(), TokenUser, user.as_mut_ptr().cast(), needed, &mut needed), 0);
             let sid = (*(user.as_ptr() as *const TOKEN_USER)).User.Sid;
 
-            // Check both the first rename and replacing an existing private file.
+            // Check the first rename, then replacement of a legacy file that allows everyone.
             for bytes in [b"first".as_slice(), b"replacement".as_slice()] {
+                if path.exists() {
+                    assert_eq!(SetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT,
+                        DACL_SECURITY_INFORMATION | windows_sys::Win32::Security::PROTECTED_DACL_SECURITY_INFORMATION,
+                        std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(), std::ptr::null()), 0);
+                    let (mut loose_dacl, mut loose_descriptor) = (std::ptr::null_mut(), std::ptr::null_mut());
+                    assert_eq!(GetNamedSecurityInfoW(name.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                        std::ptr::null_mut(), std::ptr::null_mut(), &mut loose_dacl, std::ptr::null_mut(), &mut loose_descriptor), 0);
+                    let _loose_descriptor = Descriptor(loose_descriptor);
+                    assert!(loose_dacl.is_null(), "the destination must allow everyone before replacement");
+                }
                 write_private(&path, bytes).unwrap();
                 assert_eq!(std::fs::read(&path).unwrap(), bytes);
                 let (mut dacl, mut descriptor) = (std::ptr::null_mut(), std::ptr::null_mut());
