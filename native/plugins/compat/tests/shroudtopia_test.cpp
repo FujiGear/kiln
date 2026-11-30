@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#undef WIN32_LEAN_AND_MEAN  // Shroudtopia's header defines it again (kept as upstream has it)
 #include <shroudtopia/shroudtopia.h>
 
 namespace {

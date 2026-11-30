@@ -5,6 +5,7 @@
 // them. The paths are the game's own field names (docs: the reference pack's INDEX.md); nothing of the art is here.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -91,6 +92,28 @@ inline constexpr const char* kSoundPaths[KILN_UI_SOUND_COUNT] = {
     "sounds.menu.sideMenuFadeIn",
     "sounds.menu.sideMenuFadeOut",
 };
+
+// The game's controller glyphs: inputAssets.gamepadButtons.<family>.<button> (KILN_UI_PAD_FAMILY x KILN_UI_PAD_*).
+inline constexpr const char* kPadFamilies[KILN_UI_PAD_FAMILY_COUNT] = {"xbox", "playstation", "nintendoSwitch"};  // 1..3
+inline constexpr const char* kPadButtons[KILN_UI_PAD_BUTTON_COUNT] = {
+    "faceBottom", "faceRight", "faceLeft", "faceTop", "shoulderLeftUpper", "shoulderRightUpper", "shoulderLeftLower",
+    "shoulderRightLower", "systemLeft", "systemRight", "dpad", "dpadUp", "dpadDown", "dpadLeft", "dpadRight", "dpadVertical",
+    "dpadHorizontal", "leftStick", "leftStickPress", "leftStickDirectionalVertical", "leftStickDirectionalHorizontal",
+    "rightStick", "rightStickPress", "rightStickDirectionalVertical", "rightStickDirectionalHorizontal",
+};
+// family: KILN_UI_PAD_XBOX..SWITCH (1..3); empty for anything else (KILN_UI_PAD_CURRENT is resolved by the caller). The
+// paths are made once.
+inline std::string_view pad_path(uint32_t family, uint32_t button) {
+    static const auto paths = [] {
+        std::array<std::string, size_t(KILN_UI_PAD_FAMILY_COUNT) * size_t(KILN_UI_PAD_BUTTON_COUNT)> p;
+        for (uint32_t f = 0; f < KILN_UI_PAD_FAMILY_COUNT; ++f)
+            for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b)
+                p[f * KILN_UI_PAD_BUTTON_COUNT + b] = std::string("inputAssets.gamepadButtons.") + kPadFamilies[f] + "." + kPadButtons[b];
+        return p;
+    }();
+    if (family < KILN_UI_PAD_XBOX || family > KILN_UI_PAD_FAMILY_COUNT || button >= KILN_UI_PAD_BUTTON_COUNT) return {};
+    return paths[(family - 1) * KILN_UI_PAD_BUTTON_COUNT + button];
+}
 
 // A variant of a texture made when it is decoded (a path ending "#grey"): what a multiplying tint cannot do. "grey" keeps
 // 12 % of the colour's saturation (the design's secondary stone: CSS saturate(.12)).

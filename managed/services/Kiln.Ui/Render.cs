@@ -539,10 +539,12 @@ public sealed unsafe class RenderDraw
 
     /// <summary>Text at (x, y) in a named game style. Since 0.2.0-dev.32.2.</summary>
     /// <remarks>
-    /// <para>Positions are pixels. Size is in UI units: pixels = units * min(viewport width / 1920, viewport height / 1080),
-    /// without multiplying by Kiln's UI scale. A non-positive size selects the style's default. Alignment places the text's
-    /// left edge, centre or right edge at x. The style supplies the game face, colours, uppercase, tracking and effects;
-    /// outlines approximate the game's shader with eight copies at one pixel, and italic is not supported.</para>
+    /// <para>Positions are pixels. Size is in UI units of the font's em, as the game sizes its text: one em is units *
+    /// min(viewport width / 1920, viewport height / 1080) pixels, without multiplying by Kiln's UI scale. A non-positive
+    /// size selects the style's default. Alignment places the text's left edge, centre or right edge at x. The style
+    /// supplies the game face, colours, uppercase, tracking and effects; outlines approximate the game's shader with eight
+    /// copies at one pixel. The game's own styles have no italic; Kiln's <c>Ui*</c> styles (KILNX033) are sized by
+    /// <c>UiGameLook.Scale</c> instead and may be italic.</para>
     /// <para>Only valid inside the frame callback, on its render thread, like the other drawing calls.
     /// With <see cref="GameTextStyle.None"/> or an older native table (no <c>ui.text_styles</c> capability), calls the existing
     /// <see cref="Text(float, float, string, Color?, float, TextAlign, TextStyle, bool)"/> with its default white colour and

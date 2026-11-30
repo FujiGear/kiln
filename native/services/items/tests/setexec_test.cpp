@@ -486,7 +486,7 @@ int main() {
             if (!ok) std::printf("     fault at call %ld of %ld: status %u flags %u after %ld\n", n, total, static_cast<unsigned>(o.status), o.flags, g.calls_after_fault);
             all = all && ok;
         }
-        char what[160];
+        char what[192];  // 170 characters of text, a long of up to 20 and the NUL
         std::snprintf(what, sizeof what, "a fault at each of the %ld engine calls: InvariantFailure (MayHaveMutated once the transaction opened; before it, "
                       "nothing was changed), sets and equips off, no call after it", total);
         check(all && total >= 8, what);

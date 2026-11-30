@@ -141,9 +141,12 @@ const std::vector<std::string> kExtraArt = {
     "menu.button.standaloneSmall.background#grey",
 };
 
-// The configuration fields the scenes read (a variant reads its field), each once.
+// The configuration fields the scenes read (a variant reads its field), each once: Kiln's art names, every controller
+// glyph of every family, the extras.
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
+    for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
+        for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.emplace_back(kui::art::pad_path(f, b));
     for (const std::string& p : kExtraArt) {
         const std::string field = p.substr(0, p.find('#'));
         if (std::find(v.begin(), v.end(), field) == v.end()) v.push_back(field);
@@ -643,6 +646,45 @@ int check() {
     for (const std::string& p : kExtraArt) req(art_path(p).state == KILN_UI_ART_READY, ("art_path " + p).c_str());
     req(art_path("menu.noSuchField").state == KILN_UI_ART_MISSING || art_path("menu.noSuchField").state == KILN_UI_ART_LOADING,
         "an unknown field is not drawn");
+    // every controller glyph of every family resolves (a hint bar never falls back to its circle): ask each, then wait
+    {
+        auto pad = [](uint32_t f, uint32_t b) {
+            KilnUiArt a{};
+            a.size = sizeof a;
+            T()->pad_glyph(f, b, &a);
+            return a;
+        };
+        int missing = 0, loading = 1;
+        for (int i = 0; i < 800 && loading; ++i) {
+            loading = missing = 0;
+            for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
+                for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) {
+                    const uint32_t st = pad(f, b).state;
+                    loading += st == KILN_UI_ART_LOADING;
+                    missing += st == KILN_UI_ART_MISSING || st == KILN_UI_ART_FAILED;
+                }
+            frame([] {});
+            if (loading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        char b[160];
+        std::snprintf(b, sizeof b, "every pad glyph (%d families x %d buttons) is the game's picture: %d missing, %d loading",
+                      KILN_UI_PAD_FAMILY_COUNT, KILN_UI_PAD_BUTTON_COUNT, missing, loading);
+        req(missing == 0 && loading == 0, b);
+        KilnUiArt bad{};
+        bad.size = sizeof bad;
+        req(T()->pad_glyph(KILN_UI_PAD_FAMILY_COUNT + 1, 0, &bad) == KILN_ERR_NOT_FOUND, "no fourth pad family");
+        // CURRENT: Xbox until the widgets tell the theme, then their family
+        req(pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM).image == pad(KILN_UI_PAD_XBOX, KILN_UI_PAD_FACE_BOTTOM).image,
+            "the current family is Xbox until it is known");
+        kui::theme_set_pad_family(KILN_UI_PAD_PLAYSTATION);
+        req(pad(KILN_UI_PAD_CURRENT, KILN_UI_PAD_FACE_BOTTOM).image == pad(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_FACE_BOTTOM).image,
+            "then the family the widgets set");
+        kui::theme_set_pad_family(KILN_UI_PAD_XBOX);
+        // shared pictures load once: Xbox's and PlayStation's d-pad are one image
+        if (G().source == "game")
+            req(pad(KILN_UI_PAD_XBOX, KILN_UI_PAD_DPAD).image == pad(KILN_UI_PAD_PLAYSTATION, KILN_UI_PAD_DPAD).image,
+                "a picture two fields share is one image");
+    }
     const KilnUiArt framed = art(KILN_UI_ART_FRAME_FULL);
     req(framed.border[0] > 0.2f && framed.border[0] < 0.3f, "the frame's nine-slice border from the configuration");
     // sounds through kiln.audio: each once, hover held back by its cooldown
@@ -685,7 +727,10 @@ int check() {
         T()->text_size(KILN_TEXT_STYLE_UI_BODY, KilnStr{"Primary button", 14}, 25, &wp, &h);
         T()->text_size(KILN_TEXT_STYLE_UI_BODY, KilnStr{"Destructive button", 18}, 25, &wd, &h);
         T()->text_size(KILN_TEXT_STYLE_UI_SCREEN_TITLE, KilnStr{"Default components", 18}, 45, &wt, &h);
+        // the face the text was drawn with: the game's (or the placeholders' serif), else the overlay's default font (a
+        // runner with no serif fonts: ImGui's own)
         ImFont* f = kui::style_font(KILN_UI_FONT_GAME);
+        if (!f) f = ImGui::GetIO().Fonts->Fonts.Size ? ImGui::GetIO().Fonts->Fonts[0] : nullptr;
         if (f) {
             em = kui::font_em(f);
             imgui_w = f->CalcTextSizeA(25, FLT_MAX, 0, "Primary button").x;
@@ -709,9 +754,37 @@ int check() {
         req(std::fabs(em - 1.2f) < 0.01f, what);
     } else {
         std::snprintf(what, sizeof what, "body text is the font's em, not its height (%.1f = %.1f x %.3f)", wp, imgui_w, em);
-        req(em > 1 && std::fabs(wp / (imgui_w * em) - 1) < 0.02f, what);
+        req(em > 0 && std::fabs(wp / (imgui_w * em) - 1) < 0.02f, what);
     }
+    // the game's own text styles (kiln.render's text_styled) are sized by the em too: the game's hint bar at 1920x1080
+    // (Steam shot 20261113004119_1.jpg, the inventory) measures "Close" 55 px and "Show Tutorial" 145 px of ink in its
+    // regular 24-unit text; the hint style (menu.buttonHint, regular) at 24 units must match within 7 % and 5 %: an advance
+    // width is the ink plus the side bearings (2 to 3 px here, much of a short word), and the game kerns ("To"), ImGui does not. At the font's height
+    // (the old sizing) they would be 48.8 and 125.9 px, 11 % and 13 % short. The placeholders check the em rule again.
     set_size(1920, 1080, 1);
+    float gc = 0, gs = 0, gplain = 0, gem = 0;
+    KilnResult grc = KILN_ERR_NOT_FOUND;
+    frame([&] {
+        float h = 0;
+        grc = kui::styled_text(nullptr, KILN_TEXT_STYLE_HINT, 0, 0, "Close", 5, 24, 0, &gc, &h);
+        kui::styled_text(nullptr, KILN_TEXT_STYLE_HINT, 0, 0, "Show Tutorial", 13, 24, 0, &gs, &h);
+        ImFont* f = kui::style_font(KILN_UI_FONT_GAME);
+        if (!f) f = ImGui::GetIO().Fonts->Fonts.Size ? ImGui::GetIO().Fonts->Fonts[0] : nullptr;
+        if (f) {
+            gem = kui::font_em(f);
+            gplain = f->CalcTextSizeA(24, FLT_MAX, 0, "Close").x;
+        }
+    });
+    if (G().source == "game") {
+        req(grc == KILN_OK, "the game's text styles were read from its configuration");
+        std::snprintf(what, sizeof what, "game style \"Close\" at 24 units: %.1f px, the game draws 55 (within 7 %%)", gc);
+        req(std::fabs(gc / 55 - 1) <= 0.07f && gc >= 55, what);
+        std::snprintf(what, sizeof what, "game style \"Show Tutorial\": %.1f px, the game 145 (within 5 %%)", gs);
+        req(std::fabs(gs / 145 - 1) <= 0.05f, what);
+    } else if (grc == KILN_OK) {
+        std::snprintf(what, sizeof what, "game style text is the font's em (%.1f = %.1f x %.3f)", gc, gplain, gem);
+        req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
+    }
     return fail;
 }
 
@@ -745,6 +818,7 @@ int main(int argc, char** argv) {
     if (paths) {
         for (const auto& p : art_paths()) std::printf("art %s\n", p.c_str());
         for (const auto& p : sound_paths()) std::printf("sound %s\n", p.c_str());
+        std::printf("prefix inputAssets\n");  // the extractor takes every texture below it (mouse hints, key legends too)
         return 0;
     }
     if (game_data.empty() || !load_game(game_data)) load_placeholders(art_paths(), sound_paths());

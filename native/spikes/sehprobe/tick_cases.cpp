@@ -36,6 +36,12 @@ namespace gate {
 // fault recovery; a fault inside the Gate's turn is the Gate's (gate_turn catches it, the step goes on).
 void turn(uint32_t, uint64_t) {}
 }  // namespace gate
+namespace hooks::chain {
+// kiln.hooks' chains (services/hooks_chain.cpp, which brings the whole hook registry, Zydis and the real log) are not part
+// of this probe: no handlers run, so a step has no hook times and no slow hook to name in tick-stats.
+void timing_snapshot(timing::Snapshot& out) { out.clear(); }
+std::vector<timing::SlowHook> slow_handlers(const timing::Snapshot&, float) { return {}; }
+}  // namespace hooks::chain
 namespace window_clock {
 // kiln.window_clock (package 07) is not part of this probe: no window service, so nothing to begin or end
 void world_started() {}

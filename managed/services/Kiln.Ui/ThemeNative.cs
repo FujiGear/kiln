@@ -109,6 +109,7 @@ internal static unsafe class ThemeNative
         public delegate* unmanaged[Cdecl]<void> Preload;
         public delegate* unmanaged[Cdecl]<uint, int> PlaySound;
         public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
+        public delegate* unmanaged[Cdecl]<uint, uint, Art*, int> GetPadGlyph;
     }
 
     private static Lazy<nint> _table = new(() => (nint)Services.Get<Table>(Service, 1));

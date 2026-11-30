@@ -3,7 +3,7 @@
 # kiln.ui's offline render harness (README.md): builds it, reads the local game's UI data when it is installed (outside the
 # tree), runs its check, and renders the scenes into PNGs.
 #   run.sh [--check] [--no-game] [--scene NAME] [--size WxH ...] [--out DIR] [other harness arguments]
-# Output: $KILN_OUT/ui-harness/*.png (KILN_OUT default: <repo>/native/build). Needs g++ and zlib; python3 for the game data.
+# Output: $KILN_OUT/ui-harness/*.png (KILN_OUT default: <repo>/native/build). Needs g++ (zlib optional); python3 for the game data.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 native=$(cd "$here/../../../.." && pwd)
@@ -38,7 +38,10 @@ for f in style theme game_art ui_scale render; do
   "${cxx[@]}" "${warn[@]}" "${inc[@]}" -c "$native/services/ui/$f.cpp" -o "$b/$f.o" &
 done
 wait
-"${cxx[@]}" "${warn[@]}" "${inc[@]}" "$here/harness.cpp" "$b"/*.o -lz -o "$b/ui-render-harness"
+# zlib compresses the PNGs when its header is there; without it they are written uncompressed (still valid)
+z=()
+if echo '#include <zlib.h>' | "${cxx[@]}" -E -x c++ - >/dev/null 2>&1; then z=(-DKILN_HARNESS_ZLIB); fi
+"${cxx[@]}" "${warn[@]}" "${inc[@]}" "${z[@]}" "$here/harness.cpp" "$b"/*.o ${z:+-lz} -o "$b/ui-render-harness"
 data=()
 if ((game)); then
   "$b/ui-render-harness" --paths > "$b/paths.txt"
