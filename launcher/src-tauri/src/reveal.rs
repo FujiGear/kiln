@@ -246,8 +246,7 @@ pub fn openers(t: &Target, ask: Ask, d: Desktop) -> Vec<Opener> {
         Desktop::Mac => vec![match (t, ask) {
             (Target::File(f), Ask::Show) => o("open -R", "open", vec!["-R".into(), f.into()], 3),
             // Launch Services treats application bundles as programs even though their filesystem type is directory.
-            (Target::Folder(p), _) if p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
-                || p.join("Contents/Info.plist").is_file() => o("open -R", "open", vec!["-R".into(), p.into()], 3),
+            (Target::Folder(p), _) if mac_bundle(p) => o("open -R", "open", vec!["-R".into(), p.into()], 3),
             (Target::File(p), Ask::Open) | (Target::Folder(p), _) => o("open", "open", vec![p.into()], 3),
         }],
         Desktop::Free { kde } => {
@@ -272,6 +271,14 @@ pub fn openers(t: &Target, ask: Ask, d: Desktop) -> Vec<Opener> {
             out
         }
     }
+}
+
+/// macOS: a folder `open` would hand to Launch Services as a program or package instead of showing it: an `.app`, or a
+/// bundle with `Contents/Info.plist`. Checked as named and as its links resolve: `open` follows a link, so a link to a
+/// bundle (an `.app` without Info.plist, which Launch Services still starts) is one too.
+fn mac_bundle(p: &Path) -> bool {
+    let bundle = |p: &Path| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")) || p.join("Contents/Info.plist").is_file();
+    bundle(p) || p.canonicalize().is_ok_and(|r| bundle(&r))
 }
 
 /// How one opener ended.
@@ -843,6 +850,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// macOS: a folder that is an application bundle is shown in Finder, never started: with only Contents/Info.plist,
+    /// and through a link to an `.app` without Info.plist (`open` follows the link and Launch Services starts it). A
+    /// plain folder still opens.
+    #[cfg(unix)]
+    #[test]
+    fn mac_bundles_are_revealed_through_links_too() {
+        let root = std::env::temp_dir().join(format!("kiln-reveal-bundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = root.join("store");
+        let app = store.join("Evil.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/Evil"), "#!/bin/sh\n").unwrap();
+        let plist = store.join("Tool");
+        std::fs::create_dir_all(plist.join("Contents")).unwrap();
+        std::fs::write(plist.join("Contents/Info.plist"), "<plist/>").unwrap();
+        let mods = root.join("mods");
+        std::fs::create_dir_all(mods.join("plain")).unwrap();
+        std::os::unix::fs::symlink(&app, mods.join("first-person")).unwrap();
+        let runs = |p: &Path, ask| openers(&Target::Folder(p.to_path_buf()), ask, Desktop::Mac).into_iter()
+            .map(|o| (o.label, args(&o).to_vec())).collect::<Vec<_>>();
+        for p in [mods.join("first-person"), plist, app] {
+            for ask in [Ask::Open, Ask::Show] {
+                assert_eq!(runs(&p, ask), [("open -R", vec![OsString::from("-R"), p.clone().into_os_string()])], "{p:?} {ask:?}");
+            }
+        }
+        assert_eq!(runs(&mods.join("plain"), Ask::Show), [("open", vec![mods.join("plain").into_os_string()])]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// "Open <file>" that no app takes (none set for its type, or each failed): the file is shown selected in its
