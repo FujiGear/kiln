@@ -63,6 +63,11 @@ struct CallbackState {
         static inline thread_local Call* current = nullptr;
         CallbackState* owner = nullptr;
         Call* previous = nullptr;
+#if defined(__GNUC__) && !defined(__clang__)
+        // GCC 16's -O2 dangling-pointer analysis loses the destructor's restore when this TLS stack push is inlined.
+        // Keep the RAII scope intact without disabling the warning; production clang-cl keeps its usual inlining.
+        __attribute__((noinline))
+#endif
         explicit Call(CallbackState& s) {
             uint32_t n = s.state.load();
             while (!(n & closed)) {
