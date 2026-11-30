@@ -298,19 +298,19 @@ enum: Code, Upgrade, Game
 - `Origin { get; } -> string` — Id of the mod that wrote it ("kiln" outside mod code; "game" for `GearChangeSource.Game`).
 - `Source { get; } -> GearChangeSource` — What made the change.
 
-## GearLayout `upcoming` — A player's gear and the player's own backpack and storage cells, changed together: up to 20 gear slots (`GearLayoutSlot`) and up to 32 cells that must be empty now...
+## GearLayout `0.2.34` — A player's gear and the player's own backpack and storage cells, changed together: up to 20 gear slots (`GearLayoutSlot`) and up to 32 cells that must be empty now...
 - `GearLayout(EquipmentSetScope Scope, IReadOnlyList<GearLayoutSlot> Slots, IReadOnlyList<SlotId>? ExpectEmpty = null)`
 - `ExpectEmpty { get; init; } -> IReadOnlyList<SlotId>` — The cells that must be empty now (a copy; empty when none were given).
 - `Scope { get; init; } -> EquipmentSetScope` — This process, this server world and this session of the player.
 - `Slots { get; init; } -> IReadOnlyList<GearLayoutSlot>` — The gear slots (a copy of the list it was made with).
 
-## GearLayoutCellChange `upcoming` — One backpack or storage cell a committed layout changed.
+## GearLayoutCellChange `0.2.34` — One backpack or storage cell a committed layout changed.
 - `GearLayoutCellChange(SlotId Cell, EquipmentSlotValue Before, EquipmentSlotValue After)`
 - `After { get; init; } -> EquipmentSlotValue` — What it holds after the commit.
 - `Before { get; init; } -> EquipmentSlotValue` — What it held before (none: empty).
 - `Cell { get; init; } -> SlotId` — The cell.
 
-## GearLayoutResult `upcoming` — What `Items.EquipLayout` did.
+## GearLayoutResult `0.2.34` — What `Items.EquipLayout` did.
 - `GearLayoutResult(GearLayoutStatus Status, string? Reason, EntityId Player, ulong Ticket, DecisionId? Decision, bool DryRun, bool Committed, int? FailedStep, int GameError, IReadOnlyList<EquipmentSlotChange> Slots, IReadOnlyList<GearLayoutCellChange> Cells)`
 - `Cells { get; init; } -> IReadOnlyList<GearLayoutCellChange>` — The backpack and storage cells a commit changed (a copy).
 - `Committed { get; init; } -> bool` — The game's commit ran.
@@ -326,7 +326,7 @@ enum: Code, Upgrade, Game
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
 - `Ticket { get; init; } -> ulong` — kiln.items' ticket (0 when refused before it was queued).
 
-## GearLayoutSlot `upcoming` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
+## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
 - `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
 - `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
 - `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
@@ -338,7 +338,7 @@ enum: Code, Upgrade, Game
 - `Source { get; init; } -> SlotId` — Where `Incoming` is now.
 - `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
 
-## GearLayoutStatus `upcoming` — How an `Items.EquipLayout` ended.
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
 enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable
 
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
@@ -492,7 +492,7 @@ enum: Unknown, Player, Npc, PlayerStorage, ProductionStation, BaseStorage
 - `Link { get; init; } -> int` — The index of that link in the owner's inventory setup.
 - `Rarity { get; init; } -> ItemRarity?` — The item's rarity; null when the game reports none for the slot.
 - `Ref { get; init; } -> ItemInstanceRef` — The item in this slot as one particular item, with the stamp kiln.items gave it at this read: equal to the `Ref` of...
-- `ShownItem { get; } -> ItemId` `upcoming` — The item the game shows in this slot (since 0.2.0-dev.32.1): `InventorySlot.Item`, except in a building tool's slot...
+- `ShownItem { get; } -> ItemId` `0.2.34` — The item the game shows in this slot (since 0.2.0-dev.32.1): `InventorySlot.Item`, except in a building tool's slot...
 - `Slot { get; init; } -> SlotId` — The slot (inventory entity and index).
 
 ## InventorySnapshotToken `0.2.4` — An opaque snapshot of a player's inventory that a set change is checked against (kiln.items keeps the snapshot; this is its name).
@@ -560,7 +560,7 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `MaxStack { get; init; } -> int` — How many fit in one stack.
 - `Name { get; init; } -> string` — The game's debug name, e.g. `Material_T1_Wood_Logs`.
 - `Rarity { get; init; } -> ItemRarity` — The item definition's rarity.
-- `ShownAs { get; } -> ItemId` `upcoming` — The item the game shows for this one in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32.1): `ItemInfo.Id`...
+- `ShownAs { get; } -> ItemId` `0.2.34` — The item the game shows for this one in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32.1): `ItemInfo.Id`...
 
 ## ItemInstanceExtensions — Where an `ItemInstanceRef` is (capability `items.instances`).
 - `static Location(this ItemInstanceRef item) -> ItemLocation?` — Where the item is now; null when it is gone or the ref is stale (the id now names another item entity).
