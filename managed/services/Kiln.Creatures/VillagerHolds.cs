@@ -244,18 +244,23 @@ internal sealed class VillagerHolds
         End(v.Entity);
         var now = Clock();
         var mod = CurrentMod();
+        var at = PositionOf(v.Entity);
         var spot = new Spot
         {
             V = v, At = target, UntilMs = hold == Timeout.InfiniteTimeSpan ? long.MaxValue : now + (long)hold.TotalMilliseconds,
-            NextMs = now + PumpMs, ResendAtMs = now + ResendMs, Mod = mod,
-            Last = PositionOf(v.Entity), LastMs = now, Teleports = TeleportsOf(v.Entity),
+            NextMs = again?.NextMs ?? now + PumpMs, ResendAtMs = again?.ResendAtMs ?? now + ResendMs, Mod = mod,
+            Last = again?.Last ?? at, LastMs = again?.LastMs ?? now,
+            Teleports = again is null ? TeleportsOf(v.Entity) : again.Teleports,
             Landing = again?.Landing, NextReturnMs = again?.NextReturnMs ?? 0, Moving = again?.Moving,
+            ReturnDue = again?.ReturnDue ?? false,
         };
         Retain(v.Entity, v.NpcId, ForSpot);
         _held[v.Entity].Spot = spot;
         if (mod != null && _hooked.Add(mod)) mod.Retiring += () => Retire(mod);
         Reach(spot);
-        SendGoTo(v.NpcId, target);
+        if (spot.Moving is null && !spot.ReturnDue &&
+            !(spot.Landing is { } landing && at is { } current && On(current, landing)))
+            SendGoTo(v.NpcId, target);
     }
 
     private int _stopHooked;
