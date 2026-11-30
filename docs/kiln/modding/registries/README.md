@@ -70,6 +70,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `materials` | the game's building materials: what digging each one takes (hardness, health, the class of tool that breaks it best) and gives back (restart; a MaterialTweakBlock lies below) | fields | [materials.md](materials.md) |
 | `terrainMaterials` | the game's terrain materials (soil, stone, ores, sand): the same, per terrain material | fields | [terrainMaterials.md](terrainMaterials.md) |
 | `spawns` | the game's natural spawners (the spawn points that bring enemies and wildlife near players): how many each brings, how far, how often, how many may live at once (read at each spawner's update) | fields | [spawns.md](spawns.md) |
+| `movement` | the player characters' movement (since 0.2.0-dev.32.1): the step they walk up, the falls that hurt and kill, how much of the map their game reveals (now); the slopes they slide down or fall from (restart: every player needs the mod) | fields | [movement.md](movement.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
 | `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
 | `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
@@ -86,7 +87,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 the server's, a player's game builds its own from its own mods (textures, icons and models are a game client's), and no Gate view
 sends them across. `loaded` is `serverOnly`: the run-time writers' loaded scalars are the server world's.
 
-`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
+`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other fourteen since 0.2.0-dev.32; `movement` since 0.2.0-dev.32.1. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 They take no raw paths (a buff's configs are its raw map instead, `buffs.configs` below).
 
@@ -390,6 +391,7 @@ results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is ex
 | `storage` | Not supported: entries are the game's templates; a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here by its id | Not supported: placed containers need their template. `craftingStock: false` takes a container out of the base's stock |
 | `materials`, `terrainMaterials` | Not supported: a mod adds a material with a `buildingMaterials` or `terrainMaterials` block (kiln.worldtables gives it one of the free ids) | Not supported: every saved world's cells name it |
 | `spawns` | Not supported: a spawner is a template the world's scene places; a mod adds one as a template of its own placed by its code | Not supported: the scene places it (`maxAlive: 0` is the game's "no limit", not off) |
+| `movement` | Not supported: the game makes every player's character from its own player template (`game:1_player`) | Not supported: every player's character is made from it |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
 added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under
@@ -776,8 +778,8 @@ refunds): what the client sees is the outcome, a hit that hurt less, a creature 
 | Fields / operation | `clients` | Why |
 |---|---|---|
 | `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
-| Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row) | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
-| Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`) | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
+| Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row), `movement.stepHeight.*`, `fallDamage.*`, `discoveryRange` | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
+| Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`), `movement.slope.*` | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
 | Client-only fields (`localOnly`, currently `recipes.unlock`) | `mod`, with `side: "both"` | The client's own mod supplies them; a dedicated server refuses client-only edits. |
 | Item/recipe entry add/remove | At least `kiln`; `mod` for custom assets or other client-local content | Definitions and visibility are not just scalar server rules. Existing content/look-alike rules still apply. Loot removal alone remains server-only (`none`). |
 | Unproven/unknown or raw fields | Inspect the field/refusal first | No automatic safety claim; lint does not guess. |
@@ -1266,7 +1268,7 @@ edit of them against the value without it (the game's, or what an older path wro
 | `creatureLevel` | `creatures.levelMax` lower (dev.32) | a creature's level is clamped to its highest, so a saved creature of that kind (a villager, a farm animal) above the new value may load lower; whether a save keeps a creature's level is not traced | **warning**, applied |
 | `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole skill tree at their next join (the points come back; the nodes have to be unlocked again) | **warning**, applied |
 | `settingsRange` | `difficulty.<setting>.max` lower, `difficulty.<setting>.min` higher (dev.32) | a world's own (Custom) setting outside the new bounds is clamped into them when the game reads the settings at start; whether the game then saves the clamped value is not traced | **warning**, applied |
-| (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; buffs (an edit changes no saved buff; whether a buff loaded from a save starts its program again with the values of then is not traced), an ability's timing and length, impacts, an item's launch; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); a skill node's amount and growth (`skills.amount`, `amountPerLevel`: a save keeps unlocked nodes, never what they give); a container's crafting stock and area deposits (`storage`: template data, no copy in a save; what a container holds stays in it); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
+| (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; buffs (an edit changes no saved buff; whether a buff loaded from a save starts its program again with the values of then is not traced), an ability's timing and length, impacts, an item's launch; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); a skill node's amount and growth (`skills.amount`, `amountPerLevel`: a save keeps unlocked nodes, never what they give); a container's crafting stock and area deposits (`storage`: template data, no copy in a save; what a container holds stays in it); a player character's movement (`movement`: template data; a character file keeps none of it); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
 
 Refusals are in registry.json `refused` and kiln.log (`saves: ...; this edit was not applied`), the rest in registry.json
 `saves` (field, class, decision, text) and kiln.log (`registry: saves: ...`). Restart fields are checked at the stage, live
@@ -1308,6 +1310,7 @@ How a game entry's stable name is made (each registry's page repeats its own rul
 | balance | `game:balance` (one entry) | 1 |
 | skills | `skill_<node id, 8 hex>` (a node has no debug name; kiln.gamedata's and the catalogs' name) | 243 nodes |
 | impacts | its template's id (as creatures: the template's debug name in lower case, the clash suffixes the templates have) | 863 templates with an impact program: 339 projectiles, 524 areas |
+| movement | the id of its template (`game:1_player`, the one every player's character is made from; `game:1_player_ag2`, `game:automatedplayer`): the templates with a player character's locomotion | 3 templates |
 | storage | the id of its template (the template's debug name in lower case; `template_<first 8 hex digits of its GUID>` when it has none), the same id the creatures registry gives a template | 608 templates (595 with an inventory, 13 water sources); one name held by two templates: the second gets `~<GUID8>` |
 | stations | the id of the item that builds the station (a villager's: the villager's item); `station_<station id, 8 hex>` when it has none | 51 stations, 7 without an item; no two share an item |
 | world | `game:world` (one entry: the world's scene; the game's menu and character scenes are not entries) | 1 |

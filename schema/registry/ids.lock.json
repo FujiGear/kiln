@@ -6427,6 +6427,159 @@
       },
       "retired": {},
       "kind": "instance"
+    },
+    "movement": {
+      "id": 45,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "stepHeight.voxels": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "stepHeight.props": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "fallDamage.start": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "fallDamage.lethal": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "discoveryRange": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slope.steepFloor": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slope.sliding": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slope.fallDamage": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slope.slidingMaterial": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slide.downhillFactor": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "worldLoad",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slide.downhillAcceleration": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "worldLoad",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slide.lateralAcceleration": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "worldLoad",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slide.uphillAcceleration": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "worldLoad",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "slide.maxUphillSpeed": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "worldLoad",
+          "ops": "number",
+          "readOnly": false,
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "retired": {}
     }
   },
   "retiredRegistries": {}

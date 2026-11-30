@@ -361,6 +361,20 @@ public static partial class RegistrySchema
         new(0x00160008, "spawns.timeout.max", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00160009, "spawns.respawn", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x0016000a, "spawns.despawnRange", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x002d0001, "movement.stepHeight.voxels", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0002, "movement.stepHeight.props", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0003, "movement.fallDamage.start", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0004, "movement.fallDamage.lethal", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0005, "movement.discoveryRange", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x002d0006, "movement.slope.steepFloor", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d0007, "movement.slope.sliding", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x002d0008, "movement.slope.fallDamage", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x002d0009, "movement.slope.slidingMaterial", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "degrees", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x002d000a, "movement.slide.downhillFactor", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000b, "movement.slide.downhillAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000c, "movement.slide.lateralAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000d, "movement.slide.uphillAcceleration", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
+        new(0x002d000e, "movement.slide.maxUphillSpeed", RegistryFieldType.Float, null, RegistryApplies.WorldLoad, RegistryOps.Number, -3.4028234663852886e+38, 3.4028234663852886e+38, 0, null, null, "m/s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
@@ -390,6 +404,7 @@ public static partial class RegistrySchema
         ["materials"] = "0.1.0",
         ["terrainMaterials"] = "0.1.0",
         ["spawns"] = "0.1.0",
+        ["movement"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -416,6 +431,7 @@ public static partial class RegistrySchema
         ["materials"] = 4096,
         ["terrainMaterials"] = 4096,
         ["spawns"] = 4096,
+        ["movement"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

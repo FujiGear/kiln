@@ -1,0 +1,181 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "movement",
+  "typeName": "Movement",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "How player characters move: the steps they climb, the falls that hurt them, the slopes they slide down, and how much of the map their game reveals around them. One entry per player template; game:1_player is the one the game makes every player's character from. Gameplay values: a player's game predicts its own character's movement from its own copy, so the server and its players need the same values. Since 0.2.0-dev.32.1.",
+  "ids": {
+    "game": "game:<the player template's stable name>",
+    "mod": "(none: the player templates are the game's)",
+    "rule": "An entry has the id of its template, as a creature has (1_Player is game:1_player); the same id names the template in every registry. The entries are the templates with a player character's locomotion: game:1_player (every player's character), game:1_player_ag2 and game:automatedplayer (the game's own test player), which the game's code does not make characters from.",
+    "names": "The name of the player template as TemplateInfo.DisplayName gives it: Kiln's catalog, else one made from the template's debug name. An id no template has is made readable from the id."
+  },
+  "traits": {},
+  "fields": {
+    "stepHeight": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "MovementStepHeight",
+      "doc": "How high a step a character walks up without jumping, in metres. Read at every step of the character's movement, also by characters already in the world.",
+      "fields": {
+        "voxels": {
+          "type": "float",
+          "ops": "number",
+          "doc": "On the terrain and built blocks (the world's voxels): how far below the character the ground may be and still count as near, and the step the character is snapped down or up. The game's own is 0.9 m.",
+          "joinedClient": "now",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "m"
+        },
+        "props": {
+          "type": "float",
+          "ops": "number",
+          "doc": "On placed objects (props: furniture, crates, a station). The game's own is 0.51 m.",
+          "joinedClient": "now",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "m"
+        }
+      }
+    },
+    "fallDamage": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "MovementFallDamage",
+      "doc": "How long a fall must be to hurt, in metres. A fall between start and lethal costs that share of the character's maximum health ((distance - start) / (lethal - start)); a start at or above lethal turns fall damage off. Read at every landing.",
+      "fields": {
+        "start": {
+          "type": "float",
+          "ops": "number",
+          "doc": "The shortest fall that hurts. The game's own is 8 m.",
+          "joinedClient": "now",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "m"
+        },
+        "lethal": {
+          "type": "float",
+          "ops": "number",
+          "doc": "The shortest fall that kills. The game's own is 16 m.",
+          "joinedClient": "now",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "m"
+        }
+      }
+    },
+    "discoveryRange": {
+      "type": "float",
+      "ops": "number",
+      "doc": "How much of the map a player's game reveals around the character as it moves: the diameter of the revealed circle, in metres (the game's own 300 reveals 150 m around the character). Read by the player's own game every frame; the map it revealed stays revealed. A dedicated server never reads it: the content sync brings a server's value to Kiln players.",
+      "joinedClient": "now",
+      "min": -3.4028234663852886e+38,
+      "max": 3.4028234663852886e+38,
+      "unit": "m",
+      "applies": "now"
+    },
+    "slope": {
+      "type": "struct",
+      "applies": "restart",
+      "typeName": "MovementSlope",
+      "doc": "Which ground is too steep to stand on, in degrees. A character takes these when it is made (each time a player joins a world), so they apply from the next start, and every player needs the same ones.",
+      "fields": {
+        "steepFloor": {
+          "type": "float",
+          "ops": "number",
+          "doc": "An angle the template carries for steep floor. No game code reads it on this game build (the game's own steep checks use a fixed 45 degrees), so edits of it stay refused.",
+          "joinedClient": "unknown",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "degrees"
+        },
+        "sliding": {
+          "type": "float",
+          "ops": "number",
+          "doc": "Ground at least this steep (and below fallDamage) makes the character slide. The game's own is 55 degrees; a character out of stamina slides from 45 degrees whatever this is.",
+          "joinedClient": "restart",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "degrees"
+        },
+        "fallDamage": {
+          "type": "float",
+          "ops": "number",
+          "doc": "Ground at least this steep is no floor at all: the character falls, and the fall counts toward fall damage (ground of a sliding material excepted). The game's own is 65 degrees.",
+          "joinedClient": "restart",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "degrees"
+        },
+        "slidingMaterial": {
+          "type": "float",
+          "ops": "number",
+          "doc": "On ground of a material the game makes slippery, the character slides from this angle. The game's own is 10 degrees; anything below 2 counts as 2.",
+          "joinedClient": "restart",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "degrees"
+        }
+      }
+    },
+    "slide": {
+      "type": "struct",
+      "applies": "worldLoad",
+      "typeName": "MovementSlide",
+      "doc": "Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.",
+      "fields": {
+        "downhillFactor": {
+          "type": "float",
+          "ops": "number",
+          "doc": "A downhill acceleration factor (the game's data: 0.0625).",
+          "joinedClient": "unknown",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "downhillAcceleration": {
+          "type": "float",
+          "ops": "number",
+          "doc": "A downhill acceleration (the game's data: 0.25).",
+          "joinedClient": "unknown",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "lateralAcceleration": {
+          "type": "float",
+          "ops": "number",
+          "doc": "A sideways acceleration (the game's data: 0.6).",
+          "joinedClient": "unknown",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "uphillAcceleration": {
+          "type": "float",
+          "ops": "number",
+          "doc": "An uphill acceleration (the game's data: 4).",
+          "joinedClient": "unknown",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "maxUphillSpeed": {
+          "type": "float",
+          "ops": "number",
+          "doc": "A highest uphill speed (the game's data: 10).",
+          "joinedClient": "unknown",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "unit": "m/s"
+        }
+      }
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.",
+    "remove": false,
+    "removeDoc": "A player template is never removed: every player's character is made from it."
+  },
+  "raw": "allowed"
+}

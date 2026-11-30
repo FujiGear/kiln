@@ -1,0 +1,162 @@
+{
+  "regmap": 1,
+  "registry": "movement",
+  "entries": {
+    "kind": "resource",
+    "resourceType": "keen::ecs::TemplateResource",
+    "name": "name",
+    "unnamed": "template_%.8s",
+    "key": "templates",
+    "withComponent": [
+      "PlayerLocomotion"
+    ]
+  },
+  "rows": {
+    "stepHeight.voxels": {
+      "paths": [
+        "MovementColliderConfig.maxStepHeightVoxels"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names MovementColliderConfig names it tpl only (the template's own bytes, docs/re/world.md Template data); locomotion_state (S 0x1e0240 / C 0x440980) compares it with the ground's distance at every step (isNearGround), the actor collider step (S 0x95890 / C 0x283ba0) snaps a grounded character by it; a player's game predicts its own character with the same programs"
+    },
+    "stepHeight.props": {
+      "paths": [
+        "MovementColliderConfig.maxStepHeightProps"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names MovementColliderConfig names it tpl only (the template's own bytes, docs/re/world.md Template data); the actor collider step's query builder (S 0x3a210 / C 0x21cf60, +0xc, called from S 0x95dd6) reads it at every step; a player's game predicts its own character with the same programs"
+    },
+    "fallDamage.start": {
+      "paths": [
+        "FallDamage.fallDamageStartDistance"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names FallDamage names it tpl only (the template's own bytes, docs/re/world.md Template data); fall_damage_calculation (S 0x89cb0 / C 0x277fc0, every step) reads start and lethal per entity (docs/re/combat.md Fall damage); the server's infliction decides the health, a player's game predicts its own landing"
+    },
+    "fallDamage.lethal": {
+      "paths": [
+        "FallDamage.fallDamageLethalDistance"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names FallDamage names it tpl only (the template's own bytes, docs/re/world.md Template data); fall_damage_calculation (S 0x89cb0 / C 0x277fc0, every step) reads start and lethal per entity (docs/re/combat.md Fall damage); the server's infliction decides the health, a player's game predicts its own landing"
+    },
+    "discoveryRange": {
+      "paths": [
+        "FogOfWarDiscovery.discoveryRange"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: every program of both catalogs that names FogOfWarDiscovery names it tpl only (the template's own bytes, docs/re/world.md Template data); the client program fog_of_war (C 0x30c670, no update in the server exe) hands it to FogDiscover every frame as the revealed circle's diameter (docs/re/creative-mode-146.md 1. Map reveal); only a player's game reads it"
+    },
+    "slope.steepFloor": {
+      "paths": [
+        "SlopeConfig.slopeDefinition.steepFloorAngle"
+      ],
+      "conv": "float",
+      "read": "unknown",
+      "backend": "boot",
+      "state": "unproven",
+      "reason": "no game code reads this angle on this build, so an edit of it would change nothing",
+      "evidence": "docs/re/players.md, the movement registry: 14 programs read SlopeConfig as the entity's own component and none writes it, so a character takes the template's angles when it is made (each join; a character file keeps no component data, docs/re/characters.md 1); steepFloorAngle (+0) has no reader in either exe: every pi/180 conversion of both exes was listed with its member (S 60 + 74 sites, C 69 + 124), +4, +8 and +0xc of the slope config appear, +0 never; the steep checks use a fixed 45 degrees (S 0x1c5d10, 0x1c5d40)"
+    },
+    "slope.sliding": {
+      "paths": [
+        "SlopeConfig.slopeDefinition.slidingAngle"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: 14 programs read SlopeConfig as the entity's own component and none writes it, so a character takes the template's angles when it is made (each join; a character file keeps no component data, docs/re/characters.md 1); slidingAngle (+4): the sliding decision S 0x1c5d40 / C 0x426560 (1 degree less while sliding; a fixed 45 when the actor is Exhausted), actor_jump's S 0x1c5e40 / C 0x426660, locomotion_friction S 0x1de200 / C 0x43e940, the collider step"
+    },
+    "slope.fallDamage": {
+      "paths": [
+        "SlopeConfig.slopeDefinition.fallDamageAngle"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: 14 programs read SlopeConfig as the entity's own component and none writes it, so a character takes the template's angles when it is made (each join; a character file keeps no component data, docs/re/characters.md 1); fallDamageAngle (+8): the locomotion state S 0x1c5180 / C 0x4259a0 makes ground at least this steep, of a material that does not slide, Falling; S 0x1c5ce0 / C 0x426500 (actor_jump), the sliding mover S 0x1d3260 / C 0x4339a0"
+    },
+    "slope.slidingMaterial": {
+      "paths": [
+        "SlopeConfig.slopeDefinition.slidingMaterialMinAngle"
+      ],
+      "conv": "float",
+      "read": "restart",
+      "backend": "boot",
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: 14 programs read SlopeConfig as the entity's own component and none writes it, so a character takes the template's angles when it is made (each join; a character file keeps no component data, docs/re/characters.md 1); slidingMaterialMinAngle (+0xc): S 0x1c5d40 and 0x1c5df0 / C 0x426560 and 0x426610, on a ground material the terraforming registry marks as sliding (S 0x94c3f0), at least 2 degrees"
+    },
+    "slide.downhillFactor": {
+      "paths": [
+        "Locomotion.slideConfig.downhillAccelerationFactor"
+      ],
+      "conv": "float",
+      "read": "unknown",
+      "backend": "live",
+      "state": "unproven",
+      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+    },
+    "slide.downhillAcceleration": {
+      "paths": [
+        "Locomotion.slideConfig.downhillAcceleration"
+      ],
+      "conv": "float",
+      "read": "unknown",
+      "backend": "live",
+      "state": "unproven",
+      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+    },
+    "slide.lateralAcceleration": {
+      "paths": [
+        "Locomotion.slideConfig.lateralAcceleration"
+      ],
+      "conv": "float",
+      "read": "unknown",
+      "backend": "live",
+      "state": "unproven",
+      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+    },
+    "slide.uphillAcceleration": {
+      "paths": [
+        "Locomotion.slideConfig.uphillAcceleration"
+      ],
+      "conv": "float",
+      "read": "unknown",
+      "backend": "live",
+      "state": "unproven",
+      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+    },
+    "slide.maxUphillSpeed": {
+      "paths": [
+        "Locomotion.slideConfig.maxUphillSpeed"
+      ],
+      "conv": "float",
+      "read": "unknown",
+      "backend": "live",
+      "state": "unproven",
+      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+    }
+  }
+}

@@ -79,6 +79,7 @@ inline constexpr Registry kRegistries[] = {
     {20, "materials", "0.1.0", true, false, "", false, 331, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
     {21, "terrainMaterials", "0.1.0", true, false, "", false, 336, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
     {22, "spawns", "0.1.0", true, false, "", true, 341, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {45, "movement", "0.1.0", true, false, "", true, 351, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
 };
 
 inline constexpr Field kFields[] = {
@@ -433,6 +434,20 @@ inline constexpr Field kFields[] = {
     {0x00160008u, "spawns", "timeout.max", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00160009u, "spawns", "respawn", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0016000au, "spawns", "despawnRange", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x002d0001u, "movement", "stepHeight.voxels", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0002u, "movement", "stepHeight.props", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0003u, "movement", "fallDamage.start", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0004u, "movement", "fallDamage.lethal", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0005u, "movement", "discoveryRange", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x002d0006u, "movement", "slope.steepFloor", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d0007u, "movement", "slope.sliding", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x002d0008u, "movement", "slope.fallDamage", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x002d0009u, "movement", "slope.slidingMaterial", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::Restart, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x002d000au, "movement", "slide.downhillFactor", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000bu, "movement", "slide.downhillAcceleration", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000cu, "movement", "slide.lateralAcceleration", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000du, "movement", "slide.uphillAcceleration", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x002d000eu, "movement", "slide.maxUphillSpeed", Kind::Float, Kind::Float, true, true, -3.4028234663852886e+38, 3.4028234663852886e+38, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "m/s", "", false, 0u, "", 0, Side::Both, "unknown"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -820,6 +835,20 @@ inline constexpr uint32_t spawns_timeout_min = 0x00160007u;
 inline constexpr uint32_t spawns_timeout_max = 0x00160008u;
 inline constexpr uint32_t spawns_respawn = 0x00160009u;
 inline constexpr uint32_t spawns_despawnRange = 0x0016000au;
+inline constexpr uint32_t movement_stepHeight_voxels = 0x002d0001u;
+inline constexpr uint32_t movement_stepHeight_props = 0x002d0002u;
+inline constexpr uint32_t movement_fallDamage_start = 0x002d0003u;
+inline constexpr uint32_t movement_fallDamage_lethal = 0x002d0004u;
+inline constexpr uint32_t movement_discoveryRange = 0x002d0005u;
+inline constexpr uint32_t movement_slope_steepFloor = 0x002d0006u;
+inline constexpr uint32_t movement_slope_sliding = 0x002d0007u;
+inline constexpr uint32_t movement_slope_fallDamage = 0x002d0008u;
+inline constexpr uint32_t movement_slope_slidingMaterial = 0x002d0009u;
+inline constexpr uint32_t movement_slide_downhillFactor = 0x002d000au;
+inline constexpr uint32_t movement_slide_downhillAcceleration = 0x002d000bu;
+inline constexpr uint32_t movement_slide_lateralAcceleration = 0x002d000cu;
+inline constexpr uint32_t movement_slide_uphillAcceleration = 0x002d000du;
+inline constexpr uint32_t movement_slide_maxUphillSpeed = 0x002d000eu;
 }  // namespace field
 
 }  // namespace kc::registry::gen
