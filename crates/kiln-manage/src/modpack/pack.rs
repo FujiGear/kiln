@@ -1963,19 +1963,41 @@ fn backup_profile(dirs: &DataDirs, pid: &str) -> Result<PathBuf> {
     if config.is_dir() {
         crate::util::copy_tree(&config, &dest.join("config"))?;
     }
+    // the copy of meta.json (all the update changes) on disk before the profile changes; config/, which the update
+    // never touches, is not flushed file by file (Windows cannot open a read-only settings file to flush it)
+    crate::durable::flush_file(&dest.join(crate::profile::META))?;
+    crate::durable::flush_tree(&dest)?;
+    crate::durable::flush_dir(&root)?;
     Ok(dest)
 }
 
-/// Gives a creator's own profile the mods of a version of their pack ("Update your profile from the pack"): a save
-/// backup of each game the profile is loaded on and a copy of the profile first ([OwnUpdate::backup]), then the pack's
-/// client mods into the Library and the profile's mod lists as the pack's (its order, its late DLLs; a mod the profile
-/// had keeps its switch, a new one takes the pack's default), mods the pack does not have taken out. The pack layer
+/// Gives a creator's own profile the mods of a version of their pack ("Update your profile from the pack"): refused
+/// while a game the profile is loaded on runs; a save backup of each game it is loaded on and a copy of the profile
+/// (flushed to disk) first ([OwnUpdate::backup]), then the pack's client mods into the Library and the profile's mod
+/// lists as the pack's (its order, its late DLLs; a mod the profile had keeps its switch, a new one takes the pack's
+/// default), mods the pack does not have taken out. The pack layer
 /// stays out (the Studio builds it from its own folder) and so do the settings: the profile's config folder is the
 /// pack's source of them. The profile stays what it is (no instance record), nothing is activated or started.
 pub fn update_own(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<OwnUpdate> {
+    let mut finder = crate::proc::Finder::default();
+    update_own_with(dirs, pid, zip_file, sha256, &mut |dir, exe| finder.find(dir, exe), progress)
+}
+
+/// [update_own] with the process lookup given (`find(game folder, exe name)`), for tests.
+pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>,
+    find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>, progress: &mut dyn Progress) -> Result<OwnUpdate> {
     let mut profile = crate::profile::get(dirs, pid)?;
     if instance(dirs, pid)?.is_some() {
         return Err(err(ErrorCode::Refused, format!("{} is an installed copy of a pack, not the pack's own profile", profile.name)));
+    }
+    // a game running with the profile loaded: its saves would be copied while it writes them, its mods changed under it
+    let active: Vec<String> = crate::profile::list(dirs)?.into_iter().find(|p| p.id == pid).map(|p| p.active).unwrap_or_default();
+    if !active.is_empty() {
+        for g in crate::game::known(dirs)?.into_iter().filter(|g| active.contains(&g.id)) {
+            if crate::profile::running_process_with(&g.path, &g.exe, &mut *find)?.is_some() {
+                return Err(err(ErrorCode::GameRunning, format!("Close the game first: {} is loaded in it.", profile.name)));
+            }
+        }
     }
     progress.report(Some(0.0), "backing up");
     let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;

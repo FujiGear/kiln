@@ -1224,3 +1224,44 @@ fn the_creator_opening_their_own_pack_is_offered_their_own_profile() {
     assert_eq!(ir.profile.name, "Ember run (Emberfox's pack)");
     assert_ne!(ir.profile.id, pid);
 }
+
+#[test]
+fn updating_your_own_profile_waits_for_the_game_and_keeps_its_copy_on_disk_first() {
+    // Update your profile from the pack while the game runs with that profile: its saves would be backed up while the
+    // game writes them and its mods changed under it. Refused before anything is copied or changed.
+    use crate::game::{GameInstall, GameKind, PathMode, Platform};
+    use crate::modpack::studio::{self, NewPack};
+    let t = tmp("ownrunning");
+    let (a, pid) = creator(&t);
+    let st = studio::create(&a, &NewPack { name: "Ember run".into(), from: Some(pid.clone()), id: None }).unwrap();
+    let built = studio::build(&a, &st.dir, None, &mut NoProgress).unwrap();
+    let game_dir = t.0.join("Enshrouded");
+    std::fs::create_dir_all(game_dir.join("kiln")).unwrap();
+    let g = GameInstall {
+        // a server install: no save folder to look for (a client's would be this PC's real Steam saves)
+        id: "g-server".into(), kind: GameKind::Server, path: game_dir.clone(), exe: crate::game::SERVER_EXE.into(), app_id: crate::CLIENT_APP_ID,
+        library: None, platform: if cfg!(windows) { Platform::Windows } else { Platform::Proton }, prefix: None, build_id: None, exe_sha256: None,
+        steam_flavor: None, path_mode: if cfg!(windows) { PathMode::Native } else { PathMode::Z }, source: "manual".into(),
+    };
+    crate::game::write_record(&a, &g, None).unwrap();
+    let loaded = game_dir.join(crate::paths::game::PROFILE);
+    std::fs::write(&loaded, format!(r#"{{ "format": 1, "id": "{pid}", "generation": 1, "mods": {{}} }}"#)).unwrap();
+    let before = crate::profile::get(&a, &pid).unwrap();
+    let mut running = |_: &Path, exe: &str| -> Result<Option<crate::proc::ProcessInfo>> {
+        Ok((exe == crate::game::SERVER_EXE).then(|| crate::proc::ProcessInfo { pid: 4242, name: exe.into(), exe: None, cmdline: vec![] }))
+    };
+    let e = pack::update_own_with(&a, &pid, &built.file, None, &mut running, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::GameRunning, "{e:?}");
+    let copies: Vec<String> = std::fs::read_dir(a.backups()).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(!copies.iter().any(|n| n.starts_with("own-pack-")), "{copies:?}");
+    assert_eq!(crate::profile::get(&a, &pid).unwrap().generation, before.generation);
+
+    // the game closed (the profile loaded nowhere now): the copy of the profile is on disk before the profile changes
+    std::fs::remove_file(&loaded).unwrap();
+    let (up, events) = crate::durable::recording(|| pack::update_own_with(&a, &pid, &built.file, None, &mut |_, _| Ok(None), &mut NoProgress));
+    let up = up.unwrap();
+    let at = |p: PathBuf| events.iter().position(|e| *e == crate::durable::Event::File(p.clone()));
+    let kept = at(up.backup.join(crate::profile::META)).expect("the copy of meta.json is flushed");
+    let saved = at(a.profile(&pid).join(crate::profile::META)).expect("the profile is written durably");
+    assert!(kept < saved, "{events:?}");
+}
