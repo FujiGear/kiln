@@ -327,6 +327,10 @@ pub struct IdleClip {
 /// State names that are not a creature standing at rest.
 const NOT_IDLE: [&str; 8] = ["die", "death", "dead", "sleep", "underground", "burrow", "spawn", "hidden"];
 
+/// The deepest path `idle_clip` follows from the root (in nodes). The game's own graphs need far fewer: data build
+/// 1287369's whole creature pack is the same with this bound.
+pub const MAX_GRAPH_DEPTH: usize = 256;
+
 fn node_ref(v: Option<&Value>) -> Option<u64> {
     v?.get("value")?.as_u64()
 }
@@ -350,6 +354,7 @@ pub fn idle_clip(graph: &Value) -> Option<IdleClip> {
         nodes: std::collections::HashMap<u64, (&'a str, &'a Value)>,
         states: std::collections::HashMap<u64, Vec<&'a Value>>,
         path: Vec<String>,
+        /// The nodes on the path from the root to the one being visited.
         seen: std::collections::HashSet<u64>,
         /// Nodes visited: a branch that finds nothing is left again, so a bound keeps a tangled graph cheap.
         visits: usize,
@@ -361,7 +366,8 @@ pub fn idle_clip(graph: &Value) -> Option<IdleClip> {
 
         fn node(&mut self, id: u64) -> Option<String> {
             self.visits += 1;
-            if self.visits > 100_000 || !self.seen.insert(id) {
+            // `seen` is the path from the root: bounding it bounds the recursion (an overflow would abort).
+            if self.visits > 100_000 || self.seen.len() >= MAX_GRAPH_DEPTH || !self.seen.insert(id) {
                 return None;
             }
             let (kind, v) = *self.nodes.get(&id)?;
@@ -952,6 +958,21 @@ pub(crate) mod tests {
         let empty = json!({"rootNode": {"value": 1}, "nodeDefinitions": [
             node("PoseResult", json!({"id": {"value": 1}, "input": {"value": 1}}))]});
         assert_eq!(idle_clip(&empty), None);
+    }
+
+    #[test]
+    fn a_graph_nested_too_deep_is_given_up_not_a_stack_overflow() {
+        // A chain of pose results (fewer than the visit bound) with a clip at its end: a hostile or broken graph
+        // must not take the renderer's stack (an overflow aborts the process; no catch_unwind stops it).
+        let chain = |depth: u64| {
+            let mut defs: Vec<Value> =
+                (1..depth).map(|i| node("PoseResult", json!({"id": {"value": i}, "input": {"value": i + 1}}))).collect();
+            defs.push(clip(depth, "deep-anim", false));
+            json!({"rootNode": {"value": 1}, "nodeDefinitions": defs})
+        };
+        assert_eq!(idle_clip(&chain(50_000)), None);
+        // A deep but sane graph still plays its clip.
+        assert_eq!(idle_clip(&chain(MAX_GRAPH_DEPTH as u64)).map(|c| c.animation).as_deref(), Some("deep-anim"));
     }
 
     #[test]
