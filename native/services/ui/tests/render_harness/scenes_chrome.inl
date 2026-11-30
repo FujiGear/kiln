@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+// The render harness's scenes of kiln.ui.chrome (window_skin.cpp): a window in the game look's frame and Kiln's notices,
+// against the design's plates 09 (the default mod window, "Flame Altars") and 10 (toasts, server notice, HUD line), and an
+// existing mod's plain ImGui window in the player's game look. Included by harness.cpp after its drawing helpers. What a
+// scene draws inside a window is the mod's part (here the harness's helpers stand in for B1's widgets); the frame, the
+// title row, the notices and the HUD line are kiln.ui.chrome's.
+
+const KilnUiChromeApi* C() { return kui::chrome_table(); }
+
+KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
+
+// Plate 09: the altar ledger, a mod window in the player's game look, over the dimmed world.
+void scene_flame_altars() {
+    const float s = S(), W = kui::g_w, H = kui::g_h;
+    const KilnUiTokens t = tokens();
+    const float ww = 830 * s, wh = 574 * s;
+    kui::style_push(KILN_UI_STYLE_GAME);  // the window's look: the player's, the game look (UiEngine.DrawWindow pushes it)
+    ImGui::SetNextWindowPos(ImVec2(W * 0.5f, H * 0.5f - 3 * s), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(ww, wh), ImGuiCond_Always);
+    KilnUiChromeWindow cw{};
+    cw.size = sizeof cw;
+    cw.flags = KILN_UI_CHROME_TITLE_ROW | KILN_UI_CHROME_CLOSE | KILN_UI_CHROME_NO_MOTION;  // the static plate: no fade
+    cw.caption = ks("Mod window");
+    cw.window_flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar;
+    if (C()->begin(ks("Mod window###flame.altars"), &cw) & KILN_UI_CHROME_VISIBLE) {
+        // the mod's own drawing (its art, its title, its table, its actions) from where the contents start
+        const ImVec2 o = ImGui::GetCursorScreenPos();
+        const float x0 = o.x, x1 = o.x + ImGui::GetContentRegionAvail().x;
+        float y = o.y;
+        const uint32_t L = KILN_UI_LAYER_WINDOW;
+        // the mod's art: a stand-in (the plate shows the mod's own altar tile)
+        nine(KILN_UI_ART_SOFT_GLOW, x0 + 8 * s, y + 4 * s, x0 + 110 * s, y + 100 * s, (t.colors[KILN_UI_TOKEN_EMBER] & 0xffffff00u) | 0x50u, 0,
+             KILN_UI_NINE_STRETCH, L);
+        nine(KILN_UI_ART_DIAMOND, x0 + 42 * s, y + 30 * s, x0 + 76 * s, y + 70 * s, t.colors[KILN_UI_TOKEN_TRIM], 0, KILN_UI_NINE_STRETCH, L);
+        text(KILN_TEXT_STYLE_UI_SCREEN_TITLE, x0 + 137 * s, y + 21 * s, "Flame Altars", 42, 0, L);
+        text(KILN_TEXT_STYLE_UI_SECONDARY, x0 + 137 * s, y + 70 * s, "Embervale \xC2\xB7 Altar ledger", 22, 0, L);
+        y += 106 * s + 15 * s;  // .wintitle (106 tall) and its margin
+        // the section caption, its rule and the count
+        text(KILN_TEXT_STYLE_UI_CAPTION, x0, y, "Your altars", 0, 0, L);
+        const float cw0 = text_size(KILN_TEXT_STYLE_UI_CAPTION, "Your altars").x;
+        const float rw = text_size(KILN_TEXT_STYLE_UI_SECONDARY, "3 of 6 built", 19).x;
+        text(KILN_TEXT_STYLE_UI_SECONDARY, x1, y - 1 * s, "3 of 6 built", 19, KILN_RENDER_TEXT_RIGHT, L);
+        const float ry = y + 10 * s;
+        ImDrawList* d = ImGui::GetWindowDrawList();
+        d->AddRectFilled(ImVec2(x0 + cw0 + 22 * s, ry), ImVec2(x1 - rw - 14 * s, ry + 1 * s), IM_COL32(0x84, 0x80, 0x6e, 0xc0));
+        d->AddQuadFilled(ImVec2(x0 + cw0 + 14 * s, ry - 3 * s), ImVec2(x0 + cw0 + 17 * s, ry), ImVec2(x0 + cw0 + 14 * s, ry + 3 * s),
+                         ImVec2(x0 + cw0 + 11 * s, ry), IM_COL32(0xaf, 0x98, 0x71, 0xff));
+        y += 43 * s;
+        // the columns
+        text(KILN_TEXT_STYLE_UI_CAPTION, x0 + 14 * s, y, "Altar", 14, 0, L);
+        text(KILN_TEXT_STYLE_UI_CAPTION, x1 - 14 * s - 144 * s - 14 * s, y, "Level", 14, KILN_RENDER_TEXT_RIGHT, L);
+        text(KILN_TEXT_STYLE_UI_CAPTION, x1 - 14 * s, y, "Build radius", 14, KILN_RENDER_TEXT_RIGHT, L);
+        y += 31 * s;
+        struct Row {
+            const char *name, *where, *level, *radius;
+            bool pinned;
+        } rows[] = {{"Cinderwatch", "Springlands \xC2\xB7 Pinned", "4", "160 m", true},
+                    {"Wickerbank", "Revelwood", "3", "120 m", false},
+                    {"Sunspire", "Nomad Highlands", "2", "80 m", false}};
+        for (const Row& r : rows) {
+            const float rh = 74 * s;
+            if (r.pinned) {  // the selected row: its band and the gold bar
+                d->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + rh), IM_COL32(0x42, 0x44, 0x54, 0xff));
+                d->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + t.metrics[KILN_UI_METRIC_SELECTED_BAR] * s, y + rh), IM_COL32(0xcf, 0xb4, 0x81, 0xff));
+            }
+            d->AddRectFilled(ImVec2(x0, y + rh - 1 * s), ImVec2(x1, y + rh), IM_COL32(0x57, 0x57, 0x65, 0xff));
+            nine(r.pinned ? KILN_UI_ART_DIAMOND : KILN_UI_ART_CIRCLE, x0 + 18 * s, y + rh * 0.5f - 8 * s, x0 + 34 * s, y + rh * 0.5f + 8 * s,
+                 0xd9c7a0ffu, 0, KILN_UI_NINE_STRETCH, L);
+            text(KILN_TEXT_STYLE_UI_LIST_NAME, x0 + 52 * s, y + 10 * s, r.name, 24, 0, L);
+            text(KILN_TEXT_STYLE_UI_SECONDARY, x0 + 52 * s, y + 40 * s, r.where, 0, 0, L);
+            text(KILN_TEXT_STYLE_UI_BODY, x1 - 14 * s - 144 * s - 14 * s, y + rh * 0.5f, r.level, 24, KILN_RENDER_TEXT_RIGHT | KILN_RENDER_TEXT_CENTER_Y, L);
+            text(KILN_TEXT_STYLE_UI_BODY, x1 - 14 * s, y + rh * 0.5f, r.radius, 24, KILN_RENDER_TEXT_RIGHT | KILN_RENDER_TEXT_CENTER_Y, L);
+            y += rh;
+        }
+        // the actions: gold "Unpin altar", stone "Settings" (B1's buttons; the harness's stand-in here)
+        y += 20 * s;  // .window .actions { margin-top: 20px }
+        button(x1 - 114 * s, y, 114 * s, "Settings", 1, false, t);
+        button(x1 - 114 * s - 12 * s - 138 * s, y, 138 * s, "Unpin altar", 0, false, t);
+        ImGui::Dummy(ImVec2(1, y + 49 * s - o.y));
+    }
+    C()->end();
+    kui::style_pop();
+}
+
+// Plate 10: the HUD line, the server notice and the four toasts over the play view, frozen as the static plate is.
+void scene_notices() {
+    const KilnUiChromeLine line{ks("Cinderwatch  \xC2\xB7  84 m"), 0, 0};
+    C()->hud(KILN_UI_ANCHOR_TOP_LEFT, &line, 1);
+    struct Msg {
+        uint32_t tone;
+        const char *cap, *title, *body;
+    } msgs[] = {
+        {KILN_UI_TONE_INFO, "Information", "Server settings received", "Embervale has synced its world rules."},
+        {KILN_UI_TONE_OK, "Success", "Altar pinned", "Cinderwatch is marked on your compass."},
+        {KILN_UI_TONE_WARN, "Warning", "Restart needed", "The new tracking radius applies next launch."},
+        {KILN_UI_TONE_BAD, "Error", "Workshop Orders could not load", "Install Workshop Library in the launcher."},
+    };
+    std::vector<KilnUiChromeToast> list;
+    KilnUiChromeToast n{};
+    n.size = sizeof n;
+    n.tone = KILN_UI_TONE_INFO;
+    n.place = KILN_UI_PLACE_TOP_CENTER;
+    n.id = 1;
+    n.caption = ks("Server notice");
+    n.title = ks("Embervale will restart in ten minutes.");
+    n.age_ms = 3000;
+    n.hold_ms = 4800;
+    n.delay_ms = -1;
+    list.push_back(n);
+    uint64_t id = 2;
+    for (const Msg& m : msgs) {
+        KilnUiChromeToast e{};
+        e.size = sizeof e;
+        e.tone = m.tone;
+        e.place = KILN_UI_PLACE_STACK;
+        e.id = id++;
+        e.caption = ks(m.cap);
+        e.title = ks(m.title);
+        e.body = ks(m.body);
+        e.age_ms = 3000;  // all four in, none leaving: the frozen plate
+        e.hold_ms = 4800;
+        e.delay_ms = -1;
+        list.push_back(e);
+    }
+    C()->toasts(list.data(), static_cast<uint32_t>(list.size()));
+}
+
+// An existing mod's window: plain ImGui in a Ui.Window of the player's game look gets the frame and the token look (left);
+// a window the player only looks at, without a title row (right, top); and a long notice that wraps (right, bottom).
+void lantern_contents() {
+    static bool show = true, glow = false;
+    static float radius = 160, warmth = 0.6f;
+    static int light = 1;
+    static char greeting[64] = "";
+    ImGui::TextWrapped("Keeps every lantern in your base lit. Choose the light and how far it reaches; new lanterns take it at once.");
+    ImGui::SeparatorText("Light");
+    ImGui::Checkbox("Show light reach", &show);
+    ImGui::SameLine();
+    ImGui::Checkbox("Glow at night", &glow);
+    ImGui::SliderFloat("Reach (m)", &radius, 20, 300, "%.0f");
+    ImGui::SliderFloat("Warmth", &warmth, 0, 1, "%.2f");
+    const char* lights[] = {"Ember", "Moonlight", "Shroud lantern"};
+    ImGui::Combo("Light", &light, lights, 3);
+    ImGui::InputTextWithHint("Greeting", "Say hello to visitors", greeting, sizeof greeting);
+    if (ImGui::BeginTable("t", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+        ImGui::TableSetupColumn("Place");
+        ImGui::TableSetupColumn("Light");
+        ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableHeadersRow();
+        const char* rows[][2] = {{"Hearth", "Ember"}, {"Gatehouse", "Moonlight"}, {"Orchard", "Ember"}};
+        for (auto& r : rows) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(r[0]);
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", r[1]);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted("Yes");
+        }
+        ImGui::EndTable();
+    }
+    ImGui::ProgressBar(0.5f, ImVec2(-1, 0), "3 of 6 relit");
+    ImGui::Button("Apply to lanterns");
+    ImGui::SameLine();
+    ImGui::Button("Restore");
+}
+
+void scene_mod_window() {
+    const float s = S(), W = kui::g_w, H = kui::g_h;
+    kui::style_push(KILN_UI_STYLE_GAME);
+    ImGui::SetNextWindowPos(ImVec2(W * 0.5f - 860 * s, H * 0.5f - 420 * s), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(760 * s, 0), ImGuiCond_Always);  // as tall as its contents
+    KilnUiChromeWindow cw{};
+    cw.size = sizeof cw;
+    cw.flags = KILN_UI_CHROME_TITLE_ROW | KILN_UI_CHROME_CLOSE | KILN_UI_CHROME_NO_MOTION;
+    cw.caption = ks("Lantern Keeper");
+    cw.window_flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
+    if (C()->begin(ks("Lantern Keeper###lantern"), &cw) & KILN_UI_CHROME_VISIBLE) lantern_contents();
+    C()->end();
+    // a panel the player only looks at: no title row, no close button
+    ImGui::SetNextWindowPos(ImVec2(W * 0.5f + 60 * s, H * 0.5f - 420 * s), ImGuiCond_Always);
+    cw.flags = KILN_UI_CHROME_NO_MOTION;
+    cw.caption = KilnStr{};
+    cw.window_flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs;
+    if (C()->begin(ks("###lantern.panel"), &cw) & KILN_UI_CHROME_VISIBLE) {
+        ImGui::TextUnformatted("Nearest lantern");
+        ImGui::TextDisabled("Gatehouse, 24 m north");
+        ImGui::ProgressBar(0.8f, ImVec2(300 * s, 0), "Oil 80 %");
+    }
+    C()->end();
+    kui::style_pop();
+    // a toast with a long body, wrapped at the stack's width and cut after four lines; a second HUD line at the right
+    const KilnUiChromeLine line{ks("Lanterns lit: 3 of 6"), 0, 0};
+    C()->hud(KILN_UI_ANCHOR_MIDDLE_RIGHT, &line, 1);
+    KilnUiChromeToast e{};
+    e.size = sizeof e;
+    e.tone = KILN_UI_TONE_WARN;
+    e.place = KILN_UI_PLACE_STACK;
+    e.id = 1;
+    e.caption = ks("Warning");
+    e.title = ks("Lantern Keeper needs a newer Kiln for its shroud lanterns");
+    e.body = ks("The shroud lantern light uses a feature this Kiln does not have yet. Every other light works. Install the newest Kiln "
+                "with the launcher to light shroud lanterns, or choose another light in Settings; nothing in your world changes meanwhile.");
+    e.age_ms = 3000;
+    e.hold_ms = 4800;
+    e.delay_ms = -1;
+    C()->toasts(&e, 1);
+}

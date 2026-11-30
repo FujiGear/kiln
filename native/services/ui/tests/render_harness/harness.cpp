@@ -27,10 +27,12 @@
 #include "png.h"
 #include "raster.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_chrome.h"
 #include "services/kiln_ui_theme.h"
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "window_skin.h"
 
 // ---- kiln.ui's globals the pieces under test use (ui.cpp, vk.cpp, game.cpp in the game) ----
 namespace kui {
@@ -139,6 +141,7 @@ const std::vector<std::string> kExtraArt = {
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
     v.insert(v.end(), kExtraArt.begin(), kExtraArt.end());
+    v.insert(v.end(), std::begin(kui::skin::kToneArt), std::end(kui::skin::kToneArt));  // the notices' tone icons (window_skin.h)
     return v;
 }
 std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
@@ -545,11 +548,14 @@ void scene_masks() {
     }
 }
 
+#include "scenes_chrome.inl"  // kiln.ui.chrome: plates 09 and 10, an existing mod's window
+
 struct Scene {
     const char* name;
     void (*draw)();
 };
-const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks}};
+const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
+                         {"flame-altars", &scene_flame_altars}, {"notices", &scene_notices}, {"mod-window", &scene_mod_window}};
 
 void setup_imgui() {
     IMGUI_CHECKVERSION();

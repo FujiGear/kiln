@@ -636,6 +636,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "정보",
+      "success": "성공",
+      "warning": "경고",
+      "error": "오류"
+    },
+    "server_notice": "서버 공지",
     "render_off_errors": "{mod}: 렌더링 핸들러를 껐습니다 (오류)",
     "render_off_slow": "{mod}: 렌더링 핸들러를 껐습니다 (너무 느림)"
   },

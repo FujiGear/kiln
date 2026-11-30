@@ -81,7 +81,7 @@ internal static unsafe class UiEngine
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
-    private static readonly List<(string Text, ToastKind Kind, DateTime Until, DateTime Start, HudAnchor At)> Toasts = new();
+    private static readonly List<ToastItem> Toasts = new();
     internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new();
     private static readonly Dictionary<object, int> Faults = new(ReferenceEqualityComparer.Instance);
     private static readonly UiDraw Draw = new();
@@ -256,8 +256,7 @@ internal static unsafe class UiEngine
         lock (Toasts)
         {
             if (Toasts.Count >= 8) Toasts.RemoveAt(0);
-            var now = DateTime.UtcNow;
-            Toasts.Add((text, kind, now.AddSeconds(Math.Clamp(seconds, 0.5, 60)), now, at));
+            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, DateTime.UtcNow));
         }
         Recount();
     }
@@ -368,6 +367,7 @@ internal static unsafe class UiEngine
         Draw.Frame = f;
         var ui = Draw;
         KilnLook.BeginFrame();  // the player's palette for Kiln's own pages
+        UiWindowChrome.Frame();  // the game look's scale switch, handed to kiln.ui (UiWindowChrome.cs)
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         RenderDispatch.Frame(ui);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
@@ -526,21 +526,29 @@ internal static unsafe class UiEngine
     private static void DrawWindow(UiDraw ui, UiWindow w, UiDockFrame? dock)
     {
         var o = w.Options;
+        var looks = ui.LookDepth;
+        ui.PushLookRaw(o.Theme, o.Style);  // the player's look unless the window's mod chose its own (first: Ui.Scale is the look's)
         var vp = UiViewport.Of(ui);
         // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
         // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
         var plan = w.Placer.PlanWindow(vp, o);
         if (dock != null) plan = dock.Place(w, plan);
         plan.Apply(ui);
-        if (o.BackgroundAlpha is { } a) ui.NextWindowAlpha(a);
+        var chrome = UiWindowChrome.Wears(o.Theme, o.Style);  // the game look's frame and title row (UiWindowChrome.cs)
+        if (o.BackgroundAlpha is { } a && !chrome) ui.NextWindowAlpha(a);
         uint flags = 0;
         if (o.AutoResize) flags |= 1u << 6;
         if (!o.TitleBar) flags |= 1u << 0;
         if (!o.Interactive && !ui.Capturing) flags |= (1u << 9) | (1u << 18) | (1u << 19);  // no inputs
         var open = true;
-        var looks = ui.LookDepth;
-        ui.PushLookRaw(o.Theme, o.Style);  // the player's look unless the window's mod chose its own
-        var shown = ui.BeginWindow(w.Key, ref open, flags);
+        bool shown;
+        if (chrome)
+        {
+            shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & (1u << 9)) == 0,
+                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed);
+            if (closed) open = false;
+        }
+        else shown = ui.BeginWindow(w.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
         w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false);
         dock?.Drawn(w, rx, ry, rw, rh);
@@ -551,7 +559,8 @@ internal static unsafe class UiEngine
                 w.SetOpenFromUi(false);
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends
         }
-        ui.EndWindow();
+        if (chrome) UiWindowChrome.End();
+        else ui.EndWindow();
         ui.RestoreLooks(looks);
         if (!open) w.SetOpenFromUi(false);
     }
@@ -601,7 +610,15 @@ internal static unsafe class UiEngine
             if (o.FullScreen) flags |= (1u << 0) | (1u << 1) | (1u << 2) | (1u << 8);  // no title bar, resize, move or saved settings
             var keep = true;
             ui.CurrentScreen = s;
-            var visible = o.CloseButton && !o.FullScreen ? ui.BeginWindow($"{s.Title}{s.Id}", ref keep, flags) : ui.BeginWindowNoClose($"{s.Title}{s.Id}", flags);
+            var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style);  // the game look's frame (UiWindowChrome.cs)
+            bool visible;
+            if (chrome)
+            {
+                visible = UiWindowChrome.Begin($"{s.Title}{s.Id}", UiWindowChrome.Caption(s.Title.ToString()), flags, o.TitleBar, o.CloseButton,
+                    UiWindowChrome.PanelAlpha(null, o.Style), out var closed);
+                if (closed) keep = false;
+            }
+            else visible = o.CloseButton && !o.FullScreen ? ui.BeginWindow($"{s.Title}{s.Id}", ref keep, flags) : ui.BeginWindowNoClose($"{s.Title}{s.Id}", flags);
             if (!o.FullScreen)
             {
                 var (rx, ry, rw, rh) = ui.WindowRect;
@@ -610,7 +627,8 @@ internal static unsafe class UiEngine
             var inner = ui.LookDepth;
             if (visible && !UiModCalls.Invoke(s.Owner, s.Draw, ui, $"screen '{s.Title}'") && Fault(s, s.Owner, $"screen '{s.Title}'")) keep = false;
             ui.RestoreLooks(inner);
-            ui.EndWindow();
+            if (chrome) UiWindowChrome.End();
+            else ui.EndWindow();
             ui.CurrentScreen = null;
             ui.RestoreLooks(looks);
             if (!keep) s.Close();
@@ -635,6 +653,7 @@ internal static unsafe class UiEngine
         if (hud.Length == 0) return;
         var pad = 10 * ui.Scale;
         var lineGap = 2 * ui.Scale;
+        var gameLook = UiHudLook.Active;  // the game look's boxes (UiHudLook.cs)
         foreach (var group in hud.GroupBy(h => h.Anchor))
         {
             var lines = new List<(string Text, Color Color, float W, float H)>();
@@ -653,10 +672,15 @@ internal static unsafe class UiEngine
                     }
                 }
                 if (text.Length == 0) continue;
-                var (tw, th) = ui.MeasureText(text);
+                var (tw, th) = gameLook ? (0f, 0f) : ui.MeasureText(text);
                 lines.Add((text, h.Color, tw, th));
             }
             if (lines.Count == 0) continue;
+            if (gameLook)
+            {
+                UiHudLook.Draw(group.Key, lines.Select(l => (l.Text, l.Color)).ToArray());
+                continue;
+            }
             var boxW = lines.Max(l => l.W) + pad;
             var boxH = lines.Sum(l => l.H + lineGap) + pad * 0.5f;
             var (ax, ay) = Anchor(group.Key);
@@ -682,9 +706,20 @@ internal static unsafe class UiEngine
 
     private static void DrawToasts(UiDraw ui)
     {
-        List<(string Text, ToastKind Kind, DateTime Until, DateTime Start, HudAnchor At)> list;
+        List<ToastItem> list;
         var now = DateTime.UtcNow;
         bool changed;
+        if (UiToastsLook.Active)
+        {
+            // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
+            lock (Toasts) list = Toasts.ToList();
+            if (list.Count == 0) return;
+            var gone = UiToastsLook.Draw(list, now);
+            if (gone.Count == 0) return;
+            lock (Toasts) Toasts.RemoveAll(gone.Contains);
+            Recount();
+            return;
+        }
         lock (Toasts)
         {
             var before = Toasts.Count;

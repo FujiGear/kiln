@@ -299,6 +299,8 @@ Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 [KILNX033]Kiln.UiTypeToken.UiTypeToken() -> void
 [KILNX033]Kiln.UiTypeToken.Uppercase.get -> bool
 [KILNX033]Kiln.UiTypeToken.Uppercase.init -> void
+[KILNX033]Kiln.UiWindowOptions.Backdrop.get -> bool
+[KILNX033]Kiln.UiWindowOptions.Backdrop.init -> void
 ~[KILNX033]override Kiln.UiScaleInfo.Equals(object obj) -> bool
 [KILNX033]override Kiln.UiScaleInfo.GetHashCode() -> int
 ~[KILNX033]override Kiln.UiScaleInfo.ToString() -> string

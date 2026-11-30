@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+// Kiln's toasts in the game look (0.2.0-dev.32.2, the approved design's plate 10), drawn by kiln.ui.chrome (kiln_ui_chrome.h
+// toasts): the transient stack at the left of the play view (the tone's icon and edge, the kind as a caption, the message's
+// first line as its title and the rest wrapped under it, entering one after another with the game's notice sound), and a
+// server notice (NoticePlace.TopCenter) under the compass with Kiln's mark. Hud.Toast's text: its first line is the title,
+// the lines after it the body. In another look (Kiln's ember, a mod's theme) the toasts stay as they were (UiEngine).
+namespace Kiln;
+
+/// <summary>A toast waiting or showing (UiEngine's list): the text, the kind, its place, its time.</summary>
+internal sealed class ToastItem
+{
+    private static long _ids;
+
+    internal ToastItem(string text, ToastKind kind, double seconds, HudAnchor at, DateTime now)
+    {
+        Text = text;
+        Kind = kind;
+        At = at;
+        Start = now;
+        Seconds = seconds;
+        Until = now.AddSeconds(seconds);
+        Id = Interlocked.Increment(ref _ids);
+        (Title, Body) = UiToastsLook.Split(text, UiToastsLook.PlaceOf(at) == ChromeNative.PlaceTopCenter);
+    }
+
+    public string Text { get; }
+    public ToastKind Kind { get; }
+    public HudAnchor At { get; }
+    public DateTime Start { get; }
+    public DateTime Until { get; }
+    public double Seconds { get; }
+    public long Id { get; }
+    public string Title { get; }
+    public string Body { get; }
+    /// <summary>Its stagger, set by kiln.ui.chrome the first frame it is drawn (render thread; -1: not yet).</summary>
+    public float DelayMs { get; set; } = -1;
+}
+
+internal static unsafe class UiToastsLook
+{
+    [ThreadStatic] private static byte[]? _text;
+
+    /// <summary>The toasts and HUD lines take the game look: kiln.ui.chrome is here and the player's look is the game's.</summary>
+    internal static bool Active => ChromeNative.Available && UiWindowChrome.IsGameLook(null, UiStyle.Player);
+
+    /// <summary>Kiln.ToastKind / HudAnchor -> kiln.ui.chrome's place: the top centre is the server notice, the top corners their
+    /// own stacks, every other anchor the design's stack at the left (window_skin.h place_of_anchor).</summary>
+    internal static uint PlaceOf(HudAnchor at) => at switch
+    {
+        HudAnchor.TopCenter => ChromeNative.PlaceTopCenter,
+        HudAnchor.TopLeft => ChromeNative.PlaceTopLeft,
+        HudAnchor.TopRight => ChromeNative.PlaceTopRight,
+        _ => ChromeNative.PlaceStack,
+    };
+
+    /// <summary>A toast's title (its first line) and body (the lines after it). A server notice is one message: its lines
+    /// joined.</summary>
+    internal static (string Title, string Body) Split(string text, bool oneMessage = false)
+    {
+        text = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        if (oneMessage) return (string.Join(' ', text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), "");
+        var i = text.IndexOf('\n');
+        return i < 0 ? (text, "") : (text[..i].TrimEnd(), text[(i + 1)..].Trim());
+    }
+
+    /// <summary>The caption over a toast: its kind in words, or "Server notice".</summary>
+    internal static string CaptionOf(ToastKind kind, uint place) => place == ChromeNative.PlaceTopCenter
+        ? KilnText.T("toast.server_notice")
+        : kind switch
+        {
+            ToastKind.Success => KilnText.T("toast.kind.success"),
+            ToastKind.Warning => KilnText.T("toast.kind.warning"),
+            ToastKind.Error => KilnText.T("toast.kind.error"),
+            _ => KilnText.T("toast.kind.info"),
+        };
+
+    /// <summary>Draws <paramref name="items"/> (oldest first; render thread) and keeps each one's stagger. Returns the ones
+    /// that are gone (the caller drops them).</summary>
+    internal static List<ToastItem> Draw(IReadOnlyList<ToastItem> items, DateTime now)
+    {
+        var done = new List<ToastItem>();
+        var t = ChromeNative.T;
+        if (t == null || items.Count == 0) return done;
+        var n = items.Count;
+        var captions = new string[n];
+        var places = new uint[n];
+        var bytes = 0;
+        for (var i = 0; i < n; i++)
+        {
+            places[i] = PlaceOf(items[i].At);
+            captions[i] = CaptionOf(items[i].Kind, places[i]);
+            bytes += System.Text.Encoding.UTF8.GetByteCount(captions[i]) + System.Text.Encoding.UTF8.GetByteCount(items[i].Title) +
+                     System.Text.Encoding.UTF8.GetByteCount(items[i].Body);
+        }
+        if (_text == null || _text.Length < bytes) _text = GC.AllocateArray<byte>(Math.Max(1024, bytes * 2), pinned: true);
+        var list = stackalloc ChromeNative.Toast[n];
+        var text = _text;
+        fixed (byte* buf = text)
+        {
+            var at = 0;
+            for (var i = 0; i < n; i++)
+            {
+                var it = items[i];
+                list[i] = new ChromeNative.Toast
+                {
+                    Size = (uint)sizeof(ChromeNative.Toast),
+                    Tone = (uint)it.Kind,
+                    Place = places[i],
+                    Id = (ulong)it.Id,
+                    Caption = Put(captions[i], text, buf, ref at),
+                    Title = Put(it.Title, text, buf, ref at),
+                    Body = Put(it.Body, text, buf, ref at),
+                    AgeMs = (float)Math.Max(0, (now - it.Start).TotalMilliseconds),
+                    HoldMs = (float)(it.Seconds * 1000),
+                    DelayMs = it.DelayMs,
+                };
+            }
+            t->Toasts(list, (uint)n);
+        }
+        for (var i = 0; i < n; i++)
+        {
+            items[i].DelayMs = list[i].DelayMs;
+            if (list[i].State == ChromeNative.Done) done.Add(items[i]);
+        }
+        return done;
+    }
+
+    // `s` as UTF-8 at `at` in the pinned `text` (`buf` its address), moving `at` past it
+    private static NativeStr Put(string s, byte[] text, byte* buf, ref int at)
+    {
+        var len = System.Text.Encoding.UTF8.GetBytes(s, 0, s.Length, text, at);
+        var r = new NativeStr { Ptr = buf + at, Len = (nuint)len };
+        at += len;
+        return r;
+    }
+}

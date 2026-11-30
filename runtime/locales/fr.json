@@ -642,6 +642,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Information",
+      "success": "Succès",
+      "warning": "Avertissement",
+      "error": "Erreur"
+    },
+    "server_notice": "Annonce du serveur",
     "render_off_errors": "{mod} : un gestionnaire d'affichage a été désactivé (erreurs)",
     "render_off_slow": "{mod} : un gestionnaire d'affichage a été désactivé (trop lent)"
   },

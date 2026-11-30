@@ -50,6 +50,17 @@ KilnHandle next_handle() {
     static std::atomic<KilnHandle> h{100};
     return h++;
 }
+// the game look's builder (window_skin.cpp: kiln.ui.theme's tokens; theme_test, window_skin_test and the render harness check
+// it): here the game's colour recipe, so these checks keep seeing the game's palette through the looks
+void skin_game_look(ImGuiStyle& st, float scale) {
+    look::Palette gp;
+    {
+        std::lock_guard lk(g_look_mu);
+        gp = g_game_pal;
+    }
+    make_game(st, gp, scale);
+}
+bool skin_look_stale(float) { return false; }
 static std::atomic<uint32_t> g_game_language{0};
 KilnResult game_screen(KilnUiScreen* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;

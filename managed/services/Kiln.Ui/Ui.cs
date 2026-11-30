@@ -27,8 +27,10 @@ public sealed unsafe partial class UiDraw
     /// <summary>Screen height in pixels (<see cref="Width"/> is the width).</summary>
     public float Height => Frame.Height;
 
-    /// <summary>UI scale (DPI); multiply your own pixel sizes by it.</summary>
-    public float Scale => Frame.DpiScale;
+    /// <summary>UI scale: pixels per unit of the look in effect here; multiply your own pixel sizes by it. Inside a window in
+    /// the game's look it follows the game's own UI scale (since 0.2.0-dev.32.2, unless the player turned "Match the game's
+    /// UI scale" off), elsewhere the display's DPI; the player's Kiln size applies to both.</summary>
+    public float Scale => UiWindowChrome.ScaleHere(Frame.DpiScale);
 
     /// <summary>Seconds since the previous overlay frame.</summary>
     public float DeltaSeconds => Frame.DeltaSeconds;
@@ -686,6 +688,13 @@ public sealed record UiWindowOptions
     /// (Shift drags one alone). Default false: no mod can find, read, dock to or move your window.</summary>
     /// <remarks>Since 0.2.0-dev.31.16, mod API 0.2.23 (GitHub issue 149).</remarks>
     public bool AcceptDock { get; init; }
+
+    /// <summary>While the window takes the mouse and keys (<see cref="Interactive"/>), the world behind Kiln's windows is blurred
+    /// and dimmed as the player's setting says (Kiln's backdrop, like behind the game's own menus). False keeps the world sharp
+    /// for this window: a utility the player keeps open while playing, or a window that is part of your HUD. Default true.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public bool Backdrop { get; init; } = true;
 }
 
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>

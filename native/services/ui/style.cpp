@@ -41,6 +41,7 @@
 #include "services/kiln_types.h"
 #include "ui.h"
 #include "ui_text.h"
+#include "window_skin.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -444,7 +445,7 @@ void rebuild_if_stale() {
     g_kiln.st.Alpha = req.opacity;
     g_kiln.pal = look::ember();
     g_kiln.font = nullptr;
-    make_game(g_game.st, gp, g_scale);
+    skin_game_look(g_game.st, g_scale);  // kiln.ui.theme's tokens at the look's scale (window_skin.cpp; 0.2.0-dev.32.2)
     g_game.st.Alpha = req.opacity;
     g_game.pal = gp;
     g_game.font = game_font();
@@ -1167,7 +1168,7 @@ void push_look(const ImGuiStyle& st, ImFont* font, const look::Palette& pal) {
     ImFont* f = font ? font : ImGui::GetIO().FontDefault;
     if (!f && ImGui::GetIO().Fonts->Fonts.Size > 0) f = ImGui::GetIO().Fonts->Fonts[0];
     if (f) {
-        ImGui::PushFont(f, 0.0f);
+        ImGui::PushFont(f, st.FontSizeBase > 0 ? st.FontSizeBase : 0.0f);  // a look with its own text size (the game look's)
         p.font = true;
     }
     g_stack.push_back(p);
@@ -1477,8 +1478,10 @@ void style_frame_begin() {
     if (update_mod_fonts()) stale();
     if (update_default_fonts()) stale();
     if (update_group_fonts()) stale();
+    if (skin_look_stale(g_scale)) stale();  // the game look's scale or tokens changed (window_skin.cpp)
     rebuild_if_stale();
     ImGui::GetStyle() = g_player.st;  // windows that push nothing: the player's look
+    ImGui::GetStyle().FontSizeBase = 0.0f;  // ... at the default font's size; a look with its own size pushes it (push_look)
     // images: textures for new ones (at most img::kUploadsPerFrame a frame: the backend submits and waits for each), a
     // texture the backend uploaded without a descriptor set marked failed (never drawn), freed ones dropped
     std::lock_guard lk(g_img_mu);

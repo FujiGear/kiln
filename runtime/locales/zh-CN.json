@@ -636,6 +636,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "信息",
+      "success": "成功",
+      "warning": "警告",
+      "error": "错误"
+    },
+    "server_notice": "服务器通知",
     "render_off_errors": "{mod}：一个渲染处理程序因出错而停用",
     "render_off_slow": "{mod}：一个渲染处理程序因耗时过长而停用"
   },

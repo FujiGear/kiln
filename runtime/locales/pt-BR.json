@@ -642,6 +642,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Informação",
+      "success": "Sucesso",
+      "warning": "Aviso",
+      "error": "Erro"
+    },
+    "server_notice": "Aviso do servidor",
     "render_off_errors": "{mod}: um handler de renderização foi desativado (erros)",
     "render_off_slow": "{mod}: um handler de renderização foi desativado (lento demais)"
   },
