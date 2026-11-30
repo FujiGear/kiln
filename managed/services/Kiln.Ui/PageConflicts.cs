@@ -127,7 +127,7 @@ internal sealed class PageConflicts : IKilnPage
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
         if (!UiWidgets.Available) return;
-        hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
+        // the shell's own Sections, Choose and Back (plates 05 and 06)
     }
 
     public bool Open(string target, ShellPageContext ctx) => false;

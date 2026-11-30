@@ -164,12 +164,7 @@ internal sealed class PageServer : IKilnPage
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
         if (!UiWidgets.Available) return;
-        if (_dialog)
-        {
-            hints.Add(ShellHintAction.Back, KilnText.T("serverpage.hint.close"));
-            return;
-        }
-        hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
+        // the shell's own Sections, Choose and Back (Back closes the dialog first)
     }
 
     public bool Open(string target, ShellPageContext ctx)
@@ -541,7 +536,7 @@ internal sealed class PageServer : IKilnPage
     {
         var ui = d.Ui;
         d.Rect(0, 0, w, h, d.C(UiToken.Scrim));
-        d.Rect(0, 0, w, h, d.C(UiToken.Scrim, 0.6f));
+        d.Rect(0, 0, w, h, d.C(UiToken.Scrim, 0.35f));
         // plate 14: 627 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units
         var rows = _dialogRows > 0 ? _dialogRows : d.U(160);
         var foot = _hasFoot ? d.U(FootUnits) : 0;

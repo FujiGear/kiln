@@ -123,9 +123,6 @@
       "open": "Open window",
       "open_named": "Open {window}"
     },
-    "hint": {
-      "close": "Close"
-    },
     "dialog": {
       "kicker": "{server} · Server window",
       "kicker_plain": "Server window"

@@ -65,7 +65,7 @@ internal sealed class PageTools : IKilnPage
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
         if (!UiWidgets.Available) return;
-        hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
+        // the shell's own Sections, Choose and Back (plates 05 and 06)
     }
 
     public bool Open(string target, ShellPageContext ctx)
@@ -229,13 +229,25 @@ internal sealed class PageTools : IKilnPage
                     LogRowLevel.Warning => (KilnText.T("toolspage.level.warning"), UiTone.Warn),
                     _ => (KilnText.T("toolspage.level.info"), UiTone.Info),
                 };
-                // no icon (a text-high row's slot): the source under the words, the time on the right with the level
-                if (ui.ListRow("##kiln.tools.l" + i, new UiRowContent
-                        {
-                            Title = r.Text, Subtitle = r.Source, Trailing = r.Time, Badge = word, Tone = tone, SmallIcon = true, Height = 83,
-                        },
-                        new UiWidgetOptions { Selected = i == _log.Selected }))
+                // the list's row (its place, selection, focus fill, sounds) with plate 06's content over it: the time, the
+                // words in bold over their source, the level's badge
+                if (ui.ListRow("##kiln.tools.l" + i, new UiRowContent { SmallIcon = true, Height = 83 }, new UiWidgetOptions { Selected = i == _log.Selected }))
                     _log.Selected = i;
+                var st = ui.LastWidget;
+                if (st.Width <= 0) continue;
+                var fill = st.Focused && d.Ctx.NavVisible;
+                var cy = (st.MinY + st.MaxY) / 2;
+                var (_, tth) = d.Measure("0", GameTextStyle.UiSecondary, 18);
+                d.Text(st.MinX + d.U(2), cy - tth / 2, r.Time, GameTextStyle.UiSecondary, 18, fill ? UiToken.FocusSub : UiToken.Muted);
+                var badgeLeft = d.Badge(st.MaxX - d.U(2), cy, word, tone);
+                var tx = st.MinX + d.U(84);
+                var room = badgeLeft - d.U(16) - tx;
+                var (_, nh) = d.Measure("Ag", GameTextStyle.UiListName, 23);
+                var (_, sh) = d.Measure("Ag", GameTextStyle.UiSecondary, 18);
+                var ty = cy - (nh + d.U(4) + sh) / 2;
+                d.Text(tx, ty, d.Fit(r.Text, GameTextStyle.UiListName, 23, room), GameTextStyle.UiListName, 23, fill ? UiToken.FocusInk : UiToken.Ink);
+                d.Text(tx, ty + nh + d.U(4), d.Fit(r.Source, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18,
+                    fill ? UiToken.FocusSub : UiToken.Sub);
             }
         }
         finally
