@@ -42,6 +42,7 @@
 #include "services/kiln_types.h"
 #include "ui.h"
 #include "ui_text.h"
+#include "window_skin.h"
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -185,6 +186,7 @@ struct Built {
     ImFont* font = nullptr;  // null: the overlay's default font
 };
 Built g_kiln, g_game, g_player;
+Built g_game_classic, g_player_classic;  // the looks before 0.2.0-dev.32.2: windows of mods made for an older mod API
 uint64_t g_built = 0;
 bool g_styles = false;
 
@@ -445,7 +447,7 @@ void rebuild_if_stale() {
     g_kiln.st.Alpha = req.opacity;
     g_kiln.pal = look::ember();
     g_kiln.font = nullptr;
-    make_game(g_game.st, gp, g_scale);
+    skin_game_look(g_game.st, g_scale);  // kiln.ui.theme's tokens at the look's scale (window_skin.cpp; 0.2.0-dev.32.2)
     g_game.st.Alpha = req.opacity;
     g_game.pal = gp;
     g_game.font = game_font();
@@ -462,6 +464,13 @@ void rebuild_if_stale() {
         g_player = g_game;
         if (req.look == KILN_UI_LOOK_TRANSLUCENT) set_background(g_player.st, g_player.pal, req.background, look::kGameWindowAlpha);
     }
+    // the classic game look (the game's palette as ImGui's style at the DPI scale), and the player's look with it
+    make_game(g_game_classic.st, gp, g_scale);
+    g_game_classic.st.Alpha = req.opacity;
+    g_game_classic.pal = gp;
+    g_game_classic.font = game_font();
+    g_player_classic = th || req.look == KILN_UI_LOOK_KILN ? g_player : g_game_classic;
+    if (!th && req.look == KILN_UI_LOOK_TRANSLUCENT) set_background(g_player_classic.st, g_player_classic.pal, req.background, look::kGameWindowAlpha);
     g_built = gen;
     g_styles = true;
 }
@@ -1175,7 +1184,7 @@ void push_look(const ImGuiStyle& st, ImFont* font, const look::Palette& pal) {
     ImFont* f = font ? font : ImGui::GetIO().FontDefault;
     if (!f && ImGui::GetIO().Fonts->Fonts.Size > 0) f = ImGui::GetIO().Fonts->Fonts[0];
     if (f) {
-        ImGui::PushFont(f, 0.0f);
+        ImGui::PushFont(f, st.FontSizeBase > 0 ? st.FontSizeBase : 0.0f);  // a look with its own text size (the game look's)
         p.font = true;
     }
     g_stack.push_back(p);
@@ -1206,7 +1215,7 @@ void style_apply_base(float scale) {
     g_scale = scale;
     stale();
     rebuild_if_stale();
-    ImGui::GetStyle() = g_player.st;
+    ImGui::GetStyle() = g_player_classic.st;  // the frame's base look (style_frame_begin)
 }
 
 void style_push(uint32_t style) {
@@ -1218,6 +1227,19 @@ void style_push(uint32_t style) {
         push_look(g_player.st, g_player.font, g_player.pal);
     } else {
         push_look(g_kiln.st, g_kiln.font, g_kiln.pal);
+    }
+}
+
+// kiln.ui.chrome's push_classic (window_skin.cpp): the game look as it was before 0.2.0-dev.32.2, or the player's look with it
+void style_push_classic(uint32_t style) {
+    if (!g_styles) return;
+    if (style == KILN_UI_STYLE_GAME) {
+        ensure_game_data();
+        push_look(g_game_classic.st, g_game_classic.font, g_game_classic.pal);
+    } else if (style == KILN_UI_STYLE_PLAYER) {
+        push_look(g_player_classic.st, g_player_classic.font, g_player_classic.pal);
+    } else {
+        style_push(style);
     }
 }
 
@@ -1393,7 +1415,7 @@ KilnResult look_info(KilnUiLookInfo* out) {
     uint32_t lk = 0;
     KilnHandle th = 0;
     look::Palette p = palette_of(r, gp, &lk, &th);
-    if (in_frame() && g_styles) p = g_stack.empty() ? g_player.pal : g_stack.back().pal;  // the look pushed now
+    if (in_frame() && g_styles) p = g_stack.empty() ? g_player_classic.pal : g_stack.back().pal;  // the look pushed now
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->look = lk;
@@ -1485,8 +1507,13 @@ void style_frame_begin() {
     if (update_mod_fonts()) stale();
     if (update_default_fonts()) stale();
     if (update_group_fonts()) stale();
+    if (skin_look_stale(g_scale)) stale();  // the game look's scale or tokens changed (window_skin.cpp)
     rebuild_if_stale();
-    ImGui::GetStyle() = g_player.st;  // windows that push nothing: the player's look
+    // the frame's base look, for windows that push nothing (a native plugin's) and drawing outside windows (Ui.Frame, a mod's
+    // Ui.Scale there): the player's look as it was before 0.2.0-dev.32.2, at the display's DPI scale. The game look's token
+    // style and scale only where it is pushed (Kiln.Ui does for its own windows and those of mods made for mod API 0.2.35+).
+    ImGui::GetStyle() = g_player_classic.st;
+    ImGui::GetStyle().FontSizeBase = 0.0f;  // ... at the default font's size; a look with its own size pushes it (push_look)
     // images: textures for new ones (at most img::kUploadsPerFrame a frame: the backend submits and waits for each), a
     // texture the backend uploaded without a descriptor set marked failed (never drawn), freed ones dropped
     std::lock_guard lk(g_img_mu);

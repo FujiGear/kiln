@@ -1004,6 +1004,34 @@ KilnLanguage.Changed += () => Relabel();   // another language, the English fall
   in-game setting), after the new values are in place. Keep it short. A handler that throws is logged under its mod and
   does not stop the others; a mod's handlers are dropped when it unloads.
 
+### The game look's window frame (since 0.2.0-dev.32.2)
+A `Ui.Window` or `Ui.Screen` (not full-screen) in the game's look (`UiStyle.Player` while the player's look is the game's or
+the translucent one, or `UiStyle.Game`; no `Theme`) wears the frame of the approved design: a solid reading surface, the
+game's ornamented gold frame (read from the player's game; a hairline where it cannot be), and a title row with Kiln's mark,
+the window's title in capitals and a close button (drawn by kiln.ui.chrome, `kiln_ui_chrome.h`). Plain ImGui drawn inside
+takes the design's tokens (`UiGameLook.Tokens`): colours, paddings and the controls' text size (21 units), at the game
+look's scale. `BackgroundAlpha` sets the surface's opacity. `UiStyle.Kiln` or your own `Theme` keep your window as you
+draw it, without the frame.
+
+- **Ui.Scale** is the scale of the look in effect where it is read: inside a game-look window the game's own UI scale (its
+  pixels per unit at its 1920x1080 canvas and its UI-scale setting, times Kiln's size), elsewhere (your `Ui.Frame` drawing,
+  other looks) the display's DPI scale as before. Size your windows' contents with it, not with a scale read outside.
+- **The player's setting** "Match the game's UI scale" (Kiln's config `kiln/config/game-look-client.json`,
+  `matchGameUiScale`, default on; Mods page > **Kiln settings**): off sizes the game look's windows by the display's DPI
+  rule as before 0.2.0-dev.32.2.
+- **Mods made for an older mod API** (below 0.2.35: `kilnBuild.api`, else the lowest version `apiVersion` admits) keep the
+  look they had in 0.2.0-dev.32.1 everywhere: their windows, screens, crafting and inventory panels, config pages and
+  `ui.Look(UiStyle.Game)` get the classic game look at the DPI scale, without the frame, and their `Ui.Scale` is the DPI
+  scale. Toasts and HUD lines take the new look for every mod (below).
+- `UiWindowOptions.Backdrop = false` (KILNX033) keeps the world sharp behind a window that takes input (The world behind,
+  below).
+- **Keeping the classic look:** `UiWindowOptions.ClassicLook = true` / `UiScreenOptions.ClassicLook = true` (KILNX033) draws
+  the window or screen exactly as an older mod's: the classic game look at the DPI scale, ImGui's own title bar, no frame,
+  `Ui.Scale` the DPI scale, and `ui.Look(...)` inside classic too. Use it for a window laid out in fixed pixels times
+  `Ui.Scale` that should not grow with the game's UI scale and the larger text. A theme on the game's base
+  (`UiThemeSpec { Base = UiStyle.Game }`) is drawn in the same classic recipe, at the DPI scale and without the frame, with
+  your colour changes; `ClassicLook` is that look with no theme of yours.
+
 ### Mod themes
 ```csharp
 var frost = Ui.Themes.Define("frost", new UiThemeSpec
@@ -1190,6 +1218,17 @@ screen is not known it shows. By default a line shows over the menus too. `GameS
 `Ui.Frame += ui => …` runs every overlay frame for custom drawing. For drawing shapes, text and images every frame,
 in pixels or at world positions with the game's camera, use `RenderFrameEvent` ([render.md](render.md)): it draws under
 Kiln's windows and turns off a handler that is too slow.
+
+**In the game look** (since 0.2.0-dev.32.2, the player's look is the game's): toasts are the design's notices. A toast's first
+line is its title, the lines after it its body (wrapped, cut after four lines), under the kind in words (Information,
+Success, Warning, Error) with the game's icon for it, entering one after another with the game's notice sound. Every
+anchor at the bottom (the default, `BottomRight`) goes to one stack at the left of the play view, the newest at its
+bottom edge; `TopCenter` (a server notice) shows under the compass, `TopLeft` under the status bars and `TopRight` under
+the minimap. HUD lines are boxes at anchors that clear the game's own HUD (TopLeft under the status bars, TopRight under
+the minimap, BottomCenter above the hotbar), and a stack ends before a HUD box it would grow into. A line can carry the
+design's icon and bold value (KILNX033): `line.Icon = myImage; line.Value = "84 m";` draws "[icon] Cinderwatch · **84 m**"
+(the icon 23 units square, as the image is; in another look the value follows the text as " · 84 m" and the icon is left
+out). In Kiln's ember look or a mod's theme, toasts and HUD lines stay as they were.
 
 Kiln's own toast: when a server refuses this client (Kiln.Network's REJECT), Kiln.Ui shows who refused and the mods it
 named (else its reason) for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is

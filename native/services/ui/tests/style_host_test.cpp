@@ -41,6 +41,21 @@ KilnHandle next_handle() {
     static std::atomic<KilnHandle> h{100};
     return h++;
 }
+// the game look's builder (window_skin.cpp: kiln.ui.theme's tokens; theme_test, window_skin_test and the render harness check
+// it): here the game's colour recipe, so these checks keep seeing the game's palette through the looks, at a game UI scale
+// twice the DPI scale and its own text size (as the token look at 4K on a 100 % display), so the checks tell it from the
+// classic look
+void skin_game_look(ImGuiStyle& st, float scale) {
+    look::Palette gp;
+    {
+        std::lock_guard lk(g_look_mu);
+        gp = g_game_pal;
+    }
+    make_game(st, gp, scale);
+    st.FontScaleDpi = scale * 2.0f;
+    st.FontSizeBase = 25.0f;
+}
+bool skin_look_stale(float) { return false; }
 KilnResult game_screen(KilnUiScreen*) { return KILN_ERR_UNAVAILABLE; }  // no game: the game's language is not known
 }  // namespace kui
 
@@ -523,6 +538,29 @@ int main() {
         // windows that push nothing: the player's look (the game's)
         CHECK(same(ImGui::GetStyle().Colors[ImGuiCol_CheckMark], kOutline));
         CHECK(same(ImGui::GetStyle().Colors[ImGuiCol_Border], kTab));
+    });
+    frame([] {
+        // the frame's base look is the classic one at the DPI scale, as before 0.2.0-dev.32.2: what Ui.Frame drawing, a mod's
+        // Ui.Scale outside its windows and a native plugin's window that pushes nothing get. The game look (the stand-in's
+        // twice the DPI scale and its own text size) only where it is pushed.
+        const float base_px = ImGui::GetFontSize();
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.0f));
+        kui::style_push(KILN_UI_STYLE_PLAYER);
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 2.0f) && near(ImGui::GetFontSize(), 50.0f));
+        kui::style_pop();
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.0f) && near(ImGui::GetFontSize(), base_px));
+        kui::style_push(KILN_UI_STYLE_GAME);
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 2.0f));
+        kui::style_pop();
+        // the classic looks: at the DPI scale and the text size they are pushed at, the game's colours
+        kui::style_push_classic(KILN_UI_STYLE_PLAYER);
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.0f) && near(ImGui::GetFontSize(), base_px));
+        CHECK(same(ImGui::GetStyle().Colors[ImGuiCol_CheckMark], kOutline));
+        kui::style_pop();
+        kui::style_push_classic(KILN_UI_STYLE_GAME);
+        CHECK(near(ImGui::GetStyle().FontScaleDpi, 1.0f) && near(ImGui::GetFontSize(), base_px));
+        kui::style_pop();
+        CHECK(kui::style_depth() == 0);
     });
 
     // ember

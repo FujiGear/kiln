@@ -167,6 +167,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # sound cooldowns (theme_tokens.h, ui_scale.h, nine_slice.h, game_art.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/theme_test.cpp" -o "$out/theme_test"
 "$out/theme_test"
+# kiln.ui.chrome's pure rules: the window frame's geometry, the scale switch, the notices' timing, stagger, places,
+# stacking, sizes and word wrap, the HUD anchors (window_skin.h)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/window_skin_test.cpp" -o "$out/window_skin_test"
+"$out/window_skin_test"
 # kiln.ui.widgets' scroll list rules: rows in view, "12-19 of 46", the rail and thumb, cut fades, the selection-follow
 # rule, key steps, the right stick, positions kept per id (list_scroll.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/list_scroll_test.cpp" -o "$out/list_scroll_test"

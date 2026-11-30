@@ -642,6 +642,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Informazione",
+      "success": "Successo",
+      "warning": "Avviso",
+      "error": "Errore"
+    },
+    "server_notice": "Avviso del server",
     "render_off_errors": "{mod}: un gestore di rendering è stato disattivato (errori)",
     "render_off_slow": "{mod}: un gestore di rendering è stato disattivato (troppo lento)"
   },

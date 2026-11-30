@@ -30,10 +30,12 @@
 #include "png.h"
 #include "raster.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_chrome.h"
 #include "services/kiln_ui_theme.h"
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "window_skin.h"
 #include "list_scroll.h"
 #include "widgets.h"
 
@@ -154,6 +156,7 @@ const std::vector<std::string> kExtraArt = {
     "inputAssets.gamepadButtons.xbox.faceBottom", "inputAssets.gamepadButtons.xbox.faceRight",
     "inputAssets.gamepadButtons.playstation.faceBottom", "inputAssets.gamepadButtons.playstation.faceRight",
     "menu.button.standaloneSmall.background#grey",
+    "icons.baseInfo.iconFlameAltar",  // plate 10's HUD line icon (scenes_chrome.inl)
 };
 
 // The configuration fields the scenes read (a variant reads its field), each once: Kiln's art names, every controller
@@ -166,6 +169,7 @@ std::vector<std::string> art_paths() {
         const std::string field = p.substr(0, p.find('#'));
         if (std::find(v.begin(), v.end(), field) == v.end()) v.push_back(field);
     }
+    v.insert(v.end(), std::begin(kui::skin::kToneArt), std::end(kui::skin::kToneArt));  // the notices' tone icons (window_skin.h)
     return v;
 }
 std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
@@ -587,14 +591,16 @@ void scene_masks() {
 
 #include "scene_components.h"  // plate 13: kiln.ui.widgets in every state (lane B1)
 #include "scene_library.h"  // plates 01, 12, 15: kiln.ui.widgets' lists (lane B2)
+#include "scenes_chrome.inl"  // kiln.ui.chrome: plates 09 and 10, an existing mod's window (after the widgets: their ks())
 
 struct Scene {
     const char* name;
     void (*draw)();
 };
 const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
-                        {"components", &scene_components}, {"hints", &scene_hints},
-                        {"library", &scene_library}, {"library-scrolled", &scene_library_scrolled}, {"library-pad", &scene_library_pad}};
+                         {"flame-altars", &scene_flame_altars}, {"notices", &scene_notices}, {"mod-window", &scene_mod_window},
+                         {"components", &scene_components}, {"hints", &scene_hints},
+                         {"library", &scene_library}, {"library-scrolled", &scene_library_scrolled}, {"library-pad", &scene_library_pad}};
 
 void setup_imgui() {
     IMGUI_CHECKVERSION();
@@ -895,6 +901,7 @@ int check() {
         req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
     }
     widgets_check(req);  // kiln.ui.widgets (scene_components.h)
+    chrome_check(req);   // kiln.ui.chrome's windows against what a callback leaves open (scenes_chrome.inl)
     fail += check_library();
     return fail;
 }

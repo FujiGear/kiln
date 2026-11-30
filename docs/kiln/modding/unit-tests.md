@@ -861,6 +861,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.toolwear | unavailable | `kiln.toolwear` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui | unavailable | `kiln.ui` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.blocks | unavailable | `kiln.ui.blocks` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.ui.chrome | unavailable | `kiln.ui.chrome` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.hudline | unavailable | `kiln.ui.hudline` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.theme | unavailable | `kiln.ui.theme` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.tick | unavailable | `kiln.ui.tick` | no fake: the service finds no native table, so its own Available is false and its row says offline |

@@ -644,6 +644,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Information",
+      "success": "Erfolg",
+      "warning": "Warnung",
+      "error": "Fehler"
+    },
+    "server_notice": "Servermeldung",
     "render_off_errors": "{mod}: ein Render-Handler wurde abgeschaltet (Fehler)",
     "render_off_slow": "{mod}: ein Render-Handler wurde abgeschaltet (zu langsam)"
   },

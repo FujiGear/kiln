@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The UI preview's kiln.ui.theme and kiln.ui.widgets (tools/ui-preview/README.md "Plates"): the real services
-// (native/services/ui/theme.cpp, game_art.cpp, ui_scale.cpp, render.cpp's styled text, and the widget set's widgets*.cpp
-// when the tree has them) linked into the preview shim, over the offline render harness's stand-in for the game
+// The UI preview's kiln.ui.theme, kiln.ui.widgets and kiln.ui.chrome (tools/ui-preview/README.md "Plates"): the real
+// services (native/services/ui/theme.cpp, game_art.cpp, ui_scale.cpp, render.cpp's styled text, and the widget set's
+// widgets*.cpp and the window chrome's window_skin.cpp when the tree has them) linked into the preview shim, over the offline render harness's stand-in for the game
 // (native/services/ui/tests/render_harness/fake_game.h and placeholders.h, used as they are, not copied): kiln.types,
 // kiln.assets (the UI configuration, the UI font resource, the art's textures decoded as kiln.assets does) and kiln.audio
 // from the local game's data that game_ui_data.py read outside the tree, or from the harness's neutral placeholders when
@@ -43,6 +43,19 @@ const KilnUiWidgetsApi* widgets_table() __attribute__((weak));
 // drop-down with its list in place (also disabled or in error, which input cannot open)
 enum class Specimen : int;
 void widgets_specimen(Specimen s, bool open) __attribute__((weak));
+}  // namespace kui
+#endif
+#if __has_include("services/kiln_ui_chrome.h")
+#include "services/kiln_ui_chrome.h"
+#define PREVIEW_HAS_CHROME_HEADER 1
+#if __has_include("window_skin.h")
+#include "window_skin.h"  // kToneArt: the notices' tone icons, read with the rest of the art
+#define PREVIEW_HAS_TONE_ART 1
+#endif
+namespace kui {
+// lane B4's kiln.ui.chrome table (native/services/ui/window_skin.cpp, which style.cpp's game look links in); weak, so a
+// tree without it still links: null then, and Kiln.Ui draws its windows, toasts and HUD lines as before
+const KilnUiChromeApi* chrome_table() __attribute__((weak));
 }  // namespace kui
 #endif
 #if __has_include("input_device.h")
@@ -132,12 +145,26 @@ bool g_preloaded = false;
 // lacked the shoulders, the d-pad and the sticks, and the hint bar drew its art-missing circles for them.
 // ... and the pictures the plate scenes ask for by path (plate 13's card: the mock's tile_bases)
 const char* const kSceneArt[] = {"menu.menuTiles.bases.texture"};
+// ... plate 10's HUD line icon, and (extra_art) the notices' tone icons when the tree has kiln.ui.chrome (window_skin.h
+// kToneArt, as the harness asks them)
+const char* const kExtraArt[] = {
+    "icons.baseInfo.iconFlameAltar",  // plate 10's HUD line icon (Kiln.Ui.Preview/PlatesChrome.cs)
+};
+
+std::vector<std::string> extra_art() {
+    std::vector<std::string> v(std::begin(kExtraArt), std::end(kExtraArt));
+#ifdef PREVIEW_HAS_TONE_ART
+    v.insert(v.end(), std::begin(kui::skin::kToneArt), std::end(kui::skin::kToneArt));
+#endif
+    return v;
+}
 
 std::vector<std::string> art_paths() {
     std::vector<std::string> v(std::begin(kui::art::kArtPaths), std::end(kui::art::kArtPaths));
     v.insert(v.end(), std::begin(kSceneArt), std::end(kSceneArt));
     for (uint32_t f = KILN_UI_PAD_XBOX; f <= KILN_UI_PAD_FAMILY_COUNT; ++f)
         for (uint32_t b = 0; b < KILN_UI_PAD_BUTTON_COUNT; ++b) v.emplace_back(kui::art::pad_path(f, b));
+    for (const std::string& p : extra_art()) v.push_back(p);
     return v;
 }
 std::vector<std::string> sound_paths() { return {std::begin(kui::art::kSoundPaths), std::end(kui::art::kSoundPaths)}; }
@@ -218,13 +245,17 @@ __attribute__((visibility("default"))) int kiln_preview_theme_data(const char* d
     return game ? 1 : 0;
 }
 
-// shim.cpp's k_service asks here first: kiln.ui.theme and kiln.ui.widgets always (the real tables), and with the theme's
-// game data in (kiln_preview_theme_data) the harness's kiln.types, kiln.assets and kiln.audio. Null: not one of these.
+// shim.cpp's k_service asks here first: kiln.ui.theme, kiln.ui.widgets and kiln.ui.chrome always (the real tables), and
+// with the theme's game data in (kiln_preview_theme_data) the harness's kiln.types, kiln.assets and kiln.audio. Null: not
+// one of these.
 __attribute__((visibility("default"))) const void* kiln_preview_theme_service(KilnStr name) {
     const std::string_view n(name.ptr, name.len);
     if (n == KILN_UI_THEME_SERVICE) return theme_served();
 #ifdef PREVIEW_HAS_WIDGETS_HEADER
     if (n == KILN_UI_WIDGETS_SERVICE) return widgets();
+#endif
+#ifdef PREVIEW_HAS_CHROME_HEADER
+    if (n == KILN_UI_CHROME_SERVICE) return kui::chrome_table ? kui::chrome_table() : nullptr;
 #endif
     if (!g_on) return nullptr;
     if (n == KILN_ASSETS_SERVICE) return &g_assets;
@@ -283,6 +314,11 @@ __attribute__((visibility("default"))) void kiln_preview_theme_frame() {
             KilnUiArt a{};
             a.size = sizeof a;
             kui::theme_table()->art_path(KilnStr{p, std::strlen(p)}, &a);
+        }
+        for (const std::string& p : extra_art()) {  // the first ask starts the read
+            KilnUiArt a{};
+            a.size = sizeof a;
+            kui::theme_table()->art_path(KilnStr{p.data(), p.size()}, &a);
         }
     }
     const ImVec2 s = ImGui::GetIO().DisplaySize;

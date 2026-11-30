@@ -25,8 +25,10 @@ hover glow and at two widths; toggles, slider knob, scroll rail; one frame at th
 masks tinted with the colour tokens), `components` (plate 13: every kiln.ui.widgets control in its six states, drawn
 through the service table with `kui::widgets_specimen` for the hover / pressed / focused / open states;
 `scene_components.h`; compare with the plate at its own size: `run.sh --scene components --size 2400x2520
---game-ui-scale 1.25`, one pixel per unit), `hints` (key hints for the keyboard and the three pad families). Add one by
-writing a `scene_*` function and listing it. `--check` also runs kiln.ui.widgets' checks (`widgets_check` in
+--game-ui-scale 1.25`, one pixel per unit), `hints` (key hints for the keyboard and the three pad families); kiln.ui.chrome's (`scenes_chrome.inl`): `flame-altars`
+(plate 09: a mod window in the game look's frame and title row), `notices` (plate 10: the HUD line, the server notice and
+the four toasts, frozen), `mod-window` (an existing mod's plain ImGui window in the player's game look, a window without a
+title row, a wrapped toast, a HUD line at the right). Add one by writing a `scene_*` function and listing it. `--check` also runs kiln.ui.widgets' checks (`widgets_check` in
 `scene_components.h`: what a mod leaves open or unused, the drop-down's placement, a 300-widget page's cost).
 
 Game data: when the game is installed, `game_ui_data.py` reads what kiln.ui would read at run time with `tools/kfc` (the

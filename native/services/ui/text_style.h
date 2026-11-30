@@ -101,21 +101,57 @@ inline size_t rune(std::string_view text, size_t at, uint32_t& cp) {
     cp = value;
     return n;
 }
+// A letter's simple capital in the scripts of Kiln's languages and the game's (Latin-1, Latin Extended-A: Polish, Czech,
+// Turkish, Hungarian...; Greek; Cyrillic), else the code point itself. Dotless i is I; dotted i stays I's pair (Turkish
+// İ needs the language, which a style does not know).
+inline uint32_t capital(uint32_t cp) {
+    if (cp >= 'a' && cp <= 'z') return cp - 32;
+    if (cp < 0x80) return cp;
+    if ((cp >= 0xe0 && cp <= 0xf6) || (cp >= 0xf8 && cp <= 0xfe)) return cp - 32;
+    if (cp == 0xff) return 0x178;  // y-diaeresis
+    if (cp == 0xb5) return 0x39c;  // micro sign -> capital Mu
+    if (cp >= 0x100 && cp <= 0x17f) {
+        if (cp == 0x131) return 'I';
+        if (cp == 0x17f) return 'S';                         // long s
+        if (cp == 0x138 || cp == 0x149 || cp == 0x178) return cp;  // kra, n preceded by apostrophe: none; Y-diaeresis
+        if (cp <= 0x137 || (cp >= 0x14a && cp <= 0x177)) return (cp & 1) ? cp - 1 : cp;  // capital even, small odd
+        return (cp & 1) ? cp : cp - 1;                       // 0x139..0x148, 0x179..0x17e: capital odd, small even
+    }
+    if (cp >= 0x3b1 && cp <= 0x3cb) return cp == 0x3c2 ? 0x3a3 : cp - 32;  // Greek; final sigma
+    if (cp == 0x3ac) return 0x386;
+    if (cp >= 0x3ad && cp <= 0x3af) return cp - 37;
+    if (cp == 0x3cc) return 0x38c;
+    if (cp == 0x3cd || cp == 0x3ce) return cp - 63;
+    if (cp >= 0x430 && cp <= 0x44f) return cp - 32;  // Cyrillic
+    if (cp >= 0x450 && cp <= 0x45f) return cp - 80;
+    if ((cp >= 0x460 && cp <= 0x481) || (cp >= 0x48a && cp <= 0x4bf) || (cp >= 0x4d0 && cp <= 0x52f)) return (cp & 1) ? cp - 1 : cp;
+    if (cp >= 0x4c1 && cp <= 0x4ce) return (cp & 1) ? cp : cp - 1;
+    if (cp == 0x4cf) return 0x4c0;
+    return cp;
+}
+inline void append_utf8(std::string& out, uint32_t cp) {
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    } else {  // capital() answers nothing above the BMP
+        out.push_back(static_cast<char>(0xe0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    }
+}
 inline std::string uppercase(std::string_view text) {
     std::string out;
     out.reserve(text.size());
     for (size_t at = 0; at < text.size();) {
         uint32_t cp;
         const size_t n = rune(text, at, cp);
-        if (cp >= 'a' && cp <= 'z') out.push_back(static_cast<char>(cp - 32));
-        else if (n == 2 && ((cp >= 0xe0 && cp <= 0xf6) || (cp >= 0xf8 && cp <= 0xfe))) {
-            cp -= 32;
-            out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
-        } else if (n == 2 && cp == 0xdf) out += "SS";
-        else if (n == 2 && cp == 0xff) out += "\xc5\xb8"; // Latin-1 y-diaeresis -> Y-diaeresis
-        else if (n == 2 && cp == 0xb5) out += "\xce\x9c"; // micro sign -> capital Mu
-        else out.append(text.substr(at, n));
+        const bool malformed = n == 1 && cp >= 0x80;
+        const uint32_t up = malformed ? cp : capital(cp);
+        if (n == 2 && cp == 0xdf) out += "SS";
+        else if (up != cp) append_utf8(out, up);
+        else out.append(text.substr(at, n));  // unchanged (malformed bytes too)
         at += n;
     }
     return out;

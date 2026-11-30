@@ -81,7 +81,7 @@ internal static unsafe class UiEngine
     internal static long ScreenOrder;
     private static HudLine[] _hud = [];
     private static (string ModId, Action<UiDraw> Draw, ModContext? Owner, Handle H)[] _configPages = [];
-    private static readonly List<(string Text, ToastKind Kind, DateTime Until, DateTime Start, HudAnchor At)> Toasts = new();
+    private static readonly List<ToastItem> Toasts = new();
     internal static readonly OwnedList<Action<UiDraw>> FrameHandlers = new();
     private static readonly Dictionary<object, int> Faults = new(ReferenceEqualityComparer.Instance);
     private static readonly UiDraw Draw = new();
@@ -256,9 +256,15 @@ internal static unsafe class UiEngine
         lock (Toasts)
         {
             if (Toasts.Count >= 8) Toasts.RemoveAt(0);
-            var now = DateTime.UtcNow;
-            Toasts.Add((text, kind, now.AddSeconds(Math.Clamp(seconds, 0.5, 60)), now, at));
+            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, DateTime.UtcNow));
         }
+        Recount();
+    }
+
+    /// <summary>Drops every toast (the UI preview between its plates).</summary>
+    internal static void ClearToasts()
+    {
+        lock (Toasts) Toasts.Clear();
         Recount();
     }
 
@@ -375,6 +381,7 @@ internal static unsafe class UiEngine
         Draw.Frame = f;
         var ui = Draw;
         KilnLook.BeginFrame();  // the player's palette for Kiln's own pages
+        UiWindowChrome.Frame();  // the game look's scale switch, handed to kiln.ui (UiWindowChrome.cs)
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         RenderDispatch.Frame(ui);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
@@ -544,32 +551,46 @@ internal static unsafe class UiEngine
     private static void DrawWindow(UiDraw ui, UiWindow w, UiDockFrame? dock)
     {
         var o = w.Options;
+        var looks = ui.LookDepth;
+#pragma warning disable KILNX033 // the redesign's option
+        var classic = o.ClassicLook;
+#pragma warning restore KILNX033
+        ui.PushWindowLook(o.Theme, o.Style, w.Owner, classic);  // the player's look unless the mod chose its own (first: Ui.Scale is the look's)
         var vp = UiViewport.Of(ui);
         // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
         // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
         var plan = w.Placer.PlanWindow(vp, o);
         if (dock != null) plan = dock.Place(w, plan);
         plan.Apply(ui);
-        if (o.BackgroundAlpha is { } a) ui.NextWindowAlpha(a);
+        var chrome = UiWindowChrome.Wears(o.Theme, o.Style, w.Owner, classic);  // the game look's frame and title row (UiWindowChrome.cs)
+        if (o.BackgroundAlpha is { } a && !chrome) ui.NextWindowAlpha(a);
         uint flags = 0;
-        if (o.AutoResize) flags |= 1u << 6;
-        if (!o.TitleBar) flags |= 1u << 0;
-        if (!o.Interactive && !ui.Capturing) flags |= (1u << 9) | (1u << 18) | (1u << 19);  // no inputs
+        if (o.AutoResize) flags |= ImGuiFlags.AlwaysAutoResize;
+        if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
+        if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
         var open = true;
-        var looks = ui.LookDepth;
-        ui.PushLookRaw(o.Theme, o.Style);  // the player's look unless the window's mod chose its own
-        var shown = ui.BeginWindow(w.Key, ref open, flags);
+        bool shown;
+        if (chrome)
+        {
+            shown = UiWindowChrome.Begin(w.Key, UiWindowChrome.Caption(w.Title), flags, o.TitleBar, (flags & ImGuiFlags.NoMouseInputs) == 0,
+                UiWindowChrome.PanelAlpha(o.BackgroundAlpha, o.Style), out var closed);
+            if (closed) open = false;
+        }
+        else shown = ui.BeginWindow(w.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
         w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false);
         dock?.Drawn(w, rx, ry, rw, rh);
         if (shown)
         {
             var inner = ui.LookDepth;
+            ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
             if (!UiModCalls.Invoke(w.Owner, w.Draw, ui, $"window '{w.Title}'") && Fault(w, w.Owner, $"window '{w.Title}'"))
                 w.SetOpenFromUi(false);
+            ui.ClassicHere = false;
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends
         }
-        ui.EndWindow();
+        if (chrome) UiWindowChrome.End();
+        else ui.EndWindow();
         ui.RestoreLooks(looks);
         if (!open) w.SetOpenFromUi(false);
     }
@@ -596,7 +617,8 @@ internal static unsafe class UiEngine
             ui.NextWindowPos(0, 0, 1);
             ui.NextWindowSize(ui.Width, ui.Height, 1);
             ui.NextWindowAlpha(0.45f * GameColors.Backdrop);
-            uint dim = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 9) | (1u << 12) | (1u << 13) | (1u << 18) | (1u << 19);
+            const uint dim = ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoScrollbar | ImGuiFlags.NoCollapse |
+                             ImGuiFlags.NoInputs | ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoBringToFrontOnFocus;
             ui.PushStyleRaw(UiStyle.Player);
             if (ui.BeginWindowNoClose("###kiln.screens.dim", dim)) { }
             ui.EndWindow();
@@ -606,7 +628,10 @@ internal static unsafe class UiEngine
         {
             var o = s.Options;
             var looks = ui.LookDepth;
-            ui.PushLookRaw(o.Theme, o.Style);
+#pragma warning disable KILNX033 // the redesign's option
+            var classic = o.ClassicLook;
+#pragma warning restore KILNX033
+            ui.PushWindowLook(o.Theme, o.Style, s.Owner, classic);  // an older mod's screen keeps the classic look (UiWindowChrome.cs)
             if (o.FullScreen)
             {
                 ui.NextWindowPos(0, 0, 1);
@@ -623,22 +648,33 @@ internal static unsafe class UiEngine
                 s.FocusNext = false;
                 ui.FocusNextWindow();
             }
-            uint flags = (1u << 5);  // no collapse
-            if (!o.Resizable) flags |= 1u << 1;
-            if (!o.TitleBar) flags |= 1u << 0;
-            if (o.FullScreen) flags |= (1u << 0) | (1u << 1) | (1u << 2) | (1u << 8);  // no title bar, resize, move or saved settings
+            uint flags = ImGuiFlags.NoCollapse;
+            if (!o.Resizable) flags |= ImGuiFlags.NoResize;
+            if (!o.TitleBar) flags |= ImGuiFlags.NoTitleBar;
+            if (o.FullScreen) flags |= ImGuiFlags.NoTitleBar | ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoSavedSettings;
             var keep = true;
             ui.CurrentScreen = s;
-            var visible = o.CloseButton && !o.FullScreen ? ui.BeginWindow($"{s.Title}{s.Id}", ref keep, flags) : ui.BeginWindowNoClose($"{s.Title}{s.Id}", flags);
+            var chrome = !o.FullScreen && UiWindowChrome.Wears(o.Theme, o.Style, s.Owner, classic);  // the game look's frame (UiWindowChrome.cs)
+            bool visible;
+            if (chrome)
+            {
+                visible = UiWindowChrome.Begin($"{s.Title}{s.Id}", UiWindowChrome.Caption(s.Title.ToString()), flags, o.TitleBar, o.CloseButton,
+                    UiWindowChrome.PanelAlpha(null, o.Style), out var closed);
+                if (closed) keep = false;
+            }
+            else visible = o.CloseButton && !o.FullScreen ? ui.BeginWindow($"{s.Title}{s.Id}", ref keep, flags) : ui.BeginWindowNoClose($"{s.Title}{s.Id}", flags);
             if (!o.FullScreen)
             {
                 var (rx, ry, rw, rh) = ui.WindowRect;
                 s.Placer.Drawn(UiViewport.Of(ui), rx, ry, rw, rh, visible);
             }
             var inner = ui.LookDepth;
+            ui.ClassicHere = classic;  // its own ui.Look calls: the classic look too
             if (visible && !UiModCalls.Invoke(s.Owner, s.Draw, ui, $"screen '{s.Title}'") && Fault(s, s.Owner, $"screen '{s.Title}'")) keep = false;
+            ui.ClassicHere = false;
             ui.RestoreLooks(inner);
-            ui.EndWindow();
+            if (chrome) UiWindowChrome.End();
+            else ui.EndWindow();
             ui.CurrentScreen = null;
             ui.RestoreLooks(looks);
             if (!keep) s.Close();
@@ -655,6 +691,14 @@ internal static unsafe class UiEngine
         return any ? hud.Where(h => !h.PlayHudOnly).ToArray() : hud;
     }
 
+    /// <summary>Tests: this frame's HUD lines, drawn as the frame draws them.</summary>
+    internal static void DrawHudForTests(UiDraw ui)
+    {
+        HudLine[] hud;
+        lock (Lock) hud = _hud;
+        DrawHud(ui, hud);
+    }
+
     private static void DrawHud(UiDraw ui, HudLine[] hud)
     {
         var playHudOnly = false;
@@ -663,12 +707,18 @@ internal static unsafe class UiEngine
         if (hud.Length == 0) return;
         var pad = 10 * ui.Scale;
         var lineGap = 2 * ui.Scale;
+        var gameLook = UiHudLook.Active;  // the game look's boxes (UiHudLook.cs)
         foreach (var group in hud.GroupBy(h => h.Anchor))
         {
             var lines = new List<(string Text, Color Color, float W, float H)>();
+            var rows = gameLook ? new List<HudRow>() : null;
             foreach (var h in group)
             {
                 var text = h.Text;
+#pragma warning disable KILNX033 // the redesign's line parts
+                var value = h.Value;
+                var icon = h.Icon is { Handle: not 0 } im ? im : null;  // a disposed image is no icon
+#pragma warning restore KILNX033
                 if (h.Provider is { } p)
                 {
                     // as the line's mod, like a window's draw: what it reads is read as that mod (05b review)
@@ -680,9 +730,21 @@ internal static unsafe class UiEngine
                         if (Fault(h, h.Owner, $"HUD line '{h.Id}'")) h.Provider = null;
                     }
                 }
+                if (rows != null)
+                {
+                    if (text.Length > 0 || !string.IsNullOrEmpty(value)) rows.Add(new HudRow(text, h.Color, icon, value));
+                    continue;
+                }
+                // in another look the value follows the text (the icon is the game look's)
+                if (!string.IsNullOrEmpty(value)) text = text.Length == 0 ? value : text + " \u00b7 " + value;
                 if (text.Length == 0) continue;
                 var (tw, th) = ui.MeasureText(text);
                 lines.Add((text, h.Color, tw, th));
+            }
+            if (rows != null)
+            {
+                if (rows.Count > 0) UiHudLook.Draw(group.Key, rows);
+                continue;
             }
             if (lines.Count == 0) continue;
             var boxW = lines.Max(l => l.W) + pad;
@@ -710,9 +772,20 @@ internal static unsafe class UiEngine
 
     private static void DrawToasts(UiDraw ui)
     {
-        List<(string Text, ToastKind Kind, DateTime Until, DateTime Start, HudAnchor At)> list;
+        List<ToastItem> list;
         var now = DateTime.UtcNow;
         bool changed;
+        if (UiToastsLook.Active)
+        {
+            // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
+            lock (Toasts) list = Toasts.ToList();
+            if (list.Count == 0) return;
+            var gone = UiToastsLook.Draw(list, now);
+            if (gone.Count == 0) return;
+            lock (Toasts) Toasts.RemoveAll(gone.Contains);
+            Recount();
+            return;
+        }
         lock (Toasts)
         {
             var before = Toasts.Count;
@@ -934,7 +1007,7 @@ internal static unsafe class UiEngine
         ui.NextWindowSize(760 * s, 520 * s, 4);
         ui.NextWindowPos(ui.Width / 2, ui.Height / 2, 8 /* Appearing: centred whenever it opens */, 0.5f, 0.5f);
         var open = true;
-        if (ui.BeginWindow($"Kiln {Game.KilnVersion}###kiln.menu.main", ref open, 1u << 5))
+        if (ui.BeginWindow($"Kiln {Game.KilnVersion}###kiln.menu.main", ref open, ImGuiFlags.NoCollapse))
         {
             if (ui.BeginTabBar("kiln.menu.tabs"))
             {
@@ -999,8 +1072,8 @@ internal static unsafe class UiEngine
         {
             ui.Separator(KilnText.T("classic.mods.config_of", ("mod", open)));
             ConfigScreens.Draw(ui, open);
-            foreach (var p in pages.Where(p => p.ModId == open))
-                if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {open}") && Fault(p.Draw, p.Owner, $"config page {open}")) p.H.Dispose();
+            foreach (var p in pages.Where(p => p.ModId == open))  // an older mod's page in the look it had (UiWindowChrome.InvokeModPage)
+                if (!UiWindowChrome.InvokeModPage(ui, p.Owner, p.Draw, $"config page {open}") && Fault(p.Draw, p.Owner, $"config page {open}")) p.H.Dispose();
         }
         else if (pages.Length == 0)
         {
@@ -1051,7 +1124,8 @@ internal static unsafe class UiEngine
         {
             if (p.ModId != modId) continue;
             var looks = ui.LookDepth;
-            if (!UiModCalls.Invoke(p.Owner, p.Draw, ui, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
+            // an older mod's page in the look, scale and text size it had in 0.2.0-dev.32.1 (UiWindowChrome.InvokeModPage)
+            if (!UiWindowChrome.InvokeModPage(ui, p.Owner, p.Draw, $"config page {modId}") && Fault(p.Draw, p.Owner, $"config page {modId}"))
                 p.H.Dispose();
             ui.RestoreLooks(looks);
         }

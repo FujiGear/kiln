@@ -938,6 +938,13 @@
     }
   },
   "toast": {
+    "kind": {
+      "info": "Information",
+      "success": "Success",
+      "warning": "Warning",
+      "error": "Error"
+    },
+    "server_notice": "Server notice",
     "render_off_errors": "{mod}: a render handler was turned off (errors)",
     "render_off_slow": "{mod}: a render handler was turned off (too slow)"
   },

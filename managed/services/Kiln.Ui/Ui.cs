@@ -27,8 +27,10 @@ public sealed unsafe partial class UiDraw
     /// <summary>Screen height in pixels (<see cref="Width"/> is the width).</summary>
     public float Height => Frame.Height;
 
-    /// <summary>UI scale (DPI); multiply your own pixel sizes by it.</summary>
-    public float Scale => Frame.DpiScale;
+    /// <summary>UI scale: pixels per unit of the look in effect here; multiply your own pixel sizes by it. Inside a window in
+    /// the game's look it follows the game's own UI scale (since 0.2.0-dev.32.2, unless the player turned "Match the game's
+    /// UI scale" off), elsewhere the display's DPI; the player's Kiln size applies to both.</summary>
+    public float Scale => UiWindowChrome.ScaleHere(Frame.DpiScale);
 
     /// <summary>Seconds since the previous overlay frame.</summary>
     public float DeltaSeconds => Frame.DeltaSeconds;
@@ -84,7 +86,7 @@ public sealed unsafe partial class UiDraw
 
     [ThreadStatic] private static byte[]? _textBuf;
 
-    private const uint InputReadOnly = 1u << 9;  // ImGuiInputTextFlags_ReadOnly (the ImGui kiln.ui is built with)
+    private const uint InputReadOnly = ImGuiFlags.InputReadOnly;  // the ImGui kiln.ui is built with (ImGuiFlags.cs)
 
     /// <summary>Copies <paramref name="value"/> as UTF-8 into <paramref name="buf"/> (at most <paramref name="maxBytes"/>
     /// bytes, then a NUL). False when ImGui could not show all of it (too long, or a NUL inside): the field then shows
@@ -120,7 +122,7 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>A header that folds what follows it; true while it is open. <paramref name="defaultOpen"/>: starts open.</summary>
-    public bool CollapsingHeader(string label, bool defaultOpen = false) => T->CollapsingHeader(Utf8.Of(label), defaultOpen ? 1u << 5 : 0) != 0;
+    public bool CollapsingHeader(string label, bool defaultOpen = false) => T->CollapsingHeader(Utf8.Of(label), defaultOpen ? ImGuiFlags.TreeDefaultOpen : 0) != 0;
 
     /// <summary>A tree node; call <see cref="TreePop"/> when it returns true.</summary>
     public bool TreeNode(string label) => T->TreeNode(Utf8.Of(label)) != 0;
@@ -159,7 +161,8 @@ public sealed unsafe partial class UiDraw
     public bool BeginTable(string id, params string[] columns)
     {
         if (columns.Length == 0) return false;
-        if (T->BeginTable(Utf8.Of(id), columns.Length, (1u << 0) | (1u << 6) | (1u << 7)) == 0) return false;  // resizable, borders, row bg
+        // resizable columns, row backgrounds, lines between rows (as since the table came)
+        if (T->BeginTable(Utf8.Of(id), columns.Length, ImGuiFlags.TableResizable | ImGuiFlags.TableRowBg | ImGuiFlags.TableBordersInnerH) == 0) return false;
         foreach (var c in columns) T->TableSetupColumn(Utf8.Of(c), 0, 0);
         T->TableHeadersRow();
         return true;
@@ -496,8 +499,9 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>Switches the look (the player's, the game's, Kiln's) for the windows begun inside the scope:
-    /// <c>using (ui.Look(UiStyle.Game)) { ... }</c>. For a mod's own theme: <see cref="Theme(UiTheme)"/>.</summary>
-    public LookScope Look(UiStyle style) => PushLookRaw(null, style) ? new LookScope(TopLook) : default;
+    /// <c>using (ui.Look(UiStyle.Game)) { ... }</c>. For a mod's own theme: <see cref="Theme(UiTheme)"/>. A mod made for a mod
+    /// API older than 0.2.35 gets the game's and the player's look as they were before 0.2.0-dev.32.2.</summary>
+    public LookScope Look(UiStyle style) => PushWindowLook(null, style, ModContext.CurrentMod, ClassicHere) ? new LookScope(TopLook) : default;
 
     /// <summary>Ends a <see cref="Look(UiStyle)"/> or <see cref="Theme(UiTheme)"/>. It pops only its own look, while it is the
     /// one on top: one Kiln already took off (a callback that ended without disposing it) is not popped again.</summary>
@@ -686,6 +690,26 @@ public sealed record UiWindowOptions
     /// (Shift drags one alone). Default false: no mod can find, read, dock to or move your window.</summary>
     /// <remarks>Since 0.2.0-dev.31.16, mod API 0.2.23 (GitHub issue 149).</remarks>
     public bool AcceptDock { get; init; }
+
+    /// <summary>While the window takes the mouse and keys (<see cref="Interactive"/>), the world behind Kiln's windows is blurred
+    /// and dimmed as the player's setting says (Kiln's backdrop, like behind the game's own menus). False keeps the world sharp
+    /// for this window: a utility the player keeps open while playing, or a window that is part of your HUD. Default true.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public bool Backdrop { get; init; } = true;
+
+    /// <summary>Draws the window as Kiln drew windows before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
+    /// API: the game's colours as ImGui's style at the display's DPI scale (<see cref="UiDraw.Scale"/> inside is that scale),
+    /// ImGui's own title bar, no game-look frame, and <see cref="UiDraw.Look(UiStyle)"/> inside gives the classic look too. Use it
+    /// for a window laid out in fixed pixels times Ui.Scale for that look, whose contents should not grow with the game's UI scale
+    /// and the game look's larger text. Default false: in the game's look (the player's, or <see cref="UiStyle.Game"/>) the window
+    /// wears the game look's frame and title row at the game's UI scale. <see cref="Backdrop"/> stays its own choice. A theme
+    /// made with <c>UiThemeSpec { Base = UiStyle.Game }</c> also draws in the classic recipe at the DPI scale and without the
+    /// frame, with the colours you changed; ClassicLook is that look without a theme, the player's translucent setting included.
+    /// Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>, which are drawn as they always were.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public bool ClassicLook { get; init; }
 }
 
 /// <summary>A Kiln window (Forge: a Screen). Draws every frame while open; closes with its X or <see cref="Open"/>.</summary>
@@ -704,6 +728,9 @@ public sealed partial class UiWindow : IDisposable
         _open = options.StartOpen && UiNative.DrawingOffReason == null;
         Placer = UiPlacer.For(owner, options.RememberPlacement, options.PlacementId, () => title, window: true);
         DockKey = options.PlacementId ?? title;
+#pragma warning disable KILNX033 // the redesign's option
+        NoBackdrop = !options.Backdrop;  // the window keeps the world sharp (UiBackdrop.cs)
+#pragma warning restore KILNX033
     }
 
     private readonly string _id;
@@ -817,6 +844,22 @@ public sealed class HudLine : IDisposable
 
     /// <summary>When set, called every frame for the text instead of <see cref="Text"/> (render thread).</summary>
     public Func<string>? Provider { get; set; }
+
+    /// <summary>A picture before the text (<see cref="Ui.LoadImage(byte[])"/>, <see cref="Ui.ItemImage"/>), drawn as it is, 23
+    /// units square, in the game's look (the player's look is the game's): the design's HUD line ("[icon] Cinderwatch · 84 m").
+    /// Null (the default): none. The line keeps the image only while you do: dispose it after the line. Any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [AnyThread]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public UiImage? Icon { get; set; }
+
+    /// <summary>A value drawn bold after the text and a dot ("Cinderwatch · 84 m": the text "Cinderwatch", the value "84 m"), in
+    /// the line's colour; in another look than the game's it follows the text as " · value". Null or empty (the default): none.
+    /// Any thread.</summary>
+    /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
+    [AnyThread]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public string? Value { get; set; }
 
     /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world
     /// (<see cref="GameScreen.CoversWorld"/>: map, inventory, crafting, storage, character, journal, skill tree, NPC dialog, pause
