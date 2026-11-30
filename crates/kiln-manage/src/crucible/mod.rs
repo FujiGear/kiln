@@ -28,6 +28,7 @@ use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::modpack::ModpackSource;
 use crate::modpack::pack::{self, PackIndex, StoredFile};
+use crate::modpack::studio;
 use crate::net::{self, Body, Method, Request, Transport};
 use crate::paths::DataDirs;
 use crate::task::Progress;
@@ -735,6 +736,10 @@ pub struct Preview {
     pub game: GameFit,
     pub kiln: KilnFit,
     pub trusted: bool,
+    /// The player made this pack here: its Studio source and own profile, and how that profile's mods differ from the
+    /// version shown ([`studio::own_of`]). The preview leads with playing that profile; installing a copy stays possible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<studio::OwnPack>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -846,7 +851,9 @@ pub fn preview_of(dirs: &DataDirs, pack: CruciblePack, version: CrucibleVersion,
     // an instance without its base (an older or broken install) has nothing to repair from
     let repair = instance.as_deref().and_then(|pid| pack::lacking_of(dirs, pid).ok());
     let trusted = pack.owner.as_ref().is_some_and(|o| trusted(dirs).iter().any(|t| t.id == o.id));
-    Ok(Preview { game: game_fit(&index, game), kiln: kiln_fit(&index), pack, version, index, size, download, missing, present, code, optional, instance, repair, trusted })
+    // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
+    let own = studio::own_of(dirs, Some(&pack.id), &index).ok().flatten();
+    Ok(Preview { game: game_fit(&index, game), kiln: kiln_fit(&index), pack, version, index, size, download, missing, present, code, optional, instance, repair, trusted, own })
 }
 
 /// Downloads what the Library lacks of a version and puts the .kilnpack together for this game client
@@ -1022,6 +1029,20 @@ pub fn install(dirs: &DataDirs, c: &Crucible, game: Option<&GameInstall>, req: &
         let _ = c.count_install(&req.target);
     }
     Ok(InstallResult { profile: r.profile, instance: r.instance, imported: r.imported, overrides: r.overrides, previous, downloaded })
+}
+
+/// "Update your profile from the pack" for a pack the player made here ([`Preview::own`]): downloads what the Library
+/// lacks of a version of it (as an install does, every file checked), then the pack's own profile takes that version's
+/// mods ([`studio::update_own_from`]: a copy of the profile and a save backup first). The version must belong to the
+/// Crucible pack the Studio source published to.
+pub fn own_update(dirs: &DataDirs, c: &Crucible, studio_id: &str, version_id: &str, progress: &mut dyn Progress) -> Result<pack::OwnUpdate> {
+    let s = studio::read_source(&studio::dir_of(dirs, studio_id)?)?;
+    let mine = s.published.as_ref().map(|p| p.pack.clone()).ok_or_else(|| err(ErrorCode::Refused, format!("{} is not on Crucible yet.", s.name)))?;
+    let (ix, done, _) = fetch(dirs, c, version_id, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
+    if ix.id != s.id || ix.crucible.as_ref().and_then(|x| x.pack.as_deref()) != Some(mine.as_str()) {
+        return Err(err(ErrorCode::Refused, "That version belongs to another pack."));
+    }
+    studio::update_own_from(dirs, studio_id, &done.file, Some(&done.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 })
 }
 
 /// "Download missing mods": downloads from Crucible what an instance's profile loads from its installed version and the

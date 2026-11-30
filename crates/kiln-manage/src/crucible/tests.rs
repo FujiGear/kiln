@@ -1161,3 +1161,66 @@ fn two_mods_of_different_kinds_with_one_id_each_get_their_own_file() {
     assert!(have.iter().any(|e| e.kind == ModKind::Set && e.id == "alpha"), "{have:?}");
     assert!(have.iter().any(|e| e.kind == ModKind::Kiln && e.id == "alpha"), "{have:?}");
 }
+
+#[test]
+fn the_creator_opening_their_own_pack_is_offered_their_own_profile() {
+    // AlphaNovaLight: installing his own pack made "ShroudScrappersModded (AlphaNovaLight's pack)", a copy whose
+    // settings were its own. The preview now names the pack's own profile; installing a copy stays possible.
+    use crate::modpack::studio::{self, NewPack};
+    use publish::{PublishRequest, publish};
+    let t = tmp("ownpack");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let st = studio::create(&a, &NewPack { name: "Ember run".into(), from: Some(pid.clone()), id: None }).unwrap();
+    let c = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
+    let r1 = publish(&a, &c, &st.dir, &PublishRequest { version: "1.0.0".into(), ..Default::default() }, None, &mut NoProgress).unwrap();
+
+    // the creator opens the code: their own pack, their own profile, the same mods
+    let (p, _) = preview(&a, &c, &r1.pack.code, None).unwrap();
+    let own = p.own.clone().expect("the creator's own pack");
+    assert_eq!((own.studio.as_str(), own.profile.as_str(), own.profile_name.as_str()), ("ember-run", pid.as_str(), "Ember run"));
+    assert!(own.differs.is_empty(), "{:?}", own.differs);
+    assert_eq!(serde_json::to_value(&p).unwrap()["own"]["profileName"], "Ember run");
+    // a friend opening it has no pack of their own
+    let b = DataDirs::at(t.0.join("friend"));
+    assert!(preview(&b, &Crucible::new(&ep, &fake, "0.2.0-dev"), &r1.pack.code, None).unwrap().0.own.is_none());
+
+    // the creator's profile moves on (gamma added, beta gone, alpha at 2.0.0): the preview says how it differs
+    add_mods(&a, &pid, &t.0, &["gamma"]);
+    let a2 = crate::library::import(&a, &[kiln_mod(&t.0.join("v2"), "alpha", "2.0.0")], &mut NoProgress).unwrap();
+    let alpha2 = a2.imported.iter().chain(&a2.existing).find(|r| r.id == "alpha").unwrap().clone();
+    let mut prof = crate::profile::get(&a, &pid).unwrap();
+    prof.mods.kiln.retain(|m| m.id != "beta");
+    for m in prof.mods.kiln.iter_mut().filter(|m| m.id == "alpha") {
+        (m.version, m.hash, m.enabled) = (alpha2.version.clone(), alpha2.hash.clone(), false);
+    }
+    crate::profile::save(&a, &prof).unwrap();
+    let (p, _) = preview(&a, &c, &r1.pack.url, None).unwrap();
+    let d: Vec<(&str, Option<&str>, Option<&str>)> = p.own.as_ref().unwrap().differs.iter().map(|x| (x.id.as_str(), x.profile.as_deref(), x.pack.as_deref())).collect();
+    assert_eq!(d, [("alpha", Some("2.0.0"), Some("1.0.0")), ("beta", None, Some("1.0.0")), ("gamma", Some("1.0.0"), None)]);
+
+    // Update your profile from the pack: a backup first, then the version's mods (alpha keeps its switch)
+    let up = own_update(&a, &c, "ember-run", &p.version.id, &mut NoProgress).unwrap();
+    assert_eq!((up.added.as_slice(), up.updated.as_slice(), up.removed.as_slice()), (&["beta".to_string()][..], &["alpha".to_string()][..], &["gamma".to_string()][..]));
+    assert!(up.left.is_empty());
+    let kiln: Vec<(&str, &str, bool)> = up.profile.mods.kiln.iter().map(|m| (m.id.as_str(), m.version.as_str(), m.enabled)).collect();
+    assert_eq!(kiln, [("alpha", "1.0.0", false), ("beta", "1.0.0", true)]);
+    let kept: crate::profile::Profile = crate::util::read_json(&up.backup.join(crate::profile::META)).unwrap().unwrap();
+    assert!(kept.mods.kiln.iter().any(|m| m.id == "gamma"), "the profile as it was is kept");
+    assert!(up.backup.starts_with(a.backups()));
+    assert!(pack::instance(&a, &pid).unwrap().is_none(), "still the pack's own profile, no copy");
+    assert!(preview(&a, &c, &r1.pack.code, None).unwrap().0.own.unwrap().differs.is_empty());
+    // only a version of this pack, only into its own Studio source
+    let other = DataDirs::at(t.0.join("other"));
+    let op = crate::profile::create(&other, "Ember run", None).unwrap();
+    add_mods(&other, &op.id, &t.0.join("o"), &["delta"]);
+    let r2 = share(&other, &c, &ShareRequest { profile: op.id.clone(), ..Default::default() }, None, &mut NoProgress).unwrap();
+    assert_eq!(own_update(&a, &c, "ember-run", &r2.version.id, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    assert_eq!(own_update(&a, &c, "nope", &p.version.id, &mut NoProgress).unwrap_err().code, ErrorCode::NotFound);
+
+    // Install a copy anyway: still the copy it was
+    let ir = install(&a, &c, None, &InstallRequest { target: p.version.id.clone(), consent: true, play: Some(false), ..Default::default() }, p.pack.owner.as_ref(), false, &mut NoProgress).unwrap();
+    assert_eq!(ir.profile.name, "Ember run (Emberfox's pack)");
+    assert_ne!(ir.profile.id, pid);
+}
