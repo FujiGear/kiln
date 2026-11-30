@@ -338,6 +338,222 @@ void scene_library() { scene_library_draw(0, kLibrary01); }
 void scene_library_scrolled() { scene_library_draw(1, kLibrary15); }
 void scene_library_pad() { scene_library_draw(2, kLibrary12); }
 
+// ---- the lists' and hints' edges (--check): what a page or a mod can get wrong, and input between two lists ----
+template <class F>
+void edge_window(F body) {
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(1920, 1080));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##kiln.edges", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
+    body();
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+// a list of 40 rows of 40 units in (x0, 100) - (x1, 500), its rows as list_row draws them
+void edge_list(const char* id, KilnUiListState& st, float x0, float x1) {
+    LW()->place(x0, 100, x1, 500);
+    if (!LW()->list_begin(lks(id), 40, 40, &st)) return;
+    for (int32_t i = st.first; i >= 0 && i <= st.last; ++i) {
+        char title[32], rid[32];
+        std::snprintf(title, sizeof title, "Row %d", static_cast<int>(i));
+        std::snprintf(rid, sizeof rid, "##r%d", static_cast<int>(i));
+        KilnUiRow r{};
+        r.size = sizeof r;
+        r.title = lks(title);
+        LW()->list_row(lks(rid), &r, 0);
+    }
+    LW()->list_end(&st);
+}
+uint32_t last_widget_id() {
+    KilnUiWidgetState w{};
+    w.size = sizeof w;
+    return LW()->state(&w) == KILN_OK ? w.id : 0;
+}
+
+int check_list_edges() {
+    int fail = 0;
+    auto req = [&](bool ok, const char* what) {
+        std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+        fail += ok ? 0 : 1;
+    };
+    ImGuiIO& io = ImGui::GetIO();
+    set_size(1920, 1080, 1);
+    // an empty id is one id whatever bytes its pointer points at: nothing is read past the KilnStr's length
+    {
+        KilnUiListState s{};
+        s.size = sizeof s;
+        static char ab[] = "AB", cd[] = "CD";
+        char* raw = static_cast<char*>(std::malloc(1));  // not NUL-terminated (ASan: a read past it is an error)
+        raw[0] = 'x';
+        uint32_t ids[3] = {};
+        char* ptrs[3] = {ab, cd, raw};
+        for (int k = 0; k < 3; ++k)
+            frame([&] {
+                edge_window([&] {
+                    LW()->place(100, 600, 600, 900);
+                    if (LW()->list_begin(KilnStr{ptrs[k], 0}, 10, 40, &s)) LW()->list_end(&s);
+                    ids[k] = last_widget_id();
+                });
+            });
+        std::free(raw);
+        req(ids[0] && ids[0] == ids[1] && ids[1] == ids[2], "an empty list id: one id, not the bytes after the pointer");
+    }
+    // two lists: a row clicked in B gives B the keyboard / pad focus; the right stick then scrolls B only, not A under
+    // the resting pointer; a press on B's rail scrolls B and leaves the focus in B (the arrows still step its rows)
+    {
+        KilnUiListState a{}, b{};
+        a.size = b.size = sizeof a;
+        a.selected = b.selected = -1;
+        auto both = [&] {
+            edge_window([&] {
+                edge_list("##A", a, 100, 600);
+                edge_list("##B", b, 700, 1200);
+            });
+        };
+        for (int i = 0; i < 3; ++i) frame(both);
+        io.AddMousePosEvent(900, 100 + 2 + 40 + 20);  // B's row 1
+        frame(both);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(both);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(both);
+        frame(both);
+        req(b.selected == 1 && (b.flags & KILN_UI_LIST_FOCUSED) && !(a.flags & KILN_UI_LIST_FOCUSED), "a click on B's row 1 selects it and focuses B");
+        io.AddMousePosEvent(300, 300);  // the pointer rests over A
+        frame(both);
+        KilnUiWidgetsInput in = kui::wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
+        in.device = KILN_UI_DEVICE_GAMEPAD;
+        in.flags = KILN_UI_INPUT_LIVE | KILN_UI_INPUT_PAD_CONNECTED;
+        in.right_stick_y = -1;  // down
+        in.frame = 1;
+        kui::g_harness_input = in;
+        for (int i = 0; i < 10; ++i) frame(both);
+        kui::g_harness_input = kui::wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
+        frame(both);
+        char what[200];
+        std::snprintf(what, sizeof what, "the right stick scrolls the focused list B (%.1f), not A under the pointer (%.1f)", b.scroll, a.scroll);
+        req(b.scroll > 20 && a.scroll == 0, what);
+        const float rail_w = std::round(tokens().metrics[KILN_UI_METRIC_SCROLLBAR_WIDTH] * S());
+        io.AddMousePosEvent(1200 - rail_w * 0.5f, 480);  // B's rail near its bottom: the thumb jumps there
+        frame(both);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(both);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(both);
+        frame(both);
+        std::snprintf(what, sizeof what, "a press on B's rail scrolls B (%.1f) and leaves the focus in B (flags %u, selected %d)", b.scroll,
+                      b.flags, static_cast<int>(b.selected));
+        req(b.scroll > 600 && (b.flags & KILN_UI_LIST_FOCUSED) && b.selected >= b.first_full && b.selected <= b.last_full, what);
+        // a press on the thumb that moves nothing (the selection stays in view): the focus stays on B's row too
+        const L::Thumb th = L::thumb(L::Geometry{40, 40, 400, 2}, b.scroll * S(), 400 - 2 * std::round(3 * S()), 36 * S());
+        io.AddMousePosEvent(1200 - rail_w * 0.5f, 100 + std::round(3 * S()) + th.y + th.h * 0.5f);
+        frame(both);
+        const int32_t before = b.selected;
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(both);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(both);
+        frame(both);
+        std::snprintf(what, sizeof what, "a press on B's thumb keeps the focus on B's row (flags %u, selected %d, was %d)", b.flags,
+                      static_cast<int>(b.selected), static_cast<int>(before));
+        req((b.flags & KILN_UI_LIST_FOCUSED) && b.selected == before, what);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame(both);
+    }
+    // a placed hint bar narrower than its hints: whole hints drop from the start, nothing is drawn outside the rectangle,
+    // and a click answers the hint's own index
+    {
+        const KilnUiHint hints[] = {
+            {KILN_UI_HINT_SEARCH, 0, lks("Search"), lks("Ctrl+F")}, {KILN_UI_HINT_ALT, 0, lks("Settings"), lks("S")},
+            {KILN_UI_HINT_CONFIRM, 0, lks("Choose"), lks("Enter")}, {KILN_UI_HINT_BACK, 0, lks("Back"), lks("Esc")},
+        };
+        float lo = FLT_MAX, hi = -FLT_MAX;
+        int32_t clicked = -1;
+        auto bar = [&] {
+            edge_window([&] {
+                ImDrawList* d = ImGui::GetWindowDrawList();
+                const int v0 = d->VtxBuffer.Size;
+                LW()->place(500, 600, 700, 640);
+                const int32_t c = LW()->hint_bar(hints, 4);
+                if (c >= 0) clicked = c;
+                lo = FLT_MAX, hi = -FLT_MAX;
+                for (int i = v0; i < d->VtxBuffer.Size; ++i) lo = std::min(lo, d->VtxBuffer[i].pos.x), hi = std::max(hi, d->VtxBuffer[i].pos.x);
+            });
+        };
+        frame(bar);
+        char what[160];
+        std::snprintf(what, sizeof what, "a hint bar too wide for its rectangle stays in it (drawn %.1f-%.1f in 500-700)", lo, hi);
+        req(lo >= 499.5f && hi <= 703 && lo < hi, what);
+        io.AddMousePosEvent(690, 620);  // over Back, at the rectangle's right end
+        frame(bar);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame(bar);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame(bar);
+        req(clicked == 3, "a click on the kept last hint answers its own index (3)");
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame(bar);
+    }
+    // hint(): two hints of one action in a window are two widgets (their own hover and press); any action value is safe
+    {
+        uint32_t buy = 0, sell = 0, odd = 1;
+        frame([&] {
+            edge_window([&] {
+                LW()->hint(KILN_UI_HINT_CONFIRM, lks("Buy"));
+                buy = last_widget_id();
+                LW()->hint(KILN_UI_HINT_CONFIRM, lks("Sell"));
+                sell = last_widget_id();
+                odd = LW()->hint(0x7fffffffu, lks("Odd"));
+            });
+        });
+        req(buy && sell && buy != sell, "hint(): Confirm \"Buy\" and Confirm \"Sell\" in one window have their own ids");
+        req((odd & KILN_UI_W_CLICKED) == 0, "hint(): an action past the last one draws its words only");
+    }
+    // meter: a width that is not a number (set_next_item_width(inf / NaN)) gives a finite meter
+    {
+        KilnUiWidgetState w[2] = {};
+        frame([&] {
+            edge_window([&] {
+                const float bad[2] = {INFINITY, NAN};
+                for (int k = 0; k < 2; ++k) {
+                    ImGui::SetNextItemWidth(bad[k]);
+                    LW()->meter(lks(k ? "##m2" : "##m1"), 0.5f, lks("3 / 6"), 0, lks(""));
+                    w[k].size = sizeof w[k];
+                    LW()->state(&w[k]);
+                }
+            });
+        });
+        bool ok = true;
+        for (const KilnUiWidgetState& s : w) ok = ok && std::isfinite(s.x0) && std::isfinite(s.x1) && s.x1 > s.x0 && s.x1 - s.x0 < 1920;
+        req(ok, "meter: set_next_item_width(inf) and (NaN) give a finite meter");
+    }
+    // lists begun and never ended (a mod's callback threw between list_begin and list_end; ImGui's error recovery ends the
+    // child window) must not use up the stack of lists in progress: every later list would stop drawing (last: it would
+    // stop the lists of the checks above too)
+    {
+        KilnUiListState s{};
+        s.size = sizeof s;
+        s.selected = -1;
+        bool drawn = false;
+        for (int f = 0; f < 3; ++f)
+            frame([&] {
+                edge_window([&] {
+                    for (int k = 0; k < 5; ++k) {
+                        char id[24];
+                        std::snprintf(id, sizeof id, "##thrown%d", k);
+                        LW()->place(100, 600, 600, 900);
+                        if (LW()->list_begin(lks(id), 10, 40, &s)) ImGui::EndChild();  // no list_end: recovery ends the child
+                    }
+                    LW()->place(700, 600, 1200, 900);
+                    drawn = LW()->list_begin(lks("##after"), 10, 40, &s);
+                    if (drawn) LW()->list_end(&s);
+                });
+            });
+        req(drawn, "lists begun and never ended (a callback threw) do not stop the lists after them");
+    }
+    return fail;
+}
+
 // --check: what plates 01, 12 and 15 rely on: the range counter, the thumb drag landing where it should, the selection kept
 // fully visible, the fades' and rail's flags, the hint bar answering a click.
 int check_library() {
@@ -368,5 +584,6 @@ int check_library() {
         "a drag to the end moves the selection to the first fully visible row");
     for (int i = 0; i < 6; ++i) frame(&scene_library_pad);
     req(g_lib_state[2].selected == 2, "plate 12: Hearth & Home selected under the pad's focus");
+    fail += check_list_edges();
     return fail;
 }

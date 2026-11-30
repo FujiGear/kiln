@@ -172,7 +172,7 @@ enum class Move { none, up, down, page_up, page_down, home, end };
 // is not the list's, so focus may leave it). No selection: the first fully visible row (else the first in view).
 inline int32_t moved(int32_t selected, Move m, uint32_t count, const Range& r) {
     if (count == 0 || m == Move::none) return clamp_selected(selected, count);
-    const int64_t n = count;
+    const int64_t n = std::min<int64_t>(count, 0x7fffffff);  // the rows an int32 selection can name
     if (selected < 0 || selected >= n) return r.first_full >= 0 ? r.first_full : (r.first >= 0 ? r.first : 0);
     const int64_t page = r.first_full >= 0 ? std::max<int64_t>(1, r.last_full - r.first_full) : 1;
     int64_t to = selected;
@@ -263,6 +263,27 @@ inline float hint_positions(const float* widths, const bool* joined, size_t n, f
         at += std::max(0.0f, widths[i]) + after(i);
     }
     return total;
+}
+
+// A placed hint bar whose row is wider than its rectangle (`room`): the first hint it keeps. The row is right-aligned (the
+// end, Choose and Back, matters most), so whole groups (a word-less hint and the hint it joins) go from the start until the
+// rest fits; the last group always stays (the caller clips it when it alone is too wide). Lay the rest out with
+// hint_positions(widths + k, joined + k, n - k, ...). 0: everything fits (or no hints).
+inline size_t hint_keep_from(const float* widths, const bool* joined, size_t n, float gap, float joined_gap, float room) {
+    auto after = [&](size_t i) { return joined && joined[i] ? joined_gap : gap; };
+    size_t keep = n;
+    float total = 0;
+    while (keep > 0) {
+        size_t start = keep - 1;  // the group that ends at keep - 1
+        while (start > 0 && joined && joined[start - 1]) --start;
+        float with = total;
+        for (size_t k = start; k < keep; ++k) with += std::max(0.0f, widths[k]) + (k + 1 < keep ? after(k) : 0.0f);
+        if (keep < n) with += after(keep - 1);  // the gap to the kept row
+        if (keep < n && !(with <= room)) break;
+        total = with;
+        keep = start;
+    }
+    return keep;
 }
 
 // ---- the hint bar's key caps ----

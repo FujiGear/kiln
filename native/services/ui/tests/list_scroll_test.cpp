@@ -186,6 +186,11 @@ static void selection() {
     CHECK(L::moved(3, L::Move::down, 0, r) == -1);
     CHECK(L::moved(3, L::Move::page_down, 46, L::visible({46, 82, 60}, 41)) == 4);  // a page is at least one row
     CHECK(L::moved(14, L::Move::none, 46, r) == 14 && L::moved(60, L::Move::none, 46, r) == 45);
+    // a count past int32's range: End and Page Down land on a row an int32 can name (visible()'s 0x7fffffff rows),
+    // never a negative one
+    CHECK(L::moved(5, L::Move::end, 0xffffffffu, r) == 0x7ffffffe);
+    CHECK(L::moved(0x7ffffffc, L::Move::page_down, 0xffffffffu, r) == 0x7ffffffe);
+    CHECK(L::moved(0x7ffffffd, L::Move::down, 0x80000000u, r) == 0x7ffffffe && L::moved(0x7ffffffe, L::Move::down, 0x80000000u, r) == 0x7ffffffe);
     // a step down from the last fully visible row reveals the next by scrolling one row's overhang
     {
         const int32_t to = L::moved(17, L::Move::down, 46, r);
@@ -276,6 +281,28 @@ static void others() {
     CHECK(near(x[2] + w[2], 1000));
     const bool last_joined[3] = {false, false, true};  // nothing after it: the row's width has no gap at the end
     CHECK(near(L::hint_positions(w, last_joined, 3, 26, 3, 0, 1000, false, x), 292));
+
+    // a placed bar narrower than its row keeps the end of the row (Choose, Back) and drops whole hints from the start
+    CHECK(L::hint_keep_from(w, nullptr, 3, 26, 3, 1000) == 0);  // 292 fits
+    CHECK(L::hint_keep_from(w, nullptr, 3, 26, 3, 292) == 0);
+    CHECK(L::hint_keep_from(w, nullptr, 3, 26, 3, 291) == 1);  // 60 + 26 + 80 = 166 fits
+    CHECK(L::hint_keep_from(w, nullptr, 3, 26, 3, 166) == 1 && L::hint_keep_from(w, nullptr, 3, 26, 3, 165) == 2);
+    CHECK(L::hint_keep_from(w, nullptr, 3, 26, 3, 10) == 2);   // the last hint stays even when it alone is too wide
+    CHECK(L::hint_keep_from(w, nullptr, 3, 26, 3, NAN) == 2 && L::hint_keep_from(w, nullptr, 0, 26, 3, 10) == 0);
+    // a joined pair ([Q][E] Sections) goes or stays as one: 100 + 3 + 60 = 163 with the 80 after it at 26
+    const bool pair[3] = {true, false, false};
+    CHECK(L::hint_keep_from(w, pair, 3, 26, 3, 269) == 0 && L::hint_keep_from(w, pair, 3, 26, 3, 268) == 2);
+    const float w4[4] = {50, 40, 30, 20};
+    const bool tail_pair[4] = {false, false, true, false};  // [50] [40] [30][20]: the last group is the pair
+    CHECK(L::hint_keep_from(w4, tail_pair, 4, 26, 3, 10) == 2);  // never half a group, even when it alone is too wide
+    CHECK(L::hint_keep_from(w4, tail_pair, 4, 26, 3, 53 + 26 + 40) == 1);
+    // what is kept fits: laid out from there, it ends at the rectangle's right edge and starts inside it
+    {
+        const size_t k = L::hint_keep_from(w4, tail_pair, 4, 26, 3, 130);
+        float xs[4];
+        const float t = L::hint_positions(w4 + k, tail_pair + k, 4 - k, 26, 3, 100, 230, true, xs + k);
+        CHECK(k == 1 && t <= 130 && xs[k] >= 100 && near(xs[3] + w4[3], 230));
+    }
 }
 
 static void legends() {

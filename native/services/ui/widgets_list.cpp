@@ -177,15 +177,42 @@ struct ListCtx {
     ImVec2 cursor, cursor_prev_line, cursor_max, curr_line, prev_line;
     float curr_base = 0, prev_base = 0;
     bool same_line = false, set_pos = false;
+    int frame_no = -1;              // the ImGui frame list_begin ran in
 };
 ListCtx g_lists[kMaxDepth];
 size_t g_depth = 0;
 L::Positions g_positions(256);
+// The list whose row had keyboard / pad focus at the last list_end (the right stick is that list's, not the one under a
+// resting pointer).
+struct FocusOwner {
+    ImGuiID list = 0;
+    uint32_t row = 0;  // the focused row's ImGui id
+    int frame = -1;
+};
+FocusOwner g_focus_owner;
+
+bool in_window_stack(const ImGuiContext& g, const ImGuiWindow* w) {
+    for (const ImGuiWindowStackData& s : g.CurrentWindowStack)
+        if (s.Window == w) return true;
+    return false;
+}
+
+// Lists begun and never ended (a callback threw or faulted between list_begin and list_end; ImGui's End or its error
+// recovery closed the child window): forgotten before the stack is used again, so they never fill it (every later list
+// would stop drawing) and their state pointers (the caller's KilnUiListState, maybe gone) are never touched again. An
+// entry counts while it is this frame's and its child is still on ImGui's window stack.
+void drop_stale_lists(const ImGuiContext& g) {
+    while (g_depth) {
+        const ListCtx& c = g_lists[g_depth - 1];
+        if (c.frame_no == g.FrameCount && in_window_stack(g, c.child)) break;
+        g_lists[--g_depth] = ListCtx{};
+    }
+}
 
 ListCtx* current_list() {
-    if (!g_depth) return nullptr;
+    if (!g_depth || !GImGui) return nullptr;
     ListCtx& c = g_lists[g_depth - 1];
-    return GImGui && GImGui->CurrentWindow == c.child ? &c : nullptr;
+    return GImGui->CurrentWindow == c.child && c.frame_no == GImGui->FrameCount ? &c : nullptr;
 }
 
 void fill_empty(KilnUiListState* st, uint32_t count) {
@@ -408,6 +435,7 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     const w::Env e = w::env();
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     const bool placed = w::take_place(&x0, &y0, &x1, &y1);
+    drop_stale_lists(g);
     if (!win || win->SkipItems || g_depth >= kMaxDepth) {
         fill_empty(st, count);
         return false;
@@ -430,7 +458,9 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     }
     const L::Geometry geom{count, row, view.GetHeight(), std::round(w::px(e, geo::kListPadY))};
 
-    const ImGuiID lid = win->GetID(id.ptr ? id.ptr : "", id.ptr ? id.ptr + id.len : nullptr);
+    // an empty id hashes a fixed name (ImGui hashes a zero length up to a NUL: never past the KilnStr's bytes)
+    static constexpr char kNoId[] = "##kiln.list";
+    const ImGuiID lid = len_of(id) ? win->GetID(id.ptr, id.ptr + id.len) : win->GetID(kNoId, kNoId + sizeof kNoId - 1);
     L::Position& mem = g_positions.use(lid, static_cast<uint64_t>(g.FrameCount));
     const float prev = mem.fresh ? 0.0f : mem.scroll_units * s;
     float scroll = prev;
@@ -471,12 +501,15 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     }
     if (sel >= 0 && requested && had_focus) pending = sel;
 
-    // the right stick: while the list has focus or the pointer
+    // the right stick: while the list has focus, or the pointer when no other list has the focus (a pad player's
+    // resting pointer over one list does not scroll it along with the focused one)
     const bool pointer_in = ImGui::IsMouseHoveringRect(frame.Min, frame.Max, false) && g.HoveredWindow &&
                             g.HoveredWindow->RootWindow == win->RootWindow;
+    const bool other_focused = g_focus_owner.list != lid && g_focus_owner.row != 0 && g.NavId == g_focus_owner.row &&
+                               g_focus_owner.frame >= g.FrameCount - 1;
     KilnUiWidgetsInput in{};
     in.size = sizeof in;
-    if (widgets_table()->input(&in) == KILN_OK && (had_focus || pointer_in)) {
+    if (widgets_table()->input(&in) == KILN_OK && (had_focus || (pointer_in && !other_focused))) {
         const float dy = L::stick_scroll(in.right_stick_y, g.IO.DeltaTime, row);
         if (dy != 0) {
             scroll = L::clamp_scroll(geom, scroll + dy);
@@ -491,7 +524,8 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     if (th.shown) {
         const ImGuiID rail_id = ImHashStr("##kiln.list.rail", 0, lid);
         if (ImGui::ItemAdd(rail, rail_id, nullptr, ImGuiItemFlags_NoNav)) {
-            ImGui::ButtonBehavior(rail, rail_id, &rail_hov, &rail_held, ImGuiButtonFlags_PressedOnClick);
+            // NoNavFocus: a press on the rail keeps the keyboard / pad focus on the list's row (the arrows still step rows)
+            ImGui::ButtonBehavior(rail, rail_id, &rail_hov, &rail_held, ImGuiButtonFlags_PressedOnClick | ImGuiButtonFlags_NoNavFocus);
             if (rail_held) {
                 const float py = g.IO.MousePos.y - rail.Min.y;
                 if (g.ActiveIdIsJustActivated) mem.grab = L::grab_offset(py, th);
@@ -501,11 +535,11 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
         }
     }
 
-    // the rows' viewport: a child window ImGui scrolls (the wheel) and clips
-    char name[64];
-    std::snprintf(name, sizeof name, "%08X", lid);
-    const std::string child_name = std::string(win->Name) + "/" + name;
-    const ImGuiWindow* before = ImGui::FindWindowByName(child_name.c_str());
+    // the rows' viewport: a child window ImGui scrolls (the wheel) and clips, named as BeginChild names it (ImGui's temp
+    // buffer: no allocation per frame)
+    const char* child_name = nullptr;
+    ImFormatStringToTempBuffer(&child_name, nullptr, "%s/%08X", win->Name, lid);
+    const ImGuiWindow* before = ImGui::FindWindowByName(child_name);
     // ImGui's own pending scroll (the wheel, a nav scroll-into-view) is the new position; not its left-stick scrolling of
     // a focused window: in a list the left stick steps rows
     const bool lstick = ImGui::IsKeyDown(ImGuiKey_GamepadLStickUp) || ImGui::IsKeyDown(ImGuiKey_GamepadLStickDown);
@@ -541,6 +575,7 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
     c.rail_hovered = rail_hov, c.rail_held = rail_held;
     c.had_focus = had_focus, c.key_focus = key_focus;
     c.sel = sel, c.sel_in = sel_in, c.pending_focus = pending;
+    c.frame_no = g.FrameCount;
     ++g_depth;
     if (!open) {  // clipped away: nothing to draw (the child still ends, and the position is kept)
         fill_empty(st, count);
@@ -579,11 +614,13 @@ bool KILN_CALL w_list_begin(KilnStr id, uint32_t count, float row_units, KilnUiL
 
 void KILN_CALL w_list_end(KilnUiListState* st) {
     (void)st;  // the list in progress (list_begin's state) is the one ended
-    if (!g_depth || !GImGui) return;
-    ListCtx& c = g_lists[g_depth - 1];
+    if (!GImGui) return;
     ImGuiContext& g = *GImGui;
+    drop_stale_lists(g);
+    if (!g_depth) return;
+    ListCtx& c = g_lists[g_depth - 1];
     if (g.CurrentWindow != c.child) {  // a child begun in a row and not ended: ImGui's own checks report it
-        --g_depth;
+        g_lists[--g_depth] = ListCtx{};
         return;
     }
     const w::Env e = w::env();
@@ -622,7 +659,8 @@ void KILN_CALL w_list_end(KilnUiListState* st) {
                          g.HoveredWindow->RootWindow == win->RootWindow;
     record_list(c, e, w::on(hovered, KILN_UI_W_HOVERED) | w::on(c.focus_row >= 0, KILN_UI_W_FOCUSED) | w::on(c.rail_held, KILN_UI_W_ACTIVE) |
                           w::on(c.sel != c.sel_in, KILN_UI_W_CHANGED));
-    --g_depth;
+    if (c.focus_row >= 0) g_focus_owner = FocusOwner{c.id, c.focus_id, g.FrameCount};
+    g_lists[--g_depth] = ListCtx{};
 }
 
 // ---- a row ----
@@ -807,12 +845,15 @@ uint32_t KILN_CALL w_meter(KilnStr id, float fraction, KilnStr label, uint32_t f
     ImGuiContext& g = *GImGui;
     const w::Env e = w::env();
     float track = w::px(e, geo::kMeterW);
-    if (g.NextItemData.HasFlags & ImGuiNextItemDataFlags_HasWidth) {  // kiln.ui's set_next_item_width: the whole meter
+    // kiln.ui's set_next_item_width: the whole meter (a width that is not a finite number is no width; at most the
+    // design's widest box, so the layout never gets an infinite item)
+    if ((g.NextItemData.HasFlags & ImGuiNextItemDataFlags_HasWidth) && std::isfinite(g.NextItemData.Width)) {
         const float want = g.NextItemData.Width;
         const float whole = want > 0 ? want : std::max(1.0f, ImGui::GetContentRegionAvail().x + want);
         float lw = 0, lh = 0;
         if (len_of(label)) w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, label.ptr, label.len, geo::kMeterText, &lw, &lh);
-        track = std::max(w::px(e, 24), whole - (lw > 0 ? lw + w::px(e, geo::kMeterGap) : 0) - w::px(e, 2 * geo::kMeterPadY));
+        track = std::clamp(whole - (lw > 0 ? lw + w::px(e, geo::kMeterGap) : 0) - w::px(e, 2 * geo::kMeterPadY), w::px(e, 24),
+                           w::px(e, 8192));
     }
     float lw = 0, lh = 0;
     if (len_of(label)) w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, label.ptr, label.len, geo::kMeterText, &lw, &lh);
@@ -926,10 +967,19 @@ void arrow_at(ImDrawList* d, const w::Env& e, L::Arrow dir, float cx, float cy, 
     }
 }
 
+// A hint's ImGui id seed: its action, words and key (two hints of one action in a window are two widgets, each with its
+// own hover and press), salted with its place in a bar.
+uint32_t hint_seed(const KilnUiHint& h, uint32_t salt) {
+    ImGuiID s = ImHashData(&h.action, sizeof h.action, salt);
+    if (len_of(h.label)) s = ImHashData(h.label.ptr, h.label.len, s);
+    if (len_of(h.key)) s = ImHashData(h.key.ptr, h.key.len, s);
+    return s;
+}
+
 // One hint drawn at (x, its vertical centre cy) as a button (a mouse player clicks it); its result bits.
-uint32_t draw_hint(const w::Env& e, const KilnUiHint& h, const HintLook& k, const KilnUiWidgetsInput& in, float x, float cy, int index) {
+uint32_t draw_hint(const w::Env& e, const KilnUiHint& h, const HintLook& k, const KilnUiWidgetsInput& in, float x, float cy, uint32_t seed) {
     char id[24];
-    const int n = std::snprintf(id, sizeof id, "##hint%d", index);
+    const int n = std::snprintf(id, sizeof id, "##hint%08X", seed);
     widgets_table()->place(x, std::round(cy - k.h * 0.5f), x + k.w, std::round(cy - k.h * 0.5f) + k.h);
     w::Item it;
     if (!w::begin(it, e, KilnStr{id, static_cast<size_t>(n)}, k.w, k.h, h.flags & KILN_UI_W_DISABLED, KilnStr{nullptr, 0},
@@ -1000,15 +1050,21 @@ int32_t KILN_CALL w_hint_bar(const KilnUiHint* hints, uint32_t count) {
         const ImVec2 p = win->DC.CursorPos;
         x0 = p.x, y0 = p.y, x1 = p.x + ImGui::GetContentRegionAvail().x, y1 = p.y + line_h;
     }
-    // placed (the shell's footer): right-aligned in the rectangle and centred in its height, as the game's hint bar
-    const float total = L::hint_positions(widths, joined, count, std::round(w::px(e, geo::kHintSetGap)), std::round(w::px(e, geo::kCapGap)),
-                                          x0, x1, placed, xs);
+    // placed (the shell's footer): right-aligned in the rectangle and centred in its height, as the game's hint bar; a row
+    // wider than the rectangle drops whole hints from its start (the end, Choose and Back, stays), and what still does
+    // not fit is clipped to the rectangle: never drawn outside it
+    const float gap = std::round(w::px(e, geo::kHintSetGap)), joined_gap = std::round(w::px(e, geo::kCapGap));
+    const uint32_t keep = placed ? static_cast<uint32_t>(L::hint_keep_from(widths, joined, count, gap, joined_gap, x1 - x0)) : 0;
+    const float total = L::hint_positions(widths + keep, joined + keep, count - keep, gap, joined_gap, x0, x1, placed, xs + keep);
+    const bool clip = placed && total > x1 - x0 + 0.5f;
+    if (clip) ImGui::PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1), true);
     const float cy = placed ? (y0 + y1) * 0.5f : y0 + line_h * 0.5f;
     int32_t clicked = -1;
-    for (uint32_t i = 0; i < count; ++i) {
-        const uint32_t r = draw_hint(e, hints[i], looks[i], in, std::round(xs[i]), cy, static_cast<int>(i));
+    for (uint32_t i = keep; i < count; ++i) {
+        const uint32_t r = draw_hint(e, hints[i], looks[i], in, std::round(xs[i]), cy, hint_seed(hints[i], i + 1));
         if ((r & KILN_UI_W_CLICKED) && clicked < 0) clicked = static_cast<int32_t>(i);
     }
+    if (clip) ImGui::PopClipRect();
     if (!placed) ImGui::ItemSize(ImVec2(total, line_h));  // at the cursor: one item the size of the row
     return clicked;
 }
@@ -1024,7 +1080,7 @@ uint32_t list_hint_one(const KilnUiHint& h) {
     widgets_table()->input(&in);
     const HintLook k = measure_hint(e, h, in);
     const ImVec2 p = win->DC.CursorPos;
-    const uint32_t r = draw_hint(e, h, k, in, std::round(p.x), p.y + k.h * 0.5f, static_cast<int>(h.action) + 1000);
+    const uint32_t r = draw_hint(e, h, k, in, std::round(p.x), p.y + k.h * 0.5f, hint_seed(h, 0));
     ImGui::ItemSize(ImVec2(k.w, k.h));
     return r;
 }
