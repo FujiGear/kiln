@@ -589,8 +589,10 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 - A frame the game refuses for now (its bandwidth budget) waits in the server's retry queue, in order behind that
   peer's earlier frames, for at most 2 s; at most 8192 frames wait in all. `SendTo` has already returned true for a frame
   that waits. If the game still refuses it after 2 s, or the peer is gone, the frame is dropped and the sender is not
-  told: it only counts in `NetworkStatus.SendFailures` and in the peer's "refused by the game" in kiln.log's traffic
-  line. `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192
+  told: it counts in `NetworkStatus.SendFailures` and in the peer's "refused by the game" in kiln.log's traffic line,
+  and since 0.2.0-dev.32 every drop is in kiln.log: `net: N Kiln frame(s) to peer 0x81 ('name') dropped: ...`, at most
+  one line a second per peer (the drops in between are summed into its next line; a client's frame too big for its
+  socket is logged the same way). `SendTo` returns false when the queue is full. On a client, `SendToServer`'s frames wait in its outbox (8192
   frames, 32 MiB) until the game takes them, and are dropped at a disconnect; a full outbox makes it return false. So a
   true result means queued, not delivered: a message that must arrive needs an answer from the other side and a resend
   until it comes, as the server windows' hello does (`services/server-ui.md`).
