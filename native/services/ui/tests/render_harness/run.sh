@@ -33,8 +33,9 @@ wait
 inc=(-I"$native/services/ui/tests/stubs" -I"$native/services/ui" -I"$native/core/abi" -I"$imgui" -I"$native/third_party"
      -I"$native/services" -I"$here")
 warn=(-Wall -Wextra -Wno-unused-parameter -Wno-unused-function)
-# kiln.ui's own code under test: the looks and fonts, the theme, the game's art, the scale, kiln.render's styled text
-for f in style theme game_art ui_scale render; do
+# kiln.ui's own code under test: the looks and fonts, the theme, the game's art, the scale, kiln.render's styled text, the
+# widget set (widgets_list_flat stands in for lane B2's widgets_list until it lands)
+for f in style theme game_art ui_scale render widgets_core widgets_list_flat; do
   "${cxx[@]}" "${warn[@]}" "${inc[@]}" -c "$native/services/ui/$f.cpp" -o "$b/$f.o" &
 done
 wait

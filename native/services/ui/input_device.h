@@ -211,6 +211,31 @@ inline void fill(const Facts& f, KilnUiWidgetsInput* out) {
     out->device_frame = f.device_frame;
 }
 
+/** The pad Dear ImGui was given (feed_pad), which is also the snapshot's: one read of the polls per frame for both. A
+ *  second read for the snapshot could see a poll that came in between: B held in the snapshot a frame before ImGui's B
+ *  key, and a host that reads both (the Kiln shell's Back) acted on one press twice. Render thread. */
+class FedPad {
+public:
+    /** The followed pad this frame. True: it differs from what ImGui has (feed it); false: ImGui has it already. */
+    bool take(const PadState& p) {
+        if (any_ && std::memcmp(&p, &fed_, sizeof p) == 0) return false;
+        fed_ = p;
+        any_ = true;
+        return true;
+    }
+    /** Kiln let go of the input: the next capture feeds ImGui afresh. */
+    void reset() {
+        fed_ = {};
+        any_ = false;
+    }
+    /** The snapshot's pad: what ImGui has while Kiln feeds it (`feeding`), else an idle pad. */
+    PadState snapshot(bool feeding) const { return feeding && any_ ? fed_ : PadState{}; }
+
+private:
+    PadState fed_{};
+    bool any_ = false;
+};
+
 /** device_frame: the overlay frame the latched device last changed (0 until it first does). Render thread. */
 class Latch {
 public:

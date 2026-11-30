@@ -23,9 +23,12 @@ class Lease {
 public:
     void claim(uint64_t now_ms) { at_.store(now_ms ? now_ms : 1, std::memory_order_release); }
     void clear() { at_.store(0, std::memory_order_release); }
+    /** now_ms is the reader's clock, read before the lease: a claim the render thread stamped in between can be a tick
+     *  (GetTickCount64: about 16 ms) after it, and is held. Either way, never further apart than kLeaseMs. */
     bool held(uint64_t now_ms) const {
         const uint64_t at = at_.load(std::memory_order_acquire);
-        return at != 0 && now_ms >= at && now_ms - at <= kLeaseMs;  // a clock that went backwards: not held
+        if (at == 0) return false;
+        return now_ms >= at ? now_ms - at <= kLeaseMs : at - now_ms <= kLeaseMs;
     }
 
 private:

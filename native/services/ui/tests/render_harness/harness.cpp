@@ -34,6 +34,7 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "widgets.h"
 
 // ---- kiln.ui's globals the pieces under test use (ui.cpp, vk.cpp, game.cpp in the game) ----
 namespace kui {
@@ -84,6 +85,14 @@ KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
+// kiln.ui.widgets' input facts are input.cpp's in the game; here a scene chooses them (keyboard by default)
+KilnUiWidgetsInput g_harness_input = wstate::snapshot(nullptr, KILN_UI_PAD_GLYPHS_AUTO);
+KilnResult input_widgets_input(KilnUiWidgetsInput* out) {
+    if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
+    *out = g_harness_input;
+    return KILN_OK;
+}
+KilnResult input_set_glyphs(uint32_t family) { return family <= KILN_UI_PAD_GLYPHS_SWITCH ? KILN_OK : KILN_ERR_INVALID_ARGUMENT; }
 }  // namespace kui
 
 namespace {
@@ -562,11 +571,14 @@ void scene_masks() {
     }
 }
 
+#include "scene_components.h"  // plate 13: kiln.ui.widgets in every state (lane B1)
+
 struct Scene {
     const char* name;
     void (*draw)();
 };
-const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks}};
+const Scene kScenes[] = {{"window", &scene_window}, {"type", &scene_type}, {"panel", &scene_panel}, {"masks", &scene_masks},
+                        {"components", &scene_components}, {"hints", &scene_hints}};
 
 void setup_imgui() {
     IMGUI_CHECKVERSION();
@@ -711,7 +723,33 @@ int check() {
         std::snprintf(what, sizeof what, "body text is the font's em, not its height (%.1f = %.1f x %.3f)", wp, imgui_w, em);
         req(em > 1 && std::fabs(wp / (imgui_w * em) - 1) < 0.02f, what);
     }
+    // the game's own text styles (kiln.render's text_styled) are sized by the em too: the game's hint bar at 1920x1080
+    // (Steam shot 20261113004119_1.jpg, the inventory) measures "Close" 55 px and "Show Tutorial" 145 px of ink in its
+    // regular 24-unit text; the hint style (menu.buttonHint, regular) at 24 units must match within 7 % and 5 %: an advance
+    // width is the ink plus the side bearings (2 to 3 px here, much of a short word), and the game kerns ("To"), ImGui does not. At the font's height
+    // (the old sizing) they would be 48.8 and 125.9 px, 11 % and 13 % short. The placeholders check the em rule again.
     set_size(1920, 1080, 1);
+    float gc = 0, gs = 0, gplain = 0, gem = 0;
+    KilnResult grc = KILN_ERR_NOT_FOUND;
+    frame([&] {
+        float h = 0;
+        grc = kui::styled_text(nullptr, KILN_TEXT_STYLE_HINT, 0, 0, "Close", 5, 24, 0, &gc, &h);
+        kui::styled_text(nullptr, KILN_TEXT_STYLE_HINT, 0, 0, "Show Tutorial", 13, 24, 0, &gs, &h);
+        if (ImFont* f = kui::style_font(KILN_UI_FONT_GAME)) {
+            gem = kui::font_em(f);
+            gplain = f->CalcTextSizeA(24, FLT_MAX, 0, "Close").x;
+        }
+    });
+    if (G().source == "game") {
+        req(grc == KILN_OK, "the game's text styles were read from its configuration");
+        std::snprintf(what, sizeof what, "game style \"Close\" at 24 units: %.1f px, the game draws 55 (within 7 %%)", gc);
+        req(std::fabs(gc / 55 - 1) <= 0.07f && gc >= 55, what);
+        std::snprintf(what, sizeof what, "game style \"Show Tutorial\": %.1f px, the game 145 (within 5 %%)", gs);
+        req(std::fabs(gs / 145 - 1) <= 0.05f, what);
+    } else if (grc == KILN_OK) {
+        std::snprintf(what, sizeof what, "game style text is the font's em (%.1f = %.1f x %.3f)", gc, gplain, gem);
+        req(std::fabs(gc / (gplain * gem) - 1) < 0.02f, what);
+    }
     return fail;
 }
 
