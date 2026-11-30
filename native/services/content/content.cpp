@@ -26,6 +26,7 @@
 #include "content.h"
 #include "drop_walk.h"
 #include "localtexts.h"
+#include "loot_roll.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "registry/stage.h"
 #include "registry_live.h"
@@ -1453,6 +1454,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{"4", 1};
     near_alloc_boot();
     resolve();
+    kiln::loot::main(api, owner);  // independent service; its status explains unavailable signatures/context/owner cleanup
     if (E.items && E.reflection) nc_boot();
     nc_text_boot();  // the row content.text (also where nc_boot did not run: unavailable, with why)
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)

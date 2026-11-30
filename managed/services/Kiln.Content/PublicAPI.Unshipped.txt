@@ -1,1 +1,22 @@
 #nullable enable
+Kiln.LootRoll
+Kiln.LootRoll.BaseLevel.get -> float
+Kiln.LootRoll.BaseLevel.set -> void
+Kiln.LootRoll.Kind.get -> Kiln.LootRollKind
+Kiln.LootRoll.LevelOffset.get -> float
+Kiln.LootRoll.LevelOffset.set -> void
+Kiln.LootRoll.LootRoll() -> void
+Kiln.LootRoll.Opener.get -> Kiln.EntityId
+Kiln.LootRoll.RangeMax.get -> float
+Kiln.LootRoll.RangeMax.set -> void
+Kiln.LootRoll.RangeMin.get -> float
+Kiln.LootRoll.RangeMin.set -> void
+Kiln.LootRoll.SceneNode.get -> uint
+Kiln.LootRoll.SetExactLevel(float level) -> void
+Kiln.LootRoll.SetFloor(float level) -> void
+Kiln.LootRoll.Source.get -> Kiln.EntityId
+Kiln.LootRollHandler
+virtual Kiln.LootRollHandler.Invoke(ref Kiln.LootRoll roll) -> void
+Kiln.LootRollKind
+Kiln.LootRollKind.Container = 1 -> Kiln.LootRollKind
+static Kiln.Content.OnRoll(Kiln.LootRollHandler! handler) -> System.IDisposable!
