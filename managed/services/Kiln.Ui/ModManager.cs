@@ -387,6 +387,7 @@ internal sealed class ModManagerPage
         // Tab / Shift+Tab and the shoulder buttons switch sections (claimed, so ImGui's own focus does not move too), but
         // not while a text field has the keyboard: the field would go away without saving what was typed
         var typing = Typing(ui.FrameNumber);
+        _searchActive = false;  // this frame's search box says again (a frame without it, the Kiln settings rows: not typing)
         if (only is { } shown) Section = shown;  // the shell's rail chose it
         else
         {

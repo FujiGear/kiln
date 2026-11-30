@@ -246,6 +246,22 @@ public sealed class BackTests
     }
 
     [Fact]
+    public void FocusThatLeftTheRailForAPageThatDoesNotReportItStepsToTheRailAgain()
+    {
+        // today's pages never report their focus: after Back moved it to the rail and the player went back into the page,
+        // the shell saw the rail lose it (KilnShell.Rail) and the next Back goes to the rail again instead of closing
+        var n = Opened(ShellSection.Keys);
+        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
+        n.LeftRail();  // the rail had not taken the asked focus yet: still on its way there
+        Assert.Equal(ShellZone.Rail, n.Zone);
+        Assert.True(n.TakeRailFocus());
+        n.RailFocused(ShellSection.Keys);
+        n.LeftRail();
+        Assert.Equal(ShellZone.Content, n.Zone);
+        Assert.Equal(ShellBackStep.ToRail, n.Back(false, false, true));
+    }
+
+    [Fact]
     public void BackDoesNothingWhileClosed() => Assert.Equal(ShellBackStep.None, new ShellNav().Back(true, true, true));
 
     [Fact]
