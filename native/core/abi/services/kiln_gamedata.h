@@ -15,6 +15,8 @@
  *  - SKILLS: keen::SkillTreeNode of the SkillTreeResource, id = the node id; also "item:<ability item>".
  *  - ITEMS: kiln.content's items, for the paths kiln.content's flat schema has not (config values, blob arrays):
  *    "impactValues.ManaCost", "uiValues[0].value", "sequences[0].triggeredBy".
+ *  - BALANCE: the one keen::BalancingTable already held by the world's BalancingRegistry, name = "Balance",
+ *    id = FNV of resource GUID 82706b40-61b1-4b8f-8b23-dcec6971bda1 (not a later asset override).
  *
  * Paths are the game's reflection: dotted field names, "[i]" for static / blob arrays, "[Type#k]" for the k-th
  * element of a variant array of that type ("[Type]" = #0), "[*]" for every element, and inside keen::impact::Configurations
@@ -56,6 +58,7 @@ enum {
     KILN_GD_PERKS = 5,
     KILN_GD_SKILLS = 6,
     KILN_GD_ITEMS = 7,
+    KILN_GD_BALANCE = 8,
 };
 
 /* KilnGdEntry.flags */

@@ -93,7 +93,7 @@ std::string status_json() {
     gjson secs = gjson::object();
     if (g_ready.load()) {
         std::lock_guard lock(store_mutex());
-        for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_ITEMS; ++s) {
+        for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_BALANCE; ++s) {
             const GRegistry& r = greg(s);
             secs[section_name(s)] = {{"available", r.available}, {"count", r.entries.size()}, {"changed", changed_entries(s, nullptr)},
                                      {"type", r.qtype}};
@@ -510,7 +510,9 @@ void gd_world_ready(uintptr_t world, uint32_t kind) {
     configs_build();
     g_ready.store(true);
     g_gen.fetch_add(1);
-    set_detail("ready");
+    // A missing balance table disables only that section; keep its specific discovery diagnostic in status.
+    set_detail(why.empty() ? "ready" : why);
+    if (!why.empty()) LOGW("gamedata: %s", why.c_str());
     const GRegistry& T = greg(KILN_GD_TEMPLATES);
     LOGI("gamedata ready (%s, through %s) in %.0f ms: %zu templates, %zu arsenals, %zu sub-sequences, %zu buffs, %zu perks, "
          "%zu skill nodes, %zu items",
@@ -532,7 +534,7 @@ void gd_world_reset() {
         std::lock_guard lock(store_mutex());
         changes_world_reset();
         clones_world_reset();
-        for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_ITEMS; ++s) greg(s).clear();
+        for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_BALANCE; ++s) greg(s).clear();
     }
     g_ready.store(false);
     set_detail("waiting for a world");

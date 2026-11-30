@@ -3078,7 +3078,7 @@
           "size": 56
         }
       },
-      "sha256": "36dac8ea5e2caa24e5c626803c2b5d70dc9b6a0ab3f980eccd3dc700b9045b65"
+      "sha256": "5990656271b0dd85ba16453af9ab4b12739d7c0091d37009f92ffc2ffa80e28d"
     },
     "native/core/abi/services/kiln_gameplay.h": {
       "function_macros": [],
@@ -11528,7 +11528,7 @@
     "src/services/kiln_eml_values.rs": "dcf5a3f4efc642a3ceb6e0daf67e61be8e4a07162091be18dced191e4fb836c6",
     "src/services/kiln_engine.rs": "37d16400af46fcb3866abc317887cd25cf0a79c49cc1b69b7beb6743011c65da",
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
-    "src/services/kiln_gamedata.rs": "360ad2a9d3415920e8811049fda81af8e695648887067c22ea4752b9f57df95c",
+    "src/services/kiln_gamedata.rs": "2dc93fadad64a43636269efa550de9f5c00c8b34855f696cef88c28700cc22ad",
     "src/services/kiln_gameplay.rs": "4261e7222fe5d807edda718ee9b8d513163ceaac17eab17b200d0b5dd8c8ae43",
     "src/services/kiln_gameplay_protect.rs": "ca4031a7459edc8bb94ed5a60bcfb2520be836deb07618c4ab0ad1e7d54147f1",
     "src/services/kiln_gate.rs": "1d9360b674cad67f27f6866a2ffeea18ed79e2fa4f48cf52018061991b97e7ad",

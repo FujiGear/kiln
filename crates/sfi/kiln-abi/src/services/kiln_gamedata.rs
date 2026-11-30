@@ -9,6 +9,7 @@ pub type KilnGdRevertFn = Option<unsafe extern "C" fn(*mut core::ffi::c_void, Ki
 pub const KILN_GAMEDATA_SERVICE: &[u8] = b"kiln.gamedata\0";
 pub const KILN_GAMEDATA_VERSION: u32 = 1;
 pub const KILN_GD_ARSENALS: i32 = 2;
+pub const KILN_GD_BALANCE: i32 = 8;
 pub const KILN_GD_BUFFS: i32 = 4;
 pub const KILN_GD_CLONE: i32 = 2;
 pub const KILN_GD_ITEMS: i32 = 7;

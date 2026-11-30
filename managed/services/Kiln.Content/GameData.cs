@@ -189,6 +189,8 @@ public enum GameDataSection
     Skills = 6,
     /// <summary>Items, for paths kiln.content's flat schema does not have (config values, lists).</summary>
     Items = 7,
+    /// <summary>The world's resident balancing table, by <c>Balance</c> or its resource GUID.</summary>
+    Balance = 8,
 }
 
 /// <summary>A call of a registered pack section (see <see cref="Content.RegisterSection"/>).</summary>
@@ -271,6 +273,8 @@ public static unsafe partial class Content
     /// <c>sequences[0].triggeredBy</c>. Same entries as <see cref="Items"/>.</summary>
     public static GameDataRegistry ItemData { get; } = new(GameDataSection.Items);
 
+    private static readonly GameDataRegistry BalanceData = new(GameDataSection.Balance);
+
     /// <summary>The kiln.gamedata registry of <paramref name="section"/>. Throws
     /// <see cref="ArgumentOutOfRangeException"/> for another value.</summary>
     public static GameDataRegistry GameData(GameDataSection section) => section switch
@@ -282,6 +286,7 @@ public static unsafe partial class Content
         GameDataSection.Perks => Perks,
         GameDataSection.Skills => Skills,
         GameDataSection.Items => ItemData,
+        GameDataSection.Balance => BalanceData,
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     };
 

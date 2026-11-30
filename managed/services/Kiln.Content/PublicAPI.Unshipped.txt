@@ -1,1 +1,2 @@
 #nullable enable
+Kiln.GameDataSection.Balance = 8 -> Kiln.GameDataSection
