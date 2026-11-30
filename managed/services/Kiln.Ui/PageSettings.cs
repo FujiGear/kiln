@@ -5,10 +5,10 @@
 //    (Kiln, Graphics) and "Mod settings" (each mod with settings, by name, in the scroll list), each row with its icon, name,
 //    setting count and its Modified / Needs restart badge; a row opens the owner's form;
 //  - an owner's form (route "owner:<id>"): "‹ Settings" back, the owner's name, its fields by section as visual pickers
-//    (toggle, slider with wheel steps and a typed value, drop-down, swatches, item slots, text), applied as they change (no Apply button), the
-//    mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo (the owner's last
-//    change) and Reset to defaults (asked first, kept locked values, undoable) pinned under it, and the inspector beside it
-//    (SettingsInspector.cs) explaining the field focused or pointed at.
+//    (toggle, slider with wheel steps and a typed value, drop-down, swatches, item slots, text), applied as they change (no
+//    Apply button), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo
+//    (the owner's last change) and Reset to defaults (asked first, kept locked values, undoable) pinned under it, and the
+//    inspector beside it (SettingsInspector.cs) explaining the field focused or pointed at.
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
