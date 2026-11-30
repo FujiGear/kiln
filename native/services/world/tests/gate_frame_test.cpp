@@ -169,6 +169,54 @@ void test_extra_frame_field_shared_backlog() {
 void target_entities(Fixture& f) { for (uint32_t e : {100u, 200u, 300u, UINT32_MAX}) f.world.spawn(e); }
 void ticks(Fixture& f, int n = 6) { for (int i = 0; i < n; ++i) f.tick(); }
 
+void test_ai_target_same_cell_backlog_order() {
+    Fixture f;
+    target_entities(f);
+    f.world.max_open = 1;
+    f.put(f.mod("filler"), GF::kScaleX, 12, 3);
+    f.g->turn(KILN_WORLD_SERVER, ++f.steps);  // fill the tracked queue without running its update
+    const auto& desc = f.b->desc();
+    auto apply = [&](uint32_t entity, int64_t value) {
+        const auto key = Creatures::key(entity, f.world.ents.at(entity).gen);
+        KilnGateBindWrite w{};
+        w.bind = KILN_GATE_BIND_ONCE, w.field = GF::kAiTarget, w.step = f.steps;
+        w.value = vi(value), w.source = ks("backlog order");
+        KilnGateBindEffect e{};
+        e.size = sizeof e, e.event = KILN_GATE_EFFECT_APPLY, e.flags = KILN_GATE_EFFECT_F_WRITE_SCALAR;
+        e.session = f.world.session, e.mod = ks("backlogged target"), e.expected = vi(0);
+        KilnGateResult out{};
+        out.size = sizeof out, out.outcome = KILN_GATE_APPLIED;
+        desc.owned_effect(desc.user, &key, &w, &e, &out);
+        return out;
+    };
+    apply(11, 100);
+    check(f.b->waiting() == 1 && f.world.target(11) == 0,
+          "test_ai_target_same_cell_backlog_order: older pair waits behind the full tracked queue");
+    f.world.in_writes = true;
+    const auto newer = apply(11, 200);
+    check(newer.outcome == KILN_GATE_APPLIED && f.b->waiting() == 2 && f.world.target(11) == 0 &&
+          f.world.target_now_writes == 0,
+          "test_ai_target_same_cell_backlog_order: a newer revision cannot run synchronously ahead of its backlogged cell");
+    apply(12, 300);
+    check(f.world.target(12) == 300 && f.world.target_now_writes == 1,
+          "test_ai_target_same_cell_backlog_order: unrelated cells retain synchronous pair writes");
+    f.world.in_writes = false;
+    f.world.step();
+    f.world.pre();
+    f.b->pre(++f.steps);
+    f.world.step();
+    check(f.world.target(11) == 100 && f.b->waiting() == 1,
+          "test_ai_target_same_cell_backlog_order: the older pair physically applies first");
+    f.world.pre();
+    f.b->pre(++f.steps);
+    f.world.step();
+    check(f.world.target(11) == 200 && f.b->waiting() == 0,
+          "test_ai_target_same_cell_backlog_order: the newer pair physically applies second");
+    f.world.pre();
+    check(f.b->inflight() == 0,
+          "test_ai_target_same_cell_backlog_order: ordered receipts release all tracked work");
+}
+
 void test_ai_target_field_contract() {
     Fixture f; target_entities(f); const auto m = f.mod("target-contract");
     KilnGateField field{}; field.size = sizeof field; KilnGateKey key{};
@@ -744,6 +792,7 @@ void test_gen0_burst_beside_the_gate() {
 }  // namespace
 
 int main() {
+    test_ai_target_same_cell_backlog_order();
     test_ai_target_field_contract();
     test_ai_target_pending_once_and_game_change();
     test_ai_target_equal_pin_and_timer_release();

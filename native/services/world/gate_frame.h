@@ -538,7 +538,16 @@ private:
         if (!p->work || out->outcome == KILN_GATE_REFUSED || out->outcome == KILN_GATE_DROPPED) return KILN_OK;
         if (no_memory)
             return refuse(out, KILN_GATE_REFUSED, "gate:refused: frame invalidation cannot queue memory work"), KILN_OK;
-        if (extra->write_now && extra->write_now(extra->user, p->work, out)) {
+        // A newer revision must not run ahead of this cell's work still waiting for tracked-queue room.
+        // Other cells keep their synchronous path; this cell joins the shared FIFO until its older work runs.
+        bool cell_waiting = false;
+        for (const Pending* waiting : backlog_)
+            if (waiting->field == p->field && waiting->key.kind == key->kind &&
+                waiting->key.a == key->a && waiting->key.b == key->b) {
+                cell_waiting = true;
+                break;
+            }
+        if (!cell_waiting && extra->write_now && extra->write_now(extra->user, p->work, out)) {
             writes_.fetch_add(1, std::memory_order_relaxed);
             return KILN_OK;
         }
