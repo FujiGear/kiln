@@ -904,6 +904,14 @@ void test_forget_failed_or_stale_has_no_effect() {
     world.flush();
     check(world.slot_entity(0) == 200 && world.notes.empty() && world.internal(false) == 0,
           "test_forget_failed_or_stale_has_no_effect: a forget of the old world never runs in the next");
+    Fixture receipt;
+    receipt.slot(0, 200);
+    receipt.forget({sheltered(200, {{1, 501}})});
+    receipt.apply();  // committed in the old world; the receipt waits for Pre
+    receipt.ops.world_changing(receipt.ops.user);
+    receipt.deliver();
+    check(receipt.forgot.empty() && receipt.notes.empty() && receipt.internal(false) == 0,
+          "test_forget_failed_or_stale_has_no_effect: no old-world forget callback after a world change before receipt");
     Fixture refused;
     refused.state_b = KILN_WORLD_WRITES_PENDING;
     refused.forget({sheltered(200, {{1, 501}})});

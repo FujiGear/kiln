@@ -1077,6 +1077,10 @@ class Backend {
     }
     // After the coordinated write: the notes of what applied, and the caller's result (outside the lock).
     void told(Work &w, uint32_t status, bool success) {
+        // A pair can have committed before the world's end while its receipt is still waiting for Pre. Its
+        // callback belongs to that world, just like its claims and notes; never deliver it into the next one.
+        if (w.epoch != epoch_.load(std::memory_order_acquire))
+            return;
         const auto entity = static_cast<uint32_t>(w.key.a);
         if (success && h_.note)
             for (const auto &n : w.notes)
