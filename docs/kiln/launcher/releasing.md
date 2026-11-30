@@ -755,7 +755,7 @@ publishing status.
 | `launcher-deb` | optional | Kiln Launcher (Linux .deb) | the Nexus build's .deb, `nexus/README.txt` (the page description offers it) |
 | `runtime` | optional | Kiln runtime (manual install) | the runtime bundle unpacked in `kiln-runtime-<v>/` (never the zip, below), kilnctl, kilnctl.exe, the Nexus `INSTALL-RUNTIME.txt` (`tools/release/templates/INSTALL-RUNTIME-nexus.txt`, its commands on the folder), the systemd units |
 | `server` | optional | Kiln server pack | `runtime/kiln-server-<v>.zip` itself, not wrapped in another zip (it is the archive owners unzip into the server folder); skipped for a release folder without it, refused with `--only server` |
-| `sdk` | optional | Kiln SDK (mod authors) | the nupkgs, kiln, kiln.exe, the vsix, `nexus/README.txt` |
+| `sdk` | optional | Kiln SDK (mod authors) | the nupkgs, kiln, kiln.exe, the vsix, kiln debug's Windows helper as `tools/debug-inspect/` (unpacked from `sdk/`, never `kiln-debug-inspect-<v>.zip`), `nexus/README.txt`; never `kiln-mcp-data-<v>.zip` (below) |
 
 - **The launchers are always the Nexus build** (no self-update; "The two builds"). A release folder without nexus/ is
   refused for the launcher and SDK kinds. The zips carry `nexus/README.txt` (no self-update; new versions from the
@@ -787,7 +787,11 @@ publishing status.
   `System.Formats.Tar.dll`) or by its first bytes under any other name (zip, 7z, rar, gzip, xz, bzip2, zstd, cab, lz4,
   tar). `.nupkg` and `.vsix` are zips Nexus takes (the SDK file has always carried them and is available), and the
   launcher's `.deb`, setup `.exe` and AppImage are fine too, so none of them counts. The server pack is the archive
-  itself and goes up as it is (its entries are checked the same way).
+  itself and goes up as it is (its entries are checked the same way). The SDK file (0.2.0-dev.32's was refused for
+  the two zips in `sdk/`) carries kiln debug's helper as the folder its zip is made from, `sdk/tools/debug-inspect/`,
+  where `kiln` looks next to itself, and leaves `kiln-mcp-data-<v>.zip` out: `kiln mcp` downloads it from frostdev.io
+  into the data folder's cache on first use ([mcp.md](../modding/mcp.md)); GitHub and frostdev.io keep both zips. An
+  `sdk/` with the helper's zip but not its folder is refused.
 - Uploads up to 100 MiB go in one part with their MD5 (`md5` in `POST /uploads`, `Content-MD5` on the `PUT`); larger
   ones use `POST /uploads/multipart` (S3 parts, their ETags, `CompleteMultipartUpload`). Then `finalise`, and the
   upload is polled until it is `available`.
@@ -810,7 +814,8 @@ publishing status.
   launchers' new versions only, a folder without nexus/ refused, the server pack uploaded as it is; the runtime file
   with the bundle as a folder that matches its manifest, no nested archive, a runtime zip that breaks its manifest
   refused, a zip with an archive inside never uploaded, also one renamed, no runtime file with a kilnctl that takes
-  only the zip).
+  only the zip; the SDK file with the debug helper's folder and without the two zips, the helper's zip without its
+  folder refused).
   `python3 -I tools/release/test_serverpack.py`: the server pack builder (only the server components, no .exe file, an
   .exe it has no rule for stopping the build, manifest paths and bytes, deterministic, safe names, tampered or unlisted
   files refused), also against the published dev.17 runtime zip when it is there (`KILN_SERVERPACK_RUNTIME`).
