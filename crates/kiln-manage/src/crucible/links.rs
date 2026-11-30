@@ -220,11 +220,12 @@ pub fn register(exe: &Path) -> Result<bool> {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
     crate::util::write_atomic(&file, entry.as_bytes())?;
+    // programs of the host: without the AppImage's libraries (update-desktop-database is GLib's; kiln#164)
     if let Some(db) = crate::util::which("update-desktop-database") {
-        let _ = std::process::Command::new(db).arg(file.parent().unwrap_or(&data)).output();
+        let _ = crate::hostenv::command(db).arg(file.parent().unwrap_or(&data)).output();
     }
     if let Some(x) = crate::util::which("xdg-mime") {
-        let _ = std::process::Command::new(x).args(["default", DESKTOP_ID, MIME]).output();
+        let _ = crate::hostenv::command(x).args(["default", DESKTOP_ID, MIME]).output();
     }
     Ok(true)
 }
