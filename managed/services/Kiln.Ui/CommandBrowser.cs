@@ -114,10 +114,10 @@ internal sealed class PendingCommandUse
 
 internal static class CommandBrowser
 {
+    internal static readonly PendingCommandUse Pending = new();
     internal static readonly CommandBrowserModel Model = new() { ConnectionChanged = () => {
         CommandIndexNetwork.Clear(); Pending.Clear(); _mod = _selected = null;
     } };
-    internal static readonly PendingCommandUse Pending = new();
     internal static Func<string, bool> CopyText = ClipboardText.Set;
     private static string _search = "";
     private static string? _mod, _selected;
