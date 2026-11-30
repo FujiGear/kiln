@@ -641,6 +641,17 @@ enum: Home, Elsewhere
 - `To { get; } -> WorldPosition` — Where the teleport put him.
 - `Villager { get; } -> Villager` — The villager.
 
+## VillagerHoldUnreachableEvent `upcoming` — A villager's walks to his `Villager.HoldAt` spot repeatedly ended where he stood, still off the spot.
+- `At { get; } -> WorldPosition` — Where he stands when Kiln posts the event.
+- `Attempts { get; } -> int` — The consecutive failed attempts that triggered this event (currently 3), not every GoTo a renewing mod sent.
+- `Owner { get; } -> ModInfo?` — The mod whose hold it is (null: none, Kiln's own).
+- `Reason { get; } -> VillagerHoldUnreachableReason` — The ground-ray classification after repeated failed walks; NoPath is also the fallback when the ray cannot answer.
+- `Spot { get; } -> WorldPosition` — The requested hold spot, not the villager's current position.
+- `Villager { get; } -> Villager` — The villager whose hold is still active.
+
+## VillagerHoldUnreachableReason `upcoming` — Why a held villager's spot appears unreachable, after repeated walks ended without progress.
+enum: NoGround, InsideGround, NoPath
+
 ## VillagerRanges `0.2.30` — A villager's ranges, in metres.
 - `VillagerRanges(double Bed, double Work)`
 - `Bed { get; init; } -> double` — How far from its home its bed may be: the game's bed upkeep frees a bed farther away, and `Survivors.AssignBed`...

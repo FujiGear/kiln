@@ -685,6 +685,7 @@ v.HoldAt(stationSpot, TimeSpan.FromSeconds(90));        // walk there and wait t
 bool held = v.IsHeld;                                  // a HoldAt or a Follow runs
 v.Release();                                           // the game decides for it again, where it stands
 [Subscribe] void OnMoved(VillagerHoldMovedEvent e) { } // since 0.2.0-dev.32: the game teleported a held villager off his spot
+[Subscribe] void OnUnreachable(VillagerHoldUnreachableEvent e) { } // since 0.2.0-dev.32.2: repeated walks ended without progress
 VillagerRanges? r = v.Ranges;                          // its bed and work radius (50 m and 8 m for the vanilla villagers)
 v.SetRanges(bed: 120, work: 30);                       // this villager's only; the calling mod's layer
 
@@ -755,10 +756,11 @@ until `Release`) Kiln keeps the villager at the spot, and **its home stays where
 
 What stays the game's: it arrives within about 2 to 3 m of the point (its walk's arrival radius, not Kiln's), on the
 nearest place its path grid reaches (a point inside a wall or between floors can end on the floor above: aim at open
-floor a step from the station). A spot with no walkable ground near it (in the air, inside rock) ends each walk at once
-where he stands, so he stays put while Kiln sends the GoTo again every 4 s, with no event (no teleport took him
-anywhere): put the spot on the ground, `Queries.GroundBelow` and `Queries.FindPath` say where; water, a player's building cursor and dialogue still interrupt it; a neighbour's call
-to chat still takes it a moment (then Kiln sends it back). **The way home:** the game teleports a villager home and lets
+floor a step from the station). A spot with no walkable ground near it (in the air, inside rock) can end each walk at
+once where he stands, so he stays put while Kiln sends the GoTo again every 4 s. Since 0.2.0-dev.32.2 this raises
+`VillagerHoldUnreachableEvent` after repeated failures (below); no teleport is needed. Put the spot on open ground:
+`Queries.GroundBelow` can help find it. Water, a player's building cursor and dialogue still interrupt him; a neighbour's
+call to chat still takes him a moment (then Kiln sends him back). **The way home:** the game teleports a villager home and lets
 it roam once it is farther from home than its template's larger radius + 1 m (`ActiveNpcStateSaved.spawnPosition`;
 51 m for the vanilla villagers, static RE: the FSM wrapper, docs/re/creatures.md §18). For a spot out there `HoldAt`
 widens that leash for this villager while the hold lasts, as `Follow` and `Stay` do: his bed radius, in a layer of
@@ -794,6 +796,62 @@ void OnMoved(VillagerHoldMovedEvent e)
     if (e.Owner?.Id != Info.Id) return;                       // another mod's hold
     Log.Info($"{e.Villager}: moved {e.Reason} ({e.From} -> {e.To}); Kiln takes him back to {e.Spot}");
     // e.Return = false;                                      // or: let him walk back; e.Villager.Release() to let go
+}
+```
+
+#### A spot he cannot reach (Since 0.2.0-dev.32.2)
+
+**`VillagerHoldUnreachableEvent`** tells the holding mod that repeated walks to its spot ended where the villager stood.
+It is a notification, not a command failure: **the hold stays active**, its GoTo retries continue, and Kiln does not
+release or teleport him because of this event. Living Legends, for example, can mark that station unavailable and
+release its worker, choose another spot with `HoldAt`, or leave the hold alone so a later terrain change can help.
+
+| Property | Meaning |
+|---|---|
+| `Villager` | The held villager. |
+| `Spot` | The requested hold spot. |
+| `At` | Where he stands when Kiln posts the event. |
+| `Owner` | The holding mod's `ModInfo`; null for a hold without a mod. All subscribers see the event, so filter this. |
+| `Reason` | `VillagerHoldUnreachableReason`: `NoGround`, `InsideGround` or `NoPath`, classified by the ground ray below. |
+| `Attempts` | Consecutive stalled attempts that triggered the event (currently 3), not every GoTo a renewing mod sent. |
+
+An observation window starts with a GoTo Kiln sends while he is off the spot, unless he is in Start, Invalid, dialogue,
+water or building-cursor avoidance. After at least 4 s, the attempt counts as stalled if he is Idle or DecideTask,
+still more than `Villagers.HoldRadius` (4 m, full 3D distance) off the spot and less than 1 m from where the attempt
+started. A walk still in Roam is left alone, however long it takes. Movement of at least 1 m resets the stall count.
+Any other state at judgement drops that window unjudged (an interruption took the GoTo); an observed teleport resets
+the stalls and window. With uninterrupted retries, three stalled attempts normally take about 12 s. Frequent renewals
+can add a look's delay between windows, but do not restart a window already open or prevent the event.
+
+Only after three stalls does Kiln cast a voxel ray from **2 m above the spot down 6 m** (to 4 m below it):
+
+- **`NoGround`**: the loaded ray was clear, with no surface in that segment (a spot in the air).
+- **`InsideGround`**: the first hit was more than 0.5 m above the spot (inside rock, a wall, or insufficient headroom).
+- **`NoPath`**: another hit, or no answer from the query (unavailable service, unloaded area, refusal or exception).
+  This is the fallback after failed walks, **not** a separate path-search result or proof that no route can ever exist.
+
+A spent ray budget (`BudgetExceeded` or `FrameBudget`) is retried at the next once-a-second look, at most three ray
+attempts in total, then falls back to `NoPath`. Otherwise there is just one ray, never a ray per tick or per resend.
+Kiln does not call `FindPath` or spawn a helper. The ray sees terrain and building voxels, not props or creatures.
+**The game's ray response when starting deep inside solid rock is not verified**: a deeply buried spot may be reported
+as `NoGround` rather than `InsideGround`. The failed-walk event still comes; treat the reason as a diagnostic hint,
+not a guarantee that the proposed replacement spot is safe.
+
+The event is posted on the **server's tick thread**, only once for that spot until he reaches it or the spot changes.
+Reaching means within 4 m of the spot (or of Kiln's accepted return-teleport landing), observed by Kiln's hold pump.
+Renewing `HoldAt` at the same spot (less than 0.5 m away, the existing renewal tolerance) preserves the observation and
+notification state. `Release` followed by a new `HoldAt` is a new hold. Expiry, despawn, world stop and mod unload discard
+the observation with the hold. A villager who stays in Roam is not counted as stalled here; the game's unstuck teleports
+use `VillagerHoldMovedEvent` above. That event's `Return` switch does not exist on `VillagerHoldUnreachableEvent`.
+
+```csharp
+[Subscribe]
+void OnUnreachable(VillagerHoldUnreachableEvent e)
+{
+    if (e.Owner?.Id != Info.Id) return;  // never change another mod's hold
+    Log.Warn($"{e.Villager}: cannot reach station at {e.Spot} from {e.At}: {e.Reason} after {e.Attempts} attempts");
+    e.Villager.Release();               // this mod's policy; the event itself does not release him
+    // Or give him another HoldAt at a different, open-ground spot, or take no action.
 }
 ```
 

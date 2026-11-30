@@ -1348,8 +1348,13 @@ of 51 m: Kiln's own layer reads 256 m). The leash was not what took him home. Wh
   ~789 there), so the summoned villager fell to the ground and the spot (his home + 5, 0, +5) hung 46 m up in the air.
   fix-hold-walk's lab replayed it: every GoTo Kiln sent (1 + one every 4 s) took him into Roam for about a second and
   the walk ended where he stood (the nearest node), `TeleportCount` never changed (no unstuck step: a walk that arrives
-  resets it), so no event. On the ground beside him the same villager walked 8.1 m to a spot the game's path search
-  reaches, in 4 s, and stayed (out/fix-hold-walk/lab/run1).
+  resets it), so no event in that build. On the ground beside him the same villager walked 8.1 m to a spot the game's
+  path search reaches, in 4 s, and stayed (out/fix-hold-walk/lab/run1). Since 0.2.0-dev.32.2, Kiln observes the failed
+  walks too: three consecutive attempts, each observed for at least 4 s, ending Idle or DecideTask still off the spot
+  and less than 1 m from their starts, post `VillagerHoldUnreachableEvent` once for that spot. One ground ray after
+  the stalls supplies a reason (`NoGround`, `InsideGround`, or `NoPath` as the fallback; no separate path query or
+  helper spawn). The hold stays and the mod decides what to do; reaching the spot or changing it arms the event again
+  (npcs.md "A spot he cannot reach").
 
 **FinishTask's teleport (the same reading).** `ActiveNpcStateSaved.teleportPositionAfterFinishing` (`+0x18`, a
 `WorldPosition`) is written by the Sleep state alone (`0x1fe02d`: where he stood when he got into bed, before the teleport
