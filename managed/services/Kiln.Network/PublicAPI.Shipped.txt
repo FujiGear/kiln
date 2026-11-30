@@ -9,6 +9,31 @@ Kiln.ConfigSyncedEvent.Restored.get -> bool
 Kiln.DirHash
 Kiln.DirHashException
 Kiln.DirHashException.DirHashException(string! message) -> void
+Kiln.GateRequestEvent
+Kiln.GateRequestEvent.Accept() -> void
+Kiln.GateRequestEvent.AcceptedBy.get -> string?
+Kiln.GateRequestEvent.Arguments.get -> string?
+Kiln.GateRequestEvent.Field.get -> string!
+Kiln.GateRequestEvent.Key.get -> string!
+Kiln.GateRequestEvent.Kind.get -> Kiln.GateRequestKind
+Kiln.GateRequestEvent.Mod.get -> string!
+Kiln.GateRequestEvent.Op.get -> Kiln.GateRequestOp
+Kiln.GateRequestEvent.Player.get -> Kiln.EntityId
+Kiln.GateRequestEvent.Ref.get -> string!
+Kiln.GateRequestEvent.Refusal.get -> string?
+Kiln.GateRequestEvent.Refuse(string! reason) -> void
+Kiln.GateRequestEvent.Registry.get -> string!
+Kiln.GateRequestEvent.Sender.get -> Kiln.NetPeer!
+Kiln.GateRequestEvent.Source.get -> string!
+Kiln.GateRequestEvent.TargetsSender.get -> bool
+Kiln.GateRequestEvent.Value.get -> object?
+Kiln.GateRequestKind
+Kiln.GateRequestKind.Action = 2 -> Kiln.GateRequestKind
+Kiln.GateRequestKind.Once = 1 -> Kiln.GateRequestKind
+Kiln.GateRequestOp
+Kiln.GateRequestOp.Add = 1 -> Kiln.GateRequestOp
+Kiln.GateRequestOp.Mul = 2 -> Kiln.GateRequestOp
+Kiln.GateRequestOp.Set = 0 -> Kiln.GateRequestOp
 Kiln.INetMessage<TSelf>
 Kiln.INetMessage<TSelf>.Decode(ref Kiln.NetReader r) -> TSelf
 Kiln.INetMessage<TSelf>.Encode(Kiln.NetWriter! w) -> void
@@ -246,6 +271,8 @@ Kiln.NetworkConfig.Modpack.init -> void
 Kiln.NetworkConfig.NetworkConfig() -> void
 Kiln.NetworkConfig.OptionalMods.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.NetworkConfig.OptionalMods.init -> void
+Kiln.NetworkConfig.ReplaySync.get -> bool
+Kiln.NetworkConfig.ReplaySync.init -> void
 Kiln.NetworkConfig.RequireKiln.get -> bool
 Kiln.NetworkConfig.RequireKiln.init -> void
 Kiln.NetworkConfig.ServerId.get -> string?
@@ -443,6 +470,7 @@ Kiln.SyncSettings.SendConfigs.set -> void
 Kiln.SyncSettings.SendContent.get -> bool
 Kiln.SyncSettings.SendContent.set -> void
 Kiln.SyncSettings.SyncSettings() -> void
+[KILNX001]static Kiln.Network.LabStandIn(Kiln.NetPeer! labPeer, Kiln.EntityId player) -> void
 [KILNX002]Kiln.GuardOutcome
 [KILNX002]Kiln.GuardOutcome.Protected = 0 -> Kiln.GuardOutcome
 [KILNX002]Kiln.GuardOutcome.UnprotectedFailed = 1 -> Kiln.GuardOutcome
@@ -519,6 +547,8 @@ static Kiln.Network.Peers.get -> System.Collections.Generic.IReadOnlyList<Kiln.N
 static Kiln.Network.RefreshRequired() -> void
 static Kiln.Network.Rejected -> System.Action<string!, System.Collections.Generic.IReadOnlyList<string!>!>?
 static Kiln.Network.ReloadConfig() -> void
+static Kiln.Network.ReplaySync.get -> bool
+static Kiln.Network.ReplaySync.set -> void
 static Kiln.Network.Server.get -> Kiln.NetPeer?
 static Kiln.Network.ServerAdvert.get -> Kiln.NetServerAdvert?
 static Kiln.Network.ServerHasKiln.get -> bool

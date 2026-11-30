@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.ImpactStartingEvent.Cancel() -> void
