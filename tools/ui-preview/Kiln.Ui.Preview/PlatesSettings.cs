@@ -26,8 +26,16 @@ internal static unsafe class PlatesSettings
     // ---- the mock's settings (settings.js), as the mods would declare them ----
 
     public enum PinPriority { NearestAltar, HighestLevel, PinnedAltar }
-    public enum CompassColour { Gold, Frost, Heather, Leaf }
-    public enum Offering { Spark, Ember, Amber, Shroudlight }
+    // plate 16's swatches and item slots (lane C6): the mock's marker colours (ui.js colors) and offerings (ui.js items: the
+    // game's Spark, Resin, Amber and Shroud Core, by their debug names in the catalog Kiln ships)
+    public enum CompassColour { [Swatch("#F5C558")] Gold, [Swatch("#93CDDB")] Frost, [Swatch("#BE9CDB")] Heather, [Swatch("#A5C890")] Leaf }
+    public enum Offering
+    {
+        [ItemIcon("Material_T1_Flame_Essence_Spark")] Spark,
+        [ItemIcon("Material_T1_Resin")] Resin,
+        [ItemIcon("Material_T2_Amber")] Amber,
+        [ItemIcon("Material_T1_Fog_Core01_ShroudCore")] ShroudCore,
+    }
 
     public sealed class AltarMap
     {
@@ -35,7 +43,7 @@ internal static unsafe class PlatesSettings
         public bool ShowAltarPins { get; set; } = true;
 
         [Comment("Choose how far from a Flame Altar its compass pin remains visible. The ledger reads this distance when the game starts.")]
-        [Range(40, 240, 10), RequiresRestart]
+        [Range(40, 240, 10, Unit = "m"), RequiresRestart]
         public int TrackingRadius { get; set; } = 160;
 
         [Comment("Choose which pin takes priority when more than one altar is in range.")]
@@ -159,7 +167,32 @@ internal static unsafe class PlatesSettings
             Status = () => "Nearby lanterns · " + _relit,
         });
         SettingsOwners.GraphicsListed = true;  // the shim has no graphics tools: list Graphics as a game client does
+        ItemPictures(r);
         if (r.MockDir.Length == 0) r.Notes.Add("the mock's folder is not here: the fixture mods have no icons of their own");
+    }
+
+    // The offerings' slots: the game reads item icons from its own resources, which the shim has not; the mock's pictures of
+    // the same items (its private folder: game art, read here, never copied into the tree) stand in, as the mods' icons do.
+    // Without the mock the slots stay empty.
+    private static readonly Dictionary<uint, UiImage?> Pictures = [];
+
+    private static void ItemPictures(PlateRun r)
+    {
+        Pictures.Clear();  // a plate's own pictures (the run disposes them with the plate)
+        var files = new Dictionary<uint, string>
+        {
+            [1536371128] = "spark.png", [4109728689] = "resin.png", [1862351329] = "amber.png", [1528590138] = "core.png",
+        };
+        SettingItems.Picture = id =>
+        {
+            if (Pictures.TryGetValue(id.Value, out var known)) return known;
+            var file = r.MockDir.Length > 0 && files.TryGetValue(id.Value, out var name) ? Path.Combine(r.MockDir, "private", name) : null;
+            var image = file is not null && File.Exists(file) ? Ui.LoadImage(file) : null;
+            if (image is not null) r.Owned.Add(image);
+            Pictures[id.Value] = image;
+            return image;
+        };
+        if (r.MockDir.Length == 0) r.Notes.Add("the mock's folder is not here: the offerings' item slots are empty");
     }
 
     internal static void Scene(PlateRun r, string? owner, string? inspected)

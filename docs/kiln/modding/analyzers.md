@@ -936,8 +936,10 @@ guide: [registries/README.md](registries/README.md).
 Kiln.Ui: `UiGameLook` (tokens, the one UI scale, the game's UI art by field name, the game's UI sounds), `UiTokens`,
 `UiTokenOverride`, `UiDraw.TokenOverride`, `UiDraw.TokenLook`, `UiDraw.NineSlice`, `UiDraw.NineSliceImage`,
 `UiDraw.StyledText`, the type styles `GameTextStyle.UiScreenTitle` to `GameTextStyle.UiPlaceholder` and
-`UiFont.GameItalic` / `GameBoldItalic`. They are `[Experimental("KILNX033")]` while the rebuild lands (mod icons and the
-widget set carry the same id): names and token sets can still change.
+`UiFont.GameItalic` / `GameBoldItalic`. They are `[Experimental("KILNX033")]` while the rebuild lands (mod icons, the
+widget set and the typed configs' display tags for the Settings form, `[Swatch]`, `[ItemIcon]` and `RangeAttribute.Unit`
+([config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)), carry the same id): names and token sets can
+still change.
 
 **Since when.** 0.2.0-dev.32.2.
 

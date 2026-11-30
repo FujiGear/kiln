@@ -12,7 +12,8 @@ namespace Kiln;
 /// <summary>What the inspector says about a field, as words (no drawing).</summary>
 internal static class SettingsFacts
 {
-    /// <summary>The VALUE pairs: Current, Default, then Range and Increment (a slider) or Choices.</summary>
+    /// <summary>The VALUE pairs: Current, Default, then Range and Increment (a slider) or Choices (in words; a swatch or item
+    /// setting's choices are drawn as their tiles instead: <see cref="SettingsInspector"/>).</summary>
     public static IReadOnlyList<(string Key, string Value)> Value(SettingField f, object? shown)
     {
         var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), SettingsText.Value(f, shown)) };
@@ -22,6 +23,8 @@ internal static class SettingsFacts
             case SettingControl.Slider:
                 pairs.Add((KilnText.T("settingspage.inspector.range"), SettingsText.Range(f)));
                 if (f.Step > 0) pairs.Add((KilnText.T("settingspage.inspector.increment"), SettingsText.Number(f, f.Step)));
+                break;
+            case SettingControl.Choice when f.Visual != SettingVisual.None:
                 break;
             case SettingControl.Choice:
             case SettingControl.Toggle:
@@ -136,6 +139,7 @@ internal sealed class SettingsInspector
         SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.value"), s);
         y = cy + 12 * s;
         foreach (var (k, v) in SettingsFacts.Value(f, shown)) y = Pair(ui, t, k, v, x0, x1, y, s);
+        if (f.Kind == SettingControl.Choice && f.Visual != SettingVisual.None) y = VisualChoices(ui, t, f, shown, x0, x1, y, s);
         cy = y + 34 * s;
         SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.scope"), s);
         y = cy + 12 * s;
@@ -203,6 +207,36 @@ internal sealed class SettingsInspector
     }
 
     private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    // A swatch or item setting's choices (lane C6), as the form draws them: "Choices", then one line each, its tile (the
+    // swatch's colour or the item's icon in a slot, the chosen one outlined in gold) and its name (the chosen one in ink).
+    // Passive: no focus stops. Answers where it ends.
+    private static float VisualChoices(UiDraw ui, UiTokens t, SettingField f, object? shown, float x0, float x1, float y, float s)
+    {
+        Centred(ui, t, x0, y + 21 * s, KilnText.T("settingspage.inspector.choices"), GameTextStyle.UiControl, UiToken.Sub, s);
+        y += 42 * s;
+        var chosen = f.ChoiceIndex(shown);
+        const float tile = 26, line = 36;
+        for (var i = 0; i < f.Choices.Count; i++)
+        {
+            var c = f.Choices[i];
+            float ty0 = y + (line - tile) / 2 * s, ty1 = ty0 + tile * s, tx1 = x0 + tile * s;
+            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, t[UiToken.Field]);
+            if (c.Swatch is { } colour) ui.DrawRect(UiLayer.Window, x0 + 4 * s, ty0 + 4 * s, tx1 - 4 * s, ty1 - 4 * s, colour);
+            else if (SettingItems.Picture(c.Item) is { } picture)
+            {
+                SettingsDraw.MoveTo(ui, x0 + 2 * s, ty0 + 2 * s);
+                ui.Image(picture, (tile - 4) * s, (tile - 4) * s);
+            }
+            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, i == chosen ? t[UiToken.Gold] : c.Rarity ?? t[UiToken.FieldEdge], 0,
+                Math.Max(1, MathF.Round((i == chosen ? 2 : 1) * s)));
+            Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, SettingsDraw.Fit(ui, c.Label, GameTextStyle.UiControl, x1 - x0 - (tile + 12) * s),
+                GameTextStyle.UiControl, i == chosen ? UiToken.Ink : UiToken.Sub, s);
+            y += line * s;
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + 5 * s, x1, y + 6 * s, t[UiToken.Rule].WithAlpha(102));
+        return y + 6 * s;
+    }
 
     // a key / value pair over a hairline, 42 units (the value right-aligned, wrapped to 70 % of the width when long); answers
     // where it ends
