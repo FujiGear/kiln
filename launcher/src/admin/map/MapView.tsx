@@ -21,7 +21,7 @@ import type { PickedSpot } from "../pick/spot";
 import type { Place } from "../api/creatures-admin";
 import { useProtectFeatures, type Base, type Team } from "../api/protect-admin";
 import { hostHasFeature, useHostOp } from "../catalog";
-import { ZoneKindTiles, useZoneEffects } from "../pages/zones/ZoneKinds";
+import { SAFE_FX_NEW, ZoneKindTiles, useZoneEffects } from "../pages/zones/ZoneKinds";
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import "./map.css";
@@ -704,7 +704,8 @@ function ZonePresetForm({ initial, onSave, onCancel, onRadius, onMore }: {
   const [name, setName] = useState(initial);
   const [radius, setRadius] = useDraftRadiusText("30");
   const [kind, setKind] = useState<ZoneKind | null>(null);
-  const [fx, setFx] = useState({ heal: true, calm: true });
+  // a new zone: healing starts off, enemies kept off (SAFE_FX_NEW)
+  const [fx, setFx] = useState(SAFE_FX_NEW);
   const [deny, setDeny] = useState<string[]>(DEFAULT_DENY);
   const effects = useZoneEffects();
   useEffect(() => { setDraftLook(kind === "pvp" || kind === "safe" ? kind : null); }, [kind]);
