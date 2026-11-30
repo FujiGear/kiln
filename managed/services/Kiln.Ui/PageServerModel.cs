@@ -146,13 +146,13 @@ internal static class ServerModel
         return plus > 0 ? version[..plus] : version;
     }
 
-    /// <summary>The players of a hosted world: this game first ("Host", local), then the others by name.</summary>
+    /// <summary>The players of a hosted world: this game first ("Host", local), then the others as they joined.</summary>
     public static IReadOnlyList<ServerPlayerRow> Players(ServerFacts f)
     {
         if (!f.ServerRole) return [];
         var rows = new List<ServerPlayerRow>();
-        foreach (var p in f.Peers.Where(p => p.State is not (NetPeerState.Closed or NetPeerState.Rejected)).OrderBy(p => p.Self ? 0 : 1)
-                     .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+        // the host first, then the others in the order they joined (Network.Peers' order)
+        foreach (var p in f.Peers.Where(p => p.State is not (NetPeerState.Closed or NetPeerState.Rejected)).OrderBy(p => p.Self ? 0 : 1))
         {
             var name = string.IsNullOrWhiteSpace(p.Name) ? KilnText.T("serverpage.someone") : p.Name.Trim();
             var role = p.Self ? KilnText.T("serverpage.role.host")

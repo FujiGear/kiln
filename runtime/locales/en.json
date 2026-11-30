@@ -47,6 +47,12 @@
     },
     "warnings": "Warnings",
     "mods": "Server mods",
+    "sync_caption": "Mod sync",
+    "menus": {
+      "caption": "Server menus",
+      "text": "This server offers menus of its own (its shroudlink addon).",
+      "open": "Open server menus"
+    },
     "sync": {
       "hosting": "Hosting",
       "vanilla": "No Kiln",
@@ -697,18 +703,12 @@
       "keyboard": "Keyboard",
       "controller": "Controller"
     },
-    "clashes": {
-      "one": "{count} shared key",
-      "other": "{count} shared keys"
-    },
     "shared": "Shared binding",
     "unbound": "Unbound",
     "listening": "Listening…",
     "pause_menu": "Pause menu",
     "foot": {
-      "idle": "Select a binding to change it.",
-      "listening_keys": "Press a key, a mouse button or the wheel. Esc cancels.",
-      "listening_pad": "Press a controller button, or hold LB, RB, LT or RT for a combination. B cancels."
+      "idle": "Select a binding to change it."
     },
     "hint": {
       "cancel": "Cancel",

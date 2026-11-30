@@ -50,6 +50,20 @@ internal sealed class PageKeys : IKilnPage
         _clashes = KeysModel.Clashes(_groups);
     }
 
+    /// <summary>Tests and the preview: the bindings read again now.</summary>
+    internal void RefreshForTests()
+    {
+        _builtCount = -1;
+        Refresh();
+    }
+
+    /// <summary>Tests and the preview: an action of the page by its binding's id.</summary>
+    internal KeyAction? Action(string id)
+    {
+        Refresh();
+        return Find(id);
+    }
+
     private KeyAction? Find(string? id)
     {
         if (id is null) return null;
@@ -233,20 +247,18 @@ internal sealed class PageKeys : IKilnPage
     private void DrawBook(SystemDraw d, PageRect b)
     {
         var ui = d.Ui;
-        var clashCount = _clashes.Values.Sum(l => l.Count);
         d.At(b.X, b.Y);
         ui.PlaceNextWidget(b.X, b.Y, b.Right, b.Bottom);
         if (!ui.BeginGamePanel("##kiln.keys.book", UiPanelStyle.Book)) return;
         try
         {
-            var headBottom = d.Head(b, KilnText.T("keyspage.title"),
-                clashCount > 0 ? KilnText.Plural("keyspage.clashes", _clashes.Count) : null, clashCount > 0 ? UiTone.Warn : null);
+            var headBottom = d.Head(b, KilnText.T("keyspage.title"), null);
             var footH = d.U(58);
             var footTop = b.Bottom - footH;
             Body(d, new PageRect(b.X + d.U(1), headBottom, b.Width - d.U(2), Math.Max(d.U(40), footTop - headBottom)));
             d.Rule(b.X + d.U(30), b.Right - d.U(30), footTop, UiToken.Rule, 0.8f);
-            var foot = Capture.Armed ? KilnText.T(Capture.Device == KeyDevice.Keyboard ? "keyspage.foot.listening_keys" : "keyspage.foot.listening_pad")
-                                     : KilnText.T("keyspage.foot.idle");
+            // the foot's line (the inspector and the hint bar say what a capture waits for)
+            var foot = KilnText.T("keyspage.foot.idle");
             var (_, fh) = d.Measure(foot, GameTextStyle.UiSecondary, 17);
             d.Text(b.X + d.U(30), footTop + (footH - fh) / 2, foot, GameTextStyle.UiSecondary, 17, UiToken.Muted);
         }
@@ -270,7 +282,7 @@ internal sealed class PageKeys : IKilnPage
             float x0 = c.WindowX + d.U(31), x1 = c.WindowX + c.WindowWidth - d.U(31);
             var y = d.Divider(x0, x1, top, KilnText.T("keyspage.caption")) - d.U(4);
             // the column heads (style.css .bindrow.columns: 40 units, muted capitals)
-            var (ctrl0, ctrl1, key0, key1) = Columns(d, x1);
+            var (ctrl0, ctrl1, key0, key1) = Columns(d, x0, x1);
             var (_, hh) = d.Measure("A", GameTextStyle.UiCaption, 14);
             var hy = y + (d.U(40) - hh) / 2;
             d.Text(x0 + d.U(10), hy, KilnText.T("keyspage.col.action").ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 14, UiToken.Muted);
@@ -283,12 +295,12 @@ internal sealed class PageKeys : IKilnPage
             var first = true;
             foreach (var g in _groups)
             {
-                // the owner's caption (style.css .groupcap: 20 units over, 7 under)
-                y += d.U(20);
+                // the owner's caption (style.css .groupcap: 20 units over, 7 under, on its 1.26 line)
+                y += d.U(26);
                 var cap = g.Name.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
                 var (_, ch) = d.Measure(cap, GameTextStyle.UiCaption, 16);
                 if (y + ch > view0 && y < view1) d.Text(x0, y, d.Fit(cap, GameTextStyle.UiCaption, 16, x1 - x0), GameTextStyle.UiCaption, 16, UiToken.CaptionGold);
-                y += ch + d.U(7);
+                y += ch + d.U(12);
                 foreach (var a in g.Actions)
                 {
                     y = Row(d, a, x0, x1, y, view0, view1, key0, key1, ctrl0, ctrl1, first);
@@ -307,13 +319,25 @@ internal sealed class PageKeys : IKilnPage
         }
     }
 
-    // style.css .bindrow: columns minmax(0, 1fr) 146 135, 12-unit gaps, 10-unit padding
-    private static (float Ctrl0, float Ctrl1, float Key0, float Key1) Columns(SystemDraw d, float x1)
+    // style.css .bindrow: minmax(0, 1fr) 146 135 with 12-unit gaps and 10-unit padding; no widths a player drags: the key
+    // columns grow to the widest key in the list (KeysModel.Columns), the action's name takes the rest and is cut with "…"
+    private (float Ctrl0, float Ctrl1, float Key0, float Key1) Columns(SystemDraw d, float x0, float x1)
     {
+        float widestKey = 0, widestPad = 0;
+        foreach (var g in _groups)
+            foreach (var a in g.Actions)
+            {
+                var k = a.On(KeyDevice.Keyboard);
+                if (!k.IsNone) widestKey = Math.Max(widestKey, d.Measure(KeyLayout.Show(k), GameTextStyle.UiKeycap).W / d.S + 12);
+                var p = a.On(KeyDevice.Controller);
+                if (!p.IsNone && KeysModel.Glyph(p) is null)
+                    widestPad = Math.Max(widestPad, d.Measure(KeysModel.PadWords(p), GameTextStyle.UiControl, 19).W / d.S);
+            }
+        var (keyW, padW) = KeysModel.Columns(widestKey, widestPad, (x1 - x0) / d.S);
         var ctrl1 = x1 - d.U(10);
-        var ctrl0 = ctrl1 - d.U(135);
+        var ctrl0 = ctrl1 - d.U(padW);
         var key1 = ctrl0 - d.U(12);
-        return (ctrl0, ctrl1, key1 - d.U(146), key1);
+        return (ctrl0, ctrl1, key1 - d.U(keyW), key1);
     }
 
     private float Row(SystemDraw d, KeyAction a, float x0, float x1, float y, float view0, float view1, float key0, float key1,
@@ -322,34 +346,35 @@ internal sealed class PageKeys : IKilnPage
         var h = d.U(76);
         var shared = KeysModel.SharedWith(a, _clashes);
         var visible = y + h > view0 && y < view1;
-        var selected = a.Id == _selected;
-        if (visible)
-        {
-            if (shared.Count > 0)
-            {
-                d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.14f));
-                d.Rect(x0, y, x0 + d.U(2), y + h, d.C(UiToken.Ember, 0.85f));
-            }
-            if (selected) d.Rect(x0, y, x1, y + h, d.C(UiToken.Selected, 0.55f));
-            d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
-            var nameRoom = key0 - d.U(12) - (x0 + d.U(10));
-            var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
-            var cy = y + h / 2;
-            var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
-            if (shared.Count > 0)
-            {
-                d.Text(x0 + d.U(10), cy - nh + d.U(2), d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom), GameTextStyle.UiBody, 23, ink);
-                var sy = cy + d.U(4);
-                var (_, sh) = d.Measure("A", GameTextStyle.UiSecondary, 16);
-                DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Warn));
-                d.Text(x0 + d.U(26), sy, KilnText.T("keyspage.shared"), GameTextStyle.UiSecondary, 16, UiToken.Warn);
-            }
-            else d.Text(x0 + d.U(10), cy - nh / 2, d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom), GameTextStyle.UiBody, 23, ink);
-        }
         var cellH = d.U(44);
         var cy0 = y + (h - cellH) / 2;
-        Cell(d, a, KeyDevice.Keyboard, key0, cy0, key1, cy0 + cellH, visible, first);
-        Cell(d, a, KeyDevice.Controller, ctrl0, cy0, ctrl1, cy0 + cellH, visible, false);
+        if (visible && shared.Count > 0)
+        {
+            d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.14f));
+            d.Rect(x0, y, x0 + d.U(2), y + h, d.C(UiToken.Ember, 0.85f));
+        }
+        var focusK = Cell(d, a, KeyDevice.Keyboard, key0, cy0, key1, cy0 + cellH, visible, first);
+        var focusC = Cell(d, a, KeyDevice.Controller, ctrl0, cy0, ctrl1, cy0 + cellH, visible, false);
+        if (!visible) return y + h;
+        d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
+        float nx = x0 + d.U(10), nameRoom = key0 - d.U(12) - nx;
+        var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
+        var cy = y + h / 2;
+        var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
+        var shown = d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom);
+        var ny = shared.Count > 0 ? cy - nh + d.U(2) : cy - nh / 2;
+        d.Text(nx, ny, shown, GameTextStyle.UiBody, 23, ink);
+        if (shared.Count > 0)
+        {
+            var sy = cy + d.U(4);
+            var (_, sh) = d.Measure("A", GameTextStyle.UiSecondary, 16);
+            DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Warn));
+            d.Text(x0 + d.U(26), sy, KilnText.T("keyspage.shared"), GameTextStyle.UiSecondary, 16, UiToken.Warn);
+        }
+        // a name cut short shows whole while the pointer is on its row, or one of its cells has the focus
+        if (shown != a.Name &&
+            ((d.Ui.Pointer is { } pt && pt.X >= x0 && pt.X < key0 && pt.Y >= y && pt.Y < y + h) || ((focusK || focusC) && d.Ctx.NavVisible)))
+            d.Tip(nx, ny, a.Name, x1);
         return y + h;
     }
 
@@ -360,7 +385,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // One binding cell (style.css .binding): the key cap or the controller glyph, "Unbound", or "Listening…" while it waits.
-    private void Cell(SystemDraw d, KeyAction a, KeyDevice device, float x0, float y0, float x1, float y1, bool visible, bool first)
+    private bool Cell(SystemDraw d, KeyAction a, KeyDevice device, float x0, float y0, float x1, float y1, bool visible, bool first)
     {
         var key = CellKey(a.Id, device);
         var accepts = a.Accepts(device);
@@ -386,7 +411,7 @@ internal sealed class PageKeys : IKilnPage
             if (listening) StopCapture();
             else StartCapture(a, device);
         }
-        if (!visible) return;
+        if (!visible) return item.Focused;
         var hovered = item.Hovered && accepts;
         d.Rect(x0, y0, x1, y1, d.C(hovered ? UiToken.HoverControl : UiToken.Field));
         if (listening) DashedBox(d, x0, y0, x1, y1, d.C(UiToken.Gold));
@@ -399,7 +424,7 @@ internal sealed class PageKeys : IKilnPage
             var t = KilnText.T("keyspage.listening");
             var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
             d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Gold, TextAlign.Center);
-            return;
+            return item.Focused;
         }
         if (!accepts)
         {
@@ -407,9 +432,10 @@ internal sealed class PageKeys : IKilnPage
             var t = KilnText.T("keyspage.pause_menu");
             var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
             d.Text(cx, cy - th / 2, d.Fit(t, GameTextStyle.UiControl, 19, x1 - x0 - d.U(12)), GameTextStyle.UiControl, 19, UiToken.Muted, TextAlign.Center);
-            return;
+            return item.Focused;
         }
         KeyFace(d, a.On(device), cx, cy, x1 - x0 - d.U(12));
+        return item.Focused;
     }
 
     // The face of a key: a key cap, a controller glyph, words for a combination, or "Unbound".
@@ -537,10 +563,15 @@ internal sealed class PageKeys : IKilnPage
         // the clashes: of the action shown, or all of them
         y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
         var bottomRoom = r.Bottom - d.U(30) - Buttons(a, listening is not null) * d.U(49 + 15);
-        var rows = (listening ?? a) is { } one
-            ? (IReadOnlyList<KeyAction>)(KeysModel.SharedWith(one, _clashes) is { Count: > 0 } s ? [one, .. s] : [])
+        // the clash of the action shown, else every clash (both affected actions of each)
+        var rows = (listening ?? a) is { } one && KeysModel.SharedWith(one, _clashes) is { Count: > 0 } s
+            ? (IReadOnlyList<KeyAction>)[one, .. s]
             : _clashes.Values.SelectMany(l => l).ToArray();
-        if (rows.Count == 0) d.Badge(x0 + Math.Min(x1 - x0, d.U(200)) - (x1 - x0 < d.U(200) ? 0 : 0), y + d.U(22), KilnText.T("keyspage.no_clash"), UiTone.Ok);
+        if (rows.Count == 0)
+        {
+            var none = KilnText.T("keyspage.no_clash");
+            d.Badge(x0 + d.Measure(none, GameTextStyle.UiSecondary, 17).W + d.U(36), y + d.U(22), none, UiTone.Ok);
+        }
         foreach (var x in rows)
         {
             if (y + d.U(42) > bottomRoom) break;

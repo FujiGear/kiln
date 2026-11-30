@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: MIT
+// The Kiln shell's Keys, Server, Conflicts and Tools pages without a game (lane C4: SystemPages.cs, PageKeys*.cs,
+// PageServer*.cs, PageConflicts*.cs, PageTools*.cs): the split of plates 03-06, word wrapping and names in words, the Keys
+// page's groups, columns, clashes and its capture's rules (and that Escape during a capture cancels only the capture: the
+// shell stays where it is), the Server page's view of the network's facts, the Gate's records read from a registry report,
+// kiln.log's lines and the hooks report.
+using Kiln.FakeUi;
+using Xunit;
+
+#pragma warning disable KILNX033 // the redesign's experimental surface
+
+namespace Kiln.SystemPagesTests;
+
+public sealed class SplitAndTextTests
+{
+    [Fact]
+    public void TheSplitIsThePlatesAt1080p()
+    {
+        // the shell's work area at 1920x1080 (356..1848, 154..958): the book 356..1277, the inspector 1299..1848 (plates 03-06)
+        var s = SystemSplit.Of(new PageRect(356, 154, 1492, 804), 1);
+        Assert.Equal(new PageRect(356, 154, 921, 804), s.Book);
+        Assert.Equal(new PageRect(1299, 154, 549, 804), s.Info);
+        var k = SystemSplit.Of(new PageRect(712, 308, 2984, 1608), 2);  // 4K: twice the pixels
+        Assert.Equal(1842, k.Book.Width);
+        Assert.Equal(k.Book.Right + 44, k.Info.X);
+    }
+
+    private static float Width(string s) => s.Length * 10;
+
+    [Fact]
+    public void WrapBreaksAtSpacesAndKeepsNewLines()
+    {
+        Assert.Equal(["one two", "three"], TextFit.Wrap("one two three", 75, Width));
+        Assert.Equal(["a", "", "b c"], TextFit.Wrap("a\n\nb c", 100, Width));
+        // a word wider than the line alone on its line, cut
+        var lines = TextFit.Wrap("x supercalifragilistic y", 80, Width);
+        Assert.Equal("x", lines[0]);
+        Assert.EndsWith("…", lines[1]);
+        Assert.True(Width(lines[1]) <= 80);
+    }
+
+    [Fact]
+    public void EllipsizeCutsToTheWidth()
+    {
+        Assert.Equal("short", TextFit.Ellipsize("short", 100, Width));
+        var cut = TextFit.Ellipsize("a rather long name", 80, Width);
+        Assert.EndsWith("…", cut);
+        Assert.True(Width(cut) <= 80);
+        Assert.Equal("…", TextFit.Ellipsize("abcdef", 5, Width));
+    }
+
+    [Theory]
+    [InlineData("maxStack", "Max stack")]
+    [InlineData("build_radius", "Build radius")]
+    [InlineData("game:wood_logs", "Wood logs")]
+    [InlineData("kiln.devtools.status", "Status")]
+    [InlineData("altarsPerFlameLevel", "Altars per flame level")]
+    [InlineData("UIScale", "UI scale")]
+    [InlineData("tier2Cap", "Tier2 cap")]
+    [InlineData("", "")]
+    public void CodeNamesReadAsWords(string code, string words) => Assert.Equal(words, TextFit.Humanize(code));
+}
+
+public sealed class KeysModelTests
+{
+    private static readonly KeyChord F6 = KeyChord.Parse("F6"), G = KeyChord.Parse("G"), PadX = KeyChord.Parse("Pad:X");
+
+    private static IReadOnlyList<KeyGroup> Sample(bool pinEnabled = true) => KeysModel.Build(
+    [
+        ("hearth.ledger", "Open settlement ledger", "Hearth & Home", F6, F6, true),
+        ("altars.ledger", "Open altar ledger", "Flame Altars", F6, F6, true),
+        ("altars.pin", "altars.pin", "Flame Altars", PadX, G, pinEnabled),
+        ("kiln.creative", "Open the creative menu", "Kiln", KeyChord.Parse("F7"), KeyChord.Parse("F7"), true),
+    ], KeyChord.Parse("Insert"), "Kiln", "Open Kiln menu");
+
+    [Fact]
+    public void KilnComesFirstWithTheMenusKeyThenOwnersByName()
+    {
+        var g = Sample();
+        Assert.Equal(["Kiln", "Flame Altars", "Hearth & Home"], g.Select(x => x.Name));
+        Assert.True(g[0].Actions[0].Menu);
+        Assert.Equal(KeyBindings.MenuId, g[0].Actions[0].Id);
+        Assert.Equal("Open the creative menu", g[0].Actions[1].Name);
+        // registration order inside an owner
+        Assert.Equal(["altars.ledger", "altars.pin"], g[1].Actions.Select(a => a.Id));
+    }
+
+    [Fact]
+    public void AnActionWithoutADescriptionIsItsIdInWords()
+    {
+        var pin = Sample()[1].Actions[1];
+        Assert.Equal("Pin", pin.Name);
+        Assert.Equal("Toggle window", KeysModel.NameOf("mymod.toggle_window", null));
+        Assert.Equal("Open the map", KeysModel.NameOf("x.map", " Open the map "));
+    }
+
+    [Fact]
+    public void AKeyShowsInItsDevicesColumnAndTheOtherReadsUnbound()
+    {
+        var g = Sample();
+        var ledger = g[1].Actions[0];
+        var pin = g[1].Actions[1];
+        Assert.Equal(F6, ledger.On(KeyDevice.Keyboard));
+        Assert.True(ledger.On(KeyDevice.Controller).IsNone);
+        Assert.Equal(PadX, pin.On(KeyDevice.Controller));
+        Assert.True(pin.On(KeyDevice.Keyboard).IsNone);
+        Assert.True(pin.Changed);
+        // the menu's own key is never a controller button
+        Assert.False(g[0].Actions[0].Accepts(KeyDevice.Controller));
+        Assert.True(g[0].Actions[0].Accepts(KeyDevice.Keyboard));
+    }
+
+    [Fact]
+    public void TwoActionsOnOneKeyClashAndBothAreListed()
+    {
+        var g = Sample();
+        var clashes = KeysModel.Clashes(g);
+        Assert.Single(clashes);
+        Assert.Equal(["hearth.ledger", "altars.ledger"], clashes[F6].Select(a => a.Id).Order().Reverse());
+        var ledger = g[1].Actions[0];
+        Assert.Equal("hearth.ledger", Assert.Single(KeysModel.SharedWith(ledger, clashes)).Id);
+        Assert.Empty(KeysModel.SharedWith(g[1].Actions[1], clashes));
+    }
+
+    [Fact]
+    public void ASwitchedOffBindingAndNoKeyNeverClash()
+    {
+        var rows = new (string, string, string, KeyChord, KeyChord, bool)[]
+        {
+            ("a", "A", "M", G, G, true), ("b", "B", "M", G, G, false), ("c", "C", "M", KeyChord.None, G, true), ("d", "D", "M", KeyChord.None, G, true),
+        };
+        Assert.Empty(KeysModel.Clashes(KeysModel.Build(rows, KeyChord.Parse("Insert"), "Kiln", "Menu")));
+    }
+
+    [Fact]
+    public void TheKeyColumnsFitTheWidestKeyAndLeaveTheNameTheRest()
+    {
+        // the plate's widths when every key is short
+        Assert.Equal((146f, 135f), KeysModel.Columns(40, 0, 900));
+        // a three-key chord's cap: the keyboard column grows to it, nothing is cut
+        var (k, p) = KeysModel.Columns(190, 0, 900);
+        Assert.Equal(214f, k);
+        Assert.Equal(135f, p);
+        // never more than half the row: the action's name keeps the other half, both columns at least the plate's
+        (k, p) = KeysModel.Columns(600, 500, 900);
+        Assert.True(k + p <= 450.5f);
+        Assert.True(k >= 146 && p >= 135);
+        // a narrow book still has the plate's two columns
+        Assert.Equal((146f, 135f), KeysModel.Columns(600, 500, 300));
+    }
+
+    [Fact]
+    public void ALongNameIsCutWithAnEllipsis()
+    {
+        static float W(string s) => s.Length * 11;
+        var name = "Open the expedition planner's waypoint and supply overview for this world";
+        var cut = TextFit.Ellipsize(name, 380, W);
+        Assert.EndsWith("…", cut);
+        Assert.True(W(cut) <= 380);
+        Assert.StartsWith("Open the expedition", cut);
+    }
+
+    [Fact]
+    public void APadButtonHasAGlyphAndACombinationHasWords()
+    {
+        Assert.Equal(UiHintAction.Search, KeysModel.Glyph(KeyChord.Parse("Pad:Y")));
+        Assert.Equal(UiHintAction.Previous, KeysModel.Glyph(KeyChord.Parse("Pad:LB")));
+        Assert.Null(KeysModel.Glyph(KeyChord.Parse("Pad:LB+A")));
+        Assert.Null(KeysModel.Glyph(F6));
+        Assert.Equal("LB + A", KeysModel.PadWords(KeyChord.Parse("Pad:LB+A")));
+        Assert.Equal("D-pad up", KeysModel.PadWords(KeyChord.Parse("Pad:Up")));
+    }
+}
+
+public sealed class KeyCaptureTests
+{
+    private static CaptureStep Take(KeyCapture c, string key, out KeyChord chord)
+    {
+        var k = KeyChord.Parse(key);
+        return c.Take(k.VirtualKey, 0, k.Mods, out chord);
+    }
+
+    [Fact]
+    public void TheKeyboardColumnTakesAKeyWithItsModifiers()
+    {
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Keyboard);
+        Assert.Equal(CaptureStep.Bind, Take(c, "Ctrl+K", out var chord));
+        Assert.Equal("Ctrl+K", chord.ToString());
+        Assert.False(c.Armed);
+        // the mouse's side button and the wheel too
+        c.Arm("x", KeyDevice.Keyboard);
+        Assert.Equal(CaptureStep.Bind, Take(c, "Shift+Mouse4", out chord));
+        Assert.Equal("Shift+Mouse4", chord.ToString());
+    }
+
+    [Fact]
+    public void APunctuationKeyIsSavedByItsPlace()
+    {
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Keyboard);
+        // the key left of 1 on a UK layout (VK_OEM_8, scan 0x29) is Backquote
+        Assert.Equal(CaptureStep.Bind, c.Take(0xDF, 0x29, KeyMods.None, out var chord));
+        Assert.Equal("Backquote", chord.ToString());
+    }
+
+    [Fact]
+    public void EscapeAndThePadsBCancel()
+    {
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Keyboard);
+        Assert.Equal(CaptureStep.Cancel, c.Take(0x1B, 1, KeyMods.None, out _));
+        Assert.False(c.Armed);
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Cancel, Take(c, "Pad:B", out _));
+        Assert.False(c.Armed);
+        // B with LB held is a combination, not Back
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, Take(c, "Pad:LB", out _));
+        Assert.Equal(CaptureStep.Bind, c.Take(PadKeys.B, 0, KeyMods.PadLB, out var chord));
+        Assert.Equal("Pad:LB+B", chord.ToString());
+    }
+
+    [Fact]
+    public void TheOtherDevicesPressIsRefusedAndTheCaptureWaits()
+    {
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Keyboard);
+        Assert.Equal(CaptureStep.Refused, Take(c, "Pad:A", out _));
+        Assert.True(c.Armed);
+        Assert.Equal("keyspage.refused.want_keyboard", c.Refusal);
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Refused, Take(c, "K", out _));
+        Assert.Equal("keyspage.refused.want_pad", c.Refusal);
+        // a wheel notch scrolls the page while the Controller column listens
+        Assert.Equal(CaptureStep.Pass, Take(c, "WheelDown", out _));
+        Assert.True(c.Armed);
+        Assert.Equal(CaptureStep.Bind, Take(c, "Pad:Y", out var chord));
+        Assert.Equal("Pad:Y", chord.ToString());
+    }
+
+    [Fact]
+    public void AShoulderButtonMakesACombinationOrBindsAloneOnRelease()
+    {
+        var c = new KeyCapture();
+        c.Arm("x", KeyDevice.Controller);
+        Assert.Equal(CaptureStep.Wait, Take(c, "Pad:LB", out _));
+        Assert.Equal((uint)PadKeys.LB, c.Held);
+        Assert.False(c.Released(PadButtons.LB, out _));  // still held
+        Assert.True(c.Released(PadButtons.None, out var chord));
+        Assert.Equal("Pad:LB", chord.ToString());
+        Assert.False(c.Armed);
+        // the newest one let go with another still held: that combination
+        c.Arm("x", KeyDevice.Controller);
+        Take(c, "Pad:LB", out _);
+        Take(c, "Pad:RT", out _);
+        Assert.True(c.Released(PadButtons.LB, out chord));
+        Assert.Equal("Pad:LB+RT", chord.ToString());
+    }
+
+    [Fact]
+    public void NothingIsTakenWhenItIsNotArmed()
+    {
+        var c = new KeyCapture();
+        Assert.Equal(CaptureStep.Pass, Take(c, "K", out _));
+        Assert.False(c.Released(PadButtons.None, out _));
+    }
+}
+
+/// <summary>The Keys page's capture through UiEngine's window-thread key hook, with the shell's context (no game: a fake
+/// kiln.ui table).</summary>
+[Collection(UiSerial.Name)]
+public sealed class KeysPageCaptureTests : IDisposable
+{
+    private readonly IKilnBackend _previous;
+    private readonly KeyBinding _binding;
+    private readonly PageKeys _page = new();
+    private readonly ShellNav _nav = new();
+    private readonly ShellPageContext _ctx;
+
+    public KeysPageCaptureTests()
+    {
+        _previous = Backend.Current;
+        FakeUiTable.Install();
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        _binding = KeyBindings.Register("test.keyspage." + Guid.NewGuid().ToString("N"), "F2", null, "A test action", "Tests");
+        _nav.Open(ShellSection.Keys);
+        _ctx = new ShellPageContext(_nav);
+        FakeUiTable.MenuOpen = true;
+        KilnShell.SetForTests(open: true);
+    }
+
+    public void Dispose()
+    {
+        UiEngine.ArmCapture(null);
+        UiEngine.EndMenuFrame();
+        KilnShell.SetForTests(open: false);
+        _binding.Dispose();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+    }
+
+    private static bool Press(uint vk, KeyMods mods = KeyMods.None)
+    {
+        var down = new UiNative.Key { Size = 24, Vk = vk, Down = 1, Mods = (uint)mods };
+        var consumed = UiEngine.Key(down);
+        UiEngine.Key(down with { Down = 0 });
+        return consumed;
+    }
+
+    // one shell frame of the page: the context reset, the page's tick (the capture's box, the keys it holds)
+    private bool Frame()
+    {
+        _ctx.BeginFrame(_nav.TakeEntry());
+        _page.Tick(_ctx);
+        UiEngine.EndMenuFrame();
+        return _ctx.HoldsKeys;
+    }
+
+    private KeyAction Action() => _page.Action(_binding.Id) ?? throw new InvalidOperationException("no action");
+
+    [Fact]
+    public void EscapeDuringACaptureCancelsItAndTheShellStaysWhereItIs()
+    {
+        _page.StartCapture(Action(), KeyDevice.Keyboard);
+        Assert.True(Frame());  // listening: the page holds the shell's keys
+        var route = _nav.Route;
+        Assert.True(Press(0x1B));  // Escape: the capture box takes it
+        Assert.False(_page.Capture.Armed);
+        Assert.Equal("F2", _binding.Key.ToString());
+        // kiln.ui hands that Escape to ImGui too: the page still holds the keys on the frames that may see it, so the
+        // shell's Back does not also run (it reads Escape only when the page did not hold the keys)
+        Assert.True(Frame());
+        Assert.True(Frame());
+        Assert.False(Frame());
+        Assert.True(_nav.IsOpen);
+        Assert.Equal(ShellSection.Keys, _nav.Section);
+        Assert.Equal(route, _nav.Route);
+    }
+
+    [Fact]
+    public void ThePadsBDuringACaptureCancelsItToo()
+    {
+        _page.StartCapture(Action(), KeyDevice.Controller);
+        Assert.True(Frame());
+        Assert.True(Press(PadKeys.B));
+        Assert.False(_page.Capture.Armed);
+        Assert.Equal("F2", _binding.Key.ToString());
+        Assert.True(Frame());
+        Assert.Equal(ShellSection.Keys, _nav.Section);
+    }
+
+    [Fact]
+    public void QDuringACaptureIsTheNewKeyNotTheShellsSectionStep()
+    {
+        _page.StartCapture(Action(), KeyDevice.Keyboard);
+        Frame();
+        KilnShell.TakeQueuedForTests();
+        Assert.True(Press(0x51));  // Q
+        Assert.Equal("Q", _binding.Key.ToString());
+        var (steps, letters) = KilnShell.TakeQueuedForTests();
+        Assert.Equal(0, steps);
+        Assert.Equal(0, letters);
+        Assert.False(_page.Capture.Armed);
+    }
+
+    [Fact]
+    public void ACaptureLastsOnlyWhileThePageDraws()
+    {
+        _page.StartCapture(Action(), KeyDevice.Keyboard);
+        Frame();
+        UiEngine.EndMenuFrame();  // a frame without the page (another section): UiEngine drops the box
+        Assert.False(Press(0x4B));  // K is not taken
+        Frame();
+        Assert.False(_page.Capture.Armed);
+        Assert.Equal("F2", _binding.Key.ToString());
+    }
+
+    [Fact]
+    public void BackCancelsACaptureAndThenLeavesItToTheShell()
+    {
+        _page.StartCapture(Action(), KeyDevice.Keyboard);
+        Frame();
+        Assert.False(UiWidgets.Available);  // no kiln.ui.widgets here: the page's Back is today's page's
+        Assert.False(_page.Back(_ctx));
+    }
+}
+
+public sealed class ServerModelTests
+{
+    private static string? NoName(string id) => id == "flame-altars" ? "Flame Altars" : null;
+
+    [Fact]
+    public void AHostedWorldListsItsPlayersHostFirstThenAsTheyJoined()
+    {
+        var v = ServerModel.Build(new ServerFacts
+        {
+            NetworkOn = true, ServerRole = true, ClientRole = true, ServerName = "Embervale", Content = ContentSyncState.Hosting,
+            Peers =
+            [
+                new ServerPeerFact("Wren", NetPeerState.Ready, false, TimeSpan.FromMilliseconds(24.4), null, 3),
+                new ServerPeerFact("Aster", NetPeerState.Ready, true, null, null, 3),
+                new ServerPeerFact("Gone", NetPeerState.Closed, false, null, null, 0),
+                new ServerPeerFact("Bram", NetPeerState.Vanilla, false, TimeSpan.FromMilliseconds(40), null, 0),
+            ],
+        }, NoName);
+        Assert.Equal(ServerKind.Hosting, v.Kind);
+        Assert.Equal("Embervale", v.Title);
+        Assert.True(v.PlayersKnown);
+        Assert.Equal(["Aster", "Wren", "Bram"], v.Players.Select(p => p.Name));
+        Assert.True(v.Players[0].Self);
+        Assert.Equal("24 ms", v.Players[1].Latency);
+        Assert.Equal("No Kiln", v.Players[2].Role);
+        Assert.Equal("3", v.Stats[0].Value);
+        Assert.Equal(UiTone.Ok, v.StateTone);
+        Assert.Empty(v.Sync);
+    }
+
+    [Fact]
+    public void AJoinedServerShowsItsKilnRoundTripSyncAndModsByName()
+    {
+        var v = ServerModel.Build(new ServerFacts
+        {
+            NetworkOn = true, ClientRole = true, Link = NetPeerState.Ready, ServerName = " Embervale ", ServerKiln = "0.2.0-dev.32.2+20261130.abc",
+            RoundTrip = TimeSpan.FromMilliseconds(31), ServerMods = [("flame-altars", "1.2.0"), ("big_stacks", "0.3")],
+            Content = ContentSyncState.Applied, ContentApplied = 12, ConfigsReceived = 3, ConfigsUsed = 2,
+            Warnings = ["the server has a mod you lack"],
+        }, NoName);
+        Assert.Equal(ServerKind.Joined, v.Kind);
+        Assert.Equal("Embervale", v.Title);
+        Assert.Equal("Kiln 0.2.0-dev.32.2", v.Sub);
+        Assert.Equal("0.2.0-dev.32.2", v.Stats[0].Value);
+        Assert.Equal("31 ms", v.Stats[1].Value);
+        Assert.Equal(("Big stacks", "0.3"), v.Mods[0]);
+        Assert.Equal(("Flame Altars", "1.2.0"), v.Mods[1]);
+        Assert.False(v.PlayersKnown);
+        Assert.Single(v.Warnings);
+        Assert.Contains(v.Sync, s => s.Tone == UiTone.Ok && s.Value.Contains("12", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(NetPeerState.Vanilla, UiTone.Warn)]
+    [InlineData(NetPeerState.Rejected, UiTone.Bad)]
+    [InlineData(NetPeerState.Connecting, UiTone.Neutral)]
+    public void TheHandshakesStateHasItsTone(NetPeerState link, UiTone tone) =>
+        Assert.Equal(tone, ServerModel.Build(new ServerFacts { NetworkOn = true, Link = link }, NoName).StateTone);
+
+    [Fact]
+    public void WithoutAServerThePageSaysSo()
+    {
+        var v = ServerModel.Build(new ServerFacts(), NoName);
+        Assert.Equal(ServerKind.None, v.Kind);
+        Assert.Empty(v.Players);
+        Assert.Empty(v.Mods);
+        Assert.NotNull(v.Sub);
+    }
+}
+
+public sealed class ConflictsModelTests
+{
+    private const string Report = """
+    {
+      "format": 1,
+      "fields": [
+        { "registry": "items", "id": "game:wood_logs", "field": "maxStack", "displayName": "Wood Logs", "result": 500,
+          "winner": "stack-plus",
+          "writers": [ { "mod": "big-stacks", "who": "big-stacks", "value": 200 }, { "mod": "stack-plus", "who": "stack-plus", "value": 500 } ] },
+        { "registry": "balance", "id": "game:balance", "field": "altarsPerFlameLevel", "displayName": "Balance", "result": [1, 2],
+          "winner": "more-flame-altars/altars",
+          "writers": [ { "mod": "more-flame-altars", "who": "more-flame-altars/altars", "value": [1, 2] } ] },
+        { "registry": "lootTables", "id": "game:chest_a", "field": "entries[3].chance", "result": 0.25, "winner": null,
+          "writers": [ { "mod": "a", "value": 0.5 }, { "who": "shroudforge:Loot_Tweaks", "value": 0.75 } ] },
+        { "registry": "items", "id": "game:x", "field": "raw", "raw": true, "writers": [ { "mod": "a" }, { "mod": "b" } ] }
+      ],
+      "conflicts": [ { "field": "items[game:wood_logs].maxStack", "text": "stack-plus over big-stacks at 0x7ff6aabbccdd" } ],
+      "instance": [
+        { "registry": "creatureState", "field": "health", "writers": [ { "who": "regen" }, { "who": "god-mode" } ] },
+        { "registry": "frame", "field": "transform.position.x", "writers": [ { "who": "dressed-to-kill" } ] }
+      ]
+    }
+    """;
+
+    private static string? Names(string id) => id switch { "big-stacks" => "Big Stacks", "stack-plus" => "Stack Plus", _ => null };
+
+    [Fact]
+    public void OnlyRecordsTwoOwnersChangeAreListedDefinitionsFirst()
+    {
+        var r = ConflictsModel.Read(Report, Names)!;
+        Assert.Equal(3, r.Count);
+        Assert.False(r[0].Live);
+        Assert.False(r[1].Live);
+        Assert.True(r[2].Live);
+    }
+
+    [Fact]
+    public void ARecordHasNamesItsAppliedOrderAndTheEffectiveValue()
+    {
+        var rec = ConflictsModel.Read(Report, Names)![0];
+        Assert.Equal("Items", rec.Area);
+        Assert.Equal("Wood Logs · Max stack", rec.Title);
+        Assert.Equal(["Big Stacks", "Stack Plus"], rec.Changes.Select(c => c.Who));
+        Assert.Equal(["200", "500"], rec.Changes.Select(c => c.Value));
+        Assert.Equal("Stack Plus", rec.Winner?.Who);
+        Assert.Equal("500", rec.Result);
+        Assert.Contains("Stack Plus", rec.Why, StringComparison.Ordinal);
+        // the raw view only: the place and the registry's sentence, with the address hidden
+        Assert.Equal("items[game:wood_logs].maxStack", rec.Raw);
+        Assert.DoesNotContain("0x7ff6", rec.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("maxStack", rec.Title, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnnamedEntryAPackageAndAListElementReadAsWords()
+    {
+        var rec = ConflictsModel.Read(Report, Names)![1];
+        Assert.Equal("Loot tables", rec.Area);
+        Assert.Equal("Chest a · Entries 4 · chance", rec.Title);
+        Assert.Equal("A", rec.Changes[0].Who);
+        Assert.Equal("Loot tweaks (ShroudForge)", rec.Changes[1].Who);
+        Assert.Null(rec.Winner);  // the game's own value is in effect
+        Assert.Equal("0.25", rec.Result);
+    }
+
+    [Fact]
+    public void ALiveValueListsItsHolders()
+    {
+        var rec = ConflictsModel.Read(Report, Names)![2];
+        Assert.Equal(["Regen", "God mode"], rec.Changes.Select(c => c.Who));
+        Assert.All(rec.Changes, c => Assert.Equal("", c.Value));
+        Assert.Equal("Health", rec.Title);
+    }
+
+    [Fact]
+    public void NotAReportIsNull() => Assert.Null(ConflictsModel.Read("not json", Names));
+
+    [Fact]
+    public void ValuesReadAsWords()
+    {
+        static string V(string json) => ConflictsModel.Value(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        Assert.Equal("On", V("true"));
+        Assert.Equal("1, 2, 3", V("[1, 2, 3]"));
+        Assert.Contains("21", V("[32, 33, 35, 37, 39, 41, 42, 43, 44, 45, 46, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47]"), StringComparison.Ordinal);
+        Assert.Equal("2 fields", V("""{"a": 1, "b": 2}"""));
+    }
+}
+
+public sealed class ToolsModelTests
+{
+    private static string? Names(string id) => id == "more-flame-altars" ? "More Flame Altars" : null;
+
+    [Fact]
+    public void ALogLineHasItsTimeLevelSourceAndWords()
+    {
+        var r = KilnLogLines.Parse("[W 13:55:10.197] [kiln] config: preview names a capability", Names)!.Value;
+        Assert.Equal("13:55:10", r.Time);
+        Assert.Equal(LogRowLevel.Warning, r.Level);
+        Assert.Equal("Kiln", r.Source);
+        Assert.Equal("config: preview names a capability", r.Text);
+        Assert.Equal("Emf plugin", KilnLogLines.Parse("[I 13:55:14.648] [plugin:kiln-emf.dll] EMF net: on", Names)!.Value.Source);
+        Assert.Equal("More Flame Altars", KilnLogLines.Parse("[E 01:00:00.000] [more-flame-altars] failed", Names)!.Value.Source);
+        Assert.Equal(LogRowLevel.Error, KilnLogLines.Parse("[E 01:00:00.000] [x] failed", Names)!.Value.Level);
+        Assert.Null(KilnLogLines.Parse("   ", Names));
+    }
+
+    [Fact]
+    public void TheTailKeepsWholeLinesAndItsLastRows()
+    {
+        var t = new KilnLogTail();
+        t.Append("[I 10:00:00.000] [kiln] one\n[I 10:00:01.000] [kiln] tw", Names);
+        Assert.Single(t.Rows);
+        t.Append("o\n", Names);
+        Assert.Equal(["one", "two"], t.Rows.Select(r => r.Text));
+        for (var i = 0; i < KilnLogTail.MaxRows + 10; i++) t.Append($"[I 10:00:02.000] [kiln] line {i}\n", Names);
+        Assert.Equal(KilnLogTail.MaxRows, t.Rows.Length);
+        Assert.Equal($"line {KilnLogTail.MaxRows + 9}", t.Rows[^1].Text);
+    }
+
+    [Fact]
+    public void TheHooksReportCountsByOwner()
+    {
+        const string json = """
+        { "targets": [ { "links": [ { "owner": "kiln" }, { "owner": "service:kiln-markers.dll" } ] }, { "links": [ { "owner": "kiln" } ] } ],
+          "foreign": [ {} ], "overlaps": [], "codePatches": { "total": 165 } }
+        """;
+        var h = HooksSummary.Read(json, Names)!;
+        Assert.Equal(2, h.Targets);
+        Assert.Equal(3, h.Links);
+        Assert.Equal(165, h.Patches);
+        Assert.Equal(1, h.Foreign);
+        Assert.Equal(("Kiln", 2), h.Owners[0]);
+        Assert.Equal(("Markers service", 1), h.Owners[1]);
+        Assert.Null(HooksSummary.Read("[", Names));
+    }
+}

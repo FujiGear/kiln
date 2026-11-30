@@ -78,6 +78,31 @@ internal static class KeysModel
         return [new KeyGroup(first.Name, first.Actions), .. rest.Select(g => new KeyGroup(g.Name, g.Actions))];
     }
 
+    /// <summary>The key columns' widths in UI units (plate 03: 146 and 135, never narrower), grown to the widest key cap
+    /// (<paramref name="widestKey"/>, its cap's width) and the widest controller combination in words (<paramref
+    /// name="widestPad"/>) plus their cells' padding, so a long chord is not cut; together never more than half the row
+    /// (<paramref name="row"/>), so the action's name keeps the rest. Nothing a player drags.</summary>
+    public static (float Keyboard, float Controller) Columns(float widestKey, float widestPad, float row)
+    {
+        var key = Math.Max(146f, widestKey + 24);
+        var pad = Math.Max(135f, widestPad + 24);
+        var most = Math.Max(281f, row * 0.5f);  // the plate's two columns fit at any size
+        if (key + pad > most)
+        {
+            // share what there is in proportion, neither under the plate's width
+            var over = key + pad - most;
+            var growK = key - 146;
+            var growP = pad - 135;
+            var grow = growK + growP;
+            if (grow > 0)
+            {
+                key -= over * growK / grow;
+                pad -= over * growP / grow;
+            }
+        }
+        return (Math.Max(146f, key), Math.Max(135f, pad));
+    }
+
     /// <summary>What an action is called: its description, or its id in words when it has none (a binding registered without
     /// one gets its id as its description).</summary>
     public static string NameOf(string id, string? description) =>

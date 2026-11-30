@@ -30,6 +30,13 @@ internal sealed class PageTools : IKilnPage
 
     public ShellSection Section => ShellSection.Tools;
 
+    /// <summary>Tests and the preview: these log rows (oldest first), and kiln.log no longer read.</summary>
+    internal void SetLogForTests(LogRow[] rows)
+    {
+        _tail.Rows = rows;
+        _logAt = long.MaxValue / 2;
+    }
+
     public int Badge => 0;
 
     // ---- the shell's calls ----
@@ -215,8 +222,11 @@ internal sealed class PageTools : IKilnPage
                     LogRowLevel.Warning => (KilnText.T("toolspage.level.warning"), UiTone.Warn),
                     _ => (KilnText.T("toolspage.level.info"), UiTone.Info),
                 };
-                var sub = r.Time.Length > 0 ? r.Time + "  ·  " + r.Source : r.Source;
-                if (ui.ListRow("##kiln.tools.l" + i, new UiRowContent { Title = r.Text, Subtitle = sub, Badge = word, Tone = tone },
+                // no icon (a text-high row's slot): the source under the words, the time on the right with the level
+                if (ui.ListRow("##kiln.tools.l" + i, new UiRowContent
+                        {
+                            Title = r.Text, Subtitle = r.Source, Trailing = r.Time, Badge = word, Tone = tone, SmallIcon = true, Height = 83,
+                        },
                         new UiWidgetOptions { Selected = i == _log.Selected }))
                     _log.Selected = i;
             }

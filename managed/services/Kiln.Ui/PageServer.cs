@@ -3,7 +3,8 @@
 // handshake state), the players of a hosted world, the round trip, the mod sync (content and synced configs), the server's
 // warnings and mods; on the right the server windows: the player's switches (every server, this server), the windows the
 // server offers, and the chosen one opened in a dialog over the shell (Kiln.Blocks draws its rows, ServerSection). The
-// network's counters, channels, admission and the replication inspector moved to Tools > Status. Without kiln.ui.widgets
+// network's counters, channels, admission and the replication inspector moved to Tools > Status; a shroudlink server's own
+// menus ("Server menus") open in the same dialog. Without kiln.ui.widgets
 // today's Server section shows instead. Render thread only.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface
 
@@ -25,11 +26,20 @@ internal sealed class PageServer : IKilnPage
     private long _readAt = long.MinValue;
     private string? _choice;          // the offered window the inspector shows
     private bool _dialog, _dialogAppearing;
+    private bool _menus;              // the dialog shows the shroudlink server's own menus, not a server window
+    private float _dialogRows, _titleH; // the open window's rows' and title's heights last frame (the dialog's size)
+    private const float TopUnits = 30 + 42;  // the dialog's kicker line over its title (plate 14)
     private ulong _lastFrame;
 
     public ShellSection Section => ShellSection.Server;
 
     public int Badge => 0;
+
+    /// <summary>Tests and the preview: these facts instead of Kiln's network.</summary>
+    internal static Func<ServerFacts>? FactsForTests;
+
+    /// <summary>Tests and the preview: the dialog of window <paramref name="key"/> shown, as the button opens it.</summary>
+    internal void ShowDialog(string key) => OpenDialog(UiEngine.DrawContext, key);
 
     // ---- the facts ----
 
@@ -87,8 +97,9 @@ internal sealed class PageServer : IKilnPage
     internal static string? WorldNameNow()
     {
         var now = Environment.TickCount64;
-        if (now - _worldAt < 500) return _world;
+        if (_worldAt != long.MinValue && now - _worldAt < 500) return _world;
         _worldAt = now;
+        if (FactsForTests?.Invoke() is { } f) return _world = f.ServerName;
         try
         {
             var st = Network.Status;
@@ -123,10 +134,10 @@ internal sealed class PageServer : IKilnPage
         if (ui.FrameNumber > _lastFrame + 1 && _dialog) CloseDialog(ui);
         _lastFrame = ui.FrameNumber;
         var now = Environment.TickCount64;
-        if (now - _readAt > 400)
+        if (_readAt == long.MinValue || now - _readAt > 400)
         {
             _readAt = now;
-            try { _view = ServerModel.Build(ReadFacts(), ModName); }
+            try { _view = ServerModel.Build(FactsForTests?.Invoke() ?? ReadFacts(), ModName); }
             catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
             {
                 _view = ServerModel.Build(new ServerFacts(), ModName);  // no Kiln.Network here
@@ -137,7 +148,8 @@ internal sealed class PageServer : IKilnPage
         DrawBook(d, split.Book);
         DrawInfo(d, split.Info, windows);
         if (_dialog) DrawDialog(d, windows);
-        if (ServerSection.Typing?.Invoke(ui.FrameNumber) == true) ctx.HoldKeys();
+        // a field of the server's window or menus has the keyboard: Escape, Q / E are the field's, not the shell's
+        if (ServerSection.Typing?.Invoke(ui.FrameNumber) == true || (_dialog && UiWidgets.Input.TextActive)) ctx.HoldKeys();
     }
 
     public bool Back(ShellPageContext ctx)
@@ -222,8 +234,19 @@ internal sealed class PageServer : IKilnPage
         }
         if (v.Sync.Count > 0)
         {
-            y = d.Divider(x0, x1, y + d.U(14), KilnText.T("serverpage.sync"));
+            y = d.Divider(x0, x1, y + d.U(14), KilnText.T("serverpage.sync_caption"));
             foreach (var (k, val, tone) in v.Sync) y = d.Pair(x0, x1, y, k, val, Ink(tone));
+        }
+        // the shroudlink server's own menus (its addon's cooperative ABI): their entries and windows in the dialog, as the old
+        // Mods page's "shroudlink menus" showed them
+        if (ShroudlinkMenu.Available || ShroudlinkMenu.Open)
+        {
+            y = d.Divider(x0, x1, y + d.U(14), KilnText.T("serverpage.menus.caption"));
+            y += d.Paragraph(x0, y + d.U(6), x1 - x0, KilnText.T("serverpage.menus.text"), GameTextStyle.UiBody, 22, UiToken.Sub, maxLines: 3,
+                lineGap: 1.36f) + d.U(18);
+            d.At(x0, y);
+            if (ui.ActionButton(KilnText.T("serverpage.menus.open") + "##kiln.server.menus", UiButtonKind.Secondary)) OpenMenus();
+            y += d.U(49);
         }
         d.At(x0, y + d.U(24));
         ui.Selectable("##kiln.server.end", false, 1, 1, UiSelectableFlags.Disabled);
@@ -240,9 +263,13 @@ internal sealed class PageServer : IKilnPage
     private static float Hero(SystemDraw d, ServerView v, float x0, float x1, float y)
     {
         float pw = d.U(154), ph = d.U(116);
-        var icon = d.U(84);
-        d.Icon(v.Kind == ServerKind.Hosting ? "icons.genericIcons.privateGame" : "icons.genericIcons.dedicatedServer",
-            x0 + (pw - icon) / 2, y + (ph - icon) / 2, icon, d.C(UiToken.Trim, 0.9f));
+        // the game's own picture of a base (its main menu's tile), else the server's icon
+        if (!d.Icon("menu.menuTiles.bases.texture", x0 + (pw - ph) / 2, y, ph, Color.White))
+        {
+            var icon = d.U(84);
+            d.Icon(v.Kind == ServerKind.Hosting ? "icons.genericIcons.privateGame" : "icons.genericIcons.dedicatedServer",
+                x0 + (pw - icon) / 2, y + (ph - icon) / 2, icon, d.C(UiToken.Trim, 0.9f));
+        }
         var tx = x0 + pw + d.U(13);
         var badgeLeft = d.Badge(x1, y + ph / 2, v.State, v.StateTone);
         var room = badgeLeft - d.U(16) - tx;
@@ -387,7 +414,7 @@ internal sealed class PageServer : IKilnPage
         var ty = cy - (nh + d.U(4) + sh) / 2;
         d.Text(x0, ty, d.Fit(name, GameTextStyle.UiBody, 24, room), GameTextStyle.UiBody, 24, disabled ? UiToken.Muted : UiToken.Ink);
         d.Text(x0, ty + nh + d.U(4), d.Fit(sub, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18, UiToken.Sub);
-        d.Ui.PlaceNextWidget(x1 - d.U(84), cy - d.U(20), x1, cy + d.U(20));
+        d.Ui.PlaceNextWidget(x1 - d.U(92), cy - d.U(20), x1 - d.U(8), cy + d.U(20));
         changed = d.Ui.Toggle(id, ref value, new UiWidgetOptions { Disabled = disabled });
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.5f);
         return y + h;
@@ -421,10 +448,45 @@ internal sealed class PageServer : IKilnPage
         return y + h;
     }
 
+    private static UiImage? _mark;
+    private static bool _markTried;
+
+    // Kiln's launcher mark (Kiln's own art, the shell's header uses it too) at (x, y); false when it cannot load.
+    private static bool KilnMark(UiDraw ui, float x, float y, float size)
+    {
+        if (!_markTried)
+        {
+            _markTried = true;
+            try
+            {
+                using var st = typeof(PageServer).Assembly.GetManifestResourceStream("Kiln.shell.kiln-mark.png");
+                if (st is not null)
+                {
+                    using var ms = new MemoryStream();
+                    st.CopyTo(ms);
+                    _mark = Ui.LoadImage(ms.ToArray());
+                }
+            }
+            catch (Exception e) { UiEngine.Log(LogLevel.Debug, "the server dialog's Kiln mark did not load: " + e.Message); }
+        }
+        return _mark is { } m && ui.NineSliceImage(m, x, y, x + size, y + size, new UiNineSliceOptions { Stretch = true });
+    }
+
     // ---- the dialog (plate 14): the server's window over the shell ----
+
+    private void OpenMenus()
+    {
+        if (_dialog) CloseDialog(_d.Ui);
+        ShroudlinkMenu.Open = true;
+        _menus = true;
+        _dialog = true;
+        _dialogAppearing = true;
+        UiGameLook.PlaySound(UiSound.Open);
+    }
 
     private void OpenDialog(UiDraw ui, string key)
     {
+        _menus = false;
         ServerSection.Pick?.Invoke(ui, key);
         _dialog = true;
         _dialogAppearing = true;
@@ -435,14 +497,16 @@ internal sealed class PageServer : IKilnPage
     {
         if (!_dialog) return;
         _dialog = false;
-        ServerSection.Pick?.Invoke(ui, null);
+        if (_menus) ShroudlinkMenu.Open = false;
+        else ServerSection.Pick?.Invoke(ui, null);
+        _menus = false;
         UiGameLook.PlaySound(UiSound.Close);
     }
 
     private void DrawDialog(SystemDraw d, ServerWindowsState? state)
     {
         var ui = d.Ui;
-        if (ServerSection.DrawPicked is null || state is null)
+        if (!_menus && (ServerSection.DrawPicked is null || state is null))
         {
             CloseDialog(ui);
             return;
@@ -460,7 +524,7 @@ internal sealed class PageServer : IKilnPage
         var keep = true;
         try
         {
-            if (began) keep = DialogBody(d, state.Value, w, h, appearing);
+            if (began) keep = DialogBody(d, state ?? default, w, h, appearing);
         }
         finally
         {
@@ -472,8 +536,11 @@ internal sealed class PageServer : IKilnPage
     private bool DialogBody(SystemDraw d, ServerWindowsState state, float w, float h, bool appearing)
     {
         var ui = d.Ui;
-        d.Rect(0, 0, w, h, d.C(UiToken.Scrim, 0.55f));
-        float pw = Math.Min(w - d.U(80), d.U(760)), ph = Math.Min(h - d.U(160), d.U(600));
+        d.Rect(0, 0, w, h, d.C(UiToken.Scrim));
+        d.Rect(0, 0, w, h, d.C(UiToken.Scrim, 0.6f));
+        // plate 14: 627 units wide, as tall as the window's rows (last frame's), at most the screen less 160 units
+        var rows = _dialogRows > 0 ? _dialogRows : d.U(160);
+        float pw = Math.Min(w - d.U(80), d.U(640)), ph = Math.Clamp(d.U(TopUnits + 46) + _titleH + rows, d.U(240), h - d.U(160));
         float x0 = (w - pw) / 2, y0 = (h - ph) / 2, x1 = x0 + pw, y1 = y0 + ph;
         ui.PlaceNextWidget(x0, y0, x1, y1);
         if (!ui.BeginGamePanel("##kiln.server.dialog", UiPanelStyle.Framed)) return true;
@@ -481,13 +548,13 @@ internal sealed class PageServer : IKilnPage
         try
         {
             float ix0 = x0 + d.U(36), ix1 = x1 - d.U(36);
-            var y = y0 + d.U(22);
-            var title = state.Windows.FirstOrDefault(x => x.Key == state.Picked).Title ?? "";
+            var y = y0 + d.U(30);
+            var title = _menus ? KilnText.T("serverpage.menus.caption") : (state.Windows ?? []).FirstOrDefault(x => x.Key == state.Picked).Title ?? "";
             var server = _view.Kind == ServerKind.None ? "" : _view.Title;
             var kicker = string.IsNullOrEmpty(server) ? KilnText.T("serverpage.dialog.kicker_plain")
                 : KilnText.T("serverpage.dialog.kicker", ("server", server));
-            d.Diamond(ix0 + d.U(6), y + d.U(10), d.U(9), d.C(UiToken.Ember));
-            d.Text(ix0 + d.U(20), y + d.U(2), d.Fit(kicker.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 15,
+            if (!KilnMark(ui, ix0, y - d.U(4), d.U(26))) d.Diamond(ix0 + d.U(6), y + d.U(10), d.U(9), d.C(UiToken.Ember));
+            d.Text(ix0 + d.U(37), y + d.U(2), d.Fit(kicker.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 15,
                 ix1 - ix0 - d.U(80)), GameTextStyle.UiCaption, 15, UiToken.CaptionGold);
             // the close button (style.css .close: a 34-unit square with its ×)
             var (closed, ci) = d.Hit("##kiln.server.dialog.close", ix1 - d.U(34), y - d.U(6), ix1, y + d.U(28));
@@ -497,19 +564,30 @@ internal sealed class PageServer : IKilnPage
             var (_, xh) = d.Measure("×", GameTextStyle.UiControl, 24);
             d.Text(ix1 - d.U(17), y + d.U(11) - xh / 2, "×", GameTextStyle.UiControl, 24, UiToken.Ink, TextAlign.Center);
             if (closed) keep = false;
-            y += d.U(46);
-            y += d.Paragraph(ix0, y, ix1 - ix0, title, GameTextStyle.UiWindowTitle, 36, maxLines: 2, lineGap: 1.1f) + d.U(16);
-            // Kiln.Blocks' rows (fields, buttons, links), in Kiln's look for plain widgets
+            y += d.U(TopUnits - 22);
+            var titleH = d.Paragraph(ix0, y, ix1 - ix0, title, GameTextStyle.UiWindowTitle, 36, maxLines: 2, lineGap: 1.1f) + d.U(14);
+            _titleH = titleH;
+            y += titleH;
+            // Kiln.Blocks' rows (the notice, fields, the server's buttons, links) in the game's look; the X, Esc and B close
             d.At(ix0, y);
-            var open = ui.BeginChild("##kiln.server.dialog.rows", ix1 - ix0, Math.Max(d.U(60), y1 - d.U(30) - y), UiChildFlags.NavFlattened,
+            var open = ui.BeginChild("##kiln.server.dialog.rows", ix1 - ix0, Math.Max(d.U(60), y1 - d.U(46) - y), UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground);
             try
             {
                 if (open)
                 {
                     if (appearing) ui.DefaultFocus();
+                    var top = ui.Cursor.Y;
                     using (ui.TokenLook())
-                        if (ServerSection.DrawPicked?.Invoke(ui) != true) keep = false;
+                    {
+                        if (_menus)
+                        {
+                            ShroudlinkMenu.Draw(ui);
+                            if (!ShroudlinkMenu.Open) keep = false;
+                        }
+                        else if (ServerSection.DrawPicked?.Invoke(ui) != true) keep = false;
+                    }
+                    _dialogRows = Math.Max(d.U(40), ui.Cursor.Y - top);
                 }
             }
             finally

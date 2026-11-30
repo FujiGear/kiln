@@ -9,6 +9,8 @@
 using System.Security.Cryptography;
 using System.Text;
 
+#pragma warning disable KILNX033 // the Kiln shell's dialog draws the rows with kiln.ui.widgets (the redesign, 0.2.0-dev.32.2)
+
 namespace Kiln;
 
 internal static class ServerUiView
@@ -30,6 +32,7 @@ internal static class ServerUiView
     private static readonly Dictionary<string, byte[]> Secrets = new(StringComparer.Ordinal);  // row id → pinned, NUL-terminated
     private static readonly HashSet<string> ShownLinks = new(StringComparer.Ordinal);
     private static string? _confirming;  // a button waiting for its Confirm
+    private static bool _look;           // the Kiln shell's dialog: fields, choices, switches and buttons in the game's look
     private static int _pageVersion = -1;
     private static ulong _pageRevision;
 
@@ -97,7 +100,15 @@ internal static class ServerUiView
             ui.TextDisabled(KilnText.T("server_windows.opening"));
             return true;
         }
-        Page(ui, client, shown);
+        _look = UiWidgets.Available;
+        try
+        {
+            Page(ui, client, shown, title: false);
+        }
+        finally
+        {
+            _look = false;
+        }
         return true;
     }
 
@@ -138,9 +149,9 @@ internal static class ServerUiView
         Page(ui, client, shown);
     }
 
-    private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown)
+    private static void Page(UiDraw ui, ServerUiClient client, ServerUiClient.Shown shown, bool title = true)
     {
-        ui.Text(shown.Title);
+        if (title) ui.Text(shown.Title);  // the shell's dialog has the title in its own head
         if (shown.Closed is { } why)
         {
             ui.TextWrapped(why);
@@ -208,23 +219,39 @@ internal static class ServerUiView
                 }
                 var dr = DraftOf(r);
                 var value = dr.Text;
-                ui.TextField((r.Label ?? r.Id) + id, ref value, max);
-                if ((ui.LastItemState & UiItemState.Active) != 0) Typing(ui);
+                if (_look)
+                {
+                    // the game's field under its label (plate 14), as wide as the dialog
+                    ui.Text(r.Label ?? r.Id);
+                    ui.TextBox(id, ref value, r.Hint ?? "", max, new UiWidgetOptions { Width = -1 });
+                    if (ui.LastWidget.Active) Typing(ui);
+                }
+                else
+                {
+                    ui.TextField((r.Label ?? r.Id) + id, ref value, max);
+                    if ((ui.LastItemState & UiItemState.Active) != 0) Typing(ui);
+                }
                 if (r.Kind == "number") value = new string(value.Where(ch => ch is '-' or (>= '0' and <= '9')).ToArray());
                 dr.Text = value;
-                if (r.Hint is { Length: > 0 } hint && value.Length == 0) ui.TextDisabled("  " + hint);
+                if (!_look && r.Hint is { Length: > 0 } hint && value.Length == 0) ui.TextDisabled("  " + hint);
                 break;
             case "choice":
                 var opts = r.Options ?? [];
                 if (opts.Length == 0) break;
                 var dc = DraftOf(r);
                 var index = Math.Clamp(dc.Choice, 0, opts.Length - 1);
-                ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
+                if (_look)
+                {
+                    ui.Text(r.Label ?? r.Id);
+                    ui.Dropdown(id, ref index, opts.Select(o => o.Label).ToList(), new UiWidgetOptions { Width = -1 });
+                }
+                else ui.Combo((r.Label ?? r.Id) + id, ref index, opts.Select(o => o.Label).ToList());
                 dc.Choice = index;
                 break;
             case "toggle":
                 var dt = DraftOf(r);
-                ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
+                if (_look) ui.Toggle((r.Label ?? r.Id) + id, ref dt.On);
+                else ui.Checkbox((r.Label ?? r.Id) + id, ref dt.On);
                 break;
             case "button":
                 Button(ui, client, shown, r, id);
@@ -249,13 +276,29 @@ internal static class ServerUiView
         if (_confirming == r.Id)
         {
             ui.TextWrapped(r.Confirm ?? "");
+            if (_look)
+            {
+                // the safe choice first and focused, the asked one red when it is dangerous
+                if (ui.ActionButton(KilnText.T("server_windows.confirm_no") + id + ".no", UiButtonKind.Secondary, new UiWidgetOptions { DefaultFocus = true }))
+                    _confirming = null;
+                ui.SameLine();
+                if (ui.ActionButton(KilnText.T("server_windows.confirm_yes") + id + ".yes", r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary))
+                {
+                    _confirming = null;
+                    Send(client, shown, r);
+                }
+                return;
+            }
             if (ui.Button(KilnText.T("server_windows.confirm_yes") + id + ".yes")) { _confirming = null; Send(client, shown, r); }
             ui.SameLine();
             if (ui.Button(KilnText.T("server_windows.confirm_no") + id + ".no")) _confirming = null;
             return;
         }
         bool pressed;
-        if (r.Danger == true)
+        if (_look)
+            pressed = ui.ActionButton((r.Label ?? r.Id) + id, r.Danger == true ? UiButtonKind.Destructive : UiButtonKind.Primary,
+                new UiWidgetOptions { Disabled = shown.Waiting });
+        else if (r.Danger == true)
             using (ui.PushColor(UiColorSlot.Button, Color.Red.WithAlpha(170)))
                 pressed = ui.Button((r.Label ?? r.Id) + id);
         else pressed = ui.Button((r.Label ?? r.Id) + id);

@@ -105,7 +105,8 @@ internal sealed class SystemDraw
         if (string.IsNullOrEmpty(text) || width <= 0) return 0;
         var lines = Wrap(text, style, size, width);
         var (_, h) = Measure("Ag", style, size);
-        var step = h * lineGap;
+        // style.css line-height: the font size times lineGap (the measured height carries the face's own leading)
+        var step = (size > 0 ? U(size) : h) * lineGap;
         var n = Math.Min(lines.Length, maxLines);
         for (var i = 0; i < n; i++)
         {
@@ -127,6 +128,20 @@ internal sealed class SystemDraw
         if (!_wrapped.TryGetValue(key, out var lines))
             _wrapped[key] = lines = TextFit.Wrap(text, width, t => Measure(t, style, size).W);
         return lines;
+    }
+
+    /// <summary>A tip with <paramref name="text"/> whole over everything, at (x, y) (its top left; kept left of <paramref
+    /// name="right"/>): a name a row had to cut, shown while the pointer is on it or it has the focus.</summary>
+    public void Tip(float x, float y, string text, float right)
+    {
+        var (tw, th) = Measure(text, GameTextStyle.UiControl, 21);
+        float pad = U(10), w = tw + 2 * pad, h = th + U(12);
+        x = Math.Max(U(4), Math.Min(x - pad, right - w));
+        y -= U(6);
+        Ui.DrawRect(UiLayer.Foreground, x, y, x + w, y + h, C(UiToken.Tooltip));
+        Ui.DrawRect(UiLayer.Foreground, x, y, x + w, y + h, C(UiToken.TooltipEdge), 0, Math.Max(1, U(1)));
+        using (Ui.TokenOverride(InkOf(GameTextStyle.UiControl, UiToken.Ink)))
+            Ui.StyledText(x + pad, y + U(6), text, GameTextStyle.UiControl, 21, TextAlign.Left, UiLayer.Foreground);
     }
 
     // ---- shapes and art ----
