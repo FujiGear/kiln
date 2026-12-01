@@ -11,9 +11,14 @@
 //!   names reads it (about twice a second), writes `<pid>.answer`, and then acts on it. A launcher older than
 //!   0.2.0-dev.32.7 has no presence and never answers.
 //! - **Lock holders** ([`lock_holders`], Linux): the processes the kernel lists in `/proc/locks` for the inode of the data
-//!   folder's lock file, each confirmed by one of its open files being that very file (`/proc/<pid>/fd`). Only such a
-//!   process, whose program is the Kiln Launcher ([`is_kiln_launcher`]), may be ended ([`terminate`]: SIGTERM, the
-//!   platform's ordinary way). Processes are never looked up by name.
+//!   folder's lock file ([`LockId`]: the very file this launcher holds locked, never what its path names now), each
+//!   confirmed by one of its open files being that file (`/proc/<pid>/fd`). Only such a process, of this user, whose
+//!   program is the Kiln Launcher ([`is_kiln_launcher`]), may be ended ([`terminate`]: SIGTERM, the platform's ordinary
+//!   way, sent through a pidfd opened before the checks, so a pid that is reused after them is never signalled).
+//!   Processes are never looked up by name.
+//! - **Trust**: the peers folder and the two folders above it must be this user's and writable by no one else
+//!   ([`trusted`]); its files are read without following links, never a pipe or a device, at most 4 KiB; a request older
+//!   than [`REQUEST_TTL`] is dropped unread.
 //! - **Holders** ([`holders`]): what the "Kiln Launcher is already running" screen shows: on Linux the verified lock
 //!   holders that are Kiln Launchers, with the version from their presence when they have one; elsewhere the launchers
 //!   with a live presence (they answer requests; none can be ended from here).
@@ -24,6 +29,37 @@ use std::path::{Path, PathBuf};
 
 /// The presence format.
 pub const FORMAT: u32 = 1;
+
+/// A request older than this is stale (its sender stopped waiting long ago) and is never acted on.
+pub const REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The most a file of the peers folder may hold.
+const MAX_FILE: u64 = 4096;
+
+/// The data folder's lock file as the system knows it (Unix: device and inode), taken from the lock this process holds
+/// ([`crate::data_folder::DataLock::id`]): "this data folder's lock" is the very file this launcher locked, whatever its
+/// path names now (a link, another file put in its place).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockId {
+    pub dev: u64,
+    pub ino: u64,
+}
+
+impl LockId {
+    /// The id of the open file `file` (None: not a regular file, or no such id on this system).
+    pub fn of(file: &std::fs::File) -> Option<LockId> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            file.metadata().ok().filter(|m| m.is_file()).map(|m| LockId { dev: m.dev(), ino: m.ino() })
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = file;
+            None
+        }
+    }
+}
 
 /// `<pid>.json`: a running launcher of this data folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,26 +125,108 @@ fn io_at(p: &Path, what: &str) -> impl FnOnce(std::io::Error) -> Error {
     crate::util::io_at(p, what)
 }
 
-/// Makes `dir` (and its parents) and refuses one that is a link or (Unix) belongs to another user.
+/// Unix: `p` is a folder (not a link) of this user that no one else may write into.
+#[cfg(unix)]
+fn own_private_dir(p: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid cannot fail.
+    let me = unsafe { libc::getuid() };
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.uid() == me && m.mode() & 0o022 == 0)
+}
+
+/// The peers folder `dir` (`<base>/kiln-launcher/<hash>`, [`peers_dir`]) can be trusted: on Unix it and the two folders
+/// above it are folders of this user that no other user may write into, so no one else can put, swap or remove a file
+/// in it (a base in a shared temp folder that another user made first is refused); elsewhere it is a folder, not a link.
+pub fn trusted(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        let mut p = Some(dir);
+        for _ in 0..3 {
+            let Some(d) = p else { return false };
+            if !own_private_dir(d) {
+                return false;
+            }
+            p = d.parent();
+        }
+        true
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+    }
+}
+
+/// Makes `dir` (and its parents, mode 0700) and refuses one that cannot be [`trusted`].
 fn ensure_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(io_at(dir, "creating"))?;
-        let m = std::fs::symlink_metadata(dir).map_err(io_at(dir, "checking"))?;
-        // SAFETY: getuid cannot fail.
-        if !m.is_dir() || m.uid() != unsafe { libc::getuid() } {
-            return Err(Error::new(ErrorCode::Refused, format!("{}: not a folder of this user", dir.display())));
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir).map_err(io_at(dir, "creating"))?;
+    if !trusted(dir) {
+        return Err(Error::new(ErrorCode::Refused, format!("{}: not a private folder of this user", dir.display())));
+    }
+    Ok(())
+}
+
+/// Opens a file of the peers folder without following a link (and, on Unix, without waiting on a pipe).
+fn open_plain(p: &Path, write: bool, create: bool) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(write).create(create).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).mode(0o600);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened as itself, and then refused as no regular file
+        o.custom_flags(0x0020_0000);
+    }
+    let f = o.open(p)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(f)
+}
+
+/// The contents of the small file `p` of the peers folder and when it was written: a regular file of at most 4 KiB.
+fn read_small(p: &Path) -> Option<(Vec<u8>, Option<std::time::SystemTime>)> {
+    use std::io::Read;
+    let f = open_plain(p, false, false).ok()?;
+    let m = f.metadata().ok()?;
+    if m.len() > MAX_FILE {
+        return None;
+    }
+    let mut out = Vec::new();
+    f.take(MAX_FILE + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= MAX_FILE).then_some((out, m.modified().ok()))
+}
+
+/// The open file `f` is still the one the path `p` names (Unix; elsewhere assumed).
+fn same_file(f: &std::fs::File, p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (f.metadata(), std::fs::symlink_metadata(p)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
         }
     }
     #[cfg(not(unix))]
     {
-        std::fs::create_dir_all(dir).map_err(io_at(dir, "creating"))?;
-        if std::fs::symlink_metadata(dir).map_err(io_at(dir, "checking"))?.file_type().is_symlink() {
-            return Err(Error::new(ErrorCode::Refused, format!("{}: a link", dir.display())));
-        }
+        let _ = (f, p);
+        true
     }
-    Ok(())
+}
+
+fn remove_presence(dir: &Path, pid: u32) {
+    for ext in ["json", "request", "answer", "alive"] {
+        let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
+    }
 }
 
 /// This process's presence: kept for as long as the launcher runs; the files go when it is dropped.
@@ -131,9 +249,7 @@ impl Announced {
 impl Drop for Announced {
     fn drop(&mut self) {
         let _ = self.alive.unlock();
-        for ext in ["json", "request", "answer", "alive"] {
-            let _ = std::fs::remove_file(self.dir.join(format!("{}.{ext}", self.pid)));
-        }
+        remove_presence(&self.dir, self.pid);
     }
 }
 
@@ -141,50 +257,74 @@ impl Drop for Announced {
 pub fn announce(dir: &Path, pid: u32, version: &str) -> Result<Announced> {
     ensure_dir(dir)?;
     let alive_path = dir.join(format!("{pid}.alive"));
-    let alive = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&alive_path)
-        .map_err(io_at(&alive_path, "opening"))?;
-    match alive.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Err(Error::new(ErrorCode::Busy, format!("{}: held by another process", alive_path.display()))),
-        Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&alive_path, "locking")(e)),
-    }
+    let mut tries = 0;
+    let alive = loop {
+        tries += 1;
+        let f = open_plain(&alive_path, true, true).map_err(io_at(&alive_path, "opening"))?;
+        match f.try_lock() {
+            // the file it locked must still be the one of that name: another launcher removes the files of one that
+            // ended (with this pid) while it holds the lock, and a file removed meanwhile is no presence
+            Ok(()) if same_file(&f, &alive_path) => break f,
+            Ok(()) => { let _ = f.unlock(); }
+            // held: another launcher cleans up after one that had this pid (a moment), or this pid announced already
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&alive_path, "locking")(e)),
+        }
+        if tries >= 8 {
+            return Err(Error::new(ErrorCode::Busy, format!("{}: held by another process", alive_path.display())));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
     for ext in ["request", "answer"] {
         let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
     }
     let presence = Presence { format: FORMAT, pid, version: version.into(), started: crate::util::now_rfc3339() };
     let bytes = serde_json::to_vec_pretty(&presence).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    crate::util::write_atomic(&dir.join(format!("{pid}.json")), &bytes)?;
+    crate::util::write_atomic_exclusive(&dir.join(format!("{pid}.json")), &bytes)?;
     Ok(Announced { alive, dir: dir.to_path_buf(), pid })
 }
 
-/// Whether the launcher `pid` of `dir` runs: its `.alive` file is locked. A presence left by one that ended is removed.
+/// Whether the launcher `pid` of `dir` runs: its `.alive` file is locked. A presence left by one that ended is removed,
+/// while this process holds its lock (a launcher that gets this pid meanwhile tries again, [`announce`]).
 pub fn alive(dir: &Path, pid: u32) -> bool {
     let p = dir.join(format!("{pid}.alive"));
-    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(&p) else { return false };
+    let Ok(f) = open_plain(&p, true, false) else { return false };
     match f.try_lock_shared() {
         Err(std::fs::TryLockError::WouldBlock) => true,
         Err(std::fs::TryLockError::Error(_)) => false,
         Ok(()) => {
             let _ = f.unlock();
-            drop(f);
-            for ext in ["json", "request", "answer", "alive"] {
-                let _ = std::fs::remove_file(dir.join(format!("{pid}.{ext}")));
+            // exclusively for the clean-up: held by anyone (another checker, a new launcher with this pid), it is left
+            if f.try_lock().is_ok() {
+                if same_file(&f, &p) {
+                    remove_presence(dir, pid);
+                }
+                let _ = f.unlock();
             }
             false
         }
     }
 }
 
-/// The presence of `pid`, if it runs.
+/// A version as a launcher writes it (`0.2.0-dev.32.7`): short, letters, digits and `.+-` only (it is shown).
+fn plain_version(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+}
+
+/// The presence of `pid`, if it runs (and the folder can be [`trusted`]).
 pub fn presence(dir: &Path, pid: u32) -> Option<Presence> {
-    if !alive(dir, pid) {
+    if !trusted(dir) || !alive(dir, pid) {
         return None;
     }
-    crate::util::read_json::<Presence>(&dir.join(format!("{pid}.json"))).ok().flatten().filter(|p| p.format == FORMAT && p.pid == pid)
+    let (bytes, _) = read_small(&dir.join(format!("{pid}.json")))?;
+    serde_json::from_slice::<Presence>(&bytes).ok().filter(|p| p.format == FORMAT && p.pid == pid && plain_version(&p.version))
 }
 
 /// Every running launcher with a presence in `dir`, by pid.
 pub fn present(dir: &Path) -> Vec<Presence> {
+    if !trusted(dir) {
+        return Vec::new();
+    }
     let mut out: Vec<Presence> = std::fs::read_dir(dir).into_iter().flatten().flatten()
         .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).and_then(|n| n.parse::<u32>().ok()))
         .filter_map(|pid| presence(dir, pid))
@@ -193,31 +333,46 @@ pub fn present(dir: &Path) -> Vec<Presence> {
     out
 }
 
-/// Asks the launcher `pid` of `dir` for `req` (an earlier answer goes first).
+/// Asks the launcher `pid` of `dir` for `req` (an earlier answer goes first). Two launchers may ask at once: each
+/// writes its own temporary file.
 pub fn send(dir: &Path, pid: u32, req: Request) -> Result<()> {
     ensure_dir(dir)?;
     let _ = std::fs::remove_file(dir.join(format!("{pid}.answer")));
     let bytes = serde_json::to_vec(&req).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    crate::util::write_atomic(&dir.join(format!("{pid}.request")), &bytes)
+    crate::util::write_atomic_exclusive(&dir.join(format!("{pid}.request")), &bytes)
 }
 
-/// The request waiting for this launcher (`pid`), taken: it is removed.
+/// The sender stopped waiting for an answer: its request goes, so the launcher it named does not act on it later (a
+/// launcher that was stuck and wakes up, after this one quit).
+pub fn withdraw(dir: &Path, pid: u32) {
+    let _ = std::fs::remove_file(dir.join(format!("{pid}.request")));
+}
+
+/// The request waiting for this launcher (`pid`), taken: it is removed. One older than [`REQUEST_TTL`], or anything
+/// but a small regular file, is removed unread.
 pub fn take(dir: &Path, pid: u32) -> Option<Request> {
     let p = dir.join(format!("{pid}.request"));
-    let bytes = std::fs::read(&p).ok()?;
+    std::fs::symlink_metadata(&p).ok()?;
+    let read = read_small(&p);
     let _ = std::fs::remove_file(&p);
+    let (bytes, written) = read?;
+    // a time in the future (the clock went back) counts as fresh
+    let fresh = written.is_some_and(|t| t.elapsed().map_or(true, |age| age <= REQUEST_TTL));
+    if !fresh {
+        return None;
+    }
     serde_json::from_slice(&bytes).ok()
 }
 
 /// This launcher (`pid`) took `req` and acts on it now.
 pub fn answer(dir: &Path, pid: u32, req: Request) -> Result<()> {
     let bytes = serde_json::to_vec(&req).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    crate::util::write_atomic(&dir.join(format!("{pid}.answer")), &bytes)
+    crate::util::write_atomic_exclusive(&dir.join(format!("{pid}.answer")), &bytes)
 }
 
 /// The answer of the launcher `pid`, if it gave one.
 pub fn answered(dir: &Path, pid: u32) -> Option<Request> {
-    serde_json::from_slice(&std::fs::read(dir.join(format!("{pid}.answer"))).ok()?).ok()
+    serde_json::from_slice(&read_small(&dir.join(format!("{pid}.answer")))?.0).ok()
 }
 
 /// The pids `/proc/locks` lists for the FLOCK locks on inode `ino` (granted locks only; a waiter's "->" line is skipped).
@@ -246,16 +401,15 @@ pub fn parse_proc_locks(text: &str, ino: u64) -> Vec<u32> {
     out
 }
 
-/// The processes (other than this one) that hold `lock` (the data folder's lock file), confirmed through the kernel:
-/// `/proc/locks` names them and one of each one's open files is that file. Empty where that cannot be known (not Linux).
-pub fn lock_holders(lock: &Path) -> Vec<u32> {
+/// The processes (other than this one) that hold `lock` (the data folder's lock file, the very one this process
+/// locked), confirmed through the kernel: `/proc/locks` names them and one of each one's open files is that file. Empty
+/// where that cannot be known (not Linux).
+pub fn lock_holders(lock: LockId) -> Vec<u32> {
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::MetadataExt;
-        let Ok(m) = std::fs::metadata(lock) else { return Vec::new() };
         let Ok(text) = std::fs::read_to_string("/proc/locks") else { return Vec::new() };
         let me = std::process::id();
-        parse_proc_locks(&text, m.ino()).into_iter().filter(|&pid| pid != me && holds_open(pid, m.dev(), m.ino())).collect()
+        parse_proc_locks(&text, lock.ino).into_iter().filter(|&pid| pid != me && holds_open(pid, lock)).collect()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -264,12 +418,28 @@ pub fn lock_holders(lock: &Path) -> Vec<u32> {
     }
 }
 
-/// Linux: one of `pid`'s open files is the file `dev`/`ino`.
+/// Linux: one of `pid`'s open files is the file `lock`.
 #[cfg(target_os = "linux")]
-fn holds_open(pid: u32, dev: u64, ino: u64) -> bool {
+fn holds_open(pid: u32, lock: LockId) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { return false };
-    fds.flatten().any(|fd| std::fs::metadata(fd.path()).is_ok_and(|m| m.dev() == dev && m.ino() == ino))
+    fds.flatten().any(|fd| std::fs::metadata(fd.path()).is_ok_and(|m| m.is_file() && m.dev() == lock.dev && m.ino() == lock.ino))
+}
+
+/// Linux: `pid` runs as this user (`/proc/<pid>` is owned by the process's user). False elsewhere.
+pub fn same_user(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: getuid cannot fail.
+        let me = unsafe { libc::getuid() };
+        std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == me)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        false
+    }
 }
 
 /// The program file names of the Kiln Launcher (tauri.conf.json `mainBinaryName`; Windows adds `.exe`).
@@ -293,12 +463,14 @@ pub fn is_kiln_launcher(pid: u32) -> bool {
     }
 }
 
-/// The launchers that hold the data folder `root` (its lock file `lock`), other than this process, as the start's
-/// screen shows them (see the module docs). `peers`: the peers folder.
-pub fn holders(lock: &Path, peers: &Path) -> Vec<Holder> {
+/// The launchers that hold the data folder (`lock`: the lock file this process holds; None: it holds none, so none can
+/// be confirmed), other than this process, as the start's screen shows them (see the module docs). `peers`: the peers
+/// folder.
+pub fn holders(lock: Option<LockId>, peers: &Path) -> Vec<Holder> {
     let me = std::process::id();
     if cfg!(target_os = "linux") {
-        return lock_holders(lock).into_iter().filter(|&pid| is_kiln_launcher(pid)).map(|pid| {
+        let Some(lock) = lock else { return Vec::new() };
+        return lock_holders(lock).into_iter().filter(|&pid| same_user(pid) && is_kiln_launcher(pid)).map(|pid| {
             let p = presence(peers, pid);
             Holder { pid, version: p.as_ref().map(|p| p.version.clone()), answers: p.is_some(), can_end: true }
         }).collect();
@@ -308,26 +480,54 @@ pub fn holders(lock: &Path, peers: &Path) -> Vec<Holder> {
 }
 
 /// Whether `pid` still holds the data folder (Linux: the kernel's lock list; elsewhere: its presence is alive).
-pub fn still_holds(lock: &Path, peers: &Path, pid: u32) -> bool {
-    if cfg!(target_os = "linux") { lock_holders(lock).contains(&pid) } else { alive(peers, pid) }
+pub fn still_holds(lock: Option<LockId>, peers: &Path, pid: u32) -> bool {
+    if cfg!(target_os = "linux") { lock.is_some_and(|l| lock_holders(l).contains(&pid)) } else { alive(peers, pid) }
 }
 
-/// Ends the launcher `pid` the platform's ordinary way (SIGTERM), only when the kernel confirms it holds `lock` and runs
-/// the Kiln Launcher's program. Refused on other systems.
-pub fn terminate(lock: &Path, pid: u32) -> Result<()> {
-    if pid == std::process::id() || !lock_holders(lock).contains(&pid) || !is_kiln_launcher(pid) {
-        return Err(Error::new(ErrorCode::Refused, format!("Process {pid} is not a Kiln Launcher that holds this data folder.")));
+/// Ends the launcher `pid` the platform's ordinary way (SIGTERM), only when the kernel confirms it holds `lock` (the
+/// lock file this process holds), runs as this user and runs the Kiln Launcher's program. Linux only, and only with
+/// pidfds (Linux 5.3 on): the process is pinned before those checks and the signal goes to the pinned process, so a pid
+/// that ends and is given to another process after the checks is never signalled. Refused anywhere else.
+pub fn terminate(lock: LockId, pid: u32) -> Result<()> {
+    let refused = || Error::new(ErrorCode::Refused, format!("Process {pid} is not a Kiln Launcher that holds this data folder."));
+    if pid == 0 || pid > i32::MAX as u32 || pid == std::process::id() {
+        return Err(refused());
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
-        // SAFETY: kill only sends a signal to a pid confirmed above.
-        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } == 0 {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // SAFETY: pidfd_open takes a pid and flags and returns a new file descriptor or -1.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0 as libc::c_uint) };
+        if fd < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() == Some(libc::ESRCH) {
+                return Err(refused());
+            }
+            return Err(Error::new(ErrorCode::Unsupported, format!("Kiln cannot end another launcher on this system ({e}). Close it yourself.")));
+        }
+        // SAFETY: fd is a new descriptor that nothing else owns.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd as std::os::fd::RawFd) };
+        // checked after the pin: if the pinned process still runs when signalled, these saw that very process
+        if !lock_holders(lock).contains(&pid) || !same_user(pid) || !is_kiln_launcher(pid) {
+            return Err(refused());
+        }
+        // SAFETY: pidfd_send_signal on a pidfd owned above, a plain SIGTERM without siginfo.
+        let r = unsafe {
+            libc::syscall(libc::SYS_pidfd_send_signal, fd.as_raw_fd(), libc::SIGTERM, std::ptr::null::<libc::siginfo_t>(), 0 as libc::c_uint)
+        };
+        if r == 0 {
             return Ok(());
         }
-        Err(Error::new(ErrorCode::Io, format!("Could not end process {pid}: {}", std::io::Error::last_os_error())))
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() == Some(libc::ESRCH) {
+            // the pinned process ended meanwhile: nothing was signalled
+            return Err(Error::new(ErrorCode::NotFound, "That launcher no longer holds the data folder."));
+        }
+        Err(Error::new(ErrorCode::Io, format!("Could not end process {pid}: {e}")))
     }
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "linux"))]
     {
+        let _ = (lock, refused);
         Err(Error::new(ErrorCode::Refused, "Ending another launcher is not supported here."))
     }
 }
@@ -345,6 +545,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         Tmp(p)
+    }
+    /// A peers folder as [`peers_dir`] names it (`<base>/kiln-launcher/<hash>`), made private as [`ensure_dir`] makes it.
+    fn peers(t: &Tmp) -> PathBuf {
+        let d = t.0.join("run").join("kiln-launcher").join("0123456789abcdef");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&d).unwrap();
+        }
+        #[cfg(not(unix))]
+        std::fs::create_dir_all(&d).unwrap();
+        d
     }
 
     #[test]
@@ -377,7 +589,7 @@ garbage
     #[test]
     fn a_presence_lives_while_its_launcher_holds_it_and_goes_with_it() {
         let t = tmp("presence");
-        let dir = t.0.join("peers");
+        let dir = peers(&t);
         let a = announce(&dir, 4242, "0.2.0-dev.32.7").unwrap();
         assert!(alive(&dir, 4242));
         let p = presence(&dir, 4242).unwrap();
@@ -393,8 +605,7 @@ garbage
     #[test]
     fn a_presence_left_by_a_launcher_that_ended_is_ignored_and_removed() {
         let t = tmp("stale");
-        let dir = t.0.join("peers");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = peers(&t);
         std::fs::write(dir.join("77.json"), r#"{"format":1,"pid":77,"version":"0.2.0-dev.32.7","started":"x"}"#).unwrap();
         std::fs::write(dir.join("77.alive"), "").unwrap();
         std::fs::write(dir.join("78.json"), r#"{"format":1,"pid":78,"version":"0.2.0-dev.32.7","started":"x"}"#).unwrap();
@@ -406,7 +617,7 @@ garbage
     #[test]
     fn a_request_is_taken_once_and_answered() {
         let t = tmp("request");
-        let dir = t.0.join("peers");
+        let dir = peers(&t);
         let a = announce(&dir, 99, "v").unwrap();
         assert!(take(&dir, 99).is_none());
         send(&dir, 99, Request::Show).unwrap();
@@ -434,6 +645,76 @@ garbage
         assert!(peers_dir(&base, &a).starts_with(base.join("kiln-launcher")));
     }
 
+    #[test]
+    fn a_request_nobody_waits_for_any_more_is_never_acted_on() {
+        let t = tmp("stale-request");
+        let dir = peers(&t);
+        send(&dir, 5, Request::Quit).unwrap();
+        withdraw(&dir, 5);
+        assert!(take(&dir, 5).is_none(), "withdrawn");
+        send(&dir, 5, Request::Quit).unwrap();
+        let old = std::time::SystemTime::now() - REQUEST_TTL - std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(dir.join("5.request")).unwrap().set_modified(old).unwrap();
+        assert!(take(&dir, 5).is_none(), "too old");
+        assert!(!dir.join("5.request").exists(), "and gone");
+        send(&dir, 5, Request::Show).unwrap();
+        assert_eq!(take(&dir, 5), Some(Request::Show), "a fresh one is taken");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hostile_files_in_the_peers_folder_are_never_followed_or_waited_on() {
+        let t = tmp("hostile");
+        let dir = peers(&t);
+        let target = t.0.join("target");
+        std::fs::write(&target, r#""quit""#).unwrap();
+        // a link: removed unread, its target untouched
+        std::os::unix::fs::symlink(&target, dir.join("6.request")).unwrap();
+        assert!(take(&dir, 6).is_none());
+        assert!(!dir.join("6.request").exists() && target.exists());
+        std::os::unix::fs::symlink(&target, dir.join("6.answer")).unwrap();
+        assert!(answered(&dir, 6).is_none());
+        // a pipe: never waited on
+        let fifo = std::ffi::CString::new(dir.join("7.request").to_str().unwrap()).unwrap();
+        // SAFETY: mkfifo on a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(take(&dir, 7).is_none());
+        // too big
+        std::fs::write(dir.join("8.request"), vec![b' '; 8192]).unwrap();
+        assert!(take(&dir, 8).is_none());
+        // a presence with a version that is no version is not shown
+        let a = announce(&dir, 9, "0.2.0-dev.32.7").unwrap();
+        std::fs::write(dir.join("9.json"), r#"{"format":1,"pid":9,"version":"<b>x</b> /home/someone","started":"x"}"#).unwrap();
+        assert!(presence(&dir, 9).is_none());
+        drop(a);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_peers_folder_others_can_write_into_is_not_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tmp("untrusted");
+        let dir = peers(&t);
+        let a = announce(&dir, 10, "0.2.0-dev.32.7").unwrap();
+        assert!(trusted(&dir) && present(&dir).len() == 1);
+        // the base (a shared temp folder another user made first, say) lets others in
+        std::fs::set_permissions(t.0.join("run"), std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(!trusted(&dir));
+        assert!(present(&dir).is_empty() && presence(&dir, 10).is_none());
+        assert_eq!(send(&dir, 10, Request::Quit).unwrap_err().code, ErrorCode::Refused);
+        assert!(announce(&dir, 11, "v").is_err());
+        std::fs::set_permissions(t.0.join("run"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        // the folder itself a link
+        let real = t.0.join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = dir.parent().unwrap().join("fedcba9876543210");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(!trusted(&link));
+        assert!(announce(&link, 12, "v").is_err());
+        drop(a);
+    }
+
     /// The child holds the lock shared (another launcher); the parent finds it through the kernel, never by name.
     #[cfg(target_os = "linux")]
     #[test]
@@ -456,8 +737,8 @@ garbage
         let root = t.0.join("data");
         std::fs::create_dir_all(&root).unwrap();
         let own = crate::data_folder::DataLock::shared(&root).unwrap().unwrap();
-        let lock = own.path().to_path_buf();
-        assert!(lock_holders(&lock).is_empty(), "this process is never its own peer");
+        let lock = own.id().unwrap();
+        assert!(lock_holders(lock).is_empty(), "this process is never its own peer");
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "launcher_peers::tests::lock_peer_fixture", "--ignored"])
             .env("KILN_TEST_PEER_ROOT", &root).spawn().unwrap();
@@ -468,19 +749,26 @@ garbage
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
         let pid: u32 = std::fs::read_to_string(root.join("peer-ready")).unwrap().trim().parse().unwrap();
-        let found = lock_holders(&lock);
+        let found = lock_holders(lock);
+        assert!(same_user(pid));
         // the test binary is no Kiln Launcher: listed as a holder, never offered to be ended
-        let ended = terminate(&lock, pid);
+        let ended = terminate(lock, pid);
         let peers = t.0.join("peers");
-        let shown = holders(&lock, &peers);
+        let shown = holders(Some(lock), &peers);
+        // another file with the same path's name is not this data folder's lock
+        let other = LockId::of(&std::fs::File::create(t.0.join("other.lock")).unwrap()).unwrap();
+        let other_holders = lock_holders(other);
         std::fs::write(root.join("peer-done"), "done").unwrap();
         assert!(child.wait().unwrap().success());
         assert_eq!(found, [pid]);
+        assert!(other_holders.is_empty(), "the holders of another file are no holders of this lock");
         assert!(!is_kiln_launcher(pid));
         assert!(shown.is_empty(), "a holder that is not the Kiln Launcher's program is not shown as one");
         assert_eq!(ended.unwrap_err().code, ErrorCode::Refused);
-        assert!(lock_holders(&lock).is_empty(), "the peer's lock went with it");
-        assert_eq!(terminate(&lock, std::process::id()).unwrap_err().code, ErrorCode::Refused);
+        assert!(lock_holders(lock).is_empty(), "the peer's lock went with it");
+        for pid in [std::process::id(), 0, u32::MAX, pid] {
+            assert_eq!(terminate(lock, pid).unwrap_err().code, ErrorCode::Refused, "{pid}");
+        }
         drop(own);
     }
 }

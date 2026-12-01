@@ -5,7 +5,7 @@
 //! three ways on: Show it, Close it and continue (asked first; ended only after the player confirms, and only a process
 //! the kernel confirms holds the folder's lock and runs the launcher's program), Quit.
 
-use kiln_manage::launcher_peers::{self as lp, Holder, Request};
+use kiln_manage::launcher_peers::{self as lp, Holder, LockId, Request};
 use kiln_manage::{Error, ErrorCode};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -22,16 +22,18 @@ pub const CLOSE_WITHIN: Duration = Duration::from_secs(20);
 /// How long a launcher ended with SIGTERM has to let the folder go.
 pub const END_WITHIN: Duration = Duration::from_secs(10);
 
-/// The data folder's lock file and this folder's peers folder (None: the pointer is broken).
-fn paths() -> Option<(PathBuf, PathBuf)> {
+/// The data folder's lock file as this process holds it (None: it holds none) and this folder's peers folder (None: the
+/// pointer is broken).
+fn paths() -> Option<(Option<LockId>, PathBuf)> {
     let f = crate::folder::current();
     let root = f.located().ok()?.dirs.root.clone();
-    Some((root.join(kiln_manage::data_folder::LOCK), lp::peers_dir(&lp::default_base(), &root)))
+    let lock = f.lock().as_ref().and_then(|l| l.id());
+    Some((lock, lp::peers_dir(&lp::default_base(), &root)))
 }
 
 /// The launchers other than this one that hold the data folder.
 pub fn holders() -> Vec<Holder> {
-    paths().map(|(lock, peers)| lp::holders(&lock, &peers)).unwrap_or_default()
+    paths().map(|(lock, peers)| lp::holders(lock, &peers)).unwrap_or_default()
 }
 
 /// At setup: this launcher's presence, and the thread that takes requests. Best effort (a launcher without a presence
@@ -48,6 +50,8 @@ pub fn start(app: &AppHandle) {
         std::thread::sleep(Duration::from_millis(500));
         if ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner()).is_none() { return; }
         let Some(req) = lp::take(&peers, pid) else { continue };
+        // "show" is answered only by a launcher with a window to show: the asking one quits on that answer
+        if req == Request::Show && app.get_webview_window("main").is_none() { continue; }
         let _ = lp::answer(&peers, pid, req);
         act(&app, req);
     });
@@ -110,7 +114,10 @@ pub fn show(pid: u32) -> Result<bool, Error> {
     let (_, peers) = paths().ok_or_else(|| Error::invalid("No data folder."))?;
     if !h.answers { return Ok(false); }
     lp::send(&peers, pid, Request::Show)?;
-    Ok(wait_until(ANSWER_WITHIN, || lp::answered(&peers, pid) == Some(Request::Show)))
+    let shown = wait_until(ANSWER_WITHIN, || lp::answered(&peers, pid) == Some(Request::Show));
+    // no answer: the request goes, so that launcher does not act on it later, when no one waits any more
+    if !shown { lp::withdraw(&peers, pid); }
+    Ok(shown)
 }
 
 /// Close it and continue: asks `pid` to close (`end`: false), or ends it (`end`: true, after the player confirmed; only a
@@ -118,10 +125,12 @@ pub fn show(pid: u32) -> Result<bool, Error> {
 pub fn close(pid: u32, end: bool) -> Result<Closed, Error> {
     let h = holder(pid)?;
     let (lock, peers) = paths().ok_or_else(|| Error::invalid("No data folder."))?;
-    let gone = || !lp::still_holds(&lock, &peers, pid);
+    let gone = || !lp::still_holds(lock, &peers, pid);
     if end {
-        if !h.can_end { return Err(Error::new(ErrorCode::Refused, "Kiln cannot end that launcher on this system. Close it yourself.")); }
-        lp::terminate(&lock, pid)?;
+        let Some(lock) = lock.filter(|_| h.can_end) else {
+            return Err(Error::new(ErrorCode::Refused, "Kiln cannot end that launcher on this system. Close it yourself."));
+        };
+        lp::terminate(lock, pid)?;
         crate::commands::app::launcher_log("start", &format!(
             "ended the Kiln Launcher that held the data folder (pid {pid}, {}) after the player confirmed",
             h.version.as_deref().unwrap_or("version not known")));
@@ -130,6 +139,8 @@ pub fn close(pid: u32, end: bool) -> Result<Closed, Error> {
     if !h.answers { return Ok(Closed::NoAnswer); }
     lp::send(&peers, pid, Request::Quit)?;
     if !wait_until(ANSWER_WITHIN, || lp::answered(&peers, pid) == Some(Request::Quit) || gone()) {
+        // the player decides what next (end it, or not): a launcher that wakes up later does not close on this request
+        lp::withdraw(&peers, pid);
         return Ok(Closed::NoAnswer);
     }
     Ok(if wait_until(CLOSE_WITHIN, gone) { Closed::Closed } else { Closed::StillRunning })
