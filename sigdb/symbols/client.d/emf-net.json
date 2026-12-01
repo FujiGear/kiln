@@ -1,13 +1,80 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "EMF 0.6.0 mod-message client chat functions. Patterns from matenm/emf-enshrouded v0.6.0 src/common/signatures.cpp (MIT, EMF contributors); checked upstream on client svn 1273043, 1285601 and 1287369. api_net_client.cpp additionally requires an exact reviewed image hash before using GameClient+0xF8. No server overlay.",
+  "comment": "EMF 0.6.0 mod-message client chat functions. Patterns from matenm/emf-enshrouded v0.6.0 src/common/signatures.cpp (MIT, EMF contributors); checked upstream on client svn 1273043, 1285601 and 1287369. Since 0.2.0-dev.32.6 the reviewed images are the qualification of emf.net_client (data: api_net_client.cpp asks KilnApi.feature(\"qualified/emf.net_client\"), no hash list compiled in) and the GameClient's chat slot is captured (emf/gc.chat, 0xf8) from the game's own ClientOutboxFlush. Client 27054636 (9dc2f50d): ChatClientSend, ClientOutboxFlush and chat/ChatLogAdd are client 26430625's instructions (relocations aside; static, emf_net_client_sigdb_test.py). No server overlay.",
   "symbols": {
     "emf/ChatClientSend": {
-      "find": [{"pattern": "48 89 6C 24 20 56 41 54 41 57 48 83 EC 20 49 8B 41 08 4D 8B F9 45 0F B6 E0 48 8B EA 48 8B F1 48 3D 00 04 00 00 76 ?? 33 D2 C6 01 12"}]
+      "find": [
+        {
+          "pattern": "48 89 6C 24 20 56 41 54 41 57 48 83 EC 20 49 8B 41 08 4D 8B F9 45 0F B6 E0 48 8B EA 48 8B F1 48 3D 00 04 00 00 76 ?? 33 D2 C6 01 12"
+        }
+      ]
     },
     "emf/ClientOutboxFlush": {
-      "find": [{"pattern": "40 55 53 56 48 8D AC 24 10 FC FF FF"}]
+      "find": [
+        {
+          "pattern": "40 55 53 56 48 8D AC 24 10 FC FF FF"
+        }
+      ]
+    },
+    "@emf/ClientOutboxFlush.chat": {
+      "comment": "ClientOutboxFlush(GameClient*) +0x13: rsi = the GameClient, then the chat system it sends through: mov rcx,[rcx+gc.chat] (0xf8) before its first call. The slot api_net_client.cpp reads.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "emf/ClientOutboxFlush",
+            "size": 64
+          },
+          "pattern": "48 8B F1 48 8D 95 ?? ?? ?? ?? 48 8B 89 {emf/gc.chat:d32} E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "emf/gc.chat": {
+      "min_votes": 1,
+      "comment": "GameClient: its chat system (0xf8 on clients 26430625 and 27054636). Capture: @emf/ClientOutboxFlush.chat."
+    }
+  },
+  "features": {
+    "emf.net_client": {
+      "symbols": [
+        "emf/ChatClientSend",
+        "emf/ClientOutboxFlush",
+        "@emf/ClientOutboxFlush.chat",
+        "chat/ChatLogAdd"
+      ],
+      "constants": [
+        "emf/gc.chat"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "d64966e23b1a458ee6f147bcbceac0b577fa7e39a212f371287d8cc119817882"
+          },
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "emf/gc.chat": 248
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "emf/gc.chat": 248
+            }
+          }
+        ],
+        "runtime_requirement": "api_net_client.cpp installs the client chat links only on these reviewed client images (the first three: EMF upstream's svn 1273043, 1285601, 1287369 list as it was compiled in; 27054636 since 0.2.0-dev.32.6, static: the three functions are 26430625's) and reads the chat system at GameClient+emf/gc.chat."
+      }
     }
   }
 }

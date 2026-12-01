@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Statically qualify EMF's remote client messages (emf.net_client) on an explicit read-only client exe copy.
+
+    python3 -I native/plugins/emf/tests/emf_net_client_sigdb_test.py --client <enshrouded.exe>
+
+Requires Capstone. No game code is run and no file is mutated. api_net_client.cpp hooks the client's ChatLogAdd and
+ClientOutboxFlush and calls ChatClientSend with the GameClient's chat system, GameClient+emf/gc.chat. Checked here:
+the names resolve once on this client; emf/gc.chat is the slot the game's own ClientOutboxFlush loads the chat system
+from before its calls (0xf8); the feature's qualification (data, sigdb::qualified; the plugin asks
+KilnApi.feature("qualified/emf.net_client")) names this exe; the plugin compiles in no SHA and no slot.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools" / "sigport"))
+
+from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
+from defs import Tree  # noqa: E402
+from peimg import Image  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
+
+FEATURE = "emf.net_client"
+# client 26430625 and 27054636 (0.2.0-dev.32.6): ChatClientSend, ClientOutboxFlush and ChatLogAdd are the same
+# instructions on both (relocations aside)
+BUILDS = {"5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77":
+          {"emf/ChatClientSend": 0xEB1220, "emf/ClientOutboxFlush": 0x871EF0, "chat/ChatLogAdd": 0xE6E1C0},
+          "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c":
+          {"emf/ChatClientSend": 0xED1070, "emf/ClientOutboxFlush": 0x878310, "chat/ChatLogAdd": 0xE8DB80}}
+
+
+def cases(client):
+    class EmfNetClientSigdbTest(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            cls.image = Image(client)
+            with client.open("rb") as stream:
+                cls.sha = hashlib.file_digest(stream, "sha256").hexdigest()
+            cls.tree = Tree(ROOT / "sigdb" / "symbols" / "client.json")
+            cls.symbols, cls.constants, cls.features = Resolver(cls.image, cls.tree.doc).run()
+
+        def test_pinned_image(self):
+            self.assertIn(self.sha, BUILDS, "client 26430625 or 27054636")
+
+        def test_resolution_and_the_chat_slot(self):
+            self.assertIn(FEATURE, self.tree.doc["features"])
+            self.assertTrue(self.features.get(FEATURE), FEATURE)
+            for name, want in BUILDS[self.sha].items():
+                with self.subTest(symbol=name):
+                    self.assertEqual(self.symbols[name]["rva"], want)
+            self.assertEqual(self.constants["emf/gc.chat"]["value"], 0xF8)
+            # the slot is the one the game's own flush loads its chat system from (rcx = the GameClient)
+            flush = BUILDS[self.sha]["emf/ClientOutboxFlush"]
+            md = Cs(CS_ARCH_X86, CS_MODE_64)
+            code = list(md.disasm(self.image.img[flush:flush + 0x30], flush))
+            self.assertEqual([(i.mnemonic, i.op_str) for i in code[5:8]],
+                             [("mov", "rsi, rcx"), ("lea", "rdx, [rbp + 0x418]"), ("mov", "rcx, qword ptr [rcx + 0xf8]")])
+
+        def test_qualification_is_data(self):
+            gate = self.tree.doc["features"][FEATURE]["qualification"]
+            shas = [b["exe_sha256"] for b in gate["builds"]]
+            self.assertIn(self.sha, shas)
+            self.assertEqual(len(shas), len(set(shas)))
+            source = (ROOT / "native/plugins/emf/src/api_net_client.cpp").read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r'"([0-9a-f]{64})"', source), [], "no exe SHA in the plugin")
+            self.assertIn('kstr("qualified/emf.net_client")', source)
+            self.assertNotIn("gc + 0xF8", source)
+            self.assertIn('kstr("emf/gc.chat")', source)
+
+    return EmfNetClientSigdbTest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client", type=Path, required=True)
+    args = parser.parse_args()
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(cases(args.client))
+    return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
