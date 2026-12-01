@@ -16,6 +16,7 @@ pub const KILN_CRAFT_SOURCE_STOCK_LOCKS: i32 = 2;
 pub const KILN_CRAFT_SOURCE_STOCK_RESPEC: i32 = 16;
 pub const KILN_STATIONS_MAX_ALTARS: u32 = 16;
 pub const KILN_STATIONS_MAX_BASES: u32 = 16;
+pub const KILN_STATIONS_MAX_BASE_STOCK: u32 = 1024;
 pub const KILN_STATIONS_MAX_CHANGES: u32 = 32;
 pub const KILN_STATIONS_MAX_CHESTS: u32 = 64;
 pub const KILN_STATIONS_MAX_CRAFT_STOCK: u32 = 1024;
@@ -383,6 +384,8 @@ pub struct KilnStationsApi {
     pub set_build_stock: Option<unsafe extern "C" fn(u32, *const KilnStationStack, u32) -> KilnResult>,
     pub fill_flags: Option<unsafe extern "C" fn() -> u32>,
     pub set_respec_stock: Option<unsafe extern "C" fn(u32, *const KilnStationStack, u32) -> KilnResult>,
+    pub base_stock_lists: Option<unsafe extern "C" fn(*mut u8, u32, *mut u32, *mut u8, u32, *mut u32) -> KilnResult>,
+    pub set_base_stock_lists: Option<unsafe extern "C" fn(*const u8, u32, *const u8, u32) -> KilnResult>,
 }
 
 #[repr(C)]

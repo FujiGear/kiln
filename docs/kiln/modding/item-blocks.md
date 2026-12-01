@@ -334,6 +334,9 @@ Blocks.Define("staff-made", new KnowledgeBlock { Trigger = KnowledgeTrigger.Craf
   by its identity. `Scope`: `Both` (default) or `World` / `Player` for an item; a recipe is always `Player`.
 - A tracked recipe says `TrackCrafted = true` (`"trackCrafted": true`): its "crafted once" mark reads flag 2 of the player's knowledge of the
   recipe id, as the game's recipes do. Without it Kiln clears that mark.
+- Since 0.2.0-dev.32.3 Kiln gives every registered recipe of a mod this player object by itself, from the next start (so its crafting menu "new"
+  mark clears: [../services/content.md](../services/content.md) "New marks"). A `Craft` block is no longer needed for that. It still decides the
+  first start when the mod is built with Kiln.Sdk, and Kiln's own object never replaces it.
 - The table is built at start, before any mod runs: what a block adds is there from the next start, or from the first one when the mod is built
   with Kiln.Sdk (its build bakes it into `quests/generated/<mod>.json`). Until then the mod's report says so.
 - Players need the mod (`clients` `mod`): every player's game builds its own table. Refused when it is built: an id the game's table already has,

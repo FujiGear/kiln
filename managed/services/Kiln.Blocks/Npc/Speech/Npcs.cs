@@ -178,7 +178,7 @@ public sealed class NpcLines
 /// Kiln ends a mod's overrides, Says and topics when it unloads or the world ends.</para>
 /// <para>Where it shows: the host (a dedicated server, or the player who hosts) holds the state and sends it to every Kiln client;
 /// a client without Kiln, or an older one, keeps the game's lines (each member says which capability it needs:
-/// <c>npcspeech.farewell</c>, <c>npcspeech.menu_line</c>, <c>npcspeech.topics</c>).</para>
+/// <c>npcspeech.farewell</c>, <c>npcspeech.menu_line</c>, <c>npcspeech.topics</c>, since 0.2.0-dev.32.3 <c>npcspeech.close</c>).</para>
 /// </remarks>
 /// <example><code>
 /// Npcs.Say(npc, new UiText("I'm starving..."), TimeSpan.FromSeconds(8));               // once, over its head

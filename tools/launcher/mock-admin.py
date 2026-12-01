@@ -482,15 +482,35 @@ class World:
     def op_gameplay_status(self, _):
         g = dict(self.r.get("gameplay_status") or {"available": True})
         g["zones"] = len(self.zones)
+        g["zoneShapes"] = ["sphere", "box"]  # 0.2.0-dev.32.3: zones_add takes a box with a size per side
         return g
 
     def op_zones_add(self, req):
         name = (req.get("name") or "").strip() if isinstance(req.get("name"), str) else ""
         if not name or len(name) > 64:
             raise AdminError("name required (up to 64 characters)")
-        radius = self.num(req, "radius")
-        if not 1 <= radius <= 2000:
-            raise AdminError("radius must be 1 to 2000 metres")
+        # 0.2.0-dev.32.3: shape "sphere" | "box" (a box: size {x, y, z}, the full length of each side, 1 to 4000 m, and no
+        # radius); this mock keeps no zone's other keys, so a changed box sends its size again
+        shape = req.get("shape")
+        if shape not in (None, "sphere", "box"):
+            raise AdminError('shape must be "sphere", "box" or null')
+        old = next((x for x in self.zones if x["name"].lower() == name.lower()), None)
+        box = shape == "box" or (shape is None and bool(old and old.get("size")))
+        size = None
+        if box:
+            if req.get("radius") is not None and not (old and old.get("size") and self.num(req, "radius") == old["radius"]):
+                raise AdminError("a box has a size per side, not a radius: send size {x, y, z} and leave radius out")
+            sz = req.get("size") if req.get("size") is not None else (old or {}).get("size")
+            if not isinstance(sz, dict) or not all(isinstance(sz.get(k), (int, float)) and not isinstance(sz.get(k), bool) and 1 <= sz[k] <= 4000 for k in "xyz"):
+                raise AdminError("a box zone needs size {x, y, z} (the full length of each side, 1 to 4000 metres)")
+            size = {k: float(sz[k]) for k in "xyz"}
+            radius = max(1.0, math.hypot(size["x"], size["z"]) / 2)
+        else:
+            if req.get("size") is not None:
+                raise AdminError('size is for a box zone (shape "box")')
+            radius = self.num(req, "radius")
+            if not 1 <= radius <= 2000:
+                raise AdminError("radius must be 1 to 2000 metres")
         deny = req.get("deny") if isinstance(req.get("deny"), list) else ["build", "break", "terraform", "interact", "loot"]
         for a in deny:
             if a not in ACTIONS:
@@ -499,10 +519,13 @@ class World:
         for o in owners:
             if not o.isdigit() or int(o) <= 76561197960265728:
                 raise AdminError("owners must be SteamID64s")
-        z = {"name": name, "id": 100 + len(self.zones), "active": True, "pos": {k: self.num(req, k) for k in "xyz"}, "radius": radius,
-             "deny": deny, "owners": owners, "allowAdmins": req.get("allowAdmins", True) is not False}
+        pos = {k: self.num(req, k) for k in "xyz"}
+        z = {"name": name, "id": 100 + len(self.zones), "active": True, "pos": pos, "radius": radius,
+             "deny": deny, "owners": owners, "allowAdmins": req.get("allowAdmins", True) is not False,
+             "shape": "box" if size else "sphere", "size": size,
+             "min": {k: pos[k] - size[k] / 2 for k in "xyz"} if size else None, "max": {k: pos[k] + size[k] / 2 for k in "xyz"} if size else None}
         self.zones = [x for x in self.zones if x["name"].lower() != name.lower()] + [z]
-        self.say(f"zone '{name}' set: radius {radius:.0f} m")
+        self.say(f"zone '{name}' set: " + (f"box {size['x']:g} x {size['y']:g} x {size['z']:g} m" if size else f"radius {radius:.0f} m"))
         return self.op_zones_list({})
 
     def op_zones_remove(self, req):
@@ -1510,6 +1533,10 @@ def cmd_selftest(_args) -> int:
         assert r["code"] == "unknown_op", r
         r = c.call("zones_add", {"name": "Selftest", "x": 1, "y": 2, "z": 3, "radius": 10})
         assert r["ok"] and any(z["name"] == "Selftest" for z in r["data"]), r
+        r = c.call("zones_add", {"name": "Selfbox", "x": 10, "y": 0, "z": 20, "shape": "box", "size": {"x": 30, "y": 10, "z": 40}})
+        assert r["ok"] and any(z["name"] == "Selfbox" and z["shape"] == "box" and z["min"]["x"] == -5 and z["radius"] == 25 for z in r["data"]), r
+        r = c.call("zones_add", {"name": "Selfbox", "x": 10, "y": 0, "z": 20, "radius": 12})
+        assert not r["ok"] and "size per side" in r["error"], r
         c.send({"t": "sub", "id": 50, "topic": "state"})
         push = None
         for _ in range(10):

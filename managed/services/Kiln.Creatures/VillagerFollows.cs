@@ -22,6 +22,9 @@ internal interface IVillagerGame
     /// too: <see cref="CatchUpAir"/>); false when on the ground, or when that cannot be read.</summary>
     bool InAir(EntityId entity);
 
+    /// <summary>Since 0.2.0-dev.32.3: its state machine now (DynamicActiveNpcState); Invalid when unreadable.</summary>
+    VillagerState StateOf(EntityId entity);
+
     /// <summary>The game's NpcCommandEvent GoToPosition.</summary>
     void GoTo(Villager villager, WorldPosition at);
 
@@ -84,6 +87,14 @@ internal sealed class VillagerFollows
     /// <summary>A target within this of his aim has not moved for the arrival re-aim (a standing player's or creature's
     /// position drifts a little from one look to the next; a GoTo is a new path).</summary>
     internal const double StillMetres = 0.5;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): a follower getting up out of bed (<see cref="GettingUp"/>) is
+    /// waited for at most this long; then the Follow wakes him with its GoTo as before.</summary>
+    internal const long GetUpMs = 8000;
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #50): a follower who moves less than HeadwayMetres in
+    /// NoPathCatchUpMs (Follow's default; VillagerFollowOptions.NoPathCatchUp) while the target is farther than his start
+    /// distance has no path to it, and is caught up.</summary>
+    internal const long NoPathCatchUpMs = 6000;
+    internal const double HeadwayMetres = 1;
 
     internal sealed class Entry
     {
@@ -104,6 +115,13 @@ internal sealed class VillagerFollows
         public bool ReAim = true;        // aimed again while he walks
         public WorldPosition? Aim;       // the GoTo he walks now (none: standing by)
         public long AimMs;
+        // since 0.2.0-dev.32.3 (Living Legends #48): getting up out of bed since (-1: not), and given up on in this Follow
+        public long UpSinceMs = -1;
+        public bool UpGivenUp;
+        // since 0.2.0-dev.32.3 (Living Legends #50): the no-path catch-up (0: never), and where and since when he stands
+        public long NoPathMs;
+        public WorldPosition? StandFrom;
+        public long StandMs;
     }
 
     /// <summary>Villager.FollowWith's options, checked before anything changes.</summary>
@@ -129,6 +147,15 @@ internal sealed class VillagerFollows
     /// is the Follow's first look); true when it sent the villager a GoTo of its own (a sleeper or a busy villager woken).
     /// Null in the tests.</summary>
     internal Func<Villager, WorldPosition, bool, bool>? Wake;
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #48): the follower is getting up out of bed the game's way (his
+    /// hold has kiln.routines finish his Sleep; FinishTask puts him beside the bed). While it says so (at most
+    /// <see cref="GetUpMs"/>) the Follow sends him nothing: no GoTo, no catch-up. Null in the tests.</summary>
+    internal Func<Villager, bool>? GettingUp;
+
+    /// <summary>Since 0.2.0-dev.32.3 (Living Legends #51): a Stay ended (stopped, its villager gone, another world, a Follow
+    /// in its place): its home-keeping hold goes (VillagerHolds.ForStay). Null in the tests.</summary>
+    internal Action<EntityId>? StayEnded;
     private bool _warnedNoWiden;
     // the mods whose unload ends their follows and stays (Follow and Stay alike)
     private readonly HashSet<object> _owners = [];
@@ -147,9 +174,14 @@ internal sealed class VillagerFollows
     /// <summary>A Follow runs (not a stay).</summary>
     internal bool IsFollowing(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is null && f.Session == _game.Session;
 
-    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true)
+    /// <summary>Since 0.2.0-dev.32.3: a Stay runs (not a Follow).</summary>
+    internal bool IsStaying(EntityId entity) => _all.TryGetValue(entity, out var f) && f.Spot is not null && f.Session == _game.Session;
+
+    internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
+        long noPathMs = NoPathCatchUpMs)
     {
         var f = Take(v, owner);
+        if (f.Spot is not null) StayEnded?.Invoke(v.Entity);  // since 0.2.0-dev.32.3: a Follow in a Stay's place
         f.Target = target;
         f.Spot = null;
         f.Distance = Math.Max(1, distance);
@@ -159,6 +191,22 @@ internal sealed class VillagerFollows
         f.Start = Math.Max(f.Distance, start ?? f.Distance + 2);
         f.ReAim = reAim;
         f.Aim = null;
+        f.UpSinceMs = -1;
+        f.UpGivenUp = false;
+        f.NoPathMs = Math.Max(0, noPathMs);
+        f.StandFrom = null;
+        ReachNow(f);
+    }
+
+    // Since 0.2.0-dev.32.3 (Living Legends: "Come with me" from a Wait): a Follow or Stay widens the leash for where he stands
+    // when it starts, not only at its first pump. Release() (or HoldAt's end) took the hold's layer off at once, so a game
+    // step before that pump saw the game's own leash (51 m), took a villager far from home there, and the pump then found
+    // him far from the target and caught up at once. A try: a refusal here is the pump's to decide (and to warn about).
+    private void ReachNow(Entry f)
+    {
+        if (!_game.TryGetPosition(f.V.Entity, out var me)) return;
+        if (_game.TryGetHome(f.V.Entity, out var home)) f.Home = home;
+        Reach(f, me, soft: true);
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -184,6 +232,7 @@ internal sealed class VillagerFollows
         f.Distance = HoldDistance;
         f.CatchUp = HoldCatchUp;
         f.NextMs = _game.NowMs + PumpMs;
+        ReachNow(f);       // since 0.2.0-dev.32.3: his leash reaches the spot before the next game step
         _game.GoTo(v, p);  // stops a walk he is on (the game ignores it in state Start, where he stands anyway)
         return true;
     }
@@ -191,11 +240,11 @@ internal sealed class VillagerFollows
     // The villager's entry: a running one keeps its home and leash (a Follow turning into a Stay widens nothing again).
     private Entry Take(Villager v, object? owner)
     {
-        if (_all.TryGetValue(v.Entity, out var f) && f.Session != _game.Session)
-        {
-            Forget(f);
-            f = null;
-        }
+        var session = _game.Session;
+        // A native copy can survive a hosted world's stop. Drop its old layers before reading the new entry's leash,
+        // not at the next pump after ReachNow has trusted (or widened over) that stale copy.
+        if (_dropAll || _undropped.Count > 0 || _all.Values.Any(x => x.Session != session)) DropLeftovers(session);
+        _all.TryGetValue(v.Entity, out var f);
         if (f == null)
         {
             f = new Entry
@@ -225,6 +274,7 @@ internal sealed class VillagerFollows
     {
         _all.Remove(f.V.Entity);
         if (f.Spot is null) FollowEnded?.Invoke(f.V.Entity);
+        else StayEnded?.Invoke(f.V.Entity);
         if (f.Widened) _dropAll = true;
     }
 
@@ -240,6 +290,7 @@ internal sealed class VillagerFollows
         }
         _all.Remove(entity);
         if (f.Spot is null) FollowEnded?.Invoke(entity);
+        else StayEnded?.Invoke(entity);
         Release(f);
     }
 
@@ -322,6 +373,21 @@ internal sealed class VillagerFollows
                 continue;
             }
             var d = me.DistanceTo(to);
+            // since 0.2.0-dev.32.3 (Living Legends #48): asleep in his bed, a GoTo would leave him standing on it; his hold
+            // gets him up the game's way, and a catch-up now would be undone by FinishTask's teleport back to the bedside
+            if (f.Spot is null && !f.UpGivenUp && GettingUp?.Invoke(f.V) == true)
+            {
+                if (f.UpSinceMs < 0) f.UpSinceMs = now;
+                if (now - f.UpSinceMs < GetUpMs)
+                {
+                    f.Aim = null;
+                    f.Looked = true;  // up, he stands in the hold's Idle: nothing of his own to wake him from
+                    Reach(f, me);
+                    continue;
+                }
+                f.UpGivenUp = true;  // the game did not get him up: Wake's GoTo below, as before
+            }
+            else f.UpSinceMs = -1;
             if (f.CatchUp > 0 && d > f.CatchUp)
             {
                 // since 0.2.0-dev.31.34 (Living Legends #34): no catch-up while the target is in the air (a glide, a fall,
@@ -341,6 +407,11 @@ internal sealed class VillagerFollows
                 }
             }
             Reach(f, me);
+            if (f.Spot is null && NoPath(f, me, to, d, now))
+            {
+                f.Aim = null;  // he lands next to it: a new walk when it walks off
+                continue;
+            }
             var first = !f.Looked;
             f.Looked = true;
             if (f.Spot is null && Wake?.Invoke(f.V, to, first) == true)
@@ -379,6 +450,35 @@ internal sealed class VillagerFollows
             Aim(f, to, now);
     }
 
+    // Since 0.2.0-dev.32.3 (Living Legends #50): no headway (less than HeadwayMetres) for NoPathMs while the target is farther
+    // than Start: the game has no path for him to it (a bridge, a ladder, a platform he cannot walk onto). Its walk ends
+    // where he stands; before kiln.routines' no-roam hold its roam then walked him toward home, and the gap never reached
+    // CatchUp. He is caught up as there. The time runs only while he could walk (Idle, DecideTask, Roam; not while a player
+    // talks to him, WaitingCloseToPlayer, nor in a socializing call), the target is on the ground and no teleport is in
+    // flight. True when a catch-up started.
+    private bool NoPath(Entry f, WorldPosition me, WorldPosition to, double d, long now)
+    {
+        if (f.NoPathMs <= 0) return false;
+        if (d <= f.Start || f.Moving is { IsCompleted: false } || _game.InAir(f.Target) || !CouldWalk(_game.StateOf(f.V.Entity)))
+        {
+            f.StandFrom = null;
+            return false;
+        }
+        if (f.StandFrom is not { } from || me.DistanceTo(from) >= HeadwayMetres)
+        {
+            f.StandFrom = me;
+            f.StandMs = now;
+            return false;
+        }
+        if (now - f.StandMs < f.NoPathMs) return false;
+        f.StandFrom = null;
+        return Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Target)) != null;
+    }
+
+    // the states a follower stands in when his walk ended (or went nowhere); unreadable counts as one
+    private static bool CouldWalk(VillagerState s) =>
+        s is VillagerState.Idle or VillagerState.DecideTask or VillagerState.Roam or VillagerState.Invalid;
+
     private void Aim(Entry f, WorldPosition to, long now)
     {
         f.Aim = to;
@@ -387,8 +487,9 @@ internal sealed class VillagerFollows
     }
 
     // Makes the villager's leash reach `at` with LeashMargin to spare once `at` comes within LeashTrigger of it. False
-    // when it cannot (no copy on this build) and `at` is beyond the leash he has.
-    private bool Reach(Entry f, WorldPosition at)
+    // when it cannot (no copy on this build) and `at` is beyond the leash he has. Soft (a Follow's or Stay's start): a
+    // refusal changes nothing (NoWiden and its warning are the pump's).
+    private bool Reach(Entry f, WorldPosition at, bool soft = false)
     {
         if (f.Home is not { } home) return true;  // no home: the game has nothing to pull him back to
         var away = home.DistanceTo(at);
@@ -401,6 +502,7 @@ internal sealed class VillagerFollows
             f.Leash = double.IsNaN(f.Leash) ? radius + 1 : Math.Max(f.Leash, radius + 1);
             return true;
         }
+        if (soft) return false;
         f.NoWiden = true;  // asked once per villager: a refusal is the build's, and native logs each one
         if (!_warnedNoWiden)
         {
@@ -432,6 +534,8 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     // CatchUpAir (Guarding.cs): read in the server world (a dedicated server or the host); an entity Kiln cannot read
     // (kiln.players unavailable) counts as not in the air.
     public bool InAir(EntityId entity) => CatchUpAir.InAir(entity);
+    public VillagerState StateOf(EntityId entity) =>
+        World.TryRead<byte>(entity, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 

@@ -30,26 +30,90 @@ from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "ui.confirm"
-SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
 SERVER_SHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
-RENDERER, FRAME = 0xB8E960, 0xBD0F90
-CALLERS = [
-    (0xB39970, 0xB39B5D), (0xB541A0, 0xB55F3D), (0xC1E320, 0xC1F255),
-    (0xC5EF50, 0xC600FE), (0xC7D730, 0xC7EBFC), (0xC7ECE0, 0xC7FB6F),
-]
-OFFSETS = {
-    "Renderer": 0, "Window": 0x30, "Zero": 0x136, "Title": 0x205, "Body": 0x28B,
-    "YesText": 0x416, "Yes": 0x509, "NoText": 0x519, "No": 0x5FD,
-    "Answer": 0x60C, "SelectedReturn": 0x640, "Return": 0x6D0,
+# Per client build (the --client exe's sha256 picks one; select() sets the names below). Client 27054636 calls the
+# renderer twice from caller 4 (the sigdb name ui/ConfirmCall4 is the first; every direct call is listed in CALLERS);
+# its renderer reads the same five arguments and answers the same way (its back/close test consumes the press through
+# 0xdbff50); its GameUiFrame is the same code but for the UI data's field offsets (the insertion point and the UiApp
+# bracket at the same offsets).
+BUILDS = {
+    "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": dict(  # client 26430625
+        renderer=0xB8E960, frame=0xBD0F90, renderer_size=0x741, ui_app=0x283F4A8, window_name=0x1D8CA38,
+        callers=[(0xB39970, 0xB39B5D), (0xB541A0, 0xB55F3D), (0xC1E320, 0xC1F255),
+                 (0xC5EF50, 0xC600FE), (0xC7D730, 0xC7EBFC), (0xC7ECE0, 0xC7FB6F)],
+        offsets={"Renderer": 0, "Window": 0x30, "Zero": 0x136, "Title": 0x205, "Body": 0x28B,
+                 "YesText": 0x416, "Yes": 0x509, "NoText": 0x519, "No": 0x5FD,
+                 "Answer": 0x60C, "SelectedReturn": 0x640, "Return": 0x6D0},
+        frame_rbp=-0x778, fifth=(0x519, 0x7A0),
+        texts=((0x205, "movups", "xmm0, xmmword ptr [r14]"), (0x213, "movsd", "xmm1, qword ptr [r14 + 0x10]"),
+               (0x28B, "movsd", "xmm1, qword ptr [rsi + 0x10]"), (0x2BF, "movups", "xmm0, xmmword ptr [rsi]"),
+               (0x416, "movsd", "xmm1, qword ptr [rdi + 0x10]"), (0x44A, "movups", "xmm0, xmmword ptr [rdi]"),
+               (0x541, "movsd", "xmm1, qword ptr [rax + 0x10]"), (0x546, "movups", "xmm0, xmmword ptr [rax]")),
+        text_calls=((0x232, 0xB1DA10), (0x2D5, 0xB1DA10), (0x509, 0xB6CE60), (0x5FD, 0xB6CE60)),
+        window_lea="rax, [rip + 0x11fe0a1]", window_len=(0x49, "qword ptr [rbp - 0x28], 0xb"), window_call="0xa3f530",
+        answers=((0x136, "xor", "r15d, r15d"), (0x50E, "test", "al, al"),
+                 (0x510, "je", 0x519), (0x512, "mov", "al, 1"),
+                 (0x514, "jmp", 0x608), (0x602, "test", "al, al"),
+                 (0x604, "je", 0x647), (0x606, "xor", "al, al"),
+                 (0x60C, "mov", "byte ptr [rbx], al"),
+                 (0x640, "xor", "bl, bl"), (0x642, "jmp", 0x6FF),
+                 (0x6D0, "call", "0xda6830"), (0x6EA, "mov", "byte ptr [rbx], r15b"),
+                 (0x6ED, "xor", "bl, bl"), (0x6EF, "jmp", 0x6FF),
+                 (0x6F6, "mov", "byte ptr [rbx], r15b"), (0x6F9, "xor", "bl, bl"),
+                 (0x6FB, "jmp", 0x6FF), (0x6FD, "mov", "bl, 1"),
+                 (0x71F, "movzx", "eax, bl"), (0x740, "ret", "")),
+        still_open=0x6FD,
+        literal_guards=(0x28, 0x2F, 0x41, 0x48, 0x53, 0x513, 0x607, 0x60D, 0x641, 0x6EC, 0x6EE, 0x6F8, 0x6FA, 0x6FE, 0x721),
+        publish="qword ptr [rip + 0x1c6e38b], rax", clear="qword ptr [rip + 0x1c6de68], r12", scope_end="0xa40070"),
+    "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": dict(  # client 27054636
+        renderer=0xB98B90, frame=0xBDBED0, renderer_size=0x789, ui_app=0x287A4C8, window_name=0x1DC8230,
+        callers=[(0xB402F0, 0xB404DD), (0xB5BFA0, 0xB5DE5F), (0xC2A0B0, 0xC2B08C), (0xC6E620, 0xC70212),
+                 (0xC6E620, 0xC7046A), (0xC8F540, 0xC90AC1), (0xC90BA0, 0xC91A2F)],
+        offsets={"Renderer": 0, "Window": 0x30, "Zero": 0x142, "Title": 0x216, "Body": 0x29C,
+                 "YesText": 0x42D, "Yes": 0x51F, "NoText": 0x52F, "No": 0x612,
+                 "Answer": 0x621, "SelectedReturn": 0x658, "Return": 0x724},
+        frame_rbp=-0x788, fifth=(0x52F, 0x7B0),
+        texts=((0x216, "movups", "xmm0, xmmword ptr [r14]"), (0x224, "movsd", "xmm1, qword ptr [r14 + 0x10]"),
+               (0x29C, "movsd", "xmm1, qword ptr [rsi + 0x10]"), (0x2D0, "movups", "xmm0, xmmword ptr [rsi]"),
+               (0x42D, "movsd", "xmm1, qword ptr [rdi + 0x10]"), (0x461, "movups", "xmm0, xmmword ptr [rdi]"),
+               (0x557, "movsd", "xmm1, qword ptr [rax + 0x10]"), (0x55C, "movups", "xmm0, xmmword ptr [rax]")),
+        text_calls=((0x243, 0xB23C90), (0x2E6, 0xB23C90), (0x51F, 0xB75420), (0x612, 0xB75420)),
+        window_lea="rax, [rip + 0x122f669]", window_len=(0x49, "qword ptr [rbp - 0x18], 0xb"), window_call="0xa45b80",
+        answers=((0x142, "xor", "r15d, r15d"), (0x524, "test", "al, al"),
+                 (0x526, "je", 0x52F), (0x528, "mov", "al, 1"),
+                 (0x52A, "jmp", 0x61D), (0x617, "test", "al, al"),
+                 (0x619, "je", 0x65F), (0x61B, "xor", "al, al"),
+                 (0x621, "mov", "byte ptr [rbx], al"),
+                 (0x658, "xor", "bl, bl"), (0x65A, "jmp", 0x747),
+                 (0x724, "call", "0xdbff50"), (0x734, "je", 0x73E), (0x73E, "mov", "byte ptr [rbx], r15b"),
+                 (0x741, "xor", "bl, bl"), (0x743, "jmp", 0x747), (0x745, "mov", "bl, 1"),
+                 (0x767, "movzx", "eax, bl"), (0x788, "ret", "")),
+        still_open=0x745,
+        literal_guards=(0x28, 0x2F, 0x41, 0x48, 0x53, 0x529, 0x61C, 0x622, 0x659, 0x740, 0x742, 0x746, 0x769),
+        publish="qword ptr [rip + 0x1c9e46b], rax", clear="qword ptr [rip + 0x1c9df48], r12", scope_end="0xa466c0"),
 }
-NAMES = {"ui/Confirm" + name: RENDERER + offset for name, offset in OFFSETS.items()}
-NAMES.update({"ui/ConfirmFrame": FRAME, "ui/ConfirmFrameZero": FRAME + 0x6F,
-              "ui/ConfirmFramePublish": FRAME + 0x186,
-              "ui/ConfirmFrameInsert": FRAME + 0x69B, "ui/ConfirmFrameClear": FRAME + 0x6A9,
-              "ui/ConfirmUiApp": 0x283F4A8, "ui/ConfirmWindowName": 0x1D8CA38})
-for number, (entry, site) in enumerate(CALLERS, 1):
-    NAMES[f"ui/ConfirmCaller{number}"] = entry
-    NAMES[f"ui/ConfirmCall{number}"] = site
+SHA = RENDERER = FRAME = None
+CALLERS, OFFSETS, NAMES, X = [], {}, {}, {}
+
+
+def select(sha):
+    """The client build's places: module globals for the checks below."""
+    global SHA, RENDERER, FRAME, CALLERS, OFFSETS, NAMES, X
+    X = BUILDS[sha]
+    SHA, RENDERER, FRAME = sha, X["renderer"], X["frame"]
+    CALLERS, OFFSETS = X["callers"], X["offsets"]
+    NAMES = {"ui/Confirm" + name: RENDERER + offset for name, offset in OFFSETS.items()}
+    NAMES.update({"ui/ConfirmFrame": FRAME, "ui/ConfirmFrameZero": FRAME + 0x6F,
+                  "ui/ConfirmFramePublish": FRAME + 0x186,
+                  "ui/ConfirmFrameInsert": FRAME + 0x69B, "ui/ConfirmFrameClear": FRAME + 0x6A9,
+                  "ui/ConfirmUiApp": X["ui_app"], "ui/ConfirmWindowName": X["window_name"]})
+    seen = set()
+    for entry, site in CALLERS:  # caller n's first call is ui/ConfirmCall<n>
+        number = len(seen | {entry}) if entry not in seen else None
+        seen.add(entry)
+        if number:
+            NAMES[f"ui/ConfirmCaller{number}"] = entry
+            NAMES[f"ui/ConfirmCall{number}"] = site
 
 
 def changed(image, edits):
@@ -63,9 +127,10 @@ def changed(image, edits):
 
 
 def qualified(image, doc, sha):
-    # Model the required measured-build prerequisite without introducing runtime code.
+    # The builds the dialog's contract was checked on (the qualification's list; at run time a build qualifies by its
+    # verified build record, which is written only for a checked build): a pattern match alone never qualifies.
     gate = doc.get("features", {}).get(FEATURE, {}).get("qualification", {})
-    return gate.get("side") == "client" and gate.get("exe_sha256") == sha and bool(
+    return gate.get("side") == "client" and sha in {b.get("exe_sha256") for b in gate.get("builds", [])} and bool(
         Resolver(image, doc).run()[2].get(FEATURE))
 
 
@@ -87,7 +152,19 @@ def cases(client, server):
             cls.decoder = Cs(CS_ARCH_X86, CS_MODE_64)
             cls.decoder.detail = True
             cls.ins = {i.address - RENDERER: i for i in cls.decoder.disasm(
-                cls.image.img[RENDERER:RENDERER + 0x741], RENDERER)}
+                cls.image.img[RENDERER:RENDERER + X["renderer_size"]], RENDERER)}
+
+        def strategy(self, name):
+            """The strategy that resolves `name` on this build (one strategy per build shape)."""
+            for spec in self.doc["symbols"][name]["find"]:
+                lo, hi = self.image.text_va, self.image.text_va + len(self.image.text)
+                if "scope" in spec:
+                    lo = self.symbols[spec["scope"]["symbol"]]["rva"]
+                    hi = min(hi, lo + spec["scope"]["size"])
+                if Resolver(self.image, {}).scan(parse(spec["pattern"])[0], lo, hi) == \
+                        [self.symbols[name]["rva"] - spec.get("offset", 0)]:
+                    return spec
+            self.fail(f"no strategy of {name} resolves here")
 
         def require_resolution(self):
             if not self.features.get(FEATURE):
@@ -132,6 +209,9 @@ def cases(client, server):
                         else:
                             self.assertIn(name, ["ui/ConfirmRenderer", "ui/ConfirmFrame"] +
                                           [f"ui/ConfirmCaller{n}" for n in range(1, 7)])
+                        # one strategy per build shape: the other build's strategies match nothing here
+                        if Resolver(self.image, {}).scan(parse(spec["pattern"])[0], lo, hi) == []:
+                            continue
                         self.assertEqual(Resolver(self.image, {}).scan(parse(spec["pattern"])[0], lo, hi),
                                          [want - spec.get("offset", 0)])
             self.assertTrue(self.features.get(FEATURE), "ui.confirm is missing or unavailable")
@@ -140,8 +220,8 @@ def cases(client, server):
         def test_measured_build_qualification(self):
             gate = self.doc["features"].get(FEATURE, {}).get("qualification", {})
             self.assertEqual(gate.get("side"), "client")
-            self.assertEqual(gate.get("exe_sha256"), SHA)
-            self.assertEqual(gate.get("level"), "static")
+            build = {b.get("exe_sha256"): b for b in gate.get("builds", [])}.get(SHA, {})
+            self.assertEqual(build.get("level"), "static")
             self.assertTrue(qualified(self.image, self.doc, SHA))
             # Identical code patterns do not qualify an unmeasured PE (even a non-code change).
             self.assertFalse(qualified(self.image, self.doc, "0" * 64))
@@ -177,51 +257,32 @@ def cases(client, server):
             for offset, dest, source in ((0x26, "rdi", "r9"), (0x2D, "rsi", "r8"),
                                          (0x3F, "r14", "rdx"), (0x46, "rbx", "rcx")):
                 self.instruction(offset, "mov", f"{dest}, {source}")
-            self.instruction(0x14, "lea", "rbp, [rax - 0x778]")
-            self.instruction(0x519, "mov", "rax, qword ptr [rbp + 0x7a0]")
-            self.assertEqual(-0x778 + 0x7A0, 0x28, "fifth Win64 argument is entry rsp+0x28")
-            for offset, mnemonic, operands in (
-                (0x205, "movups", "xmm0, xmmword ptr [r14]"),
-                (0x213, "movsd", "xmm1, qword ptr [r14 + 0x10]"),
-                (0x28B, "movsd", "xmm1, qword ptr [rsi + 0x10]"),
-                (0x2BF, "movups", "xmm0, xmmword ptr [rsi]"),
-                (0x416, "movsd", "xmm1, qword ptr [rdi + 0x10]"),
-                (0x44A, "movups", "xmm0, xmmword ptr [rdi]"),
-                (0x541, "movsd", "xmm1, qword ptr [rax + 0x10]"),
-                (0x546, "movups", "xmm0, xmmword ptr [rax]"),
-            ):
+            self.instruction(0x14, "lea", f"rbp, [rax - {-X['frame_rbp']:#x}]")
+            at, disp = X["fifth"]
+            self.instruction(at, "mov", f"rax, qword ptr [rbp + {disp:#x}]")
+            self.assertEqual(X["frame_rbp"] + disp, 0x28, "fifth Win64 argument is entry rsp+0x28")
+            for offset, mnemonic, operands in X["texts"]:
                 self.instruction(offset, mnemonic, operands)
-            for offset, target in ((0x232, 0xB1DA10), (0x2D5, 0xB1DA10),
-                                   (0x509, 0xB6CE60), (0x5FD, 0xB6CE60)):
+            for offset, target in X["text_calls"]:
                 self.instruction(offset, "call", hex(target))
 
         def test_destructive_window_and_layer(self):
-            self.instruction(0x30, "lea", "rax, [rip + 0x11fe0a1]")
+            self.instruction(0x30, "lea", X["window_lea"])
             name = self.ins[0x30].address + self.ins[0x30].size + self.ins[0x30].operands[1].mem.disp
             self.assertEqual(name, NAMES["ui/ConfirmWindowName"])
             self.assertEqual(self.image.img[name:name + 12], b"destructive\0")
-            self.instruction(0x49, "mov", "qword ptr [rbp - 0x28], 0xb")
+            self.instruction(X["window_len"][0], "mov", X["window_len"][1])
             self.instruction(0x51, "mov", "r9d, 0x1c")
-            self.instruction(0x6D, "call", "0xa3f530")
+            self.instruction(0x6D, "call", X["window_call"])
 
         def test_answer_and_finished_pending_returns(self):
-            for offset, mnemonic, operands in (
-                (0x136, "xor", "r15d, r15d"), (0x50E, "test", "al, al"),
-                (0x510, "je", hex(RENDERER + 0x519)), (0x512, "mov", "al, 1"),
-                (0x514, "jmp", hex(RENDERER + 0x608)), (0x602, "test", "al, al"),
-                (0x604, "je", hex(RENDERER + 0x647)), (0x606, "xor", "al, al"),
-                (0x60C, "mov", "byte ptr [rbx], al"),
-                (0x640, "xor", "bl, bl"), (0x642, "jmp", hex(RENDERER + 0x6FF)),
-                (0x6D0, "call", "0xda6830"), (0x6EA, "mov", "byte ptr [rbx], r15b"),
-                (0x6ED, "xor", "bl, bl"), (0x6EF, "jmp", hex(RENDERER + 0x6FF)),
-                (0x6F6, "mov", "byte ptr [rbx], r15b"), (0x6F9, "xor", "bl, bl"),
-                (0x6FB, "jmp", hex(RENDERER + 0x6FF)), (0x6FD, "mov", "bl, 1"),
-                (0x71F, "movzx", "eax, bl"), (0x740, "ret", ""),
-            ):
+            for offset, mnemonic, operands in X["answers"]:
+                if mnemonic in ("je", "jmp"):
+                    operands = hex(RENDERER + operands)
                 self.instruction(offset, mnemonic, operands)
-            self.assertEqual(sum(i.size for i in self.ins.values()), 0x741)
+            self.assertEqual(sum(i.size for i in self.ins.values()), X["renderer_size"])
             # r15 remains zero through the cancellation stores (calls preserve it on Win64).
-            writes = [i for off, i in self.ins.items() if off < 0x6FD and
+            writes = [i for off, i in self.ins.items() if off < X["still_open"] and
                       any(i.reg_name(r).startswith("r15") for r in i.regs_access()[1])]
             self.assertEqual([(i.mnemonic, i.op_str) for i in writes], [("xor", "r15d, r15d")])
 
@@ -229,9 +290,9 @@ def cases(client, server):
             ins = {i.address - FRAME: i for i in self.decoder.disasm(self.image.img[FRAME:FRAME + 0x6D0], FRAME)}
             for offset, mnemonic, operands in (
                 (0x181, "lea", "rax, [rsp + 0x60]"),
-                (0x186, "mov", "qword ptr [rip + 0x1c6e38b], rax"),
-                (0x69B, "lea", "rcx, [rbp + 0xb0]"), (0x6A2, "call", "0xa40070"),
-                (0x6A9, "mov", "qword ptr [rip + 0x1c6de68], r12"),
+                (0x186, "mov", X["publish"]),
+                (0x69B, "lea", "rcx, [rbp + 0xb0]"), (0x6A2, "call", X["scope_end"]),
+                (0x6A9, "mov", X["clear"]),
             ):
                 self.assertIn(offset, ins)
                 self.assertEqual((ins[offset].mnemonic, ins[offset].op_str), (mnemonic, operands))
@@ -242,7 +303,7 @@ def cases(client, server):
             self.assertEqual(len(zeros), 1)
             self.assertLess(zeros[0].address, FRAME + 0x186)
 
-        def test_all_six_direct_vanilla_calls(self):
+        def test_every_direct_vanilla_call(self):
             raw, lo = self.image.img, self.image.text_va
             hi = lo + len(self.image.text)
             hits = [at for at in range(lo, hi - 4) if raw[at] == 0xE8 and
@@ -258,17 +319,18 @@ def cases(client, server):
         def test_missing_or_mutated_anchor_refuses_only_confirmation(self):
             self.require_resolution()
             for name, definition in self.doc["symbols"].items():
-                spec = definition["find"][0]
+                spec = self.strategy(name)
                 at = self.symbols[name]["rva"] - spec.get("offset", 0)
                 with self.subTest(symbol=name):
                     self.assert_refused([(at, bytes([self.image.img[at] ^ 1]))], name, "0 matches")
             # Answer values, layer, argument registers, common store and return values are literal guards.
-            for offset in (0x28, 0x2F, 0x41, 0x48, 0x53, 0x513, 0x607, 0x60D, 0x641,
-                           0x6EC, 0x6EE, 0x6F8, 0x6FA, 0x6FE, 0x721):
+            for offset in X["literal_guards"]:
                 with self.subTest(renderer_offset=hex(offset)):
                     at = RENDERER + offset
                     self.assert_refused([(at, bytes([self.image.img[at] ^ 1]))])
             for _, at in CALLERS:
+                if at not in NAMES.values():
+                    continue  # a second call of a caller: listed, not anchored (counted at the renderer's entry)
                 with self.subTest(call_target=hex(at)):
                     self.assert_refused([(at + 1, bytes([self.image.img[at + 1] ^ 1]))])
 
@@ -282,7 +344,7 @@ def cases(client, server):
         def test_ambiguous_anchors_and_out_of_function_decoys(self):
             self.require_resolution()
             for name, definition in self.doc["symbols"].items():
-                spec = definition["find"][0]
+                spec = self.strategy(name)
                 size = parse(spec["pattern"])[2]
                 at = self.symbols[name]["rva"] - spec.get("offset", 0)
                 raw = self.image.img[at:at + size]
@@ -333,7 +395,7 @@ def cases(client, server):
             self.assertEqual([i.mnemonic for i in fourteen], ["mov"] * 4)
             self.assertEqual((end5 - RENDERER, end14 - RENDERER), (7, 15))
             self.assertFalse(any(i.mnemonic == "call" for i in fourteen))
-            inside = {t for t in self.branch_targets(RENDERER, RENDERER + 0x741) if RENDERER < t < RENDERER + 15}
+            inside = {t for t in self.branch_targets(RENDERER, RENDERER + X["renderer_size"]) if RENDERER < t < RENDERER + 15}
             self.assertFalse(inside, "a branch of the renderer lands inside its entry's jump")
             # The insertion point: a mid hook at GameUiFrame+0x69b. A 5-byte jump covers the lea alone; a 14-byte jump
             # ends exactly at +0x6a9 (lea, the outer scope's end call, xor ecx, ecx) and the UiApp clear is untouched.
@@ -342,7 +404,7 @@ def cases(client, server):
             fourteen, end14 = self.assert_relocatable(insert, 14)
             self.assertEqual([(i.mnemonic, i.op_str) for i in five], [("lea", "rcx, [rbp + 0xb0]")])
             self.assertEqual([(i.mnemonic, i.op_str) for i in fourteen],
-                             [("lea", "rcx, [rbp + 0xb0]"), ("call", "0xa40070"), ("xor", "ecx, ecx")])
+                             [("lea", "rcx, [rbp + 0xb0]"), ("call", X["scope_end"]), ("xor", "ecx, ecx")])
             self.assertEqual((end5 - insert, end14 - insert), (7, 14))
             self.assertEqual(end14, NAMES["ui/ConfirmFrameClear"])
             # No direct branch of GameUiFrame, and none of its one jump table's seven targets, lands inside the jump.
@@ -363,9 +425,12 @@ def cases(client, server):
 
         def test_step2_adapter_gate_and_sites(self):
             source = (ROOT / "native/core/src/services/ui_native_confirm.cpp").read_text(encoding="utf-8")
-            gate = self.doc["features"][FEATURE]["qualification"]["exe_sha256"]
-            self.assertEqual(re.findall(r'kMeasuredClient = "([0-9a-f]{64})"', source), [gate])
-            self.assertEqual(gate, SHA)
+            # No build list in the adapter: it asks the build's verified record (env().build_verified); the
+            # builds checked here are the qualification's list.
+            self.assertFalse(re.findall(r'"[0-9a-f]{64}"', source))
+            self.assertIn("env().build_verified()", source)
+            gate = {b["exe_sha256"] for b in self.doc["features"][FEATURE]["qualification"]["builds"]}
+            self.assertEqual(gate, set(BUILDS))
             named = set(re.findall(r'"(ui/[A-Za-z0-9]+)"', source))
             self.assertEqual(named, {"ui/ConfirmRenderer", "ui/ConfirmFrameInsert", "ui/ConfirmUiApp"})
             self.assertTrue(named <= set(self.doc["features"][FEATURE]["symbols"]))
@@ -383,6 +448,12 @@ def main():
     parser.add_argument("--client", type=Path, required=True)
     parser.add_argument("--server", type=Path, required=True)
     args = parser.parse_args()
+    with args.client.open("rb") as stream:
+        sha = hashlib.file_digest(stream, "sha256").hexdigest()
+    if sha not in BUILDS:
+        print(f"{args.client}: not a client build these checks were made for", file=sys.stderr)
+        return 2
+    select(sha)
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(cases(args.client, args.server))
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 

@@ -72,6 +72,16 @@ const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
+/** `?peer=new|old|windows`: another Kiln Launcher holds the data folder at the start ("Kiln Launcher is already
+ *  running", src/shell/AlreadyRunning.tsx): one that answers requests (0.2.0-dev.32.7 on), an older one the system can
+ *  confirm (Linux: it may be ended after a confirmation), or an older one it cannot (Close it yourself, Try again). */
+const PEER_MODE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("peer") : null;
+const peer = {
+  holds: PEER_MODE !== null,
+  gone: false,
+  holder: PEER_MODE === "new" ? { pid: 4242, version: "0.2.0-dev.32.7", answers: true, canEnd: true }
+    : { pid: 4242, version: null, answers: false, canEnd: PEER_MODE !== "windows" },
+};
 /** Every URL app_open_url was asked to open (tests: `__kilnMock.opened()`). */
 const openedUrls: string[] = [];
 /** Deterministic IPC delays/failures for browser regressions; each plan is consumed by one call. */
@@ -145,6 +155,8 @@ const otherFolder: Record<string, { id: string; root?: string | null } | null> =
 const newerMods: Record<string, NewerKilnMod[]> = {};
 /** Steam is updating the game (GameStatus.steamUpdating; tests: `__kilnMock.setSteamUpdating(true)`). */
 const steamUpdating: Record<string, boolean> = {};
+/** Steam has an update queued, not running (GameStatus.steamUpdateQueued; tests: `__kilnMock.setSteamUpdateQueued(true)`). */
+const steamUpdateQueued: Record<string, boolean> = {};
 /** GameStatus.graphicsTools per game (tests: `__kilnMock.setGraphicsTools`). */
 const graphicsTools: Record<string, GraphicsToolNote[]> = {};
 /** GameStatus.graphicsStepAside per game (tests: `__kilnMock.setGraphicsStepAside`). The preview's Steam client has
@@ -536,6 +548,48 @@ const sfSettings: Record<string, { schema: Json; values: Record<string, Json> }>
 const sfOwn = new Set<string>();
 /** `<profile configDir>/shroudtopia/shroudtopia.json` `mods`, by profile. */
 const shroudtopiaFiles = new Map<string, Record<string, Record<string, Json>>>();
+/** The live config files of EML / XHL / ShroudForge mods (engine_mods::live_configs, 0.2.0-dev.32.3), by `<kind>/<id>`:
+ *  whose folder the game reads, the live file's values (null: no file), the package's, and the copies Kiln kept.
+ *  Tests: `__kilnMock.setLiveConfig`. Seeded: Loot Tables X's config.txt at 2 where the package says 20. */
+interface MockLiveConfig { file: string; owner: "kiln" | "own" | "library"; live: Record<string, string> | null; def: Record<string, string> | null;
+  kept: { name: string; values: Record<string, string>; at: number }[]; keyed?: boolean }
+const liveConfigs = new Map<string, MockLiveConfig>([
+  ["eml/loot-tables-x", { file: "config.txt", owner: "kiln", live: { multiplier: "2", log: "1" }, def: { multiplier: "20", log: "1", radius: "15" }, kept: [] }],
+]);
+function liveConfigOf(kind: ModKind, id: string, pid: string, gid: string | null) {
+  const c = liveConfigs.get(`${kind}/${id}`);
+  const g = gid ? games.find((x) => x.id === gid) : undefined;
+  if (!c || !g || activations[g.id]?.profileId !== pid) return [];
+  const live = c.owner === "library" ? `/home/player/.local/share/kiln/library/${kind}/${id}/1.0.0+abcd1234/${c.file}` : `${g.path}/mods/${id}/${c.file}`;
+  const library = c.def ? (c.owner === "library" ? live : `/home/player/.local/share/kiln/library/${kind}/${id}/1.0.0+abcd1234/${c.file}`) : null;
+  const keys = [...new Set([...Object.keys(c.live ?? {}), ...Object.keys(c.def ?? {})])];
+  const changedKeys = c.live && c.def ? keys.filter((k) => c.live![k] !== c.def![k]).map((k) => ({ key: k, live: c.live![k] ?? null, default: c.def![k] ?? null })) : [];
+  const keyed = c.keyed !== false && !!c.live && !!c.def;
+  const differs = !c.def ? false : !c.live ? true : keyed ? changedKeys.length > 0 : JSON.stringify(c.live) !== JSON.stringify(c.def);
+  const kept = c.owner === "library" ? undefined : c.kept[c.kept.length - 1];
+  return [{ file: c.file, live, present: !!c.live, library, differs, changedKeys: keyed ? changedKeys : [], keyed, mtime: Math.floor(Date.now() / 1000) - 86_400 * 17,
+    owner: c.owner, ...(kept ? { kept: kept.name, keptAt: kept.at } : {}) }];
+}
+function liveConfigChange(a: Record<string, unknown>, run: (c: MockLiveConfig) => { changed: boolean; kept?: string }) {
+  const kind = a.kind as ModKind, id = S(a.id), pid = S(a.profileId), gid = S(a.gameId);
+  engineSettings(kind, id, pid);
+  gameOf(gid);
+  if (activations[gid]?.profileId !== pid) reject("conflict", "Load this profile in the selected game first: the game folder holds the files of the profile it uses.");
+  if (running[gid]) reject("game_running", "Close the game first: it reads this file while it runs.");
+  const c = liveConfigs.get(`${kind}/${id}`) ?? reject("not_found", `${kind} mod ${id} is not in the game folder yet: activate the profile first`);
+  if (c.owner === "library") reject("refused", `${id} runs from its Library entry, which stays as imported: its ${c.file} is the package's own`);
+  const r = run(c);
+  const live = `${gameOf(gid).path}/mods/${id}/${c.file}`;
+  return { settings: engineSettings(kind, id, pid, gid), change: { file: c.file, live, changed: r.changed, note: `${kind}:${id}: ${live}`,
+    ...(r.kept ? { kept: r.kept, keptPath: `${gameOf(gid).path}/kiln/kept-mod-files/${kind}/${id}/${r.kept}` } : {}) } };
+}
+const sameValues = (a: Record<string, string> | null, b: Record<string, string> | null) => JSON.stringify(a) === JSON.stringify(b);
+function keepLive(c: MockLiveConfig, values: Record<string, string>): string {
+  const n = (c.kept.length ? Math.max(...c.kept.map((k) => Number(k.name.split(".kept-")[1]))) : 0) + 1;
+  const name = `${c.file}.kept-${n}`;
+  c.kept.push({ name, values: { ...values }, at: Math.floor(Date.now() / 1000) });
+  return name;
+}
 /** EML patched enshrouded.kfc (its `.kfc.bak` is the vanilla file). */
 let emlPatched = true;
 /** engine_mods::xhl_host's sentence when no XHL-Core is on the game's proxy/chain paths (the fake game has none). */
@@ -550,7 +604,12 @@ function schemaFromValues(v: Json): Json {
   return {};
 }
 
-function engineSettings(kind: ModKind, id: string, pid: string) {
+function engineSettings(kind: ModKind, id: string, pid: string, gid: string | null = null) {
+  const s = engineSettingsBase(kind, id, pid);
+  const configs = liveConfigOf(kind, id, pid, gid);
+  return configs.length ? { ...s, configs } : s;
+}
+function engineSettingsBase(kind: ModKind, id: string, pid: string) {
   const p = profiles.get(pid) ?? reject("not_found", `No profile '${pid}'.`);
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(id)) reject("invalid_argument", "invalid engine mod id");
   if (!(p.mods[kind] ?? []).some((m) => m.id === id)) reject("not_found", `${kind} mod ${id} is not in profile ${pid}`);
@@ -711,7 +770,7 @@ function status(gameId: string): GameStatus {
   const g = gameOf(gameId);
   const r = live(gameId);
   return {
-    id: g.id, running: !!r, pid: r?.pid ?? null, started: r ? new Date(r.at - (noProxy ? 31_000 : 0)).toISOString() : null, steamUpdating: !!steamUpdating[gameId], runtime: withMissing(runtime[gameId] ?? { installed: false, receipt: null, proxy: null, modified: [], upgradeAvailable: null }, g.kind),
+    id: g.id, running: !!r, pid: r?.pid ?? null, started: r ? new Date(r.at - (noProxy ? 31_000 : 0)).toISOString() : null, steamUpdating: !!steamUpdating[gameId], steamUpdateQueued: !steamUpdating[gameId] && !!steamUpdateQueued[gameId], runtime: withMissing(runtime[gameId] ?? { installed: false, receipt: null, proxy: null, modified: [], upgradeAvailable: null }, g.kind),
     activeProfile: otherFolder[gameId] ? null : activations[gameId]?.profileId ?? null,
     ...(otherFolder[gameId] ? { otherFolderProfile: otherFolder[gameId]! } : {}), playOncePending: !!r && r.mode !== "profile" && (noProxy || Date.now() - r.at < 2500),
     boot: bootFor(gameId), launchOptions: MODE === "native-runner"
@@ -986,7 +1045,7 @@ function kilnFile(gameId: string): MockFile {
   gameOf(gameId);
   return (kilnJson[gameId] ??= {
     text: '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n',
-    values: { policy: "verified-only", clr: true, plugins: true, log_level: "info" }, schema: kilnJsonSnapshot as unknown as SchemaSnapshot,
+    values: { policy: "ask", clr: true, plugins: true, log_level: "info" }, schema: kilnJsonSnapshot as unknown as SchemaSnapshot,
     mod: "kiln", kind: "other", modified: "2026-11-03T23:00:00Z",
   });
 }
@@ -1368,8 +1427,23 @@ const handlers: Record<string, Handler> = {
     if (addons.some((a) => p.mods.native.some((m) => m.enabled && m.id === a.id && m.hash === a.hash && m.version === a.version))) return null;
     return { mods: p.mods.shroudlink.filter((m) => m.enabled).map((m) => m.id), addons };
   },
-  snapshot_status: () => ({ phase: "ready", reasons: [] }),
+  snapshot_status: () => peer.holds
+    ? { phase: "elsewhere", reasons: ["Another Kiln Launcher uses the data folder. Close it to go on."], canContinue: false, holders: [peer.holder] }
+    : { phase: "ready", reasons: [] },
   snapshot_continue: () => null,
+  launcher_peer_show: () => peer.holder.answers,
+  launcher_peer_close: (a) => {
+    if (!peer.holder.answers && !a.end) return "noAnswer";
+    if (a.end && !peer.holder.canEnd) reject("refused", "Kiln cannot end that launcher on this system. Close it yourself.");
+    peer.gone = true;
+    return "closed";
+  },
+  launcher_peer_retry: () => {
+    if (!peer.holds) reject("conflict", "This start does not wait for another launcher.");
+    if (!peer.gone) return reject("busy", "Another Kiln Launcher uses the data folder. Close it to go on.");
+    peer.holds = false;
+    return null;
+  },
   // app
   app_info: (): AppInfo => ({ version: "0.2.0-dev", kiln: "0.2.0-dev", platform: "linux", arch: "x86_64", dataDir: mockDataDir(), commit: "0f1ffa6", mock: true,
     noWebgl: render.mode === "software", distribution: MOCK_DISTRIBUTION, nexusEnabled: NEXUS_MOCK_ENABLED, render: { ...render }, desktop: { ...desktop }, sandbox: { ...sandbox },
@@ -1704,7 +1778,7 @@ const handlers: Record<string, Handler> = {
   },
 
   // other engines' mods (kiln_manage::engine_mods)
-  engine_settings_get: (a) => engineSettings(a.kind as ModKind, S(a.id), S(a.profileId)),
+  engine_settings_get: (a) => engineSettings(a.kind as ModKind, S(a.id), S(a.profileId), a.gameId ? S(a.gameId) : null),
   engine_settings_set: (a) => {
     const kind = a.kind as ModKind, id = S(a.id), pid = S(a.profileId), key = S(a.key), value = a.value as Json;
     const cur = engineSettings(kind, id, pid);
@@ -1721,8 +1795,25 @@ const handlers: Record<string, Handler> = {
       file[cur.id] = { ...(cur.values as Record<string, Json>), [key]: value };
       shroudtopiaFiles.set(pid, file);
     }
-    return engineSettings(kind, id, pid);
+    return engineSettings(kind, id, pid, a.gameId ? S(a.gameId) : null);
   },
+  // engine_mods::config_default / config_restore (0.2.0-dev.32.3): the package's config file over the live one, and back
+  engine_config_default: (a) => liveConfigChange(a, (c) => {
+    if (c.owner === "own" && !a.own) reject("conflict", `/games/Enshrouded/mods/${S(a.id)} was installed by hand, not placed by Kiln: confirm to replace its ${c.file}`);
+    if (!c.def) reject("not_found", `${S(a.id)}'s package ships no ${c.file}`);
+    if (sameValues(c.live, c.def)) return { changed: false };
+    const kept = c.live ? keepLive(c, c.live) : undefined;
+    c.live = { ...c.def! };
+    return { changed: true, kept };
+  }),
+  engine_config_restore: (a) => liveConfigChange(a, (c) => {
+    const k = c.kept.find((x) => x.name === S(a.kept)) ?? reject("not_found", `${S(a.kept)}: no such kept copy`);
+    const parked = c.live && !sameValues(c.live, k.values) && !sameValues(c.live, c.def) ? keepLive(c, c.live) : undefined;
+    const changed = !sameValues(c.live, k.values);
+    c.live = { ...k.values };
+    c.kept = c.kept.filter((x) => x !== k);
+    return { changed, kept: parked };
+  }),
   // engine_mods::own_folders / adopt: the player's own ShroudForge folders, and "Let Kiln manage this folder"
   engine_own_folders: (a) => {
     const pid = S(a.profileId), p = profiles.get(pid) ?? reject("not_found", `No profile '${pid}'.`);
@@ -2126,7 +2217,7 @@ const handlers: Record<string, Handler> = {
       reject("already_exists", resume && half.inst.dir !== spec.dir ? `a server '${spec.id}' exists in ${half.inst.dir}; trying again finishes one in the same folder only`
         : `a server '${spec.id}' exists`);
     const inst: ServerInstance = { id: spec.id, name: spec.name.trim(), kind: "local", dir: spec.dir, port: spec.port, queryPort: spec.port + 1, wine: "ge:GE-Proton10-3",
-      policy: spec.policy ?? "verified-only", source: "kilnctl", remote: null, runner: "kilnctl" };
+      policy: spec.policy ?? "ask", source: "kilnctl", remote: null, runner: "kilnctl" };
     const running: ServerStatus = { ...runningServer, id: spec.id, pid: null, uptimeS: 0, players: 0, kiln: null, installed: null };
     const basePid = 7000 + mockServers.size * 100;
     if (!half) mockServers.set(spec.id, { inst, status: { ...stopped(running), installed: null }, running: { ...running, pid: basePid }, startSeq: 0, maxPlayers: 16, basePid, world: inst.name });
@@ -2244,17 +2335,34 @@ const handlers: Record<string, Handler> = {
     const r = rentedOf(a);
     rentedNeed(r);
     const paths = (a.paths as string[]) ?? [];
-    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], () => ({
-      items: paths.map((p) => {
+    // (0.2.0-dev.32.3) a .kilnpack: its server-side mods join the plan, the rest is listed per pack with the reason
+    const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
+    const item = (kind: ModKind, id: string, name: string, pack?: string): ServerAddItem => {
+      const emf = kind === "emf";
+      return { entry: { kind, id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
+        to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
+        side: "server", clients: null, ...(pack ? { pack } : {}) };
+    };
+    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], (): ServerAddPlan => {
+      const items = paths.filter((p) => !packFiles.includes(p)).map((p) => {
         const file = p.split(/[\\/]/).pop() ?? p;
         const id = file.replace(/\.(zip|7z|rar|dll|kilnpack)$/i, "").toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
-        const emf = /emf/i.test(file);
-        return { entry: { kind: emf ? "emf" : "kiln", id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name: id, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
-          to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
-          side: "server", clients: null };
-      }),
-      skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false,
-    }), 150);
+        return item(/emf/i.test(file) ? "emf" : "kiln", id, id);
+      });
+      const packs: NonNullable<ServerAddPlan["packs"]> = [];
+      const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
+      for (const file of packFiles) {
+        const pack = "Ember Isle";
+        items.push(item("kiln", "ember-keeper", "Ember Keeper", pack), item("kiln", "ember-warden", "Ember Warden", pack));
+        packSkipped.push(
+          { entry: { kind: "kiln", id: "isle-hud", version: "1.0.0", hash: kdh("isle-hud") }, name: "Isle HUD", pack, why: "client" },
+          { entry: { kind: "emf", id: "beastmaster", version: "1.0.0", hash: kdh("beastmaster") }, name: "Beastmaster", pack, why: "refused",
+            reason: "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" },
+        );
+        packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers: false, notApplied: ["settings", "layer"] });
+      }
+      return { items, packs, packSkipped, skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false };
+    }, 150);
   },
   rented_apply: (a) => {
     const r = rentedOf(a);
@@ -2294,14 +2402,36 @@ const handlers: Record<string, Handler> = {
     if (!paths.length) reject("invalid_argument", "Nothing to add.");
     return startTask("server_mods_plan", paths.length === 1 ? `Read ${paths[0].split(/[\\/]/).pop()}` : `Read ${paths.length} items`,
       ["Reading", "Hashing", "Detecting"], (): ServerAddPlan => {
-        const modpacks = paths.filter((p) => /modpack/i.test(p));
-        const report = importPaths(paths.filter((p) => !modpacks.includes(p)));
+        // (0.2.0-dev.32.3) a .kilnpack: its server-side mods go into the plan, the rest is listed with the reason; a
+        // modpack folder (unpacked) is left out, with what to drop instead
+        const packFiles = paths.filter((p) => /\.kilnpack$/i.test(p));
+        const modpacks = paths.filter((p) => !packFiles.includes(p) && /modpack/i.test(p));
+        const report = importPaths(paths.filter((p) => !modpacks.includes(p) && !packFiles.includes(p)));
         const running = rec.status.state === "running";
         const seen = new Set<string>();
         const refs = [...report.imported, ...report.existing].filter((r) => !seen.has(`${r.kind}:${r.id}`) && !!seen.add(`${r.kind}:${r.id}`));
+        const items = refs.map((r) => serverAddItem(r, running));
+        const packs: NonNullable<ServerAddPlan["packs"]> = [];
+        const packSkipped: NonNullable<ServerAddPlan["packSkipped"]> = [];
+        for (const file of packFiles) {
+          const forPlayers = /\.client\.kilnpack$/i.test(file);
+          const pack = "Ember Isle";
+          const at = (kind: ModKind, id: string): LibraryRef => ({ kind, id, version: "1.0.0", hash: kdh(kind + id + "1.0.0") });
+          const mine = importPaths(forPlayers ? ["ember-keeper-1.0.0.zip"] : ["ember-keeper-1.0.0.zip", "ember-warden-1.0.0.zip"]);
+          for (const r of [...mine.imported, ...mine.existing]) {
+            if (!items.some((i) => i.entry.kind === r.kind && i.entry.id === r.id)) items.push({ ...serverAddItem(r, running), profileEntry: null, pack });
+          }
+          packSkipped.push(
+            { entry: at("kiln", "isle-hud"), name: "Isle HUD", pack, why: "client" },
+            { entry: at("emf", "beastmaster"), name: "Beastmaster", pack, why: "refused", reason: "EMF mods are not placed on servers from here." },
+            { entry: at("kiln", "night-sky"), name: "Night Sky", pack, why: "off" },
+          );
+          if (forPlayers) packSkipped.push({ entry: at("kiln", "ember-warden"), name: "Ember Warden", pack, why: "absent" });
+          packs.push({ name: pack, version: "1.2.0", file: file.split(/[\\/]/).pop() ?? file, format: 2, forPlayers, notApplied: ["settings", "layer"] });
+        }
         return {
-          items: refs.map((r) => serverAddItem(r, running)), running, notes: [],
-          skipped: [...modpacks.map((path) => ({ path, reason: "A modpack is for players' launchers: build this server's modpack on its Modpack page." })), ...report.skipped],
+          items, running, notes: [], packs, packSkipped,
+          skipped: [...modpacks.map((path) => ({ path, reason: "An unpacked modpack folder: drop the modpack's file itself (.kilnpack or .zip) to put its server-side mods on this server, or add its mods one by one." })), ...report.skipped],
         };
       }, 250);
   },
@@ -2771,6 +2901,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
   },
   calls: () => [...commandCalls],
+  /** `?peer=`: the other launcher closes by itself (its own window's close). */
+  peerLeaves: () => { peer.gone = true; },
   /** "Open web panel": Kiln Web Admin on the mock server, the gateways (src/pages/servers/mockServers.ts). */
   webPanel: webPanelMockHooks,
   // Settings' ShroudForge card
@@ -2813,6 +2945,11 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   webPanelMods: webPanelModMockHooks,
   planAddNotices: (lines: string[]) => { addNotices.push(...lines); },
   setSfOwnFolder: (id: string, own = true) => { if (own) sfOwn.add(id); else sfOwn.delete(id); },
+  /** The live config file of `<kind>/<id>` (engine_mods::live_configs); null removes it. */
+  setLiveConfig: (kind: ModKind, id: string, c: Partial<MockLiveConfig> | null) => {
+    if (!c) { liveConfigs.delete(`${kind}/${id}`); return; }
+    liveConfigs.set(`${kind}/${id}`, { file: "config.txt", owner: "kiln", live: null, def: null, kept: [], ...liveConfigs.get(`${kind}/${id}`), ...c });
+  },
   setCookPace: (ms: number) => { cookStepMs = ms; },
   /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
    *  fail with that message. null clears it. */
@@ -2875,6 +3012,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     Object.assign(f, { values, text: JSON.stringify(values, null, 2) + "\n", modified: now() });
   },
   setSteamUpdating: (on: boolean, gameId = "client-steam") => { steamUpdating[gameId] = on; emitGame(gameId, "status"); },
+  setSteamUpdateQueued: (on: boolean, gameId = "client-steam") => { steamUpdateQueued[gameId] = on; emitGame(gameId, "status"); },
   setUpgradeAvailable: (version: string | null, gameId = "client-steam") => { if (runtime[gameId]) runtime[gameId] = { ...runtime[gameId], upgradeAvailable: version }; emitGame(gameId, "status"); },
   /** (dev.29) The game's Kiln came with a test build and the launcher ships the older `to` (InstallState.switchBack);
    *  null clears it. An install (runtime_install) clears it too, as the backend's next status does. */

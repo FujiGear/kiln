@@ -65,3 +65,9 @@ test("stopped, updating, uninstalled and unobserved external starts are not miss
   expect(playState(status(), absent, {}, t0 + 600_000).kilnMissing).toBe(false);
   expect(playState(undefined, absent, memo(), t0 + 600_000).kilnMissing).toBe(false);
 });
+
+test("an update Steam only queued does not hide a missing Kiln, nor say 'updating'", () => {
+  const s = playState(status({ playOncePending: true, steamUpdateQueued: true }), absent, memo(), t0 + 600_000);
+  expect(s.kilnMissing).toBe(true);
+  expect(s.view.phase).not.toBe("updating");
+});

@@ -36,7 +36,8 @@
     "rules/CursorFlagsStored": {
       "comment": "kiln.rules' cursor waivers (cursor.cpp) hook here: rules/CursorFlags' instruction right after it stores the final flags (mov [rbx],edx after bit 12, the material check: rsi is the cursor context, passed to it as rcx; rbx the flags pointer), entry + 0xfa on both executables. Every path passes it; only bit 8 (AreaOccupied) is set after it. Not the entry: Building Tools (0.34.0) finds rules/CursorFlags by its first 42 bytes (and its MissingCall signature ends at + 0xfa), so Kiln's patch stays below both (docs/re/rules.md 2.1)",
       "find": [
-        { "scope": { "symbol": "rules/CursorFlags", "size": 512 }, "pattern": "48 8B D7 48 8B CE E8 ?? ?? ?? ?? 8B 13 8B CA 0F BA F1 0C 0F BA EA 0C 84 C0 0F 44 D1 89 13 44 38 7F 54 0F 85", "offset": 30 }
+        { "scope": { "symbol": "rules/CursorFlags", "size": 512 }, "pattern": "48 8B D7 48 8B CE E8 ?? ?? ?? ?? 8B 13 8B CA 0F BA F1 0C 0F BA EA 0C 84 C0 0F 44 D1 89 13 44 38 7F 54 0F 85", "offset": 30 },
+        { "scope": { "symbol": "rules/CursorFlags", "size": 512 }, "pattern": "48 8B D7 48 8B CE E8 ?? ?? ?? ?? 44 0F B6 C0 8B 13 8B CA 0F BA EA 0C 0F BA F1 0C 41 80 F8 1F 0F 45 D1 8B C2 0F BA EA 0F 0F BA F0 0F 41 80 F8 1E 0F 45 D0 89 13 44", "offset": 53 }
       ]
     },
     "rules/CursorFlagsOccupied": {
@@ -48,7 +49,8 @@
     "rules/CursorReported": {
       "comment": "kiln.rules' waivers of the refusals a player's game reports (cursor.cpp; EMBER #12, 0.2.0-dev.32.2): in the server world's cursor program (server_cursor_no_prediction on the server exe, its hosted copy on the client exe) after both rules/CursorFlags calls, the game ORs bits 0, 10 (InvalidSurfaceNormal), 15 and 8 (AreaOccupied) of the client's ClientCursorInput.primaryFlags / secondaryFlags into ServerCursor.primaryFlags / secondaryFlags (rax: the ServerCursor). The hook is on the instruction after the last OR (`mov rcx, [rbp+disp]`, 7 bytes, reached by both the OR and its jae); the cursor context is rbp + rules/cursor.cctx (the second call's rdx). The patterns' rel32 is rules/CursorFlags itself",
       "find": [
-        { "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 }
+        { "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 0F 73 07 81 48 ?? 00 80 00 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 },
+        { "comment": "server 27054986: the same program, the copied bits are 0, 10, 16 and 8 there (keen::ecs::CursorFlag renumbered: DisableCursor 15 -> 16; kiln.rules takes the waivers' bits from the build's reflection, game_bits.h)", "pattern": "48 8D 95 {rules/cursor.cctx:d32} 88 5C 24 20 E8 {rules/CursorFlags:rel32} 48 8B 8D ?? ?? 00 00 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.primary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 10 73 07 81 48 ?? 00 00 01 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? 00 00 4C 8B 8D ?? ?? 00 00 4C 8B 85 ?? ?? 00 00 48 8B 95 ?? ?? 00 00 88 44 24 28 0F B7 85 ?? ?? 00 00 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? 00 00 F6 C3 01 74 04 83 48 {rules/cursor.secondary:d8} 01 0F BA E3 0A 73 07 81 48 ?? 00 04 00 00 0F BA E3 10 73 07 81 48 ?? 00 00 01 00 0F BA E3 08 73 07 81 48 ?? 00 01 00 00 48 8B 8D ?? ?? 00 00", "offset": 256 }
       ]
     },
     "rules/ShroudDrain": {
@@ -122,6 +124,13 @@
       "find": [
         { "pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 0F 10 83 {rules/input.stick:d32} F3 0F 10 93 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" },
         { "pattern": "F3 0F 10 83 C0 02 00 00 F3 0F 10 93 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" }
+      ]
+    },
+    "rules/InputStickRead": {
+      "comment": "rules.glide_stick's site, the same as @rules/Input.stick's with both stick fields literal (PlayerInput.fromClient.movementStick x +0x2c0 and y +0x2c4 into ActorInput.desiredLocalMoveInput +0x18c / +0x194), one strategy per build shape: server 26430253 and client 26430625, then server 27054986 (PlayerInput in r15, one REX byte more per load). @rules/Input.stick keeps the second capture of rules/input.stick where it matches",
+      "find": [
+        { "pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 0F 10 83 C0 02 00 00 F3 0F 10 93 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" },
+        { "pattern": "84 C0 0F 85 ?? ?? ?? ?? F3 41 0F 10 87 C0 02 00 00 F3 41 0F 10 97 C4 02 00 00 41 0F 14 C7 F2 0F 11 87 8C 01 00 00 F3 0F 11 97 94 01 00 00" }
       ]
     },
     "@rules/Input.camera": {
@@ -271,7 +280,8 @@
     "rules/BuffConsumed": {
       "comment": "creative kept consumables: ApplyBuffEvent's consume in actor_apply_buff (food, drinks, potions, bandages: the used item goes before the buff), InventoryRemoveItems(out, tx, actor, used item, slot, 1); the return address of that call (server 0x76189, client 0x263049)",
       "find": [
-        { "pattern": "C7 44 24 28 01 00 00 00 48 8D 95 ?? ?? 00 00 44 8B CF 48 89 5C 24 20 48 8D 4C 24 ?? 44 8B 00 E8 ?? ?? ?? ?? 40 38 74 24", "offset": 36 }
+        { "pattern": "C7 44 24 28 01 00 00 00 48 8D 95 ?? ?? 00 00 44 8B CF 48 89 5C 24 20 48 8D 4C 24 ?? 44 8B 00 E8 ?? ?? ?? ?? 40 38 74 24", "offset": 36 },
+        { "pattern": "C7 44 24 28 01 00 00 00 44 8B 00 48 8D 95 10 03 00 00 44 8B CF 48 89 5C 24 20 48 8D 4C 24 68 E8 ?? ?? ?? ?? 40", "offset": 36 }
       ]
     }
   },
@@ -318,7 +328,7 @@
     "rules/input.stick_mode": { "min_votes": 1 },
     "rules/rot.ctx": { "min_votes": 1 },
     "rules/input.camera_rot": { "value": 64 },
-    "rules/input.attack_dir": { "value": 1453 }
+    "rules/input.attack_dir": { "min_votes": 1 }
   },
   "features": {
     "rules.fly": {
@@ -353,7 +363,7 @@
                     "rules/input.mask", "rules/input.trigger", "rules/grav.actor", "storage.kind"]
     },
     "rules.glide_stick": {
-      "symbols": ["@rules/Loco.input", "@rules/Input.stick"],
+      "symbols": ["@rules/Loco.input", "rules/InputStickRead"],
       "constants": ["rules/input.stick"]
     },
     "rules.glide_view": {

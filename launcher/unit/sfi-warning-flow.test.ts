@@ -143,7 +143,7 @@ test("with no dialog host the warnings are never confirmed; a host going away ca
 
   const leave = mountStartWarningHost();
   const answer = askStartWarnings(p, 0);
-  expect(useStartWarnings.getState().asks.map((a) => a.preflight.token)).toEqual([p.token]);
+  expect(useStartWarnings.getState().asks.map((a) => a.kind === "sfi" && a.preflight.token)).toEqual([p.token]);
   leave();
   expect(await answer).toBe(false);
   expect(useStartWarnings.getState().asks).toEqual([]);
@@ -153,9 +153,9 @@ test("one dialog at a time, oldest first; each answered on its own", async () =>
   const leave = mountStartWarningHost();
   const a = pf([skipped("x")], "a"), b = pf([skipped("y")], "b");
   const ra = askStartWarnings(a), rb = askStartWarnings(b);
-  expect(useStartWarnings.getState().asks[0].preflight.gameId).toBe("a");
+  expect(useStartWarnings.getState().asks.find((a) => a.kind === "sfi")?.preflight.gameId).toBe("a");
   useStartWarnings.getState().asks[0].answer(true);
-  expect(useStartWarnings.getState().asks[0].preflight.gameId).toBe("b");
+  expect(useStartWarnings.getState().asks.find((a) => a.kind === "sfi")?.preflight.gameId).toBe("b");
   useStartWarnings.getState().asks[0].answer(false);
   expect([await ra, await rb]).toEqual([true, false]);
   leave();
@@ -168,4 +168,49 @@ test("preflightOf reads only a consent_required that carries a preflight", () =>
   expect(preflightOf({ code: "consent_required", message: "x" })).toBe(null);
   expect(preflightOf({ code: "consent_required", detail: { preflight: { token: 1 } } })).toBe(null);
   expect(preflightOf(null)).toBe(null);
+});
+
+const unverifiedBuild = {
+  sha256: "0123456789abcdef".repeat(4), short: "0123456789ab", known: false, from: "game" as const, policy: "ask" as const,
+};
+
+test("an unverified build asks before Play and Cancel leaves the game unopened", async () => {
+  const { io, calls } = backend(null);
+  io.gameBuild = async () => unverifiedBuild;
+  const askBuild = async (build: string) => { calls.push(`build ${build}`); return false; };
+  const e = await launchWithPreflight("a", REQ, asker([]).ask, io, askBuild).catch((x) => x);
+  expect(isCanceledStart(e)).toBe(true);
+  expect(calls).toEqual(["build 01234567"]);
+});
+
+test("Continue starts the game and asks again on the next Play", async () => {
+  const { io, calls } = backend(null);
+  io.gameBuild = async () => unverifiedBuild;
+  const askBuild = async (build: string) => { calls.push(`build ${build}`); return true; };
+  for (let i = 0; i < 2; i++) await launchWithPreflight("a", REQ, asker([]).ask, io, askBuild);
+  expect(calls).toEqual(["build 01234567", "play a profile", "build 01234567", "play a profile"]);
+});
+
+test("verified builds, explicit policies and starts without mods skip the build dialog", async () => {
+  const { io, calls } = backend(null);
+  const askBuild = async (build: string) => { calls.push(`build ${build}`); return true; };
+  for (const build of [
+    { ...unverifiedBuild, known: true },
+    { ...unverifiedBuild, policy: "any" as const },
+    { ...unverifiedBuild, policy: "verified-only" as const },
+  ]) {
+    io.gameBuild = async () => build;
+    await launchWithPreflight("a", REQ, asker([]).ask, io, askBuild);
+  }
+  io.gameBuild = async () => unverifiedBuild;
+  await launchWithPreflight("a", { mode: "vanilla" }, asker([]).ask, io, askBuild);
+  await launchWithPreflight("a", { mode: "no-mods" }, asker([]).ask, io, askBuild);
+  expect(calls).toEqual(["play a profile", "play a profile", "play a profile", "play a vanilla", "play a no-mods"]);
+});
+
+test("a failed version lookup still allows Play", async () => {
+  const { io, calls } = backend(null);
+  io.gameBuild = async () => { throw new Error("no record lookup"); };
+  await launchWithPreflight("a", REQ, asker([]).ask, io, async () => false);
+  expect(calls).toEqual(["play a profile"]);
 });

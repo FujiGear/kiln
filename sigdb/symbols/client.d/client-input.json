@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.client's local input observation on the game client (docs/kiln/services/client-building-input.md, 'Where the producer runs'; docs/re/client.md, 'The local input path'). The client's local input writer runs once per client world step on the main thread, between the step's clock advance and the step's input message (which copies the whole ClientPlayerInputData) and before the client world's programs run; its input sample writes digitalInput with the step's version first. The observation goes on the instruction after the camera stores (also the target of the 'no camera object' branch), the same instruction kiln.rules' read-only camera check uses (rules/client.CameraInput): both are links of one kiln.hooks detour. Layout constants are keen::ecs::ClientPlayerInput's and keen::ecs::PlayerInputType's reflected values on client 26430625 (sigdb/types/client/5d9ef2f1...); digitalInput is also captured from the game's own store. Found on client 26430625 (5d9ef2f1...); every pattern is pinned to its function and every constant is fixed, so another build refuses the feature instead of hooking the wrong place. Feature client.cursor_verdict (0.2.0-dev.32.2, optional to building input): where the player's own cursor's verdict sits in the record (cursorInput.primaryFlags 872, secondaryFlags 876; ClientCursorInput's reflected layout) and the hosted server's merge of exactly four of its bits, which kiln.client's building input clears while a mod's placement is pressed (docs/re/client.md, 'The cursor's verdict'); without it a mod's placement keeps the player's verdict.",
+  "comment": "kiln.client's local input observation on the game client (docs/kiln/services/client-building-input.md, 'Where the producer runs'; docs/re/client.md, 'The local input path'). The client's local input writer runs once per client world step on the main thread, between the step's clock advance and the step's input message (which copies the whole ClientPlayerInputData) and before the client world's programs run; its input sample writes digitalInput with the step's version first. The observation goes on the instruction after the camera stores (also the target of the 'no camera object' branch), the same instruction kiln.rules' read-only camera check uses (rules/client.CameraInput): both are links of one kiln.hooks detour. Layout constants are keen::ecs::ClientPlayerInput's reflected values on client 26430625 (the PlayerInputType bits the producer presses are read by name from the build's reflection, kiln.types, at the first request: no number is fixed here since 0.2.0-dev.32.5; game update 27054636 renumbered them) (sigdb/types/client/5d9ef2f1...); digitalInput is also captured from the game's own store. Found on client 26430625 (5d9ef2f1...); every pattern is pinned to its function and every constant is fixed, so another build refuses the feature instead of hooking the wrong place. Feature client.cursor_verdict (0.2.0-dev.32.2, optional to building input): where the player's own cursor's verdict sits in the record (cursorInput.primaryFlags 872, secondaryFlags 876; ClientCursorInput's reflected layout) and the hosted server's merge of exactly four of its bits, which kiln.client's building input clears while a mod's placement is pressed (docs/re/client.md, 'The cursor's verdict'); without it a mod's placement keeps the player's verdict.",
   "symbols": {
     "client/InputWriter": {
       "comment": "the local input writer: rcx = the client game's input object (kept in rbp), its local player's entity at +input.entity (kept in ebx), the client world at +input.world; r14 = that entity's ClientPlayerInput; first the input sample (client/InputSample), then the camera",
@@ -32,7 +32,7 @@
             "symbol": "client/InputSample",
             "size": 1312
           },
-          "pattern": "48 8B 4D {client/input.world:d8} E8 {client/WorldStepOf:rel32} 48 8B 8C 24 ?? ?? ?? ?? 48 8D 55 ?? 48 89 4C 24 ?? 4D 8B CC 89 44 24 ?? 4C 8B C6 8B 84 24 ?? ?? ?? ?? 49 8B CE 48 89 5C 24 ?? 48 89 7C 24 ?? 89 44 24 ?? 48 8B 85 ?? ?? ?? ?? 48 89 44 24 ?? 48 8B 45 ?? 4C 89 6C 24 ?? 48 89 44 24 ?? E8 {client/InputDigital:rel32}"
+          "pattern": "48 8B 4D {client/input.world:d8} E8 {client/WorldStepOf:rel32} 48 8B 8C 24 ?? ?? ?? ?? 4C 8D 85 ?? ?? ?? ?? 48 89 4C 24 ?? 48 8D 55 ?? 89 44 24 ?? 4D 8B CC 8B 84 24 ?? ?? ?? ?? 49 8B CE 48 89 5C 24 ?? 48 89 7C 24 ?? 89 44 24 ?? 48 8B 85 ?? ?? ?? ?? 48 89 44 24 ?? 48 8B 45 ?? 48 89 74 24 ?? 48 89 44 24 ?? E8 {client/InputDigital:rel32}"
         }
       ]
     },
@@ -69,10 +69,10 @@
       ]
     },
     "@client/HostedCursorMerge": {
-      "comment": "the hosted world's server_cursor_no_prediction (0x297840 on 26430625; the dedicated server 26430253 has the same bytes at 0x9dde8), after rules/CursorFlags judged both received transforms itself: it ORs four bits of the verdict the client sent (PlayerInput.fromClient.cursorInput, r15 = PlayerInput + 0x300: primaryFlags +0x70, secondaryFlags +0x74) into ServerCursor.primaryFlags (+0xC) and secondaryFlags (+0x10): InvalidCursorTransform 0, InvalidSurfaceNormal 10, DisableCursor 15, AreaOccupied 8, in that order. Exactly these four: on a build whose server takes another bit, or another word, this does not match and a mod's placement keeps the player's verdict",
+      "comment": "the hosted world's server_cursor_no_prediction (0x297840 on 26430625; the dedicated server 26430253 has the same bytes at 0x9dde8), after rules/CursorFlags judged both received transforms itself: it ORs four bits of the verdict the client sent (PlayerInput.fromClient.cursorInput, r15 = PlayerInput + 0x300: primaryFlags +0x70, secondaryFlags +0x74) into ServerCursor.primaryFlags (+0xC) and secondaryFlags (+0x10): InvalidCursorTransform 0 (test bl, 1), then bt of three bits this probe captures from both words (their votes must agree): InvalidSurfaceNormal (client/verdict.merge_normal, 10), DisableCursor (merge_disable: 15 on 26430625, 16 on 27054636), AreaOccupied (merge_occupied, 8). kiln.client clears exactly these bits, and only when they are the build's own four CursorFlag names (kiln.types, read at the first request); on a build whose server takes another bit, or another word, a mod's placement keeps the player's verdict",
       "find": [
         {
-          "pattern": "48 8B 8D ?? ?? ?? ?? 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? F6 C3 01 74 04 83 48 0C 01 0F BA E3 0A 73 07 81 48 0C 00 04 00 00 0F BA E3 0F 73 07 81 48 0C 00 80 00 00 0F BA E3 08 73 07 81 48 0C 00 01 00 00 48 8B 8D ?? ?? ?? ?? 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? F6 C3 01 74 04 83 48 10 01 0F BA E3 0A 73 07 81 48 10 00 04 00 00 0F BA E3 0F 73 07 81 48 10 00 80 00 00 0F BA E3 08 73 07 81 48 10 00 01 00 00"
+          "pattern": "48 8B 8D ?? ?? ?? ?? 41 8B 5F 70 48 85 C9 74 31 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? F6 C3 01 74 04 83 48 0C 01 0F BA E3 {client/verdict.merge_normal:d8} 73 07 81 48 0C ?? ?? ?? ?? 0F BA E3 {client/verdict.merge_disable:d8} 73 07 81 48 0C ?? ?? ?? ?? 0F BA E3 {client/verdict.merge_occupied:d8} 73 07 81 48 0C ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 8B 5F 74 48 85 C9 74 31 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? F6 C3 01 74 04 83 48 10 01 0F BA E3 {client/verdict.merge_normal:d8} 73 07 81 48 10 ?? ?? ?? ?? 0F BA E3 {client/verdict.merge_disable:d8} 73 07 81 48 10 ?? ?? ?? ?? 0F BA E3 {client/verdict.merge_occupied:d8} 73 07 81 48 10 ?? ?? ?? ??"
         }
       ]
     }
@@ -84,47 +84,28 @@
     "client/input.world": {
       "value": 8
     },
-    "client/input.step": {
-      "value": 14778012
-    },
+    "client/input.step": {},
     "client/cpi.cursor": {
       "value": 760
     },
-    "client/cpi.digital": {
-      "value": 936
-    },
+    "client/cpi.digital": {},
     "client/cpi.create": {
       "value": 500
     },
     "client/cpi.stock": {
       "value": 160
     },
-    "client/pit.mainhand": {
-      "value": 0
-    },
-    "client/pit.mainhand_tap": {
-      "value": 1
-    },
-    "client/pit.mainhand_hold": {
-      "value": 2
-    },
-    "client/pit.mainhand_release": {
-      "value": 3
-    },
-    "client/pit.secondary": {
-      "value": 4
-    },
-    "client/pit.contextual": {
-      "value": 5
-    },
-    "client/pit.contextual_hold": {
-      "value": 7
-    },
-    "client/pit.undo": {
-      "value": 40
-    },
     "client/cpi.cursor_flags": {
       "value": 872
+    },
+    "client/verdict.merge_normal": {
+      "comment": "keen::ecs::CursorFlag InvalidSurfaceNormal as the hosted server's merge tests it (captured from both words)"
+    },
+    "client/verdict.merge_disable": {
+      "comment": "DisableCursor as the merge tests it: 15 on 26430625, 16 on 27054636 (NoPermission split in two)"
+    },
+    "client/verdict.merge_occupied": {
+      "comment": "AreaOccupied as the merge tests it"
     }
   },
   "features": {
@@ -146,15 +127,7 @@
         "client/cpi.cursor",
         "client/cpi.digital",
         "client/cpi.create",
-        "client/cpi.stock",
-        "client/pit.mainhand",
-        "client/pit.mainhand_tap",
-        "client/pit.mainhand_hold",
-        "client/pit.mainhand_release",
-        "client/pit.secondary",
-        "client/pit.contextual",
-        "client/pit.contextual_hold",
-        "client/pit.undo"
+        "client/cpi.stock"
       ]
     },
     "client.cursor_verdict": {
@@ -163,7 +136,10 @@
         "@client/HostedCursorMerge"
       ],
       "constants": [
-        "client/cpi.cursor_flags"
+        "client/cpi.cursor_flags",
+        "client/verdict.merge_normal",
+        "client/verdict.merge_disable",
+        "client/verdict.merge_occupied"
       ]
     }
   }

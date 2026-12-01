@@ -4,8 +4,8 @@
 // kind localUi, schema/registry/localUi.json; a question is kept with its owner and nothing of it reaches another
 // player; DESIGN 8.1 G15)
 // kiln.ui.confirm v1 (abi/services/kiln_ui_confirm.h, since 0.2.0-dev.32.2; EMBER #14c step 2): a mod's yes/no question
-// in the game's own two-button confirmation dialog. Evidence: sigdb/symbols/client.d/ui-confirm.json (client 26430625,
-// static analysis; native/services/ui/tests/ui_confirm_sigdb_test.py) and the research answer r14cd part c.
+// in the game's own two-button confirmation dialog. Evidence: sigdb/symbols/client.d/ui-confirm.json (clients 26430625 and
+// 27054636, static analysis; native/services/ui/tests/ui_confirm_sigdb_test.py) and the research answer r14cd part c.
 //
 //   raw  ui/ConfirmRenderer     the renderer's entry (0xb8e960): bool(answer*, title, body, yes, no), four borrowed
 //                               24-byte game texts; true = still open, false = finished with *answer (1: the first
@@ -24,8 +24,9 @@
 // in this frame or the one before, Kiln's question is not drawn that frame (it stays pending). The texts are kiln.ui.values'
 // process-lifetime text store's (the game may keep their bytes): never a caller's buffer.
 //
-// Fail safe: a server, a client build the dialog was not measured on (the SHA below, the sigdb qualification of
-// ui.confirm), a feature or symbol that did not resolve, or a refused hook leave the dialog off (status says why, the
+// Fail safe: a server, a client build without a verified build record (the record says its definitions were checked on
+// that exe; its holds keep ui.confirm off where the dialog's contract is not; the sigdb qualification of ui.confirm lists
+// the builds checked), a feature or symbol that did not resolve, or a refused hook leave the dialog off (status says why, the
 // row ui.confirm is reported off, request answers UNAVAILABLE). A fault inside the game's renderer turns it off for the
 // session: every question ends FAILED, the game's frame goes on, the renderer is never called by Kiln again.
 #include <algorithm>
@@ -43,9 +44,12 @@ namespace kiln::uivalues {
 namespace confirm {
 
 constexpr const char* kRow = "ui.confirm";
-// The client build the dialog's contract (arguments, answers, the insertion point) was measured on: client 26430625.
-// Matching signatures alone do not qualify another build, whatever the pattern policy (as kiln.ui.values' layouts).
-constexpr const char* kMeasuredClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+// The dialog's contract (arguments, answers, the insertion point) is checked per client build (ui_confirm_sigdb_test.py:
+// 26430625 and 27054636); a build qualifies by its verified build record (env().build_verified), whose holds keep
+// ui.confirm off where the contract is not checked. Matching signatures alone (policy any on a build without one) never
+// qualify a build. Until 0.2.0-dev.32.6 this was client 26430625's sha256 alone.
+constexpr const char* kUnqualified =
+    "the game's confirmation dialog is checked only on game builds with a verified build record; this game build has none";
 constexpr const char* kRendererLabel = "ui.confirm/ConfirmRenderer";
 constexpr const char* kInsertLabel = "ui.confirm/GameUiFrameInsert";
 
@@ -237,9 +241,7 @@ bool ensure(std::string* why) {
     if (g_install_requested) return true;
     if (!env().client_side || !env().client_side())
         return *why = "a dedicated server has no game UI", refuse(*why, false);
-    if (!env().image_is || !env().image_is(kMeasuredClient))
-        return *why = "the game's confirmation dialog is measured on client build 26430625 only; this game is another build",
-               refuse(*why, true);
+    if (!env().build_verified || !env().build_verified()) return *why = kUnqualified, refuse(*why, true);
     // kiln.caps' row (the client gate may hold it): not a verdict for the session
     if (!env().row_available || !env().row_available(kRow))
         return *why = "kiln.caps shows ui.confirm unavailable (its sigdb feature, or the client gate holds it)", false;
@@ -398,9 +400,8 @@ const KilnUiConfirmApi* confirm_table() { return &confirm::g_api; }
 
 void confirm_boot() {
     if (!env().client_side || !env().client_side()) return;
-    if (env().image_is && env().image_is(confirm::kMeasuredClient)) return;
-    confirm::refuse("the game's confirmation dialog is measured on client build 26430625 only; this game is another build",
-                    true);
+    if (env().build_verified && env().build_verified()) return;
+    confirm::refuse(confirm::kUnqualified, true);
 }
 
 void confirm_owner_retired(KilnOwner owner) {

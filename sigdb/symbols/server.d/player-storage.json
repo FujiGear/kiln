@@ -14,6 +14,9 @@
       "find": [
         {
           "pattern": "48 89 5C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 20 4C 8B F9 4D 8B E9 48 8B CA 49 8B F8 48 8B F2 E8 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 88 06 48 8D 56 04 48 8B 0F 41 B8 04 00 00 00"
+        },
+        {
+          "pattern": "4C 89 4C 24 20 53 56 57 41 54 41 55"
         }
       ]
     },
@@ -48,21 +51,21 @@
     "items/PideFromRecord": {
       "find": [
         {
-          "pattern": "40 55 57 41 57 48 8D AC 24 00 FE FF FF 48 81 EC 00 03 00 00 0F 29 B4 24 E0 02 00 00 4D 8B F9 41 0F 10 B0 4C 05 00 00 48 8B F9 66 0F 6F C6 66 49 0F 7E F0 66 0F 73 D8 08 66 48 0F 7E C0 4C 0B C0 75 ?? 8B 05 ?? ?? ?? ?? E9 ?? ?? ?? ?? 48 8D 45 D8 4C 89 A4 24 38 03 00 00 45 33 E4"
+          "pattern": "40 55 57 41 57 48 8D AC 24 00 FE FF"
         }
       ]
     },
     "items/CreateEntity": {
       "find": [
         {
-          "pattern": "4C 8B C2 48 81 C1 C0 79 E1 00 8B 15 ?? ?? ?? ?? 45 33 C9 E9 ?? ?? ?? ?? CC CC CC CC CC CC CC CC 48 83 EC 58 0F 10 02 8B 15 ?? ?? ?? ?? 33 C0 41 0F 10 08 48 81 C1 C0 79 E1 00 89 44 24 20"
+          "pattern": "4C 8B C2 48 81 C1 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 45 33 C9 E9"
         }
       ]
     },
     "saves/EcsSnapshot": {
       "find": [
         {
-          "pattern": "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A8 48 81 EC 58 01 00 00 4C 8B F1 48 8B FA 48 8D 4D C0 E8 ?? ?? ?? ?? 49 8B 06 4C 8D A7 C0 79 E1 00 41 B1 08 C6 44 24 20 00 BA 30 00 00 00"
+          "pattern": "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A8"
         }
       ]
     },
@@ -91,6 +94,9 @@
       "find": [
         {
           "pattern": "48 89 5C 24 10 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 F0 48 81 EC 10 01 00 00 49 8B 70 40 4C 8B EA 33 D2 4D 8B E0 48 8B D9 8B 06 3C 01 0F 84 ?? ?? ?? ?? 48 8B 86 D8 01 00 00"
+        },
+        {
+          "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 53 57 41 55 41 56 48 8D 6C 24 E0 48 81 EC 20 01 00 00 48 8B F9 4D 8B E8 49 8B 48 40 48 8B DA E8"
         }
       ]
     },
@@ -101,7 +107,7 @@
             "symbol": "characters/Read",
             "size": 2560
           },
-          "pattern": "48 8D 96 {characters/struct.main_pages:d32} 41 B8 01 00 00 00 E8 ?? ?? ?? ?? 45 33 F6 80 BE 38 1E 00 00 10 0F 87 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 44 0F B6 E0 44 89 A6 40 1E 00 00 44 89 B6 3C 1E 00 00 3C F8 0F 87 ?? ?? ?? ?? 48 8B 0F 48 8D 96 44 1E 00 00 41 B8 01 00 00 00 E8 ?? ?? ?? ?? 80 BE 44 1E 00 00 10 0F 87 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 0F B6 C0 44 89 A6 48 1E 00 00 44 03 E0 89 86 4C 1E 00 00 41 81 FC F8 00 00 00 0F 87 ?? ?? ?? ?? 40 32 ED 45 85 E4 0F 84 ?? ?? ?? ?? 48 8D 9E 50 1E 00 00 66 0F 1F 84 00 00 00 00 00 48 8B 53 08 48 FF C2 48 89 54 24 58 48 3B 53 10 76 ?? 48 8B 43 18 48 85 C0 0F 84 ?? ?? ?? ??"
+          "pattern": "48 8D 96 {characters/struct.main_pages:d32} 41 B8 01 00 00 00 E8 ?? ?? ?? ?? 45"
         }
       ]
     },
@@ -123,7 +129,7 @@
             "symbol": "characters/Read",
             "size": 2560
           },
-          "pattern": "48 8D 96 {characters/struct.extra_pages:d32} 41 B8 01 00 00 00 E8 ?? ?? ?? ?? 80 BE 44 1E 00 00 10 0F 87 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 0F B6 C0 44 89 A6 48 1E 00 00 44 03 E0 89 86 4C 1E 00 00 41 81 FC F8 00 00 00 0F 87 ?? ?? ?? ?? 40 32 ED 45 85 E4 0F 84 ?? ?? ?? ?? 48 8D 9E 50 1E 00 00 66 0F 1F 84 00 00 00 00 00 48 8B 53 08 48 FF C2 48 89 54 24 58 48 3B 53 10 76 ?? 48 8B 43 18 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 45 33 C0 48 8B CB FF D0 84 C0 75 ?? 49 8B CE EB ?? 45 33 F6 41 C6 07 27 E9 ?? ?? ?? ?? 48 6B 4B 08 38 48 03 0B 44 88 71 03"
+          "pattern": "48 8D 96 {characters/struct.extra_pages:d32} 41 B8 01 00 00 00 E8 ?? ?? ?? ?? 80"
         }
       ]
     },
@@ -145,7 +151,7 @@
             "symbol": "characters/Read",
             "size": 2560
           },
-          "pattern": "48 8D 9E {characters/struct.list:d32} 66 0F 1F 84 00 00 00 00 00 48 8B 53 08 48 FF C2 48 89 54 24 58 48 3B 53 10 76 ?? 48 8B 43 18 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 45 33 C0 48 8B CB FF D0 84 C0 75 ?? 49 8B CE EB ?? 45 33 F6 41 C6 07 27 E9 ?? ?? ?? ?? 48 6B 4B 08 38 48 03 0B 44 88 71 03 44 88 71 07 44 88 71 14 44 88 71 20 44 88 71 28 44 88 71 34 48 FF 43 08 48 8B D7 E8 ?? ?? ?? ?? 40 FE C5 40 0F B6 C5 41 3B C4 72 ?? 48 8B 0F 48 8D 96 B8 54 00 00 41 B8 02 00 00 00 E8 ?? ?? ?? ??"
+          "pattern": "48 8D 9E {characters/struct.list:d32} 66 0F 1F"
         }
       ]
     },
@@ -255,7 +261,7 @@
             "symbol": "characters/Read",
             "size": 2560
           },
-          "pattern": "48 6B 4B 08 {items/record.stride:d8} 48 03 0B 44 88 71 03 44 88 71 07 44 88 71 14 44 88 71 20 44 88 71 28 44 88 71 34 48 FF 43 08 48 8B D7 E8 ?? ?? ?? ?? 40 FE C5 40 0F B6 C5 41 3B C4 72 ?? 48 8B 0F 48 8D 96 B8 54 00 00 41 B8 02 00 00 00 E8 ?? ?? ?? ?? 48 8B 0F 48 8D 96 BA 54 00 00 41 B8 02 00 00 00 E8 ?? ?? ?? ?? 48 8B 0F 48 8D 96 D8 54 00 00 41 B8 01 00 00 00 E8 ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 24 01 48 8D 96 C8 54 00 00 88 86 D9 54 00 00 41 B8 04 00 00 00 48 8B 0F E8 ?? ?? ?? ?? 48 8B 0F 48 8D 96 CC 54 00 00 41 B8 04 00 00 00 E8 ?? ?? ?? ?? 48 8B 0F"
+          "pattern": "48 6B 4B 08 {items/record.stride:d8} 48 03"
         }
       ]
     },
@@ -287,7 +293,7 @@
     "items/SourceEntityId": {
       "find": [
         {
-          "pattern": "8B 41 08 4C 8B C2 85 C0 75 ?? 89 02 48 8B C2 C3 8D 50 FF 48 8B 01 48 03 D2 48 8B 88 30 08 00 00 8B 44 D1 04 41 89 00 49 8B C0 C3 CC CC CC CC CC"
+          "pattern": "8B 41 08 4C 8B C2 85 C0 75 ?? 89 02 48 8B C2 C3 8D 50 FF 48 8B 01 48 03 D2 48 8B 88 ?? ?? ?? ?? 8B 44"
         }
       ]
     },
@@ -381,7 +387,7 @@
             "symbol": "items/RecordFromStack",
             "size": 3072
           },
-          "pattern": "45 0F B7 45 {items/record.binding.perks_legacy:d8} 48 8D 4C 24 30 48 8B D6 E8 ?? ?? ?? ?? 45 0F B7 45 3C 48 8D 4C 24 58 48 8B D6 48 8B 38 E8 ?? ?? ?? ?? 48 8B 08 48 85 C9 74 ??"
+          "pattern": "45 0F B7 45 {items/record.binding.perks_legacy:d8} 48 8D 4C 24 30 48 8B D6 E8 ?? ?? ?? ?? 45"
         }
       ]
     },
@@ -451,7 +457,8 @@
         }
       ]
     },
-    "@items/guard.pi.target_slot": {
+    "items/GuardTargetSlotRead": {
+      "comment": "ClientInventoryTransfer's target slot read (was the probe @items/guard.pi.target_slot); one strategy per build shape: server 26430253 and client 26430625, then server 27054986 (which reads the source slot the same way just before)",
       "find": [
         {
           "scope": {
@@ -459,6 +466,13 @@
             "size": 3072
           },
           "pattern": "48 8B 56 {items/guard.pi.target_slot:d8} 4D 8B CC E8 ?? ?? ?? ?? 40 38 7C 24 40 0F 85 ?? ?? ?? ?? 8B 7C 24 48 48 8D 4C 24 50 E8 ?? ?? ?? ?? 49 8B 87 D8 00 00 00 8D 4F FF 48 89 44 24 60 81 F9 FE 03 00 00 49 8B 87 A8 00 00 00 44 8B C7 48 89 44 24 68 49 8B CC 49 8B 87 60 01 00 00 48 89 44 24 78"
+        },
+        {
+          "scope": {
+            "symbol": "items/ClientInventoryTransfer",
+            "size": 3072
+          },
+          "pattern": "48 8B 56 {items/guard.pi.target_slot:d8} 4D 8B CC E8 ?? ?? ?? ?? 44 38 74 24 40 0F 85 ?? ?? ?? ?? 44 8B 44 24 48"
         }
       ]
     },
@@ -469,7 +483,7 @@
             "symbol": "items/ClientInventoryTransfer",
             "size": 3072
           },
-          "pattern": "0F B6 4E {items/guard.pi.type:d8} 85 C9 0F 84 ?? ?? ?? ?? 83 E9 01 0F 84 ?? ?? ?? ?? 83 E9 01 0F 84 ?? ?? ?? ?? 83 E9 01 0F 84 ?? ?? ?? ?? 83 F9 01 0F 85 ?? ?? ?? ?? 83 7E 14 00 75 ?? 80 7E 18 00 0F 84 ?? ?? ?? ?? 48 8D 4C 24 50 E8 ?? ?? ?? ?? 49 8B 8F 60 01 00 00"
+          "pattern": "0F B6 4E {items/guard.pi.type:d8} 85 C9 0F"
         }
       ]
     },
@@ -618,7 +632,7 @@
         "@items/guard.pi.source_entity",
         "@items/guard.pi.target_entity",
         "@items/guard.pi.source_slot",
-        "@items/guard.pi.target_slot",
+        "items/GuardTargetSlotRead",
         "@items/guard.pi.type",
         "@items/guard.pi.flags",
         "@items/guard.pi.amount",

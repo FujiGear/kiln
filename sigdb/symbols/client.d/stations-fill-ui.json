@@ -31,7 +31,7 @@
       "comment": "the ingredient row's first call of UiAvailableCount (G38UiPlayData+0x2000 as the stock): the return address. Client 26430625 0xbb19b8",
       "find": [
         {
-          "pattern": "4C 8D 88 00 20 00 00 8B 40 18 4C 8B 82 68 30 00 00 49 8B CC 4D 85 C0 74 1A 48 8B 92 60 30 00 00 39 02 74 12 48 FF C1 48 81 C2 70 8F 00 00 49 3B C8 72 ED 49 8B D4 8B 0E 4D 8B C1 E8 {stations/client.UiAvailableCount:rel32} 8B F8 48 8B 0D",
+          "pattern": "4C 8D 88 00 20 00 00 8B 40 ?? 4C 8B 82 68 30 00 00 49 8B CC 4D 85 C0 74 ?? 48 8B 92 60 30 00 00 39 02 74 ?? 48 FF C1 48 81 C2 70 8F 00 00 49 3B C8 72 ?? 49 8B D4 8B 0E 4D 8B C1 E8 {stations/client.UiAvailableCount:rel32} 8B",
           "offset": 64
         }
       ]
@@ -49,7 +49,7 @@
       "comment": "the crafting menu's ingredient list (C 0xbf4a90): cmp byte [r12+0x25],0; the bag's view (rsi) and G38UiPlayData+0x2000 (r8); call UiAvailableCount; mov edi,eax (the return address); then, behind the bag-only branch, mov rdx,rsi; mov ecx,ebx; call UiFixedSlotsCount (the same view and item); add edi,eax. Client 26430625 0xbf5095",
       "find": [
         {
-          "pattern": "41 80 7C 24 25 00 74 ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 D0 00 00 00 48 8B 01 48 85 C0 75 ?? 45 33 C0 EB ?? 4C 8B 40 38 49 8B 34 24 49 81 C0 00 20 00 00 48 8B D6 8B CB E8 {stations/client.UiAvailableCount:rel32} 8B F8 EB ?? 49 8B 34 24 33 FF 48 85 F6 74 ?? 4C 8B 46 10 4D 85 C0 74 ?? 4C 8B 8E D8 02 00 00 48 8B 4E 08 0F 1F 84 00 00 00 00 00 8B 01 48 8D 14 C0 41 39 5C D1 08 75 ?? 41 03 7C D1 10 48 83 C1 04 49 83 E8 01 75 ?? 48 8B D6 8B CB E8 {stations/client.UiFixedSlotsCount:rel32} 48 8B 54 24 ?? 49 8B CE 03 F8",
+          "pattern": "41 80 7C 24 25 00 74 ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 D0 00 00 00 48 8B 01 48 85 C0 75 ?? 45 33 C0 EB ?? 4C 8B 40 38 49 8B 34 24 49 81 C0 00 20 00 00 48 8B D6 8B CB E8 {stations/client.UiAvailableCount:rel32} 8B F8 EB ?? 49 8B 34 24 33 FF 48 85 F6 74 ?? 4C 8B 46 10 4D 85 C0 74 ?? 4C 8B 8E D8 02 00 00 48 8B 4E 08 0F 1F 84 00 00 00 00 00 8B 01 48 8D 14 C0 41 39 5C D1 08 75 ?? 41 03 7C D1 10 48 83 C1 04 49 83 E8 01 75 ?? 48 8B D6 8B CB E8 {stations/client.UiFixedSlotsCount:rel32}",
           "offset": 60
         }
       ]

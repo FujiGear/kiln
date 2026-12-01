@@ -185,6 +185,11 @@ u32)`: `0x9e850` (the main checks), then bit 0 (invalid transform) from the acto
   bytes) and CarryOn's jump at the entry; both are clear of the site. `native/services/rules/rules_sigdb_test.py` checks
   all of this on both executables, `cursor_hook_test.cpp` runs the hook and Building Tools' lookup without a game.
 
+The bit numbers below are server 26430253's and client 26430625's. kiln-rules takes them from the running build's own
+reflection by name (`native/services/rules/game_bits.h`, kiln.types, since the game update of 2026-12-01): server
+27054986 split `NoPermission` into `NoPermissionItem` 14 and `NoPermissionMaterial` 15 (both cleared by
+`IgnoreBasePermissions`) and moved `DisableCursor` to 16, `MaxTameAnimalCountReached` to 17 and `CursorInsideWater` to 18.
+
 | Bit | `CursorFlag` | Kiln rule that clears it |
 |---|---|---|
 | 1 | CursorOutsideBuildingZone | `BuildOutsideBases` |
@@ -328,7 +333,9 @@ thread. Kiln notes the impact's player argument (arg 0, read as kiln.gameplay do
 - **Ends:** a HitEvent on the entity with a hit reaction and flag bit 14 clear, or a death (the event lists at iterator
   +0x1d0 / +0x1d8), the glider failing its use check, no SlotSelection, a long collision, Exhausted, any Teleport. The
   abort (`0x36990`) sets `ActorInput+0x20` (the trigger, u16) to 24. **[dis]**
-- **Input:** `PlayerInputType.Sprint` = 53, a held bit of `PlayerInput`'s digital input (+0x3b0, after the mask +0x3a8).
+- **Input:** `PlayerInputType.Sprint` = 53 on 26430253 / 26430625 (54 on server 27054986, which inserted
+  `BuildingModeFlyHorizonLock` at 40; kiln-rules reads the number from the build's reflection, `game_bits.h`), a held bit
+  of `PlayerInput`'s digital input (+0x3b0, after the mask +0x3a8).
   The movement keys / left stick: `PlayerInput.fromClient.movementStick` (`keen::float2`, fromClient +0x2b8 = PlayerInput
   +0x2c0; reflection of `ClientPlayerInputData`), replicated with the rest of `fromClient`. The player control program
   right after `player_control_building_fly_mode` (server `0xcd6c1`, client `0x2e1721`) writes, unless the actor is Dead,

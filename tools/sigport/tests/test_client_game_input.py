@@ -43,15 +43,12 @@ DIGITAL_LOOP = 0x2477D0    # the digital input writer (sets or clears each of th
 CHARGE_CHECK = 0x478260    # the ranged weapon update's charge test
 CATT_19 = (0x3AF639, 0x3AF649)  # the author's InputWriterCode: match, selected address
 CATT_20 = (0x3A89F9, 0x3A8A03)  # the author's InputMessageCode
-# the action bits Kiln names: constant -> keen::ecs::PlayerInputType member
-BITS = {
-    "client/pit.mainhand": "MainhandAction", "client/pit.mainhand_tap": "MainhandAction_Tap",
-    "client/pit.mainhand_hold": "MainhandAction_Hold", "client/pit.mainhand_release": "MainhandAction_Release",
-    "client/pit.contextual": "ContextualAction", "client/pit.contextual_tap": "ContextualAction_Tap",
-    "client/pit.contextual_hold": "ContextualAction_Hold", "client/pit.block": "Block", "client/pit.evade": "Evade",
-    "client/pit.jump": "Jump", "client/pit.ranged_arm": "RangedCombatArm", "client/pit.ranged_shoot": "RangedCombatShoot",
-    "client/pit.ranged_shoot_tap": "RangedCombatShoot_Tap",
-}
+# the keen::ecs::PlayerInputType members Kiln's actions are made of: read by name from the build's reflection
+# (kiln.types) at the first use, never a number in sigdb or the core (game update 27054636 renumbered them)
+BITS = ["MainhandAction", "MainhandAction_Tap", "MainhandAction_Hold", "MainhandAction_Release", "ContextualAction",
+        "ContextualAction_Tap", "ContextualAction_Hold", "Block", "Evade", "Jump", "RangedCombatArm", "RangedCombatShoot",
+        "RangedCombatShoot_Tap"]
+CORE_RULES = ROOT / "native/core/src/services/client_game_input.cpp"
 
 
 _TYPES = None
@@ -82,10 +79,18 @@ class GameInputDefinitions(unittest.TestCase):
         for name in feature["constants"]:
             self.assertIn(name, self.consts, name)
 
-    def test_the_action_bits_are_the_reflected_player_input_types(self):
-        enum = {v["name"]: v["value"] for v in reflected("keen::ecs::PlayerInputType")["values"]}
-        for const, member in BITS.items():
-            self.assertEqual(enum[member], self.consts[const]["value"], const)
+    def test_the_action_bits_are_read_by_name_never_fixed(self):
+        # no PlayerInputType number in the client's definitions (0.2.0-dev.32.5: they were client/pit.*, and
+        # 27054636 moved RangedCombatArm/Shoot/Shoot_Tap 50-52 -> 51-53), every member the core names is reflected
+        self.assertEqual([], sorted(n for n in self.consts if n.startswith("client/pit.")))
+        enum = {v["name"] for v in reflected("keen::ecs::PlayerInputType")["values"]}
+        source = CORE_RULES.read_text()
+        body = source[source.index("bool resolve_bits("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn('"keen::ecs::PlayerInputType"', body)
+        for member in BITS:
+            self.assertIn(member, enum)
+            self.assertIn(f'"{member}"', body, member)
 
     def test_the_ranged_weapon_fields_are_the_reflected_ones(self):
         nrw = reflected("keen::ecs::NetworkRangedWeapon")
@@ -105,7 +110,8 @@ class GameInputDefinitions(unittest.TestCase):
 
     def test_the_digital_field_and_the_slot_agree_with_the_input_object(self):
         cpi = {f["name"]: f["offset"] for f in reflected("keen::ecs::ClientPlayerInputData")["fields"]}
-        self.assertEqual(cpi["digitalInput"], self.consts["client/cpi.digital"]["value"])
+        if "value" in self.consts["client/cpi.digital"]:  # captured per build since the 27054636 port (GameInputSignatures)
+            self.assertEqual(cpi["digitalInput"], self.consts["client/cpi.digital"]["value"])
         self.assertEqual(self.consts["client/input.entity"]["value"], self.consts["client/input.slot"]["value"] + 4)
 
     def test_the_server_composition_has_no_game_input(self):
@@ -149,14 +155,17 @@ class GameInputSignatures(unittest.TestCase):
             self.assertTrue(self.consts[name]["ok"], name)
 
     def test_every_pattern_matches_once_in_its_scope(self):
+        # one strategy per build: on this build exactly one of a symbol's strategies matches, once
         doc = json.loads(FRAGMENT.read_text())
         for name, definition in doc["symbols"].items():
+            counts = []
             for strategy in definition["find"]:
                 lo, hi = self.resolver.text_lo, self.resolver.text_hi
                 if "scope" in strategy:
                     lo = self.syms[strategy["scope"]["symbol"]]["rva"]
                     hi = min(hi, lo + strategy["scope"]["size"])
-                self.assertEqual(1, len(self.resolver.scan(parse(strategy["pattern"])[0], lo, hi)), name)
+                counts.append(len(self.resolver.scan(parse(strategy["pattern"])[0], lo, hi)))
+            self.assertEqual([1], [c for c in counts if c], name)
 
     def test_the_held_item_is_the_key_of_the_writers_item_lookup(self):
         # at the observation point: mov rcx, [rbp + input.play]; mov rdx, [rbp + ...]; mov ecx, [rcx + held]; call find
@@ -241,6 +250,70 @@ class GameInputSignatures(unittest.TestCase):
         self.assertEqual(COPY, CATT_20[0] + 0xA)
         self.assertTrue(WRITER < OBSERVED < CATT_19[1] < WRITER_RET)
 
+
+
+# The input message's step register per build (client/msg.step_modrm, the ModRM of `cmp r?d, [slot + 0xc]` after 45 3B):
+# sha -> (the guard's link, the captured byte, the register). 27054636 moved the step from r14d to r12d (mov r12d, r8d at
+# 0x3ad26f) and r14 now holds the input object: a fixed r14d made the guard clear every Kiln press before it was sent.
+STEP_BUILDS = {
+    SHA: (COPY, 0x74, "r14d"),
+    "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": (0x3AD2C0, 0x67, "r12d"),  # client 27054636
+}
+SERVICE = ROOT / "native/core/src/services/client_game_input_service.cpp"
+
+
+class StepRegisterDefinitions(unittest.TestCase):
+    """What needs no exe: the step register is captured per build, never fixed in the core."""
+
+    def test_every_strategy_captures_the_step_registers_modrm(self):
+        doc = json.loads(FRAGMENT.read_text())
+        strategies = doc["symbols"]["client/InputMessageCopy"]["find"]
+        self.assertGreaterEqual(len(strategies), 2)  # 26430625 and 27054636
+        for st in strategies:
+            self.assertIn("45 3B {client/msg.step_modrm:d8}", st["pattern"])
+        self.assertIn("client/msg.step_modrm", doc["features"]["client.game_input_sites"]["constants"])
+        self.assertNotIn("value", doc["constants"]["client/msg.step_modrm"])
+
+    def test_the_service_reads_the_builds_register(self):
+        source = SERVICE.read_text()
+        body = source[source.index("void KILN_CALL on_message("):]
+        body = body[:body.index("\n}\n")]
+        self.assertNotIn("r->r14", body)
+        self.assertIn("step_of(", body)
+        self.assertIn('"client/msg.step_modrm"', source)
+
+
+class StepRegisterPerBuild(unittest.TestCase):
+    """KILN_GAME_INPUT_CLIENT_EXES: read-only client exe copies (os.pathsep-separated), each one of STEP_BUILDS."""
+
+    def test_the_captured_register_is_the_one_the_early_return_compares(self):
+        exes = [p for p in os.environ.get("KILN_GAME_INPUT_CLIENT_EXES", "").split(os.pathsep) if p]
+        if not exes:
+            self.skipTest("set KILN_GAME_INPUT_CLIENT_EXES to read-only copies of enshrouded.exe 26430625 / 27054636")
+        import capstone
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        for exe in exes:
+            sha = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+            copy, modrm, reg = STEP_BUILDS[sha]
+            with self.subTest(build=sha[:8]):
+                image = Image(exe)
+                syms, consts, feats = Resolver(image, merged(ROOT / "sigdb/symbols/client.json")).run()
+                if sha != SHA:  # 26430625's client.input_observation strategies were dropped by the 27054636 port
+                    self.assertTrue(feats.get("client.game_input_sites"))
+                self.assertEqual(copy, syms["client/InputMessageCopy"]["rva"])
+                self.assertEqual(modrm, consts["client/msg.step_modrm"]["value"])
+                # the early return right before the link: cmp <step>, [slot + 0xc]; jne copy; mov byte [rsi], 1; jmp
+                lo = copy - 0x40
+                ins = list(md.disasm(bytes(image.img[lo:copy]), lo))
+                cmp = [i for i in ins if i.mnemonic == "cmp" and i.op_str.endswith("+ 0xc]")][-1]
+                self.assertTrue(cmp.op_str.startswith(reg + ", dword ptr ["), cmp.op_str)
+                self.assertEqual(modrm, image.img[cmp.address + 2])
+                # the step register holds the message's step (r8d) from the prologue to the site
+                prologue = list(md.disasm(bytes(image.img[syms["client/InputMessage"]["rva"]:copy]),
+                                          syms["client/InputMessage"]["rva"]))
+                self.assertIn(("mov", f"{reg}, r8d"), [(i.mnemonic, i.op_str) for i in prologue])
+                writes = [i for i in prologue if i.op_str.startswith(reg[:-1]) and i.mnemonic not in ("cmp", "push", "test")]
+                self.assertEqual(1, len(writes), [(hex(i.address), i.mnemonic, i.op_str) for i in writes])
 
 if __name__ == "__main__":
     unittest.main()

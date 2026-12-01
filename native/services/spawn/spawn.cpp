@@ -23,6 +23,7 @@
 #include "game.h"
 #include "kiln_api.h"
 #include "midstep.h"
+#include "pickup.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_saves.h"
 #include "services/kiln_spawn.h"
@@ -337,7 +338,7 @@ KilnResult resolve_template(const KilnGuid* gp, KilnStr name, uint32_t flags, Re
 int64_t spawn_marker(uint64_t serial) { return game::ecs_now() + 1 + static_cast<int64_t>(serial % 997); }
 
 KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t level, uint32_t flags,
-                    std::string_view tag, std::string_view origin, const PickupItem* pickup, KilnEntity* out,
+                    std::string_view tag, std::string_view origin, const SpawnComponent* pickup, KilnEntity* out,
                     const KilnSpawnComponent* extra = nullptr, uint32_t extra_count = 0) {
     if (out) *out = 0;
     if (!g_ok) return KILN_ERR_UNAVAILABLE;
@@ -377,7 +378,7 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
     comps[n++] = {kSpawnTime, 0, &spawn_time, sizeof spawn_time};
     if (level > 0) comps[n++] = {kOverrideLevel, 0, &lvl, sizeof lvl};
     if (flags & KILN_SPAWN_TRANSIENT) comps[n++] = {kDoNotSave, 0, &dns, sizeof dns};
-    if (pickup) comps[n++] = {kPickupItem, 0, pickup, sizeof *pickup};
+    if (pickup) comps[n++] = *pickup;  // the build's item pickup component (pickup.h)
     // Extra components (SpawnOptions.Components): one of Kiln's own hashes replaces Kiln's value, the rest append.
     for (uint32_t i = 0; i < extra_count; ++i) {
         SpawnComponent c{extra[i].hash, 0, extra[i].data, extra[i].size};
@@ -763,7 +764,31 @@ void KILN_CALL on_unload(void*) { tracker::flush(2000); }
 
 // Every service's kiln_plugin_main has run: kiln-time.dll (loaded after kiln-spawn.dll) publishes the Gate's worldState
 // hub, so the spawn and destroy actions are served from the first step, not from the 64th (review of G9).
-void KILN_CALL on_ready(void*) { attach_world_state(); }
+// The build's item pickup component (pickup.h: DynamicRuntimePickupItem since 27054986, PickupItem before), from
+// kiln.types; resolved at ready (kiln.types loads after kiln.spawn) and, if it was not there yet, at the first item spawn.
+kspawn::pickup::Layout g_pickup;
+std::atomic<int> g_pickup_state{0};  // 0 not tried, 1 resolved, -1 this build has none (said once)
+std::string g_pickup_why;
+void resolve_pickup() {
+    const KilnTypesApi* t = static_cast<const KilnTypesApi*>(
+        g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
+    if (t && t->header.size < offsetof(KilnTypesApi, type_field) + sizeof(t->type_field)) t = nullptr;
+    g_pickup_why.clear();
+    if (kspawn::pickup::resolve(t, &g_pickup, &g_pickup_why)) {
+        g_pickup_state.store(1, std::memory_order_release);
+        logi("kiln.spawn: item pickups spawn with %s (%u bytes: itemId +%lld, pickupAmount +%lld, level %s)", g_pickup.name.c_str(),
+             g_pickup.size, static_cast<long long>(g_pickup.item_id), static_cast<long long>(g_pickup.amount),
+             g_pickup.level >= 0 ? (std::string("+") + std::to_string(g_pickup.level) + " (" + std::to_string(g_pickup.level_size) +
+                                    " bytes)").c_str() : "none");
+    } else {
+        g_pickup_state.store(t ? -1 : 0, std::memory_order_release);  // without kiln.types: try again later
+        if (t) logw("kiln.spawn: item pickups are unavailable: %s", g_pickup_why.c_str());
+    }
+}
+void KILN_CALL on_ready(void*) {
+    attach_world_state();
+    resolve_pickup();
+}
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER) return;
@@ -822,10 +847,11 @@ KilnResult i_spawn_item(uint32_t item_id, uint32_t amount, KilnVec3 position, in
         return KILN_ERR_UNAVAILABLE;
     }
     t.kind = KILN_TEMPLATE_PICKUP;
-    PickupItem pi{};
-    pi.item_id = item_id;
-    pi.level = static_cast<uint32_t>(std::max(level, 0));
-    pi.amount = static_cast<uint16_t>(amount);
+    if (g_pickup_state.load(std::memory_order_acquire) == 0) resolve_pickup();
+    if (g_pickup_state.load(std::memory_order_acquire) != 1) return KILN_ERR_UNAVAILABLE;
+    uint8_t data[64];
+    kspawn::pickup::fill(g_pickup, data, item_id, amount, level);
+    const SpawnComponent pi{g_pickup.hash, 0, data, g_pickup.size};
     std::string tg(sv(tag));
     if (tg.empty()) tg = "item";
     return do_spawn(t, position, 0.0f, 0, flags, tg, sv(origin), &pi, out);

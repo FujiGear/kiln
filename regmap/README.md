@@ -75,7 +75,10 @@ read-only), `clientNeeds` (a client
 shows or predicts from its own copy), `state` (mapped, unproven, unmapped; the last two with a `reason`), `evidence`, and for a
 list row of the boot back-end `resize` (true: the boot back-end may give the list another length, placing the new list behind
 the copy's bytes as a resource patch's clear, append and replace do; an element that stays keeps its bytes, a new one starts as
-zeros with its mapped leaves; elements that hold data of their own are refused; without it a list is written in place only).
+zeros with its mapped leaves; elements that hold data of their own are refused; without it a list is written in place only),
+and for a boot hasComponent row `live` (0.2.0-dev.32.3: `"baseStock"`, the one Kiln overlay: the boot back-end writes the start's
+value as before, a value set after the start reaches the game through kiln-items' crafting stock overlay; `storage.craftingStock`
+has it from regmap.h's `kLiveOverlayRows` until the next proof of regmap/common names it in the row).
 
 | conv | paths | Kiln value |
 |---|---|---|
@@ -130,7 +133,8 @@ them by calling the game's function with Kiln's hook answering a probe (P69).
 
 **The routing rule.** The schema's `applies` is the contract. A row's `read` may not be later than its field's
 `applies` (now < worldLoad < restart); a `boot` back-end serves only restart fields and `live` only now and worldLoad
-ones; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
+ones, with one exception: a boot row with a live overlay (`live`, above) serves a now field (its own read stays the
+template's at the start, the overlay applies a later value now) and needs no joinedClient restart; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
 cautious `applies` (worldLoad or restart, never now). regmap_check.py fails on a row that breaks it; the native reader
 (`load_dir`) loads such a row as unproven (refused per entry, its reason the rule it breaks) and names it in its errors.
 
@@ -242,7 +246,12 @@ members). Every other mapped row is `unproven`: with the server's reason where t
 (`"provenBy": "lab"`, which kilnctl regproof writes only when it judged fresh lab evidence: the gate copy's reflection-only
 candidate never qualifies; review3 S5) and of the same game build and both reflections are of the two exes; its layouts and aliases are the client exe's own (regmap_check.py,
 the aliases carried from the tree's record of that exe). Commit `regmap-client-<sha>.json` from `<dir>` as
-`regmap/client/<sha>.json`, and mirror again whenever the server record changes.
+`regmap/client/<sha>.json`, and mirror again whenever the server record changes. Client 27054636 (`9dc2f50d`, game build
+1313305, 2026-12-01) is mirrored from server 27054986's lab-proven record, with a read-only copy of the client's exe and
+archive as `--new-exe` and `--archive`: 506 of 527 rows ok, 21 unproven (26430625's 20 and fishingDifficulty, unmapped on
+the server build), the client offline proof 50 of 54 client-local rows. The first mirror of a client exe the tree has no
+record of carries no alias pins (kilnctl hands regmap_check only that exe's own record): 26430625's record has 81
+template pins, 27054636's none.
 
 **Id tables kept per build.** kilnctl keeps one id table per game build in a maintainer folder, `$KILN_REGMAP_IDS`
 (default `~/.local/state/kiln/regmap-ids/<side>/ids-<side>-<exe sha256>.json`, beside each proven build's values export
@@ -265,7 +274,10 @@ folder inside a Kiln tree: tables, entries and values hold the game's names and 
    lab's raw member values, with the build's gear constants.
 3. **Round trip** in the lab, live fields in a live generation and boot fields in a boot generation (file below).
 4. **Values diff** of the old and new build's exports, with each base's origin (file below); never assumed vanilla.
-5. **Aliases**: ids never move, removals are recorded and never reused, pins hold, kiln.content's table agrees.
+5. **Aliases**: ids never move, removals are recorded and never reused, pins hold, kiln.content's table agrees. The lab's
+   kiln.content runs without the candidate's pins, so the comparison leaves out the pinned entries and the entries a pinned
+   entry of their key registry names (a spawn, impact or creature by its template's GUID, a loot entry by its item's id):
+   server 27054986, the first update with renames under the proof, renamed 136 entries.
 
 A row is `ok` when every step proved it, `unproven` when only lab evidence is missing, `changed` otherwise. The lab writes
 its files into `<game>/kiln/data/content/registry/proof/`; kilnctl finds them (and kiln.content's id tables) by content.

@@ -46,7 +46,7 @@
       "comment": "CATT site 08. client_update_animation_graph_2's update (client 0x307580) calls the same wrapper (presentation); the wrapper has exactly these two callers.",
       "find": [
         {
-          "pattern": "48 8B D7 89 5C 24 20 E8 {speed/GraphWrap:rel32} 48 8B 4D C8 48 85 C9 74 ?? 0F B6 45 C2 4C 8B 4D B8",
+          "pattern": "48 8B D7 89 5C 24 20 E8 {speed/GraphWrap:rel32} 48 8B 4D ?? 48",
           "offset": 12
         }
       ]
@@ -55,7 +55,7 @@
       "comment": "client_update_animation_graph_2 keeps the row's entity (world/CurrentEntityId) at [rbp + graph.client_actor] before it binds the graph; rbp is unchanged in the wrapper",
       "find": [
         {
-          "pattern": "E8 {world/CurrentEntityId:rel32} 33 D2 41 B8 A0 01 00 00 8B 08 33 C0 89 4D {speed/graph.client_actor:d8} 48 8D 4D 38"
+          "pattern": "E8 {world/CurrentEntityId:rel32} 33 D2 41 B8 A0 01 00 00 8B 08 33 C0 89 4D {speed/graph.client_actor:d8}"
         }
       ]
     },
@@ -262,9 +262,7 @@
     "speed/seq.modrm": {
       "value": 167
     },
-    "speed/graph.client_actor": {
-      "value": 20
-    },
+    "speed/graph.client_actor": {},
     "speed/hand.buffer": {
       "value": 72
     },

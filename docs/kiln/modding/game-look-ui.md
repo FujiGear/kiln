@@ -281,6 +281,8 @@ A slider from `min` to `max` in steps of `step` (0: continuous), with its value 
 value changes. Left / right and the d-pad move one step, LT / RT held ten; the mouse wheel moves one step, but only once
 the pointer has rested on the slider (a page scrolled past it never changes it). Clicking the number (or A / Enter on
 it) types an exact value: Enter commits it (clamped to the range, on the step), Esc / B cancels. A drag is one gesture.
+In a `PlaceNextWidget` rectangle narrower than its own width the track gives way, so the value text keeps its gap (the
+track never narrower than two knobs).
 
 `format` is printf-style with exactly one floating-point conversion: `%f`, `%e`, `%g` or `%a` (or their capitals), with
 the flags `-`, `+`, space, `#` and `0`, at most two digits each of width and precision, and any words around it; a `%` in
@@ -564,8 +566,9 @@ private void DrawGreeting(UiDraw ui)
 ## Your mod in Kiln's menu
 
 Kiln's menu (Insert, or **Mods** in the game's main and pause menus) is a full-screen page with sections: Mods,
-Settings, Keys, Server, Conflicts, and Tools for developers ([the player's guide](../kiln-menu.md)). Your mod appears in
-it without code; a few things make it look its best.
+Settings, Keys, Server, Conflicts, and Tools for developers ([the player's guide](../kiln-menu.md)), and the sections mods
+add under a **Mods** caption ([below](#your-own-menu-section-since-020-dev323)). Your mod appears in it without code; a
+few things make it look its best.
 
 ### Your icon
 
@@ -636,6 +639,99 @@ _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 
 **A page of your own.** A page you registered with `Ui.AddConfigPage(modId, ui => ...)` still works: it is drawn on your
 mod's Settings page, under the generated form, with your drawing code (use the widgets above to match).
+
+### Your own menu section (since 0.2.0-dev.32.3)
+
+A page that is more than settings (a ledger, a map of your mod's places, a bestiary) can have its own section in the
+rail of Kiln's menu: `Ui.AddMenuSection(modId, section)` adds a row with your icon and title under the rail's **Mods**
+caption, between Conflicts and Developer, and shows your page in the work area when the player chooses it. Everything
+around the page is the menu's: the header, the hint bar, Back, the motion and sounds, LB / RB and Q / E (they step
+through your section like Kiln's own), and the focus your page had when the player left (as for every section). The
+caption only shows while a mod has a section; without one the rail is the six sections.
+
+- **Two per mod.** A mod may add up to two sections; the rail holds sixteen of every mod together. A third section, a
+  second with the same `Id`, or one more than the rail holds is refused: `Added` is false on the handle,
+  `RefusedReason` says why, and kiln.log has the same line. Nothing throws, so a refusal never stops your mod's load.
+- **What you give** (read once, when the section is added; add it again to change it): `Title` (a word or two, in the
+  player's language: the rail cuts a longer one with "…"), `Draw` (required), and optionally `Id` (`"main"` when none;
+  each section of a mod needs its own), `Icon` (your mod's icon by default), `Order` (lower first among the mods'
+  sections), `Panel` (true: Kiln draws the page's surface with its padding; false: your page draws the whole work area,
+  columns with `BeginGamePanel` of its own), `Back`, `Hints`, `Badge`, `Open` and `Hidden`.
+- **The page.** `Draw(ui, page)` runs every frame the section shows, in a scrolling region that starts at the page's top
+  left; draw with the widget set above. `page` (`UiMenuPageContext`) has the page's area (`Content`, screen pixels),
+  `Scale` and `U(units)`, the device (`Gamepad`, `NavVisible`), routes (`Route`, `Push`, `PopToRoot`: Back pops a pushed
+  route before it moves the focus to the rail), the focus memory (`Focused(key)` when a control has the focus,
+  `WantsFocus(key)` / `WantsDefaultFocus()` to put it back), `HoldKeys()` while a text field or key capture of yours has the
+  keyboard, `ModalUp` while a confirmation is over the page, `FirstShown`, and `Close()`. Choosing your section on the
+  rail again goes back to its root route.
+- **Back, hints, badge.** `Back` is asked before the menu's own steps (true: your page used the press). `Hints` lists your
+  page's hints (Search, a page action with its key); the menu adds Sections before them and Choose and Back after them,
+  and leaves out Previous / Next (its section keys). `Badge` is the small number at your row's end (0: none).
+- **Opening it.** `Ui.OpenMenuSection(modId)` opens the menu on your first section, `Ui.OpenMenuSection(modId, "map",
+  "place:12")` on the section `"map"` with a target its `Open` callback handles (push a route, select a row). False when
+  the mod has no such section.
+- **Threads and faults.** The callbacks run on the render thread as your mod's code: keep them cheap (a `Draw` over 8 ms
+  or another callback over 4 ms is logged once) and post world changes to the tick. What `page` asks of the menu (`Push`,
+  `Focused`, `Close` ...) acts only on the render thread while your section shows: after an `await` (which continues on
+  your mod's scheduler) it does nothing, so make the change in the next `Draw`. A `Draw` that throws removes the
+  section for the session; another callback that throws is not asked again; each is logged once to your mod's log.
+  Dispose the handle to remove the section; your mod unloading removes it too. When the section shown goes, the menu
+  shows Mods and your page is told `Hidden`.
+- **Where it shows.** In Kiln's menu of every way in (Insert, the pause menu's and the main menu's **Mods**), with
+  kiln.ui 0.2.0-dev.32.2 or later. An older Kiln menu has no rail.
+
+```csharp
+using Kiln;
+
+public sealed class LanternKeeper : Mod
+{
+    private UiMenuSectionHandle? _lanterns;
+    private readonly UiScrollList _list = new();
+    private string[] _names = [];
+    private int _unlit;
+
+    public override void OnLoad()
+    {
+        _lanterns = Ui.AddMenuSection("lantern-keeper", new UiMenuSection
+        {
+            Title = "Lanterns",
+            Draw = DrawLanterns,
+            Badge = () => _unlit,
+            Hints = () => [new UiHint(UiHintAction.Alt, "Relight all", "R")],
+            Back = page =>
+            {
+                if (page.Route.Length == 0) return false;  // the root: the menu's own Back
+                page.PopToRoot();                          // a lantern's detail: back to the list
+                return true;
+            },
+            // Ui.OpenMenuSection("lantern-keeper", target: "lantern:3")
+            Open = target => target.StartsWith("lantern:", StringComparison.Ordinal),
+        });
+        if (!_lanterns.Added) Log.Warn(_lanterns.RefusedReason!);
+    }
+
+    private void DrawLanterns(UiDraw ui, UiMenuPageContext page)
+    {
+        ui.SectionDivider("Lanterns", $"{_names.Length}");
+        if (ui.ActionButton("Relight all", UiButtonKind.Primary)) Context.Scheduler.Post(RelightAll);
+        if (_list.Begin(ui, "##lanterns", _names.Length, 64))
+        {
+            foreach (var i in _list.Visible)
+            {
+                if (page.WantsFocus("lantern:" + i)) ui.FocusKeyboardHere();
+                if (ui.ListRow("##lantern" + i, new UiRowContent { Title = _names[i], Chevron = true }))
+                    page.Push("lantern/" + i);
+                if (ui.LastItem.Focused) page.Focused("lantern:" + i);
+            }
+            _list.End();
+        }
+    }
+
+    private void RelightAll() { /* tick thread: world changes */ }
+
+    public override void OnUnload() => _lanterns?.Dispose();  // also done for you when the mod unloads
+}
+```
 
 ### Your keys
 

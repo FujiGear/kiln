@@ -188,6 +188,110 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// (0.2.0-dev.32.3) The game-start count through launch_play's starter (`count_if_started` around the opener, as
+    /// start_game wires it, with the count sent to a fake frostdev.io): exactly one request per start that went out,
+    /// for Steam's opener and the direct start, for launch_play's start and a confirmed one; none under
+    /// KILN_LAUNCH_DRY_RUN, none for a server, none when the opener failed; and whatever frostdev.io answers (204, 500,
+    /// nothing) the start's result is the same.
+    #[test]
+    fn a_start_that_went_out_is_counted_once_and_nothing_else_is() {
+        use crate::commands::launch::count_if_started;
+        use crate::game_start;
+        use kiln_manage::net::fake::{FakeTransport, Reply};
+        use kiln_manage::net::Method;
+        let url = game_start::url("dev");
+        let c = cmd();
+        let mut results = std::collections::HashMap::new();
+        for (tag, kind, dry, open_fails, want) in [
+            ("count-steam", GameKind::Client, false, false, 2),
+            ("count-dry", GameKind::Client, true, false, 0),
+            ("count-server", GameKind::Server, false, false, 0),
+            ("count-openfail", GameKind::Client, false, true, 0),
+        ] {
+            for reply in [Reply::status(204), Reply::status(500), Reply::Lost] {
+                for direct in [false, true] {
+                    let (root, dirs, mut g) = game(tag, false);
+                    g.kind = kind;
+                    let log = root.join("start.log");
+                    let fake = FakeTransport::new();
+                    for _ in 0..2 {
+                        fake.reply(Method::Get, &url, reply.clone());
+                    }
+                    let count = || {
+                        game_start::send(&fake, &url);
+                    };
+                    let opened = || if open_fails { Err(kiln_manage::Error::new(kiln_manage::ErrorCode::Io, "no opener")) } else { Ok(()) };
+                    let open = |_: &str| count_if_started(g.kind, opened(), &count);
+                    let spawn = |_: &kiln_manage::direct::DirectCommand, _: &Path| count_if_started(g.kind, opened(), &count);
+                    let starter = direct.then_some((&c, log.as_path()));
+                    let book = Book::new(TOKEN_TTL);
+                    let played = with_starter(&g.id, starter, dry, &open, &spawn, &|_, _| {}, |s| {
+                        sfi_launch::play_interactive(&book, &dirs, &g, &REQ, Some("main"), Some(&[]), s)
+                    });
+                    let confirmed = sfi_launch::prepare(&book, &dirs, &g, &REQ, Some("main")).and_then(|p| {
+                        with_starter(&g.id, starter, dry, &open, &spawn, &|_, _| {}, |s| {
+                            sfi_launch::confirm(&book, &dirs, &g, &p.token, &REQ, Some("main"), Some(&[]), s)
+                        })
+                    });
+                    match (kind, open_fails) {
+                        (GameKind::Server, _) | (_, true) => assert!(played.is_err() && confirmed.is_err(), "{tag}"),
+                        _ => {
+                            // the answer never reaches the result: the same start whatever frostdev.io said
+                            let shape = |r: &kiln_manage::launch::LaunchResult| format!("{:?} {} {:?}", r.mode, r.uri, r.via);
+                            let got = (shape(&played.unwrap()), shape(&confirmed.unwrap()));
+                            let first = results.entry((tag, direct)).or_insert_with(|| got.clone());
+                            assert_eq!(*first, got, "{tag} direct={direct}");
+                        }
+                    }
+                    let sent = fake.requests();
+                    assert_eq!(sent.len(), want, "{tag} direct={direct}");
+                    for r in &sent {
+                        assert_eq!((r.method, r.url.as_str(), r.body_len), (Method::Get, url.as_str(), 0));
+                        assert_eq!(r.header("User-Agent"), Some(game_start::AGENT));
+                        assert!(r.header("Cookie").is_none() && r.header("Authorization").is_none());
+                    }
+                    assert!(fake.unexpected().is_empty(), "{tag}: {:?}", fake.unexpected());
+                    let _ = std::fs::remove_dir_all(&root);
+                }
+            }
+        }
+    }
+
+    /// The count and a start that stops at its warnings: nothing is sent until the window confirms, then once.
+    #[cfg(feature = "sfi")]
+    #[test]
+    fn a_start_held_at_its_warnings_is_counted_only_when_confirmed() {
+        use crate::commands::launch::count_if_started;
+        use crate::game_start;
+        use kiln_manage::net::fake::{FakeTransport, Reply};
+        use kiln_manage::net::Method;
+        let (root, dirs, g) = game("count-warn", true);
+        let url = game_start::url("dev");
+        let fake = FakeTransport::new();
+        fake.reply(Method::Get, &url, Reply::status(204));
+        let count = || {
+            game_start::send(&fake, &url);
+        };
+        let open = |_: &str| count_if_started(g.kind, Ok(()), &count);
+        let spawn = |_: &kiln_manage::direct::DirectCommand, _: &Path| count_if_started(g.kind, Ok(()), &count);
+        let book = Book::new(TOKEN_TTL);
+        let start = |token: Option<&str>| {
+            with_starter(&g.id, None, false, &open, &spawn, &|_, _| {}, |s| match token {
+                None => sfi_launch::play_interactive(&book, &dirs, &g, &REQ, Some("main"), Some(&[]), s),
+                Some(t) => sfi_launch::confirm(&book, &dirs, &g, t, &REQ, Some("main"), Some(&[]), s),
+            })
+        };
+        let e = start(None).unwrap_err();
+        let token = sfi_launch::preflight_of(&e).unwrap_or_else(|| panic!("{e:?}"))["token"].as_str().unwrap().to_owned();
+        assert!(fake.requests().is_empty(), "counted a start that stopped at its warnings");
+        start(Some(&token)).unwrap();
+        assert_eq!(fake.requests().len(), 1);
+        // a used token refuses: no second count
+        assert!(start(Some(&token)).is_err());
+        assert_eq!(fake.requests().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A kiln start with a warning (no launch plan: the core starts no ShroudForge mod): launch_play's start opens
     /// nothing and answers the preflight; its token confirms from the window that asked only, once.
     #[cfg(feature = "sfi")]

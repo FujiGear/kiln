@@ -99,7 +99,7 @@ A soft warm light follows the pointer across the sheet while the fire burns (`.k
 | `NameId` | `name`, `id`, `dim` | a name with its id beside it, one line |
 | `Field`, `TextInput`, `TextArea`, `Select`, `NumberInput`, `Slider`, `Toggle` | | fields sit in wells; Toggle is a switch (a setting); the check box for picking rows is `<input type="checkbox" className="k-check">` |
 | `WellInput` | `label`, `note`, `compact` | a well with its label inside ("Filter", "Search items") |
-| `FlameToggle` | `on`, `onChange`, `label`, `asSwitch` | light a mod or put it out (mod lists); `asSwitch`: a `role="switch"` named by the mod (the main list on Play) |
+| `FlameToggle` | `on`, `onChange`, `label`, `asSwitch` | light a mod or put it out (mod lists); `asSwitch`: a `role="switch"` named by the mod. Play's main list and the load order use the mod's icon as its switch instead (`shell/modIcons.tsx` `IconSwitch`) |
 | `Modal` | `open`, `onClose`, `title`, `footer`, `width`, `locked`, `arch` | working dialog: Soot 2, Grenze 36 title, actions bottom right; `arch`: the pointed arch, warnings only |
 | `ConfirmDanger`, `ArchText` | `title`, `message`, `word`, `action`, `onConfirm` | in the arch; the danger fill enables when the word matches |
 | `toast.ok/info/error`, `Toaster` | `(title, detail?, {actions?, ms?})` | bottom left; a title, a line at most, buttons when there is something to do (Undo, Install Kiln); 2.6 s, 8 s with buttons; errors stay until closed; a button closes its toast |

@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "kiln_game_enum.hpp"
+
 namespace kiln::building_input {
 namespace {
 
@@ -160,22 +162,21 @@ void fault(Command& c) {
     g_faults.fetch_add(1, std::memory_order_relaxed);
 }
 
-// The four keen::ecs::CursorFlag bits the game's server takes from the player's own cursor (server_cursor_no_prediction
-// ORs them into ServerCursor's flags after judging the received transforms itself; a placement runs only when those
-// flags are 0): InvalidCursorTransform 0, AreaOccupied 8, InvalidSurfaceNormal 10, DisableCursor 15. They are the
+// Both verdict words (primary, then secondary) without the verdict bits (Layout::verdict: the four keen::ecs::CursorFlag
+// bits the game's server takes from the player's own cursor: server_cursor_no_prediction ORs them into ServerCursor's
+// flags after judging the received transforms itself; a placement runs only when those flags are 0. InvalidCursorTransform,
+// AreaOccupied, InvalidSurfaceNormal, DisableCursor: 0, 8, 10, 15 on 26430625, DisableCursor 16 on 27054636. They are the
 // verdict on the player's crosshair, not on a mod's transform: the server judges the transform's occupancy and the
-// character's state itself; only the surface normal is the client's check alone (docs/re/client.md, "The cursor's verdict").
-constexpr uint32_t kVerdictBits = (1u << 0) | (1u << 8) | (1u << 10) | (1u << 15);
-
-// Both verdict words (primary, then secondary) without kVerdictBits, every other bit as the game left it; written only
-// when one of them is set. False when a copy faulted. Nothing on a build without the words (cursor_flags 0).
+// character's state itself; only the surface normal is the client's check alone (docs/re/client.md, "The cursor's
+// verdict")), every other bit as the game left it; written only when one of them is set. False when a copy faulted.
+// Nothing on a build without the words or the bits (cursor_flags or verdict 0).
 bool clear_verdict(const Observation& o, const Memory& m, const Layout& l) {
-    if (!l.cursor_flags) return true;
+    if (!l.cursor_flags || !l.verdict) return true;
     uint32_t words[2];
     if (!m.read(m.ctx, words, o.record + l.cursor_flags, sizeof words)) return false;
-    if (!((words[0] | words[1]) & kVerdictBits)) return true;
-    words[0] &= ~kVerdictBits;
-    words[1] &= ~kVerdictBits;
+    if (!((words[0] | words[1]) & l.verdict)) return true;
+    words[0] &= ~l.verdict;
+    words[1] &= ~l.verdict;
     return m.write(m.ctx, o.record + l.cursor_flags, words, sizeof words);
 }
 
@@ -222,7 +223,7 @@ void apply(const Observation& o, const Memory& m, const Layout& l, Command& c, u
     } else {
         if (c.kind == KILN_BUILDING_ACTION_DISMANTLE && !c.target) return;  // submit refuses it; never pressed without one
         // The request's transform, and the player's own cursor's verdict without the four bits the server takes from
-        // it (kVerdictBits; every other bit stays): the player's crosshair (on the sky, say) no longer refuses a mod's
+        // it (Layout::verdict; every other bit stays): the player's crosshair (on the sky, say) no longer refuses a mod's
         // placement. The game's cursor program writes the player's verdict again at its next step; nothing is restored.
         // The server still checks permission, range, recipe, occupancy and the character's state as for the player's
         // own input; the surface normal is the mod's to check.
@@ -315,6 +316,70 @@ KilnResult cancel(const Env& env, KilnOwner owner, uint32_t request_id, uint32_t
     else if (g_cmd.status == KILN_BUILDING_INPUT_PRESSED) g_cmd.terminal = KILN_BUILDING_INPUT_CANCELLED;
     *cancelled = 1;
     return KILN_OK;
+}
+
+const char* resolve_names(const KilnTypesApi* types, Layout* l, std::string* missing, const char** verdict_why) {
+    constexpr std::string_view kInput = "keen::ecs::PlayerInputType", kFlag = "keen::ecs::CursorFlag";
+    const auto note = [&](std::string_view type, std::string_view name) {
+        if (!missing) return;
+        if (!missing->empty()) *missing += ", ";
+        *missing += std::string(type.substr(type.rfind(':') + 1)) + "." + std::string(name);
+    };
+    const char* verdict_off = nullptr;
+    const auto keep_verdict = [&](const char* why) {
+        if (!verdict_off) verdict_off = why;
+        l->cursor_flags = 0;
+        l->verdict = 0;
+    };
+    const auto done = [&](const char* why) {
+        if (why) keep_verdict(why);
+        if (verdict_why) *verdict_why = verdict_off;
+        return why;
+    };
+    if (!types)
+        return done("kiln.types is not loaded: the game's PlayerInputType numbers can't be read on this build, so building "
+                    "input stays off");
+    struct Want {
+        std::string_view name;
+        uint8_t* out;
+    };
+    const Want want[] = {
+        {"MainhandAction", &l->mainhand},         {"MainhandAction_Tap", &l->mainhand_tap},
+        {"MainhandAction_Hold", &l->mainhand_hold}, {"MainhandAction_Release", &l->mainhand_release},
+        {"SecondaryBuildingAction", &l->secondary}, {"ContextualAction", &l->contextual},
+        {"ContextualAction_Hold", &l->contextual_hold}, {"BuildingUndo", &l->undo},
+    };
+    bool all = true;
+    for (const Want& w : want) {
+        const int64_t v = game_enum::value(types, kInput, w.name);
+        if (v < 0 || v > 63) {
+            note(kInput, w.name);
+            all = false;
+            continue;
+        }
+        *w.out = static_cast<uint8_t>(v);
+    }
+    if (!all)
+        return done("a keen::ecs::PlayerInputType name building input presses is not on this game build (kiln.log names it)");
+    // The record's parts lie inside the build's own component (its reflected size; the verdict words after the check below).
+    const uint32_t record = game_enum::type_size(types, "keen::ecs::ClientPlayerInput");
+    const auto inside = [&](uint64_t at, uint64_t n) { return record && at + n <= record; };
+    if (!inside(l->cursor, 112) || !inside(l->digital, 8) || !inside(l->create, 12) || !inside(l->stock, 12))
+        return done("a client.input_observation offset lies outside this build's keen::ecs::ClientPlayerInput");
+    if (l->cursor_flags && !inside(l->cursor_flags, 8))
+        keep_verdict("the client.cursor_verdict words lie outside this build's keen::ecs::ClientPlayerInput");
+    // The verdict: the four names, exactly the bits the build's server merges.
+    uint32_t named = 0;
+    for (std::string_view name : {"InvalidCursorTransform", "AreaOccupied", "InvalidSurfaceNormal", "DisableCursor"}) {
+        const uint64_t b = game_enum::bit(types, kFlag, name, 32);
+        if (!b) note(kFlag, name);
+        named |= static_cast<uint32_t>(b);
+    }
+    if (l->cursor_flags && l->verdict != named)
+        keep_verdict("the cursor-verdict bits the game's server merges are not the four CursorFlag names Kiln clears on this "
+                     "build");
+    if (!l->cursor_flags) l->verdict = 0;
+    return done(nullptr);
 }
 
 void bind(const Layout* layout) {

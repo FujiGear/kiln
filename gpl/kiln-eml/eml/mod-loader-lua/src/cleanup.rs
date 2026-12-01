@@ -177,11 +177,11 @@ fn report(kept: Kept, record: &Path, message: &str) {
     }
 }
 
-/// Empty a stage Kiln holds of what it staged, through the hold, then remove it through the same handle. Foreign
-/// children stay (inventory names them even after the record is dropped). Nothing here goes by `target`, the stage's
-/// path, which is only named in the log: the path may name another directory by now.
+/// Empty a stage Kiln holds of what it staged, through the hold, then remove it (HeldDir::remove: only the held directory).
+/// Foreign children stay (inventory names them even after the record is dropped). Nothing here goes by `target`, the
+/// stage's path, which is only named in the log: the path may name another directory by now.
 fn clean_held(stem: &str, held: transaction::HeldDir, target: &Path) -> io::Result<()> {
-    // Listed through the hold (HeldDir::children): Wine's directory listing by path conflicts with the hold's DELETE access.
+    // Listed through the hold (HeldDir::children), never by the stage's path.
     for path in held.children()? {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if staged(stem, &name) && transaction::regular(&path).is_ok() {
@@ -383,8 +383,9 @@ pub(crate) mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     // Round 3 (review of a07c2624, medium): after the emptied stage passed its last check, it is moved away and a foreign
-    // EMPTY directory takes its path. Only the held directory is ever removed (on Windows through its own handle, the
-    // rename being refused meanwhile; elsewhere it is kept): the foreign directory survives, in prune as in Drop.
+    // EMPTY directory takes its path. Only the held directory is ever removed (on Windows the rename is refused while it
+    // is held, and the removal deletes the path's directory only when it is the held one; elsewhere it is kept): the
+    // foreign directory survives, in prune as in Drop.
     #[test]
     fn a_stage_replaced_before_its_removal_is_never_removed() {
         let root = std::env::temp_dir().join(format!("kiln-race-removal-{}", uuid::Uuid::new_v4()));
@@ -428,7 +429,7 @@ pub(crate) mod tests {
         fs::rename(&stage, root.join("moved")).unwrap();  // released: a rename works again
         fs::remove_dir_all(root).unwrap();
     }
-    // Windows: a held stage is removed through its own handle (delete-on-close), and only once it is empty.
+    // Windows: a held stage is removed (delete-on-close), only once it is empty and while no other handle holds it.
     #[cfg(windows)]
     #[test]
     fn a_held_stage_is_removed_through_its_own_handle_on_windows() {
@@ -440,10 +441,14 @@ pub(crate) mod tests {
         let _ = transaction::HeldDir::open(&stage).unwrap().remove();
         assert_eq!(fs::read(stage.join("g.kfc")).unwrap(), b"staged", "a stage that is not empty was removed");
         fs::remove_file(stage.join("g.kfc")).unwrap();
+        // held twice (since GitHub #171 a hold has no DELETE access, so a second one opens): neither lets it be renamed,
+        // and the first removal, while the other hold still has it, keeps it
         let held = transaction::HeldDir::open(&stage).unwrap();
-        assert!(transaction::HeldDir::open(&stage).is_err(), "a second hold on a held stage");
+        let other = transaction::HeldDir::open(&stage).unwrap();
         assert!(fs::rename(&stage, root.join("moved")).is_err(), "a held stage was renamed");
-        assert!(held.remove().unwrap(), "no removal through the handle on Windows");
+        assert!(held.remove().is_err(), "a stage another hold has was removed");
+        assert!(stage.is_dir());
+        assert!(other.remove().unwrap(), "no removal on Windows");
         assert!(!stage.exists() && !root.join("moved").exists(), "the held stage was not removed");
         fs::remove_dir_all(root).unwrap();
     }
@@ -509,7 +514,7 @@ fn kept_code(root: &Path, name: &str) -> Option<&'static str> {
     if r.name != name { return None; }
     let target = root.join(name);
     if !fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) { return None; }
-    // A report only, so no hold: on Windows a second hold (DELETE access) would fail while a live writer holds the stage.
+    // A report only: no hold, and nothing is deleted.
     let current = FileIdentity::directory(&target).ok()?;
     stage_authority(root, &r, &current).ok()?.err()
 }

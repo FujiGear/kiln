@@ -17,7 +17,7 @@
     { "path": "graphics", "comment": "In the game: Kiln's frame cap, DLSS settings, readout and the upscaler behind the game's FSR 3 option (also in game: Kiln menu, Graphics)", "synced": false }
   ],
   "entries": [
-    { "path": "policy", "type": "enum", "comment": "Hook only verified game builds, or any build", "default": "verified-only", "options": ["verified-only", "any"], "requiresRestart": false, "synced": false },
+    { "path": "policy", "type": "enum", "comment": "Choose what Kiln does on unverified game builds", "default": "ask", "options": ["ask", "verified-only", "any"], "requiresRestart": false, "synced": false },
     { "path": "log_level", "type": "enum", "comment": "kiln.log detail", "default": "info", "options": ["error", "warn", "info", "debug", "trace"], "requiresRestart": false, "synced": false },
     { "path": "clr", "type": "bool", "comment": "Start .NET and managed mods", "default": true, "requiresRestart": false, "synced": false },
     { "path": "plugins", "type": "bool", "comment": "Load Kiln plugins", "default": true, "requiresRestart": false, "synced": false },

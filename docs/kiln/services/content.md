@@ -693,7 +693,7 @@ public override void OnLoad()   // register early: the registries take them when
   lists it, a `CraftingGroups` constant, `"0x<workshop>/<tab GUID>[/<subcategory GUID>]"`; its workshop must be the menu the recipe shows in;
   a menu without that tab lists it where the rules below put it, with a warning on the definition), `TrackCrafted` (`"trackCrafted"`, since
   0.2.0-dev.30.5: keep the game's "crafted once" completion query, on the recipe's own id, instead of clearing it; the player knowledge object of
-  that id comes from a Kiln.Blocks `KnowledgeBlock`), `StationItem` (`"stationItem"`, with a `"workshop:<guid>"` only: the item that
+  that id comes from a Kiln.Blocks `KnowledgeBlock`, and since 0.2.0-dev.32.3 from Kiln itself for every registered recipe, see "New marks" below), `StationItem` (`"stationItem"`, with a `"workshop:<guid>"` only: the item that
   places its station; a player's game names the workshop after it, as the title over the station's recipe list),
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
@@ -733,6 +733,35 @@ public override void OnLoad()   // register early: the registries take them when
   });
   Content.OnReady(_ => Content.Recipes.Get("Food_T3_Meat_Chicken_Soup")!.CraftingWater = 3);
   ```
+
+### New marks (since 0.2.0-dev.32.3)
+**A mod's recipes clear their "new" mark like the game's own.** The game's crafting menus put a yellow mark on a recipe
+until the player hovers it, and the same goes for the recipe's tab and the journal's recipe book. The hover writes flag 0
+of the player's knowledge of the recipe's id, and the mark reads that flag. The game keeps the flag only for ids in the
+knowledge table it builds at start, and every game recipe is in that table. A recipe registered later (any mod's: data
+pack, Blocks or C#) was not, so through 0.2.0-dev.32.2 its mark never cleared (docs/re/quests.md 2.7).
+
+Now kiln.content writes down every recipe a mod registers in a world, in `kiln/data/kiln-quests/native/<mod>.recipes.json`.
+At the next start kiln.knowledge's boot build gives each one the player object the game's own recipes have: flag 0 seen,
+flag 1 crafted, no XP, no world object. Nothing to do in the mod:
+- **From the next start.** The first start with a new recipe still shows the mark until the game restarts, because the
+  table is built before any recipe registers. A dedicated server writes its own record and builds its own table. The
+  server's table is the one that counts, so joined players see the mark clear even if their own game has not restarted.
+- **The crafted-once mark too.** With `TrackCrafted` / `"trackCrafted": true` the recipe's "crafted once" now works
+  without a `KnowledgeBlock`. A mod's own `KnowledgeBlock` for the id still wins: Kiln adds its objects after every
+  mod's own knowledge and skips an id that is already there (the game's or a mod's).
+- **Safe.** These objects give no XP and send no notification, and a player holds a state only for the recipes they
+  hovered or crafted. Removing the mod leaves the save loading (the game drops ids its table does not list). The record
+  only grows: a recipe a mod no longer has keeps an unused object until the file is deleted, and deleting it is safe
+  (Kiln writes it again). Kiln keeps the player table at 16,384 objects at most (the game has 10,744), and the recipes
+  over that keep their mark, with one warning in kiln.log.
+- **When it cannot be built** (the game's table unreadable, kiln.assets refusing it), the recipes keep their mark and
+  the start goes on, with a warning (`bootpack:kiln-auto-knowledge`). It never stops a start and never fails a mod.
+  kiln.log at start: `native: ... new knowledge object(s)`. The manifest's `autoKnowledge` says how many per mod.
+- **The record file.** Kiln writes it on a thread of its own, never on the game's step, through a temporary file renamed
+  over it. A write that fails is tried again a few times. A damaged record, or one over 2 MiB, is one warning at start
+  and is written again when the mod's recipes next register. Recipes that a Kiln.Blocks kind plan generates for a mod
+  are recorded under that mod.
 
 ### Rarity, level and perks of new gear
 **A new item is what its recipe tooltip shows.** The game does not guarantee that by itself: the tooltip reads `rarity` and

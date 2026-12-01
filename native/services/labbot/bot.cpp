@@ -351,6 +351,15 @@ int pick_index(uint32_t count, uint32_t lowest, const std::vector<bool>& busy, c
     return -1;
 }
 
+uint32_t machine_limit(uint32_t machine_count, StorePeers shape, uint32_t slots) {
+    switch (shape) {
+        case StorePeers::Growable: return machine_count;
+        case StorePeers::Fixed: return slots < machine_count ? slots : machine_count;
+        case StorePeers::Unknown: break;
+    }
+    return 0;
+}
+
 // ---------------------------------------------------------------------------------- join and leave ----------------
 const char* phase_name(Phase p) {
     switch (p) {

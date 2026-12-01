@@ -38,6 +38,14 @@ shared program constants. Nested unrelated impacts temporarily clear the policy 
 The gameplay and rules hooks remain in the continuation chain. No unrestricted dig or separate managed
 inventory operation substitutes for a missing engine seam.
 
+The binding hooks the terraforming native (`gameplay/TerraformImpact`) only where the exe file's entry has the
+qualified shape (`native/services/tools/impact_entry.h`): it homes `r8` and `rcx`, pushes `rbp`, `rbx`, `rsi`, then
+exactly three of `r12`..`r15` in order followed by `lea rbp,[rsp+disp32]`, and no other edit than Kiln's own detours
+is in its live bytes. The frame displacement is build-dependent. Which three registers
+is the compiler's choice per build (server 26430253 and client 26430625 push `r13 r14 r15`, server 27054986 from
+0.2.0-dev.32.4 `r12 r13 r15`) and not part of the shape: the binding sees only the native ABI (out, args, ctx) at the
+entry. `native/services/tools/tests/impact_entry_sigdb_test.py` re-derives that contract from each build's code.
+
 The selected material and cost are server decisions. The scoped material lookup refuses cells outside the
 tool's immutable pool; the payment hook revalidates the native operation description against that same pool
 and computes cost from actual added volume. A client-supplied count or price is not accepted. The operation

@@ -38,8 +38,8 @@ the enabled implementation; no personal API key flow is supported. See [catalog.
 ## Pages
 | Route | Page | Backend |
 |---|---|---|
-| `/` | Play, in front of the stage. First start ("The first run" below): looking for the game by itself, then Install Kiln right here. Then: the game's name, one live sentence: the count over every kind ("12 mods on, 3 off.") and only the exceptions a player must know after it (Kiln mods that start with the player's own world, ones a game's kiln.json keeps off, mods that will not run with the reason, Ember's that do not run yet); "Just once": vanilla (warns first in the arch: Kiln gear can crash), without mods; **the list of every mod** (below); boot stages while it starts; four facts (Kiln with its build date and "update ready/failed", proxy, runs on, last boot: boot.json's errors, the mods that failed in mods.json/native.json and the `[E` lines of kiln.log, all of the same run, linking to Logs); the game folder with Open, Detect, Add (a game folder: any folder with `enshrouded.exe`; a folder no Steam library knows is a custom folder and the start dialog opens right after, with "Start the game directly" chosen), and "Starts through Steam" / "Starts directly" (dev.29.17, `components/GameStart.tsx`: the start dialog: Through Steam or Start the game directly; on Linux the umu-run, Proton or Wine (automatic: umu-run, else the newest Proton, else Wine, said under the picker), Kiln's own prefix or a picked one, and the command a direct start runs; a direct start never names Steam and needs none: with no Steam on the PC "Through Steam" is not offered; [custom-game-folders.md](custom-game-folders.md)). A profile other than the default ("My mods") is named in one small link in the top line ("Profile: Ember run", to Settings, Profiles); otherwise the word does not appear. Banners above the name: an unknown game build (`GameStatus.build`: "Kiln doesn't know this game build (<hash>). Kiln starts with the game but stays idle: no mods load." with Read more), for a direct start why it cannot start (no umu-run, Proton or Wine), refusal (`last-server.json`) with the modpack offer, Steam launch-option advice (never for a direct start), Steam updating, "Update the game's Kiln" (0.2.0-dev.31.12, `shell/updateApply.ts` `gameBehind`: the game's Kiln is older than the one this launcher has, `InstallState.upgradeAvailable`: "This game has Kiln <x>; this launcher has Kiln <y>." with Update game, the update notice's own install (`shell/runtimeChange.ts` `updateGame`); held with its reason while the game runs ("Close the game first."), while it starts, while a runtime change runs, and while Steam updates it (then only the button says why: the Steam strip is right there); a failed install of that version is said on it ("The last try failed: <reason>", with Send to support), in place of the "<change> failed" strip; after any install the cached status names no offer until the backend's next status does (a release build never offers a test build's Kiln left in the Library); none when the game's Kiln is equal or newer, after the install by itself, after a switch back or in a test build of the launcher, whose channel notices say it; in the Nexus build too, whose launcher ships its runtime but has no self-update; the small "update ready" by the Kiln fact stays), "Update Kiln" (`GameStatus.newerMods`: the loaded profile's mods whose `kilnBuild` is newer than the game's runtime: "<ids> needs a newer Kiln." with Update, which opens Runtime), OptiScaler next to the game (dev.29.18, `GameStatus.graphicsTools`: "OptiScaler is installed (<file>)" with what Kiln's in-game overlay does next to it, from its OptiScaler.ini; [ui.md](../ui.md#optiscaler)), safe idle. The mouth (shell) is the Play button | `game_*`, `launch_play`, `launch_state`, `profile_active/save/ensure_default`, `profile_resolve`, `library_*`, `found_*`, `config_list`, `engine_settings_*`, `modpack_pending/dismiss` |
-| `/mods/order` | Load order, every kind: the mods that are on, in the order a start brings them up (architecture.md "Boot"): native mods in the proxy (dllmain), as Kiln starts (early), Kiln's plugins (Kiln plugins, and each other loader's plugin with its mods: EMF, EML, ShroudForge, SET, Greeneye, Flame, Shroudtopia, Enshwick, shroudlink, XHL-Core's companions), after the plugins (boot), Kiln mods at the main menu in the resolver's order, then with the player's own world (side "server" Kiln mods, `ResolvePreview.withWorld`; native world phase), and the game folder's mods: packages Kiln places there ("Placed by Kiln"), and the ones put there by hand that load by their kind's rules; then "On, but not loading" with each reason, and Off. Client or server side (aside). Each row: switch, kind, version, menu | `profile_resolve`, `profile_save` |
+| `/` | Play, in front of the stage. First start ("The first run" below): looking for the game by itself, then Install Kiln right here. Then: the game's name, one live sentence: the count over every kind ("12 mods on, 3 off.") and only the exceptions a player must know after it (Kiln mods that start with the player's own world, ones a game's kiln.json keeps off, mods that will not run with the reason, Ember's that do not run yet); "Just once": vanilla (warns first in the arch: Kiln gear can crash), without mods; **the list of every mod** (below); boot stages while it starts; four facts (Kiln with its build date and "update ready/failed", proxy, runs on, last boot: boot.json's errors, the mods that failed in mods.json/native.json and the `[E` lines of kiln.log, all of the same run, linking to Logs); the game folder with Open, Detect, Add (a game folder: any folder with `enshrouded.exe`; a folder no Steam library knows is a custom folder and the start dialog opens right after, with "Start the game directly" chosen), and "Starts through Steam" / "Starts directly" (dev.29.17, `components/GameStart.tsx`: the start dialog: Through Steam or Start the game directly; on Linux the umu-run, Proton or Wine (automatic: umu-run, else the newest Proton, else Wine, said under the picker), Kiln's own prefix or a picked one, and the command a direct start runs; a direct start never names Steam and needs none: with no Steam on the PC "Through Steam" is not offered; [custom-game-folders.md](custom-game-folders.md)). A profile other than the default ("My mods") is named in one small link in the top line ("Profile: Ember run", to Settings, Profiles); otherwise the word does not appear. Banners above the name: an unknown game build (`GameStatus.build`: "Kiln doesn't know this game build (<hash>). Kiln starts with the game but stays idle: no mods load." with Read more), for a direct start why it cannot start (no umu-run, Proton or Wine), refusal (`last-server.json`) with the modpack offer, Steam launch-option advice (never for a direct start), Steam updating, "Update the game's Kiln" (0.2.0-dev.31.12, `shell/updateApply.ts` `gameBehind`: the game's Kiln is older than the one this launcher has, `InstallState.upgradeAvailable`: "This game has Kiln <x>; this launcher has Kiln <y>." with Update game, the update notice's own install (`shell/runtimeChange.ts` `updateGame`); held with its reason while the game runs ("Close the game first."), while it starts, while a runtime change runs, and while Steam updates it (then only the button says why: the Steam strip is right there); a failed install of that version is said on it ("The last try failed: <reason>", with Send to support), in place of the "<change> failed" strip; after any install the cached status names no offer until the backend's next status does (a release build never offers a test build's Kiln left in the Library); none when the game's Kiln is equal or newer, after the install by itself, after a switch back or in a test build of the launcher, whose channel notices say it; in the Nexus build too, whose launcher ships its runtime but has no self-update; the small "update ready" by the Kiln fact stays), "Update Kiln" (`GameStatus.newerMods`: the loaded profile's mods whose `kilnBuild` is newer than the game's runtime: "<ids> needs a newer Kiln." with Update, which opens Runtime), OptiScaler next to the game (dev.29.18, `GameStatus.graphicsTools`: "OptiScaler is installed (<file>)" with what Kiln's in-game overlay does next to it, from its OptiScaler.ini; [ui.md](../ui.md#optiscaler)), safe idle. The mouth (shell) is the Play button | `game_*`, `launch_play`, `launch_state`, `profile_active/save/ensure_default`, `profile_resolve`, `library_*`, `found_*`, `config_list`, `engine_settings_*`, `engine_config_default/restore`, `modpack_pending/dismiss` |
+| `/mods/order` | Load order, every kind: the mods that are on, in the order a start brings them up (architecture.md "Boot"): native mods in the proxy (dllmain), as Kiln starts (early), Kiln's plugins (Kiln plugins, and each other loader's plugin with its mods: EMF, EML, ShroudForge, SET, Greeneye, Flame, Shroudtopia, Enshwick, shroudlink, XHL-Core's companions), after the plugins (boot), Kiln mods at the main menu in the resolver's order, then with the player's own world (side "server" Kiln mods, `ResolvePreview.withWorld`; native world phase), and the game folder's mods: packages Kiln places there ("Placed by Kiln"), and the ones put there by hand that load by their kind's rules; then "On, but not loading" with each reason, and Off. Client or server side (aside). Each row: the mod's icon as its switch, kind, version, menu | `profile_resolve`, `profile_save` |
 | `/mods/native` | Native and DLLs: native mods grouped by phase (dllmain/early/boot/world), drag-reorder inside a phase, plugins; the chain card (dev.21): each chain.ini entry with its "Load after Kiln and ShroudForge" switch, last session's hook overlaps with a one-click "load late", and the compat rules that apply ([engines/README.md](../engines/README.md#closed-source-dll-mods)) | same, `chain_view`, `chain_set_late` |
 | `/mods/engines` | Engines: which loader runs which kind in this game, for the loaded profile: each engine plugin's state from the last start (EML's phase, ShroudForge hosted or its own and its mods' effects, the XHL-Core check, an engine's own loader and what it means for the mods that are on), the shared archive backup guidance (below), the other loaders found next to the game | `engine_status`, `eml_backup`, `found_scan` |
 | `/mods/configs` | the loaded profile's config folder (SchemaForm/raw); files of mods that are not installed sit apart, read-only, with Clear | `config_*` |
@@ -73,7 +73,9 @@ switches). "Mods" means all mods everywhere in the launcher: no count, heading o
 text is about Kiln's own kind it says "Kiln mods".
 - **Rows**: every Library entry of every kind (`library_list`), the loaded profile's entries the Library lacks ("Not in
   the library"), then the mods a player put in the game folder that the launcher did not place (`found_scan`), marked
-  "Game folder". One row each, by name: a switch (the flame), the name, the kind badge (`KIND_SHORT`), the version, and
+  "Game folder". One row each, by name: the selection box, the mod's icon as its switch (`shell/modIcons.tsx` `IconSwitch`, a
+  `role="switch"` named by the mod: on, backlit with a lit dot; off, greyed with a struck-through ring; a game-folder mod
+  shows its icon with no switch), the name, the kind badge (`KIND_SHORT`), the version, and
   one short note only when there is something to say: "Starts with your world", "Off in this game" (kiln.json
   `mods.hosted`), "Needs <id> <range>", "Will not run" (with the resolver's reason on hover), "Runs from the game
   folder" (a native package Kiln places in the game folder, which the game loads itself: engines.md "Files in the game
@@ -249,6 +251,21 @@ renames it, and that nothing in the folder is changed now except one small file.
 launcher writes the mods to the game again (`profile_activate`), so the folder is switched as the profile says and the
 notes no longer name it; a refusal by the backend (the folder changed since the list was read) is shown as it is. The
 Deck's Settings shows the notes without the button.
+
+**The live settings file** (0.2.0-dev.32.3, `components/EngineSettings.tsx` `LiveConfigCard`, `EngineSettings.configs`,
+`engine_config_default` / `engine_config_restore`; [../engines.md](../engines.md)). The Settings window of an EML, XHL
+or ShroudForge mod (EML and XHL rows have the Settings item since then) shows one block per `config.txt` /
+`config.ini`: "Live settings file", the file's name and a badge ("Differs from the package", "Same as the package", or
+"The package has no default"); where the file the game reads is in plain words ("Game folder, in Kiln's copy", "Game
+folder, in your own folder", "Kiln's Library (the game reads this copy)"; the full path on hover) with Open and Show in
+folder and when it last changed; the keys that differ as a three-column list (setting, yours, package default; "not
+set" where a file lacks the key), or a line saying the file is no key = value text. "Use the package's default" (gold
+trim) is offered while the values differ and the folder is not the Library's; it is held with the reason while the game
+runs or the profile is not the one the game uses. For a folder the player installed by hand it asks first ("Replace
+config.txt in your own folder?"). Afterwards a toast "Using the package's config.txt" says Kiln kept the player's file,
+with Undo; a kept copy also shows "Kiln kept your earlier file … ago." with "Put mine back". A ShroudForge-run mod's
+block says the next start after a change takes longer once. An EML or XHL mod without such a file says so in place of
+the form.
 
 ## Cooking mods
 
@@ -559,6 +576,40 @@ row, each opening the Kiln page on Nexus Mods in the browser (`app_open_url`). B
 (`tests/nexus.spec.ts`). The update command wrappers also check `app_info` and reject before invoking any `update_*`
 command in a Nexus build (or if `app_info` cannot be read); `useUpdateFeed` itself is distribution-gated.
 
+## What the launcher sends
+Two requests let frostdev.io count how much Kiln is used. Neither carries anything about you: each is an HTTP `GET`
+to frostdev.io with `Accept: application/json`, the channel (stable, dev or beta) in the path, and a user agent that
+names the program, plus the HTTP library's standard `Host` and `Accept-Encoding` lines; no query, no body, no cookie,
+no install or player id, no mod list, no game or server name. Like any web request, it reaches frostdev.io (through
+Cloudflare) from your network address.
+
+- **The update check** (direct builds only; the Nexus Mods build has none): `GET
+  https://frostdev.io/kiln/updates/<channel>/latest.json` with the updater's agent `tauri-plugin-updater/<version>`,
+  about 8 s after the launcher starts, every 6 hours while it stays open, and on Check now. It is how the launcher
+  finds a new version; GitHub Releases is asked the same when frostdev.io does not answer. Settings > Updates turns the
+  automatic checks off.
+- **The game-start count** (0.2.0-dev.32.3, every build: direct, Nexus Mods, any channel): `GET
+  https://frostdev.io/kiln/game-start/<channel>` with the agent `kiln-launcher` (no version), once per game start made
+  through the launcher, right after Steam was asked to start the game or the launcher started it directly (Play, Play
+  without mods, the start after the warnings dialog, Deck mode's Play, a server modpack's start). Nothing is sent for a
+  start that was refused or stopped at its warnings, a start under `KILN_LAUNCH_DRY_RUN`, or a dedicated server; a
+  game started from Steam without the launcher sends nothing either. The update check alone cannot count use: the
+  launcher can stay open for days, and the Nexus Mods build makes no update check. The request goes out in the
+  background with a 5 s limit and no retry; it never delays, changes or stops the start. There is no switch for it.
+  launcher.log gets one line per start ("game start counted", or the answer it got), without the address. Code:
+  `src-tauri/src/game_start.rs`, called from `commands/launch.rs` `start_game`. Its address is not under
+  `/kiln/updates/` and its agent is not the updater's, so the Nexus Mods build still holds nothing the release check
+  `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
+
+frostdev.io answers both without an access log: nginx keeps none for `/kiln/updates/`, and none for
+`/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to
+happen before a launcher that sends the count ships (until then the path falls to `location ^~ /kiln/`, which logs).
+Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
+reads Cloudflare's request statistics (31 days back on the zone's plan) and from them stores daily totals per channel,
+country, system and kind of program, numbers only, with no address, id or user-agent text, and keeps those totals.
+They count requests, not people. The privacy page says the same for players: https://frostdev.io/kiln/privacy ("What
+the launcher sends").
+
 ## The data folder
 Where the launcher keeps its data (the library, runtimes, modpacks, backups, profiles: one folder, moved as one;
 contracts.md section 3 for the pointer, the journal, the markers and the lock).
@@ -586,6 +637,21 @@ nothing else mounted no page, toast or error boundary comes up. A backend withou
 the launcher as before. At the first start after a move the notice says where the data is now, what Kiln left in the
 old folder on purpose and what it could not remove (each with its size), and whether the removal runs or goes on next
 time, until OK (`data_folder_notice_ack`).
+
+**Kiln Launcher is already running (0.2.0-dev.32.7, `src/shell/AlreadyRunning.tsx`, `src-tauri/src/peers.rs`,
+`kiln_manage::launcher_peers`):** a start that needs the data folder alone (another build than the one that ran last, a
+beta, an unfinished restore; an identical second start still shares it) while another launcher holds `data-folder.lock`
+waits in the gate's `elsewhere` phase (`snapshot_status.holders`), whatever the update channel. Up to 0.2.0-dev.32.6 that
+start showed the beta copy's dialog ("The copy from before the beta could not be completed") with Quit only. The screen
+names the other launcher's version when it says it and offers Show it (`launcher_peer_show`: its window comes forward,
+this launcher quits), Close it and continue (`launcher_peer_close`: it is asked to close as its own close button does,
+then the start goes on, `launcher_peer_retry`) and Quit. Each launcher from 32.7 on announces itself (pid and version)
+in a peers folder outside the data folder (`$XDG_RUNTIME_DIR/kiln-launcher/<hash of the data folder>/`, else the temp
+folder) and reads `show`/`quit` requests there twice a second. One that does not answer (an older launcher) may be ended
+after a second confirmation, with SIGTERM, only on Linux and only when the kernel confirms it holds the lock
+(`/proc/locks` and its open files) and runs the `kiln-launcher` program; never by name. Elsewhere the player closes it and
+chooses Try again. The wait is written to `launcher.log` at once (both launchers share the folder then), with the start's
+earlier lines.
 
 **The process's data folder (`src-tauri/src/folder.rs`):** found once, the first time anything asks, and kept until
 the process ends. `state::dirs()` refuses while it is held: a broken pointer (the crate's `data_folder` error), another
@@ -757,7 +823,7 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   decision and why (default, yours, software mode, an override, the restart, a dead start, the marker with its sentence),
   WebKit's sandbox and the probe of bwrap, when the page started, a web process that ended. Lines from before the beta copy's gate opens (the start's own) go to stderr at
   once and into `launcher.log` when it opens (`flush_early_log`; a start that restarts or quits before that leaves them
-  on stderr only). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
+  on stderr only; a start waiting for another launcher writes them at once, see "Kiln Launcher is already running"). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
   why, the sticky marker's sentence); `app_info.render.dmabuf` has the same for the UI.
 - **Tests**: `cargo test -p kiln-launcher render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
   only: `KILN_LAUNCHER_TEST_WITHHOLD_READY=gpu|software|all` ignores `app_started` in that mode, so the fallback can be

@@ -101,7 +101,12 @@ its struct. Fixtures under `Fixtures/dump/` (made-up types) prove that each of t
 
 **Committed dumps** (game svn 1287369): server `f0d824be…aeb2` and client `5d9ef2f1…0c77`, each 687 components, 132
 events, 1,839 types, 4,468 fields, 1,767 enum values. On this build pair the two files differ only in `side` and
-`exe_sha256`.
+`exe_sha256`. Game svn 1313305 (Steam 27054986, 2026-12-01): server `d6037fd6…3605`, 681 components, 132 events, 1,836
+types, 4,484 fields, 1,774 enum values (11 types gone, 8 new, 26 changed, among them `PlayerInput`, `PlayerInputType`,
+`CursorFlag`, `PickupItem`, `GameSettings`); its client (Steam 27054636) `9dc2f50d…253c` holds the same types (the two
+files differ only in `side` and `exe_sha256`, as on the build pair before). Since two server builds' layouts differ,
+`Kiln.Game.Tests` round-trips every dump through the Kiln.Game generated from it (a variant per dump, as
+`build-game.sh` ships one per verified build), and the flat `Kiln.Game.dll` through its own dump.
 
 **Adding a new build's dump:**
 1. Record the build in `sigdb/builds/<side>/` as usual and check the exe's SHA-256 against it (`sha256sum`).
@@ -512,7 +517,8 @@ class (`Kiln.EcsPrograms` is Kiln.Api's world-programs API), with one `ref struc
 `--catalog auto` takes the committed catalog of the dump's exe and writes a file with an empty `Ecs.Programs` when
 there is none. A catalog its own check rejects, one of another exe than the dump, and two programs with one C# name stop
 the generator. Programs whose descriptor uses `other_write_unser`, `all_read` or `all_write` (15 on build 26430253) get
-no view: kiln.world's slot layout does not model those lists. The build runs it on every `Kiln.Game` (`KilnGamePrograms`,
+no view: the generator was written when kiln.world's slot layout did not model those lists. kiln.world models them since
+0.2.0-dev.32.3 (their untyped `EntityView` works); typed views of them are not generated yet. The build runs it on every `Kiln.Game` (`KilnGamePrograms`,
 default `auto`; the tests pass the made-up `Fixtures/gen/programs.json`). On the committed server dump: 802 views.
 
 ### 4.6 Still raw

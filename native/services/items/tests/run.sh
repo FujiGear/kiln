@@ -29,6 +29,13 @@ bash "$here/xfer_logic_test.sh" || fail=1
 echo "== inventory_kinds_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_test.cpp" -o "$KILN_OUT/inventory_kinds_test" &&
   "$KILN_OUT/inventory_kinds_test" || fail=1
+# where keen::ItemInfo keeps itemLevelRange per build (item_info.h, server 27054986) from a fake kiln.types
+echo "== item_info_test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/item_info_test.cpp" \
+  -o "$KILN_OUT/item_info_test" && "$KILN_OUT/item_info_test" || fail=1
+# Production armour layout guard against per-build ItemInfo reflection (no Wine, no game).
+echo "== scale_runtime_test (host)"
+bash "$here/scale_runtime_test.sh" || fail=1
 # kiln.item_costs' pure part (costs_logic.h, 0.2.0-dev.32) on the host (no Wine, no game)
 echo "== costs_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/costs_test.cpp" -o "$KILN_OUT/costs_test" &&
@@ -52,6 +59,19 @@ python3 -I "$here/storage_sigdb_test.py" || fail=1
 echo "== client_stations_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/client_stations_test.cpp" -o "$KILN_OUT/client_stations_test" &&
   "$KILN_OUT/client_stations_test" || fail=1
+# the live crafting-stock overlay's pure part and its pass on a fake bases system (basestock_logic.h, kiln.internal.basestock;
+# 0.2.0-dev.32.3) on the host (no Wine, no game)
+echo "== basestock_test (host)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$here/../../../core/abi" \
+  "$here/basestock_test.cpp" -o "$KILN_OUT/basestock_test" && "$KILN_OUT/basestock_test" || fail=1
+echo "== basestock_runtime_test (host)"
+bash "$here/basestock_runtime_test.sh" || fail=1
+echo "== basestock_sigdb_test.py"
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/basestock_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
+else
+  echo "SKIP crafting stock overlay signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
 echo "== client_stations_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/client_stations_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
@@ -75,6 +95,15 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/lock_sources_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
 else
   echo "SKIP lock sources signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
+echo "== gems_sigdb_test.py"
+# the forge's gem handler per build (gems.craft, gems.payers); KILN_SERVER_NEW_EXE adds server 27054986 (d6037fd6) and
+# KILN_SERVER_NEW_CATALOG its program catalog (tools/typegen/catalog.py dump) when sigdb/programs has none
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/gems_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" \
+    ${KILN_SERVER_NEW_EXE:+--server-new "$KILN_SERVER_NEW_EXE"} ${KILN_SERVER_NEW_CATALOG:+--catalog "$KILN_SERVER_NEW_CATALOG"} || fail=1
+else
+  echo "SKIP gem handler signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
 echo "== respec_sources_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then

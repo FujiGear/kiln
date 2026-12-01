@@ -56,8 +56,13 @@
         {
           "pattern": "48 8D 8D 80 9C 00 00 E8 {items/RecipeApply:rel32} 48 8D 8D 80 9C 00 00 8B F8 E8 {items/InventoryRollback:rel32} 45 33 C0",
           "offset": 12
+        },
+        {
+          "pattern": "48 8D 45 28 48 89 8D ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 48 89 44 24 20 E8 {items/RecipeApply:rel32} 48 8D 8D ?? ?? ?? ?? 8B F8 E8 {items/InventoryRollback:rel32} 45 33 C0",
+          "offset": 28
         }
-      ]
+      ],
+      "comment": "the return address of the crafting menu's exact RecipeApply dry run (in the player-UI update), followed by its unconditional InventoryRollback. One strategy per build shape: client 26430625 (the transaction at rbp + 0x9c80), then client 27054636 (rbp + 0x9ca0; one more store between the transaction's lea and the call)"
     },
     "stations/client.CraftAltTakeRet": {
       "comment": "RecipePayAlt mode 0: PayMaterial(out, tx, owner, item, multiplier x count)'s return (client 26430625 0x3f9777)",

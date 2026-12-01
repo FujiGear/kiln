@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "xfer.h"
+#include "item_info.h"
+#include "services/kiln_types.h"
 
 namespace kitems {
 
@@ -628,6 +630,21 @@ bool registry_map(void* registry, const uint8_t** map, uint64_t* cap) {
     return (*cap & (*cap - 1)) == 0 && cnt <= *cap && *cap <= (1u << 24);
 }
 
+// ItemInfo.itemLevelRange on this build (item_info.h, from kiln.types): 0x674 on 26430253 / client 26430625, 0x678 on
+// 27054986. Resolved at the first catalog copy (kiln.types loads after kiln.items); -1: the catalog reports no level range.
+int64_t level_range_at() {
+    static std::atomic<int64_t> at{-2};
+    int64_t v = at.load(std::memory_order_acquire);
+    if (v == -2) {
+        const auto* t = static_cast<const KilnTypesApi*>(
+            items_api()->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
+        if (!t) return -1;  // not loaded yet: asked again next time
+        v = kitems::item_info::level_range(t);
+        at.store(v, std::memory_order_release);
+    }
+    return v;
+}
+
 void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* written) {
     const uint8_t* map;
     uint64_t cap;
@@ -637,6 +654,7 @@ void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* writt
     const auto* keys = rd<const uint32_t*>(map, E.hmap_keys);
     const auto* vals = rd<const uint8_t* const*>(map, E.hmap_values);
     if (!bits || !keys || !vals) return;
+    const int64_t levels = level_range_at();
     for (uint64_t k = 0; k < cap && *written < capacity; ++k) {
         if (!((bits[k >> 6] >> (k & 63)) & 1)) continue;
         const uint8_t* info = vals[k];
@@ -652,8 +670,10 @@ void copy_impl(void* registry, RawItem* rows, uint32_t capacity, uint32_t* writt
         r.equip_slot = info[0x104];
         r.item_flags = rd<uint32_t>(info, E.item_flags);
         r.gear = (r.item_flags & 2u) ? 1 : 0;
-        r.level_min = rd<uint32_t>(info, 0x674);
-        r.level_max = rd<uint32_t>(info, 0x678);
+        if (levels >= 0) {
+            r.level_min = rd<uint32_t>(info, levels);
+            r.level_max = rd<uint32_t>(info, levels + 4);
+        }
         r.guid_id = E.guid_to_id ? E.guid_to_id(info + 4) : r.id;
         // debugName: BlobString {u32 offset from the field itself, u32 length}
         const uint32_t off = rd<uint32_t>(info, 0x820), len = rd<uint32_t>(info, 0x824);

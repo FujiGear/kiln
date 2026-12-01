@@ -306,6 +306,13 @@ void holder_and_store() {
     CHECK(pair_of_server("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2") == p);
     CHECK(pair_of_client("f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2") == nullptr);
     CHECK(pair_of_client("") == nullptr);
+    // game update 2026-12-01: server 27054986 and client 27054636 (the client's catalog read from a copy of its archive by
+    // tests/catalog_offline.cpp: 43 rows, 37 for the map, the same digest as the pair before)
+    const BuildPair* q = pair_of_client("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c");
+    CHECK(q && q != p && std::strcmp(q->catalog_sha256, "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9") == 0);
+    CHECK(pair_of_server("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == q);
+    CHECK(pair_of_client("d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605") == nullptr);
+    CHECK(pair_of_server("9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c") == nullptr);
     kmk_test::end("M13: warm-up refusal, world-only without a catalog, fast travel refused, the build pair");
 }
 

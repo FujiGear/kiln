@@ -1,4 +1,39 @@
 {
+  "commands": {
+    "mods": "모드",
+    "all": "전체",
+    "search": "명령어 검색",
+    "refresh": "새로 고침",
+    "retry": "다시 시도",
+    "truncated": "서버의 명령어 목록이 크기에 맞게 줄었습니다. 일부 명령어나 세부 정보가 빠졌을 수 있습니다.",
+    "aliases": "별칭",
+    "usage": "사용법",
+    "copy": "복사",
+    "copied": "사용법을 복사했습니다.",
+    "copy_failed": "사용법을 복사하지 못했습니다.",
+    "use": "사용",
+    "open_chat": "채팅을 열어 사용하세요",
+    "use_disabled": "사용하려면 채팅 자동 완성이 켜져 있고 서버의 명령어 접두사가 /여야 합니다.",
+    "arguments": "인수",
+    "choice": "선택",
+    "optional": "선택 사항",
+    "greedy": "줄 끝까지의 텍스트",
+    "default": "기본값: {value}",
+    "count": {
+      "other": "명령어 {count}개"
+    },
+    "detail": {
+      "caption": "명령어 정보",
+      "pick": "이 서버에서 사용할 수 있는 명령어입니다. 하나를 고르면 입력 방법과 각 부분의 뜻을 볼 수 있습니다."
+    },
+    "empty": {
+      "world": "월드에 참가하거나 월드를 열어 명령어를 살펴보세요.",
+      "unsupported": "이 서버는 명령어 목록을 공유하지 않습니다. /help는 계속 사용할 수 있습니다",
+      "waiting": "서버의 명령어 목록을 기다리는 중…",
+      "answer": "서버에서 응답이 없습니다. 다시 시도하세요.",
+      "matches": "이 선택에 맞는 명령어가 없습니다."
+    }
+  },
   "chat": {
     "completion": {
       "title": "명령어 추천",
@@ -25,7 +60,8 @@
       "network": "네트워크",
       "keys": "키",
       "overlay": "오버레이",
-      "graphics": "그래픽"
+      "graphics": "그래픽",
+      "commands": "명령어"
     },
     "shroudlink": {
       "open": "shroudlink 메뉴",
@@ -39,6 +75,11 @@
       "choose": "선택",
       "search": "검색",
       "gamepad": "게임패드: LB / RB 섹션, A 선택, B 뒤로"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "명령어"
     }
   },
   "mods": {
@@ -1250,6 +1291,15 @@
       "game_fsr3": "게임 자체 FSR 3",
       "upscale_why": "{upscaler}이(가) 실행되지 않음: {why}",
       "upscale_restart": "{upscaler}을(를) 쓰려면 게임 재시작"
+    }
+  },
+  "conflictspage": {
+    "before_kiln": "Kiln 이전의 값",
+    "unnamed_key": "{map}의 이름 없는 항목",
+    "unattributed": {
+      "shroudforge": "ShroudForge 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)",
+      "eml": "EML 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)",
+      "loader": "{loader} 모드의 시작 시 처리 (Kiln이 어느 모드인지 알 수 없었음)"
     }
   }
 }

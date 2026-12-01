@@ -111,8 +111,11 @@ Kiln.DockSide.Left = 0 -> Kiln.DockSide
 Kiln.DockSide.Right = 1 -> Kiln.DockSide
 Kiln.DockSide.Top = 2 -> Kiln.DockSide
 Kiln.EntityScreenKind
+Kiln.EntityScreenKind.Factory = 4 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.FlameAltar = 5 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.NpcCrafting = 1 -> Kiln.EntityScreenKind
 Kiln.EntityScreenKind.StationCrafting = 2 -> Kiln.EntityScreenKind
+Kiln.EntityScreenKind.StorageChest = 3 -> Kiln.EntityScreenKind
 Kiln.EntityScreenOpenResult
 Kiln.EntityScreenOpenResult.<Clone>$() -> Kiln.EntityScreenOpenResult!
 Kiln.EntityScreenOpenResult.Deconstruct(out Kiln.EntityId Target, out Kiln.EntityScreenKind Screen, out Kiln.EntityScreenRefusal Refusal, out string! Message) -> void
@@ -132,12 +135,20 @@ Kiln.EntityScreenOpenResult.Target.init -> void
 Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Busy = 9 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.HudHidden = 3 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.Locked = 14 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoInventory = 10 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NoPermission = 13 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoUpdate = 4 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NoWorkshop = 6 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.None = 0 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotAnAltar = 12 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotConfirmed = 17 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotInStationBase = 11 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotInWorld = 1 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.NotOffered = 15 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.NotSeen = 8 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.Replaced = 7 -> Kiln.EntityScreenRefusal
+Kiln.EntityScreenRefusal.ServerMissing = 16 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.TargetGone = 5 -> Kiln.EntityScreenRefusal
 Kiln.EntityScreenRefusal.WorldChanged = 2 -> Kiln.EntityScreenRefusal
 Kiln.GameLanguage
@@ -1981,6 +1992,52 @@ Kiln.WorldOutline.State.get -> Kiln.OutlineState
 [KILNX033]Kiln.UiListRange.GetEnumerator() -> Kiln.UiListRange.Enumerator
 [KILNX033]Kiln.UiListRange.Last.get -> int
 [KILNX033]Kiln.UiListRange.UiListRange() -> void
+[KILNX033]Kiln.UiMenuPageContext
+[KILNX033]Kiln.UiMenuPageContext.Close() -> void
+[KILNX033]Kiln.UiMenuPageContext.Content.get -> Kiln.UiRect
+[KILNX033]Kiln.UiMenuPageContext.FirstShown.get -> bool
+[KILNX033]Kiln.UiMenuPageContext.Focused(string! key) -> void
+[KILNX033]Kiln.UiMenuPageContext.Gamepad.get -> bool
+[KILNX033]Kiln.UiMenuPageContext.HoldKeys() -> void
+[KILNX033]Kiln.UiMenuPageContext.ModId.get -> string!
+[KILNX033]Kiln.UiMenuPageContext.ModalUp.get -> bool
+[KILNX033]Kiln.UiMenuPageContext.NavVisible.get -> bool
+[KILNX033]Kiln.UiMenuPageContext.PopToRoot() -> void
+[KILNX033]Kiln.UiMenuPageContext.Push(string! route) -> void
+[KILNX033]Kiln.UiMenuPageContext.Route.get -> string!
+[KILNX033]Kiln.UiMenuPageContext.Scale.get -> float
+[KILNX033]Kiln.UiMenuPageContext.SectionId.get -> string!
+[KILNX033]Kiln.UiMenuPageContext.U(float units) -> float
+[KILNX033]Kiln.UiMenuPageContext.WantsDefaultFocus() -> bool
+[KILNX033]Kiln.UiMenuPageContext.WantsFocus(string! key) -> bool
+[KILNX033]Kiln.UiMenuSection
+[KILNX033]Kiln.UiMenuSection.Back.get -> System.Func<Kiln.UiMenuPageContext!, bool>?
+[KILNX033]Kiln.UiMenuSection.Back.init -> void
+[KILNX033]Kiln.UiMenuSection.Badge.get -> System.Func<int>?
+[KILNX033]Kiln.UiMenuSection.Badge.init -> void
+[KILNX033]Kiln.UiMenuSection.Draw.get -> System.Action<Kiln.UiDraw!, Kiln.UiMenuPageContext!>?
+[KILNX033]Kiln.UiMenuSection.Draw.init -> void
+[KILNX033]Kiln.UiMenuSection.Hidden.get -> System.Action?
+[KILNX033]Kiln.UiMenuSection.Hidden.init -> void
+[KILNX033]Kiln.UiMenuSection.Hints.get -> System.Func<System.Collections.Generic.IReadOnlyList<Kiln.UiHint>!>?
+[KILNX033]Kiln.UiMenuSection.Hints.init -> void
+[KILNX033]Kiln.UiMenuSection.Icon.get -> Kiln.ModIcon?
+[KILNX033]Kiln.UiMenuSection.Icon.init -> void
+[KILNX033]Kiln.UiMenuSection.Id.get -> string?
+[KILNX033]Kiln.UiMenuSection.Id.init -> void
+[KILNX033]Kiln.UiMenuSection.Open.get -> System.Func<string!, bool>?
+[KILNX033]Kiln.UiMenuSection.Open.init -> void
+[KILNX033]Kiln.UiMenuSection.Order.get -> int
+[KILNX033]Kiln.UiMenuSection.Order.init -> void
+[KILNX033]Kiln.UiMenuSection.Panel.get -> bool
+[KILNX033]Kiln.UiMenuSection.Panel.init -> void
+[KILNX033]Kiln.UiMenuSection.Title.get -> string!
+[KILNX033]Kiln.UiMenuSection.Title.init -> void
+[KILNX033]Kiln.UiMenuSection.UiMenuSection() -> void
+[KILNX033]Kiln.UiMenuSectionHandle
+[KILNX033]Kiln.UiMenuSectionHandle.Added.get -> bool
+[KILNX033]Kiln.UiMenuSectionHandle.Dispose() -> void
+[KILNX033]Kiln.UiMenuSectionHandle.RefusedReason.get -> string?
 [KILNX033]Kiln.UiMetric
 [KILNX033]Kiln.UiMetric.ButtonEdge = 27 -> Kiln.UiMetric
 [KILNX033]Kiln.UiMetric.ButtonHeight = 17 -> Kiln.UiMetric
@@ -2381,7 +2438,9 @@ Kiln.WorldOutline.State.get -> Kiln.OutlineState
 [KILNX033]static Kiln.ModIcons.Emblems.get -> System.Collections.Generic.IReadOnlyList<string!>!
 [KILNX033]static Kiln.ModIcons.For(string! engine, string? folder) -> Kiln.ModIcon!
 [KILNX033]static Kiln.ModIcons.Of(string! modId) -> Kiln.ModIcon!
+[KILNX033]static Kiln.Ui.AddMenuSection(string! modId, Kiln.UiMenuSection! section) -> Kiln.UiMenuSectionHandle!
 [KILNX033]static Kiln.Ui.AddSettingsActions(string! modId, Kiln.UiSettingsActions! actions) -> System.IDisposable!
+[KILNX033]static Kiln.Ui.OpenMenuSection(string! modId, string? sectionId = null, string? target = null) -> bool
 [KILNX033]static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?
 [KILNX033]static Kiln.UiGameLook.ArtAt(string! path) -> Kiln.UiGameArt?
 [KILNX033]static Kiln.UiGameLook.Available.get -> bool

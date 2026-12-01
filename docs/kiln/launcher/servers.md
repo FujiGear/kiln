@@ -240,7 +240,7 @@ local servers). It holds the shared admin session while the server runs.
     desktop app only) go to this server, not to the game: the page is marked `data-drop`, so the window's own drop
     (which adds to the game's profile) leaves it alone, and the veil says "Drop to add, into <server>'s folder". The
     Add mods dialog runs `server_mods_plan`: the Library's import and kind detection, the same as a window drop
-    (`library::import`; a modpack is left out: build the server's own on its Modpack page), then one row per mod
+    (`library::import`; a modpack file goes its own way, below), then one row per mod
     (kind and id; when one download holds a game copy and a dedicated-server copy, the server gets the server copy,
     `library::side_fit`) with where it goes, relative to the server folder, and what happens:
 
@@ -274,6 +274,29 @@ local servers). It holds the shared admin session while the server runs.
     (on by default: players need it to join), and a client-only mod as "Add <mod> to <profile> instead" (off by
     default). Both use `library_add_to_profile` on the game's active profile, with the drop's game copy
     (`profileEntry`); without an active profile the dialog says to load one on Play.
+  - **A modpack dropped on a server** (0.2.0-dev.32.3, Genshi; owner: "modpack onto a server = server-side mods
+    only"). A Crucible pack (`.kilnpack`, format 2) brings the mods a server runs: those its index does not mark
+    `env.server: "unsupported"`, optional ones as the pack has them by default, and only those go into the Library.
+    They join the plan as any dropped mod (rows marked with the pack, `pack`), so every refusal above applies, and the
+    install is the same addition (`server_mods_add`: never removes the server's other mods; not Pack Studio's
+    publish to a server, `pack::install_server`, which makes the server's mods exactly the pack's). The players' side
+    is the pack itself: no "Add to my profile" offer for a pack's mods. A server's modpack for its players (a `.zip`
+    with a format-1 `kiln-modpack.json`) brings the mods it carries the same way. Per pack the dialog shows (`packs`,
+    `packSkipped`):
+    - what stays off the server, grouped, each mod with its icon and name (the id on hover): client-side mods
+      ("players install these with the pack": `env.server` unsupported), mods that can't go on a server (refused
+      by the plan: the manifest's side `client`, EMF, XHL, another tool's package; with the reason), mods not in this
+      file, optional mods the pack has off;
+    - "This pack file was made for players" when mods a server runs are missing from the file (Crucible's download
+      assembles a pack for game clients and leaves out server-only mods; a format-1 modpack only ever holds what
+      players need): get the server pack from its author, or make it in Pack Studio;
+    - what a drop does not apply (`notApplied`): the pack's game settings, its config files (overrides for both sides
+      and the server) and its own data changes (the pack layer, `pack.<id>`). Only the mods go on the server; the
+      players' modpack is not built either (Modpack page). In the code this is one function (`server::add`
+      `pack_extras`), the seam for a later "also apply its server settings" choice.
+    An unpacked modpack folder is left out ("drop the modpack's file itself"); a pack that can't be read (not a zip,
+    a newer format, a hash that does not match) is left out with the reason and the rest of the drop goes on. A
+    rented server gets the same plan (`rented_drop_plan`); a remote SSH server stays refused as below.
   - A remote server has no folder here: the page says so (its SSH host) and the drop changes nothing. With
     Kilnwarden running there (the live mods list), "Open web panel" opens its panel, whose Mods page takes dropped
     zips from Kilnwarden 0.1.5 on (staged for the next start); without it, copy the mods into its `kiln/mods` there.
@@ -436,9 +459,10 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
   settings edit, backup; run the test binary directly with `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `KILN_DATA_DIR` pointing
   at scratch folders, since mise's cargo shim reads its trust store from `XDG_STATE_HOME`).
 - Drag and drop onto a server: `cargo test -p kiln-manage --features full --test server_add` (each kind into its server
-  folder, refusals, a running server's needs, a two-copy download, modpacks and remote servers), `bun test
-  unit/server-dragdrop.test.tsx` (the drop zone, the plan's rows and choices), `tests/server-dragdrop.spec.ts` (the page
-  on the mock).
+  folder, refusals, a running server's needs, a two-copy download, remote servers; modpacks: a .kilnpack's server mods
+  only with the rest listed, a pack made for players, a format-1 modpack, an unreadable pack), `bun test
+  unit/server-dragdrop.test.tsx` (the drop zone, the plan's rows and choices, a pack's section),
+  `tests/server-dragdrop.spec.ts` (the page on the mock, a .kilnpack drop).
 - `tools/nettest/kaptest.py --lab <lab>`: the server side of KAP/1 (37 checks), including every op over TCP against
   the file bridge.
 - Console and windowless starts: unit tests `server::console::`, `server::proton::`; ignored lab tests

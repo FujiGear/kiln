@@ -170,6 +170,22 @@
 /* a zone draft's radius handle (MapEngine.setDraft): drag it to size the zone; in the picked kind's colour (--zc) */
 .ka-zone-handle { --zc: #f9c74f; border-radius: 50%; background: var(--zc); box-shadow: 0 0 0 2px #0b0806, 0 0 8px color-mix(in srgb, var(--zc) 80%, transparent); cursor: ew-resize;
   transition: background .2s, box-shadow .2s; }
+/* a box draft's handles (0.2.0-dev.32.3): pills on the sides, squares on the corners, a ring in the middle to move it;
+   each grows under the pointer (the scale is on a pseudo-element: Leaflet places the marker itself with a transform) */
+.ka-box-grip { background: none; box-shadow: none; border-radius: 0; }
+.ka-box-grip::after { content: ""; position: absolute; inset: 0; border-radius: 4px; background: var(--zc); box-shadow: 0 0 0 2px #0b0806, 0 0 8px color-mix(in srgb, var(--zc) 80%, transparent);
+  transition: transform .16s cubic-bezier(.3, 1.6, .5, 1), background .2s; animation: ka-grip-in .22s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+.ka-box-grip:hover::after, .ka-box-grip.leaflet-drag-target::after { transform: scale(1.4); }
+.ka-grip-e::after, .ka-grip-w::after { inset: -2px 3px; border-radius: 5px; }
+.ka-grip-n::after, .ka-grip-s::after { inset: 3px -2px; border-radius: 5px; }
+.ka-grip-e, .ka-grip-w { cursor: ew-resize; }
+.ka-grip-n, .ka-grip-s { cursor: ns-resize; }
+.ka-grip-ne, .ka-grip-sw { cursor: nesw-resize; }
+.ka-grip-nw, .ka-grip-se { cursor: nwse-resize; }
+.ka-box-grip.move { cursor: move; }
+.ka-box-grip.tiny { display: none; }
+.ka-box-grip.move::after { border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 3px var(--zc), 0 0 0 1.5px #0b0806, 0 0 8px color-mix(in srgb, var(--zc) 70%, transparent); }
+@keyframes ka-grip-in { from { transform: scale(0); opacity: 0; } }
 .ka-map-draghint { margin: 0; font-size: 14px; }
 /* Kilnwarden's zone form in a spot's menu: wide enough for the kinds' tiles, never wider than the map; a picked tile's
    switches start at its edge (no room to stand under its words) */
@@ -190,7 +206,7 @@
 .ka-altar.flash svg { animation: ka-altar-flash .8s ease-in-out 5; }
 .ka-altar.flash span { color: #fff3e4; }
 @keyframes ka-altar-flash { 50% { transform: scale(1.7); filter: drop-shadow(0 0 10px #ffd08a) drop-shadow(0 0 4px #ff9a3c); } }
-@media (prefers-reduced-motion: reduce) { .ka-altar.flash svg, .ka-map-advanced, .ka-map-zonego, .ka-zone-handle { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ka-altar.flash svg, .ka-map-advanced, .ka-map-zonego, .ka-zone-handle, .ka-box-grip::after { animation: none; transition: none; } }
 .ka-flash { animation: ka-flash 1s ease-in-out infinite; }
 @keyframes ka-flash { 50% { stroke-opacity: .25; } }
 @media (max-width: 1000px) { .ka-map-side { width: 270px; } .ka-map-results { right: 0; } }

@@ -28,6 +28,7 @@ constexpr size_t VUKAH_AT = 0x50000, WOLF_AT = 0x50100, ARS_AT = 0x51000, PERK_I
 constexpr uint32_t MAGIC = 0xE1, CHEST = 0xE2;
 const uint8_t E1[16] = {0xe1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9}, E2[16] = {0xe2, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10};
 constexpr size_t MAGIC_AT = 0x55000, CHEST_AT = 0x55100;
+bool g_chest_no_inventory = false;  // cstock-live step 2: the ordinary chest's template has no inventory (a well's shape)
 // round 3 (the Gate, G11): a natural spawner (a template with a RandomSpawner): how many may live at once (u8), its shortest wait
 // (a time) and whether it respawns
 constexpr uint32_t DEN = 0xF1;
@@ -180,7 +181,7 @@ registry::BaseModel gd_base() {
     m.id = "game:prop_decoration_t1_storage_24_magic", m.fields["craftingStock"] = Value::boolean(true), m.fields["areaDeposit"] = Value::boolean(true);
     m.traits.insert("container");
     c.id = "game:prop_decoration_t1_storage_24", c.fields["craftingStock"] = Value::boolean(false), c.fields["areaDeposit"] = Value{};
-    c.traits.insert("container");
+    if (!g_chest_no_inventory) c.traits.insert("container");
     b.registries["storage"] = {m, c};
     registry::BaseModel::Entry k1, k2, k3;
     k1.id = "game:skill_81d8b64f", k1.fields["amount"] = Value::number(1), k1.fields["amountPerLevel"] = Value{};
@@ -467,8 +468,7 @@ void read_only_fields_read_in_a_world() {
     check(read("creatures", "game:no_such_creature", "kind") == "ERR", "an id that names no creature has no kind");
 }
 // dev.32 R3c: storage.areaDeposit, the crafting stock's own switch in the template (kiln.gamedata's templates section):
-// write, read, revert; an ordinary chest (no crafting stock) is refused alone in Kiln words and reads null; another writer;
-// craftingStock is the boot back-end's (a restart field): nothing live binds it
+// write, read, revert; an ordinary chest (no crafting stock) is refused alone in Kiln words and reads null; another writer
 void storage_area_deposit() {
     gd_world();
     apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "areaDeposit", "op": false}])");
@@ -491,9 +491,148 @@ void storage_area_deposit() {
     apply_registry_files(files);
     check(at<uint8_t>(MAGIC_AT) == 1 && reported("storage[game:prop_decoration_t1_storage_24_magic].areaDeposit was written by another writer after Kiln's layer"),
           "the other writer's value stays, the row names the Kiln place" + refusals());
+}
+
+// 0.2.0-dev.32.3 (cstock-live step 2): storage.craftingStock is now; a value set after the start reaches the game through kiln-items'
+// live crafting-stock overlay (kiln.internal.basestock; a made-up table here). Its store slot is a Kiln cell per template, handed to
+// the overlay after each flush (-1 when the layers went, clear() at a world's end); the boot back-end still writes the start's
+// values (registry_stage_test, boot_writers_test). A container the overlay makes crafting stock reads areaDeposit false and its
+// areaDeposit edit is refused alone, in Kiln words; with only removals possible (the area deposit's guard cannot go in) an entry
+// made crafting stock is refused alone and one taken out applies; with the overlay off every such entry is refused; a template
+// without an inventory is refused; a value equal to the world's own needs no overlay and is never refused.
+struct FakeBaseStock {
+    std::map<std::string, int32_t> set;  // template GUID text -> the effective value kiln-items holds
+    int clears = 0;
+    uint32_t status = KILN_BASESTOCK_READY;
+    std::string why = "values apply";
+} g_bs;
+KilnResult KILN_CALL bs_set(const uint8_t* guid, int32_t value) {
+    if (!kitems::basestock::set_accepts(g_bs.status, value)) return KILN_ERR_UNAVAILABLE;
+    if (value < 0) g_bs.set.erase(guid_text(guid));
+    else g_bs.set[guid_text(guid)] = value;
+    return KILN_OK;
+}
+void KILN_CALL bs_clear() {
+    g_bs.set.clear();
+    ++g_bs.clears;
+}
+uint32_t KILN_CALL bs_status(char* why, uint32_t cap) {
+    if (why && cap) std::snprintf(why, cap, "%s", g_bs.why.c_str());
+    return g_bs.status;
+}
+const KilnBaseStockInternalApi kFakeBaseStock = {{sizeof(KilnBaseStockInternalApi), KILN_BASESTOCK_INTERNAL_VERSION}, &bs_set, &bs_clear, &bs_status};
+size_t g_bs_cells = 0;
+int32_t* arena_base_stock_cell() { return reinterpret_cast<int32_t*>(g_arena + 0x7E000 + 4 * g_bs_cells++); }
+void storage_crafting_stock_live() {
+    g_base_stock.clear();
+    g_bs = {};
+    g_bs_cells = 0;
+    g_base_stock_api = [] { return &kFakeBaseStock; };
+    g_base_stock_cell = &arena_base_stock_cell;
+    const std::string chest = guid_text(E2), magic = guid_text(E1);
+    const std::string cs_edits = R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "craftingStock", "op": true},
+                                     {"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "craftingStock", "op": false}])";
+    // an edit after the start binds and reaches the overlay: the ordinary chest made crafting stock, the Magic chest taken out
+    gd_world();
+    apply_gd(cs_edits);
+    check(g_bs.set.size() == 2 && g_bs.set[chest] == 1 && g_bs.set[magic] == 0 && g_last_report.refused.empty(),
+          "the overlay holds the chest's true and the Magic chest's false" + refusals());
+    check(read("storage", "game:prop_decoration_t1_storage_24", "craftingStock") == "true" &&
+              read("storage", "game:prop_decoration_t1_storage_24_magic", "craftingStock") == "false",
+          "read back in the world: " + read("storage", "game:prop_decoration_t1_storage_24", "craftingStock") + " " +
+              read("storage", "game:prop_decoration_t1_storage_24_magic", "craftingStock"));
+    check(at<uint8_t>(MAGIC_AT) == 1 && at<uint8_t>(CHEST_AT) == 0, "no template byte written (the overlay edits the bases' lists)");
+    // a container the overlay makes crafting stock has no area deposit switch: it reads false, its edit is refused alone
+    check(read("storage", "game:prop_decoration_t1_storage_24", "areaDeposit") == "false",
+          "the overlay's chest reads areaDeposit false: " + read("storage", "game:prop_decoration_t1_storage_24", "areaDeposit"));
+    apply_registry_files(pack(cs_edits.substr(0, cs_edits.size() - 1) +
+                              R"(, {"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "areaDeposit", "op": true}])"));
+    check(reported("storage[game:prop_decoration_t1_storage_24].areaDeposit: a container made crafting stock after the start takes no area deposits") &&
+              g_bs.set[chest] == 1,
+          "its areaDeposit edit is refused alone, the crafting stock stays" + refusals());
+    check(no_game_names() && !reported("InventoryCraftingStock") && !reported("canReceiveAreaDeposit"), "no game member in a refusal" + refusals());
+    // the section goes: -1 for both (the game's own lists again)
+    apply_registry_files(pack("[]"));
+    check(g_bs.set.empty(), "the section gone: the overlay holds nothing");
+    check(read("storage", "game:prop_decoration_t1_storage_24", "craftingStock") == "false", "the game's value again");
+    // removals only (the area deposit's guard cannot go in): the chest made crafting stock is refused alone, the Magic chest's
+    // removal applies
+    g_bs.status = KILN_BASESTOCK_REMOVALS_ONLY;
+    g_bs.why = "the area deposit's guard cannot go in (BaseStockForPlayer is patched by another module)";
+    registry_live_world_stop();  // each case in a world of its own
+    gd_world();
+    apply_gd(cs_edits);
+    check(!g_bs.set.count(chest) && g_bs.set.count(magic) && g_bs.set[magic] == 0 &&
+              reported("storage[game:prop_decoration_t1_storage_24].craftingStock: a container made crafting stock after the start cannot be listed here"),
+          "removals only: the add is refused alone, the removal applies" + refusals());
+    // the overlay off: every entry that needs it is refused, a value equal to the world's own is not
+    g_bs.status = KILN_BASESTOCK_STOOD_DOWN;
+    g_bs.why = "RebuildBaseStock is patched by another module";
+    registry_live_world_stop();
+    gd_world();
+    apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "craftingStock", "op": true},
+                 {"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "craftingStock", "op": true}])");
+    check(g_bs.set.empty() && reported("storage[game:prop_decoration_t1_storage_24].craftingStock: crafting stock cannot change after the start here") &&
+              !reported("storage[game:prop_decoration_t1_storage_24_magic].craftingStock"),
+          "the overlay off: the chest refused alone, the Magic chest's true (its own value) not" + refusals());
+    // a template without an inventory cannot be made crafting stock
+    g_bs.status = KILN_BASESTOCK_READY;
+    g_chest_no_inventory = true;
+    registry_live_world_stop();
     gd_world();
     apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "craftingStock", "op": true}])");
-    check(!reported("live back-end") && at<uint8_t>(CHEST_AT) == 0, "craftingStock is a restart field: no live binding" + refusals());
+    check(!g_bs.set.count(chest) && reported("only a container (an entry with an inventory) can be crafting stock"), "no inventory: refused" + refusals());
+    g_chest_no_inventory = false;
+    // a world's end: the overlay forgets the registry's values
+    registry_live_world_stop();
+    gd_world();
+    apply_gd(cs_edits);
+    check(g_bs.set.size() == 2, "applied again");
+    const int clears = g_bs.clears;
+    registry_live_world_stop();
+    check(g_bs.set.empty() && g_bs.clears == clears + 1, "a world's end clears the overlay");
+    // Registry.Reauthor installs a prepared turn through its own flush path, not apply_changes.
+    gd_world();
+    stage_gd({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    auto prepared_turn = [&](const std::string& edits, uint64_t previous) {
+        const std::string ir = registry::json{{"ir", 1}, {"mod", "change"}, {"stage", "alter"},
+                                               {"edits", registry::json::parse(edits)}}.dump();
+        uint64_t ticket = 0;
+        uint32_t stale = 0;
+        std::vector<std::pair<KilnOwner, uint64_t>> replaced;
+        if (previous) replaced.emplace_back(77, previous);
+        std::vector<RegistryLiveCall> calls;
+        if (edits != "[]") calls.push_back({77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, ir});
+        check(registry_live_prepare(calls, replaced, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale,
+              "prepare the crafting stock turn");
+        std::vector<RegistryLiveReply> replies;
+        std::vector<uint64_t> handles;
+        const KilnResult rc = registry_live_install_turn(ticket, 0, &replies, &handles, &stale);
+        const auto expected = calls.empty() ? RegistryLiveOutcome::Reverted : RegistryLiveOutcome::Applied;
+        check(rc == KILN_OK && !stale && !replies.empty() && replies[0].outcome == expected,
+              "land the crafting stock turn: rc=" + std::to_string(rc) + ", stale=" + std::to_string(stale) +
+                  (replies.empty() ? ", no reply" : ", outcome=" + std::to_string(static_cast<uint32_t>(replies[0].outcome)) +
+                                                       ", reason=" + replies[0].reason));
+        return handles.empty() ? 0 : handles[0];
+    };
+    const uint64_t turn = prepared_turn(cs_edits, 0);
+    check(g_bs.set.size() == 2 && g_bs.set[chest] == 1 && g_bs.set[magic] == 0,
+          "a prepared crafting stock turn reaches kiln-items after its flush");
+    prepared_turn("[]", turn);
+    check(g_bs.set.empty(), "a prepared replacement that drops crafting stock clears kiln-items");
+    registry_live_world_stop();
+    // An allocation refused during binding must remain a per-entry refusal, never a null write in the hand-over.
+    g_base_stock.clear();
+    g_base_stock_cell = []() -> int32_t* { return nullptr; };
+    gd_world();
+    apply_gd(cs_edits);
+    check(g_bs.set.empty() && reported("Kiln has no memory left for the value"), "a missing cell is refused without a hand-over");
+    registry_live_world_stop();
+    g_base_stock_api = &base_stock_service;
+    g_base_stock_cell = &heap_tool_wear_cell;
+    g_base_stock.clear();
 }
 // dev.32 R3c: skills.amount (the node's amount config: whole numbers on a Sint32 one, a fraction refused not_exact, never rounded)
 // and skills.amountPerLevel (a scaled config's growth); a node without the config, or whose config does not grow, is refused
@@ -634,6 +773,7 @@ int main() {
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
         {"impact_fields_write_read_revert", impact_fields_write_read_revert},
         {"storage_area_deposit", storage_area_deposit},
+        {"storage_crafting_stock_live", storage_crafting_stock_live},
         {"spawner_fields_write_read_revert", spawner_fields_write_read_revert},
         {"movement_fields_write_read_revert", movement_fields_write_read_revert},
         {"skill_amounts", skill_amounts}, {"unsigned_amount_refuses_a_negative_in_kiln_words", unsigned_amount_refuses_a_negative_in_kiln_words},

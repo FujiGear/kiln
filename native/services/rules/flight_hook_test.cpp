@@ -3,6 +3,8 @@
 #define KILN_RULES_HOST_TEST
 #include "rules.cpp"
 #include "flight.cpp"
+#include "fake_game_types.h"
+#include "game_bits.h"
 
 #include <cstdlib>
 
@@ -61,6 +63,10 @@ void set_rule(uint32_t e, const KilnRulesPlayer* rule) {
 
 int main() {
     namespace f = kiln_rules_flight;
+    // server 26430253 / client 26430625's keen::ecs::PlayerInputType bits (Jump 32, Sprint 53, Sneak 55), as on_ready
+    // resolves them from kiln.types
+    fake_types::use(fake_types::kOld);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
     f::g_entity_of = &entity;
     f::g_actor_state = &actor_flag;
     f::L.loco_actor = 16; f::L.loco_dynloco = 8; f::L.loco_state = 0x59; f::L.grav_actor = 16;
@@ -94,6 +100,26 @@ int main() {
     void* it[4] = {&e, dyn, input, &spring};
     f::mover_pre(reinterpret_cast<uint8_t*>(it));
     check(reinterpret_cast<float*>(dyn)[1] == flight_math::kClimb, "replicated held jump drives vertical flight");
+    // Server 27054986 inserted BuildingModeFlyHorizonLock at 40 into keen::ecs::PlayerInputType: Sprint 54, Walk 55,
+    // Sneak 56. Flight reads the build's numbers.
+    fake_types::use(fake_types::kNew);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
+    reinterpret_cast<float*>(dyn)[1] = 7;
+    input[1] = uint64_t{1} << 56;
+    f::mover_pre(reinterpret_cast<uint8_t*>(it));
+    check(reinterpret_cast<float*>(dyn)[1] == -flight_math::kClimb, "27054986: held Sneak (bit 56) sinks");
+    input[1] = uint64_t{1} << 55;
+    f::mover_pre(reinterpret_cast<uint8_t*>(it));
+    check(reinterpret_cast<float*>(dyn)[1] == 0, "27054986: held Walk (bit 55, Sneak's old number) does not sink");
+    input[1] = uint64_t{1} << 32;
+    f::mover_pre(reinterpret_cast<uint8_t*>(it));
+    check(reinterpret_cast<float*>(dyn)[1] == flight_math::kClimb, "27054986: held Jump (bit 32) still climbs");
+    kiln_rules_bits::resolve(nullptr, nullptr);
+    f::mover_pre(reinterpret_cast<uint8_t*>(it));
+    check(reinterpret_cast<float*>(dyn)[1] == 0, "without kiln.types no input bit reads as held");
+    fake_types::use(fake_types::kOld);
+    kiln_rules_bits::resolve(fake_types::types(), nullptr);
+
 
     // GitHub issue #25: in the game's sneak mode (or strafing) the mover took the crouched (strafing) row, whose sprint
     // acceleration and braking are -1: no steering at speed and none when braking. Kiln's flight steers with the default

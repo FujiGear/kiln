@@ -344,7 +344,13 @@ export interface GameStatus {
   pid: number | null;
   /** When the running game's process started (RFC 3339 UTC), however it was started; null when stopped or unknown. */
   started?: string | null;
+  /** Steam is changing the game's files right now (an update downloading, staging, committing, paused; validating; files
+   *  missing or locked), or an update is due on files Steam does not count as fully installed: installs, repairs and
+   *  Play wait. */
   steamUpdating: boolean;
+  /** Steam only has an update queued (nothing downloaded yet; Steam installs it when the game starts through Steam):
+   *  nothing waits, a neutral line says it. Never true together with steamUpdating. Absent from older backends. */
+  steamUpdateQueued?: boolean;
   runtime: InstallState;
   activeProfile: ProfileId | null;
   playOncePending: boolean;
@@ -418,11 +424,14 @@ export interface StartSetup {
   command: DirectCommand | null;
 }
 /** Whether Kiln knows the build of the game's exe (sigdb's build records by sha256). */
+export type BuildPolicy = "ask" | "verified-only" | "any";
+
 export interface BuildCheck {
   sha256: string;
   short: string;
   known: boolean;
   from: "game" | "bundle";
+  policy?: BuildPolicy;
 }
 export interface NewerKilnMod {
   id: string;
@@ -990,7 +999,8 @@ export interface BootJson {
   bootMs?: number;
   side: RunSide;
   exe?: { name?: string; sha256?: string; verified?: boolean };
-  policy?: "verified-only" | "any";
+  policy?: BuildPolicy;
+  unverifiedAllowed?: boolean | null;
   hooks: boolean;
   safeIdle?: string | null;
   playOnce?: { mode: string; nonce: string | null };
@@ -1345,12 +1355,42 @@ export interface ServerAddItem {
   live?: ServerLiveApply | null;
   /** The copy of the drop a game profile takes: client-only mods and mods players need (clients "mod"). */
   profileEntry?: LibraryRef | null;
+  /** (dev.32.3) The name of the dropped modpack this mod comes from. */
+  pack?: string | null;
+}
+/** (dev.32.3) Why a mod of a dropped modpack stays off the server: client = the pack says servers do not run it (players
+ *  install it with the pack); off = optional and off in the pack; absent = not in this pack file (made for players);
+ *  refused = the plan refused it (`reason`). */
+export type PackSkip = "client" | "off" | "absent" | "refused";
+export interface PackSkipped {
+  /** The mod as the pack pins it (in the Library only when refused). */
+  entry: LibraryRef;
+  name: string;
+  pack: string;
+  why: PackSkip;
+  reason?: string | null;
+}
+/** (dev.32.3) What a drop does not apply of a pack: only its mods go on the server. */
+export type PackExtra = "settings" | "overrides" | "layer";
+export interface DroppedPack {
+  name: string;
+  version: string;
+  file: string;
+  /** 2: a Crucible pack (.kilnpack); 1: a server's modpack for its players. */
+  format: number;
+  /** Made for players' launchers: server-only mods are not in it. */
+  forPlayers: boolean;
+  notApplied?: PackExtra[];
 }
 export interface ServerAddPlan {
   items: ServerAddItem[];
   skipped: { path: string; reason: string }[];
   notes: string[];
   running: boolean;
+  /** (dev.32.3) The modpacks of the drop; absent from an older backend. */
+  packs?: DroppedPack[];
+  /** (dev.32.3) The mods of those modpacks that stay off the server, with the reason. */
+  packSkipped?: PackSkipped[];
 }
 export interface ServerAddResult {
   items: ServerAddItem[];
@@ -1706,6 +1746,55 @@ export interface EngineSettings {
   /** The file the Settings window's Open button shows: `file`, once it is there and is the one the engine reads
    *  (ShroudForge: the copy in the game's mods folder, never the Library's). Absent: nothing to open yet. */
   openFile?: string | null;
+  /** EML, XHL and ShroudForge (0.2.0-dev.32.3): the config.txt / config.ini the game reads, against the package's own
+   *  (engine_mods::live_configs). Only while the profile is the one the selected game uses; absent or empty: none. */
+  configs?: LiveConfig[];
+}
+/** Whose folder the game reads a config file from: Kiln's copy in the game folder, a folder the player installed by
+ *  hand (wins over Kiln's copy; Kiln writes there only after the player confirmed), or the Library entry kiln-eml runs
+ *  (read-only). */
+export type ConfigOwner = "kiln" | "own" | "library";
+/** A key whose value differs between the live file and the package's. `live`/`default` null: that file lacks the key. */
+export interface ChangedKey {
+  section?: string | null;
+  key: string;
+  live: string | null;
+  default: string | null;
+}
+/** kiln_manage::engine_mods::LiveConfig: one config file as the game reads it. */
+export interface LiveConfig {
+  /** Its name in the mod folder ("config.txt"). */
+  file: string;
+  /** The path the game reads, there or not (`present`). */
+  live: string;
+  present: boolean;
+  /** The package's file in the Library (the version of Kiln's copy, else the profile's); absent: it ships none. */
+  library?: string | null;
+  /** The values differ from the package's (sections, comments, spacing and order do not count; a file that is no
+   *  key = value text: its bytes). False when the package ships no file to compare with. */
+  differs: boolean;
+  /** The keys that differ, when both files are key = value text (`keyed`). */
+  changedKeys?: ChangedKey[];
+  keyed: boolean;
+  /** The live file's last change, seconds since 1970. */
+  mtime?: number | null;
+  owner: ConfigOwner;
+  /** The newest copy of the player's file Kiln kept ("config.txt.kept-1"), for engineConfigRestore. */
+  kept?: string | null;
+  keptAt?: number | null;
+}
+/** kiln_manage::engine_mods::ConfigChange. `kept`: the copy of the player's file kept before it was written over. */
+export interface ConfigChange {
+  file: string;
+  live: string;
+  changed: boolean;
+  kept?: string | null;
+  keptPath?: string | null;
+  note: string;
+}
+export interface EngineConfigChanged {
+  settings: EngineSettings;
+  change: ConfigChange;
 }
 /** SF's own runtime report, not the adapter's hosted state. Only current reports have mod observations. */
 export interface SfEffects {
@@ -1784,6 +1873,15 @@ export const engineSettingsGet = (kind: ModKind, id: string, profileId: ProfileI
  *  profile active in the selected game and a Kiln-owned placed copy; unsupported for kinds without settings. */
 export const engineSettingsSet = (kind: ModKind, id: string, profileId: ProfileId, gameId: GameId | null, key: string, value: Json) =>
   call<EngineSettings>("engine_settings_set", { kind, id, profileId, gameId, key, value });
+/** "Use the package's default" (0.2.0-dev.32.3): the package's config file over the live one, the player's kept first
+ *  (`change.kept`). Needs the profile loaded in the game and the game closed; `own: true` once the player confirmed
+ *  replacing the file in a folder they installed by hand (else `conflict`); `refused` for a Library-run mod. */
+export const engineConfigDefault = (kind: ModKind, id: string, profileId: ProfileId, gameId: GameId, file: string, own = false) =>
+  call<EngineConfigChanged>("engine_config_default", { kind, id, profileId, gameId, file, own });
+/** Undo: the kept copy (`kept`, "config.txt.kept-1") is the live file again; what was live is kept too unless it is the
+ *  package's own file. */
+export const engineConfigRestore = (kind: ModKind, id: string, profileId: ProfileId, gameId: GameId, file: string, kept: string) =>
+  call<EngineConfigChanged>("engine_config_restore", { kind, id, profileId, gameId, file, kept });
 export const engineStatus = (gameId: GameId) => call<EngineStatus[]>("engine_status", { gameId });
 /** A player's own ShroudForge folder that serves a profile entry (engine_mods::OwnFolder): Kiln neither switches,
  *  updates nor removes it until the player hands it over (engineAdoptFolder). */
@@ -2549,7 +2647,7 @@ export const dataFolderRestart = () => call<null>("data_folder_restart");
 
 /** Every command name (the Rust side registers the same list; mock.ts answers or rejects each). */
 export const COMMANDS = [
-  "snapshot_status", "snapshot_continue",
+  "snapshot_status", "snapshot_continue", "launcher_peer_show", "launcher_peer_close", "launcher_peer_retry",
   "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "task_list", "task_get", "task_cancel",
   "game_list", "game_detect", "game_add", "game_remove", "game_status", "game_start_get", "game_start_set",
   "runtime_list", "runtime_import", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
@@ -2580,7 +2678,7 @@ export const COMMANDS = [
   "library_add", "library_add_to_profile", "profile_revert", "profile_ensure_default",
   "deck_browse", "deck_gamepad", "deck_fullscreen", "deck_quit",
   "nexus_account", "nexus_sign_in", "nexus_sign_out", "nexus_search", "nexus_mod", "nexus_installed", "nexus_download", "nexus_links", "nexus_link_install", "nexus_link_dismiss", "nexus_handler_status", "nexus_handler_set",
-  "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
+  "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "engine_config_default", "engine_config_restore", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
   "chain_view", "chain_set_late", "shroudlink_notice",
   "found_scan", "found_add",
   "cook_plan", "cook_run", "boot_snapshot_run",
@@ -2640,9 +2738,21 @@ export async function onKilnEvent<E extends KilnEventName>(name: E, handler: (pa
   return (await loadMock()).mockListen(name, handler as (payload: unknown) => void);
 }
 
-export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready"; reasons: string[]; canContinue?: boolean }
+/** Another Kiln Launcher that holds the data folder (kiln_manage::launcher_peers::Holder). `answers`: it takes Show it and
+ *  Close it requests (0.2.0-dev.32.7 on); `canEnd`: the system confirms it, so it may be ended after the player confirms. */
+export interface LauncherHolder { pid: number; version?: string | null; answers: boolean; canEnd: boolean }
+/** The start's gate. "elsewhere" (0.2.0-dev.32.7): another Kiln Launcher holds the data folder and this start waits for
+ *  it ("Kiln Launcher is already running", src/shell/AlreadyRunning.tsx). */
+export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready" | "elsewhere"; reasons: string[]; canContinue?: boolean; holders?: LauncherHolder[] }
 export const snapshotStatus = () => call<SnapshotStartup>("snapshot_status");
 export const snapshotContinue = () => call<null>("snapshot_continue");
+/** Asks the other launcher to bring its window forward; true when it answered. */
+export const launcherPeerShow = (pid: number) => call<boolean>("launcher_peer_show", { pid });
+/** Asks the other launcher to close (`end`: ends it, after the player confirmed). */
+export type LauncherPeerClosed = "closed" | "noAnswer" | "stillRunning";
+export const launcherPeerClose = (pid: number, end: boolean) => call<LauncherPeerClosed>("launcher_peer_close", { pid, end });
+/** The start again, once the other launcher let the folder go. */
+export const launcherPeerRetry = () => call<null>("launcher_peer_retry");
 
 export interface ShroudlinkNotice { mods: string[]; addons: LibraryRef[] }
 export const shroudlinkNotice = (profile: Profile, gameId: GameId) => call<ShroudlinkNotice | null>("shroudlink_notice", { profile, gameId });

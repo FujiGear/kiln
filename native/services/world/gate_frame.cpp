@@ -9,9 +9,11 @@
 #include <string>
 
 #include "gate_frame.h"
+#include "ai_target_layout.h"
 #include "gate_ai_target.h"
 #include "kiln_world_aitarget_internal.h"
 #include "services/kiln_gate.h"
+#include "services/kiln_types.h"
 #include "transform_layout.h"
 #include "world_internal.h"
 
@@ -25,13 +27,13 @@ std::unique_ptr<gateframe::Binder> g_binder;
 const uint8_t* f_transform(void*, uint32_t entity, uint32_t* size) {
     return static_cast<const uint8_t*>(component(entity, kCurrentTransformHash, size));
 }
-// the entity id's generation (kiln.world's verified reads); without them, 1 for an entity that exists now
+// The frame generation (raw game generation + 1, 0 reserved for absent); without verified reads, 1 for an entity now.
 uint32_t f_generation(void*, uint32_t entity) {
     if (!entity) return 0;
     if (ecs_prod_available()) {
         KilnObjectRef ref{};
         ref.size = sizeof ref;
-        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) == KILN_OK) return ref.generation ? ref.generation : 1;
+        if (t_entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, entity, &ref) == KILN_OK) return gateframe::entity_generation(ref.generation);
         return 0;
     }
     return exists(entity) ? 1 : 0;
@@ -178,9 +180,23 @@ void gate_frame_init() {
     w.tracked_json = &f_tracked;
     w.component = &f_component;
     w.keep = &f_keep;
-    auto target = std::make_unique<gatetarget::Backend>(gatetarget::Host::production());
+    // ai.target's layout is this build's, from the game's reflection (kiln.types loads before on_ready); without it the
+    // binder refuses every operation and the field is gate:unmapped with the reason (combat.shelter's aggro and
+    // PreferTarget read it through kiln.internal.world.aitarget's ready)
+    aitarget::Layout layout;
+    std::string layout_why;
+    const auto* types = static_cast<const KilnTypesApi*>(
+        g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
+    if (aitarget::read_layout(types, &layout, &layout_why)) KW_I("gate: ai.target layout of this build: %s", aitarget::describe(layout).c_str());
+    auto target = std::make_unique<gatetarget::Backend>(gatetarget::Host::production(), layout, layout_why);
+    if (!target->layout_why().empty())
+        KW_W("%s: frame[e:<id>].ai.target, CreatureRef.PreferTarget and the shelter's aggro clears are off",
+             target->layout_why().c_str());
+    std::string target_why;
+    const KilnResult target_rc =
+        gatetarget::mapping(g_ai_target_declaration.result, g_ai_target_declaration.reason, *target, &target_why);
     w.value_fields.push_back(target->ops());
-    auto b = std::make_unique<gateframe::Binder>(w, g_ai_target_declaration.result, g_ai_target_declaration.reason);
+    auto b = std::make_unique<gateframe::Binder>(w, target_rc, target_why);
     std::string why;
     if (!b->attach(gate, actions, g_owner, &why)) {
         KW_W("gate: the frame kind is not registered (%s): frame writes through the Gate are refused", why.c_str());

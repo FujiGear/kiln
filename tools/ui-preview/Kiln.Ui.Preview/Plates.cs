@@ -225,7 +225,7 @@ internal static unsafe class Plates
     }
 
     /// <summary>Between plates: the menu's page, the player's look and the input back to their defaults.</summary>
-    private static void Reset(PlateSpec spec)
+    internal static void Reset(PlateSpec spec)
     {
         Mouse(-1000, -1000, 0);
         Page(0);

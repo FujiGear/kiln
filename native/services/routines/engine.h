@@ -38,8 +38,8 @@ const char* reason_text(Reason r);
 
 // keen::active_npc::State and Decision, as far as the chooser names them.
 namespace native {
-enum : uint8_t { FindBed = 2, Idle = 3, DecideTask = 4, FindTarget = 5, GoToTarget = 6, Roam = 7, Sleep = 8, Sitting = 9,
-                 Interacting = 10, AvoidBuildingCursor = 14, AvoidWater = 15, InsideWater = 16, FinishTask = 17, StateCount = 18 };
+enum : uint8_t { Start = 1, FindBed = 2, Idle = 3, DecideTask = 4, FindTarget = 5, GoToTarget = 6, Roam = 7, Sleep = 8, Sitting = 9,
+                 Interacting = 10, WaitingCloseToPlayer = 13, AvoidBuildingCursor = 14, AvoidWater = 15, InsideWater = 16, FinishTask = 17, StateCount = 18 };
 enum : uint8_t { WantsRoam = 1, WantsSit = 2, WantsInteract = 3, WantsSleep = 5, WantsIdle = 7 };
 enum : uint8_t { PhaseEnter = 0, PhaseUpdate = 1, PhaseExit = 2, PhasePause = 3, PhaseResume = 4 };
 }  // namespace native
@@ -70,6 +70,9 @@ struct Runtime {
     uint64_t decisions = 0;
     // a manual command (Reset, GoTo) reached the villager in this step: Post suspends the assignment
     bool manual = false;
+    // since 0.2.0-dev.32.3: a keep-home tail saw an update with a player near in which the game left his home alone (he
+    // is out of the base, or within 150 m of home): Post ends the tail
+    bool tail_done = false;
 
     // this step's task changes, in order. When more than kEvents happen in one step the last slot is overwritten, so
     // the newest change is always there; `dropped` counts what was lost in between.
@@ -97,6 +100,20 @@ struct Bind {
     // since 0.2.0-dev.31.33: a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager): the game's worker does not
     // run for him at all; another brain moves him
     bool skip_worker = false;
+    // since 0.2.0-dev.32.3 (Living Legends #48): a hold with KILN_ROUTINES_HOLD_GET_UP: asleep, he gets up through the
+    // game's FinishState (hooks.cpp, on_sleep_check)
+    bool get_up = false;
+    // since 0.2.0-dev.32.3 (Living Legends #50): a hold with KILN_ROUTINES_HOLD_NO_ROAM: the game's own roam (one it enters
+    // by itself, or a GoTo's whose target the walker dropped) becomes Idle (hooks.cpp)
+    bool no_roam = false;
+    // since 0.2.0-dev.32.3 (Living Legends #51): KILN_ROUTINES_HOLD_KEEP_HOME, or the tail after such a hold, or a passive
+    // keeping hold: the game's base adoption does not move his home (hooks.cpp, keep_home). `saved` is the address of his
+    // ActiveNpcStateSaved this step's Pre saw (the context's record must be it); `keep` the runtime that hears whether a
+    // tail is done (the tail's or passive hold's own when it shares the slot of a routine)
+    bool keep_home = false;
+    bool tail = false;
+    uintptr_t saved = 0;
+    Runtime* keep = nullptr;
 };
 
 // The plan of every hold: all day the game's own Idle (stand where it is), the fallback Idle. Made once; the hooks
@@ -113,6 +130,11 @@ struct Layout {
     uint32_t ctx_dynamic_tracker = 0, ctx_common_tracker = 0;
     uint32_t common_flags = 0, common_sleep = 0, common_wake = 0;
     uint8_t sleep_override_bit = 0;
+    // since 0.2.0-dev.32.3: NpcCommon.currentTargetPosition (float3), the point a Roam walks to; (0, 0, 0) is "none"
+    uint32_t common_target = 0;
+    // since 0.2.0-dev.32.3 (KILN_ROUTINES_HOLD_KEEP_HOME, sigdb feature routines.keep_home): the worker context's
+    // ActiveNpcStateSaved record (its home, spawnPosition, a float3 at +0) and its write tracker; 0: keeping is off
+    uint32_t ctx_saved = 0, ctx_saved_tracker = 0;
 };
 
 // The game. *_next: the rest of the hook chain and then the game's function (what a hook calls to go on).
@@ -131,6 +153,7 @@ struct Game {
     bool (*sleep_check_next)(void* ctx) = nullptr;
     void (*mark_written)(void* tracker, uint64_t a, uint64_t b, uint64_t c, uint16_t d, uint8_t e) = nullptr;
     void (*commands_next)(void* ctx) = nullptr;  // S5: the rest of the chain on ProcessCommands
+    void (*adopt_next)(void* ctx) = nullptr;  // since 0.2.0-dev.32.3: the base adoption, before every interrupt/FSM path
 };
 
 struct Stats {
@@ -144,6 +167,13 @@ struct Stats {
     std::atomic<uint64_t> held_decisions{0}, held_awake{0};
     // since 0.2.0-dev.31.33: worker updates a hold skipped (KILN_ROUTINES_HOLD_SKIP_WORKER)
     std::atomic<uint64_t> skipped_workers{0};
+    // since 0.2.0-dev.32.3: held sleepers a KILN_ROUTINES_HOLD_GET_UP hold got up (the game's FinishState out of Sleep)
+    std::atomic<uint64_t> got_up{0};
+    // since 0.2.0-dev.32.3: roams of the game's own a KILN_ROUTINES_HOLD_NO_ROAM hold turned into Idle
+    std::atomic<uint64_t> roams_stood{0};
+    // since 0.2.0-dev.32.3: homes put back after the game's base adoption moved them; updates whose context record was
+    // not the ActiveNpcStateSaved Pre saw (nothing written)
+    std::atomic<uint64_t> homes_kept{0}, home_mismatches{0};
 };
 
 // The hooks' counters line in kiln.log while the world runs (routines.cpp, Post; tick thread): due at most every
@@ -159,11 +189,13 @@ constexpr uint64_t kCounterLogSteps = 600;
 // Anything the hooks did (the world-stop line is written when this is not 0).
 inline uint64_t counters_total(const Stats& s) noexcept {
     return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() +
-           s.manual.load() + s.held_awake.load() + s.skipped_workers.load();
+           s.manual.load() + s.held_awake.load() + s.skipped_workers.load() + s.got_up.load() + s.roams_stood.load() +
+           s.homes_kept.load() + s.home_mismatches.load();
 }
 inline uint64_t counters_watched(const Stats& s) noexcept {
     return s.decisions.load() + s.paused.load() + s.resumes.load() + s.nested.load() + s.sleep_repeats.load() + s.manual.load() +
-           s.dropped_intents.load() + s.stale.load();
+           s.dropped_intents.load() + s.stale.load() + s.got_up.load() + s.roams_stood.load() + s.homes_kept.load() +
+           s.home_mismatches.load();
 }
 struct CounterLog {
     uint64_t step = 0, sum = 0;
@@ -196,6 +228,7 @@ public:
     bool on_finish_state(void* ctx, uint8_t condition);
     bool on_sleep_check(void* ctx);
     void on_commands(void* ctx);
+    void on_adopt(void* ctx);
 
     // The invocation serial given last (tick thread reads it for tests).
     uint64_t invocations() const noexcept { return invocations_.load(std::memory_order_relaxed); }
@@ -211,6 +244,9 @@ private:
     void choose(void* ctx, uint8_t phase, const Bind& slot);
     void enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, Kind kind);
     uint8_t state_of(void* ctx) const noexcept;
+    bool target_dropped(void* ctx) const noexcept;
+    void snapshot_home(void* ctx, const Bind& slot);
+    void keep_home(void* ctx, bool pass);
     void keep_awake(void* ctx);
     void mark(void* ctx, uint32_t record, uint32_t tracker);
 

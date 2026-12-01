@@ -664,6 +664,219 @@ public sealed class ConflictsModelTests
         Assert.Equal("Health", rec.Title);
     }
 
+    // HadToRegister's report (32.3): the hosted ShroudForge journal hit its time limit, so its unnamed bucket sits on every field
+    // of the entry as an archive row (the value from before Kiln), under one mod's old patch. The native registry and the
+    // launcher count no conflict: the page neither. The lines are as compose.cpp writes them: a registry edit over an archive row
+    // or a stand-in gets a line of its own (D1), which is no second mod either
+    private const string ArchiveReport = """
+    {
+      "format": 1,
+      "fields": [
+        { "registry": "balance", "id": "game:balance", "field": "altarsPerFlameLevel", "displayName": "Balance", "result": [1, 2],
+          "winner": "more-flame-altars/altars", "base": { "origin": "archive", "value": [1] },
+          "writers": [ { "kind": "archiveWriter", "who": "shroudforge-hosted:unattributed", "named": "entry", "value": [1] },
+                       { "kind": "oldPatch", "mod": "more-flame-altars", "who": "more-flame-altars/altars", "value": [1, 2] } ] },
+        { "registry": "items", "id": "game:wood_logs", "field": "maxStack", "displayName": "Wood Logs", "result": 500,
+          "winner": "stack-plus",
+          "writers": [ { "kind": "archiveWriter", "who": "shroudforge-hosted:unattributed", "named": "entry", "value": 100 },
+                       { "kind": "registry", "mod": "big-stacks", "value": 200 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 500 } ] },
+        { "registry": "items", "id": "game:stone", "field": "maxStack", "displayName": "Stone", "result": 300, "winner": "stack-plus",
+          "writers": [ { "kind": "archiveWriter", "who": "kiln-eml:unattributed", "named": "entry", "value": 100 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 300 } ] },
+        { "registry": "items", "id": "game:sand", "field": "maxStack", "displayName": "Sand", "result": 250, "winner": "stack-plus",
+          "writers": [ { "kind": "registry", "mod": "replay.sf.big_sand-1a2b3c4d", "standIn": true, "value": 150 },
+                       { "kind": "registry", "mod": "stack-plus", "value": 250 } ] },
+        { "registry": "items", "id": "game:clay", "field": "maxStack", "displayName": "Clay", "result": 80, "winner": "more-flame-altars/clay",
+          "writers": [ { "kind": "oldPatch", "mod": "more-flame-altars", "who": "more-flame-altars/clay", "value": 80 } ] },
+        { "registry": "items", "id": "game:glass", "field": "maxStack", "displayName": "Glass", "result": 40, "winner": "stack-plus",
+          "writers": [ { "kind": "archiveWriter", "who": "kiln-eml:unattributed", "named": "entry", "value": 20 },
+                       { "kind": "registry", "mod": "stack-plus", "exclusive": true, "value": 40 } ] }
+      ],
+      "conflicts": [
+        { "field": "items[game:wood_logs].maxStack", "kind": "overridden", "winner": "big-stacks", "loser": "shroudforge-hosted:unattributed",
+          "certainty": "named", "text": "items[game:wood_logs].maxStack: a startup write of no package Kiln can name (hosted ShroudForge) wrote this entry in the game's archive before Kiln; big-stacks's edit wins (D1): 100 -> 200" },
+        { "field": "items[game:wood_logs].maxStack", "kind": "overridden", "winner": "stack-plus", "loser": "big-stacks", "certainty": "certain",
+          "text": "items[game:wood_logs].maxStack: stack-plus sets 500 over big-stacks's 200 (the later one wins)" },
+        { "field": "items[game:stone].maxStack", "kind": "overridden", "winner": "stack-plus", "loser": "kiln-eml:unattributed", "certainty": "named",
+          "text": "items[game:stone].maxStack: a startup write of no package Kiln can name (kiln-eml) wrote this entry in the game's archive before Kiln; stack-plus's edit wins (D1): 100 -> 300" },
+        { "field": "items[game:sand].maxStack", "kind": "overridden", "winner": "stack-plus", "loser": "replay.sf.big_sand-1a2b3c4d", "certainty": "certain",
+          "text": "items[game:sand].maxStack: stack-plus sets 250 over replay.sf.big_sand-1a2b3c4d's 150 (the later one wins)" },
+        { "field": "items[game:clay].maxStack", "kind": "yielded", "winner": null, "loser": "replay.sf.clay_tweaks", "certainty": "certain",
+          "text": "yielded: items[game:clay].maxStack was set by an earlier writer; replay.sf.clay_tweaks's edit is not applied there" },
+        { "field": "items[game:glass].maxStack", "kind": "exclusive", "winner": "stack-plus", "loser": "big-stacks", "certainty": "certain",
+          "text": "Conflict (exclusive): stack-plus wrote items[game:glass].maxStack exclusively; the later edit is refused" }
+      ],
+      "replay": [
+        { "who": "shroudforge:Big_Sand", "mod": "replay.sf.big_sand-1a2b3c4d", "state": "replayed", "optIn": true, "fields": 1, "text": "replayed" },
+        { "who": "shroudforge:clay_tweaks", "mod": "replay.sf.clay_tweaks", "state": "replayed", "optIn": true, "fields": 1, "text": "replayed" }
+      ]
+    }
+    """;
+
+    private static string? MoreNames(string id) => id == "more-flame-altars" ? "More Flame Altars" : Names(id);
+
+    [Fact]
+    public void TheValueFromBeforeKilnIsNoSecondMod()
+    {
+        var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
+        Assert.DoesNotContain(r, x => x.Raw == "balance[game:balance].altarsPerFlameLevel");
+        Assert.All(r, x => Assert.DoesNotContain("Unattributed", x.ModsLine, StringComparison.Ordinal));
+        // HTR's row alone: no record, and the rail's number is 0
+        var htr = ConflictsModel.Read("""
+            { "format": 1, "fields": [ { "registry": "balance", "id": "game:balance", "field": "altarsPerFlameLevel", "displayName": "Balance",
+              "result": [1, 2], "winner": "more-flame-altars/altars",
+              "writers": [ { "kind": "archiveWriter", "who": "shroudforge-hosted:unattributed", "named": "entry", "value": [1] },
+                           { "kind": "oldPatch", "mod": "more-flame-altars", "who": "more-flame-altars/altars", "value": [1, 2] } ] } ],
+              "conflicts": [] }
+            """, MoreNames)!;
+        Assert.Empty(htr);
+        var page = new PageConflicts();
+        page.SetForTests(htr);
+        Assert.Equal(0, page.Badge);
+    }
+
+    [Fact]
+    public void ALineAgainstTheValueFromBeforeKilnListsNothing()
+    {
+        var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
+        // a registry edit over an archive row (the D1 line), over a replayed package's stand-in, and a stand-in that yielded to
+        // a mod's old patch: one mod each, never an overlap
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:stone].maxStack");
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:sand].maxStack");
+        Assert.DoesNotContain(r, x => x.Raw == "items[game:clay].maxStack");
+        Assert.Equal(["items[game:wood_logs].maxStack", "items[game:glass].maxStack"], r.Select(x => x.Raw));
+        var page = new PageConflicts();
+        page.SetForTests(r);
+        Assert.Equal(2, page.Badge);
+    }
+
+    [Fact]
+    public void ARealOverlapStillShowsWithTheValueFromBeforeKilnLabelled()
+    {
+        var r = ConflictsModel.Read(ArchiveReport, MoreNames)!;
+        var rec = Assert.Single(r, x => x.Raw == "items[game:wood_logs].maxStack");
+        Assert.Equal(3, rec.Changes.Count);
+        Assert.Equal(2, rec.ModChanges);
+        Assert.Equal(["Big Stacks", "Stack Plus"], rec.Mods);
+        Assert.Equal("Stack Plus  ·  Big Stacks", rec.ModsLine);
+        Assert.Equal("Stack Plus", rec.Winner?.Who);
+        var before = rec.Changes[0];
+        Assert.True(before.BeforeKiln);
+        Assert.False(before.Effective);
+        Assert.Equal("A ShroudForge mod's start-up pass (Kiln could not tell which one)", before.Who);
+        Assert.Equal("100", before.Value);
+        Assert.All(rec.Changes.Skip(1), c => Assert.False(c.BeforeKiln));
+        Assert.Equal("Value from before Kiln", KilnText.T("conflictspage.before_kiln"));
+        Assert.Contains(r, x => x.Title == "Wood Logs · Max stack");
+        // the raw view's sentence is the line between the two mods, not the one about the value from before Kiln
+        Assert.Contains("stack-plus sets 500 over big-stacks", rec.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANativeConflictLineListsTheRecordEvenWithOneMod()
+    {
+        // an exclusive edit refused the later one: only one mod's change applied, and the registry's line says two met
+        var rec = Assert.Single(ConflictsModel.Read(ArchiveReport, MoreNames)!, x => x.Raw == "items[game:glass].maxStack");
+        Assert.Equal(["Stack Plus"], rec.Mods);
+        Assert.Equal(1, rec.ModChanges);
+        Assert.Equal("An EML mod's start-up pass (Kiln could not tell which one)", rec.Changes[0].Who);
+        Assert.True(rec.Changes[0].BeforeKiln);
+        Assert.StartsWith("Conflict (exclusive)", rec.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStandInIsNamedByItsPackage()
+    {
+        // a stand-in in a listed record: the package it stands in for (replay[]'s who), never the replay id or its hash
+        var r = ConflictsModel.Read("""
+            { "format": 1, "fields": [ { "registry": "items", "id": "game:sand", "field": "maxStack", "displayName": "Sand", "result": 300,
+              "winner": "stack-plus",
+              "writers": [ { "kind": "registry", "mod": "replay.sf.big_sand-1a2b3c4d", "standIn": true, "value": 150 },
+                           { "kind": "registry", "mod": "big-stacks", "value": 250 }, { "kind": "registry", "mod": "stack-plus", "value": 300 } ] },
+              { "registry": "items", "id": "game:mud", "field": "maxStack", "displayName": "Mud", "result": 300, "winner": "stack-plus",
+              "writers": [ { "kind": "registry", "mod": "replay.eml.mud_pack", "standIn": true, "value": 150 },
+                           { "kind": "registry", "mod": "big-stacks", "value": 250 }, { "kind": "registry", "mod": "stack-plus", "value": 300 } ] } ],
+              "conflicts": [],
+              "replay": [ { "who": "shroudforge:Big_Sand", "mod": "replay.sf.big_sand-1a2b3c4d", "state": "replayed", "optIn": true, "fields": 1, "text": "" } ] }
+            """, MoreNames)!;
+        Assert.Equal(2, r.Count);
+        Assert.Equal("Big sand (ShroudForge)", r[0].Changes[0].Who);
+        Assert.Equal("replay.sf.big_sand-1a2b3c4d", r[0].Changes[0].WhoId);
+        Assert.True(r[0].Changes[0].BeforeKiln);
+        Assert.Equal("Mud pack (EML)", r[1].Changes[0].Who);  // no replay[] row: the id's own form
+        Assert.Equal("Stack Plus  ·  Big Stacks", r[0].ModsLine);
+    }
+
+    [Fact]
+    public void AnUnnamedStartUpPassReadsAsASentence()
+    {
+        Assert.Equal("A ShroudForge mod's start-up pass (Kiln could not tell which one)", ConflictsModel.Name("shroudforge-hosted:unattributed", Names));
+        Assert.Equal("An EML mod's start-up pass (Kiln could not tell which one)", ConflictsModel.Name("kiln-eml:unattributed", Names));
+        Assert.Equal("A start-up pass of a mod for EMF (Kiln could not tell which one)", ConflictsModel.Name("emf:unattributed", Names));
+        Assert.Equal("Loot tweaks (ShroudForge)", ConflictsModel.Name("shroudforge-hosted:Loot_Tweaks", Names));
+        Assert.DoesNotContain("nattributed", ConflictsModel.Name("kiln-other-hosted:unattributed", Names), StringComparison.Ordinal);
+    }
+
+    // dev.32 R2d (report.cpp): a raw map key's own chain is a field row with "rawMap": true and the key as its field; a named
+    // field one writer named by a key carries the key on that writer and on its conflict line ("rawMap": "configs.0x...")
+    private const string RawMapReport = """
+    {
+      "format": 1,
+      "fields": [
+        { "registry": "buffs", "id": "game:buff_burn", "field": "configs.0x765574f2", "rawMap": true, "displayName": "Burning",
+          "applies": "now", "result": 3, "winner": "stack-plus",
+          "writers": [ { "kind": "registry", "mod": "big-stacks", "value": 2 }, { "kind": "registry", "mod": "stack-plus", "value": 3 } ] },
+        { "registry": "buffs", "id": "game:buff_frost", "field": "configs.0x33333333", "rawMap": true, "result": "0xfe2ff8bc",
+          "writers": [ { "kind": "registry", "mod": "big-stacks", "value": 1 }, { "kind": "registry", "mod": "stack-plus", "value": "0xfe2ff8bc" } ] },
+        { "registry": "buffs", "id": "game:buff_burn", "field": "magnitude", "displayName": "Burning", "result": 5, "winner": "stack-plus",
+          "writers": [ { "kind": "registry", "mod": "big-stacks", "value": 4 },
+                       { "kind": "registry", "mod": "stack-plus", "rawMap": "configs.0xfe2ff8bc", "value": 5 } ] }
+      ],
+      "conflicts": [
+        { "field": "buffs[game:buff_burn].configs.0x765574f2", "kind": "overridden", "winner": "stack-plus", "loser": "big-stacks",
+          "certainty": "certain", "text": "buffs[game:buff_burn].configs.0x765574f2: stack-plus sets 3 over big-stacks's 2 (the later one wins)" },
+        { "field": "buffs[game:buff_burn].magnitude", "kind": "overridden", "winner": "stack-plus", "loser": "big-stacks", "certainty": "certain",
+          "rawMap": "configs.0xfe2ff8bc", "text": "buffs[game:buff_burn].magnitude and configs.0xfe2ff8bc are one place: stack-plus wins" }
+      ]
+    }
+    """;
+
+    private static readonly System.Text.RegularExpressions.Regex HexKey = new(@"0x[\da-fA-F]{6,}");
+
+    [Fact]
+    public void ARawMapKeyReadsInWordsAndItsKeyOnlyInTheRawView()
+    {
+        var r = ConflictsModel.Read(RawMapReport, Names)!;
+        Assert.Equal(3, r.Count);
+        // the entry's name and the key in words; the record's place keeps the key for the raw-ID view
+        Assert.Equal("Burning · Unnamed entry of Configs", r[0].Title);
+        Assert.Equal("buffs[game:buff_burn].configs.0x765574f2", r[0].Raw);
+        Assert.Contains("0x765574f2", r[0].Detail, StringComparison.Ordinal);
+        Assert.Equal("Buff frost · Unnamed entry of Configs", r[1].Title);  // no display name: the id in words
+        Assert.Equal("Buffs", r[1].Area);
+        Assert.Equal("Burning · Magnitude", r[2].Title);
+        // nothing the page shows outside the raw view names a key: the card, the history, the value, the reason
+        foreach (var rec in r)
+        {
+            string[] shown = [rec.Area, rec.Title, rec.ModsLine, rec.Result, rec.Why, .. rec.Changes.SelectMany(c => new[] { c.Who, c.Value })];
+            Assert.All(shown, s => Assert.DoesNotMatch(HexKey, s));
+        }
+    }
+
+    [Fact]
+    public void AKeyReadsInWordsWhereverItIsAField()
+    {
+        Assert.Equal("Unnamed entry of Configs", ConflictsModel.FieldWords("configs.0x765574F2"));
+        Assert.Equal("Unnamed entry of Stats · configs", ConflictsModel.FieldWords("stats.configs.0x765574f2"));
+        Assert.Equal("Altars per flame level", ConflictsModel.FieldWords("altarsPerFlameLevel"));
+        // a live row with a key (no "rawMap" there): in words too
+        var live = ConflictsModel.Read("""
+            { "format": 1, "fields": [], "instance": [ { "registry": "buffs", "field": "configs.0x765574f2", "writers": [ { "who": "regen" }, { "who": "god-mode" } ] } ] }
+            """, Names)!;
+        Assert.Equal("Unnamed entry of Configs", Assert.Single(live).Title);
+    }
+
     [Fact]
     public void NotAReportIsNull() => Assert.Null(ConflictsModel.Read("not json", Names));
 
@@ -675,6 +888,13 @@ public sealed class ConflictsModelTests
         Assert.Equal("1, 2, 3", V("[1, 2, 3]"));
         Assert.Contains("21", V("[32, 33, 35, 37, 39, 41, 42, 43, 44, 45, 46, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47]"), StringComparison.Ordinal);
         Assert.Equal("2 fields", V("""{"a": 1, "b": 2}"""));
+        // a reference's value names an entry: its name in words, never the Kiln id (that is the raw view's); a hex value is hidden
+        Assert.Equal("Workbench", V("\"game:workbench\""));
+        Assert.Equal("Wood logs, Stone", V("""["game:wood_logs", "big-stacks:stone"]"""));
+        Assert.Equal("BuffStackType_Add", V("\"BuffStackType_Add\""));
+        Assert.Equal("12:30", V("\"12:30\""));
+        Assert.Equal("Note: kept", V("\"Note: kept\""));
+        Assert.DoesNotContain("fe2ff8bc", V("\"0xfe2ff8bc\""), StringComparison.Ordinal);
     }
 }
 

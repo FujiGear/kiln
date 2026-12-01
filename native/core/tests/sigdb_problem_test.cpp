@@ -5,6 +5,7 @@
 #define __try try
 #define __except(x) catch (...)
 #endif
+#include <algorithm>
 #define main sigdisk_helpers_main
 #include "sigdisk_test.cpp"
 #undef main
@@ -67,6 +68,8 @@ Problem problem(std::string_view feature) {
     return p;
 }
 
+void core_qualification(const std::filesystem::path& dir);
+
 void core_features(const std::filesystem::path& dir) {
     Loaded x;
     const auto a = dir / "problem-a.json", b = dir / "problem-b.json";
@@ -119,6 +122,89 @@ void core_features(const std::filesystem::path& dir) {
     CHECK(sigdb::feature_problem("f.broken", nullptr, nullptr, nullptr), "problem: every out pointer is optional");
     std::filesystem::remove(a);
     std::filesystem::remove(b);
+    sigdb::g_core = sigdb::Resolver();
+    core_qualification(dir);
+}
+
+// sigdb::qualified (since 0.2.0-dev.32.6): a feature's measured-build qualification is data in its definition: the
+// builds (exe SHA-256) it was measured on, each with its constants' measured values. The running exe must be one of
+// them and each value must be the resolved one; a missing or malformed qualification qualifies nothing, never a load
+// error; signatures alone (the feature resolving) never qualify a build.
+// Runs inside core_features' Loaded (the code view is made once per process).
+void core_qualification(const std::filesystem::path& dir) {
+    const std::string mine(64, 'a'), other(64, 'b');
+    kiln::test_image.sha256 = mine;
+    const auto a = dir / "qualified-a.json";
+    const std::string text = R"({"format":1,
+      "symbols":{"tail":{"find":[{"pattern":"8B 81 {field:d32} C3"}]}},
+      "features":{
+        "q.ok":{"symbols":["tail"],"constants":["field"],"qualification":{"side":"server","level":"static",
+          "builds":[{"exe_sha256":")" + other + R"(","steam_build":2,"constants":{"field":4}},
+                    {"exe_sha256":")" + mine + R"(","steam_build":1,"constants":{"field":4660}}]}},
+        "q.value":{"symbols":["tail"],"constants":["field"],"qualification":{"builds":[
+          {"exe_sha256":")" + mine + R"(","steam_build":1,"constants":{"field":4661}}]}},
+        "q.unresolved":{"symbols":["tail"],"qualification":{"builds":[
+          {"exe_sha256":")" + mine + R"(","constants":{"nothere":1}}]}},
+        "q.other":{"symbols":["tail"],"qualification":{"builds":[{"exe_sha256":")" + other + R"(","steam_build":27054636},
+          {"exe_sha256":")" + other.substr(0, 63) + R"(c","steam_build":26430625}]}},
+        "q.single":{"symbols":["tail"],"qualification":{"side":"client","exe_sha256":")" + mine + R"(","steam_build":1}},
+        "q.none":{"symbols":["tail"]},
+        "q.malformed":{"symbols":["tail"],"qualification":{"builds":[{"exe_sha256":")" + mine + R"(","constants":{"field":"0x1234"}}]}},
+        "q.badsha":{"symbols":["tail"],"qualification":{"builds":[{"exe_sha256":")" + std::string(64, 'A') + R"("}]}},
+        "q.notlist":{"symbols":["tail"],"qualification":{"builds":{"exe_sha256":")" + mine + R"("}}}
+      }})";
+    write(a, text.c_str());
+    sigdb::g_core = sigdb::Resolver();
+    CHECK(sigdb::g_core.load(a, ""), "qualified: definitions with qualifications load (a malformed one is no load error)");
+    sigdb::g_core.resolve();
+    std::string why = "unset";
+    CHECK(sigdb::feature("q.ok") && sigdb::qualified("q.ok", &why) && why == "unset",
+          "qualified: the running exe is a measured build and its constant resolved to the measured value");
+    CHECK(sigdb::feature("q.value") && !sigdb::qualified("q.value", &why) &&
+              why == "field is 0x1234, not the 0x1235 measured on this build",
+          "qualified: a constant that resolved to another value than this build's measured one (%s)", why.c_str());
+    CHECK(!sigdb::qualified("q.unresolved", &why) && why == "nothere did not resolve",
+          "qualified: a measured constant that did not resolve (%s)", why.c_str());
+    CHECK(sigdb::feature("q.other") && !sigdb::qualified("q.other", &why) &&
+              why == "q.other is measured on game builds 27054636, 26430625 only; this game is another build",
+          "qualified: signatures alone never qualify another build (%s)", why.c_str());
+    CHECK(sigdb::qualified("q.single", &why), "qualified: the one-build form (exe_sha256, no measured values)");
+    CHECK(sigdb::feature("q.none") && !sigdb::qualified("q.none", &why) && why == "q.none names no build it was measured on",
+          "qualified: a feature without a qualification is not qualified (%s)", why.c_str());
+    for (const char* f : {"q.malformed", "q.badsha", "q.notlist"}) {
+        CHECK(sigdb::feature(f) && !sigdb::qualified(f, &why) && why == std::string(f) + "'s measured-build qualification is malformed",
+              "qualified: %s qualifies no build (%s)", f, why.c_str());
+    }
+    CHECK(!sigdb::qualified("no.such.feature", &why) && why == "no.such.feature is not defined",
+          "qualified: an unknown feature (%s)", why.c_str());
+    CHECK(!sigdb::qualified("q.value", nullptr) && sigdb::qualified("q.ok", nullptr), "qualified: why is optional");
+    // the name a service asks through KilnApi.feature: on, not held and qualified
+    CHECK(sigdb::feature("qualified/q.ok") && !sigdb::feature("qualified/q.value") && !sigdb::feature("qualified/q.other") &&
+              !sigdb::feature("qualified/q.none") && !sigdb::feature("qualified/no.such.feature") &&
+              !sigdb::feature("qualified/qualified/q.ok") && !sigdb::feature("qualified/"),
+          "qualified: feature(qualified/<feature>) is the feature on and qualified");
+    const auto listed = sigdb::features();
+    CHECK(std::find(listed.begin(), listed.end(), "qualified/q.ok") == listed.end(),
+          "qualified: qualified/<feature> is no feature of its own (not listed)");
+    sigdb::set_holds({{"q.ok", "test", false}});
+    CHECK(!sigdb::feature("qualified/q.ok") && sigdb::qualified("q.ok", nullptr),
+          "qualified: a held feature is off under qualified/ too (the qualification itself is data, unchanged)");
+    sigdb::set_holds({});
+    kiln::test_image.sha256 = other;
+    CHECK(!sigdb::qualified("q.ok", &why) && why == "field is 0x1234, not the 0x4 measured on this build",
+          "qualified: each build's own values, never another build's (%s)", why.c_str());
+    kiln::test_image.sha256 = mine;
+    // unresolved: a qualified build whose feature did not resolve stays off
+    const auto u = dir / "qualified-u.json";
+    write(u, (R"({"format":1,"symbols":{"gone":{"find":[{"pattern":"0F 0B 0F 0B"}]}},"features":{"q.gone":{"symbols":["gone"],
+      "qualification":{"builds":[{"exe_sha256":")" + mine + R"("}]}}}})").c_str());
+    sigdb::g_core = sigdb::Resolver();
+    CHECK(sigdb::g_core.load(u, ""), "qualified: second definitions load");
+    sigdb::g_core.resolve();
+    CHECK(sigdb::qualified("q.gone", nullptr) && !sigdb::feature("qualified/q.gone"),
+          "qualified: qualified/<feature> is off when the feature did not resolve on a measured build");
+    std::filesystem::remove(u);
+    std::filesystem::remove(a);
     sigdb::g_core = sigdb::Resolver();
 }
 

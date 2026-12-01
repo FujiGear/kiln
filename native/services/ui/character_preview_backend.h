@@ -97,7 +97,7 @@ struct Bridge {
 // ui.character_preview in kiln.caps, from what kiln-ui knows (character_preview.cpp reports it).
 struct CapabilityInput {
     bool client = true;           // a game client (kiln-ui answers for this process)
-    const char* build_problem = nullptr;  // non-null: executable identity is absent or not the measured client
+    const char* build_problem = nullptr;  // non-null: executable identity is absent or not a measured client build
     bool sites = false;           // ui.character_preview_backend resolved: every preview and bridge name of this build
     const char* sites_why = "";   // its row's reason when not
     bool installed = false;       // the backend and its four hooks went in

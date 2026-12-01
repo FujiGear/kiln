@@ -44,6 +44,9 @@ pub type TaskId = String;
 pub const NAMES: &[&str] = &[
     "snapshot_status",
     "snapshot_continue",
+    "launcher_peer_show",
+    "launcher_peer_close",
+    "launcher_peer_retry",
     "app_info",
     "app_settings_get",
     "app_settings_set",
@@ -230,6 +233,8 @@ pub const NAMES: &[&str] = &[
     "engine_status",
     "engine_own_folders",
     "engine_adopt_folder",
+    "engine_config_default",
+    "engine_config_restore",
     "eml_backup",
     "eml_restore",
     "eml_data_plan",

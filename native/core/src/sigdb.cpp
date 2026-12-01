@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -54,10 +55,57 @@ struct ConstDef {
     int min_votes = 1;
 };
 
+// One build of a feature's measured-build qualification (sigdb.h qualified): the exe it was measured on and the values
+// its constants were measured at there.
+struct QualBuild {
+    std::string sha256;  // lower-case hex
+    int64_t steam_build = 0;
+    std::vector<std::pair<std::string, int64_t>> constants;
+};
+
 struct FeatureDef {
     std::string name;
     std::vector<std::string> symbols, constants;
+    bool has_qualification = false;  // the definition has a "qualification" (a malformed one qualifies no build)
+    std::vector<QualBuild> qualification;
 };
+
+// A feature's "qualification" (sigdb.h qualified): "builds": [{"exe_sha256", "steam_build", "constants": {name:
+// value}}], or one "exe_sha256" (+ "steam_build") without measured values. Never a load error: what is not as written
+// qualifies nothing (the safe side), so one bad entry cannot take every other definition down.
+std::vector<QualBuild> parse_qualification(const json& q) {
+    std::vector<QualBuild> out;
+    auto sha_ok = [](const json& v) {
+        if (!v.is_string() || v.get_ref<const std::string&>().size() != 64) return false;
+        for (char ch : v.get_ref<const std::string&>())
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+        return true;
+    };
+    auto one = [&](const json& b) -> bool {
+        if (!b.is_object() || !b.contains("exe_sha256") || !sha_ok(b["exe_sha256"])) return false;
+        QualBuild qb;
+        qb.sha256 = b["exe_sha256"].get<std::string>();
+        if (b.contains("steam_build") && b["steam_build"].is_number_integer()) qb.steam_build = b["steam_build"].get<int64_t>();
+        if (b.contains("constants")) {
+            if (!b["constants"].is_object()) return false;
+            for (auto& [n, v] : b["constants"].items()) {
+                if (!v.is_number_integer()) return false;
+                qb.constants.emplace_back(n, v.get<int64_t>());
+            }
+        }
+        out.push_back(std::move(qb));
+        return true;
+    };
+    if (!q.is_object()) return {};
+    if (q.contains("builds")) {
+        if (!q["builds"].is_array()) return {};
+        for (const json& b : q["builds"])
+            if (!one(b)) return {};
+    } else if (!one(q)) {
+        return {};
+    }
+    return out;
+}
 
 struct Resolved {
     bool ok = false;
@@ -539,6 +587,10 @@ public:
                 def.name = name;
                 if (f.contains("symbols")) def.symbols = f["symbols"].get<std::vector<std::string>>();
                 if (f.contains("constants")) def.constants = f["constants"].get<std::vector<std::string>>();
+                if (f.contains("qualification")) {
+                    def.has_qualification = true;
+                    def.qualification = parse_qualification(f["qualification"]);
+                }
                 features_.push_back(std::move(def));
             }
         }
@@ -794,9 +846,80 @@ public:
         return it == sigs_.end() ? nullptr : &it->second;
     }
     bool feature(std::string_view name) const {
+        if (!held_.empty() && held_.find(name) != held_.end()) return false;  // the build record holds it (set_holds)
         if (const SigDef* d = sig_feature(name)) return d->status == SigStatus::Match;
+        // "qualified/<feature>" (sigdb.h): the feature is on and the running build is one it was measured on
+        if (name.substr(0, kQualifiedFeature.size()) == kQualifiedFeature) {
+            const std::string_view base = name.substr(kQualifiedFeature.size());
+            return base.substr(0, kQualifiedFeature.size()) != kQualifiedFeature && feature(base) && qualified(base, nullptr);
+        }
         auto it = feature_ok_.find(std::string(name));
         return it != feature_ok_.end() && it->second;
+    }
+    // A feature of these definitions: one of their features, or "sig/<symbol>" of a described symbol.
+    bool defines_feature(std::string_view name) const {
+        if (sig_feature(name)) return true;
+        return std::any_of(features_.begin(), features_.end(), [&](const FeatureDef& f) { return f.name == name; });
+    }
+    // The build record's holds (sigdb.h set_holds): feature -> reason. Set once at boot, before any reader.
+    std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) {
+        held_.clear();
+        std::vector<BuildHold> applied;
+        for (const BuildHold& h : holds) {
+            if (!defines_feature(h.name)) {
+                if (!h.capability)
+                    KLOG_W("hold: the build record holds feature %s, which is no feature of this side's definitions; "
+                           "ignored", h.name.c_str());
+                continue;
+            }
+            if (!held_.emplace(h.name, h.reason).second) continue;  // build_holds names each once; the first stays
+            if (h.capability)
+                KLOG_W("hold: the build record holds capability %s, which is a sigdb feature; held as a feature",
+                       h.name.c_str());
+            applied.push_back({h.name, h.reason, false});
+        }
+        return applied;
+    }
+    bool held(std::string_view name, std::string* reason) const {
+        const auto it = held_.find(name);
+        if (it == held_.end()) return false;
+        if (reason) *reason = it->second;
+        return true;
+    }
+    // The measured-build qualification of a feature (sigdb.h qualified). A feature defined twice is judged by its last
+    // definition, as resolve() does.
+    bool qualified(std::string_view feature, std::string* why) const {
+        const FeatureDef* def = nullptr;
+        for (const FeatureDef& f : features_)
+            if (f.name == feature) def = &f;
+        auto no = [&](std::string text) {
+            if (why) *why = std::move(text);
+            return false;
+        };
+        if (!def) return no(std::string(feature) + " is not defined");
+        if (!def->has_qualification) return no(std::string(feature) + " names no build it was measured on");
+        if (def->qualification.empty()) return no(std::string(feature) + "'s measured-build qualification is malformed");
+        const QualBuild* b = nullptr;
+        std::string builds;
+        for (const QualBuild& q : def->qualification) {
+            if (q.sha256 == image().sha256) b = &q;
+            builds += (builds.empty() ? "" : ", ") +
+                      (q.steam_build ? std::to_string(q.steam_build) : q.sha256.substr(0, 8));
+        }
+        if (!b)
+            return no(std::string(feature) + " is measured on game build" + (def->qualification.size() > 1 ? "s " : " ") +
+                      builds + " only; this game is another build");
+        for (const auto& [n, want] : b->constants) {
+            int64_t got = 0;
+            if (!constant(n, &got)) return no(n + " did not resolve");
+            if (got != want) {
+                char text[64];
+                std::snprintf(text, sizeof text, " is %#llx, not the %#llx measured on this build",
+                              static_cast<unsigned long long>(got), static_cast<unsigned long long>(want));
+                return no(n + text);
+            }
+        }
+        return true;
     }
     std::vector<std::string> feature_names() const {
         std::vector<std::string> v;
@@ -807,9 +930,10 @@ public:
     std::vector<std::string> failed_features() const {
         std::vector<std::string> v;
         for (auto& [n, ok] : feature_ok_)
-            if (!ok) v.push_back(n);
+            if (!ok || held_.count(n)) v.push_back(n);
         for (auto& [n, d] : sigs_)
-            if (d.status != SigStatus::Match) v.push_back(std::string(kSigFeature) + n);
+            if (d.status != SigStatus::Match || held_.count(std::string(kSigFeature) + n))
+                v.push_back(std::string(kSigFeature) + n);
         return v;
     }
     double ms() const { return ms_; }
@@ -908,6 +1032,9 @@ public:
             doc["constants"][n] = j;
         }
         for (auto& [n, ok] : feature_ok_) doc["features"][n] = ok;
+        // the build record's holds (set_holds): "features" above stay what resolved (build_record.py collect compares
+        // them with the offline resolve); what the record keeps off is here, with its reason
+        for (auto& [n, why] : held_) doc["held"][n] = why;
         for (auto& [n, d] : sigs_) {
             json j;
             j["status"] = sig_status_name(d.status);
@@ -972,6 +1099,7 @@ public:
 
 private:
     static constexpr std::string_view kSigFeature = "sig/";
+    static constexpr std::string_view kQualifiedFeature = "qualified/";
     const Resolver* parent_;
     std::map<std::string, SigDef> sigs_;
     hooks::fp::Structs structs_;
@@ -981,6 +1109,7 @@ private:
     std::map<std::string, Resolved> symbols_;
     std::map<std::string, Resolved> constants_;
     std::map<std::string, bool> feature_ok_;
+    std::map<std::string, std::string, std::less<>> held_;  // the build record's holds: feature -> reason (set_holds)
     // Captures keyed by strategy tag ("name.find[i]"), overwritten on re-evaluation so a strategy never votes twice.
     struct Capture {
         std::string name;
@@ -1237,6 +1366,9 @@ std::vector<std::string> failed_features() { return g_core.failed_features(); }
 bool feature_problem(std::string_view feature, std::string* name, std::string* text, bool* is_constant) {
     return g_core.feature_problem(feature, name, text, is_constant);
 }
+std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) { return g_core.set_holds(holds); }
+bool held(std::string_view feature, std::string* reason) { return g_core.held(feature, reason); }
+bool qualified(std::string_view feature, std::string* why) { return g_core.qualified(feature, why); }
 double resolve_ms() { return g_ms; }
 void write_report(const std::filesystem::path& file) { g_core.write_report(file); }
 

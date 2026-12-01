@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Static qualification of kiln.preview's future engine sites; never launch or modify either executable.
+"""Static qualification of kiln.preview's engine sites, per client build; never launch or modify either executable.
 
 python3 -I native/services/ui/tests/character_preview_sigdb_test.py --client <client.exe> --server <server.exe>
+The client is one of the measured builds (BUILDS: 26430625, 27054636), the server any dedicated server copy (SERVERS).
+Every address, offset and instruction below was measured on that client build; the feature's sigdb qualification names
+exactly these builds and the values measured on each (test_measured_build_qualification), which is what kiln.preview
+installs on (KilnApi.feature("qualified/ui.character_preview_backend")).
 Requires Capstone. Mutations replace an in-memory PE image only. GUID-data mutations are checked by the static data
 assertions, not by pretending that sigdb's .text scanner reads .rdata. Calls are decoded, never executed.
 """
@@ -27,11 +31,20 @@ from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "ui.character_preview_backend"
+# Layout offsets client 27054636 moved (fields of G38UiPlayData +8, the client +0x3610, the UI bundle +0x5a0, the
+# application +0x640, the backend +0x18, its Vulkan state +0x68) that the guards capture at one instruction only: no
+# longer one fixed number (it would refuse the other build), so a changed byte there is followed, not refused. Every
+# other captured layout value is fixed or captured at two places, and a changed byte turns the feature off.
+FOLLOWED = {"preview/client.time", "preview/client.time_prev", "preview/bundle.full", "preview/play.hair_color",
+            "preview/play.beard_color", "preview/app.options", "preview/backend.vulkan", "preview/vulkan.dispatch",
+            "preview/vulkan.device"}
 PREFIX = "preview/"
-SHA = {
-    "client": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-    "server": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
-}
+CLIENT_26430625 = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"
+CLIENT_27054636 = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"
+# Only used to show that no client definition resolves on a server: any of these dedicated server copies.
+SERVERS = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": 26430253,
+           "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": 27054986}
+# ---- client 26430625 (5d9ef2f1): the tables below; another build's differences are in BUILDS (after the tables). ----
 ENTRIES = {
     "Factory": 0x241CC0, "Destroy": 0x242440, "Update": 0x243ED0, "Render": 0x243100,
     "EquipmentSelection": 0x384420, "AppearancePrefix": 0x12210C0,
@@ -399,6 +412,243 @@ ITERATOR_STORE_GOLDEN = {
     0x289: ("add", "qword ptr [r10 - 0x18], rax"), 0x28D: ("add", "qword ptr [r10], r8"),
     0x2B6: ("movdqu", "xmmword ptr [r10 - 0x10], xmm1"), 0x2C9: ("inc", "dword ptr [r9 + 8]"),
 }
+# Other addresses the checks below read (client 26430625): the producer's memset and common iterator, the prefix
+# initializer, the shared HUD-screen predicate, the unreferenced duplicate teardown state and the third Destroy caller
+# (another owner's preview), ClientCreate's state table, createTextureView's thunk (vtable +0x58), the case tables of
+# the format, texture-type, sample-count and layout converters, the cube test and the render-graph owner's creation.
+AT = {"Memset": 0x13CAD40, "Iterator": 0x9C2780, "PrefixInit": 0x45ACF0, "Predicate": 0x12219F0,
+      "DestroyDuplicate": 0x84E8B0, "DestroyOther": 0x858401, "ClientCreateCases": 0x84C328, "CreateTextureView": 0xFE4C00,
+      "FormatCases": 0xFF8450, "TextureTypeCases": 0xFE4B30, "IsCube": 0x8A1C40, "SampleIndex": 0xFF5C60,
+      "SampleCases": 0xFF5C40, "LayoutTranslate": 0xFF4D20, "LayoutCases": 0xFF4E08, "OwnerCreate": 0x102B890}
+# Values the checks compare with (client 26430625): the captured layout constants, the stock description's frame offset
+# (D = rbp + 0x2f0), Factory's size, the vtable slots of the Vulkan frame submission and of the frame begin, and
+# Allocate's error-path constant load.
+VALUES = {
+    "layout": {"bundle.full": 0xD168, "resources.scene": 0x8D0, "resources.post": 0x910, "frame.context.disp8": 0xC8,
+               "target.usage": 0x4C, "render.layout": 7, "options.valid": 0x8D0, "play.prefix": 0x8C0,
+               "play.prefix_bytes": 0x840, "play.prefix_mask": 0x112C, "play.selection_mask": 0x1130, "play.setup": 0x1100,
+               "play.hair_color": 0x1114, "play.beard_color": 0x1118},
+    "description.frame": 0x2F0, "factory.size": 0x501, "vtable.submit": (0x158, 0x1010FD0), "vtable.begin": (0x148, 0xFC8A50),
+    "allocate.error_load": ("movups", "xmm0, xmmword ptr [rip + 0xda0676]"),
+}
+# r167c section 3 (the overlay's sampling): the graphics queue index is copied into the present queue index; the submit
+# picks the graphics queue and calls vkQueueSubmit (dispatch +0xb8), signalling the frame's presentation semaphores
+# (frame +0xd88 records of 0x20 bytes, the semaphore at +8); the present waits on those same semaphores and presents on
+# the present queue (vkQueuePresentKHR, dispatch +0x5a0); the targets' images are exclusive (no queue sharing).
+QUEUE = {
+    0xFD89ED: ("mov", "eax, dword ptr [rdi + 0x15b8]"), 0xFD8A02: ("mov", "dword ptr [rdi + 0x15c4], eax"),
+    0x100664C: ("mov", "edi, dword ptr [rdx + rax*4 + 0xe28]"), 0x10066AD: ("call", "r10"),
+    0x10063FE: ("mov", "rdi, qword ptr [rsi + 0xd88]"), 0x1006405: ("mov", "r14, qword ptr [rsi + 0xd90]"),
+    0x1006431: ("mov", "rax, qword ptr [rdi + 8]"),
+    0xFEE550: ("mov", "r15, qword ptr [r13 + 0xd88]"), 0xFEE584: ("mov", "rcx, qword ptr [r15 + r14 + 8]"),
+    0xFEE78B: ("mov", "edi, dword ptr [rax + 0xe34]"), 0xFEE7AA: ("call", "rax"),
+    0xFE47FD: ("mov", "qword ptr [rbp - 0x14], r14"),  # sharing mode/count = zero
+    0xFE482F: ("je", "0x140fe4855"),
+}
+# kpreview::kFramesInFlight (r167c section 3): the Vulkan backend's init asks for 2 engine frames (config +0x30), the
+# allocation keeps that count at frames +0x48; the frame begin (vtable slot) picks counter % count and first waits on
+# the frame-completion timeline (vkWaitSemaphores, dispatch +0x1a0) of that slot's previous use; the application frame
+# begins a frame (+0x5b0), records (+0x891, RecordFrame's path) and submits (+0xa87) in one call, and the submit's
+# backend frame work presents.
+FRAMES = {
+    0xFD1441: ("mov", "dword ptr [rbp - 0x40], 2"), 0xFD1448: ("call", "0x140fd22c0"),
+    0xFD2325: ("mov", "esi, dword ptr [rdx + 0x30]"), 0xFD233F: ("imul", "rdx, rsi, 0x5ee8"),
+    0xFD235C: ("lea", "rbx, [rdi + 0x48]"), 0xFD2364: ("mov", "qword ptr [rbx], rsi"),
+    0xFC8A9C: ("mov", "eax, dword ptr [r14 + 0x1628]"), 0xFC8AA3: ("lea", "rcx, [r14 + 0x15d8]"),
+    0xFC8AAC: ("div", "qword ptr [r14 + 0x1620]"), 0xFC8AB3: ("imul", "rbx, rdx, 0x5ee8"),
+    0xFC8AD2: ("call", "0x14101d280"),
+    0x101D2C2: ("lea", "rax, [r13 + 0xa0]"), 0x101D2F2: ("mov", "r9, qword ptr [rax + 0x1a0]"), 0x101D2F9: ("call", "r9"),
+    0x90E650: ("call", "0x140903260"), 0x9032BE: ("call", "0x140fc91c0"), 0xFC91D8: ("call", "qword ptr [rax + 0x148]"),
+    0x90E931: ("call", "r8"), 0x90EB27: ("call", "0x1410110c0"), 0x10111DD: ("call", "qword ptr [rax + 0x158]"),
+    0x101100E: ("call", "0x140fedb30"), 0xFEE3AA: ("call", "0x1410059f0"),
+}
+
+# ---- client 27054636 (9dc2f50d): what differs from 26430625's tables above; every other fact holds there unchanged ----
+# Instruction and call tables: function -> {26430625 offset: (this build's offset, fact)}. Measured statically on this
+# exe: the play data's fields moved by 8, the client by 0x3610, the UI bundle by 0x5a0, the application by 0x640, the
+# Vulkan backend's state by 0x18 and its device fields by 0x68 (all captured per build in sigdb); the stock description's
+# frame by 0x20; Factory's inner-renderer defaults grew by 0x10 bytes (its config reads unchanged); ViewConfig keeps the
+# screen in RDI; RenderGraphOwner reads +0xe48; the backend's vtable gained three slots before the frame begin (+0x160)
+# and the submission (+0x170); the present's wait list is the frame's inline array (+0xd48, count byte +0x1548).
+DELTA_27054636 = {
+    "steam": 27054636,
+    "entries": {"Factory": 0x244150, "Destroy": 0x2448E0, "Update": 0x246370, "Render": 0x2455A0,
+                "EquipmentSelection": 0x388BA0, "AppearancePrefix": 0x124FF90, "ImageAllocate": 0x10530B0,
+                "ImageRelease": 0x1055190, "RenderGraphOwner": 0x90E200, "ImageFormat": 0x90AF00, "RecordFrame": 0x867ED0,
+                "RecordHook": 0x8684BF, "FrameFinalize": 0x10BA90, "LocalProducer": 0x38D6B0, "StockTarget": 0x85EB50,
+                "Description": 0xBB7CB0, "ViewConfig": 0xB79660, "PredicateResult": 0x38D747, "ClientCreate": 0x852040,
+                "ClientTeardown": 0x854630, "TeardownHook": 0x854B16, "VulkanCreateTexture": 0x10086C0,
+                "VulkanBackendInit": 0xFE61F0},
+    "captured": {"SelectionTarget": 0x388BA0, "DegreesToRadians": 0x14054D8, "UiContext": 0x287A4C8,
+                 "AnimationGuidText": 0x1DC73A0, "HashGuidText": 0x1DC73C8, "Gender0Guid": 0x1DC6340,
+                 "Gender1Guid": 0x1DC6330, "FactorySize": 0x1DA3F88, "ImagePending": 0x1057980, "ImageSize": 0x10570C0,
+                 "InnerRender": 0xF7EB0, "ImageFormatOf": 0x1056F60, "TextureCreate": 0x1009280,
+                 "BackendCreateTexture": 0x1008CF0, "VkFormatOf": 0x101D3A0, "VulkanBackendVtable": 0x1E02C50},
+    "static_only": {"TextureOf": 0x1056D40, "VulkanBackendCreate": 0x100A0F0, "DeviceFunctions": 0x101FCD0,
+                    "CreateTextureThunk": 0x10086B0, "TextureDestroy": 0x1011170},
+    "instructions": {
+        "Factory": {0x2F3: (0x303, ("cmp", "byte ptr [rdi + 0x28], 0")), 0x329: (0x339, ("mov", "rax, qword ptr [rdi + 0x20]")),
+                    0x332: (0x342, ("mov", "rdx, qword ptr [rdi + 8]")), 0x4C7: (0x4D7, ("mov", "qword ptr [r12 + 8], r14")),
+                    0x4D3: (0x4E3, ("mov", "byte ptr [r12], 0")), 0x4E0: (0x4F0, ("mov", "dword ptr [r12 + 4], ebx")),
+                    0x4E9: (0x4F9, ("mov", "rax, r12"))},
+        "RenderGraphOwner": {0: (0, ("mov", "rax, qword ptr [rcx + 0xe48]"))},
+        "RecordFrame": {0x3E8: (0x3E8, ("mov", "r8, qword ptr [rbx + 0x480ad8]")),
+                        0x3F9: (0x3F9, ("mov", "rdx, qword ptr [rbx + 0x480ae0]"))},
+        "ViewConfig": {0x21F: (0x21C, ("movsd", "xmm2, qword ptr [rcx + 0xd708]"))},
+    },
+    "calls": {
+        "Destroy": {0x2E: (0x2E, 0x244A10), 0x48: (0x48, 0x246370), 0x51: (0x51, 0xF6D90)},
+        "Render": {0x6E3: (0x6E3, 0xF7EB0)}, "AppearancePrefix": {0x7C: (0x7C, 0x460810)},
+        "RecordFrame": {0x7C: (0x7C, 0xFF620), 0x44A: (0x44A, 0x246370), 0x474: (0x474, 0x2455A0), 0x5F3: (0x5F3, 0x10BA90)},
+        "LocalProducer": {0x79: (0x79, 0x3C0810), 0x92: (0x92, 0x12508D0), 0x2C9: (0x2C9, 0x388BA0), 0x2FE: (0x2FE, 0x124FF90)},
+        "StockTarget": {0xF5: (0xF5, 0x90AF00), 0x11D: (0x11D, 0x90E200), 0x12D: (0x12D, 0x10530B0),
+                        0x1D5: (0x1D5, 0x90E200), 0x1E4: (0x1E4, 0x1055190)},
+    },
+    "instructions_2c": {
+        "RecordFrame": {0xD4: (0xD4, ("lea", "r14, [rbx + 0x34a68]")), 0x198: (0x198, ("mov", "rax, qword ptr [rbx + 0x358e0]")),
+                        0x1C2: (0x1C2, ("cmp", "qword ptr [rax + 0x480af0], 0")),
+                        0x345: (0x345, ("mov", "rbx, qword ptr [rbx + 0x358e0]")),
+                        0x3D8: (0x3D8, ("mov", "r10, qword ptr [rbx + 0x46a110]")),
+                        0x3E8: (0x3E8, ("mov", "r8, qword ptr [rbx + 0x480ad8]")),
+                        0x3F9: (0x3F9, ("mov", "rdx, qword ptr [rbx + 0x480ae0]")),
+                        0x45B: (0x45B, ("mov", "rcx, qword ptr [rbx + 0x46a110]")), 0x484: (0x484, ("jne", "0x1408684bf")),
+                        0x49E: (0x49E, ("mov", "qword ptr [rbx + 0x1340], rax"))},
+        "ClientCreate": {0x186: (0x186, ("mov", "rcx, qword ptr [rip + 0x1551dbb]")),
+                         0x1BA: (0x1BA, ("mov", "qword ptr [rdi + 0x46a108], rax")),
+                         0x20B: (0x20B, ("mov", "qword ptr [rdi + 0x46a110], rax"))},
+        "ClientTeardown": {0x4E6: (0x4E6, ("mov", "rdx, qword ptr [r14 + 0x46a110]")),
+                           0x4FC: (0x4FC, ("mov", "qword ptr [r14 + 0x46a110], rbx")),
+                           0x503: (0x503, ("mov", "rcx, qword ptr [r14 + 0x46a108]")),
+                           0x51B: (0x51B, ("mov", "rcx, qword ptr [r14 + 0x46a100]"))},
+        "ViewConfig": {0x19E: (0x19B, ("mov", "dword ptr [rdi + 0xf4], r14d")),
+                       0x203: (0x200, ("mov", "rax, qword ptr [rip + 0x1d00c61]")),
+                       0x20A: (0x207, ("mov", "rcx, qword ptr [rax + 0xc8]")),
+                       0x211: (0x20E, ("movss", "xmm6, dword ptr [rcx + 0xd718]")),
+                       0x219: (0x216, ("mov", "eax, dword ptr [rcx + 0xd710]")),
+                       0x21F: (0x21C, ("movsd", "xmm2, qword ptr [rcx + 0xd708]")),
+                       0x227: (0x224, ("movss", "xmm3, dword ptr [rcx + 0xd71c]")),
+                       0x22F: (0x22C, ("movss", "xmm5, dword ptr [rcx + 0xd720]")),
+                       0x237: (0x234, ("movss", "xmm1, dword ptr [rcx + 0xd714]")), 0x23F: (0x23C, ("mulss", "xmm5, xmm0")),
+                       0x24C: (0x249, ("mulss", "xmm6, xmm0")), 0x254: (0x251, ("mulss", "xmm3, xmm0")),
+                       0x258: (0x255, ("shufps", "xmm4, xmm4, 0x93")), 0x26B: (0x268, ("shufps", "xmm4, xmm4, 0x39")),
+                       0x26F: (0x26C, ("unpcklps", "xmm0, xmm3")), 0x272: (0x26F, ("movups", "xmmword ptr [rbx], xmm4")),
+                       0x27C: (0x279, ("movsd", "qword ptr [rbx + 0x10], xmm0")),
+                       0x289: (0x286, ("movss", "dword ptr [rbx + 0x18], xmm5"))},
+        # D = rbp + 0x310 here: every store keeps its payload offset (D+, the comments of INSTRUCTIONS_2C)
+        "Description": {0xB89: (0xB89, ("mov", "word ptr [rbp + 0xbbc], 0x100")), 0xB92: (0xB92, ("lea", "rcx, [rbp + 0x310]")),
+                        0xB99: (0xB99, ("mov", "byte ptr [rbp + 0xbd4], al")),
+                        0xBF8: (0xBF8, ("mov", "dword ptr [rbp + 0xbd8], eax")),
+                        0xC05: (0xC05, ("movups", "xmmword ptr [rbp + 0xb50], xmm0")),
+                        0xC0C: (0xC0C, ("mov", "dword ptr [rbp + 0xbdc], eax")),
+                        0xC20: (0xC20, ("movss", "dword ptr [rbp + 0xbcc], xmm0")),
+                        0xC28: (0xC28, ("movsd", "qword ptr [rbp + 0xb60], xmm1")),
+                        0xC30: (0xC30, ("mov", "dword ptr [rbp + 0xb68], eax")),
+                        0xC55: (0xC55, ("movups", "xmmword ptr [rbp + 0xb7c], xmm0")),
+                        0xC84: (0xC84, ("movups", "xmmword ptr [rbp + 0xb8c], xmm0")),
+                        0xC8E: (0xC8E, ("movups", "xmmword ptr [rbp + 0xb6c], xmm1")),
+                        0xCA8: (0xCA8, ("mov", "dword ptr [rbp + 0xb9c], ecx")),
+                        0xD40: (0xD40, ("movzx", "ecx, byte ptr [r15 + 0x1108]")),
+                        0xD48: (0xD48, ("mov", "dword ptr [rbp + 0xbc8], eax")),
+                        0xD55: (0xD55, ("mov", "dword ptr [rbp + 0xbc4], eax")),
+                        0xD62: (0xD62, ("mov", "dword ptr [rbp + 0xbc0], eax")),
+                        0xDC5: (0xDC5, ("movups", "xmmword ptr [rbp + 0xbac], xmm0"))},
+        "InnerRender": {0x13A: (0x13C, ("mov", "rcx, rdi"))},
+    },
+    "calls_2c": {
+        "ClientCreate": {0x181: (0x181, 0x253200), 0x1CB: (0x1CB, 0x244150)},
+        "ClientTeardown": {0x4F7: (0x4F7, 0x2448E0), 0x50F: (0x50F, 0x253370)},
+        "RecordFrame": {0x47D: (0x47D, 0x1057980), 0x499: (0x499, 0x10570C0)}, "InnerRender": {0x13D: (0x13F, 0x1056F60)},
+    },
+    "constants_2c": {"app.options": 0x34A68, "app.client_host": 0x358E0, "client.started": 0x480AF0,
+                     "client.preview": 0x46A110, "client.time": 0x480AD8, "client.time_prev": 0x480AE0,
+                     "client.color_helper": 0x46A108},
+    "instructions_3": {
+        "VulkanCreateTexture": {0x4E9: (0x4E9, ("mov", "rax, qword ptr [r13 + 0x7e8]")),
+                                0x4F4: (0x4F4, ("mov", "rcx, qword ptr [r13 + 0x800]")), 0x510: (0x510, ("je", "0x141008c38"))},
+        "VulkanBackendInit": {0x17: (0x17, ("lea", "rax, [rip + 0xe1ca42]"))},
+        "VulkanBackendCreate": {0x36: (0x36, ("mov", "edx, 0x3168"))},
+        "CreateTextureThunk": {0x0: (0x0, ("add", "rcx, 0x16a8")), 0x7: (0x7, ("jmp", "0x1410086c0"))},
+        "VkFormatOf": {0x7: (0x7, ("ja", "0x14101d97e"))},
+    },
+    "calls_3": {
+        "ImageAllocate": {0x8E: (0x8E, 0x1009280)}, "TextureCreate": {0x1B: (0x1B, 0x1008CF0)},
+        "VulkanCreateTexture": {0x1F: (0x1F, 0x101D3A0)}, "ImageRelease": {0xD2: (0xD2, 0x1011170)},
+        "VulkanBackendCreate": {0x5C: (0x5C, 0xFE61F0), 0x75: (0x75, 0xFF36F0)},
+    },
+    "constants_3": {"backend.vulkan": 0x16A8, "vulkan.dispatch": 0x7E8, "vulkan.device": 0x800},
+    "producer_stores": {
+        0x30E: ("mov", "dword ptr [rax + 0x1134], ecx", "P+0x1134 prefix mask"),
+        0x31F: ("mov", "dword ptr [rax + 0x1138], ecx", "P+0x1138 selection mask"),
+        0x332: ("movups", "xmmword ptr [rcx + 0x1108], xmm0", "P+0x1108..0x1117 CharacterSetup"),
+        0x33D: ("movups", "xmmword ptr [rcx + 0x1118], xmm1", "P+0x1118..0x1127 CharacterSetup"),
+        0x349: ("movsd", "qword ptr [rcx + 0x1128], xmm0", "P+0x1128..0x112f CharacterSetup"),
+        0x354: ("mov", "dword ptr [rcx + 0x1130], eax", "P+0x1130..0x1133 CharacterSetup"),
+    },
+    "at": {"Memset": 0x13FA380, "Iterator": 0x9C8EC0, "PrefixInit": 0x460810, "Predicate": 0x12508D0,
+           "DestroyDuplicate": 0x854BE0, "DestroyOther": 0x85E841, "ClientCreateCases": 0x852618,
+           "CreateTextureView": 0x1008DA0, "FormatCases": 0x101D9A0, "TextureTypeCases": 0x1008CD0, "IsCube": 0x8A8040,
+           "SampleIndex": 0x101B320, "SampleCases": 0x101B300, "LayoutTranslate": 0x101A3C0, "LayoutCases": 0x101A4A8,
+           "OwnerCreate": 0x1051CF0},
+    "values": {
+        "layout": {"bundle.full": 0xD708, "play.prefix": 0x8C8, "play.prefix_mask": 0x1134, "play.selection_mask": 0x1138,
+                   "play.setup": 0x1108, "play.hair_color": 0x111C, "play.beard_color": 0x1120},
+        "description.frame": 0x310, "factory.size": 0x511, "vtable.submit": (0x170, 0x1036A90),
+        "vtable.begin": (0x160, 0xFEB400), "allocate.error_load": ("movups", "xmm0, xmmword ptr [rip + 0xdb6dd6]"),
+    },
+    # complete for this build (replaces QUEUE / FRAMES)
+    "queue": {
+        0xFFB996: ("mov", "eax, dword ptr [rdi + 0x15d0]"), 0xFFB9AB: ("mov", "dword ptr [rdi + 0x15dc], eax"),
+        0x102CC78: ("mov", "edi, dword ptr [rdx + rax*4 + 0xe30]"), 0x102CCD5: ("call", "r10"),
+        0x102CA1E: ("movzx", "esi, byte ptr [r15 + 0x1548]"), 0x102CA26: ("lea", "rdi, [r15 + 0xd48]"),
+        0x102CA5F: ("mov", "rcx, qword ptr [rdi + 8]"),
+        0x1013A86: ("lea", "rbx, [r12 + 0xd50]"), 0x1013AC1: ("mov", "rcx, qword ptr [rbx]"),
+        0x1013CBB: ("mov", "edi, dword ptr [rax + 0xe3c]"), 0x1013CDA: ("call", "rax"),
+        0x100899D: ("mov", "qword ptr [rbp - 0x14], r14"), 0x10089CF: ("je", "0x1410089f5"),
+    },
+    "frames": {
+        0xFF3D6C: ("mov", "dword ptr [rbp - 0x40], 2"), 0xFF3D73: ("call", "0x140ff4c60"),
+        0xFF4CC7: ("mov", "ebx, dword ptr [rdx + 0x30]"), 0xFF4CEC: ("imul", "rdx, rbx, 0x5dc8"),
+        0xFF4D0D: ("lea", "rsi, [rdi + 0x48]"), 0xFF4D1C: ("mov", "qword ptr [rsi], rbx"),
+        0xFEB44C: ("mov", "eax, dword ptr [r14 + 0x1640]"), 0xFEB453: ("lea", "rcx, [r14 + 0x15f0]"),
+        0xFEB45C: ("div", "qword ptr [r14 + 0x1638]"), 0xFEB463: ("imul", "rbx, rdx, 0x5dc8"),
+        0xFEB482: ("call", "0x1410431a0"),
+        0x10431DD: ("lea", "rax, [rcx + 0xa0]"), 0x104320A: ("mov", "r9, qword ptr [rax + 0x1a0]"), 0x1043211: ("call", "r9"),
+        0x914C70: ("call", "0x140909830"), 0x909891: ("call", "0x140febb70"), 0xFEBB88: ("call", "qword ptr [rax + 0x160]"),
+        0x914F51: ("call", "r8"), 0x915147: ("call", "0x141036b80"), 0x1036C9D: ("call", "qword ptr [rax + 0x170]"),
+        0x1036ACE: ("call", "0x141013060"), 0x10138DA: ("call", "0x14102bff0"),
+    },
+}
+# The client builds this test measured; the feature's sigdb qualification names exactly these.
+BUILDS = {CLIENT_26430625: {"steam": 26430625}, CLIENT_27054636: DELTA_27054636}
+
+
+def build_facts(sha):
+    """The complete facts of one measured client build: 26430625's tables with that build's differences applied."""
+    delta = BUILDS[sha]
+
+    def moved(table, key):
+        for name, facts in delta.get(key, {}).items():  # a difference names a fact of 26430625's table, never a new one
+            assert name in table and set(facts) <= set(table[name]), (key, name, set(facts) - set(table.get(name, {})))
+        return {name: dict(delta.get(key, {}).get(name, {}).get(off, (off, fact)) for off, fact in facts.items())
+                for name, facts in table.items()}
+    for key, base in (("entries", ENTRIES), ("captured", CAPTURED), ("static_only", STATIC_ONLY), ("at", AT),
+                      ("constants_2c", CONSTANTS_2C), ("constants_3", CONSTANTS_3), ("producer_stores", PRODUCER_STORE_GOLDEN)):
+        assert set(delta.get(key, {})) <= set(base), (key, set(delta.get(key, {})) - set(base))
+    return {
+        "steam": delta["steam"],
+        "entries": {**ENTRIES, **delta.get("entries", {})}, "captured": {**CAPTURED, **delta.get("captured", {})},
+        "static_only": {**STATIC_ONLY, **delta.get("static_only", {})},
+        "instructions": moved(INSTRUCTIONS, "instructions"), "calls": moved(CALLS, "calls"),
+        "instructions_2c": moved(INSTRUCTIONS_2C, "instructions_2c"), "calls_2c": moved(CALLS_2C, "calls_2c"),
+        "constants_2c": {**CONSTANTS_2C, **delta.get("constants_2c", {})},
+        "instructions_3": moved(INSTRUCTIONS_3, "instructions_3"), "calls_3": moved(CALLS_3, "calls_3"),
+        "constants_3": {**CONSTANTS_3, **delta.get("constants_3", {})},
+        "producer_stores": {**PRODUCER_STORE_GOLDEN, **delta.get("producer_stores", {})},
+        "at": {**AT, **delta.get("at", {})},
+        "values": {**VALUES, **delta.get("values", {}),
+                   "layout": {**VALUES["layout"], **delta.get("values", {}).get("layout", {})}},
+        "queue": delta.get("queue", QUEUE), "frames": delta.get("frames", FRAMES),
+    }
 
 
 def memory_store(ins):
@@ -419,6 +669,13 @@ def cases(client, server):
         @classmethod
         def setUpClass(cls):
             cls.client, cls.server = Image(client), Image(server)
+            with client.open("rb") as stream:
+                cls.sha = hashlib.file_digest(stream, "sha256").hexdigest()
+            if cls.sha not in BUILDS:
+                measured = ", ".join(str(b["steam"]) for b in BUILDS.values())
+                raise AssertionError(f"client {cls.sha[:8]} is not a build this test measured ({measured})")
+            cls.F = build_facts(cls.sha)
+            cls.E, cls.at, cls.v = cls.F["entries"], cls.F["at"], cls.F["values"]
             file = ROOT / "sigdb/symbols/client.d/character-preview.json"
             cls.doc = json.loads(file.read_text()) if file.exists() else {"symbols": {}, "constants": {}, "features": {}}
             cls.symbols, cls.constants, cls.features = Resolver(cls.client, cls.doc).run()
@@ -430,7 +687,9 @@ def cases(client, server):
                 self.skipTest("feature resolution is a prerequisite, asserted separately")
 
         def decode(self, name):
-            start = ENTRIES[name] if name in ENTRIES else CAPTURED[name] if name in CAPTURED else STATIC_ONLY[name]
+            F = self.F
+            start = F["entries"][name] if name in F["entries"] else F["captured"][name] if name in F["captured"] else \
+                F["static_only"][name]
             size = 0x1800 if name == "DeviceFunctions" else 0x1600  # the device-function loader's vkCreateImage block
             return {i.address - self.client.base - start: i for i in
                     self.decoder.disasm(self.client.img[start:start + size], self.client.base + start)}
@@ -438,36 +697,42 @@ def cases(client, server):
         def test_producer_store_golden_and_gate_path_partition(self):
             code = self.decode("LocalProducer")
             actual = {off: (ins.mnemonic, ins.op_str) for off, ins in code.items() if 0x99 <= off <= 0x38E and memory_store(ins)}
-            expected = {off: fact[:2] for off, fact in PRODUCER_STORE_GOLDEN.items()}
+            golden = self.F["producer_stores"]
+            expected = {off: fact[:2] for off, fact in golden.items()}
             self.assertEqual(len(expected), 83)
             self.assertEqual(actual, expected)
-            self.assertEqual((code[0x99].mnemonic, code[0x99].operands[0].imm), ("je", self.client.base + 0x3891BA))
+            self.assertEqual((code[0x99].mnemonic, code[0x99].operands[0].imm),
+                             ("je", self.client.base + self.E["LocalProducer"] + 0x35A))
             self.assertTrue(all(0x9F <= off < 0x35A for off in actual))
-            self.assertEqual([off for off, fact in PRODUCER_STORE_GOLDEN.items() if fact[2].startswith("P+")],
+            self.assertEqual(sorted(off for off, fact in golden.items() if fact[2].startswith("P+")),
                              [0x30E, 0x31F, 0x332, 0x33D, 0x349, 0x354])
             self.assertEqual((code[0xBC].mnemonic, code[0xBC].op_str), ("lea", "rax, [rbp + 0x10]"))
             self.assertEqual((code[0xC0].mnemonic, code[0xC0].op_str), ("mov", "ecx, 2"))
             self.assertEqual((code[0xD2].mnemonic, code[0xD2].op_str), ("lea", "rax, [rax + 0x240]"))
             calls = {off: ins.operands[0].imm - self.client.base for off, ins in code.items()
                      if 0x99 <= off <= 0x38E and ins.mnemonic == "call"}
-            self.assertEqual(calls, {0xB7: 0x13CAD40, 0x2C9: 0x384420, 0x2FE: 0x12210C0, 0x368: 0x9C2780})
+            it = self.at["Iterator"]
+            self.assertEqual(calls, {0xB7: self.at["Memset"], 0x2C9: self.F["captured"]["SelectionTarget"],
+                                     0x2FE: self.E["AppearancePrefix"], 0x368: it})
             # The false edge and successful refresh both join at +0x35a BEFORE the same iterator-advance call.
-            iterator = list(self.decoder.disasm(self.client.img[0x9C2780:0x9C2A77], self.client.base + 0x9C2780))
-            self.assertEqual({ins.address - self.client.base - 0x9C2780: (ins.mnemonic, ins.op_str)
+            iterator = list(self.decoder.disasm(self.client.img[it:it + 0x2F7], self.client.base + it))
+            self.assertEqual({ins.address - self.client.base - it: (ins.mnemonic, ins.op_str)
                               for ins in iterator if memory_store(ins)}, ITERATOR_STORE_GOLDEN)
             self.assertEqual((code[0x360].mnemonic, code[0x360].op_str), ("lea", "rdx, [rsp + 0x30]"))
             by_address = {ins.address: ins for ins in iterator}
-            self.assertEqual(by_address[self.client.base + 0x9C278F].op_str, "r9, rcx")
-            inc = by_address[self.client.base + 0x9C2A49]
+            self.assertEqual(by_address[self.client.base + it + 0xF].op_str, "r9, rcx")
+            inc = by_address[self.client.base + it + 0x2C9]
             self.assertEqual((inc.mnemonic, inc.op_str), ("inc", "dword ptr [r9 + 8]"))
 
         def test_prefix_copy_source_and_initializer_stay_in_preview_fields(self):
             producer, screen = self.decode("LocalProducer"), self.decode("Description")
             self.assertEqual((producer[0x2D7].mnemonic, producer[0x2D7].op_str), ("mov", "rcx, qword ptr [rsp + 0x78]"))
-            self.assertEqual((producer[0x2E8].mnemonic, producer[0x2E8].op_str), ("add", "rcx, 0x8c0"))
-            self.assertEqual((screen[0xB9F].mnemonic, screen[0xB9F].op_str), ("lea", "rdx, [r15 + 0x8c0]"))
+            prefix = self.v["layout"]["play.prefix"]  # the play data's prefix: P+0x8c0 on 26430625, P+0x8c8 on 27054636
+            self.assertEqual((producer[0x2E8].mnemonic, producer[0x2E8].op_str), ("add", f"rcx, {prefix:#x}"))
+            self.assertEqual((screen[0xB9F].mnemonic, screen[0xB9F].op_str), ("lea", f"rdx, [r15 + {prefix:#x}]"))
             self.assertEqual((screen[0xBA6].mnemonic, screen[0xBA6].op_str), ("mov", "r8d, 0x840"))
-            initializer = list(self.decoder.disasm(self.client.img[0x45ACF0:0x45B31D], self.client.base + 0x45ACF0))
+            init = self.at["PrefixInit"]
+            initializer = list(self.decoder.disasm(self.client.img[init:init + 0x62D], self.client.base + init))
             stores = [ins.operands[0] for ins in initializer if ins.mnemonic in ("movups", "movsd") and
                       ins.operands[0].type == X86_OP_MEM]
             self.assertEqual(len(stores), 144)
@@ -485,16 +750,17 @@ def cases(client, server):
             spec = definition["find"][0]
             self.assertEqual(spec["scope"]["symbol"], "preview/LocalProducer")
             result = self.symbols["preview/PredicateResult"]
-            self.assertEqual(result["rva"], ENTRIES["LocalProducer"] + 0x97)
+            self.assertEqual(result["rva"], self.E["LocalProducer"] + 0x97)
             code = self.decode("LocalProducer")
             self.assertEqual(code[0x92].address + code[0x92].size, self.client.base + result["rva"])
             self.assertEqual((code[0x97].mnemonic, code[0x97].op_str), ("test", "al, al"))
-            self.assertNotEqual(result["rva"], 0x12219F0)  # never hook the shared predicate itself
+            self.assertNotEqual(result["rva"], self.at["Predicate"])  # never hook the shared predicate itself
+            self.assertEqual(self.F["calls"]["LocalProducer"][0x92], self.at["Predicate"])
 
         def test_pinned_images(self):
-            for side, path in (("client", client), ("server", server)):
-                with path.open("rb") as stream:
-                    self.assertEqual(hashlib.file_digest(stream, "sha256").hexdigest(), SHA[side])
+            self.assertIn(self.sha, BUILDS)
+            with server.open("rb") as stream:
+                self.assertIn(hashlib.file_digest(stream, "sha256").hexdigest(), SERVERS)
 
         def test_composition_and_gate(self):
             tree = Tree(ROOT / "sigdb/symbols/client.json")
@@ -509,8 +775,32 @@ def cases(client, server):
             for name in self.symbols:
                 self.assertIn(name, tree.doc["symbols"] if name in self.doc["symbols"] else feature["symbols"])
 
+        def test_measured_build_qualification(self):
+            # kiln.preview installs only where KilnApi.feature("qualified/ui.character_preview_backend") is true: the
+            # feature on (not held) and the running exe one of its qualification's builds with each of that build's
+            # constants at exactly its measured value (sigdb::qualified). Those builds are exactly the ones this test
+            # measured, and each entry lists every constant of the feature at its value on that exe: nothing about a
+            # build is compiled into kiln-ui, and a build this test has not measured never qualifies.
+            gate = self.doc["features"][FEATURE]["qualification"]
+            self.assertEqual((gate["side"], gate["level"]), ("client", "static"))
+            builds = {b["exe_sha256"]: b for b in gate["builds"]}
+            self.assertEqual(len(builds), len(gate["builds"]))
+            self.assertEqual(set(builds), set(BUILDS))
+            self.assertEqual({sha: b["steam_build"] for sha, b in builds.items()},
+                             {sha: delta["steam"] for sha, delta in BUILDS.items()})
+            mine = builds[self.sha]
+            feature = self.doc["features"][FEATURE]
+            self.assertEqual(set(mine["constants"]), set(feature["constants"]))
+            self.assertEqual(mine["constants"], {name: self.constants[name]["value"] for name in mine["constants"]})
+            for name in FOLLOWED:  # the values the guards follow per build are pinned per build here
+                self.assertIn(name, mine["constants"])
+            for name, value in {**self.F["constants_2c"], **self.F["constants_3"], **self.v["layout"]}.items():
+                if PREFIX + name in mine["constants"]:
+                    with self.subTest(constant=name):
+                        self.assertEqual(mine["constants"][PREFIX + name], value)
+
         def test_every_entry_and_capture_resolves_once(self):
-            for name, want in {**ENTRIES, **CAPTURED}.items():
+            for name, want in {**self.F["entries"], **self.F["captured"]}.items():
                 with self.subTest(name=name):
                     result = self.symbols.get(PREFIX + name, {})
                     self.assertTrue(result.get("ok"), result or "definition missing")
@@ -532,7 +822,7 @@ def cases(client, server):
             self.assertFalse({name: result for name, result in symbols.items() if result.get("ok")})
 
         def test_key_instructions_at_cited_offsets(self):
-            for name, expected in INSTRUCTIONS.items():
+            for name, expected in self.F["instructions"].items():
                 code = self.decode(name)
                 for offset, want in expected.items():
                     with self.subTest(function=name, offset=hex(offset)):
@@ -540,7 +830,7 @@ def cases(client, server):
                         self.assertEqual((code[offset].mnemonic, code[offset].op_str), want)
 
         def test_call_targets_and_argument_setup(self):
-            for name, expected in CALLS.items():
+            for name, expected in self.F["calls"].items():
                 code = self.decode(name)
                 for offset, target in expected.items():
                     with self.subTest(function=name, offset=hex(offset)):
@@ -615,23 +905,19 @@ def cases(client, server):
         def test_guid_bytes_hash_and_captured_layout_constants(self):
             self.need_resolution()
             self.assert_guid_data(self.client)
-            for name, value in {"bundle.full": 0xD168, "resources.scene": 0x8D0, "resources.post": 0x910,
-                                "frame.context.disp8": 0xC8, "target.usage": 0x4C,
-                                "render.layout": 7, "options.valid": 0x8D0,
-                                "play.prefix": 0x8C0, "play.prefix_bytes": 0x840, "play.prefix_mask": 0x112C,
-                                "play.selection_mask": 0x1130, "play.setup": 0x1100, "play.hair_color": 0x1114,
-                                "play.beard_color": 0x1118, "play.readable_bytes": 0x1134}.items():
-                self.assertEqual(self.constants[PREFIX + name]["value"], value)
+            for name, value in self.v["layout"].items():
+                with self.subTest(constant=name):
+                    self.assertEqual(self.constants[PREFIX + name]["value"], value)
 
         # ---- step 2c ----
         def test_2c_key_instructions_and_calls(self):
-            for name, expected in INSTRUCTIONS_2C.items():
+            for name, expected in self.F["instructions_2c"].items():
                 code = self.decode(name)
                 for offset, want in expected.items():
                     with self.subTest(function=name, offset=hex(offset)):
                         self.assertIn(offset, code)
                         self.assertEqual((code[offset].mnemonic, code[offset].op_str), want)
-            for name, expected in CALLS_2C.items():
+            for name, expected in self.F["calls_2c"].items():
                 code = self.decode(name)
                 for offset, target in expected.items():
                     with self.subTest(function=name, offset=hex(offset)):
@@ -640,13 +926,13 @@ def cases(client, server):
             # the stock factory call's operands land where the config record says (ClientCreate +0x186 loads FactorySize)
             create = self.decode("ClientCreate")
             self.assertEqual(create[0x186].address + create[0x186].size + create[0x186].operands[1].mem.disp,
-                             self.client.base + CAPTURED["FactorySize"])
-            self.assertEqual(self.symbols["preview/TeardownHook"]["rva"], ENTRIES["ClientTeardown"] + 0x4E6)
-            self.assertEqual(self.symbols["preview/RecordHook"]["rva"], ENTRIES["RecordFrame"] + 0x5EF)
+                             self.client.base + self.F["captured"]["FactorySize"])
+            self.assertEqual(self.symbols["preview/TeardownHook"]["rva"], self.E["ClientTeardown"] + 0x4E6)
+            self.assertEqual(self.symbols["preview/RecordHook"]["rva"], self.E["RecordFrame"] + 0x5EF)
 
         def test_2c_constants_and_static_data(self):
             self.need_resolution()
-            for name, value in CONSTANTS_2C.items():
+            for name, value in self.F["constants_2c"].items():
                 with self.subTest(constant=name):
                     self.assertEqual(self.constants[PREFIX + name]["value"], value)
             for name, value in {"options.valid": 0x8D0, "options.snapshot_bytes": 0x8D4, "description.bytes": 0x8D0,
@@ -672,7 +958,8 @@ def cases(client, server):
 
         def test_2c_options_layout_matches_the_stock_description(self):
             code = self.decode("Description")
-            base = 0x2F0  # D = rbp + 0x2f0 (lea rcx, [rbp + 0x2f0] before the prefix copy)
+            base = self.v["description.frame"]  # D = rbp + 0x2f0 (0x310 on 27054636): lea rcx, [rbp + D] before the copy
+            self.assertEqual((code[0xB92].mnemonic, code[0xB92].op_str), ("lea", f"rcx, [rbp + {base:#x}]"))
             stores = {"camera": 0xC05, "rect": 0xC8E, "scene": 0xC55, "post": 0xC84, "animation": 0xCA8,
                       "gender": 0xDC5, "flag0": 0xB89, "hair": 0xD62, "beard": 0xD55, "hash": 0xD48, "rotation": 0xC20,
                       "optional_on": 0xB99, "prefix_mask": 0xBF8, "selection_mask": 0xC0C}
@@ -702,11 +989,11 @@ def cases(client, server):
             factory, render, update = self.decode("Factory"), self.decode("Render"), self.decode("Update")
             self.assertEqual((factory[0x14B].mnemonic, factory[0x14B].op_str), ("mov", "byte ptr [r14 + 0x508], bl"))
             for off in (0xED, 0xFF, 0x113):
-                self.assertEqual(render[off].operands[0].imm, self.client.base + ENTRIES["Render"] + 0x6FF)
+                self.assertEqual(render[off].operands[0].imm, self.client.base + self.E["Render"] + 0x6FF)
             self.assertEqual((render[0x6F0].mnemonic, render[0x6F0].op_str), ("cmp", "dword ptr [rax], 0x7ff"))
             self.assertEqual((render[0x6F6].mnemonic, render[0x6F6].op_str), ("sete", "al"))
             self.assertEqual((render[0x6F9].mnemonic, render[0x6F9].op_str), ("mov", "byte ptr [rsi + 0x508], al"))
-            for code, size, expected in ((factory, 0x501, [0x14B]), (update, 0x12CF, []), (render, 0x73C, [0x6F9])):
+            for code, size, expected in ((factory, self.v["factory.size"], [0x14B]), (update, 0x12CF, []), (render, 0x73C, [0x6F9])):
                 actual = [off for off, ins in code.items() if off < size and any(
                     op.type == X86_OP_MEM and op.mem.disp == 0x508 for op in ins.operands)]
                 self.assertEqual(actual, expected)  # never read as an input: resetting Kiln's own status is safe
@@ -726,7 +1013,7 @@ def cases(client, server):
         def test_2c_hook_sites_are_safe_to_patch(self):
             record = self.decode("RecordFrame")
             body = {off: i for off, i in record.items() if off < 0x623}
-            base = self.client.base + ENTRIES["RecordFrame"]
+            base = self.client.base + self.E["RecordFrame"]
             targets = {}
             for off, i in body.items():
                 if i.mnemonic.startswith("j") and i.operands[0].type == X86_OP_IMM:
@@ -750,7 +1037,7 @@ def cases(client, server):
             self.assertFalse([t for t in targets if 0 < t < 0xC])
             # TeardownHook: one 7-byte instruction, no branch into it
             teardown = self.decode("ClientTeardown")
-            tbase = self.client.base + ENTRIES["ClientTeardown"]
+            tbase = self.client.base + self.E["ClientTeardown"]
             self.assertEqual(teardown[0x4E6].size, 7)
             self.assertFalse([off for off, i in teardown.items() if off < 0x5A4 and i.mnemonic.startswith("j") and
                               i.operands[0].type == X86_OP_IMM and 0x4E6 < i.operands[0].imm - tbase < 0x4ED])
@@ -766,29 +1053,32 @@ def cases(client, server):
                     if at + 5 + struct.unpack_from("<i", self.client.img, at + 1)[0] == target:
                         out.append(at)
                 return out
-            self.assertEqual(callers(ENTRIES["Destroy"]), [0x84E7F7, 0x84E8EA, 0x858401])
-            self.assertEqual(callers(0x84E8B0), [])
-            self.assertNotIn(struct.pack("<Q", self.client.base + 0x84E8B0), self.client.img)
+            duplicate = self.at["DestroyDuplicate"]
+            self.assertEqual(callers(self.E["Destroy"]), [self.E["ClientTeardown"] + 0x4F7, duplicate + 0x3A, self.at["DestroyOther"]])
+            self.assertEqual(callers(duplicate), [])
+            self.assertNotIn(struct.pack("<Q", self.client.base + duplicate), self.client.img)
             # the factory config's flag byte (+0x28) is SIL = 0: set at +0x58 and not written before the call
             create = self.decode("ClientCreate")
             for off, i in create.items():
                 if 0x58 < off < 0x1CB:
                     _, written = i.regs_access()
                     self.assertFalse({"rsi", "esi", "si", "sil"} & {self.decoder.reg_name(r) for r in written}, hex(off))
-            table = 0x84C328
+            table = self.at["ClientCreateCases"]
+            self.assertEqual(create[0x41].op_str, f"r9d, dword ptr [rcx + rax*4 + {table:#x}]")  # its state switch (13 states)
+            self.assertEqual(create[0x31].op_str, "eax, 0xc")
             cases = [self.client.base + struct.unpack_from("<i", self.client.img, table + 4 * n)[0] for n in range(13)]
-            start = self.client.base + ENTRIES["ClientCreate"]
+            start = self.client.base + self.E["ClientCreate"]
             self.assertFalse([c for c in cases if start + 0x58 < c <= start + 0x1CB])
 
         # ---- step 3 ----
         def test_3_reference_to_vkimage_chain(self):
-            for name, expected in INSTRUCTIONS_3.items():
+            for name, expected in self.F["instructions_3"].items():
                 code = self.decode(name)
                 for offset, want in expected.items():
                     with self.subTest(function=name, offset=hex(offset)):
                         self.assertIn(offset, code)
                         self.assertEqual((code[offset].mnemonic, code[offset].op_str), want)
-            for name, expected in CALLS_3.items():
+            for name, expected in self.F["calls_3"].items():
                 code = self.decode(name)
                 for offset, target in expected.items():
                     with self.subTest(function=name, offset=hex(offset)):
@@ -800,9 +1090,9 @@ def cases(client, server):
             at = lea.address + lea.size + lea.operands[1].mem.disp - self.client.base
             self.assertEqual(self.client.img[at:at + 14], b"vkCreateImage\0")
             # VulkanCreateTexture's vtable thunk is the 16 bytes right before it (CC padding in between)
-            thunk = STATIC_ONLY["CreateTextureThunk"]
+            thunk = self.F["static_only"]["CreateTextureThunk"]
             self.assertEqual(self.client.img[thunk + 0xC:thunk + 0x10], b"\xcc" * 4)
-            self.assertEqual(thunk + 0x10, ENTRIES["VulkanCreateTexture"])
+            self.assertEqual(thunk + 0x10, self.E["VulkanCreateTexture"])
 
         def test_3_vulkan_backend_vtable_and_slots(self):
             self.need_resolution()
@@ -810,11 +1100,17 @@ def cases(client, server):
             rdata = self.client.sections[".rdata"]
             self.assertTrue(rdata[0] <= vtable < rdata[0] + rdata[1])
             slot = lambda off: struct.unpack_from("<Q", self.client.img, vtable + off)[0] - self.client.base  # noqa: E731
-            # +0x50 createTexture = the thunk into VulkanCreateTexture; +0x158 = the Vulkan frame submission (r167c)
-            self.assertEqual(slot(self.constants["preview/backend.create_texture"]["value"]), STATIC_ONLY["CreateTextureThunk"])
-            self.assertEqual(slot(0x158), 0x1010FD0)
-            self.assertEqual(slot(0x58), 0xFE4C00)  # createTextureView: the view path r167b names, also +0x1690
-            self.assertEqual(self.client.img[0xFE4C00:0xFE4C07], bytes.fromhex("4881C190160000"))
+            # +0x50 createTexture = the thunk into VulkanCreateTexture; the Vulkan frame submission (r167c: +0x158 on
+            # 26430625, +0x170 on 27054636, three slots more before it)
+            self.assertEqual(slot(self.constants["preview/backend.create_texture"]["value"]),
+                             self.F["static_only"]["CreateTextureThunk"])
+            submit_slot, submit = self.v["vtable.submit"]
+            self.assertEqual(slot(submit_slot), submit)
+            # createTextureView: the view path r167b names, also on the backend's Vulkan state (add rcx, backend.vulkan)
+            view = self.at["CreateTextureView"]
+            self.assertEqual(slot(0x58), view)
+            self.assertEqual(self.client.img[view:view + 7],
+                             b"\x48\x81\xc1" + struct.pack("<I", self.F["constants_3"]["backend.vulkan"]))
             # the vtable's only constructor reference is VulkanBackendInit (and its two code refs are the ctor/dtor)
             text = self.client.img[self.client.text_va:self.client.text_va + len(self.client.text)]
             leas = []
@@ -822,15 +1118,16 @@ def cases(client, server):
                 at = self.client.text_va + m.start()
                 if at + 7 + struct.unpack_from("<i", self.client.img, at + 3)[0] == vtable:
                     leas.append(at)
-            self.assertIn(ENTRIES["VulkanBackendInit"] + 0x17, leas)
+            self.assertIn(self.E["VulkanBackendInit"] + 0x17, leas)
             self.assertEqual(len(leas), 3)
 
         def test_3_engine_format_is_the_vulkan_format(self):
             # every one of the converter's 0x93 cases returns its own number: engine format n is VkFormat n
-            table = 0xFF8450
+            table = self.at["FormatCases"]
             lea = self.decode("VkFormatOf")
-            # RDX = the image base (lea rdx, [rip - 0xff7e64]), the case table at base + 0xff8450
-            self.assertEqual((lea[0xD].mnemonic, lea[0xD].op_str), ("lea", "rdx, [rip - 0xff7e64]"))
+            # RDX = the image base (lea rdx, [rip - X] with X the RVA of the next instruction), the case table at base + table
+            fn = self.F["captured"]["VkFormatOf"]
+            self.assertEqual((lea[0xD].mnemonic, lea[0xD].op_str), ("lea", f"rdx, [rip - {fn + 0x14:#x}]"))
             for n in range(0x93):
                 target = struct.unpack_from("<I", self.client.img, table + 4 * n)[0]
                 ins = next(self.decoder.disasm(self.client.img[target:target + 16], self.client.base + target))
@@ -841,25 +1138,34 @@ def cases(client, server):
                         self.assertEqual((ins.mnemonic, ins.op_str), ("mov", f"eax, {n:#x}" if n > 9 else f"eax, {n}"))
             self.assertEqual(self.constants["preview/vk_format.max"]["value"], 0x92)
             self.assertEqual((lea[0x14].mnemonic, lea[0x17].mnemonic), ("movzx", "mov"))
-            self.assertEqual(lea[0x17].op_str, "eax, dword ptr [rdx + rax*4 + 0xff8450]")
+            self.assertEqual(lea[0x17].op_str, f"eax, dword ptr [rdx + rax*4 + {table:#x}]")
 
         def test_3_type_samples_and_usage_translation(self):
-            # desc+0x14 type 1 -> VK_IMAGE_TYPE_2D (eax = r12d = 1); not a cube (0x1408a1c40: types 3 and 6 only)
-            table = 0xFE4B30
+            # desc+0x14 type 1 -> VK_IMAGE_TYPE_2D (eax = r12d = 1); not a cube (the cube test: types 3 and 6 only)
+            code = self.decode("VulkanCreateTexture")
+            table = self.at["TextureTypeCases"]
+            self.assertEqual(code[0x1C8].op_str, f"ecx, dword ptr [r8 + rdx*4 + {table:#x}]")  # the type switch
             entry = struct.unpack_from("<I", self.client.img, table + 4)[0]
             ins = next(self.decoder.disasm(self.client.img[entry:entry + 8], self.client.base + entry))
             self.assertEqual((ins.mnemonic, ins.op_str), ("mov", "eax, r12d"))
-            cube = list(self.decoder.disasm(self.client.img[0x8A1C40:0x8A1C50], self.client.base + 0x8A1C40))
-            self.assertEqual([(i.mnemonic, i.op_str) for i in cube[:2]], [("cmp", "cl, 3"), ("je", "0x1408a1c4d")])
+            cube_at = self.at["IsCube"]
+            self.assertEqual(code[0x10F].operands[0].imm, self.client.base + cube_at)
+            cube = list(self.decoder.disasm(self.client.img[cube_at:cube_at + 0x10], self.client.base + cube_at))
+            self.assertEqual([(i.mnemonic, i.op_str) for i in cube[:2]],
+                             [("cmp", "cl, 3"), ("je", f"{self.client.base + cube_at + 0xD:#x}")])
             self.assertEqual((cube[2].mnemonic, cube[2].op_str), ("cmp", "cl, 6"))
             # samples 1 -> VK_SAMPLE_COUNT_1_BIT: index 0 of the byte table, case 0 of the dword table returns 1
-            self.assertEqual(self.client.img[0xFF5C60], 0)
-            case = struct.unpack_from("<I", self.client.img, 0xFF5C40)[0]
+            samples = code[0x287].operands[0].imm - self.client.base
+            convert = {i.address - self.client.base - samples: i for i in
+                       self.decoder.disasm(self.client.img[samples:samples + 0x30], self.client.base + samples)}
+            self.assertEqual(convert[0x1B].op_str, f"eax, byte ptr [rdx + rax + {self.at['SampleIndex']:#x}]")
+            self.assertEqual(convert[0x23].op_str, f"ecx, dword ptr [rdx + rax*4 + {self.at['SampleCases']:#x}]")
+            self.assertEqual(self.client.img[self.at["SampleIndex"]], 0)
+            case = struct.unpack_from("<I", self.client.img, self.at["SampleCases"])[0]
             ins = next(self.decoder.disasm(self.client.img[case:case + 8], self.client.base + case))
             self.assertEqual((ins.mnemonic, ins.op_str), ("mov", "eax, 1"))
             # usage: engine bit 0x01 TRANSFER_SRC, 0x02 TRANSFER_DST, 0x04 SAMPLED, 0x08 COLOR_ATTACHMENT, 0x40 STORAGE;
             # the targets' 0x4c is SAMPLED | COLOR_ATTACHMENT | STORAGE (r167b: 0x1c)
-            code = self.decode("VulkanCreateTexture")
             want = {0x297: ("and", "ecx, r12d"), 0x2A0: ("or", "edx, 2"), 0x2A3: ("test", "r8b, 2"),
                     0x2AC: ("or", "ecx, 4"), 0x2AF: ("test", "r8b, 4"), 0x2B8: ("or", "edx, 0x10"),
                     0x2BB: ("test", "r8b, 8"), 0x2DA: ("or", "eax, 8"), 0x2E1: ("test", "r8b, 0x40")}
@@ -875,28 +1181,39 @@ def cases(client, server):
 
         def test_3_graphics_present_queue_and_terminal_layout(self):
             # Re-derived from this executable, not a claim that an external injector preserves the stock path.
-            expected = {0xFD89ED: ("mov", "eax, dword ptr [rdi + 0x15b8]"),
-                        0xFD8A02: ("mov", "dword ptr [rdi + 0x15c4], eax"),
-                        0x100664C: ("mov", "edi, dword ptr [rdx + rax*4 + 0xe28]"),
-                        0x10066AD: ("call", "r10"),
-                        0xFEE78B: ("mov", "edi, dword ptr [rax + 0xe34]"),
-                        0xFEE7AA: ("call", "rax"),
-                        0xFEE584: ("mov", "rcx, qword ptr [r15 + r14 + 8]"),
-                        0xFE47FD: ("mov", "qword ptr [rbp - 0x14], r14"),  # sharing mode/count = zero
-                        0xFE482F: ("je", "0x140fe4855")}
-            for rva, want in expected.items():
+            for rva, want in self.F["queue"].items():
                 ins = next(self.decoder.disasm(self.client.img[rva:rva + 16], self.client.base + rva))
-                self.assertEqual((ins.mnemonic, ins.op_str), want)
-            handler = struct.unpack_from("<I", self.client.img, 0xFF4E08 + 7 * 4)[0]
-            self.assertEqual(handler, 0xFF4D7C)
+                with self.subTest(rva=hex(rva)):
+                    self.assertEqual((ins.mnemonic, ins.op_str), want)
+            # Render's terminal engine layout 7 is Vulkan layout 5 (SHADER_READ_ONLY_OPTIMAL): the converter's case 7
+            convert, table = self.at["LayoutTranslate"], self.at["LayoutCases"]
+            head = {i.address - self.client.base - convert: i for i in
+                    self.decoder.disasm(self.client.img[convert:convert + 0x20], self.client.base + convert)}
+            self.assertEqual(head[0x13].op_str, f"ecx, dword ptr [r8 + rdx*4 + {table:#x}]")
+            handler = struct.unpack_from("<I", self.client.img, table + 7 * 4)[0]
+            self.assertEqual(handler, convert + 0x5C)
             ins = next(self.decoder.disasm(self.client.img[handler:handler + 8], self.client.base + handler))
             self.assertEqual((ins.mnemonic, ins.op_str), ("mov", "eax, 5"))
+
+        def test_3_two_engine_frames_begin_before_recording(self):
+            # kpreview::kFramesInFlight = 2 and the fences (an epoch is complete two engine frames later): the facts
+            # behind them on this build (FRAMES), and the frame begin is the backend vtable's slot that waits.
+            for rva, want in self.F["frames"].items():
+                ins = next(self.decoder.disasm(self.client.img[rva:rva + 16], self.client.base + rva))
+                with self.subTest(rva=hex(rva)):
+                    self.assertEqual((ins.mnemonic, ins.op_str), want)
+            vtable = self.F["captured"]["VulkanBackendVtable"]
+            begin_slot, begin = self.v["vtable.begin"]
+            self.assertEqual(struct.unpack_from("<Q", self.client.img, vtable + begin_slot)[0] - self.client.base, begin)
+            init = self.F["calls_3"]["VulkanBackendCreate"][max(self.F["calls_3"]["VulkanBackendCreate"])]
+            self.assertTrue(any(init < rva < init + 0x1000 and want == ("mov", "dword ptr [rbp - 0x40], 2")
+                                for rva, want in self.F["frames"].items()), "the frame count 2 is set in the backend's init")
 
         def test_3_texture_table_is_fixed_capacity(self):
             # Owner creation allocates the complete pointer table once from the configured u16 slot count. Allocate
             # consumes that fixed free list and fails if empty; it never grows or replaces the table. The other slots
             # can change concurrently, but Kiln's own reference stays allocated until the recording-thread retirement.
-            start = 0x102B890
+            start = self.at["OwnerCreate"]
             code = {i.address - self.client.base - start: i for i in
                     self.decoder.disasm(self.client.img[start:start + 0x1070], self.client.base + start)}
             expected = {0x8B: ("movzx", "edi, word ptr [r15 + 8]"),
@@ -909,8 +1226,9 @@ def cases(client, server):
                 self.assertEqual((code[off].mnemonic, code[off].op_str), want)
             allocate = self.decode("ImageAllocate")
             self.assertEqual((allocate[0x41].mnemonic, allocate[0x41].op_str), ("cmp", "qword ptr [rbp + 0x238], 0"))
-            self.assertEqual((allocate[0x49].mnemonic, allocate[0x49].op_str), ("jne", "0x14102ccd7"))
-            self.assertEqual((allocate[0x7B].mnemonic, allocate[0x7B].op_str), ("movups", "xmm0, xmmword ptr [rip + 0xda0676]"))
+            self.assertEqual((allocate[0x49].mnemonic, allocate[0x49].op_str),
+                             ("jne", f"{self.client.base + self.E['ImageAllocate'] + 0x87:#x}"))
+            self.assertEqual((allocate[0x7B].mnemonic, allocate[0x7B].op_str), self.v["allocate.error_load"])
             # There is no assignment to the table/capacity in the complete allocator, not merely in its pinned prefix.
             self.assertFalse([i for off, i in allocate.items() if off < 0x254 and memory_store(i) and
                               i.operands[0].mem.base == allocate[0x17].operands[0].reg and
@@ -926,7 +1244,7 @@ def cases(client, server):
 
         def test_3_constants(self):
             self.need_resolution()
-            for name, value in CONSTANTS_3.items():
+            for name, value in self.F["constants_3"].items():
                 with self.subTest(constant=name):
                     self.assertEqual(self.constants[PREFIX + name]["value"], value)
             # the reference resolver and allocate agree on the table, VulkanCreateTexture on the fields
@@ -979,7 +1297,7 @@ def cases(client, server):
 
         def test_captured_constant_mutations_and_guid_data_mutations(self):
             self.need_resolution()
-            count = 0
+            count, followed = 0, set()
             for name, definition in self.doc["symbols"].items():
                 for spec in definition["find"]:
                     _, holes, _ = parse(spec["pattern"])
@@ -993,7 +1311,14 @@ def cases(client, server):
                             continue
                         point = at + offset
                         with self.subTest(constant=constant):
-                            _, _, features = Resolver(changed(self.client, point, bytes([self.client.img[point] ^ 1])), self.doc).run()
+                            _, constants, features = Resolver(changed(self.client, point, bytes([self.client.img[point] ^ 1])), self.doc).run()
+                            if constant in FOLLOWED:
+                                # a layout offset the game moved between builds, read from this one place: the resolver
+                                # follows the build's byte (no number of one build to compare it with)
+                                self.assertNotIn("value", self.doc["constants"][constant], constant)
+                                self.assertEqual(constants[constant]["value"], self.constants[constant]["value"] ^ 1)
+                                followed.add(constant)
+                                continue
                             self.assertFalse(features[FEATURE])
                         count += 1
             for name in GUIDS:
@@ -1001,7 +1326,9 @@ def cases(client, server):
                 with self.subTest(guid=name):
                     with self.assertRaises(AssertionError):
                         self.assert_guid_data(changed(self.client, at, bytes([self.client.img[at] ^ 1])))
-            print(f"MUTATIONS: {count} captured-layout fixtures and 4 static GUID-data fixtures refused", flush=True)
+            self.assertEqual(followed, FOLLOWED)
+            print(f"MUTATIONS: {count} captured-layout fixtures and 4 static GUID-data fixtures refused, "
+                  f"{len(followed)} single-site layout offsets followed per build", flush=True)
 
     return CharacterPreviewSigdbTest
 

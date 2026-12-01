@@ -46,6 +46,12 @@
           "pattern": "4C 8B 8C 24 B0 00 00 00 48 8B D6 4D 8B 06 48 8B CF E8 {time/WeatherUpdateLayers:rel32}"
         }
       ]
+    },
+    "time/WeatherRemoveInstance": {
+      "find": [
+        {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 53 57 48 83 EC 28 48 8B"},
+        {"pattern": "85 D2 0F 84 ?? ?? ?? ?? 53 56 48 83 EC 28 8B DA"}
+      ]
     }
   }
 }

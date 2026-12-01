@@ -7,6 +7,7 @@
 //   Server    -> the server windows (ServerSection) and the Network tab (UiEngine.NetworkTab)
 //   Conflicts -> a note (there was no conflicts view before the redesign)
 //   Tools     -> the Overlay tab (UiEngine.OverlayTab: diagnostics, the test toast)
+//   Commands  -> PR #169's command browser as it was drawn on the old page (CommandBrowser.Draw: three columns on panels)
 // They keep their own drawing (raw ImGui in the player's look); the shell gives them its rail, keys, back order and hints.
 // Render thread only.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tokens)
@@ -65,6 +66,9 @@ internal static class ShellLegacyPages
         new(ShellSection.Server, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.server", DrawServer), typing: f => ServerSection.Typing?.Invoke(f) == true),
         new(ShellSection.Conflicts, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.conflicts", u => u.TextWrapped(KilnText.T("shell.legacy.conflicts")))),
         new(ShellSection.Tools, (ui, ctx) => Panel(ui, ctx, "kiln.shell.legacy.tools", UiEngine.OverlayTab)),
+        new(ShellSection.Commands, (ui, ctx) => CommandBrowser.Draw(ui, ctx.Content, ctx.Scale, backed: true),
+            h => h.Add(ShellHintAction.Search, KilnText.T("shell.hints.search")).Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll")),
+            CommandBrowser.Typing),
     ];
 
     /// <summary>The fallback page of a section.</summary>

@@ -1,9 +1,9 @@
-# Native ABI rows (mod API 0.2.35): part 3 of 3
+# Native ABI rows (mod API 0.2.36): part 3 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_stations.h — service `kiln.stations`
-### KilnStationsApi — 328 bytes
+### KilnStationsApi — 344 bytes
 - kiln_stations.h `KilnStationsApi.status` @8 `0.2.6`
 - kiln_stations.h `KilnStationsApi.base_count` @16 `0.2.6` — The game's bases. base_at: index 0..count-1. base_of: the base the entity stands in (KILN_ERR_NOT_FOUND...
 - kiln_stations.h `KilnStationsApi.base_at` @24 `0.2.6`
@@ -44,6 +44,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_stations.h `KilnStationsApi.set_build_stock` @304 `0.2.21` — block placements from linked sources, since 0.2.0-dev.31.12 (GitHub #132; capability...
 - kiln_stations.h `KilnStationsApi.fill_flags` @312 `0.2.23` — since 0.2.0-dev.31.16 (GitHub #132; header.size tells whether this is here) ---- The KILN_STATION_FILL_*...
 - kiln_stations.h `KilnStationsApi.set_respec_stock` @320 `0.2.25` — the skill tree's respec from linked sources, since 0.2.0-dev.31.18 (GitHub #150; capability...
+- kiln_stations.h `KilnStationsApi.base_stock_lists` @328 `0.2.36` — the bases' crafting stock after the start, since 0.2.0-dev.32.3 (storage.craftingStock live; capability...
+- kiln_stations.h `KilnStationsApi.set_base_stock_lists` @336 `0.2.36` — A joined Kiln client: the server's lists (replacing the last ones; 0 and 0 clears them).
 
 ## services/kiln_stations_client.h — service `kiln.stations.client`
 ### KilnStationsClientApi — 32 bytes
@@ -335,11 +337,18 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_confirm.h `KilnUiConfirmApi.request` @16 `0.2.35` — Queues a question for the player.
 - kiln_ui_confirm.h `KilnUiConfirmApi.cancel` @24 `0.2.35` — OK: the owner's question 'id' was waiting or showing; it is not drawn again and done() gets CANCELLED...
 
+## services/kiln_ui_entity_check.h — service `kiln.ui.entitycheck`
+### KilnUiEntityCheckApi — 24 bytes
+- kiln_ui_entity_check.h `KilnUiEntityCheckApi.status` @8 `0.2.36` — Fills *out (out->size set first).
+- kiln_ui_entity_check.h `KilnUiEntityCheckApi.check` @16 `0.2.36` — Runs the game's checks for 'player' (a player entity of the server world) using 'target' as 'screen'...
+
 ## services/kiln_ui_entity_screens.h — service `kiln.ui.entityscreens`
-### KilnUiEntityScreensApi — 32 bytes
+### KilnUiEntityScreensApi — 48 bytes
 - kiln_ui_entity_screens.h `KilnUiEntityScreensApi.status` @8 `0.2.35` — Puts the hook in once when it is not in yet (a hook briefly stops the game's other threads) and fills *out...
 - kiln_ui_entity_screens.h `KilnUiEntityScreensApi.request` @16 `0.2.35` — Asks the game to show 'screen' about 'target' to the local player.
 - kiln_ui_entity_screens.h `KilnUiEntityScreensApi.cancel` @24 `0.2.35` — OK: the owner's request 'id' had not ended; done() gets CANCELLED after the next UI frame.
+- kiln_ui_entity_screens.h `KilnUiEntityScreensApi.link` @32 `0.2.36` — v2 (check header.size): sets the one link that asks the server (Kiln.Ui's network channel or its host's...
+- kiln_ui_entity_screens.h `KilnUiEntityScreensApi.answer` @40 `0.2.36` — v2: the server's answer to request 'id': why KILN_UI_ENTITY_SCREEN_WHY_NONE (yes: Kiln opens it) or a...
 
 ## services/kiln_ui_hudline.h — service `kiln.ui.hudline`
 ### KilnUiHudLineApi — 32 bytes

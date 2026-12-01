@@ -201,6 +201,16 @@ private:
 // a real connection, a live bot or the published state holds it (real clients get the low ones from the session).
 int pick_index(uint32_t count, uint32_t lowest, const std::vector<bool>& busy, const SpentMachines* spent);
 
+// How the build's voxel store replicates to machines (labbot/StoreSync, the per-peer store serializer): per stored
+// chunk it keeps one u64 per machine index, filled up to the machine's index. Server 26430253 grows that array; server
+// 27054986 keeps it inline with room for 16 (SmallDynamicArray), so a machine with index 16 ends the server
+// ("SmallDynamicArray is out of elements 16") as soon as any chunk is stored: the first Flame Altar's base terrain, a
+// terrain edit (gu-altarcrash). sigdb: labbot/store.peer_slots (the inline room) or labbot/store.peers_capacity_at.
+enum class StorePeers : uint8_t { Unknown, Growable, Fixed };
+// The machine indices a bot may take: [1, the result). The session's own count when the array grows, at most the
+// array's room when it is fixed, 0 when the build's shape is unknown (no index is known safe: kiln.labbot stays off).
+uint32_t machine_limit(uint32_t machine_count, StorePeers shape, uint32_t slots);
+
 // ---------------------------------------------------------------------------------- join and leave ----------------
 enum class Phase : uint32_t {
     Free = 0,

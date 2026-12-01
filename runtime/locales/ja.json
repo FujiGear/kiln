@@ -1,4 +1,39 @@
 {
+  "commands": {
+    "mods": "モッド",
+    "all": "すべて",
+    "search": "コマンドを検索",
+    "refresh": "更新",
+    "retry": "再試行",
+    "truncated": "サーバーのコマンド一覧は収まるように短縮されました。一部のコマンドや詳細が欠けている場合があります。",
+    "aliases": "別名",
+    "usage": "使い方",
+    "copy": "コピー",
+    "copied": "使い方をコピーしました。",
+    "copy_failed": "使い方をコピーできませんでした。",
+    "use": "使う",
+    "open_chat": "チャットを開いて使ってください",
+    "use_disabled": "「使う」には、チャット補完がオンで、サーバーのコマンドの接頭辞が / である必要があります。",
+    "arguments": "引数",
+    "choice": "選択肢",
+    "optional": "省略可",
+    "greedy": "行末までのテキスト",
+    "default": "既定値: {value}",
+    "count": {
+      "other": "{count} 個のコマンド"
+    },
+    "detail": {
+      "caption": "コマンドの詳細",
+      "pick": "このサーバーで使えるコマンドです。選ぶと、入力のしかたと各部分の意味が表示されます。"
+    },
+    "empty": {
+      "world": "ワールドに参加するかホストすると、そのコマンドを見られます。",
+      "unsupported": "このサーバーはコマンド一覧を共有していません。/help は引き続き使えます",
+      "waiting": "サーバーのコマンド一覧を待っています…",
+      "answer": "サーバーから応答がありません。もう一度お試しください。",
+      "matches": "この条件に一致するコマンドはありません。"
+    }
+  },
   "chat": {
     "completion": {
       "title": "コマンド候補",
@@ -25,7 +60,8 @@
       "network": "ネットワーク",
       "keys": "キー",
       "overlay": "オーバーレイ",
-      "graphics": "グラフィック"
+      "graphics": "グラフィック",
+      "commands": "コマンド"
     },
     "shroudlink": {
       "open": "shroudlink メニュー",
@@ -39,6 +75,11 @@
       "choose": "選択",
       "search": "検索",
       "gamepad": "ゲームパッド: LB / RB でセクション、A で選択、B で戻る"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "コマンド"
     }
   },
   "mods": {
@@ -1250,6 +1291,15 @@
       "game_fsr3": "ゲーム本来の FSR 3",
       "upscale_why": "{upscaler} は動作していません: {why}",
       "upscale_restart": "{upscaler} を使うにはゲームを再起動"
+    }
+  },
+  "conflictspage": {
+    "before_kiln": "Kiln 導入前の値",
+    "unnamed_key": "{map} の名前のない項目",
+    "unattributed": {
+      "shroudforge": "ShroudForge モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
+      "eml": "EML モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）",
+      "loader": "{loader} モッドの起動時の処理（Kiln はどのモッドか特定できませんでした）"
     }
   }
 }

@@ -8,6 +8,8 @@ The record lists every name sigdb declares, per service, each with a level (sigd
 
     python3 tools/sigport/build_record.py client <enshrouded.exe> --steam-build 26404966 [--svn N]
     python3 tools/sigport/build_record.py client <enshrouded.exe> --verified --note "lab-verified ...: ..."
+    python3 tools/sigport/build_record.py server <exe> --refresh --hold feature:tools.build_area="..." \
+        --hold capability:ai.target="..." --unhold feature:queries.path      # holds (docs/kiln/sigport.md "Holds")
 """
 import argparse
 import datetime
@@ -252,6 +254,8 @@ def refresh(old, side, exe, symbols_dir=SYMBOLS, demote_changed=False, date=None
             rec[k] = old[k]
     rec["verified"] = old.get("verified", False)
     rec["note"] = old.get("note", "")
+    if "holds" in old:  # kept as they are; check (and main's warnings) say when one no longer fits
+        rec["holds"] = old["holds"]
     for k in ("declared", "features", "symbols", "constants"):
         rec[k] = new[k]
     report = {"added": [], "dropped": [], "changed": [], "services_added": [], "services_dropped": [],
@@ -530,6 +534,177 @@ def apply(rec, results):
     return done, failed
 
 
+# ---- holds ----
+# A record's "holds" (docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.5): what the core keeps off on that exe although
+# its names resolve. [{"feature": NAME, "reason": R} | {"capability": NAME, "reason": R}, ...], sorted by name, each
+# name once; absent means none. A feature hold names a sigdb feature of the side (native/core/src/sigdb.cpp: off in
+# sigdb, its kiln.caps row held); a capability hold a kiln.caps row that is no sigdb feature (a service's own row, a
+# managed row: the row held, KilnApi.feature() and kiln_caps_held() say so to its service).
+
+HOLD_KINDS = ("feature", "capability")
+CAP_NAME = re.compile(r"[A-Za-z0-9._/-]{1,96}")       # kiln.caps' name rule (caps.cpp name_ok)
+CAP_ROOTS = (REPO / "native", REPO / "managed", REPO / "docs" / "kiln")
+CAP_SUFFIXES = {".cpp", ".h", ".hpp", ".c", ".inl", ".inc", ".cs", ".md"}
+CAP_SKIP = {"tests", "test", "build", "bin", "obj", "node_modules", "third_party"}
+
+
+def holdable_features(side, symbols_dir=SYMBOLS):
+    """Every name a feature hold may name on `side`, as the core's resolver has them (sigdb.cpp feature_names): the
+    features of <side>.json and its composed .d set, and "sig/<symbol>" of every described symbol."""
+    names = set()
+    for _svc, doc in definition_files(side, symbols_dir):
+        names.update(doc.get("features", {}))
+        names.update(f"sig/{n}" for n, d in doc.get("symbols", {}).items() if isinstance(d, dict) and "sig" in d)
+        names.update(f"sig/{n}" for n in doc.get("sigs", {}))
+    return names
+
+
+class CapabilityNames:
+    """Whether Kiln names a capability row: a string literal "<name>" in its native or managed code outside tests, or
+    `<name>` in its docs. Catches a misspelt hold; a row in neither place should get its line in
+    docs/kiln/services/caps.md. The files are read once, at the first question."""
+
+    def __init__(self, roots=None):
+        self.roots = [Path(r) for r in (roots or CAP_ROOTS)]
+        self.texts = None
+
+    def known(self, name):
+        if self.texts is None:
+            self.texts = []
+            for root in self.roots:
+                for p in sorted(root.rglob("*")):
+                    rel = p.relative_to(root).parts
+                    if (p.suffix in CAP_SUFFIXES and p.is_file() and
+                            not any(x in CAP_SKIP or x.endswith("Tests") or ".Tests" in x for x in rel[:-1])):
+                        self.texts.append(p.read_text(encoding="utf-8", errors="replace"))
+        return any(f'"{name}"' in t or f"`{name}`" in t for t in self.texts)
+
+
+def hold_name_problem(kind, name, features, caps):
+    """Why `name` cannot be held as `kind` on a side whose holdable features are `features`, or None."""
+    if kind == "feature":
+        return None if name in features else "no feature of this side (a capability row is held as capability:NAME)"
+    if not CAP_NAME.fullmatch(name):
+        return "not a capability name (1 to 96 bytes of A-Z a-z 0-9 . _ / -)"
+    if name in features:
+        return f"a sigdb feature of this side; hold it as feature:{name}"
+    if not caps.known(name):
+        return ("no row of that name in Kiln's sources or docs (a typo? a real row gets its line in "
+                "docs/kiln/services/caps.md)")
+    return None
+
+
+def hold_entry(h):
+    """(kind, name) of a well-formed hold entry, else None."""
+    if not isinstance(h, dict):
+        return None
+    kinds = [k for k in HOLD_KINDS if k in h]
+    return (kinds[0], h[kinds[0]]) if len(kinds) == 1 and isinstance(h[kinds[0]], str) and h[kinds[0]] else None
+
+
+def hold_problems(holds, features, caps):
+    """[problem] of a record's "holds" (check's lines, without the record's tag)."""
+    if not isinstance(holds, list):
+        return ["holds is not a list"]
+    out, seen = [], set()
+    for i, h in enumerate(holds):
+        if not isinstance(h, dict):
+            out.append(f"holds[{i}] is not an object")
+            continue
+        kinds = [k for k in HOLD_KINDS if k in h]
+        if not kinds:
+            out.append(f"holds[{i}] names neither a feature nor a capability")
+            continue
+        if len(kinds) > 1:
+            out.append(f"holds[{i}] names a feature and a capability (one per entry)")
+            continue
+        kind, name = kinds[0], h[kinds[0]]
+        if not isinstance(name, str):
+            out.append(f"holds[{i}]: {kind} is not a string")
+            continue
+        if not name:
+            out.append(f"holds[{i}]: {kind} is empty")
+            continue
+        tag = f"hold {kind} {name}"
+        out += [f"{tag}: unknown key {k}" for k in sorted(set(h) - {kind, "reason"})]
+        if not isinstance(h.get("reason"), str) or not h["reason"].strip():
+            out.append(f"{tag}: no reason (the player-facing why)")
+        why = hold_name_problem(kind, name, features, caps)
+        if why:
+            out.append(f"{tag}: {why}")
+        if name in seen:
+            out.append(f"hold {name}: held twice")
+        seen.add(name)
+    return out
+
+
+def hold_text(holds):
+    """'2 holds (capability ai.target, feature tools.build_area)', '' for none."""
+    names = [f"{e[0]} {e[1]}" for e in (hold_entry(h) for h in holds or []) if e]
+    return f"{len(names)} hold{'s' if len(names) != 1 else ''} ({', '.join(names)})" if names else ""
+
+
+def with_holds(rec, holds):
+    """`rec` with "holds" right after "note" (sorted by name), or without the key when there are none."""
+    out = {}
+    for k, v in rec.items():
+        if k == "holds":
+            continue
+        out[k] = v
+        if k == "note" and holds:
+            out["holds"] = sorted(holds, key=lambda h: (hold_entry(h) or ("", ""))[1])
+    if holds and "holds" not in out:
+        out["holds"] = sorted(holds, key=lambda h: (hold_entry(h) or ("", ""))[1])
+    return out
+
+
+def parse_hold(spec):
+    """'[feature:|capability:]NAME=REASON' -> (kind, name, reason); a bare NAME is a feature. ValueError on no '='."""
+    name, eq, reason = spec.partition("=")
+    if not eq:
+        raise ValueError("is not [feature:|capability:]NAME=REASON")
+    kind, colon, rest = name.partition(":")
+    if colon and kind in HOLD_KINDS:
+        return kind, rest, reason
+    return "feature", name, reason
+
+
+def parse_unhold(spec):
+    """'[feature:|capability:]NAME' -> (kind or None, name)."""
+    kind, colon, rest = spec.partition(":")
+    return (kind, rest) if colon and kind in HOLD_KINDS else (None, spec)
+
+
+def change_holds(holds, add, remove, features, caps):
+    """(new holds, [log lines]) from --hold specs `add` and --unhold specs `remove`; ValueError names the first bad one."""
+    holds = list(holds or [])
+    lines = []
+    names = {}
+    for spec in add:
+        kind, name, reason = parse_hold(spec)
+        if not reason.strip():
+            raise ValueError(f"--hold {kind} {name}: no reason (the player-facing why)")
+        why = hold_name_problem(kind, name, features, caps)
+        if why:
+            raise ValueError(f"--hold {kind} {name}: {why}")
+        if name in names:
+            raise ValueError(f"--hold {name}: held twice in one call")
+        names[name] = kind
+        holds = [h for h in holds if (hold_entry(h) or ("", ""))[1] != name]
+        holds.append({kind: name, "reason": reason})
+        lines.append(f"hold     {kind} {name}: {reason}")
+    for spec in remove:
+        kind, name = parse_unhold(spec)
+        if name in names:
+            raise ValueError(f"--unhold {name}: both held and unheld in one call")
+        match = [h for h in holds if hold_entry(h) and hold_entry(h)[1] == name and kind in (None, hold_entry(h)[0])]
+        if not match:
+            raise ValueError(f"--unhold: {kind or 'feature'} {name} is not held")
+        holds = [h for h in holds if h not in match]
+        lines.append(f"unhold   {hold_entry(match[0])[0]} {name}")
+    return holds, lines
+
+
 # ---- check ----
 
 def newest(records):
@@ -537,12 +712,14 @@ def newest(records):
     return max(records, key=lambda r: (r[1].get("steam_build", 0), r[0].name))
 
 
-def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, must_port_list=must_port.LIST):
+def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, must_port_list=must_port.LIST,
+          capability_roots=None):
     """-> (ok, lines). The newest record of each side must list every declared name once, each with a valid level, and
     every fail-level must-port name of the side (tools/sigport/must_port.json) must be declared and resolved; a warn-level
     one that is not only adds a "  warning: must-port ..." line. A malformed must-port list raises must_port.ListError."""
     ok, lines = True, []
     entries = must_port.load(must_port_list)
+    caps = CapabilityNames(capability_roots)
     for side in sides:
         files = sorted((Path(builds_dir) / side).glob("*.json"))
         if not files:
@@ -551,12 +728,17 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             continue
         recs = [(p, json.loads(p.read_text())) for p in files]
         top_path, top = newest(recs)
+        features = holdable_features(side, symbols_dir) if any("holds" in r for _p, r in recs) else set()
         for p, r in recs:
             if p != top_path:
-                lines.append(f"     {side} {p.stem[:8]}… (steam build {r.get('steam_build', '?')}): superseded by "
-                             f"{top_path.stem[:8]}…, not checked")
+                # the core applies the holds of whichever record matches the running exe: every record's are checked
+                hp = hold_problems(r["holds"], features, caps) if "holds" in r else []
+                lines.append(f"{'FAIL' if hp else '    '} {side} {p.stem[:8]}… (steam build {r.get('steam_build', '?')}): "
+                             f"superseded by {top_path.stem[:8]}…, not checked" + ("; its holds are" if hp else ""))
+                lines += [f"  {x}" for x in hp]
+                ok = ok and not hp
         tag = f"{side} {top_path.stem[:8]}… (steam build {top.get('steam_build', '?')})"
-        bad = []
+        bad = hold_problems(top["holds"], features, caps) if "holds" in top else []
         if top.get("record") != RECORD:
             bad.append(f"record format {top.get('record', 1)}, not {RECORD}: run build_record.py {side} <exe> --refresh")
         declarer, captured = declared_split(side, symbols_dir)
@@ -597,15 +779,20 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             ok = False
             lines.append(f"FAIL {tag}: {counts}; levels {lv or '-'}")
             lines += [f"  {b}" for b in bad + must]
-            if bad:
+            if any(not b.startswith(("hold", "holds")) for b in bad):
                 lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh")
+            if any(b.startswith(("hold", "holds")) for b in bad):
+                lines.append(f"  fix: python3 tools/sigport/build_record.py {side} <exe> --refresh --hold/--unhold "
+                             "(docs/kiln/sigport.md \"Holds\")")
             if must:
                 lines.append("  fix: a must-port name (tools/sigport/must_port.json) must stay declared and resolve: port its "
                              "pattern to this build (tools/sigport/port.py), then refresh the record")
         else:
             n = len(must_port.for_side(entries, side))
+            ht = hold_text(top.get("holds"))
             lines.append(f"ok   {tag}: {counts}; each once, levels {lv}; {n - len(must_warn)} of {n} must-port name(s) resolved"
-                         + (f", {len(must_warn)} warn-level one(s) not (a warning, not a failure)" if must_warn else ""))
+                         + (f", {len(must_warn)} warn-level one(s) not (a warning, not a failure)" if must_warn else "")
+                         + (f"; {ht}" if ht else ""))
         # a warn-level must-port name that is dropped or unresolved: said, never a failure
         lines += [f"  warning: {w}" for w in must_warn]
     return ok, lines
@@ -624,7 +811,8 @@ def summary(rec, symbols_dir=SYMBOLS):
     return (f"{len(rec['symbols'])} named symbols, {len(rec['constants'])} constants, "
             f"{len(rec['features']) - len(off)}/{len(rec['features'])} features on (off: {', '.join(off) or '-'}); "
             "declared " + ", ".join(count_text(declarer, captured, s) for s in SECTIONS) +
-            "; levels " + ", ".join(f"{k} {lv[k]}" for k in NAME_LEVELS if k in lv) + f"; verified={rec['verified']}")
+            "; levels " + ", ".join(f"{k} {lv[k]}" for k in NAME_LEVELS if k in lv) + f"; verified={rec['verified']}"
+            + (f"; {hold_text(rec.get('holds'))}" if hold_text(rec.get("holds")) else ""))
 
 
 def record_path(side, sha, builds_dir=BUILDS):
@@ -638,9 +826,10 @@ def main_check(argv):
     ap.add_argument("--symbols", default=str(SYMBOLS), help=argparse.SUPPRESS)
     ap.add_argument("--builds", default=str(BUILDS), help=argparse.SUPPRESS)
     ap.add_argument("--must-port", default=str(must_port.LIST), help=argparse.SUPPRESS)
+    ap.add_argument("--capability-root", action="append", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     try:
-        ok, lines = check(a.sides or ("server", "client"), a.symbols, a.builds, a.must_port)
+        ok, lines = check(a.sides or ("server", "client"), a.symbols, a.builds, a.must_port, a.capability_root)
     except must_port.ListError as e:
         print(f"build_record.py check: {e}", file=sys.stderr)
         return 2
@@ -727,10 +916,28 @@ def main(argv=None):
                          "and evidence kept")
     ap.add_argument("--demote-changed", action="store_true",
                     help="with --refresh: a lab/seen name whose value changed drops to static instead of refusing")
+    ap.add_argument("--hold", action="append", default=[], metavar="[feature:|capability:]NAME=REASON",
+                    help="keep a sigdb feature (bare NAME too) or a capability row off on this exe, with the "
+                         "player-facing reason; repeat (docs/kiln/sigport.md \"Holds\")")
+    ap.add_argument("--unhold", action="append", default=[], metavar="[feature:|capability:]NAME",
+                    help="with --refresh: drop a hold; repeat")
     ap.add_argument("--out", help="default: sigdb/builds/<side>/<sha256>.json")
     ap.add_argument("--symbols", default=str(SYMBOLS), help=argparse.SUPPRESS)
     ap.add_argument("--builds", default=str(BUILDS), help=argparse.SUPPRESS)
+    ap.add_argument("--capability-root", action="append", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.unhold and not a.refresh:
+        ap.error("--unhold works with --refresh only (a new record has no holds yet)")
+    caps = CapabilityNames(a.capability_root)
+    features = holdable_features(a.side, a.symbols) if (a.hold or a.unhold or a.refresh) else set()
+
+    def holds_of(rec):
+        try:
+            holds, lines = change_holds(rec.get("holds"), a.hold, a.unhold, features, caps)
+        except ValueError as e:
+            ap.error(str(e))
+        return with_holds(rec, holds), lines
+
     sha = hashlib.sha256(Path(a.exe).read_bytes()).hexdigest()
     out = Path(a.out) if a.out else record_path(a.side, sha, a.builds)
     if a.refresh:
@@ -739,7 +946,9 @@ def main(argv=None):
         if not out.is_file():
             ap.error(f"--refresh: no record {out}")
         old = json.loads(out.read_text())
+        holds_of(old)  # a bad --hold or --unhold stops here, before anything is resolved or written
         rec, rep = refresh(old, a.side, a.exe, a.symbols, a.demote_changed)
+        rec, hold_lines = holds_of(rec)
         for k in ("steam_build", "svn"):
             if getattr(a, k) and k not in rec:
                 rec[k] = getattr(a, k)
@@ -761,6 +970,11 @@ def main(argv=None):
             print(f"added    service {svc}")
         for svc in rep["services_dropped"]:
             print(f"dropped  service {svc}")
+        for ln in hold_lines:
+            print(ln)
+        if "holds" in rec:
+            for ln in hold_problems(rec["holds"], features, caps):
+                print(f"warning: {ln}")
         text = json.dumps(rec, indent=2) + "\n"
         if out.read_text() == text:
             print(f"{out}: unchanged; {summary(rec, a.symbols)}")
@@ -770,7 +984,12 @@ def main(argv=None):
         return 0
     if out.is_file() and any(lv in ("lab", "seen") for _s, lv in name_levels(json.loads(out.read_text())).values()):
         ap.error(f"{out} holds lab or seen levels: use --refresh (a new record would drop them)")
-    rec = fresh(a.side, a.exe, a.steam_build, a.svn, a.verified, a.note, a.symbols)
+    if out.is_file() and json.loads(out.read_text()).get("holds"):
+        ap.error(f"{out} has holds: use --refresh (a new record would drop them and turn those features on)")
+    holds_of({})  # a bad --hold stops here, before anything is written
+    rec, hold_lines = holds_of(fresh(a.side, a.exe, a.steam_build, a.svn, a.verified, a.note, a.symbols))
+    for ln in hold_lines:
+        print(ln)
     write(out, rec)
     print(f"{out}: {summary(rec, a.symbols)}")
     return 0

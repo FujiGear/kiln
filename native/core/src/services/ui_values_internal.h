@@ -151,12 +151,30 @@ struct Env {
     bool (*subscribe_ui_tick)(void (*fn)(uint64_t frame, void* user), void* user) = nullptr;
     // The running executable's SHA-256 is this one (lowercase hex).
     bool (*image_is)(const char* sha256) = nullptr;
+    // The running exe has a verified build record (KilnBuildInfo.verified, boot's answer): what qualifies a build for
+    // kiln.ui.confirm's dialog contract (its holds keep ui.confirm off where the contract is not checked)
+    bool (*build_verified)() = nullptr;
+    // sigdb::qualified (0.2.0-dev.32.6): the running build is one the feature was measured on and each of its measured
+    // values is that build's (the feature's sigdb qualification); else false and why.
+    bool (*qualified)(const char* feature, std::string* why) = nullptr;
     // ---- kiln.ui.entityscreens (ui_native_entity_screens.cpp, 0.2.0-dev.32.2) ----
     // The game's HUD screen setter fn(play, screen) under a structured-exception guard; false = it faulted.
     bool (*call_screen_setter)(uintptr_t fn, uintptr_t play, uint8_t screen) = nullptr;
     // A request's done callback under a structured-exception guard: false = it faulted.
     bool (*call_entity_screen_done)(KilnUiEntityScreenDoneFn fn, const KilnUiEntityScreenResult* result,
                                     void* user) = nullptr;
+    // v2 (0.2.0-dev.32.3): the link's question to the server under a structured-exception guard, *sent its answer;
+    // false = it faulted.
+    bool (*call_entity_screen_ask)(KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t target, uint32_t screen, void* user,
+                                   uint32_t* sent) = nullptr;
+    // v2's client view of the press rules (review-es2): the client world (0 = none); its components (GetComponent:
+    // dynamic, GetTemplateComponent: template data) and singletons, guarded (0 = none or faulted); the game's
+    // PlayerPermissions(&out, id, infos) under a structured-exception guard (false = it faulted).
+    uintptr_t (*client_world)() = nullptr;
+    uintptr_t (*component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
+    uintptr_t (*template_component)(uintptr_t world, uint32_t hash, uint32_t entity) = nullptr;
+    uintptr_t (*singleton)(uintptr_t world, const char* name) = nullptr;
+    bool (*call_permissions)(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();
@@ -172,8 +190,8 @@ const KilnUiConfirmApi* confirm_table();
 void confirm_boot();                         // init: the row off where the dialog cannot be (a build not measured)
 void confirm_owner_retired(KilnOwner owner);  // its questions go without a call
 void confirm_reset_for_tests();
-// kiln.ui.entityscreens v1 (ui_native_entity_screens.cpp, 0.2.0-dev.32.2): a game screen about an entity for the local
-// player (an NPC's or a station's crafting screen)
+// kiln.ui.entityscreens v2 (ui_native_entity_screens.cpp, v1 0.2.0-dev.32.2, v2 0.2.0-dev.32.3): a game screen about an
+// entity for the local player (an NPC's or a station's crafting screen; a chest, factory or altar after the server's yes)
 const KilnUiEntityScreensApi* entity_screens_table();
 void entity_screens_boot();                         // init: the row off where it cannot be (a build not measured)
 void entity_screens_owner_retired(KilnOwner owner);  // its requests go without a call

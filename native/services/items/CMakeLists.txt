@@ -1,6 +1,6 @@
 kiln_service(items items.cpp engine.cpp pide.cpp moves.cpp xfer.cpp names.cpp stamps.cpp instances.cpp equip.cpp wear.cpp toolwear.cpp toolwear_table.cpp
              setsnap.cpp sets.cpp setexec.cpp gems.cpp stations.cpp gear.cpp scale.cpp rename.cpp dyes.cpp storage.cpp storage_engine.cpp client_stations.cpp costs.cpp
-             gate_items.cpp gate_items_front.cpp gate_items_live.cpp)
+             gate_items.cpp gate_items_front.cpp gate_items_live.cpp basestock.cpp)
 
 add_executable(items-storage-logic-test tests/storage_logic_test.cpp)
 target_include_directories(items-storage-logic-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
@@ -76,30 +76,30 @@ add_executable(items-craft-sources-test tests/craft_sources_test.cpp)
 target_include_directories(items-craft-sources-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi")
 set_target_properties(items-craft-sources-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
-add_executable(items-craft-payment-test tests/craft_payment_test.cpp)
+add_executable(items-craft-payment-test tests/craft_payment_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-craft-payment-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-craft-payment-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
-add_executable(items-lock-sources-test tests/lock_sources_test.cpp)
+add_executable(items-lock-sources-test tests/lock_sources_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-lock-sources-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-lock-sources-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
 # GitHub #150: the skill tree's respec from linked sources (the payment's respec branch, the snapshot, the client checks)
-add_executable(items-respec-sources-test tests/respec_sources_test.cpp)
+add_executable(items-respec-sources-test tests/respec_sources_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-respec-sources-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-respec-sources-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
 # GitHub #132: block placements from linked sources (the cursor hook, the snapshot, the payment's scope, the stand-down)
-add_executable(items-build-sources-test tests/build_sources_test.cpp)
+add_executable(items-build-sources-test tests/build_sources_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-build-sources-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-build-sources-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
 # GitHub #132 (0.2.0-dev.31.16 review): the station screen's per-ingredient transfer as Kiln's item fill (run_item_fill)
-add_executable(items-item-fill-test tests/item_fill_test.cpp)
+add_executable(items-item-fill-test tests/item_fill_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-item-fill-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-item-fill-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
-add_executable(items-stock-ui-test tests/stock_ui_native_test.cpp)
+add_executable(items-stock-ui-test tests/stock_ui_native_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-stock-ui-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-stock-ui-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
@@ -110,7 +110,7 @@ add_executable(items-dyes-native-test tests/dyes_native_test.cpp)
 target_include_directories(items-dyes-native-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-dyes-native-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 
-add_executable(items-craft-preview-test tests/craft_preview_test.cpp)
+add_executable(items-craft-preview-test tests/craft_preview_test.cpp tests/basestock_stub.cpp)
 target_include_directories(items-craft-preview-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
 set_target_properties(items-craft-preview-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 

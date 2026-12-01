@@ -201,7 +201,7 @@ Kiln aims to behave as ShroudForge does. Where it deliberately does not, the dif
 - `runtime.world` context changes follow Kiln's world lifecycle and can be a few frames off ShroudForge's.
 
 **DLLs and starting**
-- With `native.policy` set to `never` (or `verified-only` on an unverified build) in `kiln.json`, no mod DLL loads in
+- With `native.policy` set to `never` in `kiln.json`, no mod DLL loads in
   kiln mode; the mods that need them are skipped with Kiln's reason. The default `always` behaves as ShroudForge.
 - The 15-second limit for a mod DLL's start includes Kiln's own checks; on a timeout Kiln skips those mods and the game
   goes on.

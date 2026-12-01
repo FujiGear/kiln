@@ -95,3 +95,34 @@ binder's responsibility. Game writes performed before such a fault are not rolle
 
 Unit/native fixtures validate filtering and continuation behaviour; they do not prove real game brush geometry,
 multiplayer authority, inventory yield, saved history or entity behaviour. Those need the owner-guided client check.
+
+## Server 27054986: the impact's entry and its apply function
+
+On server 27054986 (`d6037fd6…`, statically, read as data) `gameplay/TerraformImpact` (`0x1918f0`) pushes
+`r12 r13 r15` where 26430253 (`0x18e0b0`) and client 26430625 (`0x3ece10`) push `r13 r14 r15`; the result pointer
+lives in `r12` instead of `rsi`. Everything the tools impact binding relies on is the same on the three builds: the
+entry homes `r8` (ctx) at `[rsp+0x18]` and `rcx` (out) at `[rsp+8]`; the ArgSlice's data qword is read and the nine
+argument handles as dwords `+0..+0x20` (the last load overwrites the data pointer); ctx `+0` (layout), `+0x10`
+(instance data) and `+0x30` (the program iterator) are read; the missing-argument exit writes `{0x18, 0, 0}` and the
+function returns out. 27054986 moved the apply part (history begin, terrain removal with the carve dispatch and
+kernel, building removal, material list, `ApplyMaterials`) into its own function `0x18d9b0`, called directly from the
+impact (`0x192670`); the cost builder and scale are reached through `0x17e8a0` (26430253: `0x17b8d0`). So every tool hook still runs
+synchronously under the impact on the calling thread and the binding's policy scope covers it. The impact VM's native
+call site is the same code on both servers (`NativeCtx` at `rbp-0x30`, args at `rbp-0x50`, out at `rbp-0x68`; the
+interpreter differs only in addresses). The binding qualifies the entry by that shape, not by its register choice
+(`native/services/tools/impact_entry.h`): exactly three high-register pushes followed by `lea rbp,[rsp+disp32]`,
+with the displacement left build-dependent. Checking only the first 19 bytes would also admit client `0xac4680`,
+a different function that pushes four high registers. `native/services/tools/tests/impact_entry_sigdb_test.py` checks
+the contract and that no other function entry in any of the three executables has the qualified shape.
+
+**Lab, 2026-12-01** (Kiln built from `3a8e805c`, `mods/tests/tools-test` with a lab bot player, the standard lab save,
+which has no base): on both servers `tools/TerrainAction` links on the impact (27054986: `0x1918f0`, beside the rules and
+gameplay links), `tools.actions`, `.remove`, `.add` and `tools.build_area` are available (a build without this change:
+"one or more required authoritative terrain action hooks are not installed" on 27054986), the family's two programs
+bind, and the bot's strokes (its brush's own sequences, the brush as used item, its build cursor written into its
+PlayerInput) reach the binding with the family's program, the brush as `UsedItem` and its 1.5 m radius. Without a base
+the whole-brush guard refuses each one (`outside base`). On 26430253 with a Flame Altar spawned beside the bot, a dig
+inside its zone was `removed` (game result 0, done), an Add `game stopped` (the game's own checks: the bot has no
+selected building material), a dig 75 m away `outside base`. On 27054986 a spawned Flame Altar (`Home_Base_FlameAltar`,
+transient or kept, near the bot or 280 m away, with or without this change) ends the server ~50 ms after its zone
+appears (`SmallDynamicArray is out of elements 16`), so the in-base strokes there still need a save with a base.

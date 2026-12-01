@@ -58,9 +58,14 @@
     },
     "policy": {
       "enum": [
+        "ask",
         "verified-only",
         "any"
       ]
+    },
+    "unverifiedAllowed": {
+      "type": "boolean",
+      "description": "This session allowed mods on an unverified executable."
     },
     "hooks": {
       "type": "boolean",

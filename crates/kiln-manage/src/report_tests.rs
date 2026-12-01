@@ -1154,7 +1154,7 @@ fn unknown_build_and_safe_idle() {
     f.boot(Some("build abc is not verified (no build record) and policy is verified-only"));
     let r = build(&f.input());
     // the launcher's words for it (Play, the Settings row): the same sentence
-    assert!(finding(&r, "unknown-build").text.starts_with(&crate::direct::unknown_build_sentence(&sha[..12])), "{}", finding(&r, "unknown-build").text);
+    assert!(finding(&r, "unknown-build").text.starts_with(&crate::direct::unknown_build_sentence(&sha[..8])), "{}", finding(&r, "unknown-build").text);
     assert!(finding(&r, "safe-idle").text.contains("no build record"));
     assert!(r.short.contains("known to Kiln: no"), "{}", r.short);
 }
@@ -2290,7 +2290,7 @@ fn contents_counts_each_replacement_per_file() {
     assert_eq!(c.size, r.files.iter().map(|(_, b)| b.len() as u64).sum::<u64>());
     assert_eq!(c.summary, r.summary);
     // the never-collected list is the summary's, item by item
-    assert_eq!(c.never.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["saves", "settings", "admin", "mods", "steam"]);
+    assert_eq!(c.never.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["saves", "mod-data", "settings", "admin", "mods", "steam"]);
     for n in &c.never {
         assert!(LEFT_OUT.contains(&format!("- {}", n.text)), "{}", n.text);
     }
@@ -2455,4 +2455,367 @@ mod save_destinations {
         assert!(err.message.contains("os error"));
         assert!(log.last().unwrap().contains("NOT saved"));
     }
+}
+
+// ---------------------------------------------------------------- mods' own logs in their data folders (0.2.0-dev.32.3)
+
+/// HTR's Auto Loot barrel case (11-30): Kiln Auto Loot's own kiln-auto-loot.log in kiln/data/kiln-auto-loot/ was not in
+/// the report, so the case could only be answered as "likely". Each enabled Kiln or native mod's `*.log` (and its rotated
+/// `*.log.old`, when the budget has room) directly in `<dataDir>/<id>/` is in the zip now as `mod-data/<id>/<file>`:
+/// tails, redacted (home folder, Steam ids, players named in kiln.log), never a subfolder (worlds/), never through a link,
+/// never a disabled mod's, never a settings or data file beside them.
+#[test]
+fn mods_own_logs_in_their_data_folders_are_collected_bounded_and_redacted() {
+    let f = Fx::healthy("mod-data-logs");
+    f.profile(serde_json::json!(false), serde_json::json!({"kiln": [
+        {"id": "chat-plus", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true},
+        {"id": "big-logger", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "off-mod", "version": "1.0.0", "path": "p", "enabled": false},
+    ]}));
+    f.w("kiln/logs/kiln.log", concat!(
+        "[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.22 starting (pid 412)\n",
+        "[I 11:00:00.100] [kiln] boot complete; handing control to the game\n",
+        "[I 11:01:00.500] [service:kiln-players.dll] players: joined slot 1 entity 7 'Brimwyn' (steam 76561198000000002, admin 0, perms 0x1) [event 2]\n",
+    ));
+    let old = "[23:00:00] old line\n";
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", old.repeat(MOD_DATA_LOG_MAX as usize / old.len() + 10)
+        + "[23:59:00] barrel smashed for Brimwyn (steam 76561198000000002) at Z:\\var\\home\\frostling\\x, pos (12.5, 40.0, -3.25)\n");
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log.old", "[22:00:00] the rotated log, rcon password=hunter2\n");
+    f.w("kiln/data/kiln-auto-loot/settings.json", br#"{"token":"never-in-a-report"}"#);
+    f.w("kiln/data/kiln-auto-loot/worlds/w1/inner.log", "a log in a subfolder: never read\n");
+    f.w("kiln/data/off-mod/off-mod.log", "a disabled mod's log\n");
+    f.w("kiln/data/kiln-admin/admin.log", "admin-token-never\n");
+    f.w("kiln/data/worlds/world.log", "a world-folder line\n");
+    // 10 MiB: only its tail
+    f.w("kiln/data/big-logger/big.log", "x".repeat(10 << 20) + "\nbig last line\n");
+    let secret = f.root.join("secret.log");
+    std::fs::write(&secret, "outside the data folder\n").unwrap();
+    std::fs::create_dir_all(f.game.join("kiln/data/chat-plus")).unwrap();
+    #[cfg(unix)] std::os::unix::fs::symlink(&secret, f.game.join("kiln/data/chat-plus/linked.log")).unwrap();
+    let r = build(&f.input());
+    let names: Vec<&str> = r.files.iter().map(|(n, _)| n.as_str()).filter(|n| n.starts_with("mod-data/")).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["mod-data/big-logger/big.log", "mod-data/kiln-auto-loot/kiln-auto-loot.log", "mod-data/kiln-auto-loot/kiln-auto-loot.log.old"],
+        "{:?}", r.files.iter().map(|(n, _)| n).collect::<Vec<_>>());
+    let log = file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap();
+    assert!(log.starts_with("... (older lines left out") && log.len() as u64 <= MOD_DATA_LOG_MAX + 200, "{} bytes", log.len());
+    assert!(log.contains("barrel smashed for <player> (steam <steamid>) at <home>\\x, pos (12.5, 40.0, -3.25)"), "{log}");
+    assert!(file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log.old").unwrap().contains("password=<redacted>"));
+    let big = file(&r, "mod-data/big-logger/big.log").unwrap();
+    assert!(big.contains("big last line") && big.len() as u64 <= MOD_DATA_LOG_MAX + 200, "{} bytes", big.len());
+    for (n, b) in &r.files {
+        let t = String::from_utf8_lossy(b);
+        for never in ["never-in-a-report", "never read", "disabled mod's", "admin-token-never", "a world-folder line", "outside the data folder", "Brimwyn", "frostling"] {
+            assert!(!t.contains(never), "{n} holds {never:?}");
+        }
+    }
+    let total: usize = names.iter().map(|n| file(&r, n).unwrap().len()).sum();
+    assert!(total as u64 <= MOD_DATA_TOTAL + 1024, "{total}");
+    assert_eq!(file_kind("mod-data/kiln-auto-loot/kiln-auto-loot.log"), (FileGroup::Mods, "mod-data-log"));
+    assert!(excludable("mod-data/kiln-auto-loot/kiln-auto-loot.log"));
+    #[cfg(unix)] assert!(r.errors.iter().any(|e| e.contains("linked.log") && e.contains("link")), "the link is named, not followed: {:?}", r.errors);
+    // left out by the player like any other mod's log
+    let mut input = f.input();
+    input.exclude = vec![EXCLUDE_OTHER_MODS.into()];
+    let out = build(&input);
+    assert!(!out.files.iter().any(|(n, _)| n.starts_with("mod-data/")));
+    assert!(out.left_out.iter().any(|(n, _)| n == "mod-data/kiln-auto-loot/kiln-auto-loot.log"));
+}
+
+/// A mod's log can name a player in its own words only: the names it gives in Kiln's own line shapes are learnt from it too.
+#[test]
+fn players_named_in_a_mods_own_log_are_replaced_everywhere() {
+    let f = Fx::healthy("mod-data-players");
+    f.profile(serde_json::json!(false), serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true}]}));
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", concat!(
+        "[11:01:00] players: joined slot 2 entity 9 'Quillon' (steam 76561198000000003, admin 0, perms 0x1)\n",
+        "[11:02:00] looted 3 chests for Quillon\n",
+    ));
+    let r = build(&f.input());
+    let log = file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap();
+    assert!(!log.contains("Quillon") && log.contains("looted 3 chests for <player>"), "{log}");
+}
+
+/// A profile whose mod data lives in its own folder (`dataDir`: Copy mode's `profiles/<pid>/data` under kiln/, or a
+/// host path in the launcher's data folder): that folder is read, not kiln/data.
+#[test]
+fn a_profiles_own_data_folder_is_followed() {
+    let f = Fx::healthy("mod-data-moved");
+    let mods = serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true}]});
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", "the shared folder's log\n");
+    f.w("kiln/profiles/my-mods/data/kiln-auto-loot/kiln-auto-loot.log", "the profile's own log\n");
+    f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "id": "my-mods", "name": "My mods", "generation": 3, "dropins": false, "dataDir": "profiles/my-mods/data", "mods": mods,
+    })).unwrap());
+    let r = build(&f.input());
+    assert_eq!(file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap(), "the profile's own log\n");
+    // a host path (the launcher's data folder)
+    let host = f.root.join("data/profiles/my-mods/data");
+    std::fs::create_dir_all(host.join("kiln-auto-loot")).unwrap();
+    std::fs::write(host.join("kiln-auto-loot/kiln-auto-loot.log"), "the launcher's copy\n").unwrap();
+    f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
+        "format": 1, "id": "my-mods", "name": "My mods", "generation": 3, "dropins": false, "dataDir": host.to_string_lossy(), "mods": mods,
+    })).unwrap());
+    let r = build(&f.input());
+    assert_eq!(file(&r, "mod-data/kiln-auto-loot/kiln-auto-loot.log").unwrap(), "the launcher's copy\n");
+}
+
+/// The report's own promise says what it reads of kiln/data now: mods' own logs, never their data, worlds or settings.
+#[test]
+fn the_never_list_says_mods_logs_yes_their_data_no() {
+    assert!(LEFT_OUT.contains("kiln/data/<mod>/") && NEVER_COLLECTED.iter().any(|(_, t)| t.contains("*.log and *.log.old directly in kiln/data/<mod>/")), "{LEFT_OUT}");
+    assert!(NEVER_COLLECTED.iter().any(|(_, t)| t.contains("kiln/data/worlds/") && t.contains("kiln/data/characters/")));
+    for (id, text) in NEVER_COLLECTED {
+        assert!(LEFT_OUT.contains(text), "{id}: LEFT_OUT and NEVER_COLLECTED say the same");
+    }
+}
+
+// ---------------------------------------------------------------- auto-loot-double (0.2.0-dev.32.3)
+
+fn auto_loot_profile(f: &Fx, kiln_auto_loot: bool, extra: serde_json::Value) {
+    let mut mods = serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": kiln_auto_loot}]});
+    for (k, v) in extra.as_object().unwrap() {
+        if k == "kiln" {
+            mods["kiln"].as_array_mut().unwrap().extend(v.as_array().unwrap().iter().cloned());
+        } else {
+            mods[k] = v.clone();
+        }
+    }
+    f.profile(serde_json::json!(false), mods);
+}
+
+fn set_mtime(p: &Path, t: SystemTime) {
+    std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+}
+
+/// Auto Loot Plus (native or EML in the profile, its own folder in mods/, or its log written at the last start) beside
+/// Kiln Auto Loot: both smash and loot the same things.
+#[test]
+fn auto_loot_plus_beside_kiln_auto_loot_is_a_warning_in_each_shape() {
+    let alp = serde_json::json!({"id": "auto-loot-plus", "version": "1.1.8", "path": "p", "enabled": true});
+    for (shape, extra) in [("native", serde_json::json!({"native": [alp.clone()]})), ("eml", serde_json::json!({"eml": [alp.clone()]}))] {
+        let f = Fx::healthy(&format!("ald-{shape}"));
+        auto_loot_profile(&f, true, extra.clone());
+        let r = build(&f.input());
+        let x = finding(&r, "auto-loot-double");
+        assert_eq!(x.level, Level::Warning, "{shape}");
+        assert!(x.text.contains("Kiln Auto Loot") && x.text.contains("Auto Loot Plus") && x.text.contains("Turn one of them off"), "{shape}: {}", x.text);
+        // Kiln Auto Loot off: nothing
+        auto_loot_profile(&f, false, extra);
+        assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "{shape} with Kiln Auto Loot off");
+    }
+    // Auto Loot Plus off in the profile: nothing
+    let f = Fx::healthy("ald-off");
+    auto_loot_profile(&f, true, serde_json::json!({"native": [{"id": "auto-loot-plus", "version": "1.1.8", "path": "p", "enabled": false}]}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+    // absent: nothing
+    let f = Fx::healthy("ald-none");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+
+    // hand-installed: its own folder that a loader runs (by name, or by its mod.json id under another name)
+    let manifest = r#"{"id":"auto-loot-plus","name":"Auto Loot Plus","version":"1.1.8"}"#;
+    for folder in ["mods/AutoLootPlus", "mods/My Auto Loot"] {
+        let f = Fx::healthy("ald-folder");
+        auto_loot_profile(&f, true, serde_json::json!({}));
+        f.w(&format!("{folder}/mod.json"), manifest);
+        let r = build(&f.input());
+        assert!(finding(&r, "auto-loot-double").text.contains("Auto Loot Plus"), "{folder}");
+        auto_loot_profile(&f, false, serde_json::json!({}));
+        assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "{folder} with Kiln Auto Loot off");
+    }
+    // review 32.3: Auto Loot Plus Lite's settings folder left behind (config.txt alone, its DLL gone) runs nothing
+    let f = Fx::healthy("ald-settings-only");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("mods/auto-loot-plus/config.txt", "radius=15");
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "settings alone");
+    // another mod's folder: nothing
+    let f = Fx::healthy("ald-other-folder");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("mods/BetterChests/mod.json", r#"{"id":"better-chests","version":"1.0.0"}"#);
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+}
+
+/// auto-loot-plus.log in the game folder counts only when it was written at the last start (not before it).
+#[test]
+fn an_auto_loot_plus_log_counts_only_from_the_last_start() {
+    let f = Fx::healthy("ald-log");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("auto-loot-plus.log", "[ALP] pattern found\n");
+    let now = SystemTime::now();
+    set_mtime(&f.game.join("kiln/logs/proxy.log"), now - std::time::Duration::from_secs(600));
+    set_mtime(&f.game.join("auto-loot-plus.log"), now - std::time::Duration::from_secs(590));
+    assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("auto-loot-plus.log"));
+    // from a start an hour before the last one
+    set_mtime(&f.game.join("auto-loot-plus.log"), now - std::time::Duration::from_secs(4200));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "an old log does not fire");
+    // Kiln Auto Loot off: a fresh log does not fire either
+    set_mtime(&f.game.join("auto-loot-plus.log"), now - std::time::Duration::from_secs(590));
+    auto_loot_profile(&f, false, serde_json::json!({}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+}
+
+/// XHL Auto Loot (`xhl-auto-loot`: XHL's Kiln build or his XHL-Core plugin) beside Kiln Auto Loot is the same finding.
+#[test]
+fn xhl_auto_loot_beside_kiln_auto_loot_is_the_same_warning() {
+    let f = Fx::healthy("ald-xhl");
+    auto_loot_profile(&f, true, serde_json::json!({"xhl": [{"id": "xhl-auto-loot", "version": "2.1.0", "path": "p", "enabled": true}]}));
+    let r = build(&f.input());
+    let x = finding(&r, "auto-loot-double");
+    // XHL Auto Loot picks up drops on the ground and smashes nothing
+    assert!(x.text.contains("XHL Auto Loot") && x.text.contains("both pick up the same things"), "{}", x.text);
+    // his own package as the Library imports it: an EML mod
+    auto_loot_profile(&f, true, serde_json::json!({"eml": [{"id": "xhl-auto-loot", "version": "2.1.0", "path": "p", "enabled": true}]}));
+    assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("XHL Auto Loot"));
+    auto_loot_profile(&f, true, serde_json::json!({"kiln": [{"id": "xhl-auto-loot", "version": "0.1.0", "path": "p", "enabled": true}]}));
+    assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("XHL Auto Loot"));
+    auto_loot_profile(&f, false, serde_json::json!({"kiln": [{"id": "xhl-auto-loot", "version": "0.1.0", "path": "p", "enabled": true}]}));
+    assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"));
+}
+
+// ---------------------------------------------------------------- review of 0.2.0-dev.32.3 lane 33-mod-logs
+
+fn mod_data_names(r: &Report) -> Vec<String> {
+    let mut v: Vec<String> = r.files.iter().map(|(n, _)| n.clone()).filter(|n| n.starts_with("mod-data/")).collect();
+    v.sort();
+    v
+}
+
+/// The deny list holds as Windows and Wine open names: case ignored, trailing dots and spaces dropped (the id
+/// `kiln-admin.` passes the mod id rule and opens kiln-admin/ on Windows), Kiln's own `kiln.*` folders and its characters.
+#[test]
+fn deny_listed_data_folders_hold_under_windows_name_rules() {
+    for name in ["worlds", "WORLDS", "Kiln-Admin", "kiln-admin.", "kiln-admin. .", "kiln-network..", "kiln-players", "kilnwarden ", "kiln-webadmin",
+        "characters", "kiln.items", "Kiln.Build"] {
+        assert!(mod_data_never(name), "{name}");
+    }
+    for name in ["kiln-auto-loot", "kiln-quests-extra", "kilnadmin", "kiln", "world"] {
+        assert!(!mod_data_never(name), "{name}");
+    }
+    let f = Fx::healthy("mod-data-deny");
+    f.profile(serde_json::json!(false), serde_json::json!({"kiln": [
+        {"id": "kiln-admin.", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "worlds.", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "characters", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "kiln.items", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true},
+    ]}));
+    for d in ["kiln-admin.", "worlds.", "characters", "kiln.items"] {
+        f.w(&format!("kiln/data/{d}/x.log"), "never-from-a-denied-folder\n");
+    }
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", "the mod's own line\n");
+    let r = build(&f.input());
+    assert_eq!(mod_data_names(&r), ["mod-data/kiln-auto-loot/kiln-auto-loot.log"]);
+    assert!(!r.files.iter().any(|(_, b)| String::from_utf8_lossy(b).contains("never-from-a-denied-folder")));
+}
+
+/// The profile's dataDir is followed only to a data root Kiln makes (kiln/data, Copy mode's kiln/profiles/<pid>/data, the
+/// launcher's <data>/profiles/<pid>/data): never into a mod's folder in the game's mods/ (`../mods/<folder>`, which
+/// winpath::to_host lets through for EML copies), Kiln's config folder, any other folder, or a path with `..`.
+#[test]
+fn a_profiles_data_dir_never_leads_out_of_kilns_data_folders() {
+    let f = Fx::healthy("mod-data-escape");
+    let mods = serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true}]});
+    let elsewhere = f.root.join("elsewhere/data");
+    std::fs::create_dir_all(elsewhere.join("kiln-auto-loot")).unwrap();
+    std::fs::write(elsewhere.join("kiln-auto-loot/kiln-auto-loot.log"), "outside-kilns-folders\n").unwrap();
+    f.w("mods/SomeMod/kiln-auto-loot/kiln-auto-loot.log", "outside-kilns-folders\n");
+    f.w("kiln/config/kiln-auto-loot/kiln-auto-loot.log", "outside-kilns-folders\n");
+    std::fs::create_dir_all(f.root.join("data/profiles/my-mods/data")).unwrap();
+    let dotted = format!("{}/data/profiles/my-mods/../../../elsewhere/data", f.root.display());
+    for data_dir in ["../mods/SomeMod", "config", "profiles/../config", &elsewhere.to_string_lossy(), &dotted] {
+        f.w("kiln/profile.json", serde_json::to_vec(&serde_json::json!({
+            "format": 1, "id": "my-mods", "name": "My mods", "generation": 3, "dropins": false, "dataDir": data_dir, "mods": mods,
+        })).unwrap());
+        let r = build(&f.input());
+        assert!(mod_data_names(&r).is_empty(), "{data_dir}: {:?}", mod_data_names(&r));
+        assert!(!r.files.iter().any(|(_, b)| String::from_utf8_lossy(b).contains("outside-kilns-folders")), "{data_dir}");
+        if data_dir != "profiles/../config" {
+            assert!(r.errors.iter().any(|e| e.contains("none of Kiln's data folders")), "{data_dir}: {:?}", r.errors);
+        }
+    }
+}
+
+/// Links in the data folder: a mod's folder that is a link (to a folder outside, or to kiln-admin/ beside it) is not
+/// followed, and a hard link named *.log to a file elsewhere (an admin token) is not read: the file has two names.
+#[cfg(unix)]
+#[test]
+fn links_and_hard_links_in_the_data_folder_are_never_read() {
+    let f = Fx::healthy("mod-data-links");
+    f.profile(serde_json::json!(false), serde_json::json!({"kiln": [
+        {"id": "chat-plus", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "sneaky", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "outer", "version": "1.0.0", "path": "p", "enabled": true},
+        {"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true},
+    ]}));
+    f.w("kiln/data/kiln-admin/admin-token", "admin-token-never\n");
+    f.w("kiln/data/kiln-admin/admin.log", "admin-log-never\n");
+    std::fs::create_dir_all(f.game.join("kiln/data/chat-plus")).unwrap();
+    std::fs::hard_link(f.game.join("kiln/data/kiln-admin/admin-token"), f.game.join("kiln/data/chat-plus/token.log")).unwrap();
+    std::os::unix::fs::symlink(f.game.join("kiln/data/kiln-admin"), f.game.join("kiln/data/sneaky")).unwrap();
+    let outside = f.root.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("outer.log"), "outside-never\n").unwrap();
+    std::os::unix::fs::symlink(&outside, f.game.join("kiln/data/outer")).unwrap();
+    f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", "the mod's own line\n");
+    let r = build(&f.input());
+    assert_eq!(mod_data_names(&r), ["mod-data/kiln-auto-loot/kiln-auto-loot.log"]);
+    for (n, b) in &r.files {
+        let t = String::from_utf8_lossy(b);
+        for never in ["admin-token-never", "admin-log-never", "outside-never"] {
+            assert!(!t.contains(never), "{n} holds {never:?}");
+        }
+    }
+    assert!(r.errors.iter().any(|e| e.contains("mod-data/chat-plus/token.log") && e.contains("hard link")), "{:?}", r.errors);
+    for id in ["sneaky", "outer"] {
+        assert!(r.errors.iter().any(|e| e.contains(&format!("mod-data/{id}:")) && e.contains("link")), "{id}: {:?}", r.errors);
+    }
+}
+
+/// A log is read once, through the handle the checks were made on, and never past its tail's size, however large it is.
+#[test]
+fn a_mods_log_tail_is_bounded_while_it_is_read() {
+    let f = Fx::new("mod-data-tail");
+    f.w("big.log", "line\n".repeat(100_000) + "last\n");
+    let (text, cut) = mod_log_tail(&f.game.join("big.log"), 4096).unwrap();
+    assert!(cut && text.len() <= 4096 && text.ends_with("line\nlast\n") && text.starts_with("line\n"), "{} bytes", text.len());
+    f.w("small.log", "one\r\ntwo\r\n");
+    assert_eq!(mod_log_tail(&f.game.join("small.log"), 4096).unwrap(), ("one\ntwo\n".to_string(), false));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(f.game.join("small.log"), f.game.join("link.log")).unwrap();
+        assert_eq!(mod_log_tail(&f.game.join("link.log"), 4096).unwrap_err(), "a link, not followed");
+    }
+}
+
+/// auto-loot-double: "written at the last start" is measured from the start time on proxy.log's first line, not from the
+/// file's last write less two minutes. A player who turned Auto Loot Plus off and started again within two minutes has an
+/// auto-loot-plus.log from the run before: no finding. The local time's offset comes from the file's own time.
+#[test]
+fn an_auto_loot_plus_log_from_the_run_before_a_quick_restart_does_not_count() {
+    let f = Fx::healthy("ald-restart");
+    auto_loot_profile(&f, true, serde_json::json!({}));
+    f.w("auto-loot-plus.log", "[ALP] pattern found\n");
+    let t0 = crate::util::unix(SystemTime::now()) - 600;
+    for offset in [0i64, 19_800, -25_200] {
+        let (y, mo, d, h, mi, s) = crate::util::utc_secs(t0 + offset);
+        f.w("kiln/logs/proxy.log", format!(
+            "Kiln proxy 0.2.0-dev.32.3 (dinput8.dll, pid 412) {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}\r\nchain: profile: chain\\alp\\dinput8.dll loaded at 0000000180000000\r\n"));
+        let at = |secs: i64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64);
+        set_mtime(&f.game.join("kiln/logs/proxy.log"), at(t0 + 40)); // its last line 40 s into the start
+        assert_eq!(proxy_start(&f.game.join("kiln/logs/proxy.log")), Some(at(t0 - 2)), "offset {offset}");
+        // the run before ended 60 s before this start
+        set_mtime(&f.game.join("auto-loot-plus.log"), at(t0 - 60));
+        assert!(!build(&f.input()).findings.iter().any(|x| x.id == "auto-loot-double"), "offset {offset}: the log of the run before");
+        // written in this start, before the proxy's last line
+        set_mtime(&f.game.join("auto-loot-plus.log"), at(t0 + 3));
+        assert!(finding(&build(&f.input()), "auto-loot-double").text.contains("auto-loot-plus.log"), "offset {offset}");
+    }
+    // a first line whose time does not fit the file's (written 20 minutes later): the file's time less two minutes
+    let (y, mo, d, h, mi, s) = crate::util::utc_secs(t0);
+    f.w("kiln/logs/proxy.log", format!("Kiln proxy 0.2.0-dev.32.3 (dinput8.dll, pid 412) {y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}\r\n"));
+    set_mtime(&f.game.join("kiln/logs/proxy.log"), SystemTime::UNIX_EPOCH + std::time::Duration::from_secs((t0 + 1200 + 450) as u64));
+    assert_eq!(proxy_start(&f.game.join("kiln/logs/proxy.log")), None);
 }

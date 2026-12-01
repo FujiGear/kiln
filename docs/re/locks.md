@@ -99,7 +99,12 @@ cmp   dword [rsp+0x60], 0 ; jne fail
 test  byte [rsi+0x18], 1         ; lockMask Consume
 je    rollback ; call items/InventoryCommit
 ```
-The return address is **`locks/LockPaid`** = C `0x2a7efe`, S `0xa536e`. A lock without Consume is a presence test: the
+The return address is **`locks/LockPaid`** = C `0x2a7efe`, S `0xa536e`. Game update 27054986 / 27054636 moved the frame:
+`lea rdx, [rbp+0x1f0]`, `lea rcx, [rsp+0x50]`, left at `[rsp+0x58]` (S `0xa6cf3`, C `0x2aabe3`); the locked prompt's
+count moved from `rbp+0x620` to `rbp+0x6a0` (C `0x2bf2b8`) and the requirement row reads its amount from `[r14+0xde]`
+(C `0xc01e0c`). kiln-items reads all of these from per-build captures (`locks/paid.result`, `paid.left`, `paid.tx`,
+`locks/client.ui_result`, `client.ui_count`, `client.row_item`, `client.row_amount`), never compiled offsets.
+A lock without Consume is a presence test: the
 payment runs and is rolled back. `fail` (S `0xa57f8`) rolls back (`items/InventoryRollback` S `0xa57ff`) and sends
 `DeclinedInteraction` (EmitEvent hash `0x13f49577`, 12 bytes, S `0xa581f`). `gems/PayMaterial` pays only from the entity it is given (the guest's bag): it takes what it holds
 and answers the rest in `left`.

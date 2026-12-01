@@ -1207,10 +1207,13 @@ preview = null;
   full-body camera of the equipment screen. It renders into two pictures of the size you asked for (one per frame the GPU
   may still be working on), and Kiln's overlay draws the newest finished one straight from the GPU: no copy, no readback.
   No game menu opens, and the gameplay camera, input and the game's own preview are not touched.
-- **The capability** `ui.character_preview` (`Capabilities.Is(Ui.CharacterPreviewCapability)`): available only on the
-  measured client executable 26430625, with every engine site qualified, once Kiln's overlay draws with Vulkan on the
-  game's device; pending before the overlay's first frame. An unmeasured executable is refused even with the runtime's
-  "any build" policy. Unavailable otherwise, and `Capabilities.Why` says why: an unmeasured executable, missing engine sites, a dedicated
+- **The capability** `ui.character_preview` (`Capabilities.Is(Ui.CharacterPreviewCapability)`): available only on a
+  measured client executable (26430625, and 27054636 since 0.2.0-dev.32.7), with every engine site qualified, once Kiln's
+  overlay draws with Vulkan on the game's device; pending before the overlay's first frame. The measured builds are data:
+  the sigdb definition of `ui.character_preview_backend` names each exe with the values measured there (its
+  qualification, [sigport.md](sigport.md#measured-build-qualification)); a game update stays off until Kiln measured
+  the new client. An unmeasured executable is refused even with the runtime's "any build" policy. Unavailable otherwise,
+  and `Capabilities.Why` says why: an unmeasured executable, missing engine sites, a dedicated
   server, a hook that could not go in, the preview faulted earlier this session, or the overlay does not draw (its crash
   guard, frame generation presenting from its own queue, a lost device).
 - **States** (`UiCharacterPreview.State`, with `UiCharacterPreview.Detail` saying why): `Waiting` until the first frame,
@@ -1229,8 +1232,9 @@ preview = null;
   `ui.character_preview` row say whether it works here.
 
 ### Not yet seen in a real game (0.2.0-dev.32.2)
-Every engine address is checked on client build 26430625 byte by byte and every rule runs in host tests with a fake
-engine, a fake GPU and the real bookkeeping; nothing of it has rendered in a running game yet. To be seen:
+Every engine address is checked on client builds 26430625 and 27054636 byte by byte (`character_preview_sigdb_test.py`,
+one table per build) and every rule runs in host tests with a fake engine, a fake GPU and the real bookkeeping; nothing
+of it has rendered in a running game yet. To be seen:
 - **Framing and aspect**: the equipment screen's full-body camera at your size. A tall picture (2:3) should look like the
   equipment screen; a wide or square one may crop or leave space; the picture is not letterboxed.
 - **Colour, alpha and format**: the picture's pixel format is the one the game picks for its own preview (often RGBA8, in
@@ -1565,11 +1569,17 @@ itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 ## The Kiln menu (the mod manager)
 **Since 0.2.0-dev.32.2** the Kiln menu is one full-screen page in the game's look for every way in (Insert, the main and
 pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
-**Conflicts**; **Tools** under Developer), the section's page, and a hint bar for the device used last. Q / E or LB / RB
+**Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
+[the command browser](#commands-the-command-browser-since-020-dev324)), the section's page, and a hint bar for the device
+used last. Q / E or LB / RB
 switch sections, Esc or B goes back one step at a time and closes the menu last, the world behind is blurred (the
 player's **Blur behind menus**). The player's guide: [kiln-menu.md](kiln-menu.md); how a mod shows there (its icon, its
 settings form, its keys, its menu entry as the Mods page's main action):
-[modding/game-look-ui.md](modding/game-look-ui.md#your-mod-in-kilns-menu).
+[modding/game-look-ui.md](modding/game-look-ui.md#your-mod-in-kilns-menu). **Since 0.2.0-dev.32.3** a mod may add up to two
+sections of its own to the rail, under a **Mods** caption between Conflicts and Developer: `Ui.AddMenuSection(modId,
+new UiMenuSection { Title, Draw, ... })` (a handle; a refused section says why in `RefusedReason`) and
+`Ui.OpenMenuSection(modId, sectionId, target)`
+([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)).
 
 The rest of this section describes the pages of 0.2.0-dev.32.1, which Kiln still shows where the new ones cannot be drawn
 (a kiln-ui.dll older than its Kiln.Ui, which only a hand-mixed install has), and what both read.
@@ -1617,6 +1627,9 @@ of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad mo
 - **Overlay**: resolution, scale, frame cost, error, a test toast.
 - **Graphics** (0.2.0-dev.29.18): Kiln's own frame cap, DLSS render preset and render scale, and a readout of frame rates
   and the upscaler in use, with what they do now and what they step aside for: [graphics.md](graphics.md).
+- **Commands** (0.2.0-dev.32.4, after Server): the command browser of
+  [the section below](#commands-the-command-browser-since-020-dev324) as three columns (mods and counts, search and
+  rows, details); the old page shows it on every kiln.ui without the shell.
 - **Server** (Kiln 0.2.0-dev.31.33): the windows the server this game is on offers to this player ([server windows](services/server-ui.md)):
   pick one to open it; its page is drawn here with Kiln's own widgets. A server can never open one by itself. Switches at
   the top: **Server windows** (all servers, on by default) and **On this server** (kept in
@@ -1729,6 +1742,47 @@ details) and its developer tools do. The player's setting `blurBehindMenus` (Kil
 **Settings > Kiln > Blur behind menus**): `On` (blurred and dimmed), `DimOnly` (Kiln's plain dark layer as before, no GPU pass: the world stays sharp), `Off`
 (nothing behind Kiln's screens and windows; the stand-alone menu keeps its plain layer, which its text needs). Where kiln.screen cannot
 draw it (switched off, failed, too slow on this GPU, an older Kiln), `On` falls back to the plain dark layer (`UiBackdrop.FlatDim`).
+
+### Commands: the command browser (since 0.2.0-dev.32.4)
+By bisdat (PR #169, kiln#44). The commands of Kiln and Kiln mods (Kiln.Commands; other loaders' chat commands are not
+listed) that the server lets this player use, from kiln:commands ([services/chat.md](services/chat.md#command-browser-kilncommands)),
+in the Kiln menu's **Commands** section (`ShellSection.Commands`, Kiln's own, after Server under the rail's Game menu
+caption, the game's chat-text icon). It is on the rail only while the game is in a world (hosting or joined): the main
+menu's rail stays the six, and leaving the world while it shows shows Mods. No public API, no setting.
+
+The page (`PageCommands.cs`) has the Mods page's two panes:
+- the list: COMMANDS and the count, the search (names, aliases, descriptions and mod names; Ctrl+F and Y focus it, Esc
+  clears a term), the mod picker (All, then each mod by its display name, with counts), a line in the warning colour
+  when the server shortened its list, library rows (the owning mod's icon where this game has that Kiln mod, else
+  Kiln's emblem; `/name`; the one-line description), the range counter and **Refresh** (greyed for 2 s after each
+  request; **Retry** after no answer);
+- the framed detail: the mod's name over `/name`, the description, the aliases, each usage line with **Copy** and
+  **Use**, and the arguments as facts (`<amount> whole number 1..1000 · Optional · Default: 10`), a choice's values as
+  chips.
+
+No permission node, mod id or level appears anywhere (the mod id only groups). Server text is drawn as sent, as plain
+text, never as a widget label. Empty states: no world, a server that does not share its list ("This server doesn't
+share its command list; /help still works"), waiting, no answer (with Retry), no match. The texts are Kiln's
+(`commands.*`, in every language Kiln ships).
+
+The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
+the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
+the menu opens where it was.
+
+**Copy** copies the usage line as shown through Kiln.Client's clipboard. **Use** holds only the literal words before the
+first argument (for example `/zone create `), closes the menu and says "Open chat to use it"; Kiln never opens the chat
+or runs the command. Use is greyed unless chat completion is on and the server's prefix is `/`. For up to 30 seconds the
+held line keeps managed drawing active. The chat completion panel stays the only caller of the chat line replace (op 3):
+it takes the held line once, only into an empty, validated, focused chat editor outside Ctrl+R search; a draft drops
+the held line and is kept. Op 3's text and revision guard, the UI-thread edit and its read-back remain the final
+authority. A disconnect, a world change and the 30 s expiry drop the held line. No native hook or ABI is added.
+
+Where the shell cannot draw its page (no kiln.ui.widgets, or the page faulted), today's three-column browser shows in the
+section instead.
+
+Not yet tried in a real game (host tests and the UI preview's shell scenes `commands`, `commands-controller`,
+`commands-shortened` and `commands-unsupported` only): the section with a real server's list, admin and non-admin
+players, an older server, Use into the game's chat, Copy, the controller.
 
 ## C (native plugins)
 Key callbacks: `subscribe_key` gets keyboard keys only, as it always did, so a plugin built against an older `kiln_ui.h`
@@ -2370,12 +2424,17 @@ close answering no, coexistence with the game's own confirmations and error popu
 ## The game's screens about an entity (since 0.2.0-dev.32.2)
 `await Ui.OpenEntityScreen(target, screen, cancellationToken)` opens one of the game's own screens about an entity for
 the local player: the screen the game opens itself when the player talks to that NPC or uses that station, drawn by the
-game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Two screens in this version:
+game with its look, mouse, keyboard and controller input. It is not a Kiln overlay window. Five screens:
 
 | `EntityScreenKind` | The game's screen | The entity |
 |---|---|---|
 | `NpcCrafting` | an NPC's crafting screen (what he crafts at his workshop) | a crafting NPC: a survivor with a workshop |
 | `StationCrafting` | a crafting station's crafting screen | a crafting station: a workbench, a forge, ... |
+| `StorageChest` (since 0.2.0-dev.32.3) | a storage container's screen: its slots beside the player's | a chest the player could open |
+| `Factory` (since 0.2.0-dev.32.3) | a production station's screen: its recipe, inputs and outputs | a kiln, a smelter, a loom, ... in the player's base |
+| `FlameAltar` (since 0.2.0-dev.32.3) | the Flame Altar's screen | a Flame Altar |
+
+The last three open only after the server's yes: see [chests, factories and Flame Altars](#chests-factories-and-flame-altars-since-020-dev323).
 
 The result is an `EntityScreenOpenResult` (an `IKilnResult`): `Opened` (and `Ok`) when the game shows the screen about
 the entity; otherwise `Refusal` and `Reason` say why and nothing is shown.
@@ -2395,7 +2454,10 @@ catch (KilnUnavailableException e)
   `Ui.EntityScreenUnavailableReason(screen)` why not. The first read schedules Kiln's one hook (in the game's player-UI
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
-  `native/core/src/services/ui_native_entity_screens.cpp`), on the client build it was measured on (26430625) only.
+  `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
+  since 0.2.0-dev.32.6, 27054636; the builds and each one's values are the sigdb qualification, data checked by
+  `sigdb::qualified`) only. On 27054636 a chest, factory or altar whose lock needs an item stays closed (`Locked`): that
+  build has no client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
 - **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server
@@ -2430,11 +2492,76 @@ catch (KilnUnavailableException e)
   the workshop, the shelter, the level, the materials).
 - **From a server mod.** A server cannot draw a client's UI. Send the intended player's client a message (a Kiln.Network
   channel your mod declares) and call `Ui.OpenEntityScreen` there, with the entity's id in that client's world.
-- **Not in this version:** a storage chest's, a factory's (a kiln, a smelter, a loom) and the Flame Altar's screens. The
-  game opens them the same way, but their server-side actions were not traced, so Kiln does not offer them yet.
 
-Not verified in a real game yet (static analysis of client 26430625 and host tests only):
+### Chests, factories and Flame Altars (since 0.2.0-dev.32.3)
+`StorageChest`, `Factory` and `FlameAltar` open only after the server says yes, never on the client alone.
+- **Why the server decides.** The server checks almost nothing per action on these screens: no item move to or from a
+  chest is checked (no distance, permission or owner test), a factory's recipe, start, stop, use-all and water are not
+  checked, and the altar's actions need only the base-building permission. The game's real gate is the interaction
+  itself: whether the player may select the entity, its lock, and which screen its interaction opens. A screen Kiln
+  opens skips that interaction, so the server runs the game's own interaction checks for this player and entity first,
+  and Kiln opens only on its yes. The checks are the game's, not Kiln's policy:
+  - **the game's target selection**, the test its interaction query runs for every entity near a player, called by the
+    server for this one: the entity offers an interaction now; not while the player flies the building spark; the
+    knowledge lock (a quest step the player must know); an NPC's dialogue condition; a verb or energy; the collider; the
+    permission rules (a lock needing CanAccessInventories, CanEditWorld or CanEditBase, and loot that is destroyed when
+    emptied, outside or inside a base). Its range, view and occlusion tests are skipped: Kiln adds no distance limit;
+  - **the lock**, as the game's press tests it: the user group's permission for it, and its buff, daytime, toggle and
+    water locks. A lock with a required item (a key, a lockpick) the player has not used on it yet is refused: the game
+    takes that item when the player opens the lock, and a screen Kiln opens takes nothing;
+  - **the screen**: the entity's own interaction (the sequence the press would play) must open exactly this kind's screen.
+    A loot container opens its read-only screen, a trader his, so asking for a chest's screen there is `NotOffered`.
+- **And this client's own view, at the open.** Kiln opens only when the server's yes and what this client sees itself
+  agree, in the update that opens the screen: the entity offers an interaction, its lock's permission is in the player's
+  user group's permissions, and a required item was used on the lock (the game's own replicated data, the same the HUD
+  reads). The client may lag the server by a moment, so a disagreement waits a few frames, then ends with the client's
+  reason (`NotOffered`, `NoPermission`, `Locked`). Stricter than either alone, never weaker.
+- **Refusals** (results, as above): `NotOffered` (no interaction now, or it opens another screen or none),
+  `NotAnAltar` (an altar asked for something else), `Locked`, `NoPermission`, `NotConfirmed` (the game's target selection
+  refused it, with the server's words, no answer came in about 10 seconds, or its yes came later than 2 seconds after
+  the question or went stale before the game could open the screen), `ServerMissing` (the server has no Kiln
+  0.2.0-dev.32.3 or newer: there is no one to ask, so nothing opens), and on the client `NoInventory` (the entity's or
+  the player's inventory is not in this client's world: the game closed the screen), `NotInStationBase` (below). The
+  numbers are kiln-core's `KILN_UI_ENTITY_SCREEN_WHY_*` (10 to 17; 9 is Kiln.Ui's `Busy`).
+- **A factory** shows only while the player stands inside a base: the game finds a station's production row by the base
+  the player stands in. Outside every base the request is `NotInStationBase` before the game is asked (after the
+  server's yes: the client reads where the player stands in the update that would open it). Inside another
+  base than the station's the game would leave its screen up empty, so Kiln puts the HUD back (the game's own back) and
+  answers `NotInStationBase`.
+- **How the question travels.** The channel `kiln:ui.entityscreens` v1 (not required) between Kiln.Ui on the client and on
+  the server; on a host (single player, co-op host) the host's own server world answers in process, the same check.
+  The server runs it in its next step that looks at the player's interactions (a few tens of milliseconds) and answers
+  on its tick; the client then opens it as for the other kinds, in the next update. The server takes one question per
+  player at a time (a second is refused: "try again"), and every player's together are bounded.
+- **The window that remains.** No check can be perfectly fresh; the game's own press has the same property (it opens the
+  screen from the client's view at the press, and the server checks almost nothing afterwards). Kiln bounds it like the
+  game: a yes opens only within 2 seconds of the question (`KILN_UI_ENTITY_SCREENS_YES_MS`; a later yes is dropped,
+  `NotConfirmed`), and at the open the client's own view must agree (above). What only the server sees (the knowledge
+  lock, an NPC's dialogue condition, the build-zone permission rules, the buff, daytime, toggle and water locks, the
+  screen its interaction opens) can still change unseen in those at most 2 seconds. Once open, the screen is the game's:
+  the game keeps it up while the entity exists and does not close it when the lock or the player's permission changes
+  (it re-reads the permission for the inventory it shows every update; static analysis, `docs/re/game-ui.md` "Entity
+  screens v2" section 5), exactly as for a screen the player opened himself, and the server checks its actions as
+  always (below).
+- **What the server still decides alone.** Opening grants nothing: every item move, recipe and altar action from the
+  screen is the server's, as for a screen the player opened himself, and `kiln.gameplay.protect` refuses the actions it
+  covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
+- **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
+  `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
+  27054986 (since 0.2.0-dev.32.4) and client builds 26430625 and 27054636 (hosting; 27054636 since 0.2.0-dev.32.6)
+  only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
+  `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
+  Evidence: `docs/re/game-ui.md` "Entity screens v2" (section 6: 27054986, section 7: client 27054636).
+
+Not verified in a real game yet (static analysis of clients 26430625 and 27054636 and servers 26430253 and 27054986,
+and host tests only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them;
+- a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
+  host, near and far; the server's answer time;
+- the server's check refusing a knowledge-locked, a locked, a permission-locked and a loot entity, and a factory outside
+  its base going back to the HUD;
+- the client's own view agreeing with the server's yes (and waiting while it lags), and a yes dropped as too late;
+- item moves, factory recipes and altar actions from a screen opened this way;
 - the same far away (out of the game's interaction range) and at the edge of what the client has of the world;
 - the recipes shown after switching between survivors, and between an NPC and a station;
 - crafts from a screen opened this way accepted (and refused) by a joined server;

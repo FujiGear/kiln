@@ -4,15 +4,16 @@
   "comment": "kiln.npcspeech (dev.31, Marshall/Ryrin's request): the game's speech bubble over a friendly NPC, client build 26430625 / svn 1287369. Evidence: docs/re/npc-speech.md (static only: the bubble showing is for a real client to confirm). The HUD's NPC layer (doNpcUIWindow, '[GameUi] NPC Layer') calls NpcBubble(entry, layer, slots, pos) per nearby NPC: entry+0 is the NPC's entity id, entry+8 its dialogue record (ui_dialog's per-NPC record, 0x14b80 B, in G38UiPlayData+0x463de0). NpcBubble picks lines through PickLines(slot, record, storeGlobal) and draws the bubble with BubbleDraw(params): params+0 the line's loca tag, +4 show (fades), +5 hide at once; a tag of 0 keeps it hidden. PickLines is an anchor only (never hooked or called): the record's greeting lists are captured from its code. Lists: priority init lines (ptr, u64 count), plain greetings (ptr, u64 count); entries of rec.entry_size bytes with rec.vo_slots inline voice-over GUIDs at rec.entry_vo.",
   "symbols": {
     "npcspeech/NpcBubble": {
-      "comment": "void(NpcLayerEntry*, void* layer, Slots*, const Pos*): one NPC's bubble state machine and draw. 2 callers, both in doNpcUIWindow",
+      "comment": "void(NpcLayerEntry*, void* layer, Slots*, const Pos*): one NPC's bubble state machine and draw. 2 callers, both in doNpcUIWindow. Detoured at its entry, so every strategy must match the function's first byte (tools/sigport/tests/test_detour_entries.py): 26430625 saves rbx with a push (0xcc7760), 27054636 with mov [rsp+0x18], rbx first (0xcdfbb0)",
       "find": [
-        { "pattern": "4C 89 4C 24 20 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 48 8D 6C 24 90 48 81 EC 70 01 00 00 48 8B 05 ?? ?? ?? ?? 4D 8B E0" }
+        { "pattern": "4C 89 4C 24 20 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 48 8D 6C 24 90 48 81 EC 70 01 00 00 48 8B 05 ?? ?? ?? ?? 4D 8B E0" },
+        { "pattern": "48 89 5C 24 18 4C 89 4C 24 20 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A0 48 81 EC ?? ?? 00 00 48 8B 05" }
       ]
     },
     "npcspeech/BubbleDraw": {
       "comment": "void(BubbleParams*): the speech bubble widget. 2 callers: NpcBubble and one other HUD element (left alone: Kiln acts only inside NpcBubble)",
       "find": [
-        { "pattern": "40 55 53 41 56 48 8D AC 24 90 FC FF FF 48 81 EC 70 04 00 00 48 8B 05 ?? ?? ?? ?? 33 DB 4C 8B F1 48 8B 90 D0 00 00 00 48 39 9A A8 3A 03 00" }
+        { "pattern": "40 55 53 41 56 48 8D AC 24 90 FC FF" }
       ]
     },
     "npcspeech/PickLines": {

@@ -50,7 +50,7 @@ required.
 | `stop_timeout` | `90` | Seconds `stop` (and `run` after its launcher exits) wait for the save; 10-900 |
 | `[kiln] source` | the tree kilnctl was built from | Kiln checkout: `tools/deploy-server.sh`, `sigdb/`, `tools/sigport/sigdb_check.py` |
 | `[kiln] build` | `<source>/native/build` | Kiln build output (`KILN_OUT`) that `deploy` lays out |
-| `[kiln] policy` | `"verified-only"` | Written to `kiln/kiln.json` on deploy; `"any"` for labs |
+| `[kiln] policy` | `"ask"` | Written to `kiln/kiln.json` on deploy. Servers warn and continue under `"ask"`. Use `"verified-only"` with `policy_explicit = true` to stay idle on an unverified build, or `"any"` for labs. New instances created with `--policy verified-only` set the marker, and deploy writes `server.policy` in `kiln.json`. Older unmarked defaults use `"ask"`. Keep the marker when editing an instance's policy to explicitly replace its existing override. |
 | `[kiln] samples` | `false` | Also deploy the sample mod and native plugin |
 | `steamcmd` | none | (0.2.0-dev.31.31) The SteamCMD for `install`, `update` and the update before a restart: an absolute path (or `~/...`) to steamcmd.sh / steamcmd, or the folder that holds it; checked (never run) when kilnctl reads the file; none: `steamcmd` on PATH. Put it above `[kiln]` and `[env]` |
 | `[env]` | empty | Extra variables for every Wine call (`WINEDEBUG`, `KILN_DISABLE = "1"`, ...) |
@@ -73,7 +73,7 @@ runtime opens assemblies through it, and every managed load then fails with `0x8
 ## Commands
 | Command | What it does |
 |---|---|
-| `init <name> --dir D [--port N] [--wine ge\|system\|PATH] [--prefix P] [--backup-dir B] [--policy verified-only\|any] [--samples] [--kiln-source S] [--kiln-build B] [--force]` | Validates and writes the instance file (refuses to overwrite without `--force`). Does not touch `D` |
+| `init <name> --dir D [--port N] [--wine ge\|system\|PATH] [--prefix P] [--backup-dir B] [--policy ask\|verified-only\|any] [--samples] [--kiln-source S] [--kiln-build B] [--force]` | Validates and writes the instance file (refuses to overwrite without `--force`). Does not touch `D` |
 | `install <name> [--reflink-from DIR]` | `steamcmd +@sSteamCmdForcePlatformType windows +force_install_dir D +login anonymous +app_update 2278520 validate +quit`. Success = SteamCMD's `Success! App '2278520'` line (its exit status is unreliable). `--reflink-from` first runs `cp -a --reflink=always` of everything in `DIR` except `kiln savegame logs dinput8.dll enshrouded_server.json backup` (refused when the target already has the exe), so SteamCMD only validates. Then writes `enshrouded_server.json` if missing (see below) |
 | `prefix <name>` | `wine wineboot -i`, `wine reg add HKCU\Software\Wine\Drivers /v Graphics /d null /f`, `wineserver -w`, then checks `system.reg`, `user.reg`, `drive_c/windows/system32` and `"Graphics"="null"`. Re-running updates an existing prefix |
 | `deploy <name> [--from KILN_OUT] [--samples] [--build]` | Runs `tools/deploy-server.sh <dir> --no-build` with `KILN_OUT` (the one definition of the layout). `--build` lets the script build first. On a fresh folder it passes `--policy`; on an existing `kiln/kiln.json` it only changes the `policy` value, so hand edits (`log_level`, `clr`, ...) survive |
@@ -185,7 +185,7 @@ report their mods and worlds as before and note the section as absent, per file.
 | port | the UDP query port is bound (names the owning process when it is yours) or cannot be bound; warns when another instance file uses the same port |
 | config | `enshrouded_server.json` is missing (the game would come up on 15637), not valid JSON, has no numeric `queryPort`, or its `queryPort` differs from the instance; warns on `slotCount` outside 1-16 |
 | env | the effective `WINEDLLOVERRIDES` takes builtin `mscoree` away |
-| kiln | half-deployed (proxy without `kiln/` or the reverse), required files missing (`kiln-core.dll`, `sigdb/server.json`, `kiln.json`, `host/Kiln.Host.dll`, `host/Kiln.Api.dll`, `dotnet/host/fxr`, `dotnet/shared/Microsoft.NETCore.App`), invalid JSON in `kiln.json`/sigdb files, an unknown policy, or `dinput8` not native-first. Warnings: not deployed (vanilla), `kiln.json` policy differs from the instance, deployed binaries differ from `[kiln] build`, a broken mod folder, and an unverified build under `verified-only` (Kiln would boot and stay idle) |
+| kiln | half-deployed (proxy without `kiln/` or the reverse), required files missing (`kiln-core.dll`, `sigdb/server.json`, `kiln.json`, `host/Kiln.Host.dll`, `host/Kiln.Api.dll`, `dotnet/host/fxr`, `dotnet/shared/Microsoft.NETCore.App`), invalid JSON in `kiln.json`/sigdb files, an unknown policy, or `dinput8` not native-first. Warnings: not deployed (vanilla), `kiln.json` policy differs from the instance, deployed binaries differ from `[kiln] build`, a broken mod folder, and an unverified build (Kiln warns and continues unless the policy is `verified-only`) |
 
 ### enshrouded_server.json
 `install` writes one when the folder has none, before anything can start the game (without it the game creates a

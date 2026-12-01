@@ -1562,6 +1562,12 @@ int main() {
     item_bytes[0xcc] = 8;
     item_bytes[0x104] = 6;
     item_bytes[0x54c] = 1;
+    static int64_t pid_at = 0x54c;
+    fake_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        if (std::string(name.ptr, name.len) != "items/item.pid_entity") return KILN_ERR_NOT_FOUND;
+        *out = pid_at;
+        return KILN_OK;
+    };
     Access a{};
     a.storage = game_storage();
     a.ctx = reinterpret_cast<void*>(2);
@@ -1646,6 +1652,25 @@ int main() {
     uint32_t item_owner = 0;
     std::memcpy(&item_owner, components[{5000, 0xd7361788u}].data(), 4);
     CHECK(item_owner == h.entity);
+    // 27054986: pidEntity moved +4. A GUID whose only nonzero byte is its last used to be mistaken for an empty
+    // template, because the compiled-in +0x54c read the preceding four bytes and only the GUID's first twelve.
+    const auto before_pid_shift = components;
+    pid_at = 0x550;
+    std::memset(item_bytes + 0x54c, 0, 20);
+    item_bytes[0x55f] = 1;
+    std::memset(components[{h.pages[1], kHashInventory}].data(), 0, 12);
+    std::puts("  adapter: 27054986 pidEntity at +0x550");
+    CHECK(insert_record(a, h, saved, &why_rebuild));
+    components = before_pid_shift;
+    std::memset(components[{h.pages[1], kHashInventory}].data(), 0, 12);
+    item_bytes[0x55f] = 0;
+    item_bytes[0x54c] = 1;  // a nonzero preceding field is not a template
+    CHECK(!insert_record(a, h, saved, &why_rebuild) && why_rebuild == KIS_QUARANTINE_REBUILD);
+    components = before_pid_shift;
+    fake_api.constant = nullptr;
+    std::memset(components[{h.pages[1], kHashInventory}].data(), 0, 12);
+    CHECK(!insert_record(a, h, saved, &why_rebuild) && why_rebuild == KIS_QUARANTINE_REBUILD);
+    components = before_pid_shift;
     item_bytes[E.item_flags] = 0;
     Record padded = rebuilt;
     padded.slot = 9;

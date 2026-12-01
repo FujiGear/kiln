@@ -227,7 +227,7 @@ pub fn instance(id: &str, name: &str) -> ServerInstance {
         port: 0,
         query_port: 0,
         wine: None,
-        policy: "verified-only".into(),
+        policy: "ask".into(),
         source: "rented".into(),
         remote: None,
         runner: ServerRunner::Rented,

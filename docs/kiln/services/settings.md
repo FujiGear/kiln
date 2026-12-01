@@ -25,6 +25,11 @@ and on request writes them back to `enshrouded_server.json` so they survive one.
    it in its own format then). In a hosted or single-player world `Save()` writes them into the world's own settings
    instead ([below](#in-a-game-client-hosted-worlds)).
 
+The list is the running build's: kiln.settings reads the block's fields from the game's own reflection. A setting a
+game update removed is absent on that build (server 27054986 removed `fishingDifficulty`: 37 settings there, 38 on
+26430253): not in `Settings.All`, refused as an unknown name, without a row in the launcher's world settings, and
+kiln.log names it once at start ("not on this game build ... absent here"), as information.
+
 No setting needs a restart on the server. A mod's value is not limited to a range (since 0.2.0-dev.32, below): it is
 refused only where its kind or its storage needs it, never clamped. `anyValue: true` is needed only for a setting Kiln
 does not know on this game build (`SettingFlags.Unknown`).

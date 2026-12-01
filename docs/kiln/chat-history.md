@@ -105,3 +105,24 @@ testers). Off, Tab and the chat field are the game's own again.
 How it works and what to check after a game update: [docs/re/chat-input.md](../re/chat-input.md). Definitions:
 `sigdb/symbols/client.d/chatui.json` (feature `chat.ui.input`; completion also `chat.ui.completion`). The server side of
 completion: [services/chat.md](services/chat.md#tab-completion-in-the-games-chat-kilnchat).
+
+## Command browser
+
+By bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44), since 0.2.0-dev.32.4 (beta).
+In a world, open the Kiln menu and choose **Commands**, after Server ([the Kiln menu](kiln-menu.md#commands-in-a-world)).
+Search at the top of the list, or pick a mod in the selector beside it, and select a command to see its aliases, usage
+and arguments on the right. Search accepts command names, aliases, descriptions and mod names; Ctrl+F (or Y on a
+controller) focuses it. You can assign an optional key to `kiln.commands` (Kiln's **Commands** under Keys); it starts
+unbound.
+
+The server shares only commands and branches your player may use. This includes Kiln and Kiln
+mods, not commands from other loaders. If the server doesn't support the browser, `/help` still
+works. **Refresh** asks again (at most once every two seconds). The list is kept only for this
+connection; a message tells you if it was shortened to fit.
+
+**Copy** copies a usage line exactly as shown, including its placeholders. **Use** prepares only
+the literal words before its first argument, closes the menu and says "Open chat to use it".
+Open an empty chat field within 30 seconds, then fill in the arguments yourself. Kiln never sends
+the command. If you already have a draft, it is preserved and the prepared line is discarded.
+Use waits during Ctrl+R search, expires after 30 seconds and is forgotten when you leave or change
+worlds. It needs chat completion enabled and a server using `/` as its command prefix.

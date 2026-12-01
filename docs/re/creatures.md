@@ -900,7 +900,8 @@ occupied count u32 `+0x18c`. Record stride 0x1a0: state `+0x120`, points/count `
 `+0x150/+0x158`, update counter `+0x178`, result byte `+0x191`.
 
 Get returns true for state 3, or state 4 **with points** and acceptDirty. Output: points/count `+0/+8`,
-auxiliary/count `+0x10/+0x18`, counter u32 `+0x20`, result byte `+0x24`. Point stride 16: float XYZ `+0/+4/+8`,
+auxiliary/count `+0x10/+0x18`, counter u32 `+0x20`, result byte `+0x24` (server 27054986: record stride 0x178, counter
+u16 `+0x20`, result byte `+0x22`; per build in [queries.md](queries.md#the-path-result-record-per-build)). Point stride 16: float XYZ `+0/+4/+8`,
 move byte `+0xc`. Arrays are **borrowed**: copy inside this callback before destroy/reset or a later update.
 Auxiliary element format, dirty-result branch and non-Move traversal are not lab-proved. False Get leaves the
 output unchanged, not a measured zero-count result.
@@ -1365,6 +1366,75 @@ sends Sleep, Sitting and Interacting to FinishTask, FinishTask to DecideTask. A 
 (Kiln's wake of a sleeper) goes through Sleep's exit, which re-rolls his sleep and wake hours and leaves the field set, so
 the next sit, inspect or sleep he finishes teleports him back to that bedside. Not changed by Kiln (no hold sits or
 sleeps); a mod that wakes villagers should know it.
+
+**Why a follower woken in his bed stood on it (0.2.0-dev.32.3, Living Legends #48) [dis].** Sleep's handler (state 8,
+`0x1fdc40`, from the dispatch table at `0x1efb1c`): enter and update set bit `0x800` of a word at `+0xbf8` of the record at
+ctx `+0x210`; update checks the sleep window (`0x1ecf40`) and, outside it, sets NpcCommon's forced-window bit and calls
+FinishState(0) (`0x1fde3e`); inside it, with a bed (NpcCommon.bedId `+0x48`), it keeps where he stands in
+`teleportPositionAfterFinishing` when that is zero (`0x1fe02d`) and teleports him onto the bed's sleep slot (`0x1f7580`:
+the bed entity's transform composed with a slot offset, the Teleport component op or `0x1ed350`). Exit (phase 2,
+`0x1fdcc8`) only rolls new sleep and wake hours (template `+0xa8/+0xac`, `+0xb0/+0xb4` into NpcCommon `+0x50/+0x54`).
+The game's transition table (emulated from `0x1f8807`): Sleep goes to FinishTask on success and failure, FinishTask to
+DecideTask, Roam to Idle, WaitingCloseToPlayer to Roam on success. So a GoTo (SetState(Roam) inside ProcessCommands)
+leaves him where Sleep put him, on the bed, with the bedside still in the field; FinishTask is the game's only way off the
+slot (its update `0x1fc3e0`: the sequence through `0x1ead80` on the ctx `+0x210` record, then the teleport `0x1f7470` to the
+field and the field cleared, then FinishState(0)). Since 0.2.0-dev.32.3 a Follow's hold (KILN_ROUTINES_HOLD_GET_UP) calls
+the game's FinishState for a held villager in Sleep at the interrupt pass's SleepCheck (reached in Sleep: the pass returns
+early only in Start, InsideWater, WaitingCloseToPlayer, AvoidWater or on a water, talk or cursor change), and the Follow
+sends nothing while he is in Sleep or FinishTask. Why he could not walk from the slot (no path from it, or the `0x800`
+pose bit) was not settled statically; FinishTask's teleport takes him off it either way. Not seen in a game yet.
+
+**Why a follower walked toward home when the player was out of reach (0.2.0-dev.32.3, Living Legends #50) [dis].** Roam
+(state 7, `0x1fd460`): enter and update share one path. When NpcCommon.currentTargetPosition (`+0x64`, float3, reflection
+name `currentTargetPosition`) is (0, 0, 0) (the compare `0x47680` with a small tolerance), `0x1ec460` picks a random point
+around the context's copy of his home (worker ctx `+0x14`) within his roaming range and writes it there; then the walk
+step `0x1ee250` copies the target into the walker every update and reads its status: 8 arrived (FinishState(0), Roam to
+Idle), 10 (and 9 the first time, which also sets NpcCommon `+0x68c`) **writes (0, 0, 0) into the target and keeps Roam**
+(`0x1ee45c`, `0x1ee49c`), 9 again and the others fail (FinishState(1)). Exit (phase 2) writes (0, 0, 0) too. ProcessCommands' GoTo calls SetState(Roam) **before** it
+writes the target (`0x1f347a`, then `+0x64` at `0x1f353c`), so Roam's enter runs with the target the last exit cleared and
+picks a point around home, which the command then overwrites. So a GoTo to a point with no path (a bridge, a ladder, a
+platform) ends in a cleared target, and Roam's next update sends him to a random point around home: Marshall's "walks
+about 12 m toward home". The game also enters Roam by itself after WaitingCloseToPlayer (a player talking: its success
+transition), after a seat (FinishTask `0x1fc620`) and after the way home (`0x1fe7c3`), each with a cleared target: a random
+walk around home, the pacing near a standing player. Idle (state 3, inline in the dispatch at `0x1ef68d`) only counts
+down a random duration (template `+0x48..+0x50`) and finishes to DecideTask. Since 0.2.0-dev.32.3 a Follow's hold
+(KILN_ROUTINES_HOLD_NO_ROAM) turns a SetState(Roam) outside a command into SetState(Idle) and, at the interrupt pass's
+SleepCheck (before Roam's update), a Roam with a cleared target into Idle; Kiln's Follow teleports a follower who made no
+headway for 6 s toward a target beyond his start distance. Not seen in a game yet.
+
+**The game's base adoption: why a follower's home moved inside a base (0.2.0-dev.32.3, lane lv-follow; Living Legends
+#51) [dis].** In the worker's player-near branch, before the interrupt pass and the state machine, `0x1f55f0` runs every
+update: it returns in Start; clears ActiveNpcStateSaved `+0xd` (`wasSleeping`, which Sleep's update sets); then, with a nonzero home,
+**when he stands more than 150 m from his home** (squared distance against 22500.0 at `0xbe8b3c`) **and inside a player
+base** (`0x208560` -> `0x208c60`: the first base whose box, `+0x120..+0x134` of a 0x130-byte entry, and then one of its
+sub-boxes contain the position; status 0 found, 0x1f none), **it writes his position into spawnPosition** (`0x1f5908`,
+through the tracked getter `0x1ef500`). Then it clears NpcCommon.bedId when `0x6451f0` says that entity is not there (not
+identified further). The client 26430625 has the same function at `0x458e90` (the compare at `0x45915f`, 22500.0 at
+`0x13d5294`; same layout), so a solo or hosted world does the same. Consequences:
+- a vanilla villager never meets it: his 51 m leash takes him home long before 150 m; a Kiln follower or waiter (wider
+  leash) does, at the first update with a player near after he is in a base more than 150 m from home, **whether he walked
+  in or a teleport put him there** (Cade beside the player at a Flame Altar; Braelyn at her own base's edge, 46 m from
+  her real home, so her home had moved once before, somewhere out of the desert trip); in the open (RR1) nothing moves;
+- it fires **again at every update** while he stays there: a put-back is overwritten at once (R5: `Villager.SetHome`
+  answered OK and the bed request still measured from the altar; a Reset to the far home, whose deferred teleport lands
+  after Start has ended, was overwritten 3 s later because the rule skips only Start);
+- while a Follow or HoldAt runs, Kiln's wider bed radius keeps the bed; it goes when that ends (the layer off, the bed
+  beyond 50 m of the new home), or when a HoldAt at the new home needs no wider leash (a "Wait here" 1 s bed loss).
+**Kept since 0.2.0-dev.32.3** (KILN_ROUTINES_HOLD_KEEP_HOME, sigdb feature `routines.keep_home`). ActiveNpcStateSaved is
+worker ctx `+0x1e0` with its write tracker at `+0x208` (the record's bookkeeping words between, as for the dynamic and
+common records): `@routines/SavedRecord` captures it at ProcessCommands' Reset (the tracker read at `0x1f35fe`, the store
+`mov rax,[rdi+0x1e0]; movss [rax],xmm6..` at `0x1f365d`) and at the adoption itself (`lea rcx,[rbx+0x1e0]` at `0x1f58d7`
+before the getter `0x1ef500`, which marks through `[rcx+0x28]`); both resolve to `0x1e0` on the server and on the client
+(offline, `tools/sigport/sigdb_check.py`; static on both records). kiln.routines takes the home at the start of a held
+villager's worker call (the record must be the ActiveNpcStateSaved kiln.world names, 48 B with `spawnPosition` at 0 in the
+reflection), and when the adoption moved it in this update writes it back on return from `0x1f55f0` / `0x458e90`, before the interrupt pass and every state-machine path,
+through the tracker. The interrupt pass can return before SleepCheck (water, dialogue, the build cursor), but its caller
+still runs the FSM and leash, so SleepCheck or worker return would be too late. The adoption's post-write calls
+(`0x1f72a0` / `0x45b820`, `0x1f1120` / `0x454310`) do not read spawnPosition; all subsequent readers see the restored home. A Reset taken in the update stays; a
+home written between updates (Villager.SetHome) is the next update's and is kept. Follow, HoldAt and Stay ask for it by
+default (Stay with KILN_ROUTINES_HOLD_PASSIVE, a hold that decides nothing); after the hold a tail keeps the home until an
+update with a player near leaves it alone, so the game's way home (measured from the real home) takes him there instead of
+the adoption pre-empting it. Not seen in a game yet.
 
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,

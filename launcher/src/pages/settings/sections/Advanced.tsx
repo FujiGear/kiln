@@ -136,6 +136,7 @@ function KilnFileGroup() {
       {status.data && !installed ? <EmptyState title={t("settings.kilnJson.notInstalled")} hint={t("settings.kilnJson.notInstalledHint")} /> :
         k.doc.isLoading ? <Skeleton lines={5} /> : k.doc.error ? <EmptyState title={t("settings.kilnJson.unavailable")} hint={errorText(k.doc.error)} /> : schema && (
           <SchemaForm clamp schema={kilnSchema(schema, "kilnjson", only)} values={k.doc.data!.values} errors={k.doc.data!.errors} disabled={k.busy} labels={kilnLabels()}
+            optionLabels={{ policy: { ask: t("gameStart.policyAsk"), "verified-only": t("gameStart.policyVerified"), any: t("gameStart.policyAny") } }}
             onChange={(path, value) => k.set.mutate({ path, value })} onReset={(path) => k.reset.mutate(path)} />
         )}
       {k.doc.data && !v.hits && <span className="k-hint">{t("settings.kilnJson.overrides")}</span>}

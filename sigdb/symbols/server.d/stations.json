@@ -159,6 +159,52 @@
         }
       ]
     },
+    "@stations/RebuildBaseStock.calls": {
+      "comment": "0.2.0-dev.32.3 (feature stations.stock_overlay): RebuildBaseStock(sys = rcx -> rdi, storage = rdx -> rbp) zeroes every base's two list counts (list A's at +0x38, list B's at +0x60, records 0x130 apart, the base count at +0x24: the values of stations/stock.items_count, stations/stock.water_count, stations/bases.stride and stations/bases.count, written as fixed bytes so a changed build disables this feature alone), then appends every InventoryCraftingStock entity's {id, CurrentTransform} record (0x40 bytes) through stations/AddToBaseStock(out at rsp+0x2080, sys, record, water 0), stopping at error 0x27 (a list full). Server 0x208590, client 0x46fde0; docs/re/stations.md 1.2 and 16.1.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "stations/RebuildBaseStock",
+            "size": 395
+          },
+          "pattern": "48 8B F9 45 33 F6 41 8B CE 48 8B EA 39 4F 24 76 ?? 4C 8D 47 60 4D 89 70 D8 48 FF C1 4D 89 30 4D 8D 80 30 01 00 00 8B 47 24 48 3B C8 72"
+        },
+        {
+          "scope": {
+            "symbol": "stations/RebuildBaseStock",
+            "size": 395
+          },
+          "pattern": "45 33 C9 48 8D 8C 24 80 20 00 00 4C 8B C3 48 8B D7 E8 {stations/AddToBaseStock:rel32} 48 8B 84 24 80 20 00 00 84 C0 74 04 3C 27 74 09 48 83 C3 40 48 3B DE 75"
+        }
+      ]
+    },
+    "stations/AddToBaseStock": {
+      "comment": "0.2.0-dev.32.3 (feature stations.stock_overlay): AddToBaseStock(out {u8 error; u32}, sys, const record* {u32 id; pad; i64 position[3] (32.32 fixed point) ...}, u8 water): the first base whose zone holds the position (records 0x130 apart, the base count at +0x24) gets the id appended to list A (stations/stock.items) or, with water set, list B; no duplicate check. Error 0 added, 0x1f in no base, 0x27 the list could not grow. Kiln calls it with water 0 for a container its live crafting-stock overlay adds. Server 0x209b20, client 0x471220 (.pdata 0x174 bytes each).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 80 00 00 00 41 8B 18 45 33 DB 45 0F B6 F1 0F 29 74 24 70 48 8B EA 48 8B F9 41 0F 10 50 08 41 0F 10 58 18 44 39 5A 24"
+        }
+      ]
+    },
+    "@stations/AddToBaseStock.fields": {
+      "comment": "0.2.0-dev.32.3: AddToBaseStock's base loop (records 0x130 apart, error 0x1f after the last base) and its append: water 0 selects list A at +0x30 (list B +0x58), a full list asks its grow callback (+0x18) and answers 0x27 when it cannot, the id goes to ptr[count] and the count (+8) rises. Fixed bytes, not captures of the shared stations/* constants: a changed build disables this feature alone.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "stations/AddToBaseStock",
+            "size": 372
+          },
+          "pattern": "8B 45 24 49 FF C3 48 81 C6 30 01 00 00 4C 3B D8 72 ?? C7 47 04 00 00 00 00 C6 07 1F"
+        },
+        {
+          "scope": {
+            "symbol": "stations/AddToBaseStock",
+            "size": 372
+          },
+          "pattern": "45 84 F6 B8 58 00 00 00 B9 30 00 00 00 0F 44 C1 48 03 F0 48 8B 56 08 48 FF C2 48 3B 56 10 76 ?? 48 8B 46 18 48 85 C0 74 ?? 48 F7 DA 41 B0 01 48 8B CE FF D0 84 C0 75 ?? C7 47 04 00 00 00 00 C6 07 27 EB ?? 48 8B 4E 08 48 8B 06 89 1C 88 48 FF 46 08"
+        }
+      ]
+    },
     "stations/FactoryStationUpdate": {
       "find": [
         {
@@ -224,6 +270,27 @@
       "find": [
         {
           "pattern": "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 81 EC 80 00 00 00 44 0F B7 AC 24 D0 00 00 00 41 8B D8 44 8B 84 24 D8 00 00 00"
+        }
+      ]
+    },
+    "stations/AreaDepositStockRet": {
+      "comment": "0.2.0-dev.32.3 (feature stations.stock_overlay): the area deposit core's base-stock call, the return address. lea rdx,[rbp+view]; the view {list A ptr, count, list B ptr, count} zeroed; call stations/BaseStockForPlayer (its target checked by kiln-items at resolve, not captured: a changed call disables this feature alone); then the loop reads list A's ptr at [rbp+view] and count at [rbp+view+8] and walks the u32 ids, reading each one's InventoryCraftingStock with no null check (server 0x1b2f04, client 0x413364). Kiln's mid hook here cuts the view's count back to the game's own entries of that base, so a container the live overlay adds never reaches that read. Server 0x1b2e7e (call 0x1b2e79, core 0x1b2a70), client 0x4132de (call 0x4132d9, core 0x412ed0).",
+      "find": [
+        {
+          "pattern": "48 8D 55 {stations/deposit.view:d8} F3 0F 11 5D ?? 48 03 C8 41 0F 28 DE 48 8D 45 ?? F3 0F 5D D9 48 89 44 24 20 F3 44 0F 5F F1 0F 57 C9 F3 48 0F 2A C1 F3 0F 11 5D ?? 41 0F 28 DF F3 0F 7F 4D ?? F3 41 0F 59 C1 F3 0F 5D D8 F3 44 0F 5F F8 0F 57 C0 F3 0F 7F 45 {stations/deposit.view:d8} F3 0F 11 5C 24 40 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 45 32 E4 48 8D 4D ?? 44 88 A5 ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 B8 80 00 00 00 48 8D 55 ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 48 8B 4D {stations/deposit.view:d8} 48 8B 45 {stations/deposit.view_count:d8} 44 88 A5 ?? ?? ?? ?? 48 89 4D ?? 48 8D 04 81",
+          "offset": 96
+        }
+      ]
+    },
+    "@stations/TemplateComponentMap": {
+      "comment": "0.2.0-dev.32.3 (feature stations.stock_overlay): GetTemplateComponent looks a template component's hash up in the ECS registry's template-component map at registry + stations/registry.tpl_components (its call, items/ComponentMapFind, not captured here; it gives its u16 type index, the bit of the template info's component set, spawn/template.components). InventoryCraftingStock is a template component: its index comes from this map (else from the dynamic map, items/registry.components, as the game's collector does).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "GetTemplateComponent",
+            "size": 64
+          },
+          "pattern": "48 8B 0F 48 8D 54 24 38 48 83 C1 {stations/registry.tpl_components:d8} 41 8B D8 E8"
         }
       ]
     },
@@ -404,6 +471,15 @@
     },
     "stations/stack.size": {
       "min_votes": 1
+    },
+    "stations/deposit.view": {
+      "min_votes": 3
+    },
+    "stations/deposit.view_count": {
+      "min_votes": 1
+    },
+    "stations/registry.tpl_components": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -507,6 +583,52 @@
         "rules/RecipePaid",
         "gems/PayMaterial",
         "stations/BaseStockForPlayer"
+      ]
+    },
+    "stations.stock_overlay": {
+      "comment": "0.2.0-dev.32.3 (cstock-live step 1): the live overlay of crafting stock per template (kiln.internal.basestock v1, kiln-items basestock.cpp): a post-hook on RebuildBaseStock takes the entities of templates taken out of crafting stock off each base's list A and appends those of templates made crafting stock through the game's own AddToBaseStock. Templates by GUID in the registry's template map, their component set at spawn/template.components, entities by the storage's entity map. Adds also need stations.stock_overlay_guard; without it only removals apply (follow-up B). docs/re/stations.md 16.1.",
+      "symbols": [
+        "stations/RebuildBaseStock",
+        "@stations/RebuildBaseStock.calls",
+        "stations/AddToBaseStock",
+        "@stations/AddToBaseStock.fields",
+        "@stations/TemplateComponentMap",
+        "GetTemplateComponent",
+        "items/ComponentMapFind",
+        "GetComponent"
+      ],
+      "constants": [
+        "stations/bases.count",
+        "stations/bases.stride",
+        "stations/stock.items",
+        "stations/stock.items_count",
+        "stations/registry.tpl_components",
+        "spawn/storage.entity_map",
+        "spawn/storage.entity_map_cap",
+        "spawn/storage.entity_records",
+        "spawn/record.id",
+        "spawn/record.template",
+        "spawn/registry.template_map",
+        "spawn/registry.template_map_cap",
+        "spawn/registry.template_map_values",
+        "spawn/template.components",
+        "items/registry.components",
+        "items/hmap.bits",
+        "items/hmap.keys",
+        "items/hmap.count",
+        "world.storage"
+      ]
+    },
+    "stations.stock_overlay_guard": {
+      "comment": "0.2.0-dev.32.3 follow-up B: the area deposit's guard of the live crafting-stock overlay: a mid hook at the deposit core's base-stock call (stations/AreaDepositStockRet) cuts its view {list A, count} at rbp + stations/deposit.view back to the game's own entries, so a container the overlay adds never reaches the deposit's unchecked InventoryCraftingStock read. Without it (this feature off, or another module's code at BaseStockForPlayer or the call) the overlay applies removals only and refuses templates made crafting stock. docs/re/stations.md 16.1.",
+      "symbols": [
+        "stations/AreaDepositStockRet",
+        "stations/BaseStockForPlayer",
+        "@stations/BaseStockForPlayer.fields"
+      ],
+      "constants": [
+        "stations/deposit.view",
+        "stations/deposit.view_count"
       ]
     }
   }

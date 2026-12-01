@@ -16,6 +16,7 @@
 // has it. A held client gate row (native/core/gates) would still keep it out entirely.
 #include <atomic>
 #include <mutex>
+#include <string>
 
 #include "../api.h"
 #include "../gates.h"
@@ -31,6 +32,7 @@
 #include "client_input.h"
 #include "hooks_chain.h"
 #include "hooks_internal.h"
+#include "kiln_game_enum.hpp"
 #include "services/kiln_client.h"
 #include "service.h"
 
@@ -100,49 +102,48 @@ void KILN_CALL on_input_observed(KilnRegisters* r, void*) {
 constexpr const char* kVerdict = "client.cursor_verdict";
 const char* g_verdict_why = "kiln.client has not started";
 
-// The layout the producer writes and the place the version is read, from client.input_observation's constants.
-// nullptr when every one resolved inside the reflected component; else the reason. The verdict words (cursor_flags) are
-// filled when client.cursor_verdict resolved, else 0 with g_verdict_why.
+// The layout the producer writes and the place the version is read, from client.input_observation's constants (the
+// build's PlayerInputType numbers and its ClientPlayerInput size are kiln.types', checked at the first request:
+// building_input::resolve_names). nullptr when every one resolved, else the reason. The verdict words (cursor_flags) and
+// the bits the build's server merges (verdict) are filled when client.cursor_verdict resolved, else 0 with g_verdict_why.
 const char* read_layout(building_input::Layout* l) {
     struct Want {
         const char* name;
-        int64_t lo, hi;  // the value must lie in [lo, hi]
         int64_t* out;
     };
-    constexpr int64_t kInput = 1536;  // sizeof(keen::ecs::ClientPlayerInput) on this build (sigdb/types)
-    int64_t v[14] = {};
+    int64_t v[6] = {};
     const Want want[] = {
-        {"client/input.world", 0, 0xff, &v[0]},       {"client/input.step", 0, 0x7ffffff0, &v[1]},
-        {"client/cpi.cursor", 0, kInput - 112, &v[2]}, {"client/cpi.digital", 0, kInput - 8, &v[3]},
-        {"client/cpi.create", 0, kInput - 12, &v[4]},  {"client/cpi.stock", 0, kInput - 12, &v[5]},
-        {"client/pit.mainhand", 0, 63, &v[6]},         {"client/pit.mainhand_tap", 0, 63, &v[7]},
-        {"client/pit.mainhand_hold", 0, 63, &v[8]},    {"client/pit.mainhand_release", 0, 63, &v[9]},
-        {"client/pit.secondary", 0, 63, &v[10]},       {"client/pit.contextual", 0, 63, &v[11]},
-        {"client/pit.contextual_hold", 0, 63, &v[12]}, {"client/pit.undo", 0, 63, &v[13]},
+        {"client/input.world", &v[0]}, {"client/input.step", &v[1]},   {"client/cpi.cursor", &v[2]},
+        {"client/cpi.digital", &v[3]}, {"client/cpi.create", &v[4]},   {"client/cpi.stock", &v[5]},
     };
     for (const Want& w : want)
-        if (!sigdb::constant(w.name, w.out) || *w.out < w.lo || *w.out > w.hi)
-            return "a client.input_observation layout constant did not resolve or is outside keen::ecs::ClientPlayerInput";
+        if (!sigdb::constant(w.name, w.out) || *w.out < 0 || *w.out > 0x7ffffff0)
+            return "a client.input_observation layout constant did not resolve";
     g_site = {static_cast<uint32_t>(v[0]), static_cast<uint32_t>(v[1])};
-    // The two verdict words (cursorInput.primaryFlags, secondaryFlags at +4): inside the record, over neither the two
-    // transforms nor digitalInput.
-    int64_t flags = 0;
-    if (!sigdb::feature(kVerdict) || !sigdb::constant("client/cpi.cursor_flags", &flags)) {
+    // The two verdict words (cursorInput.primaryFlags, secondaryFlags at +4): over neither the two transforms nor
+    // digitalInput; and the bits the hosted server merges from them (its test of bit 0, then bt of three captured bits).
+    int64_t flags = 0, normal = -1, disable = -1, occupied = -1;
+    if (!sigdb::feature(kVerdict) || !sigdb::constant("client/cpi.cursor_flags", &flags) ||
+        !sigdb::constant("client/verdict.merge_normal", &normal) || !sigdb::constant("client/verdict.merge_disable", &disable) ||
+        !sigdb::constant("client/verdict.merge_occupied", &occupied)) {
         flags = 0;
         g_verdict_why = "sigdb client.cursor_verdict (the player's own cursor verdict in ClientPlayerInput and the "
                         "server's merge of its four bits) is not resolved on this game build";
-    } else if (flags < 1 || flags > kInput - 8 || (flags + 8 > v[2] && flags < v[2] + 112) ||
-               (flags + 8 > v[3] && flags < v[3] + 8)) {
+    } else if (flags < 1 || (flags + 8 > v[2] && flags < v[2] + 112) || (flags + 8 > v[3] && flags < v[3] + 8) ||
+               normal < 1 || normal > 31 || disable < 1 || disable > 31 || occupied < 1 || occupied > 31) {
         flags = 0;
-        g_verdict_why = "the client.cursor_verdict constant client/cpi.cursor_flags is outside keen::ecs::ClientPlayerInput "
-                        "or over the cursor transforms or digitalInput";
+        g_verdict_why = "a client.cursor_verdict constant is outside its type (the verdict words over the cursor transforms "
+                        "or digitalInput, or a merged bit above 31)";
     } else {
         g_verdict_why = nullptr;
     }
-    *l = {static_cast<uint32_t>(v[2]), static_cast<uint32_t>(v[3]), static_cast<uint32_t>(v[4]), static_cast<uint32_t>(v[5]),
-          static_cast<uint8_t>(v[6]),  static_cast<uint8_t>(v[7]),  static_cast<uint8_t>(v[8]),  static_cast<uint8_t>(v[9]),
-          static_cast<uint8_t>(v[10]), static_cast<uint8_t>(v[11]), static_cast<uint8_t>(v[12]), static_cast<uint8_t>(v[13]),
-          static_cast<uint32_t>(flags)};
+    *l = {};
+    l->cursor = static_cast<uint32_t>(v[2]);
+    l->digital = static_cast<uint32_t>(v[3]);
+    l->create = static_cast<uint32_t>(v[4]);
+    l->stock = static_cast<uint32_t>(v[5]);
+    l->cursor_flags = static_cast<uint32_t>(flags);
+    l->verdict = flags ? 1u | 1u << normal | 1u << disable | 1u << occupied : 0;
     return nullptr;
 }
 
@@ -248,6 +249,22 @@ namespace {
 // at a time; a refusal for threads that could not be checked is tried again by later submits, up to
 // building_input::kInstallAttempts, any other failure is final). The observation link may already be in (game input).
 building_input::Install install_producer(building_input::Layout* layout, const char** why) {
+    // The build's PlayerInputType and CursorFlag numbers by name (kiln.types loads after kiln.client: read here, at the
+    // first request, never at the start), before anything is hooked.
+    building_input::Layout names = g_layout_ready;
+    std::string missing;
+    const char* verdict_why = nullptr;
+    if (const char* bad = building_input::resolve_names(game_enum::types(api()), &names, &missing, &verdict_why)) {
+        KLOG_W("client: building input stays off: %s%s%s", bad, missing.empty() ? "" : "; missing: ", missing.c_str());
+        *why = bad;
+        return building_input::Install::Failed;
+    }
+    KLOG_I("client: building input: PlayerInputType MainhandAction %u, SecondaryBuildingAction %u, ContextualAction %u, "
+           "ContextualAction_Hold %u, BuildingUndo %u; verdict bits 0x%x%s%s%s%s",
+           static_cast<unsigned>(names.mainhand), static_cast<unsigned>(names.secondary),
+           static_cast<unsigned>(names.contextual), static_cast<unsigned>(names.contextual_hold),
+           static_cast<unsigned>(names.undo), names.verdict, verdict_why ? " (the player's own kept: " : "",
+           verdict_why ? verdict_why : "", verdict_why ? ")" : "", missing.empty() ? "" : (" missing: " + missing).c_str());
     switch (client_input::ensure_link(why)) {
         case client_input::Link::Again:
             if (!*why || !**why)
@@ -259,7 +276,7 @@ building_input::Install install_producer(building_input::Layout* layout, const c
         case client_input::Link::Bound:
             break;
     }
-    *layout = g_layout_ready;
+    *layout = names;
     KLOG_I("client: building input bound at its first request (observation +0x%llx; cursorInput %u, digitalInput %u, "
            "createBuildingItemAction %u, buildingStockCycleAction %u; undo bit %u; cursor verdict %u%s)",
            static_cast<unsigned long long>(g_observation - image().base), layout->cursor, layout->digital,
@@ -297,8 +314,9 @@ void install_building_input() {
            static_cast<unsigned long long>(g_observation - image().base));
     if (layout.cursor_flags)
         KLOG_I("client: building input: a mod's placement clears the player's own cursor verdict (ClientPlayerInput +%u, "
-               "+%u: invalid cursor, area occupied, surface normal, cursor off); the surface normal is the mod's to check",
-               layout.cursor_flags, layout.cursor_flags + 4);
+               "+%u: the bits 0x%x the server merges: invalid cursor, area occupied, surface normal, cursor off; checked "
+               "against the build's CursorFlag names at the first request); the surface normal is the mod's to check",
+               layout.cursor_flags, layout.cursor_flags + 4, layout.verdict);
     else
         KLOG_W("client: building input: a mod's placement keeps the player's own cursor verdict (an invalid crosshair "
                "refuses it): %s", g_verdict_why ? g_verdict_why : "");

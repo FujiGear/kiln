@@ -98,7 +98,8 @@ internal static unsafe class Program
         _atlas = (delegate* unmanaged[Cdecl]<int*, int*, int*, int*, void>)NativeLibrary.GetExport(lib, "kiln_preview_atlas");
         if (locales is not null) KilnText.Directory = Path.GetFullPath(locales);
         var plates = Arg("--plates");  // plates.json: the design's plates (Plates.cs), with the theme's game data or placeholders
-        if (plates is not null) Plates.Prepare(lib, Arg("--theme-data"));
+        var shellScenes = Arg("--shell-scenes");  // the shell's scenes that are no plate (ShellScenes.cs), drawn the same way
+        if (plates is not null || shellScenes is not null) Plates.Prepare(lib, Arg("--theme-data"));
         nint table;
         var fontBytes = System.Text.Encoding.UTF8.GetBytes((font ?? "") + "\0");
         fixed (byte* f = fontBytes) table = _open(w, h, scale, font is null ? null : f, null);
@@ -112,6 +113,7 @@ internal static unsafe class Program
         Samples.RegisterExtras();
 
         if (plates is not null) return Plates.Run(plates, outDir, w, h, only, Arg("--run-id"), Arg("--glyphs"));
+        if (shellScenes is not null) return ShellScenes.Run(shellScenes, outDir, w, h, Arg("--glyphs"));
         Plates.SetInput(lib, Arg("--glyphs") ?? "keyboard");
         if (only is "checks") return RenderChecks(outDir, suffix, w, h);
         if (args.Contains("--check-z")) return CheckZ(lib, Path.Combine(work, "check-z"));

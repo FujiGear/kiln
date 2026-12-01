@@ -17,7 +17,16 @@ uint64_t g_step = 0;
 Layout L;
 Fns fn;
 Features F;
-void logf(int, const char*, ...) {}
+// kiln.log as the gate writes it (since 0.2.0-dev.32.3: "villagers.combat: brain gate ..." when the state or its reason changes)
+std::vector<std::pair<int, std::string>> g_logs;
+void logf(int level, const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    g_logs.emplace_back(level, buf);
+}
 bool seh_read(const void* p, void* out, size_t n) {
     if (!p) return false;
     std::memcpy(out, p, n);
@@ -127,11 +136,14 @@ KilnResult KILN_CALL f_wrap(KilnOwner, uint32_t kind, int32_t index, int32_t st,
     *out = 7;
     return KILN_OK;
 }
+// kiln.world's word on enemy01's view (since 0.2.0-dev.32.3: an ACTIVE stage's detail says why the program has no slot view)
+std::string g_view_detail;
 KilnResult KILN_CALL f_wrap_info(KilnHandle h, KilnGameWrapInfo* out) {
     if (h != 7 || g.wrap_state < 0) return KILN_ERR_NOT_FOUND;
     out->state = static_cast<uint32_t>(g.wrap_state);
     out->disabled = KILN_WRAP_OK;
-    std::snprintf(out->detail, sizeof out->detail, "fake");
+    std::snprintf(out->detail, sizeof out->detail, "%s",
+                  g.wrap_state == KILN_WRAP_ACTIVE ? g_view_detail.c_str() : "fake");
     return KILN_OK;
 }
 
@@ -197,6 +209,8 @@ KilnResult KILN_CALL a_subscribe_world(KilnOwner, KilnWorldEventFn f, void*, Kil
     *h = 1;
     return KILN_OK;
 }
+uint32_t g_side = KILN_SIDE_SERVER;
+uint32_t KILN_CALL a_side() { return g_side; }
 KilnApi g_core{};
 
 void boot() {
@@ -217,6 +231,7 @@ void boot() {
     g_core.size = sizeof g_core;
     g_core.service = &a_service;
     g_core.subscribe_world = &a_subscribe_world;
+    g_core.side = &a_side;
     g_api = &g_core;
     brains_init(&g_core);
 }
@@ -242,6 +257,9 @@ void fresh(Fake f = Fake{}) {
     kcr::g_bodies.clear();
     kcr::g_scanned = false;
     kcr::g_last_scan = 0;
+    kcr::g_detail = "no villager combat bodies in this start";
+    kcr::g_logs.clear();
+    g_side = KILN_SIDE_SERVER;
     for (auto* c : {&kcr::s_slices, &kcr::s_villager_slices, &kcr::s_unknown, &kcr::s_stage_writes, &kcr::s_pre_writes, &kcr::s_slot_misses})
         c->store(0);
     kcr::publish();
@@ -529,6 +547,48 @@ void test_a_stage_without_a_slot_fails_closed() {
     stop_world();
 }
 
+// Since 0.2.0-dev.32.3 (LL #52): kiln.world says why enemy01 has no slot view (its descriptor uses a list the layout does not
+// model, the engine's counts differ): the gate fails closed at once, before any villager slice misses, and its reason is
+// kiln.world's, whole within the status' 160 bytes (villagers.combat's reason text is "the villager brain gate is off: " + it)
+void test_no_slot_view_fails_closed_with_kiln_worlds_reason() {
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g_view_detail = "no slot view: it uses other_write_unser (DynamicEnemyMarker, Velocity), which kiln.world's layout does not model";
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    const KilnVillagerBrainsStatus s = status();
+    const std::string d = s.detail;
+    CHECK(s.state == KILN_VILLAGER_BRAINS_FAILED);
+    CHECK(d.find("enemy01") != std::string::npos && d.find("no slot view") != std::string::npos &&
+          d.find("other_write_unser (DynamicEnemyMarker, Velocity)") != std::string::npos);
+    CHECK(d.find("Pre writes only") != std::string::npos);  // not cut: the whole reason fits the status
+    CHECK(s.villager_slices == 0);                           // no villager slice was needed to tell
+    g.ents[10].enabled() = 1;
+    pre();
+    CHECK(g.ents[10].enabled() == 0);  // Pre writes again (every 25 steps it looks for new villagers)
+    // a stage whose view is fine says nothing: the gate is active
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g_view_detail.clear();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_ACTIVE);
+    // a miss found in a slice (the engine's counts differ from the view) names kiln.world's reason too
+    g_view_detail = "no slot view: the engine's iterator counts differ from kiln.world's view of the program's descriptor";
+    g_no_slot = true;
+    slice({10}, kVillagerArchetype);
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_FAILED &&
+          std::string(status().detail).find("iterator counts differ") != std::string::npos);
+    g_no_slot = false;
+    g_view_detail.clear();
+    stop_world();
+}
+
 void test_a_refused_stage_keeps_pre_writes() {
     fresh();
     g.directory = true;
@@ -546,6 +606,78 @@ void test_a_refused_stage_keeps_pre_writes() {
     stop_world();
 }
 
+
+// kiln.log's "villagers.combat: brain gate" lines (since 0.2.0-dev.32.3, LL #52): one line when the gate's state or its
+// reason changes, naming the world side; a Pre that changes neither writes nothing
+std::vector<std::pair<int, std::string>> said() {
+    std::vector<std::pair<int, std::string>> r;
+    for (auto& l : kcr::g_logs)
+        if (l.second.rfind("villagers.combat: brain gate", 0) == 0) r.push_back(l);
+    kcr::g_logs.clear();
+    return r;
+}
+bool says(const std::pair<int, std::string>& l, const char* part) { return l.second.find(part) != std::string::npos; }
+
+void test_the_gate_says_why_once_per_change() {
+    fresh();
+    villager(10);
+    pre();
+    auto l = said();
+    // armed, then waiting for the program directory: two reasons, one line each
+    CHECK(l.size() == 2);
+    CHECK(l.size() == 2 && says(l[0], "waiting") && says(l[0], "dedicated server") && says(l[0], "every villager's enemy brain is off") &&
+          says(l[1], "waiting") && says(l[1], "program directory"));
+    pre();
+    pre();
+    CHECK(said().empty());  // the same state and reason: nothing more
+    // the stage asked for, then pending: each reason once, then nothing while it stays
+    g.directory = true;
+    pre();
+    l = said();
+    CHECK(l.size() == 2 && says(l[0], "pending") && says(l[0], "is asked for") && says(l[1], "waits for the world's next Pre"));
+    pre();
+    CHECK(said().empty());
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    l = said();
+    CHECK(l.size() == 1 && says(l[0], "active") && l[0].first == KILN_LOG_INFO);
+    for (int i = 0; i < 300; ++i) pre();  // a scan at 250 steps changes nothing it says
+    CHECK(said().empty());
+    stop_world();
+    l = said();
+    CHECK(l.size() == 1 && says(l[0], "pending") && says(l[0], "the server world stops"));
+    // a refusal is a warning, on a self-hosted world it says so
+    fresh();
+    g_side = KILN_SIDE_CLIENT;
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10);
+    pre();
+    l = said();
+    CHECK(!l.empty() && says(l.back(), "failed") && says(l.back(), "self-hosted") && l.back().first == KILN_LOG_WARN);
+    pre();
+    CHECK(said().empty());
+    stop_world();
+}
+
+void test_a_start_without_bodies_says_so_once() {
+    // the gate never arms in a start without villager combat bodies: kiln.log says why once (the row kiln.content left), and
+    // the next world of the same kind says nothing new
+    fresh();
+    g.body_row = false;
+    villager(10);
+    pre();
+    auto l = said();
+    CHECK(l.size() == 1 && says(l[0], "no villager combat bodies in this start") && says(l[0], "villagers.combat.body"));
+    pre();
+    CHECK(said().empty());
+    stop_world();
+    pre();
+    CHECK(said().empty());
+    CHECK(status().state == KILN_VILLAGER_BRAINS_OFF);  // logging only: the gate is as before
+    stop_world();
+}
+
 }  // namespace
 
 int main() {
@@ -559,7 +691,10 @@ int main() {
     test_unknown_archetype_gates_the_known();
     test_world_stop_forgets_and_the_stage_comes_back();
     test_a_stage_without_a_slot_fails_closed();
+    test_no_slot_view_fails_closed_with_kiln_worlds_reason();
     test_a_refused_stage_keeps_pre_writes();
+    test_the_gate_says_why_once_per_change();
+    test_a_start_without_bodies_says_so_once();
     std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

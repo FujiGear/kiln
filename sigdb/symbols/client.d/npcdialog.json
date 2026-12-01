@@ -1,13 +1,13 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.npcspeech's dialogue menu parts (dev.32 NPC dialogue for mods, Marshall/Ryrin's requests), client build 26430625 / svn 1287369. Evidence: docs/re/npc-speech.md section 6 (static only). The dialogue window state W (the NPC layer's UI element, also the pre-altar Flame speech window's) is driven each frame by DialogUpdate(W): its close request picks a random farewell from the dialogue record's farewell ids and shows it with SetLine(W, tag) (the window's speech box, 'flameSpeechBox'); its open request finds the record of play.target (ui/play.target, the dialogue partner), clears the box for a non-Flame NPC (a Flame NPC shows a random priority greeting through SayLine), builds the topic list (BuildTopics) and decides whether a craftsperson goes straight to crafting (win.direct). BuildTopics(W) copies the record's options into the topic list (win.topics: ptr, count, cap, grow callback; topics of topic.stride bytes: a kind byte, the line entry at +4, a pointer at topic.ptr); the list (doVerticalTopicListDialogMenu) is not drawn at all when it, the crafting entry and the special topics are empty: an NPC with no topic of its own has no talk page. A topic's click calls SayLine(W, entry copy), which shows a random body text of the entry in the speech box and sends the line's voice event. Kiln hooks DialogUpdate (farewell and the menu's own line), BuildTopics (a mod's topics after the game's) and SayLine (a mod topic's pick); SetLine is called, never hooked.",
+  "comment": "kiln.npcspeech's dialogue menu parts (dev.32 NPC dialogue for mods, Marshall/Ryrin's requests), client build 26430625 / svn 1287369. Evidence: docs/re/npc-speech.md section 6 (static only). The dialogue window state W (the NPC layer's UI element, also the pre-altar Flame speech window's) is driven each frame by DialogUpdate(W): its close request picks a random farewell from the dialogue record's farewell ids and shows it with SetLine(W, tag) (the window's speech box, 'flameSpeechBox'); its open request finds the record of play.target (ui/play.target, the dialogue partner), clears the box for a non-Flame NPC (a Flame NPC shows a random priority greeting through SayLine), builds the topic list (BuildTopics) and decides whether a craftsperson goes straight to crafting (win.direct). BuildTopics(W) copies the record's options into the topic list (win.topics: ptr, count, cap, grow callback; topics of topic.stride bytes: a kind byte, the line entry at +4, a pointer at topic.ptr); the list (doVerticalTopicListDialogMenu) is not drawn at all when it, the crafting entry and the special topics are empty: an NPC with no topic of its own has no talk page. A topic's click calls SayLine(W, entry copy), which shows a random body text of the entry in the speech box and sends the line's voice event. Kiln hooks DialogUpdate (farewell and the menu's own line), BuildTopics (a mod's topics after the game's) and SayLine (a mod topic's pick); SetLine is called, never hooked. Since 0.2.0-dev.32.3 (Living Legends #49): the dialogue window itself (DialogWindow: its draw, the topic list and a topic's click inside it; 0 = the player left, and its NPC-layer caller runs the game's own leave: the farewell event, the normal screen, the UI sound) and its NPC-layer call site; Kiln returns 0 there in the frame a Kiln topic that closes the talk (end action PlayOutro) was picked.",
   "symbols": {
     "npcdialog/DialogUpdate": {
       "comment": "bool(DialogWindow*): the dialogue window's per-frame update (close request: the farewell; open request: the record, the speech box, the topics, straight to crafting). 0 = no record (or a Flame NPC without a priority greeting): the caller closes the dialogue. 3 callers: doNpcInteractionWindow (HUD 26) and the pre-altar Flame speech window (two)",
       "find": [
         {
-          "pattern": "48 89 5C 24 18 55 56 41 56 48 81 EC D0 02 00 00 48 8B 1D ?? ?? ?? ?? 33 ED 48 8B F1 44 8B F5 48 8B 83 ?? ?? ?? ?? 48 8B 08 48 85 C9 74 04 4C 8B 71 ?? 48 89 BC 24 ?? ?? ?? ?? 4C 89 BC 24 ?? ?? ?? ?? 40 38 6E ?? 0F 84"
+          "pattern": "48 89 5C 24 18 55 56 41 ?? 48 81 EC D0"
         }
       ]
     },
@@ -20,7 +20,7 @@
       ]
     },
     "npcdialog/SayLine": {
-      "comment": "void(DialogWindow*, const LineEntry*): a random body text of the entry in the speech box, and the entry's voice event (play.target, line id, voice-over). Called for a topic's click (doVerticalTopicListDialogMenu, the crafting entry's handler) and a Flame NPC's priority greeting",
+      "comment": "void(DialogWindow*, const LineEntry*): a random body text of the entry in the speech box, and the entry's voice event (play.target, line id, voice-over). Called for a topic's click (doVerticalTopicListDialogMenu, the crafting entry's handler) and a Flame NPC's priority greeting. Copies the entry into the window at win.entry (the shown line: its end action at win.say_end)",
       "find": [
         {
           "pattern": "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 30 48 89 6C 24 48 48 8B F2 48 8B 2D ?? ?? ?? ?? 48 8B D9 48 8B 85 ?? ?? ?? ?? 4C 8B 00 4D 85 C0 75 04 33 FF EB 04 49 8B 78 38 48 83 C1 1C E8"
@@ -42,7 +42,7 @@
             "symbol": "npcdialog/DialogUpdate",
             "size": 260
           },
-          "pattern": "40 38 6E {npcdialog/win.close:d8} 0F 84 ?? ?? ?? ?? 4C 8B FD 48 85 C9 74 04 4C 8B 79 ?? 48 8B 46 {npcdialog/win.record:d8} 48 85 C0 74 ?? 48 8B 90 {npcdialog/rec.farewell_count:d32} 48 85 D2 74"
+          "pattern": "?? 38 ?? {npcdialog/win.close:d8} 0F 84 ?? ?? ?? ?? ?? 8B ?? 48 85 C9 74 ?? 4C 8B ?? 38 48 8B 46 {npcdialog/win.record:d8} 48 85 C0 74 ?? 48 8B 90 {npcdialog/rec.farewell_count:d32}"
         },
         {
           "scope": {
@@ -56,7 +56,7 @@
             "symbol": "npcdialog/DialogUpdate",
             "size": 260
           },
-          "pattern": "40 88 6E 16 40 38 6E {npcdialog/win.open:d8} 0F 84 ?? ?? ?? ?? 49 8D 96 ?? ?? ?? ?? 40 88 6E {npcdialog/win.direct:d8}"
+          "pattern": "?? 88 ?? 16 ?? 38 ?? {npcdialog/win.open:d8} 0F 84 ?? ?? ?? ?? ?? 8D ?? 50 2C 00 00 ?? 88 ?? {npcdialog/win.direct:d8}"
         }
       ]
     },
@@ -89,6 +89,20 @@
             "size": 500
           },
           "pattern": "48 69 7B {npcdialog/list.count:d8} {npcdialog/topic.stride:d32} 0F B6 44 24 20 48 8D 54 24 24 48 03 3B 48 8D 4F {npcdialog/topic.entry:d8} 88 07 E8 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 89 87 {npcdialog/topic.ptr:d32} 48 FF 43 08"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 500
+          },
+          "pattern": "C6 44 24 ?? 00 8B 06 48 8D 56 {npcdialog/entry.texts:d8} 0F B6 BA ?? ?? ?? ?? 89 44 24 ?? 44 8B C7 8B 46 {npcdialog/entry.label:d8} 49 C1 E0 02"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/BuildTopics",
+            "size": 500
+          },
+          "pattern": "8D 96 8C 00 00 00 40 88 7D ?? 0F B6 BA 00 02 00 00 48 8D 4D ?? 44 8B C7 49 C1 E0 04 E8 ?? ?? ?? ?? 0F B6 86 {npcdialog/entry.hint:d32} 48 8B 53 08"
         }
       ]
     },
@@ -100,6 +114,48 @@
             "size": 200
           },
           "pattern": "C7 83 {npcdialog/win.line:d32} 00 00 00 00 0F B6 96 {npcdialog/entry.texts_n:d32} 84 D2 74"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/SayLine",
+            "size": 200
+          },
+          "pattern": "4C 8B 00 4D 85 C0 75 04 33 FF EB 04 49 8B 78 38 48 83 C1 {npcdialog/win.entry:d8} E8"
+        },
+        {
+          "scope": {
+            "symbol": "npcdialog/SayLine",
+            "size": 200
+          },
+          "pattern": "8B 44 8E {npcdialog/entry.texts:d8} 48 03 C9 89 83 {npcdialog/win.line:d32} 8B 1E"
+        }
+      ]
+    },
+    "npcdialog/DialogWindow": {
+      "comment": "bool(DialogWindow*): the dialogue window's draw for one UI frame (the NPC's name, the speech box, the topic list through doVerticalTopicListDialogMenu, whose topic click calls SayLine), 0 = the dialogue ends. 3 callers: the HUD's NPC layer (doNpcUIWindow, HUD 26: a 0 runs the game's own leave) and the pre-altar Flame speech window (two). Reads the shown line's end action only when the player dismisses the speech box (win.say_end == 1, PlayOutro: a UI state request, the same one DialogUpdate makes for the Ancient Capital Holy Flame's greeting); the topics still decide whether it stays open. 0xb8f690 on 26430625",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 56 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B"
+        }
+      ]
+    },
+    "npcdialog/NpcLayerWindowCall": {
+      "comment": "anchor (never hooked or called): the return address of the HUD's NPC layer's call of DialogWindow; after it, on 0, the game's own leave: the voice event {play.target, line 0} (the farewell the server hears), the HUD screen request 1 (InGame), the UI's close sound. DialogWindow's detour acts only for calls from here, so the Flame speech window's two calls stay the game's. 0xc49a53 on 26430625",
+      "find": [
+        {
+          "pattern": "49 8B CD E8 ?? ?? ?? ?? 84 C0 75 ?? 48 8B 0D ?? ?? ?? ?? 41 8B 9F ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 89 58 04 89 70 08 48 8B 0D ?? ?? ?? ?? B2 01 E8",
+          "offset": 8
+        }
+      ]
+    },
+    "@npcdialog/DialogWindow.fields": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "npcdialog/DialogWindow",
+            "size": 2400
+          },
+          "pattern": "44 88 B6 E0 3C 00 00 49 8B 80 D0 00 00 00 48 39 18 48 8D 88 ?? ?? ?? ?? 48 0F 45 D1 88 1A 44 38 B6 {npcdialog/win.say_end:d32}"
         }
       ]
     }
@@ -167,7 +223,7 @@
     },
     "npcdialog/entry.end_action": {
       "min_votes": 1,
-      "comment": "line entry: dialogEndAction (u8; 1 PlayOutro: the dialogue closes after the line); 0x292"
+      "comment": "line entry: dialogEndAction (u8; keen::DialogAction 0 None, 1 PlayOutro: when the player dismisses the speech box the window requests the UI state the game's ending uses, and the topics still decide whether it stays open; Kiln writes 1 for a topic that closes the talk and closes it at the pick); 0x292"
     },
     "npcdialog/rec.farewell_list": {
       "min_votes": 1,
@@ -179,23 +235,31 @@
     },
     "npcdialog/entry.line": {
       "value": 0,
-      "comment": "line entry: its line id (u32): a topic's id is Kiln's"
+      "comment": "line entry: its line id (u32): a topic's id is Kiln's; 0, no displacement to capture: SayLine reads it as mov ebx, [rsi] right after the picked body text (mov eax, [rsi + rcx*4 + texts]), which @npcdialog/SayLine.fields holds literally (BuildTopics' option copy too: mov eax, [rsi])"
     },
     "npcdialog/entry.label": {
-      "value": 4,
-      "comment": "line entry: an option's text (LocaTagId), the topic's label (doVerticalTopicListDialogMenu reads topic+entry+4)"
+      "min_votes": 1,
+      "comment": "line entry: an option's text (LocaTagId), the topic's label (doVerticalTopicListDialogMenu reads topic+entry+4); captured from BuildTopics' option copy (mov eax, [rsi + label])"
     },
     "npcdialog/entry.texts": {
-      "value": 8,
-      "comment": "line entry: body texts (u32 LocaTagIds, up to 32)"
+      "min_votes": 1,
+      "comment": "line entry: body texts (u32 LocaTagIds, up to 32); captured from BuildTopics' option copy (lea rdx, [rsi + texts])"
     },
     "npcdialog/entry.vo_n": {
       "value": 652,
-      "comment": "line entry: the number of voice-overs (u8), 0x28c"
+      "comment": "line entry: the number of voice-overs (u8), 0x28c; BuildTopics' option copy reads it as lea rdx, [rsi + 0x8c] (the voice-overs) then movzx edi, byte [rdx + 0x200], both held literally by @npcdialog/BuildTopics.fields (no single displacement to capture)"
     },
     "npcdialog/entry.hint": {
-      "value": 656,
-      "comment": "line entry: uiHintType (u8: 0 None, 1 Hint, 2 Attention, 3 MainQuest), 0x290; the list's style (topic + 0x294)"
+      "min_votes": 1,
+      "comment": "line entry: uiHintType (u8: 0 None, 1 Hint, 2 Attention, 3 MainQuest), 0x290; the list's style (topic + 0x294); captured from BuildTopics' option copy (movzx eax, byte [rsi + hint])"
+    },
+    "npcdialog/win.entry": {
+      "min_votes": 1,
+      "comment": "DialogWindow: the shown line, SayLine's copy of the picked entry (its end action at win.entry + entry.end_action = win.say_end); 0x1c"
+    },
+    "npcdialog/win.say_end": {
+      "min_votes": 1,
+      "comment": "DialogWindow: the shown line's end action, read when the player dismisses the speech box (1, PlayOutro: the UI state request); 0x2ae = win.entry 0x1c + entry.end_action 0x292"
     }
   },
   "features": {
@@ -260,6 +324,34 @@
         "ui/play.target"
       ],
       "comment": "A mod's topics on an NPC's talk page after the game's own (a villager with none gets a page), and their picks (Kiln.Npcs.Topics)."
+    },
+    "npcspeech.close": {
+      "symbols": [
+        "npcdialog/DialogWindow",
+        "@npcdialog/DialogWindow.fields",
+        "npcdialog/NpcLayerWindowCall",
+        "npcdialog/SayLine",
+        "@npcdialog/SayLine.fields",
+        "ui/UiApp",
+        "npcspeech/NpcBubble",
+        "npcspeech/BubbleDraw"
+      ],
+      "constants": [
+        "npcdialog/win.entry",
+        "npcdialog/win.say_end",
+        "npcdialog/win.line",
+        "npcdialog/entry.end_action",
+        "npcdialog/entry.line",
+        "npcdialog/entry.texts_n",
+        "ui/ui.data",
+        "ui/state.play",
+        "ui/play.target",
+        "npcspeech/entry.record",
+        "npcspeech/bubble.text",
+        "npcspeech/bubble.show",
+        "npcspeech/bubble.reset"
+      ],
+      "comment": "A Kiln topic that closes the talk (a quest dialogue option's or a talk page's \"close\") ends the dialogue at the pick, the way the player's own leave does, and its reply shows in the NPC's speech bubble (since 0.2.0-dev.32.3, Living Legends #49). Client build 26430625 only (kiln.npcspeech's measured-build gate)."
     }
   }
 }

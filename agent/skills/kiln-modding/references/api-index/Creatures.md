@@ -508,6 +508,7 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 - `FollowWith(EntityId target, VillagerFollowOptions options) -> void` `0.2.33` — `Villager.Follow` with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he keeps, when he...
 - `GoTo(WorldPosition target) -> void` — Walks to `target` (the game's GoToPosition).
 - `HoldAt(WorldPosition spot, TimeSpan hold) -> void` `0.2.30` — Walks to `spot` (the game's GoTo) and keeps it there for `hold`, counted from this call (`Timeout.InfiniteTimeSpan`...
+- `HoldAtWith(WorldPosition spot, TimeSpan hold, VillagerHoldOptions options) -> void` `0.2.36` — `Villager.HoldAt` with options (since 0.2.0-dev.32.3, Living Legends #51): `VillagerHoldOptions.KeepHome` (default...
 - `Home { get; } -> WorldPosition?` `0.2.30` — Its home: where the game takes it back to and keeps it near, and what its bed must be near (the game's...
 - `IsFollowing { get; } -> bool` — A `Villager.Follow` is running for it (false for a `Villager.Stay`).
 - `IsHeld { get; } -> bool` `0.2.30` — Kiln holds it now: a `Villager.HoldAt` or a `Villager.Follow` runs.
@@ -624,8 +625,10 @@ enum: Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers
 
 ## VillagerFollowOptions `0.2.33` — How a villager follows (`Villager.FollowWith`).
 - `CatchUp { get; init; } -> double` — Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never; default 40).
-- `static readonly Default -> VillagerFollowOptions` — Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks.
+- `static readonly Default -> VillagerFollowOptions` — Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks, a catch-up after...
 - `Distance { get; init; } -> double` — How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.
+- `KeepHome { get; init; } -> bool` `0.2.36` — Since 0.2.0-dev.32.3 (Living Legends #51): keeps his home while he follows (default true, `Villager.Follow`'s too).
+- `NoPathCatchUp { get; init; } -> TimeSpan` `0.2.36` — Since 0.2.0-dev.32.3 (Living Legends #50): when he has made no headway (less than 1 m) for this long while the...
 - `ReAim { get; init; } -> bool` — While he walks, his GoTo is aimed again at where the target is now (default true; since 0.2.0-dev.32, Follow too)...
 - `StartDistance { get; init; } -> double?` — He sets off once the target is farther than this (metres, at least `VillagerFollowOptions.Distance`); null...
 
@@ -640,6 +643,10 @@ enum: Home, Elsewhere
 - `Spot { get; } -> WorldPosition` — The spot his hold keeps him at.
 - `To { get; } -> WorldPosition` — Where the teleport put him.
 - `Villager { get; } -> Villager` — The villager.
+
+## VillagerHoldOptions `0.2.36` — How Kiln holds a villager at a spot (`Villager.HoldAtWith`).
+- `static readonly Default -> VillagerHoldOptions` — `Villager.HoldAt`'s defaults.
+- `KeepHome { get; init; } -> bool` — Keeps his home while he is held (default true; Living Legends #51).
 
 ## VillagerHoldUnreachableEvent `0.2.35` — A villager's walks to his `Villager.HoldAt` spot repeatedly ended where he stood, still off the spot.
 - `At { get; } -> WorldPosition` — Where he stands when Kiln posts the event.

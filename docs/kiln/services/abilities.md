@@ -303,17 +303,64 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
     buff being taken off by someone else (a plain `RemoveBuff` of the id, the game's cleanse): then every grant on it
     ends, since there is one buff. Grants are never saved. Times are game time (the 60 Hz tick clock), so a paused solo
     world pauses them as it pauses the buff.
+  - **`grant.Ended`** (since 0.2.0-dev.32.3; Living Legends, PR #47 review): a `Task<BuffGrantEnd>` that completes once,
+    when the grant ends, with why: `Expired` (its own time ran out), `Removed` (its own `Remove()`), `TakenOff` (someone
+    else took the buff off or put another in its place: a plain `RemoveBuff`, the game's cleanse or a death, another buff
+    in its slot; Kiln sees the buff missing and cannot tell these apart), `OwnerUnloaded` (its mod unloaded),
+    `TargetGone` (a player who disconnected, a creature that despawned) and `WorldEnded` (the world stopped, or a new one
+    started). A mod awaits it instead of reading `Active` each tick. It completes where Kiln sees the end: at once for
+    `Remove()` and an unload, at Kiln's next look (about once a second) for an expiry, a target gone and a buff taken
+    off, at the stop (or the next world's first look) for the world's end. The reason is the first end Kiln saw; the task
+    never faults. Its continuations never run inside Kiln's step: an `await` resumes on the caller's synchronization
+    context (a mod's scheduler on the tick thread), and without one, or with `ConfigureAwait(false)`, on a thread-pool
+    thread, which is not the tick thread.
   - **Limits.** A plain `RemoveBuff` still takes the one buff off for everyone. A foreign application while Kiln's end is
     the later one is not seen (the game keeps the later end, so nothing is lost while the grant lasts; when it ends the
-    buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274) can come back with the player
-    at the next join with the time it had left; Kiln does not take that one off (a new grant counts it as a foreign share).
-    For such a type keep the grant short and renew it (30 s, renewed every 10 s), so what comes back runs out soon.
+    buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274: `Abilities.IsBuffSaved`) can
+    come back with the player at the next join with the time it had left; Kiln does not take that one off (a new grant
+    counts it as a foreign share), unless the grant ends at the next join (`GrantOptions.EndAtRejoin`, below). Without
+    the option, keep such a grant short and renew it (30 s, renewed every 10 s), so what comes back runs out soon.
     "Taken off by someone else" is the buff missing at Kiln's once-a-second look: a removal and a new application between
     two looks is not seen. A renewal is written whenever it moves the buff's end later by more than a quarter second.
+  - **An id the game does not know is refused** (since 0.2.0-dev.32.3; Living Legends, PR #47 review). Before anything is
+    written, the grant checks the id against the game's buff table (kiln.gamedata's buffs: the game's buff types and the
+    buff clones registered in this world). An id it lacks faults the task with an `ArgumentException` (`ParamName`
+    `buffId`) that names the id. Before, the grant was made, the game logged `[apply buff] Unknown Buff`, applied nothing,
+    and Kiln's look ended the grant about 3 s later, so a typo in a mod's data was granted again and again. While
+    kiln.gamedata cannot say (not loaded, or its world data not ready yet), nothing is refused and the grant is made as
+    before. A clone a mod defined is known once it is registered in the running world (`Content.Buffs.Get(id)` finds it).
+  - **Ending at the next join** (since 0.2.0-dev.32.3; Living Legends, PR #47 review):
+    `GrantBuffWith(target, buffId, duration, new GrantOptions { Source = ..., EndAtRejoin = true })` is `GrantBuff` with
+    options (a name of its own: a method group that shipped takes no overload); `Source` is GrantBuff's `source`, and
+    the defaults are GrantBuff's. Why: the server sends a player's character back to the player's own game every 30 s
+    and at the leave, saved buffs and their time left included, and keeps no character between sessions
+    (docs/re/characters.md section 4), so a saved type comes back at the next join, wherever the grant stood. With
+    `EndAtRejoin`, when the player leaves (or the world stops) while the grant still holds, Kiln notes the character, the
+    buff and what the other shares still had (another mod's grant without the option, the game's own buff: the "keep");
+    the notes are kept in `kiln/data/abilities/buff-rejoins.json` (at most 4096), so a restart keeps them. At that
+    character's next join here, Kiln's look (about once a second) takes the buff off, or shortens it to the keep; a grant
+    made at the join before that look counts the leftover as no share, so the buff gets the shares' end. If the rejoin
+    removal is already running, a new grant faults with `InvalidOperationException` until it finishes (retry then, as
+    for a pending `BuffGrant.Remove`), so the old removal cannot take the new grant off. A refused cleanup keeps its
+    note for another try. A note whose
+    buff has not come back 30 s after the character is in the world goes (it ran out on another server, or was never
+    saved). A buff type the game does not save is never noted. Kiln cannot reach a join to another server or a world
+    without Kiln: there the buff runs out as the game counts it. Only for a player's character: another target faults
+    the task with an `ArgumentException` (`ParamName` `target`), and a player whose character kiln.characters cannot read
+    with a `KilnUnavailableException` (`kiln.characters`). Null options fault it with an `ArgumentNullException`.
+  - **`IsBuffSaved(buffId)`** (since 0.2.0-dev.32.3): whether the game saves buffs of that type with the character, the
+    type's `isSaved` in the game's buff table through kiln.gamedata (the save path's check, BuffType `+0x4a`,
+    docs/re/gamedata.md; the registry field `buffs.saved` is the same fact; a clone has its base's unless its definition
+    changed it). `ArgumentException` for id 0 and for an id the table does not have, `KilnUnavailableException`
+    (`kiln.gamedata`) while the table cannot be read. Tick thread; a server and a game client alike.
   ```csharp
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
   await aura.Renew(TimeSpan.FromMinutes(10));   // no gap
   await aura.Remove();                          // ours ends; another mod's or the game's own share stays
+  var why = await aura.Ended;                   // BuffGrantEnd.Removed: no look at aura.Active each tick
+  // a saved type for hours: what comes back at the next join is taken off again
+  if (Abilities.IsBuffSaved(RoleId))
+      await Abilities.GrantBuffWith(player.Entity, RoleId, TimeSpan.FromHours(6), new GrantOptions { Source = player.Entity, EndAtRejoin = true });
   ```
 - `BuffsOf(entity)` (dev.27): every buff on a player, creature or NPC (`EntityBuff(Id, Slot, Remaining, Level)`), read
   from the entity's BuffContainer by kiln.players (the same read as `PlayerStates.BuffsOf`, which stays). Server only:

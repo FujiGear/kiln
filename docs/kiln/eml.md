@@ -81,6 +81,10 @@ mods/<folder or .zip>/
   - `EML_LOG_FILE_ENABLED`, `EML_LOG_FILE_PATH` (default `./logs`), `EML_LOG_FILE_MAX`, `EML_LOG_FILE_FILTER`;
   - `EML_LOG_STDOUT_ENABLED`, `EML_LOG_STDOUT_FILTER`.
 - There are no per-mod settings. Mods that want options read their own files.
+- Many do so from a `config.txt` or `config.ini` in their folder (Auto Loot Plus, the XHL family). Under Kiln the file
+  the game reads is the one in the folder the mod runs from, not necessarily the Library's: the launcher's Settings
+  window shows that live file, how it differs from the package's, and "Use the package's default" (0.2.0-dev.32.3,
+  [engines.md](engines.md), "The live settings file of EML, XHL and ShroudForge mods").
 
 ### ShroudForge and EMF
 - **ShroudForge** vendors kfc-parser, so its `dbghelp.dll` carries EML: it runs EML packages plus its own runtime
@@ -627,7 +631,12 @@ the live `enshrouded.kfc` of a game still closing), is refused `Access is denied
 program holds that target. Since the 0.2.0-dev.31.25 review such a 5 is tried again with the same pauses, but only when
 the target, opened for deletion with every sharing allowed, answers a sharing or lock violation (it is held); then the
 reason names it (`another program has enshrouded.kfc open ...`). A real permission problem (a read-only file, an ACL)
-opens or is refused otherwise, and fails at once with the system's words. A backup seal mismatch means the vanilla pair cannot be trusted: verify the game
+opens or is refused otherwise, and fails at once with the system's words. A sharing or lock violation on a copy's own
+last step, its temp renamed into place, is not about the source, which was read whole by then: it is the folder's or
+the new copy's. It is tried again the same way, then said as `the copy of enshrouded.kfc.bak could not be moved into
+<folder>: the folder or the copy was in use (an antivirus, a backup or a file indexer); try again in a moment`
+(0.2.0-dev.32.4, GitHub #171: on native Windows 10 Kiln's own hold on its stage folder refused that rename until then,
+and the reason blamed `enshrouded.kfc.bak`). A backup seal mismatch means the vanilla pair cannot be trusted: verify the game
 files in Steam, then start through Kiln again. The same recovery applies when another tool changed the game data.
 A ShroudForge writer refusal carries its own lock or handoff explanation; let that writer finish before retrying.
 - `kiln.log`, owner `early:kiln-eml.dll`: EML's info, warning and error lines as `[eml] ...`, one line per failed or

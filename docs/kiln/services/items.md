@@ -1232,6 +1232,11 @@ identical replay); forced parallel mode (the lab switch) with exact debits; the 
 kiln-toolwear-test.dll in `kiln/plugins`): its define, its replacement, a second native owner's define and remove, all
 in one tick, then its retirement: five `ToolWearRuleChangedEvent`s in order with consecutive generations, a hit under
 its rule spends 6 with its durability event, and the mod's rule is back after the retirement.
+On server 27054986 (d6037fd6, lab `dev32-gurp-wear`, 2026-12-01) the same run, native owner included, is 12 of 12 PASS: the
+debit's frames read again statically first (`ToolWearUpdate` the same code but for addresses, `ActorSpawnUpdate` the same
+frames, every `items/spawn.*` capture equal, the two programs' contracts unchanged in `sigdb/programs/server/d6037fd6…`),
+then `wear.h` approves that build as well; `native/services/items/tests/wear_catalog_test.py` checks every approved build
+against its program catalog.
 
 **Limits (not run):** worker threads: the two programs whose debits a rule changes (`durability_loss`,
 `actor_spawn_entity`) run on the world thread also in parallel mode, by their flags, so the hooks ran on one thread;

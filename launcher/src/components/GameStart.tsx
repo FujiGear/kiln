@@ -165,7 +165,7 @@ function quote(v: string): string {
 export function UnknownBuild({ build, compact }: { build: BuildCheck | null | undefined; compact?: boolean }) {
   const t = useT();
   if (!build || build.known) return null;
-  const text = t("gameStart.unknownBuild", { hash: build.short });
+  const text = t("gameStart.unknownBuild", { hash: build.sha256.slice(0, 8) });
   if (compact) {
     return (
       <span className="k-item-sub" style={{ color: "var(--k-warn)" }} data-testid="unknown-build">

@@ -2,7 +2,8 @@
 // gate: binder hosted (kiln-emf: EMF packages as Gate sub-owners emf:<mod>; their writes through the services' owned members and binders, in-place component writes by diff, write_memory as raw entries; reads through Kiln's services)
 // Client engine bridge adapted from EMF 0.6.0 server_chat_hooks.cpp/server_chat.h (MIT).
 // Copyright (c) 2026 EMF contributors. See licenses/EMF-LICENSE.txt.
-// The three game calls and GameClient+0xF8 layout were checked upstream on the hash allowlist below.
+// The three game calls and the GameClient's chat slot (emf/gc.chat, 0xF8) were checked upstream on the reviewed images,
+// since 0.2.0-dev.32.6 the qualification of the sigdb feature emf.net_client (client.d/emf-net.json): data, not a list here.
 // The two hooks (ChatLogAdd, ClientOutboxFlush) are kiln.hooks v2 raw links owned by kiln-emf, so they share the one
 // detour per function with kiln.chat's and with other Kiln components', and ChatLogAdd runs after kiln.chat's. ChatClientSend
 // is not hooked: it is called directly. Links stay for process lifetime; shutdown turns their work off.
@@ -58,12 +59,13 @@ uint8_t *call_add(uint8_t *out, uint8_t *sys, uint8_t kind, const NetText *text,
 #endif
 }
 
+size_t g_chat_slot = 0;  // GameClient + this: its chat system (sigdb emf/gc.chat; set before the links go in)
 void pump(uint8_t *gc) {
     std::lock_guard dispatch(g_client_dispatch);
     if (!g_active || !gc)
         return;
     uint8_t *sys = nullptr;
-    if (!seh_copy(&sys, gc + 0xF8, sizeof sys) || !sys)
+    if (!g_chat_slot || !seh_copy(&sys, gc + g_chat_slot, sizeof sys) || !sys)
         return;
     // Another GameClient than the one the link talked through is a new connection: nothing of the last one stays (its
     // welcome, its lines, a held greeting, the callbacks queued for it). The first GameClient since the game's start
@@ -175,15 +177,16 @@ bool net_client_install() {
     b.size = sizeof b;
     if (g_api->build_info(&b) != KILN_OK || !b.verified || !b.hooks_enabled)
         return false;
-    // 1273043,1285601,1287369. A matching short signature alone cannot validate a GameClient layout.
-    static constexpr const char *hashes[] = {"d64966e23b1a458ee6f147bcbceac0b577fa7e39a212f371287d8cc119817882",
-                                             "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
-                                             "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"};
-    if (std::none_of(std::begin(hashes), std::end(hashes),
-                     [&](const char *h) { return std::strncmp(b.exe_sha256, h, 65) == 0; })) {
+    // A matching short signature alone cannot validate a GameClient layout: the reviewed images are emf.net_client's
+    // sigdb qualification (data; KilnApi.feature("qualified/<feature>") is on only there; an older core knows no such
+    // name and answers off), the GameClient's chat slot the game's own flush reads (emf/gc.chat).
+    int64_t slot = 0;
+    if (!g_api->feature || !g_api->feature(kstr("qualified/emf.net_client")) || !g_api->constant ||
+        g_api->constant(kstr("emf/gc.chat"), &slot) != KILN_OK || slot <= 0 || slot > 0x1000 || slot % 8 != 0) {
         logf(KILN_LOG_WARN, "EMF net: client chat layout is unverified on this image; remote client messages are off");
         return false;
     }
+    g_chat_slot = static_cast<size_t>(slot);
     uintptr_t add = 0, flush = 0, send = 0;
     if (g_api->symbol(kstr("chat/ChatLogAdd"), &add) != KILN_OK ||
         g_api->symbol(kstr("emf/ClientOutboxFlush"), &flush) != KILN_OK ||
@@ -214,6 +217,7 @@ bool net_client_install() {
 bool net_client_install() { return true; }
 NetClientDetours net_client_test_install(NetFlushFn flush, NetSendFn send, NetAddFn add) {
     net_client_stop();
+    g_chat_slot = 0xF8;  // what sigdb's emf/gc.chat captures on clients 26430625 and 27054636
     g_flush = flush;
     g_send = send;
     g_add = add;

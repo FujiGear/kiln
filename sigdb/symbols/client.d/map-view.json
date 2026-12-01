@@ -41,7 +41,7 @@
     "ui/MapCenteringOpen": {
       "find": [
         {
-          "pattern": "48 B8 D5 5C 74 D2 47 13 1D 22 48 8D 4C 24 {map/centering.scope:d8} 48 89 44 24 ?? E8 {ui/UiScopeOpen:rel32} F3 0F 10 87",
+          "pattern": "48 B8 D5 5C 74 D2 47 13 1D 22 48 8D 4C 24 {map/centering.scope:d8} 48 89 44 24 40 E8 {ui/UiScopeOpen:rel32} F3",
           "offset": 25
         }
       ]

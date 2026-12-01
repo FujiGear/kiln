@@ -3,7 +3,7 @@
 // the sliders follow the range the server reports (settings_get `ranges`, Kiln.Admin since 0.2.0-dev.32), and without one the
 // table holds the game's own ranges, never the server readme's wider ones (enemyDamageFactor 5 where the game keeps 2.5).
 import { expect, test } from "bun:test";
-import { GAME_SETTINGS, NS_PER_MIN, checkSetting, withRange, type SettingSpec } from "../src/admin/gameSettings";
+import { GAME_SETTINGS, NS_PER_MIN, checkSetting, settingsOnServer, withRange, type SettingSpec } from "../src/admin/gameSettings";
 import fixture from "../src/admin/mock/fixtures/synthetic.json";
 import { MockWorld, OpError, type Fixture } from "../src/admin/mock/world";
 
@@ -57,4 +57,18 @@ test("the mock server reports the game's ranges and refuses an operator's value 
   expect(() => world.run("settings_set", { op: "settings_set", path: "dayTimeDuration", value: 90 * NS_PER_MIN })).toThrow(/allowed 2 min to 60 min/);
   const one = world.run("settings_get", { op: "settings_get", paths: ["enemyDamageFactor"] }) as { ranges?: Record<string, unknown> };
   expect(Object.keys(one.ranges ?? {})).toEqual(["enemyDamageFactor"]);
+});
+
+test("a setting the server's game build does not have is left out, not shown as 'not reported'", () => {
+  // server 27054986 removed GameSettings.fishingDifficulty: kiln.settings (and Kiln.Admin's settings_get) report every other
+  // setting and not that one
+  const values: Record<string, unknown> = Object.fromEntries(GAME_SETTINGS.filter((s) => s.key !== "fishingDifficulty").map((s) => [s.key, 1]));
+  const shown = settingsOnServer(GAME_SETTINGS, values);
+  expect(shown.map((s) => s.key)).not.toContain("fishingDifficulty");
+  expect(shown.length).toBe(GAME_SETTINGS.length - 1);
+  // a build that has it (26430253) shows it
+  expect(settingsOnServer(GAME_SETTINGS, { ...values, fishingDifficulty: "Normal" }).length).toBe(GAME_SETTINGS.length);
+  // nothing reported yet (or an older Kiln.Admin): every row stays, each one 'not reported'
+  expect(settingsOnServer(GAME_SETTINGS, undefined).length).toBe(GAME_SETTINGS.length);
+  expect(settingsOnServer(GAME_SETTINGS, {}).length).toBe(GAME_SETTINGS.length);
 });

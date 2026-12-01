@@ -33,28 +33,71 @@ public class RoundTripTests
         return d;
     }
 
+    // Every committed dump through the Kiln.Game generated from it (the test project builds one variant per dump, as
+    // tools/typegen/build-game.sh does per verified build): since server 27054986 the server builds' layouts differ, so
+    // one Kiln.Game no longer matches every dump. The shipped flat Kiln.Game is checked against its own dump below.
     [Theory]
     [MemberData(nameof(CommittedDumps))]
-    public void Every_type_of_a_committed_dump_round_trips_through_the_built_Kiln_Game(string dump)
+    public void Every_type_of_a_committed_dump_round_trips_through_the_Kiln_Game_generated_from_it(string dump)
     {
         if (dump == NoDump) Assert.Skip(NoDump);
-        var problems = RoundTrip.Check(GenRepo.GameAssembly, GameDump.Read(GenRepo.Path_(dump)));
+        var d = GameDump.Read(GenRepo.Path_(dump));
+        var game = LoadIsolated(GenRepo.Built("variants", $"dump-{d.Side}-{d.Exe[..12]}", "Kiln.Game.dll"));
+        var problems = RoundTrip.Check(game, d);
         Assert.True(problems.Count == 0, $"{problems.Count} problem(s):\n" + string.Join("\n", problems.Take(40)));
     }
 
     [Fact]
-    public void The_server_and_client_dumps_have_the_same_types()
+    public void Every_type_of_its_own_dump_round_trips_through_the_built_Kiln_Game()
     {
-        var dumps = GameDump.Committed().Select(f => (File: f, Json: JsonNode.Parse(File.ReadAllText(f))!)).ToList();
-        var server = dumps.Where(x => (string?)x.Json["side"] == "server").ToList();
-        var client = dumps.Where(x => (string?)x.Json["side"] == "client").ToList();
+        if (GameDump.Committed().Count == 0) Assert.Skip(NoDump);
+        var header = GameLayoutStampsTests.Header(Kiln.GameLayoutStamps.Table);
+        var own = GameDump.Committed().Select(GameDump.Read).First(d => d.Exe == header["exe_sha256"] && d.Side == header["side"]);
+        var problems = RoundTrip.Check(GenRepo.GameAssembly, own);
+        Assert.True(problems.Count == 0, $"{problems.Count} problem(s):\n" + string.Join("\n", problems.Take(40)));
+    }
+
+    [Fact]
+    public void Another_builds_dump_does_not_round_trip_through_the_built_Kiln_Game()
+    {
+        // server 27054986 (d6037fd6) changed layouts the flat Kiln.Game (f0d824be's) has: the round trip names them
+        var header = GameLayoutStampsTests.Header(Kiln.GameLayoutStamps.Table);
+        var other = GameDump.Committed().Select(GameDump.Read)
+            .FirstOrDefault(d => d.Side == "server" && d.Exe.StartsWith("d6037fd60049", StringComparison.Ordinal) && d.Exe != header["exe_sha256"]);
+        if (other is null) Assert.Skip("skipped: the built Kiln.Game is generated from the 27054986 dump itself");
+        var problems = RoundTrip.Check(GenRepo.GameAssembly, other);
+        Assert.Contains(problems, p => p.StartsWith("keen::ecs::PlayerInput: ", StringComparison.Ordinal));  // 1472 -> 1480 bytes
+    }
+
+    /// <summary>The game build (svn) of a committed dump's build record (sigdb/builds/side/sha256.json), or null.</summary>
+    static string? Svn(GameDump d)
+    {
+        var record = GenRepo.Path_("sigdb", "builds", d.Side, d.Exe + ".json");
+        if (!File.Exists(record)) return null;
+        var j = JsonNode.Parse(File.ReadAllText(record))!;
+        return j["svn"]?.ToString();
+    }
+
+    [Fact]
+    public void The_server_and_client_dumps_of_one_game_build_have_the_same_types()
+    {
+        var dumps = GameDump.Committed().Select(f => (File: f, Dump: GameDump.Read(f), Json: JsonNode.Parse(File.ReadAllText(f))!)).ToList();
+        var server = dumps.Where(x => x.Dump.Side == "server").ToList();
+        var client = dumps.Where(x => x.Dump.Side == "client").ToList();
         if (server.Count == 0 || client.Count == 0) Assert.Skip("skipped: no schema-2 server and client dump pair under sigdb/types yet");
-        // One Kiln.Game serves both sides: the newest pair must agree in everything but side and exe.
-        var (s, c) = (server[^1].Json, client[^1].Json);
-        foreach (var key in new[] { "components", "events", "types" })
-            Assert.True(JsonNode.DeepEquals(s[key], c[key]),
-                $"server {Path.GetFileName(server[^1].File)} and client {Path.GetFileName(client[^1].File)} differ in \"{key}\": " +
-                "one Kiln.Game no longer serves both sides; build one per side");
+        // A server and a client exe of the same game build (svn, from their build records) must agree in everything but side
+        // and exe: one Kiln.Game per game build serves both sides. A server build whose client is not here yet has no pair.
+        int pairs = 0;
+        foreach (var c in client)
+            foreach (var s in server.Where(s => Svn(s.Dump) is { } v && v == Svn(c.Dump)))
+            {
+                ++pairs;
+                foreach (var key in new[] { "components", "events", "types" })
+                    Assert.True(JsonNode.DeepEquals(s.Json[key], c.Json[key]),
+                        $"server {Path.GetFileName(s.File)} and client {Path.GetFileName(c.File)} (game build {Svn(c.Dump)}) differ in \"{key}\": " +
+                        "one Kiln.Game no longer serves both sides of that build; build one per side");
+            }
+        Assert.True(pairs >= 1, "no server and client dump of one game build (svn) under sigdb/types");
     }
 
     [Fact]

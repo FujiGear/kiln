@@ -6,6 +6,8 @@
 // lazy install and the refusals, and torn-free reads from other threads. Run by test-client-game-input.sh (asan, tsan).
 #include "services/client_game_input.h"
 
+#include "../../services/rules/tests/stubs/fake_game_types.h"
+
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -636,8 +638,72 @@ void test_threads() {
 
 }  // namespace
 
+// The build's PlayerInputType numbers by name (0.2.0-dev.32.5): game update 27054636 inserted
+// BuildingModeFlyHorizonLock at 40, so RangedCombatArm / Shoot / Shoot_Tap moved 50-52 -> 51-53 (50 is now
+// CombatTargetSelect2dDown, 53 was Sprint). resolve_bits reads every one from kiln.types.
+void names_per_build() {
+    std::string missing;
+    fake_types::present = true;
+    fake_types::use(fake_types::kOld);  // client 26430625
+    gi::Bits old{};
+    const bool old_ok = gi::resolve_bits(fake_types::types(), &old, &missing);
+    check(old_ok && missing.empty() && old.mainhand == 0 && old.mainhand_tap == 1 && old.mainhand_hold == 2 &&
+              old.mainhand_release == 3 && old.contextual == 5 && old.contextual_tap == 6 && old.contextual_hold == 7 &&
+              old.block == 30 && old.evade == 31 && old.jump == 32 && old.ranged_arm == 50 && old.ranged_shoot == 51 &&
+              old.ranged_shoot_tap == 52,
+          "names: client 26430625's numbers (the ones sigdb fixed before)", missing);
+    fake_types::use(fake_types::kNew);  // client 27054636 (= server 27054986's reflection)
+    gi::Bits cur{};
+    const bool cur_ok = gi::resolve_bits(fake_types::types(), &cur, &missing);
+    check(cur_ok && cur.block == 30 && cur.evade == 31 && cur.jump == 32 && cur.ranged_arm == 51 &&
+              cur.ranged_shoot == 52 && cur.ranged_shoot_tap == 53,
+          "names: client 27054636: RangedCombatArm 51, Shoot 52, Shoot_Tap 53");
+    gi::Layout l{};
+    gi::make_layout(cur, &l);
+    check(gi::decode(l, B(51)) == A(KILN_GAME_ACTION_SECONDARY_ATTACK) && gi::decode(l, B(50)) == 0 &&
+              gi::decode(l, B(53)) == A(KILN_GAME_ACTION_PRIMARY_ATTACK) && gi::decode(l, B(54)) == 0,
+          "names: on 27054636 aim is 51, 50 (target select) is no action, 53 is a shot, sprint 54 is no action");
+    // No kiln.types, or a build without a name: nothing (no number is guessed), the name is said.
+    gi::Bits none{};
+    check(!gi::resolve_bits(nullptr, &none, &missing), "names: without kiln.types game input stays off");
+    static const std::vector<fake_types::Enum> kNoShootTap = {
+        {"keen::ecs::PlayerInputType", {{"MainhandAction", 0}, {"MainhandAction_Tap", 1}, {"MainhandAction_Hold", 2},
+                                        {"MainhandAction_Release", 3}, {"ContextualAction", 5}, {"ContextualAction_Tap", 6},
+                                        {"ContextualAction_Hold", 7}, {"Block", 30}, {"Evade", 31}, {"Jump", 32},
+                                        {"RangedCombatArm", 51}, {"RangedCombatShoot", 52}}},
+    };
+    fake_types::use(kNoShootTap);
+    missing.clear();
+    gi::Bits gone{};
+    check(!gi::resolve_bits(fake_types::types(), &gone, &missing) &&
+              missing.find("PlayerInputType.RangedCombatShoot_Tap") != std::string::npos,
+          "names: a build without RangedCombatShoot_Tap leaves game input off and names it", missing);
+    fake_types::use(fake_types::kOld);
+}
+
+// The input message's step register, per build from client/msg.step_modrm (the ModRM of its `cmp r?d, [slot + 0xc]`):
+// r14d on 26430625 (45 3B 74 24 0C), r12d on 27054636 (45 3B 67 0C). A fixed r14d read a pointer's low half on 27054636,
+// so the guard cleared every Kiln press before the message sent it.
+void test_step_register() {
+    uint32_t reg = 0;
+    check(gi::step_register(0x74, &reg) && reg == 14, "step: 26430625's cmp r14d, [r12 + 0xc] names r14", hex(reg));
+    reg = 0;
+    check(gi::step_register(0x67, &reg) && reg == 12, "step: 27054636's cmp r12d, [r15 + 0xc] names r12", hex(reg));
+    reg = 99;
+    check(!gi::step_register(0xE4, &reg) && reg == 99, "step: a register operand (mod 3) is refused");
+    check(!gi::step_register(0x24, &reg) && !gi::step_register(0xA4, &reg), "step: a no-disp or disp32 form is refused");
+    check(!gi::step_register(-1, &reg) && !gi::step_register(0x174, &reg), "step: a value outside a byte is refused");
+    KilnRegisters r{};
+    r.r8 = 0x1111111100000008ull, r.r9 = 9, r.r10 = 10, r.r11 = 11, r.r12 = 0xdeadbeef0000000cull, r.r13 = 13;
+    r.r14 = 0x00007ff600001234ull, r.r15 = 15;
+    check(gi::step_of(r, 12) == 0xc && gi::step_of(r, 14) == 0x1234 && gi::step_of(r, 8) == 8 && gi::step_of(r, 15) == 15,
+          "step: the low dword of the build's register");
+    check(gi::step_of(r, 7) == 0 && gi::step_of(r, 16) == 0, "step: a register outside r8..r15 reads 0");
+}
+
 int main() {
     test_bits();
+    names_per_build();
     test_time();
     test_gates();
     test_kind();
@@ -648,6 +714,7 @@ int main() {
     test_subscribers();
     test_repeat_through_samples();
     test_guard();
+    test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

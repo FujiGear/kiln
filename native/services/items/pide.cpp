@@ -45,6 +45,7 @@
 
 #include "kiln_hook.hpp"
 #include "pide.h"
+#include "item_info.h"
 #include "qualified_code.h"
 #include "rolls_logic.h"
 #include "safetyhook.hpp"  // Context only: the mid handler keeps its safetyhook::Context& signature
@@ -341,11 +342,12 @@ bool pide_install(const KilnApi* api, KilnOwner owner) {
     int64_t gem_override = 0;
     const bool sockets = api->feature(KilnStr{"gems.sockets", 12}) && cst("items/item.gem_override", &gem_override) &&
                          gem_override > g_category && gem_override < 0x1000;
-    const uint8_t expected[] = {
-        0x48,0x8b,0x4d,static_cast<uint8_t>(g_list),0x48,0x8d,0x97,0x4c,0x05,0x00,0x00,
-        0x48,0x89,0x8d,0x80,0x00,0x00,0x00,0x45,0x8b,0xcc,0x48,0x8b,0x4d,static_cast<uint8_t>(g_count),
-        0x44,0x8b,0xc3,0x48,0x89,0x8d,0x88,0x00,0x00,0x00
-    };
+    // the site as measured, with this build's ItemInfo.pidEntity (+0x54c on 26430253 / client 26430625, +0x550 on 27054986)
+    int64_t pid_entity = 0;
+    if (!cst("items/item.pid_entity", &pid_entity) || pid_entity <= g_category || pid_entity >= 0x1000) return false;
+    const auto code = item_info::pide_spawn_code(g_list, g_count, static_cast<uint32_t>(pid_entity));
+    uint8_t expected[std::tuple_size_v<decltype(code)>];
+    std::memcpy(expected, code.data(), sizeof expected);
     g_ok = qualified_code(kiln::hooks_v2(api), site, expected) && h_spawn.install(api, owner, site, &hk_spawn, "items/PideSpawn");
     if (g_ok && sockets) g_override = gem_override;
     return g_ok;

@@ -170,7 +170,7 @@ impl PackMod {
             Dep::Optional => choices.get(&self.id).copied().unwrap_or(self.default.unwrap_or(true)),
         }
     }
-    fn library_ref(&self) -> LibraryRef {
+    pub(crate) fn library_ref(&self) -> LibraryRef {
         LibraryRef { kind: self.kind, id: self.id.clone(), version: self.version.clone(), hash: self.hash.clone() }
     }
 }
@@ -500,6 +500,48 @@ pub fn peek_format(zip_file: &Path) -> Result<u32> {
     e.take(4 << 20).read_to_end(&mut b)?;
     let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
     v.get("format").and_then(Value::as_u64).map(|f| f as u32).ok_or_else(|| err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST)))
+}
+
+/// A pack's index (its rules checked) and the mods (kind and id) its zip carries files of, without unpacking or hashing:
+/// what a drop on a server's Mods page plans with before [`import_pack_mods`] checks every file (a pack put together for
+/// game clients lacks the mods only a server uses). The entry limit is [`read`]'s.
+#[cfg(feature = "zip")]
+pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKind, String)>)> {
+    use std::io::Read;
+    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
+    let zerr = |e: zip::result::ZipError| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display()));
+    let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
+    if a.len() > MAX_ENTRIES {
+        return Err(err(ErrorCode::Refused, format!("{}: more than {MAX_ENTRIES} entries", zip_file.display())));
+    }
+    let index: PackIndex = {
+        let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
+        let mut b = Vec::new();
+        e.take(4 << 20).read_to_end(&mut b)?;
+        let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
+        match v.get("format").and_then(Value::as_u64) {
+            Some(2) => {}
+            Some(n) => return Err(err(ErrorCode::Unsupported, format!("{} format {n} is not a Crucible pack", super::MANIFEST))),
+            None => return Err(err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST))),
+        }
+        serde_json::from_value(v).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?
+    };
+    check_index(&index)?;
+    // an entry's mod by one lookup: a plugin is its file (mods/plugin/<file>.dll), any other mod its folder
+    // (mods/<kind>/<id>/..., check_index pins the path); kind and id, as one id may be two kinds' mods
+    let owners: BTreeMap<&str, &PackMod> = index.mods.iter().map(|m| (m.path.as_str(), m)).collect();
+    let mut present = BTreeSet::new();
+    for name in a.file_names().filter_map(|n| n.ok()).filter(|n| !n.ends_with('/')) {
+        let name: &str = &name;
+        let owner = match owners.get(name) {
+            Some(m) if m.kind == ModKind::Plugin => Some(*m),
+            _ => name.match_indices('/').nth(2).and_then(|(i, _)| owners.get(&name[..i])).copied().filter(|m| m.kind != ModKind::Plugin),
+        };
+        if let Some(m) = owner {
+            present.insert((m.kind, m.id.clone()));
+        }
+    }
+    Ok((index, present))
 }
 
 /// Checks a pack and (with `extract_to`) unpacks its mods and layer there, in the zip's layout: the zip's sha256 when
@@ -1740,6 +1782,19 @@ fn fetch(dirs: &DataDirs, source: &ModpackSource, allow_http: bool, progress: &m
 /// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library.
 fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
     -> Result<(ReadPack, Vec<LibraryRef>)> {
+    import_parts(dirs, zip_file, sha256, use_mod, true, progress)
+}
+
+/// [`import_pack`] without the pack layer: only the mods `use_mod` names go into the Library (a pack dropped on a server's
+/// Mods page brings its server mods, not its layer, overrides or settings: `server::add`).
+#[cfg(feature = "zip")]
+pub(crate) fn import_pack_mods(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
+    -> Result<(ReadPack, Vec<LibraryRef>)> {
+    import_parts(dirs, zip_file, sha256, use_mod, false, progress)
+}
+
+fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool, progress: &mut dyn Progress)
+    -> Result<(ReadPack, Vec<LibraryRef>)> {
     let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
@@ -1750,7 +1805,7 @@ fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: 
             paths.push(staging.join(&m.path));
             want.push(m.library_ref());
         }
-        if let Some(l) = &r.index.layer {
+        if let Some(l) = r.index.layer.as_ref().filter(|_| layer) {
             paths.push(staging.join(&l.path));
             want.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
         }

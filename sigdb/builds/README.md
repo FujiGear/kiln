@@ -180,5 +180,9 @@ python3 tools/typegen/catalog.py check                                          
 `check` (also run by `tools/typegen/tests/run.py`, so by `Kiln.Game.Tests`) allows only the keys and shapes above,
 recomputes every contract, and for a known exe compares the counts with the lab: server f0d824be… holds 817 programs,
 197 of them client programs (flag 0x1, no update), the numbers kiln.world's directory reported in the 06a lab row
-`find: 817 game programs, 197 client-only`; client 5d9ef2f1… holds the same 817, every one with an update. A new game
+`find: 817 game programs, 197 client-only`; client 5d9ef2f1… holds the same 817, every one with an update. Server
+d6037fd6… (27054986) holds 816 programs, 197 of them client programs, as kiln.world's directory row in its lab reported
+(`program directory, 832 programs (816 of the game's, 197 of them with no update in this world)`): three programs gone,
+two new, 29 contracts changed (durability_loss and actor_spawn_entity kept theirs). Client 9dc2f50d… (27054636, that
+game build's client) holds the same 816 programs with the same contracts and flags, every one with an update. A new game
 build needs a new catalog (registration order and access lists move between builds); commit it with its build record.

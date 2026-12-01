@@ -13,10 +13,10 @@
       ]
     },
     "locks/LockPaid": {
-      "comment": "interaction_attempt's lock payment: movzx eax,word [rsi+requiredItemAmount]; r9d = [rsi+requiredItem]; r8d = guest; call gems/PayMaterial; cmp byte [rsp+0x58],0 (error); cmp dword [rsp+0x60],0 (left); test byte [rsi+lockMask],1 (Consume: commit, else roll back). The return address; kiln-items' mid hook there reads [rsp+0x58], rbp+0x230 (the transaction), r14 and rsi, which the literal bytes pin. Server 26430253 0xa536e, client 26430625 0x2a7efe",
+      "comment": "interaction_attempt's lock payment: movzx eax,word [rsi+requiredItemAmount]; r9d = [rsi+requiredItem]; r8d = guest; call gems/PayMaterial; cmp byte [rsp+0x58],0 (error); cmp dword [rsp+0x60],0 (left); test byte [rsi+lockMask],1 (Consume: commit, else roll back). The return address; kiln-items' mid hook there reads PayMaterial's result at rsp + paid.result (left at rsp + paid.left), the transaction at rbp + paid.tx, r14 and rsi; the stack offsets are captured per build (0x58 / 0x60 / 0x230 on 26430253 and 26430625, 0x50 / 0x58 / 0x1f0 on 27054986 and 27054636). Server 26430253 0xa536e, client 26430625 0x2a7efe",
       "find": [
         {
-          "pattern": "0F B7 46 {locks/lock.amount:d8} 48 8D 95 30 02 00 00 44 8B 4E {locks/lock.item:d8} 48 8D 4C 24 58 45 8B 06 89 44 24 20 E8 {gems/PayMaterial:rel32} 80 7C 24 58 00 0F 85 ?? ?? ?? ?? 83 7C 24 60 00 0F 85 ?? ?? ?? ?? F6 46 {locks/lock.mask:d8} 01",
+          "pattern": "0F B7 46 {locks/lock.amount:d8} 48 8D 95 {locks/paid.tx:d32} 44 8B 4E {locks/lock.item:d8} 48 8D 4C 24 {locks/paid.result:d8} 45 8B 06 89 44 24 20 E8 {gems/PayMaterial:rel32} 80 7C 24 {locks/paid.result:d8} 00 0F 85 ?? ?? ?? ?? 83 7C 24 {locks/paid.left:d8} 00 0F 85 ?? ?? ?? ?? F6 46 {locks/lock.mask:d8}",
           "offset": 32
         }
       ]
@@ -31,6 +31,18 @@
     },
     "locks/lock.mask": {
       "min_votes": 1
+    },
+    "locks/paid.result": {
+      "min_votes": 2,
+      "comment": "the lock payment's PayMaterial result {u8 error; u32; u32 left} on the stack: lea rcx, [rsp + it] before the call, cmp byte [rsp + it], 0 after (0x58 on 26430253 / 26430625, 0x50 on 27054986 / 27054636)"
+    },
+    "locks/paid.left": {
+      "min_votes": 1,
+      "comment": "its left count: cmp dword [rsp + it], 0 (= paid.result + 8, checked by kiln-items)"
+    },
+    "locks/paid.tx": {
+      "min_votes": 1,
+      "comment": "interaction_attempt's transaction: lea rdx, [rbp + it] (PayMaterial's tx; 0x230 on 26430253 / 26430625, 0x1f0 on 27054986 / 27054636)"
     }
   },
   "features": {
@@ -46,6 +58,9 @@
         "locks/lock.item",
         "locks/lock.amount",
         "locks/lock.mask",
+        "locks/paid.result",
+        "locks/paid.left",
+        "locks/paid.tx",
         "crafting/bases.players",
         "crafting/player.stride",
         "crafting/player.permissions",

@@ -56,3 +56,9 @@ string(APPEND _set_items "{0u, \"\", \"\"},  // end (keeps the array non-empty w
 file(WRITE "${KILN_SET_ITEMS_INC}.tmp" "${_set_items}")
 file(COPY_FILE "${KILN_SET_ITEMS_INC}.tmp" "${KILN_SET_ITEMS_INC}" ONLY_IF_DIFFERENT)
 target_include_directories(kiln-set PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${CMAKE_SOURCE_DIR}/services/players")
+
+# Lab only (docs/kiln/set.md "Lab tests"): the native half of the combat_xp lab check, tests/lab/xp_probe.cpp. Not built
+# by default and not in bin/plugins, so tools/deploy-server.sh never ships it: native/build.sh kiln-set-labprobe.
+add_library(kiln-set-labprobe SHARED EXCLUDE_FROM_ALL tests/lab/xp_probe.cpp)
+target_include_directories(kiln-set-labprobe PRIVATE "${CMAKE_SOURCE_DIR}/core/abi")
+set_target_properties(kiln-set-labprobe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests/set-lab")

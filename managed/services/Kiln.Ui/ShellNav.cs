@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The Kiln shell's navigation model, without drawing (tests use it; KilnShell.cs drives it; DESIGN.md "Controller and
 // feedback", the mock's input.js):
-//  - six sections in the rail's order; LB / RB and Q / E step through the listed ones, wrapping;
+//  - Kiln's own sections in the rail's order; LB / RB and Q / E step through the listed ones, wrapping. Commands (PR #169,
+//    after Server) is listed only while the game is in a world (KilnShell lists it), so the main menu's rail is the six;
+//  - after Conflicts, before Tools, the sections mods add (Ui.AddMenuSection, UiMenuSections.cs: slots Count and up, under the
+//    rail's "Mods" caption), in the order KilnShell.SyncMenuSections gives; with none the rail is Kiln's own;
 //  - per section a route stack (the page's depth: Settings' directory -> an owner's form), kept across section changes and
 //    closing, so a return finds the page as it was;
 //  - per section and route the control that had the focus last; a return, a pop or an open asks the page to focus it
@@ -35,22 +38,36 @@ internal enum ShellBackStep
 /// <summary>The shell's sections, routes, focus memory and back order.</summary>
 internal sealed class ShellNav
 {
-    /// <summary>The number of sections.</summary>
-    public const int Count = 6;
+    /// <summary>The number of Kiln's own sections (<see cref="ShellSection"/>'s named values).</summary>
+    public const int Count = 7;
+
+    /// <summary>The slots for sections mods add (<see cref="ShellSection"/> values <see cref="Count"/> and up): the most the rail
+    /// holds at once, every mod together (MenuSections.Total).</summary>
+    public const int ModSlots = 16;
+
+    /// <summary>Every section value the model knows: Kiln's own and the mods' slots.</summary>
+    public const int Capacity = Count + ModSlots;
+
+    /// <summary>A mod's section (a slot of Ui.AddMenuSection), not one of Kiln's own.</summary>
+    public static bool IsMod(ShellSection s) => (int)s is >= Count and < Capacity;
 
     /// <summary>Frames a remembered focus may wait for its control before the page's default focus is asked instead.</summary>
     internal const int FocusPatience = 3;
 
-    private readonly List<string>[] _stacks = new List<string>[Count];
+    private readonly List<string>[] _stacks = new List<string>[Capacity];
     private readonly Dictionary<(ShellSection, string), string> _focus = [];
-    private uint _listed = (1u << Count) - 1;
+    // the mods' slots are listed only while a mod's section fills them; Commands only while KilnShell lists it (in a world)
+    private uint _listed = ((1u << Count) - 1) & ~(1u << (int)ShellSection.Commands);
+    // the rail's order: Kiln's own up to Conflicts, the mods' sections, then Tools
+    private ShellSection[] _order = [ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands,
+        ShellSection.Conflicts, ShellSection.Tools];
     private string? _focusWant;  // "" = the page's default control, else a control's key; null = nothing asked
     private int _focusAge;
     private ShellEntry _entry;
 
     public ShellNav()
     {
-        for (var i = 0; i < Count; i++) _stacks[i] = [];
+        for (var i = 0; i < Capacity; i++) _stacks[i] = [];
     }
 
     /// <summary>The section shown (or shown last, while closed).</summary>
@@ -78,13 +95,45 @@ internal sealed class ShellNav
     /// <summary>The focus the page is asked for: null nothing, "" its default control, else a control's key.</summary>
     public string? FocusWanted => _focusWant;
 
-    /// <summary>Whether a section is on the rail (all are by default).</summary>
-    public bool IsListed(ShellSection s) => (_listed & (1u << (int)s)) != 0;
+    /// <summary>Whether a section is on the rail (Kiln's own are by default, Commands only once listed: KilnShell lists it while
+    /// the game is in a world; a mod's slot while a section fills it).</summary>
+    public bool IsListed(ShellSection s) => (int)s is >= 0 and < Capacity && (_listed & (1u << (int)s)) != 0;
+
+    /// <summary>The rail's order, listed or not: Mods, Settings, Keys, Server, Commands, Conflicts, the mods' sections, Tools.</summary>
+    public IReadOnlyList<ShellSection> Order => _order;
+
+    /// <summary>The mods' sections on the rail, in their order (<paramref name="inOrder"/>: mod slots only), after Conflicts and
+    /// before Tools. A slot in <paramref name="reset"/> holds another section than before (or none): its routes and focus memory
+    /// go. When the section shown is no longer on the rail, or another section took its slot, Mods shows (as
+    /// <see cref="SetListed"/>).</summary>
+    public void SetModSections(IReadOnlyList<ShellSection> inOrder, IReadOnlyCollection<ShellSection> reset)
+    {
+        var mask = (1u << Count) - 1;
+        var order = new List<ShellSection>(Count + inOrder.Count)
+            { ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Commands, ShellSection.Conflicts };
+        foreach (var s in inOrder)
+        {
+            if (!IsMod(s) || (mask & (1u << (int)s)) != 0) continue;  // a slot once
+            mask |= 1u << (int)s;
+            order.Add(s);
+        }
+        order.Add(ShellSection.Tools);
+        _order = [.. order];
+        _listed = (_listed & ((1u << Count) - 1)) | (mask & ~((1u << Count) - 1));
+        foreach (var s in reset)
+        {
+            if (!IsMod(s)) continue;
+            _stacks[(int)s].Clear();
+            foreach (var k in _focus.Keys.Where(k => k.Item1 == s).ToList()) _focus.Remove(k);
+        }
+        if (IsMod(Section) && (!IsListed(Section) || reset.Contains(Section)))
+            Show(ShellSection.Mods, IsOpen ? ShellEntry.Switched : ShellEntry.None);
+    }
 
     /// <summary>Puts a section on the rail or takes it off. Mods is always listed. Taking the current section off shows Mods.</summary>
     public void SetListed(ShellSection s, bool listed)
     {
-        if (s == ShellSection.Mods) return;
+        if (s == ShellSection.Mods || (int)s is < 0 or >= Capacity) return;
         _listed = listed ? _listed | (1u << (int)s) : _listed & ~(1u << (int)s);
         if (!listed && Section == s) Show(ShellSection.Mods, IsOpen ? ShellEntry.Switched : ShellEntry.None);
     }
@@ -94,13 +143,15 @@ internal sealed class ShellNav
     {
         if (delta == 0) return from;
         var dir = Math.Sign(delta);
-        var at = (int)from;
+        var n = _order.Length;
+        var at = Array.IndexOf(_order, from);
+        if (at < 0) at = 0;  // a section no longer on the rail: from Mods
         for (var moved = 0; moved < Math.Abs(delta);)
         {
-            at = ((at + dir) % Count + Count) % Count;
-            if (IsListed((ShellSection)at)) moved++;  // Mods is always listed, so this ends
+            at = ((at + dir) % n + n) % n;
+            if (IsListed(_order[at])) moved++;  // Mods is always listed, so this ends
         }
-        return (ShellSection)at;
+        return _order[at];
     }
 
     /// <summary>Opens the shell, on <paramref name="section"/> when given (else where it was), and asks for the remembered

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/creatures.json",
+  "comment": "sigport: client overlay of server.d/creatures.json",
+  "symbols": {
+    "creatures/ActionExec": {
+      "find": [
+        {"pattern": "48 8B C4 48 89 58 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 ?? 48 81 EC ?? ?? ?? ?? 48"},
+        {"pattern": "48 8B C4 48 89 58 10 55 56 57 41 54 41 55 41 56 41 57 48 8D 68"}
+      ]
+    }
+  }
+}

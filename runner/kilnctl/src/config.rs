@@ -13,8 +13,10 @@ pub use kiln_manage::server::instance::{
 /// `--policy` on the command line (the same values and help texts as kiln_manage's Policy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum PolicyArg {
-    /// Hooks only on builds with a verified record (kiln/sigdb/builds/server/<sha256>.json)
+    /// Warn and continue on unverified server builds
     #[default]
+    Ask,
+    /// Hooks only on builds with a verified record (kiln/sigdb/builds/server/<sha256>.json)
     VerifiedOnly,
     /// Also on unverified builds (labs)
     Any,
@@ -23,6 +25,7 @@ pub enum PolicyArg {
 impl From<PolicyArg> for Policy {
     fn from(p: PolicyArg) -> Policy {
         match p {
+            PolicyArg::Ask => Policy::Ask,
             PolicyArg::VerifiedOnly => Policy::VerifiedOnly,
             PolicyArg::Any => Policy::Any,
         }
@@ -96,7 +99,7 @@ mod tests {
         assert_eq!(i.query_port, DEFAULT_PORT);
         assert!(i.require_ntsync);
         assert_eq!(i.stop_timeout, Duration::from_secs(90));
-        assert_eq!(i.kiln.policy, Policy::VerifiedOnly);
+        assert_eq!(i.kiln.policy, Policy::Ask);
         if i.kiln.source.as_os_str().is_empty() {
             assert!(i.kiln.build.as_os_str().is_empty()); // a release build knows no source tree
         } else {
@@ -104,6 +107,13 @@ mod tests {
         }
         assert!(!i.kiln.samples);
         assert_eq!(i.unit(), "kiln@t1.service");
+    }
+
+    #[test]
+    fn a_legacy_instance_default_is_ask_and_a_marked_opt_out_is_kept() {
+        let legacy = "dir = \"~/srv/x\"\n[kiln]\npolicy = \"verified-only\"\n";
+        assert_eq!(p(legacy).unwrap().kiln.policy, Policy::Ask);
+        assert_eq!(p(&format!("{legacy}policy_explicit = true\n")).unwrap().kiln.policy, Policy::VerifiedOnly);
     }
 
     #[test]

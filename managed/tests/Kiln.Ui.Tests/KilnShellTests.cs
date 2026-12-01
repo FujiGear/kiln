@@ -81,16 +81,18 @@ public sealed class LayoutTests
     [Fact]
     public void TheRailKeepsItsRowsAndProfileAt1080pAndGivesWayOnAShortCanvas()
     {
-        Assert.Equal((1f, true), ShellLayout.RailFit(804, ShellNav.Count, true));  // plate 01
+        const int six = 6;  // Kiln's own rows in the main menu (plate 01); Commands joins them in a world
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, six, true));  // plate 01
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, six + 1, true));  // in a world, with Commands
         // a Kiln size of 1.2 at 1080p (a 900-unit canvas): the rows fit, the profile has no room
-        var (k, profile) = ShellLayout.RailFit(900 - 154 - 122, ShellNav.Count, true);
+        var (k, profile) = ShellLayout.RailFit(900 - 154 - 122, six, true);
         Assert.Equal(1f, k);
         Assert.False(profile);
         // the smallest canvas (720 units): the rows get shorter so the last one ends at the rail's foot
-        (k, profile) = ShellLayout.RailFit(444, ShellNav.Count, true);
+        (k, profile) = ShellLayout.RailFit(444, six, true);
         Assert.False(profile);
-        Assert.Equal(444, (ShellLayout.RailTop + 6 * ShellLayout.RailRow + ShellLayout.RailDeveloper) * k, 2);
-        Assert.Equal((0f, false), ShellLayout.RailFit(0, ShellNav.Count, true));
+        Assert.Equal(444, (ShellLayout.RailTop + six * ShellLayout.RailRow + ShellLayout.RailDeveloper) * k, 2);
+        Assert.Equal((0f, false), ShellLayout.RailFit(0, six, true));
     }
 
     [Theory]

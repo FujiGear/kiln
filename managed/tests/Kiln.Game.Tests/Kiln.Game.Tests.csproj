@@ -51,6 +51,31 @@
     </MSBuild>
     <Copy SourceFiles="@(_KilnLanternsGame)" DestinationFolder="$(OutDir)variants/lanterns" SkipUnchangedFiles="true" />
   </Target>
+  <!-- Kiln.Game built from each committed schema-2 dump (sigdb/types/<side>/<sha256>.json; the schema-1 probe dump c5c9fe50 is
+       the dev.24 golden input and is left out), as tools/typegen/build-game.sh builds one per verified game build: since
+       server 27054986 two server builds' layouts differ, so each dump round-trips through the Kiln.Game generated from it.
+       RoundTripTests reads them from variants/dump-<side>-<sha12>/. One batch per dump (target batching over its Variant). -->
+  <ItemGroup>
+    <_KilnCommittedDump Include="$(MSBuildThisFileDirectory)../../../sigdb/types/server/*.json;$(MSBuildThisFileDirectory)../../../sigdb/types/client/*.json"
+                        Exclude="$(MSBuildThisFileDirectory)../../../sigdb/types/server/c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f.json" />
+  </ItemGroup>
+  <Target Name="_KilnDumpVariantItems">
+    <ItemGroup>
+      <_KilnDumpVariant Include="@(_KilnCommittedDump->'%(FullPath)')">
+        <Variant>dump-$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)'))))-$([System.String]::Copy('%(Filename)').Substring(0, 12))</Variant>
+      </_KilnDumpVariant>
+    </ItemGroup>
+  </Target>
+  <Target Name="_KilnGenDumpVariants" AfterTargets="Build" DependsOnTargets="_KilnDumpVariantItems" Outputs="%(_KilnDumpVariant.Variant)">
+    <ItemGroup>
+      <_KilnDumpGame Remove="@(_KilnDumpGame)" />
+    </ItemGroup>
+    <MSBuild Projects="../../Kiln.Game/Kiln.Game.csproj" Targets="Build"
+             Properties="KilnGameVariant=%(_KilnDumpVariant.Variant);KilnGameDump=%(_KilnDumpVariant.Identity)">
+      <Output TaskParameter="TargetOutputs" ItemName="_KilnDumpGame" />
+    </MSBuild>
+    <Copy SourceFiles="@(_KilnDumpGame)" DestinationFolder="$(OutDir)variants/%(_KilnDumpVariant.Variant)" SkipUnchangedFiles="true" />
+  </Target>
 
   <!-- sdk: layout stamps -->
   <!-- The stamp task (Kiln.Sdk.Tasks.dll, run in-process by StampTaskTests with MSBuild's own assemblies), the fixture

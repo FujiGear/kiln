@@ -13,6 +13,9 @@
 #   --glyphs keyboard|xbox|playstation|switch   the input the widgets see (default: keyboard and mouse; with --plates, each
 #                               plate's plates.json "input", e.g. plate 12 is drawn with an Xbox pad)
 #   --build-only                build the shim and the preview app (a missing symbol stops the link with its name), no render
+#   tools/ui-preview/preview.sh --shell-scene NAME|all [--no-game] [--size WxH]
+#                               a scene of the redesign's Kiln shell that is no plate (Kiln.Ui.Preview/ShellScenes.cs: a
+#                               mod's own menu sections, ...), drawn like the plates and not scored: $KILN_OUT/preview/shell/
 # (--no-game-font also leaves the game's colours out: the game look is then its neutral stand-in)
 # Output: $KILN_OUT/preview/*.png (KILN_OUT default: <repo>/.out). Builds the shim and the preview app first; one run at a
 # time per KILN_OUT (a second one waits).
@@ -28,6 +31,7 @@ if command -v flock >/dev/null; then  # the objects, the app and the plates' out
   flock -n 9 || { echo "preview: another preview run uses $KILN_OUT; waiting for it" >&2; flock 9; }
 fi
 font="" scene="" size="" scale=1 gamefont=1 checkz=0 checktext=0 language="" locales="" plates=0 plate="" reportonly=0 require=() glyphs="" buildonly=0
+shellscene=
 while (($#)); do
   case $1 in
     --font) font=$2; shift 2 ;;
@@ -47,6 +51,7 @@ while (($#)); do
     --glyphs) glyphs=$2; shift 2
       [[ $glyphs =~ ^(keyboard|xbox|playstation|switch)$ ]] || { echo "--glyphs: keyboard, xbox, playstation or switch" >&2; exit 2; } ;;
     --build-only) buildonly=1; shift ;;
+    --shell-scene) shellscene=$2; shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -123,7 +128,7 @@ if ((${#drawn[@]} > 5)) && [[ $'\n'$syms$'\n' != *" _ZN3kui13widgets_tableEv"$'\
 fi
 
 pgame=$gamefont
-((plates)) && gamefont=0  # the plates take the theme's game data instead (below)
+if ((plates)) || [[ -n $shellscene ]]; then gamefont=0; fi  # the plates take the theme's game data instead (below)
 # the game's UI font, read from the local game at run time (never copied into the tree)
 if [[ -z $font && $gamefont == 1 ]]; then
   font=$(python3 -I "$here/game_font.py" "$KILN_OUT/ui-preview/game-ui-font.ttf" 2>/dev/null || true)
@@ -169,10 +174,8 @@ if ((buildonly)); then echo "preview: built $b/libkiln_ui_preview.so and $app"; 
 input=()
 [[ -n $glyphs ]] && input=(--glyphs "$glyphs")
 
-if ((plates)); then
-  # the theme's game data as the render harness reads it (game_ui_data.py, outside the tree), else its placeholders
-  pout=$out/plates
-  mkdir -p "$pout"
+# the theme's game data as the render harness reads it (game_ui_data.py, outside the tree), else its placeholders: data=()
+theme_data() {
   data=()
   if ((gamefont)) && [[ -f $harness/game_ui_data.py ]]; then
     python3 -c 'import ctypes, sys; sys.exit(ctypes.CDLL(sys.argv[1]).kiln_preview_theme_paths(sys.argv[2].encode()))' \
@@ -182,6 +185,21 @@ if ((plates)); then
     fi
   fi
   ((${#data[@]})) || echo "plates: the game's UI data is not read here (no game, or --no-game): the render harness's placeholders" >&2
+  return 0
+}
+
+if [[ -n $shellscene ]]; then
+  theme_data
+  sout=$out/shell
+  mkdir -p "$sout"
+  exec dotnet "$app" --shim "$b/libkiln_ui_preview.so" --out "$sout" --size "${size:-1920x1080}" --shell-scenes "$shellscene" \
+    "${data[@]}" "${input[@]}" 9>&-
+fi
+
+if ((plates)); then
+  pout=$out/plates
+  mkdir -p "$pout"
+  theme_data
   # one run per plate size (the shim's window has one size per process)
   sel=()
   [[ -n $plate ]] && sel=(--only "$plate")

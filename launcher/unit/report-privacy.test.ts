@@ -37,3 +37,14 @@ test("the browser preview's mod-content notice matches the backend", () => {
   expect(backend).toBeDefined();
   expect(NEVER.find((item) => item.id === "mods")?.text).toBe(backend);
 });
+
+test("the browser preview's never list is the backend's, item by item, and each has its English line", () => {
+  const source = readFileSync(join(import.meta.dir, "..", "..", "crates", "kiln-manage", "src", "report.rs"), "utf8");
+  const start = source.indexOf("pub const NEVER_COLLECTED");
+  const block = source.slice(start, source.indexOf("];", start));
+  const backend = [...block.matchAll(/\("([a-z-]+)", "([^"]+)"\)/g)].map((m) => ({ id: m[1], text: m[2] }));
+  expect(backend.map((n) => n.id)).toEqual(["saves", "mod-data", "settings", "admin", "mods", "steam"]);
+  expect(NEVER).toEqual(backend);
+  const en = JSON.parse(readFileSync(join(locales, "en.json"), "utf8")).reportContents.never;
+  for (const n of backend) expect(typeof en[n.id]).toBe("string");
+});

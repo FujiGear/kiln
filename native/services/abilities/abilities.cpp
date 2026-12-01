@@ -3299,6 +3299,13 @@ void load_mod_natives() {
 }
 
 void KILN_CALL on_ready(void*) {
+    // TriggerSequence's "no input" is this build's PlayerInputType.Count (kiln.types loads after kiln.abilities)
+    E.input_none = input_none(kiln::game_enum::types(g_api));
+    if (g_have_sequences && E.input_none < 0) {
+        g_have_sequences = false;
+        logw("kiln.abilities: sequences are off: this game build's reflection has no PlayerInputType.Count (or kiln.types "
+             "is not loaded), the value TriggerSequence takes for no input");
+    }
     g_world_api = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof KILN_WORLD_SERVICE - 1}, 4));
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(KilnStr{KILN_SPAWN_SERVICE, sizeof KILN_SPAWN_SERVICE - 1}, 1));
     g_assets = static_cast<const KilnAssetsApi*>(g_api->service(KilnStr{KILN_ASSETS_SERVICE, sizeof KILN_ASSETS_SERVICE - 1}, 1));

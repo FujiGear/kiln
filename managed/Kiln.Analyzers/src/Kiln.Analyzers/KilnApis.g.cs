@@ -18,9 +18,11 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.BuffsOf(Kiln.EntityId)", // Abilities.BuffsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Cast(Kiln.EntityId,System.String,Kiln.CastOrigin)", // Abilities.Cast(EntityId, string, CastOrigin): via AbilityRegistry.CastNow(EntityId, string, CastOrigin)
         "M:Kiln.Abilities.Crit(Kiln.EntityId)", // Abilities.Crit(EntityId): Game.AssertTickThread
-        "M:Kiln.Abilities.GrantBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.GrantBuff(EntityId, uint, TimeSpan, EntityId): Game.AssertTickThread
+        "M:Kiln.Abilities.GrantBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.GrantBuff(EntityId, uint, TimeSpan, EntityId): via Abilities.StartGrant(EntityId, uint, TimeSpan, EntityId, bool)
+        "M:Kiln.Abilities.GrantBuffWith(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.GrantOptions)", // Abilities.GrantBuffWith(EntityId, uint, TimeSpan, GrantOptions): via Abilities.StartGrant(EntityId, uint, TimeSpan, EntityId, bool)
         "M:Kiln.Abilities.GrantsOf(Kiln.EntityId)", // Abilities.GrantsOf(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Instance(System.UInt32)", // Abilities.Instance(uint): Game.AssertTickThread
+        "M:Kiln.Abilities.IsBuffSaved(System.UInt32)", // Abilities.IsBuffSaved(uint): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Attach(System.UInt32,System.String,Kiln.NativeStage,Kiln.NativeWrapHandler,System.UInt32,System.Int32)", // Abilities.Natives.Attach(uint, string, NativeStage, NativeWrapHandler, uint, int): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Register(System.String,System.Int32,Kiln.NativeHandler)", // Abilities.Natives.Register(string, int, NativeHandler): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.RegisterSync(System.String,System.Int32,Kiln.NativeSyncHandler)", // Abilities.Natives.RegisterSync(string, int, NativeSyncHandler): Game.AssertTickThread
@@ -874,7 +876,8 @@ internal static partial class KilnApis
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Single)", // Vfx.Set(VfxHandle, string, float): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Stop(Kiln.VfxHandle,System.Boolean)", // Vfx.Stop(VfxHandle, bool): via VfxRelay.Stop(VfxHandle, bool)
         "M:Kiln.VfxTestSeams.LoopbackStop(Kiln.VfxHandle)", // VfxTestSeams.LoopbackStop(VfxHandle): via VfxRelay.LoopbackStop(VfxHandle)
-        "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan)
+        "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)
+        "M:Kiln.Villager.HoldAtWith(Kiln.WorldPosition,System.TimeSpan,Kiln.VillagerHoldOptions)", // Villager.HoldAtWith(WorldPosition, TimeSpan, VillagerHoldOptions): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)
         "M:Kiln.Villager.ResetRanges", // Villager.ResetRanges(): via AiAccess.Reset(string?)
         "M:Kiln.Villager.SetHome(Kiln.WorldPosition)", // Villager.SetHome(WorldPosition): via Villagers.SetHome(Villager, WorldPosition)
         "M:Kiln.Villager.SetRanges(System.Nullable{System.Double},System.Nullable{System.Double})", // Villager.SetRanges(double?, double?): via AiAccess.Set(string, double)

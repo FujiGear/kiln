@@ -17,6 +17,18 @@
 // the later one is not seen (the game keeps the later end, so nothing is lost while a grant lasts, but its end is Kiln's
 // after that). Grants live on the tick thread, are never saved, and end with their mod (unload), their target (gone from the
 // world: a player who leaves, a creature that despawns) and the world (stop, a new session).
+//
+// Ending at the next join (since 0.2.0-dev.32.3, GrantOptions.EndAtRejoin; Living Legends, PR #47 review): a buff type the game
+// saves with the character (BuffType.isSaved, 45 of 274) goes back to the player's own game with the character (the server
+// sends it every 30 s and at the leave, docs/re/characters.md section 4; the server keeps no character between sessions), so
+// it comes back at the next join with the time it had left. A grant with the option is noted when its player leaves (or the
+// world ends) while it holds; the note (the character, the buff, what the other shares still had) is kept in
+// kiln/data/abilities/buff-rejoins.json, so a restart keeps it too; at that character's next join here Kiln takes the
+// leftover off, or down to the other shares' time, and a grant made at the join before Kiln's look counts the leftover as no
+// share.
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Kiln;
 
 /// <summary>What source-owned buff grants need of the game. <see cref="GameBuffGrants"/> is the real one.</summary>
@@ -38,27 +50,55 @@ internal interface IBuffGrantGame
     void Warn(string text);
     /// <summary>Throws <see cref="InvalidOperationException"/> off the tick thread (Game.AssertTickThread).</summary>
     void AssertTickThread();
+    /// <summary>Whether the game's buff table (kiln.gamedata's buffs: the game's buff types and the buff clones registered
+    /// in this world) has <paramref name="buffId"/>; null when the table cannot say (kiln.gamedata not loaded or not ready).
+    /// Since 0.2.0-dev.32.3.</summary>
+    bool? KnownBuff(uint buffId);
+    /// <summary>Whether the game saves buffs of this type with a character (BuffType.isSaved); null when the table cannot
+    /// say or has no such id. Since 0.2.0-dev.32.3.</summary>
+    bool? SavedBuff(uint buffId);
+    /// <summary>The character of the player <paramref name="target"/> is: null when it is no player in game,
+    /// <see cref="Guid.Empty"/> for a player whose character kiln.characters cannot read. Since 0.2.0-dev.32.3.</summary>
+    Guid? CharacterOf(EntityId target);
+    /// <summary>The players in the running server world, with their character (those whose character is known). Since
+    /// 0.2.0-dev.32.3.</summary>
+    IReadOnlyList<(EntityId Player, Guid Character)> PlayersInWorld();
+    /// <summary>The notes kept from before (kiln/data/abilities/buff-rejoins.json). Since 0.2.0-dev.32.3.</summary>
+    IReadOnlyList<RejoinNote> LoadRejoins();
+    /// <summary>Keeps the notes (none: the file goes). Since 0.2.0-dev.32.3.</summary>
+    void SaveRejoins(IReadOnlyList<RejoinNote> notes);
 }
+
+/// <summary>A grant that ends at the next join, noted when its player left (or the world ended) while it held: at that
+/// character's next join the buff keeps at most <paramref name="KeepMs"/> (what the other shares still had; 0: it goes).
+/// Since 0.2.0-dev.32.3.</summary>
+internal sealed record RejoinNote(Guid Character, uint BuffId, long KeepMs, string? Mod, DateTime Noted);
 
 /// <summary>One mod's share of a buff on an entity (<see cref="Abilities.GrantBuff"/>): ending it ends only this share. The
 /// game keeps one buff per id on an entity; Kiln gives it the latest end of the shares it knows of and takes it off when the
 /// last one ends (<see cref="Remove"/>). A grant ends on <see cref="Remove"/>, when its time runs out, when its mod unloads,
 /// when its target leaves the world (a player disconnects, a creature despawns), when the world stops, and when a plain
-/// <see cref="Abilities.RemoveBuff(EntityId, uint)"/> or the game takes the buff off. Never saved. Since 0.2.0-dev.31.35
-/// (mod API 0.2.32).</summary>
+/// <see cref="Abilities.RemoveBuff(EntityId, uint)"/> or the game takes the buff off; <see cref="Ended"/> completes then,
+/// with why (since 0.2.0-dev.32.3). Never saved. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
 [ServerOnly]
 public sealed class BuffGrant
 {
     private readonly BuffGrants _ledger;
     internal long EndMs;
-    internal bool Ended;
+    internal bool Over;  // ended: End set it, and Ended says why
+    // its continuations never run inside the ledger's code (a sweep, a Remove, the world's stop): they go to the awaiting
+    // context (a mod's scheduler on the tick thread), else to the thread pool
+    private readonly TaskCompletionSource<BuffGrantEnd> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal readonly long Session;
     internal readonly EntityId Source;
     internal readonly ModContext? Mod;
+    internal readonly Guid Rejoin;  // the player's character when the grant ends at the next join (GrantOptions.EndAtRejoin)
 
-    internal BuffGrant(BuffGrants ledger, EntityId target, uint buffId, EntityId source, ModContext? mod, long endMs, long session)
+    internal BuffGrant(BuffGrants ledger, EntityId target, uint buffId, EntityId source, ModContext? mod, long endMs, long session,
+        Guid rejoin = default)
     {
         _ledger = ledger;
+        Rejoin = rejoin;
         Target = target;
         BuffId = buffId;
         Source = source;
@@ -112,8 +152,79 @@ public sealed class BuffGrant
         return _ledger.Remove(this);
     }
 
+    /// <summary>Completes once, when the grant ends, with why (Living Legends, PR #47 review): a mod awaits it instead of
+    /// reading <see cref="Active"/> each tick. Kiln completes it where it sees the end: at once for <see cref="Remove"/> and
+    /// for its mod's unload (<see cref="BuffGrantEnd.Removed"/>, <see cref="BuffGrantEnd.OwnerUnloaded"/>); at its next look,
+    /// about once a second, for a grant whose time ran out, whose target left the world or whose buff someone else took off
+    /// (<see cref="BuffGrantEnd.Expired"/>, <see cref="BuffGrantEnd.TargetGone"/>, <see cref="BuffGrantEnd.TakenOff"/>; a
+    /// grant's own <see cref="Renew"/> or <see cref="Remove"/>, or another grant of the same buff, can see it sooner); at the
+    /// world's stop or the first look in the next world (<see cref="BuffGrantEnd.WorldEnded"/>). The reason is the first
+    /// end Kiln saw. The task never faults and is never canceled, and its continuations never run inside Kiln's step: an
+    /// <c>await</c> resumes on the caller's synchronization context (the mod's scheduler on the tick thread); without one, or
+    /// with <c>ConfigureAwait(false)</c>, on a thread-pool thread, which is not the tick thread. Any thread. Since
+    /// 0.2.0-dev.32.3.</summary>
+    /// <example><code>
+    /// var aura = await Abilities.GrantBuff(player, AuraId, TimeSpan.FromMinutes(10), player);
+    /// var why = await aura.Ended;                              // no look at aura.Active each tick
+    /// if (why == BuffGrantEnd.TakenOff) Log.Info("cleansed"); // a cleanse, a plain RemoveBuff, a death
+    /// </code></example>
+    [AnyThread]
+    public Task<BuffGrantEnd> Ended => _ended.Task;
+
+    /// <summary>The grant is over (<paramref name="why"/>, the first time only): <see cref="Ended"/> completes.</summary>
+    internal void End(BuffGrantEnd why)
+    {
+        if (Over) return;
+        Over = true;
+        _ended.TrySetResult(why);
+    }
+
     /// <summary>"buff 0x… on …, mod …".</summary>
     public override string ToString() => $"buff grant 0x{BuffId:x8} on {Target} ({Owner?.Id ?? "kiln"})";
+}
+
+/// <summary>How <see cref="Abilities.GrantBuffWith"/> grants a buff: <see cref="Abilities.GrantBuff"/>'s source, and options
+/// of its own. The defaults are GrantBuff's. Since 0.2.0-dev.32.3.</summary>
+[ServerOnly]
+public sealed record GrantOptions
+{
+    /// <summary>The impact's root (credit, faction checks), as GrantBuff's <c>source</c>; none: the target.</summary>
+    public EntityId Source { get; init; }
+
+    /// <summary>The buff also goes at the player's next join (Living Legends, PR #47 review). A buff type the game saves with
+    /// the character (<see cref="Abilities.IsBuffSaved"/>, 45 of the game's 274) goes back to the player's own game with the
+    /// character and comes back at the next join with the time it had left; a grant does not (grants are never saved). With
+    /// this on, when the player leaves (or the world stops) while the grant still holds, Kiln notes it, and at that
+    /// character's next join here (a later session, also after a restart: the note is kept in
+    /// <c>kiln/data/abilities/buff-rejoins.json</c>) takes the buff off again, or shortens it to what another share (another
+    /// mod's grant without the option, the game's own buff) still had at the leave. So a mod can grant a saved buff type for
+    /// hours instead of a short grant renewed every few seconds. A grant made at the join before Kiln's look (about once a
+    /// second) counts the leftover as no share. Kiln cannot reach a join to another server or a world without Kiln: there
+    /// the buff runs out as the game counts it. A buff type the game does not save is not noted. Only for a player's
+    /// character: another target faults the grant with an <see cref="ArgumentException"/>, and without kiln.characters
+    /// (the character id) it faults with a <see cref="KilnUnavailableException"/>. Default false: GrantBuff's behaviour.</summary>
+    public bool EndAtRejoin { get; init; }
+}
+
+/// <summary>Why a <see cref="BuffGrant"/> ended (<see cref="BuffGrant.Ended"/>). Since 0.2.0-dev.32.3.</summary>
+[ServerOnly]
+public enum BuffGrantEnd
+{
+    /// <summary>Its own time ran out.</summary>
+    Expired = 0,
+    /// <summary>Its own <see cref="BuffGrant.Remove"/> ended it.</summary>
+    Removed = 1,
+    /// <summary>Someone else took the buff off, or put another in its place: a plain
+    /// <see cref="Abilities.RemoveBuff(EntityId, uint)"/> of the id (any mod's), the game's cleanse or a death, another buff
+    /// that replaced it in its slot. The game keeps one buff per id, so every grant on it ends; Kiln sees the buff missing at
+    /// its look and cannot tell these apart.</summary>
+    TakenOff = 2,
+    /// <summary>Its mod (<see cref="BuffGrant.Owner"/>) unloaded.</summary>
+    OwnerUnloaded = 3,
+    /// <summary>Its target left the world: a player who disconnected, a creature that despawned.</summary>
+    TargetGone = 4,
+    /// <summary>The world stopped, or a new world started (a restart, another world a game hosts).</summary>
+    WorldEnded = 5,
 }
 
 /// <summary>The grants of the running world, by target and buff id (tick thread).</summary>
@@ -134,6 +245,13 @@ internal sealed class BuffGrants
 
     internal const long Forever = long.MaxValue;
 
+    /// <summary>How long after a noted character is back in the world Kiln waits for its buff to come back before the note
+    /// goes (the buffs come with the character's entity at the join; a buff that ran out elsewhere never comes).</summary>
+    internal const long RejoinWindowMs = 30_000;
+
+    /// <summary>The most notes kept: the oldest go first.</summary>
+    internal const int MaxRejoinNotes = 4096;
+
     private sealed class Share
     {
         public readonly List<BuffGrant> Grants = [];
@@ -144,10 +262,19 @@ internal sealed class BuffGrants
         public long WroteMs = -1;       // when Kiln last wrote the buff
     }
 
+    private sealed class Rejoin(RejoinNote note)
+    {
+        public readonly RejoinNote Note = note;
+        public long SeenMs = -1;  // when the character was first seen in the world since the note
+        public Task? Cleaning;    // Kiln's removal or shortening of the leftover, staged and not done yet
+    }
+
     private readonly Dictionary<(EntityId Target, uint Id), Share> _shares = [];
     private readonly HashSet<ModContext> _hooked = [];
     private readonly IBuffGrantGame _game;
     private long _session = -1;
+    private readonly Dictionary<(Guid Character, uint Id), Rejoin> _rejoins = [];
+    private bool _rejoinsRead;
 
     internal BuffGrants(IBuffGrantGame game) => _game = game;
 
@@ -156,12 +283,16 @@ internal sealed class BuffGrants
     internal static Exception? Refusal(EntityId target, uint buffId, TimeSpan duration) =>
         Abilities.BuffRenewal.Refusal(target, buffId, duration);
 
+    /// <summary>The refusal of a buff id the game's buff table does not have (since 0.2.0-dev.32.3).</summary>
+    internal static ArgumentException UnknownBuff(uint buffId) =>
+        new($"buff 0x{buffId:x8} is not in the game's buff table: no buff type of the game and no buff clone registered in this world has that id (a typo, or a clone that is not registered yet)", nameof(buffId));
+
     // ---- reads ----
 
     internal void AssertTickThread() => _game.AssertTickThread();
 
     // A read only (Active, Remaining): it changes nothing, so a read in the wrong place cannot touch the ledger
-    internal bool IsActive(BuffGrant g) => !g.Ended && g.Session == _game.Session && g.EndMs > _game.NowMs;
+    internal bool IsActive(BuffGrant g) => !g.Over && g.Session == _game.Session && g.EndMs > _game.NowMs;
 
     internal TimeSpan RemainingOf(BuffGrant g) =>
         IsActive(g) ? TimeSpan.FromMilliseconds(g.EndMs - _game.NowMs) : TimeSpan.Zero;
@@ -171,16 +302,20 @@ internal sealed class BuffGrants
         Sync();
         var now = _game.NowMs;
         return _shares.Where(kv => kv.Key.Target.Equals(target)).SelectMany(kv => kv.Value.Grants)
-            .Where(g => !g.Ended && g.EndMs > now).ToList();
+            .Where(g => !g.Over && g.EndMs > now).ToList();
     }
 
     // ---- grants ----
 
-    internal async Task<BuffGrant> Grant(EntityId target, uint buffId, TimeSpan duration, EntityId source, ModContext? mod)
+    internal async Task<BuffGrant> Grant(EntityId target, uint buffId, TimeSpan duration, EntityId source, ModContext? mod, bool endAtRejoin = false)
     {
         if (Refusal(target, buffId, duration) is { } bad) throw bad;
         Sync();
+        // an id the game's buff table lacks: the game would log "Unknown Buff", apply nothing, and the grant would end at the
+        // next look (Living Legends, PR #47 review). A table that cannot say refuses nothing.
+        if (_game.KnownBuff(buffId) == false) throw UnknownBuff(buffId);
         if (!_game.InWorld(target)) throw new ArgumentException($"entity {target} is not in the world (no position)", nameof(target));
+        var character = endAtRejoin ? CharacterFor(target) : Guid.Empty;
         var key = (target, buffId);
         _shares.TryGetValue(key, out var s);
         if (s?.Removal is { IsCompleted: false })
@@ -189,16 +324,21 @@ internal sealed class BuffGrants
         var now = _game.NowMs;
         Prune(s, now);
         var game = Observe(key, s, now);
-        var g = new BuffGrant(this, target, buffId, source, mod, now + Ms(duration), _session);
+        var leftover = CapLeftover(key, s, now);
+        var g = new BuffGrant(this, target, buffId, source, mod, now + Ms(duration), _session, character);
         s.Grants.Add(g);
         Watch(mod);
         try
         {
-            await Apply(key, s, now, game, source);
+            var applied = Apply(key, s, now, game, source);
+            // the shares' end is written (or covered): the note this join brought is done with, unless Kiln's own
+            // cleaning of it is still under way (it goes when that is done)
+            if (leftover is { } done && applied.IsCompletedSuccessfully) Forget(done);
+            await applied;
         }
         catch
         {
-            g.Ended = true;
+            g.End(BuffGrantEnd.Removed);  // never handed out: nobody awaits it
             s.Grants.Remove(g);
             Drop(key, s);
             throw;
@@ -216,7 +356,7 @@ internal sealed class BuffGrants
         var now = _game.NowMs;
         Prune(s, now);
         var game = Observe(key, s, now);
-        if (g.Ended) throw new InvalidOperationException($"{g}: the buff was removed; grant it again");
+        if (g.Over) throw new InvalidOperationException($"{g}: the buff was removed; grant it again");
         var oldEnd = g.EndMs;
         g.EndMs = now + Ms(duration);
         try { return await Apply(key, s, now, game, g.Source); }
@@ -227,26 +367,31 @@ internal sealed class BuffGrants
         }
     }
 
-    internal Task<BuffRemoveResult> Remove(BuffGrant g)
+    internal Task<BuffRemoveResult> Remove(BuffGrant g, BuffGrantEnd reason = BuffGrantEnd.Removed)
     {
         Sync();
         var key = (g.Target, g.BuffId);
         var ok = Task.FromResult(new BuffRemoveResult(g.Target, g.BuffId, true, null));
-        if (g.Ended || g.Session != _session || !_shares.TryGetValue(key, out var s) || !s.Grants.Contains(g))
+        // its time ran out before the look that would have said so: that is its end, not this call
+        var over = g.EndMs <= _game.NowMs ? BuffGrantEnd.Expired : reason;
+        if (g.Over || g.Session != _session || !_shares.TryGetValue(key, out var s) || !s.Grants.Contains(g))
         {
-            g.Ended = true;
+            g.End(g.Session != _session ? BuffGrantEnd.WorldEnded : over);
             return ok;
         }
-        g.Ended = true;
-        s.Grants.Remove(g);
         if (!_game.InWorld(g.Target))
         {
-            Drop(key, s, all: true);
+            // gone (the sweep has not seen it yet): its buff went with the character, this grant still counted
+            if (NoteRejoin(key, s, _game.NowMs)) SaveRejoins();
+            Prune(s, _game.NowMs);
+            Drop(key, s, BuffGrantEnd.TargetGone);
             return ok;
         }
         var now = _game.NowMs;
         Prune(s, now);
-        var game = Observe(key, s, now);
+        var game = Observe(key, s, now); // a cleanse seen here ended every share before this Remove
+        g.End(over);
+        s.Grants.Remove(g);
         var want = Wanted(s, now);
         if (want > now)
         {
@@ -282,7 +427,7 @@ internal sealed class BuffGrants
         {
             // Kiln's write of a moment ago is not on yet (its impact applies it a step or two later): as written
             if (s.WroteMs >= 0 && now - s.WroteMs < SettleMs && s.KnownEndMs > now) return s.KnownEndMs;
-            foreach (var grant in s.Grants) grant.Ended = true;
+            foreach (var grant in s.Grants) grant.End(BuffGrantEnd.TakenOff);
             s.Grants.Clear();
             s.ForeignEndMs = -1;
             s.KnownEndMs = -1;
@@ -309,7 +454,7 @@ internal sealed class BuffGrants
     {
         var want = s.ForeignEndMs > now ? s.ForeignEndMs : -1;
         foreach (var g in s.Grants)
-            if (!g.Ended && g.EndMs > now) want = Math.Max(want, g.EndMs);
+            if (!g.Over && g.EndMs > now) want = Math.Max(want, g.EndMs);
         return want;
     }
 
@@ -338,16 +483,17 @@ internal sealed class BuffGrants
     {
         foreach (var g in s.Grants.Where(g => g.EndMs <= now).ToList())
         {
-            g.Ended = true;
+            g.End(BuffGrantEnd.Expired);
             s.Grants.Remove(g);
         }
     }
 
-    private void Drop((EntityId, uint) key, Share s, bool all = false)
+    // all (a reason): every grant left on it ends with that reason, and the share goes
+    private void Drop((EntityId, uint) key, Share s, BuffGrantEnd? all = null)
     {
-        if (all)
-            foreach (var g in s.Grants) g.Ended = true;
-        if (all || (s.Grants.Count == 0 && s.Removal is not { IsCompleted: false })) _shares.Remove(key);
+        if (all is { } why)
+            foreach (var g in s.Grants) g.End(why);
+        if (all is not null || (s.Grants.Count == 0 && s.Removal is not { IsCompleted: false })) _shares.Remove(key);
     }
 
     private void Watch(ModContext? mod)
@@ -358,7 +504,7 @@ internal sealed class BuffGrants
                 _hooked.Remove(mod);
                 if (_session != _game.Session) return;
                 foreach (var g in _shares.Values.SelectMany(s => s.Grants).Where(g => ReferenceEquals(g.Mod, mod)).ToList())
-                    _ = Remove(g);
+                    _ = Remove(g, BuffGrantEnd.OwnerUnloaded);
             });
     }
 
@@ -373,34 +519,295 @@ internal sealed class BuffGrants
         _session = s;
     }
 
-    /// <summary>The world stops: every grant ends (the world's buffs go with it).</summary>
+    /// <summary>The world stops: every grant ends (the world's buffs go with it; a saved type's with its player's character,
+    /// noted for a grant that ends at the next join).</summary>
     internal void EndAll()
     {
-        foreach (var g in _shares.Values.SelectMany(s => s.Grants)) g.Ended = true;
+        var now = _game.NowMs;
+        var noted = false;
+        foreach (var (key, s) in _shares) noted |= NoteRejoin(key, s, now);
+        foreach (var g in _shares.Values.SelectMany(s => s.Grants)) g.End(BuffGrantEnd.WorldEnded);
         _shares.Clear();
+        if (noted) SaveRejoins();
     }
 
     /// <summary>About once a second: grants whose target left the world end, and so do grants whose buff someone took off.</summary>
     internal void Sweep()
     {
         Sync();
-        if (_shares.Count == 0) return;
         var now = _game.NowMs;
+        var noted = false;
         foreach (var (key, s) in _shares.ToList())
         {
             Prune(s, now);
             if (!_game.InWorld(key.Target))
             {
-                Drop(key, s, all: true);
+                noted |= NoteRejoin(key, s, now);
+                Drop(key, s, BuffGrantEnd.TargetGone);
                 continue;
             }
             if (s.Grants.Count > 0 && (s.WroteMs < 0 || now - s.WroteMs >= SettleMs) && !_game.Buff(key.Target, key.Id).Has)
             {
-                Drop(key, s, all: true);  // a plain RemoveBuff or the game took the one buff off: Kiln's grants on it are over
+                Drop(key, s, BuffGrantEnd.TakenOff);  // a plain RemoveBuff or the game took the one buff off: Kiln's grants on it are over
                 continue;
             }
             Drop(key, s);
         }
+        if (noted) SaveRejoins();
+        LookForRejoins(now);
+    }
+
+    // ---- ending at the next join (GrantOptions.EndAtRejoin, since 0.2.0-dev.32.3) ----
+
+    // The character of a grant that ends at the next join: a player's in game, with a character Kiln can read
+    private Guid CharacterFor(EntityId target) => _game.CharacterOf(target) switch
+    {
+        null => throw new ArgumentException($"EndAtRejoin is for a player's character: entity {target} is no player in game", nameof(target)),
+        { } c when c == Guid.Empty => throw new KilnUnavailableException("kiln.characters",
+            $"EndAtRejoin needs the character of the player at entity {target}, which kiln.characters cannot read here"),
+        { } c => c,
+    };
+
+    // A grant on a noted character's buff: the leftover the join brought back (Observe took it for a foreign share) is no share
+    // beyond what the note keeps. The note's key, to forget once the grant's write is staged; null: none
+    private (Guid, uint)? CapLeftover((EntityId Target, uint Id) key, Share s, long now)
+    {
+        ReadRejoins();
+        if (_rejoins.Count == 0 || _game.CharacterOf(key.Target) is not { } c || c == Guid.Empty) return null;
+        if (!_rejoins.TryGetValue((c, key.Id), out var r)) return null;
+        // removeBuff is staged and takes a few steps. A grant written before it runs would be removed with the
+        // leftover: the same retry contract as a pending BuffGrant.Remove, before adding any new share.
+        if (r.Cleaning is Task<BuffRemoveResult> { IsCompleted: false })
+            throw new InvalidOperationException($"the previous rejoin removal of buff 0x{key.Id:x8} on {key.Target} is still running; retry after it completes");
+        var cap = r.Note.KeepMs > 0 ? now + r.Note.KeepMs : -1;
+        if (s.ForeignEndMs != Forever && s.ForeignEndMs > cap) s.ForeignEndMs = cap;
+        return r.Cleaning is null ? (c, key.Id) : null;
+    }
+
+    private void Forget((Guid, uint) key)
+    {
+        if (_rejoins.Remove(key)) SaveRejoins();
+    }
+
+    // The target leaves (or the world ends) while grants that end at the next join still hold: the buff goes with the
+    // character to the player's game, so his next join here takes it off again, down to what the other shares still had.
+    // True when a note was made.
+    private bool NoteRejoin((EntityId Target, uint Id) key, Share s, long now)
+    {
+        var character = Guid.Empty;
+        string? mod = null;
+        long ours = -1, others = s.ForeignEndMs == Forever ? Forever : s.ForeignEndMs > now ? s.ForeignEndMs : -1;
+        foreach (var g in s.Grants)
+        {
+            if (g.Over || g.EndMs <= now) continue;
+            if (g.Rejoin == Guid.Empty) others = Math.Max(others, g.EndMs);
+            else if (g.EndMs > ours)
+            {
+                ours = g.EndMs;
+                character = g.Rejoin;
+                mod = g.Owner?.Id;
+            }
+        }
+        if (character == Guid.Empty || others == Forever || ours <= others + ToleranceMs) return false;
+        if (_game.SavedBuff(key.Id) == false) return false;  // the game does not keep it with the character: nothing comes back
+        ReadRejoins();
+        _rejoins[(character, key.Id)] = new Rejoin(new RejoinNote(character, key.Id, others > now ? others - now : 0, mod, DateTime.UtcNow));
+        while (_rejoins.Count > MaxRejoinNotes)
+            _rejoins.Remove(_rejoins.MinBy(kv => kv.Value.Note.Noted).Key);
+        return true;
+    }
+
+    private void ReadRejoins()
+    {
+        if (_rejoinsRead) return;
+        _rejoinsRead = true;
+        try
+        {
+            foreach (var n in _game.LoadRejoins())
+                if (n.Character != Guid.Empty && n.BuffId != 0 && n.KeepMs >= 0) _rejoins[(n.Character, n.BuffId)] = new Rejoin(n);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            _game.Warn($"the notes of grants that end at the next join could not be read: {e.Message}");
+        }
+    }
+
+    private void SaveRejoins()
+    {
+        try { _game.SaveRejoins([.. _rejoins.Values.Select(r => r.Note)]); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            _game.Warn($"the notes of grants that end at the next join could not be kept: {e.Message}");
+        }
+    }
+
+    // Each look: a noted character back in the world gets the leftover his join brought back taken off (or shortened to the
+    // note's keep); a note whose buff does not come back within RejoinWindowMs goes
+    private void LookForRejoins(long now)
+    {
+        ReadRejoins();
+        if (_rejoins.Count == 0) return;
+        IReadOnlyList<(EntityId Player, Guid Character)> here;
+        try { here = _game.PlayersInWorld(); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return;
+        }
+        var changed = false;
+        foreach (var (player, character) in here)
+            foreach (var (k, r) in _rejoins.Where(kv => kv.Key.Character == character).ToList())
+            {
+                if (r.Cleaning is { } c)
+                {
+                    if (!c.IsCompleted) continue;
+                    r.Cleaning = null;
+                    if (Cleaned(r, c)) changed |= _rejoins.Remove(k);
+                    continue;
+                }
+                if (r.SeenMs < 0) r.SeenMs = now;
+                var (has, remaining) = _game.Buff(player, k.Id);
+                if (!has)
+                {
+                    if (now - r.SeenMs > RejoinWindowMs) changed |= _rejoins.Remove(k);
+                    continue;
+                }
+                var end = remaining is { } t ? now + Ms(t) : Forever;
+                var cap = r.Note.KeepMs > 0 ? now + r.Note.KeepMs : -1;
+                Task? cleaning = null;
+                if (_shares.TryGetValue((player, k.Id), out var s) && s.Grants.Count > 0)
+                {
+                    // a grant since the join, made before the note was read: the leftover is no share there either
+                    if (s.ForeignEndMs != Forever && s.ForeignEndMs > cap) s.ForeignEndMs = cap;
+                    var want = Wanted(s, now);
+                    if (end != Forever && want > now && want != Forever && end > want + ToleranceMs)
+                        cleaning = Write(s, player, k.Id, want - now, now, player);
+                }
+                // a buff with no time left given is not what a grant left behind
+                else if (end != Forever && cap < 0) cleaning = _game.Remove(player, k.Id);
+                else if (end != Forever && end > cap + ToleranceMs) cleaning = _game.Renew(player, k.Id, TimeSpan.FromMilliseconds(r.Note.KeepMs), player);
+                if (cleaning is { IsCompleted: false })
+                {
+                    r.Cleaning = cleaning;
+                    continue;
+                }
+                if (cleaning is null || Cleaned(r, cleaning)) changed |= _rejoins.Remove(k);
+            }
+        if (changed) SaveRejoins();
+    }
+
+    private bool Cleaned(Rejoin r, Task cleaning)
+    {
+        string? why = cleaning.IsFaulted || cleaning.IsCanceled
+            ? cleaning.Exception?.GetBaseException().Message ?? "canceled"
+            : cleaning is Task<BuffRemoveResult> removed && !removed.Result.Ok ? removed.Result.Reason ?? "removal refused" : null;
+        if (why is null) return true;
+        _game.Warn($"buff 0x{r.Note.BuffId:x8} that came back with character {r.Note.Character} at the join (a grant of " +
+                   $"{r.Note.Mod ?? "kiln"} that ends at the next join) was not taken off; the note is kept for another try: {why}");
+        return false;
+    }
+}
+
+/// <summary>The game's buff table as kiln.gamedata reads it (Content.Buffs: the game's BuffTypeCollectionResource records and the
+/// buff clones registered in the running world, by <c>0x</c> id). Tick thread. Since 0.2.0-dev.32.3.</summary>
+internal static class GameBuffTypes
+{
+    /// <summary>What the table says of an id: it has it, and the type's isSaved.</summary>
+    internal readonly record struct Facts(bool Known, bool Saved);
+
+    /// <summary>Tests: the table to answer from (a null answer: it cannot say); null: kiln.gamedata.</summary>
+    internal static Func<uint, Facts?>? Override;
+
+    /// <summary>Whether the table has <paramref name="buffId"/>; null when it cannot say: kiln.gamedata is not loaded, its
+    /// world data is not ready (a buffs section that is not ready or off counts no entry), or this is not the tick thread.</summary>
+    internal static bool? Known(uint buffId)
+    {
+        if (Override is { } o) return o(buffId)?.Known;
+        if (buffId == 0) return null;
+        try
+        {
+            if (!Content.GameDataAvailable) return null;
+            if (Content.Buffs.Get(buffId) is not null) return true;
+            return Content.Buffs.Count > 0 ? false : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The type's <c>isSaved</c> (the save path's check, BuffType +0x4a: docs/re/gamedata.md; the registry's
+    /// <c>buffs.saved</c>); null when the table cannot say or has no such id.</summary>
+    internal static bool? SavedOrNull(uint buffId)
+    {
+        if (Override is { } o) return o(buffId) is { Known: true } f ? f.Saved : null;
+        if (buffId == 0) return null;
+        try
+        {
+            return Content.GameDataAvailable && Content.Buffs.Get(buffId) is { } e ? e.Get("isSaved").Bool : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or KeyNotFoundException
+                                       or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary><see cref="Abilities.IsBuffSaved"/>: the error rule's shapes.</summary>
+    internal static bool Saved(uint buffId)
+    {
+        var known = Known(buffId) ?? throw ServiceCaps.Unavailable("kiln.gamedata",
+            "the game's buff table cannot be read here (kiln.gamedata is not loaded, or its world data is not ready yet)");
+        if (!known) throw BuffGrants.UnknownBuff(buffId);
+        return SavedOrNull(buffId) ?? throw ServiceCaps.Unavailable("kiln.gamedata",
+            $"buff 0x{buffId:x8}: the buff type's isSaved cannot be read on this build");
+    }
+}
+
+/// <summary>Where the notes of grants that end at the next join are kept (kiln/data/abilities/buff-rejoins.json). Since
+/// 0.2.0-dev.32.3.</summary>
+internal static class RejoinFile
+{
+    internal static string PathOf(string root) => Path.Combine(root, "data", "abilities", "buff-rejoins.json");
+
+    private sealed record Dto(
+        [property: JsonPropertyName("character")] Guid Character,
+        [property: JsonPropertyName("buff")] string Buff,
+        [property: JsonPropertyName("keepMs")] long KeepMs,
+        [property: JsonPropertyName("mod")] string? Mod,
+        [property: JsonPropertyName("noted")] DateTime Noted);
+
+    private sealed record FileDto(
+        [property: JsonPropertyName("format")] int Format,
+        [property: JsonPropertyName("notes")] List<Dto?> Notes);
+
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    internal static IReadOnlyList<RejoinNote> Load(string path)
+    {
+        if (!File.Exists(path)) return [];
+        var dto = JsonSerializer.Deserialize<FileDto>(File.ReadAllText(path), Options);
+        if (dto is not { Format: 1, Notes: { } notes }) return [];
+        var list = new List<RejoinNote>(notes.Count);
+        foreach (var n in notes)
+            if (n is { Character: var character, KeepMs: >= 0, Buff: { Length: 10 } b } && character != Guid.Empty &&
+                b.StartsWith("0x", StringComparison.Ordinal) &&
+                uint.TryParse(b.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var id) && id != 0)
+                list.Add(new RejoinNote(n.Character, id, n.KeepMs, n.Mod, n.Noted));
+        return list.OrderByDescending(n => n.Noted).DistinctBy(n => (n.Character, n.BuffId)).Take(BuffGrants.MaxRejoinNotes).ToList();
+    }
+
+    internal static void Save(string path, IReadOnlyList<RejoinNote> notes)
+    {
+        if (notes.Count == 0)
+        {
+            if (File.Exists(path)) File.Delete(path);
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var dto = new FileDto(1, [.. notes.Select(n => new Dto(n.Character, $"0x{n.BuffId:x8}", n.KeepMs, n.Mod, n.Noted))]);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(dto, Options));
+        File.Move(temp, path, overwrite: true);
     }
 }
 
@@ -441,6 +848,41 @@ internal sealed class GameBuffGrants : IBuffGrantGame
 
     public void AssertTickThread() => Game.AssertTickThread();
 
+    public bool? KnownBuff(uint buffId) => GameBuffTypes.Known(buffId);
+
+    public bool? SavedBuff(uint buffId) => GameBuffTypes.SavedOrNull(buffId);
+
+    public Guid? CharacterOf(EntityId target)
+    {
+        try
+        {
+            return Players.Find(target) is { InGame: true } p ? p.CharacterId : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return Guid.Empty;  // kiln.players cannot say: no character Kiln can read
+        }
+    }
+
+    public IReadOnlyList<(EntityId Player, Guid Character)> PlayersInWorld()
+    {
+        if (Lifecycle.Phase is not (ServerPhase.Starting or ServerPhase.Running)) return [];
+        try
+        {
+            return [.. Players.All.Where(p => p.InGame).Select(p => (p.Entity, p.CharacterId)).Where(x => x.CharacterId != Guid.Empty)];
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return [];
+        }
+    }
+
+    internal static string RejoinPath => RejoinFile.PathOf(KilnPaths.Root);
+
+    public IReadOnlyList<RejoinNote> LoadRejoins() => RejoinFile.Load(RejoinPath);
+
+    public void SaveRejoins(IReadOnlyList<RejoinNote> notes) => RejoinFile.Save(RejoinPath, notes);
+
     /// <summary>Kiln's own tick and stop handler (not the calling mod's, which would end with it), at the first grant.</summary>
     internal void Start(BuffGrants ledger)
     {
@@ -479,11 +921,15 @@ public static partial class Abilities
     /// time short. The buff is written as <see cref="RenewBuff"/> writes it (no gap: applied when it is not on, its end moved
     /// when it is). <paramref name="source"/> becomes the impact's root. Grants end with their mod (unload), their target
     /// (a player who disconnects, a creature that despawns) and the world; they are never saved. A buff type the game saves
-    /// with a character (45 of its 274) can come back with the player at the next join with the time it had left: Kiln does
-    /// not take that one off. A plain <see cref="RemoveBuff(EntityId, uint)"/> of the id still takes the one buff off for
-    /// everyone. A bad argument faults the task: buff id 0, no target, a target not in the world, a duration of zero or
-    /// less or over 7 days. Tick thread, server: a dedicated server, and a game that hosts its world (a solo world too).
-    /// If the last grant's <see cref="BuffGrant.Remove"/> is still running, the task faults with an
+    /// with a character (<see cref="IsBuffSaved"/>, 45 of its 274) can come back with the player at the next join with the
+    /// time it had left: Kiln does not take that one off, unless the grant was made with
+    /// <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>, since 0.2.0-dev.32.3). A plain <see cref="RemoveBuff(EntityId, uint)"/> of the id still takes the one buff off for
+    /// everyone. A bad argument faults the task with an <see cref="ArgumentException"/>: buff id 0, no target, a target not
+    /// in the world, a duration of zero or less or over 7 days, and (since 0.2.0-dev.32.3) a buff id the game's buff table
+    /// does not have (no buff type of the game and no buff clone registered in this world: the message names the id; while
+    /// kiln.gamedata cannot say, not loaded or not ready, the grant is made as before). Tick thread, server: a dedicated
+    /// server, and a game that hosts its world (a solo world too).
+    /// If the last grant's <see cref="BuffGrant.Remove"/> or a previous grant's rejoin removal is still running, the task faults with an
     /// <see cref="InvalidOperationException"/>. Retry after the game has finished that removal.
     /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
     /// <example><code>
@@ -495,7 +941,33 @@ public static partial class Abilities
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
     [RequiresCapability(AbilitiesCaps.BuffList)]
-    public static Task<BuffGrant> GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default)
+    public static Task<BuffGrant> GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default) =>
+        StartGrant(target, buffId, duration, source, endAtRejoin: false);
+
+    /// <summary><see cref="GrantBuff"/> with options (<see cref="GrantOptions"/>): its source, and
+    /// <see cref="GrantOptions.EndAtRejoin"/>, so a buff type the game saves with the character is taken off again at the
+    /// player's next join (Living Legends, PR #47 review). Everything else is GrantBuff's: the same <see cref="BuffGrant"/>,
+    /// shares, refusals and threads. A name of its own, not a GrantBuff overload: a method group that shipped takes no new
+    /// overload. Null <paramref name="options"/> faults the task with an <see cref="ArgumentNullException"/>; with
+    /// <c>EndAtRejoin</c>, a target that is no player in game faults it with an <see cref="ArgumentException"/>, and a player
+    /// whose character kiln.characters cannot read with a <see cref="KilnUnavailableException"/>. Since 0.2.0-dev.32.3.</summary>
+    /// <example><code>
+    /// // a role buff for as long as the sidekick follows: no 30 s renewals, and nothing left over at the next join
+    /// if (Abilities.IsBuffSaved(RoleBuff))
+    ///     role = await Abilities.GrantBuffWith(player.Entity, RoleBuff, TimeSpan.FromHours(6),
+    ///         new GrantOptions { Source = player.Entity, EndAtRejoin = true });
+    /// </code></example>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(AbilitiesCaps.Buffs)]
+    [RequiresCapability(AbilitiesCaps.BuffList)]
+    public static Task<BuffGrant> GrantBuffWith(EntityId target, uint buffId, TimeSpan duration, GrantOptions options)
+    {
+        if (options is null) return Task.FromException<BuffGrant>(new ArgumentNullException(nameof(options)));
+        return StartGrant(target, buffId, duration, options.Source, options.EndAtRejoin);
+    }
+
+    private static Task<BuffGrant> StartGrant(EntityId target, uint buffId, TimeSpan duration, EntityId source, bool endAtRejoin)
     {
         if (BuffGrants.Refusal(target, buffId, duration) is { } bad) return Task.FromException<BuffGrant>(bad);
         try
@@ -504,11 +976,42 @@ public static partial class Abilities
             AbilitiesCaps.Require(AbilitiesCaps.Buffs);
             AbilitiesCaps.Require(AbilitiesCaps.BuffList);
             GrantGame.Start(Grants);
-            return Grants.Grant(target, buffId, duration, source, ModContext.CurrentMod);
+            return Grants.Grant(target, buffId, duration, source, ModContext.CurrentMod, endAtRejoin);
         }
         catch (Exception e)
         {
             return Task.FromException<BuffGrant>(e);
+        }
+    }
+
+    /// <summary>Whether the game saves buffs of this type with the character (Living Legends, PR #47 review): the type's
+    /// <c>isSaved</c> in the game's buff table (45 of its 274; the registry field <c>buffs.saved</c> is the same fact), read
+    /// from kiln.gamedata (a buff clone has its base's unless its definition changed it). Such a buff goes back to the
+    /// player's own game with the character and comes back at the next join with the time it had left; a grant does not,
+    /// so a long grant of such a type wants <see cref="GrantOptions.EndAtRejoin"/> (<see cref="GrantBuffWith"/>). Throws
+    /// <see cref="ArgumentException"/> for buff id 0 and for an id the game's buff table does not have, and
+    /// <see cref="KilnUnavailableException"/> (<c>kiln.gamedata</c>) while the table cannot be read (not loaded, its world
+    /// data not ready yet). Tick thread; a dedicated server and a game client alike. Since 0.2.0-dev.32.3.</summary>
+    [TickThreadOnly]
+    [RequiresCapability("kiln.gamedata")]
+    public static bool IsBuffSaved(uint buffId)
+    {
+        if (buffId == 0) throw new ArgumentException("buff id 0 names no buff", nameof(buffId));
+        Game.AssertTickThread();
+        return GameBuffTypes.Saved(buffId);
+    }
+
+    /// <summary>Kiln.Abilities' start: notes of grants that end at the next join, kept from an earlier run, are looked after
+    /// from the first tick, before any mod grants a buff.</summary>
+    internal static void StartRejoinWatch()
+    {
+        try
+        {
+            if (File.Exists(GameBuffGrants.RejoinPath)) GrantGame.Start(Grants);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, "Kiln.Abilities: buff grants: the notes of grants that end at the next join: " + e.Message);
         }
     }
 

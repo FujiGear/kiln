@@ -1,4 +1,39 @@
 {
+  "commands": {
+    "mods": "模组",
+    "all": "全部",
+    "search": "搜索命令",
+    "refresh": "刷新",
+    "retry": "重试",
+    "truncated": "服务器的命令列表为了放得下已被截短，可能缺少部分命令或详情。",
+    "aliases": "别名",
+    "usage": "用法",
+    "copy": "复制",
+    "copied": "已复制用法。",
+    "copy_failed": "无法复制用法。",
+    "use": "使用",
+    "open_chat": "打开聊天即可使用",
+    "use_disabled": "“使用”需要开启聊天补全，并且服务器的命令前缀为 /。",
+    "arguments": "参数",
+    "choice": "选项",
+    "optional": "可选",
+    "greedy": "直到行尾的文本",
+    "default": "默认值：{value}",
+    "count": {
+      "other": "{count} 条命令"
+    },
+    "detail": {
+      "caption": "命令详情",
+      "pick": "此服务器允许你使用的命令。选择一条即可查看输入方式及各部分的含义。"
+    },
+    "empty": {
+      "world": "加入或主持一个世界即可浏览其命令。",
+      "unsupported": "此服务器不共享其命令列表；/help 仍然可用",
+      "waiting": "正在等待服务器的命令列表…",
+      "answer": "服务器没有回应。请重试。",
+      "matches": "没有符合此选择的命令。"
+    }
+  },
   "chat": {
     "completion": {
       "title": "命令提示",
@@ -25,7 +60,8 @@
       "network": "网络",
       "keys": "按键",
       "overlay": "叠加层",
-      "graphics": "图形"
+      "graphics": "图形",
+      "commands": "命令"
     },
     "shroudlink": {
       "open": "shroudlink 菜单",
@@ -39,6 +75,11 @@
       "choose": "选择",
       "search": "搜索",
       "gamepad": "手柄：LB/RB 切换栏目，A 选择，B 返回"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "命令"
     }
   },
   "mods": {
@@ -1250,6 +1291,15 @@
       "game_fsr3": "游戏自带的 FSR 3",
       "upscale_why": "{upscaler} 未生效（{why}）",
       "upscale_restart": "重启游戏后可使用 {upscaler}"
+    }
+  },
+  "conflictspage": {
+    "before_kiln": "Kiln 之前的值",
+    "unnamed_key": "{map} 中未命名的条目",
+    "unattributed": {
+      "shroudforge": "某个 ShroudForge 模组的启动时处理（Kiln 无法确定是哪一个）",
+      "eml": "某个 EML 模组的启动时处理（Kiln 无法确定是哪一个）",
+      "loader": "某个 {loader} 模组的启动时处理（Kiln 无法确定是哪一个）"
     }
   }
 }

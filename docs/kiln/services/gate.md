@@ -287,6 +287,10 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
   the game's programs every step and keeps the game from switching away while the hold lasts. It cannot undo what the
   creature did with another target earlier in that step (an attack already started). A pin of `EntityId.None` keeps it
   without a target after each step; it is not a hostility shield either.
+- **Lifetimes**: with kiln.world's verified entity reads, a numeric frame generation is the raw game generation plus one
+  (raw 0 -> frame 1, raw 1 -> frame 2), because frame 0 is reserved for absence. This also keys the spawn-stamp cache:
+  a reused id cannot inherit the first creature's pin or a queued preference. Raw `UINT32_MAX` cannot fit that encoding
+  and is refused, never wrapped to an old lifetime. An unversioned `e:<id>` still means the entity under that id now.
 - **Several mods**: pins compose as every Gate hold does, in load order (the last pin sets the selection); they share one
   hold of the game's target switching, and releasing one never lets go of another's. Release and removal follow the
   hold's removal choice: REVERT puts the selection back when nobody changed it since, KEEP leaves it; either way the
@@ -305,8 +309,14 @@ now, `EntityId.None` (0) when it has none. Its value is an integer id; 0 means n
   KEEP, not only the service's note; their default release/removal will therefore leave the selection. Other mods and
   other keys/fields are unaffected. This is a cell-wide removal policy, not a separate policy per writer API.
 - **Availability**: the field is writable only where kiln.world could declare tracked writes of the two components it
-  changes when it loaded (else `gate:unmapped`, with that reason; transform fields are unaffected). Not yet proven in a
-  real game: the mapping is the static analysis of the server and client builds and Kiln's host tests.
+  changes when it loaded, and where the build's own reflection (kiln.types) describes every field the binder writes:
+  where each lies in DynamicAggro and SelectedTargets is read by name per build (server 27054986 laid DynamicAggro out
+  anew), never compiled in. Else `gate:unmapped`, with that reason (`ai.target: no layout for this build: ...` when
+  kiln.types is missing or a field is gone or not what the binder writes); `CreatureRef.PreferTarget` is then
+  unavailable and `Kiln.Combat`'s shelter reports `aggro: false` with the same reason. Transform fields are unaffected.
+  Shown in Kiln's lab on servers 26430253 and 27054986 (0.2.0-dev.32.4, a lab bot player: `mods/tests/aitarget-lab`'s
+  PreferTarget, once write and pin, and `shelter-test`'s forget); not yet with a game client. The `aitarget-lab` probe
+  is excluded from non-lab deploys and release binaries; it registers no command without `kiln/data/aitarget-lab/enable`.
 
 ## Actions (lane G10: `kiln.gate.actions`, `kiln.internal.gate.actions`)
 

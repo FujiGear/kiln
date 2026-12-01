@@ -55,6 +55,9 @@ Mods are written in C#, with JSON for data. Kiln also loads mods made for other 
 [quote][size=3][b][color=#F9C74F]Nexus downloads in 0.2.0-dev.29.22[/color][/b]
 [color=#D4D4D8]The launcher's Nexus Catalog, account sign-in and Mod Manager Download (nxm) links are disabled while OAuth approval is pending. Use Manual Download in your browser, then drop the mod archive on the launcher or use Add mods on the main screen. Personal API keys are not a fallback. If 0.2.0-dev.19 took over nxm links, this build gives them back to your previous handler (Vortex, for example). [color=#A1A1AA]Not yet checked on a Windows PC.[/color] The launcher distributed here on Nexus has no self-updater; download new launcher versions manually.[/color][/size][/quote]
 
+[quote][size=3][b][color=#F9C74F]What the launcher sends[/color][/b]
+[color=#D4D4D8]From 0.2.0-dev.32.3 every launcher build, this one included, counts game starts: each time you start the game through the launcher it sends one request to frostdev.io (frostdev.io/kiln/game-start/<channel>), with the channel in the address and nothing else: no account, no id, no mod list, no game or server name. It never delays the start. The frostdev.io and GitHub builds also check for launcher updates at frostdev.io (this Nexus build does not). frostdev.io keeps daily totals only, no addresses. Details: [url=https://frostdev.io/kiln/privacy]frostdev.io/kiln/privacy[/url].[/color][/size][/quote]
+
 [size=4][b][color=#F9C74F]Add mods[/color][/b][/size]
 [list=1]
 [*][size=3][color=#D4D4D8][b]Drop the mod's zip, 7z, rar, folder or DLL onto the launcher window.[/b] It appears in the list on the main screen, switched on, whether it's a Kiln mod or a mod for another framework. Every mod there has an on/off switch. Undo takes it out again.[/color][/size][/*]

@@ -1,7 +1,8 @@
 // The admin map's Leaflet side, built on the Enshrouded Interactive Map by Nicolas Ferreira (MIT;
 // licenses/Enshrouded-Interactive-Map-LICENSE.txt): the base tiles and the WebGL relief, marker
 // categories and place names, the item/creature finder, and the live overlays (players gliding between pushes,
-// waypoints, graves, protection zones and a new zone's draft with its radius handle, Flame Altars and their build zones,
+// waypoints, graves, protection zones (circles, boxes as boxes) and a zone's draft (a sphere with its radius handle, or
+// a box with a handle on each side and corner, and one to move it), Flame Altars and their build zones,
 // enemies near players, a route line). The React page (AdminMapPage) owns the
 // side panel and the menus; the engine calls back with what was clicked.
 import L from "leaflet";
@@ -11,6 +12,7 @@ import { formatLocale, t as tr } from "../../i18n";
 import { teamColor } from "../api/protect-admin";
 import type { ZoneLook } from "../zones";
 import { draggedRadius, type AltarShape, type MapBox } from "./altars";
+import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 
 const NATIVE = 5;
@@ -101,6 +103,9 @@ export interface ZoneShape {
   pos: AdminPos;
   radius: number;
   active?: boolean;
+  /** a box zone's floor (a box of its own or a base's: zones_list's min and max): drawn as that box; absent or null: the
+   *  circle pos + radius */
+  box?: MapBox | null;
   /** Kilnwarden: the zone's kind, drawn in its colour with its mark (a PvP zone's ember, a safe zone's green, any
    *  other protection zone's blue); absent: the one look every zone had (the Kiln Launcher's) */
   look?: ZoneLook;
@@ -138,7 +143,14 @@ export interface EngineCallbacks {
   error: (message: string) => void;
   /** a zone draft's radius handle was dragged to this radius (whole metres) */
   draftRadius?: (radius: number) => void;
+  /** a box draft's handle was dragged: its new centre and floor sides (whole metres; Alt: tenths) */
+  draftBox?: (plan: Plan) => void;
 }
+
+/** A zone being drawn: a sphere (pos, radius) or, with `shape: "box"` and `size`, a box around pos (size x east-west, z
+ *  north-south, full lengths). */
+export interface ZoneDraftShape { pos: Spot; radius: number; look?: ZoneLook | null; shape?: "sphere" | "box"; size?: { x: number; z: number } | null }
+const BOX_GRIPS: readonly Grip[] = ["e", "w", "n", "s", "ne", "nw", "se", "sw", "move"];
 
 /** A zone being drawn, before it has a kind. */
 const DRAFT_COLOR = "#f9c74f";
@@ -282,6 +294,13 @@ export class MapEngine {
   private draftAt: Spot | null = null;
   private draftDragging = false;
   private draftTint = DRAFT_COLOR;
+  // a box draft: its rectangle, a handle per side and corner and one to move it, the box as last drawn, the handle being
+  // dragged (the drag draws the box itself; a new size from the form glides the box there)
+  private boxRect: L.Rectangle | null = null;
+  private boxGrips = new Map<Grip, L.Marker>();
+  private boxPlan: Plan | null = null;
+  private boxDragging: Grip | null = null;
+  private boxAnim = 0;
   private worldLayer: L.LayerGroup;
   private players = new Map<number, PlayerMk>();
   private raf = 0;
@@ -725,7 +744,11 @@ export class MapEngine {
     for (const z of zones) {
       if (!z.pos) continue;
       const tint = z.look ? ZONE_COLOR[z.look] : null;
-      const c = L.circle(this.toLL(z.pos.x, z.pos.z), { radius: z.radius / 2 ** NATIVE, color: z.active === false ? "#94857a" : tint ?? "#ff8540", weight: 2, dashArray: "6 4", fillColor: tint ?? "#ff6a1a", fillOpacity: 0.08, pane: "decor", renderer: this.decor, interactive: false });
+      const style: L.PathOptions = { color: z.active === false ? "#94857a" : tint ?? "#ff8540", weight: 2, dashArray: "6 4", fillColor: tint ?? "#ff6a1a", fillOpacity: 0.08, pane: "decor", renderer: this.decor, interactive: false };
+      // a box zone (its own, or a base's) as its box; a sphere as its circle
+      const c = z.box
+        ? L.rectangle(L.latLngBounds(this.toLL(z.box.min.x, z.box.min.z), this.toLL(z.box.max.x, z.box.max.z)), style)
+        : L.circle(this.toLL(z.pos.x, z.pos.z), { ...style, radius: z.radius / 2 ** NATIVE });
       c.addTo(this.zoneLayer);
       const label = L.marker(this.toLL(z.pos.x, z.pos.z), {
         pane: "live", keyboard: false,
@@ -742,14 +765,20 @@ export class MapEngine {
   /** A zone being made or resized (the map's zone form): its circle, and a handle on its west edge (clear of the menu,
    *  which opens right of the spot) that sizes it when dragged: cb.draftRadius gets each new radius. The circle and handle
    *  stay while only the radius changes, so a drag in progress is never rebuilt under the pointer. */
-  setDraft(draft: { pos: Spot; radius: number; look?: ZoneLook | null } | null) {
-    if (!draft) {
+  setDraft(draft: ZoneDraftShape | null) {
+    const box = draft?.shape === "box" && draft.size ? draft.size : null;
+    // nothing to draw, or the other shape drawn: start again
+    if (!draft || (box ? this.draftCircle : this.boxRect)) {
+      cancelAnimationFrame(this.boxAnim);
       this.draftLayer.clearLayers();
       this.draftCircle = this.draftHandle = this.draftAt = null;
       this.draftDragging = false;
+      this.boxRect = this.boxPlan = this.boxDragging = null;
+      this.boxGrips.clear();
       this.draftTint = DRAFT_COLOR;
-      return;
     }
+    if (!draft) return;
+    if (box) return this.setBoxDraft({ cx: draft.pos.x, cz: draft.pos.z, sx: box.x, sz: box.z }, draft.look ?? null);
     const at = { x: draft.pos.x, z: draft.pos.z };
     const edge = (r: number) => this.toLL(at.x - r, at.z);
     // the kind picked for the zone (Kilnwarden's presets) colours its circle and handle; none: the draft's own yellow
@@ -781,6 +810,99 @@ export class MapEngine {
     });
     handle.on("dragend", () => { this.draftDragging = false; handle.setLatLng(edge(circle.getRadius() * 2 ** NATIVE)); });
     handle.on("click contextmenu", (e) => this.stop(e));
+  }
+
+  /** A box being made or resized: its rectangle, a handle on each side (that side moves, the opposite one stays), on
+   *  each corner (Shift keeps the box square) and in the middle (moves it); Alt leaves the 1 m steps. cb.draftBox gets
+   *  each new box while a handle is dragged. A box from the form (a chip, a preset) glides there. */
+  private setBoxDraft(plan: Plan, look: ZoneLook | null) {
+    const tint = look ? ZONE_COLOR[look] : DRAFT_COLOR;
+    if (this.boxRect && this.boxPlan) {
+      if (tint !== this.draftTint) {
+        this.draftTint = tint;
+        this.boxRect.setStyle({ color: tint, fillColor: tint });
+        for (const m of this.boxGrips.values()) this.tintHandle(m, look);
+      }
+      const p = this.boxPlan;
+      if (this.boxDragging || (p.cx === plan.cx && p.cz === plan.cz && p.sx === plan.sx && p.sz === plan.sz)) return;
+      this.glideBox(p, plan);
+      return;
+    }
+    this.draftTint = tint;
+    this.boxPlan = plan;
+    const bounds = (p: Plan) => { const b = planBox(p); return L.latLngBounds(this.toLL(b.min.x, b.min.z), this.toLL(b.max.x, b.max.z)); };
+    this.boxRect = L.rectangle(bounds(plan), { color: tint, weight: 2, dashArray: "2 4", fillColor: tint, fillOpacity: 0.1, pane: "decor", renderer: this.decor, interactive: false }).addTo(this.draftLayer);
+    for (const g of BOX_GRIPS) {
+      const side = g.length === 1;
+      const m = L.marker(this.toLL(gripAt(plan, g).x, gripAt(plan, g).z), {
+        pane: "live", zIndexOffset: g === "move" ? 9400 : 9500, keyboard: false, draggable: true, autoPan: false, bubblingMouseEvents: false,
+        icon: L.divIcon({ className: `ka-zone-handle ka-box-grip ka-grip-${g}${side ? " side" : g === "move" ? " move" : " corner"}`, iconSize: g === "move" ? [20, 20] : [14, 14], iconAnchor: g === "move" ? [10, 10] : [7, 7] }),
+      }).bindTooltip(() => esc(tr(`admin.zones.shape.grip.${g}`)), { direction: g.includes("w") ? "left" : g.includes("e") ? "right" : g === "n" ? "top" : "bottom", offset: [0, 0], className: "ka-tip" }).addTo(this.draftLayer);
+      this.tintHandle(m, look);
+      // a drag moves the side (corner, box) by as much as the pointer moved: a handle held clear of a small box's edge
+      // (placeBox) moves that edge from where it is, never jumps it to the pointer
+      let start: Plan = plan, from = { x: 0, z: 0 }, grab = { x: 0, z: 0 };
+      m.on("dragstart", () => {
+        cancelAnimationFrame(this.boxAnim);
+        this.boxDragging = g;
+        start = this.boxPlan!;
+        from = gripAt(start, g);
+        grab = this.fromLL(m.getLatLng());
+      });
+      m.on("drag", (e) => {
+        const oe = (e as L.LeafletEvent & { originalEvent?: MouseEvent }).originalEvent;
+        const now = this.fromLL(m.getLatLng());
+        const next = dragGrip(start, g, { x: from.x + now.x - grab.x, z: from.z + now.z - grab.z }, { square: !!oe?.shiftKey, free: !!oe?.altKey, from });
+        const p = this.boxPlan!;
+        if (p.cx === next.cx && p.cz === next.cz && p.sx === next.sx && p.sz === next.sz) return;
+        this.placeBox(next, g);
+        this.cb.draftBox?.(next);
+      });
+      m.on("dragend", () => { this.boxDragging = null; this.placeBox(this.boxPlan!); });
+      m.on("click contextmenu", (e) => this.stop(e));
+      this.boxGrips.set(g, m);
+    }
+    this.placeBox(plan);
+  }
+
+  /** Draws the box draft at `p`: its rectangle and every handle but the one being dragged. A box only a few pixels wide
+   *  on the map (zoomed out; the map's menu closes when it zooms) keeps its side handles at least 18 px from its centre
+   *  and hides its corners, so every handle stays apart and can be taken. */
+  private placeBox(p: Plan, dragged?: Grip) {
+    this.boxPlan = p;
+    const b = planBox(p);
+    this.boxRect?.setBounds(L.latLngBounds(this.toLL(b.min.x, b.min.z), this.toLL(b.max.x, b.max.z)));
+    const c = this.map.latLngToLayerPoint(this.toLL(p.cx, p.cz));
+    const lo = this.map.latLngToLayerPoint(this.toLL(b.min.x, b.min.z)), hi = this.map.latLngToLayerPoint(this.toLL(b.max.x, b.max.z));
+    const tiny = Math.abs(hi.x - lo.x) < 44 || Math.abs(hi.y - lo.y) < 44;
+    const MIN = 18;
+    for (const [g, m] of this.boxGrips) {
+      const el = m.getElement();
+      if (el) el.classList.toggle("tiny", tiny && g.length === 2);
+      if (g === dragged) continue;
+      const at = gripAt(p, g);
+      const pt = this.map.latLngToLayerPoint(this.toLL(at.x, at.z));
+      if (g === "e") pt.x = Math.max(pt.x, c.x + MIN);
+      else if (g === "w") pt.x = Math.min(pt.x, c.x - MIN);
+      else if (g === "n") pt.y = Math.min(pt.y, c.y - MIN);
+      else if (g === "s") pt.y = Math.max(pt.y, c.y + MIN);
+      m.setLatLng(this.map.layerPointToLatLng(pt));
+    }
+  }
+
+  /** The box draft glides from one box to another (180 ms; at once with reduced motion). */
+  private glideBox(from: Plan, to: Plan) {
+    cancelAnimationFrame(this.boxAnim);
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return this.placeBox(to);
+    const t0 = performance.now(), dur = 180;
+    const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+    const frame = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - (1 - k) ** 3;
+      if (k >= 1) return this.placeBox(to);
+      this.placeBox({ cx: lerp(from.cx, to.cx, e), cz: lerp(from.cz, to.cz, e), sx: lerp(from.sx, to.sx, e), sz: lerp(from.sz, to.sz, e) });
+      this.boxAnim = requestAnimationFrame(frame);
+    };
+    this.boxAnim = requestAnimationFrame(frame);
   }
 
   /** The radius handle in its zone kind's colour (map.css reads --zc and data-look). */

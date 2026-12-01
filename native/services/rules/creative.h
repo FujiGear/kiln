@@ -66,13 +66,9 @@ KilnResult KILN_CALL state(KilnEntity entity, KilnRulesNoClip* out);
 }  // namespace kiln_rules_noclip
 
 namespace kiln_rules_cursor {
-// The build cursor's refusal flags (keen::ecs::CursorFlag) each rule waives.
-constexpr uint32_t kOutsideZone = 1u << 1, kInFog = 1u << 2, kLenientInhibitor = 1u << 4, kStrictInhibitor = 1u << 5,
-                   kEnemies = 1u << 9, kMissingMaterials = 1u << 12, kNoPermission = 1u << 14;
-// since 0.2.0-dev.32.2 (EMBER #12): CursorTooFarAway, AreaOccupied, InvalidSurfaceNormal, InvalidCursorVoxelMaterial,
-// CursorInsideWater
-constexpr uint32_t kTooFar = 1u << 3, kOccupied = 1u << 8, kSurfaceNormal = 1u << 10, kVoxelMaterial = 1u << 11,
-                   kInWater = 1u << 17;
+// The build cursor's refusal flags (keen::ecs::CursorFlag) each rule waives: the build's own bit numbers, from its
+// reflection (game_bits.h, resolved in on_ready; 27054986 renumbered the enum). Until then, or for a name the build
+// lacks, a waiver clears nothing.
 uint32_t waived(const KilnRulesPlayer& rules);  // the bits these rules clear
 // The cursor waivers' mid hook (cursor.cpp; feature rules.cursor) where the game stores the flags
 // (rules/CursorFlagsStored), never at the function's entry: other mods find that function by its first bytes. True when

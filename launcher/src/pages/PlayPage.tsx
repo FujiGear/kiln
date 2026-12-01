@@ -377,6 +377,8 @@ function Banners({ game, ctl, pending, onOffer, boot }: { game: GameInstall; ctl
     );
   }
   if (s?.steamUpdating) out.push(<Banner key="upd" tone="warn" title={t("play.banner.updating")}>{t("play.banner.steamUpdating")}</Banner>);
+  // only queued (StateFlags 6): nothing waits; Steam installs it before it next starts the game (not on a direct start)
+  else if (s?.steamUpdateQueued) out.push(<Banner key="upd-queued" tone="info" title={t("play.banner.updateQueued")}><span data-testid="steam-update-queued">{t("play.banner.steamUpdateQueued")}</span></Banner>);
   // (dev.29) the game's Kiln and the launcher's channel differ: Kiln from a test build after a switch back (Play puts the
   // launcher's own in first: shell/play.ts), or a test build of the launcher with the release's Kiln in the game
   if (channel) {

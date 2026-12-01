@@ -1,4 +1,40 @@
 {
+  "commands": {
+    "mods": "Mods",
+    "all": "Todos",
+    "search": "Buscar comandos",
+    "refresh": "Atualizar",
+    "retry": "Tentar de novo",
+    "truncated": "A lista de comandos do servidor foi encurtada para caber. Alguns comandos ou detalhes podem estar faltando.",
+    "aliases": "Apelidos",
+    "usage": "Uso",
+    "copy": "Copiar",
+    "copied": "Uso copiado.",
+    "copy_failed": "Não foi possível copiar o uso.",
+    "use": "Usar",
+    "open_chat": "Abra o chat para usá-lo",
+    "use_disabled": "Usar precisa do preenchimento do chat ativado e do prefixo de comandos / no servidor.",
+    "arguments": "Argumentos",
+    "choice": "Escolha",
+    "optional": "Opcional",
+    "greedy": "Texto até o fim da linha",
+    "default": "Padrão: {value}",
+    "count": {
+      "one": "{count} comando",
+      "other": "{count} comandos"
+    },
+    "detail": {
+      "caption": "Detalhes do comando",
+      "pick": "Os comandos que este servidor deixa você usar. Escolha um para ver como digitá-lo e o que cada parte significa."
+    },
+    "empty": {
+      "world": "Entre em um mundo ou hospede um para ver os comandos dele.",
+      "unsupported": "Este servidor não compartilha sua lista de comandos; /help continua funcionando",
+      "waiting": "Aguardando a lista de comandos do servidor…",
+      "answer": "O servidor não respondeu. Tente de novo.",
+      "matches": "Nenhum comando corresponde a esta seleção."
+    }
+  },
   "chat": {
     "completion": {
       "title": "Sugestões de comandos",
@@ -25,7 +61,8 @@
       "network": "Rede",
       "keys": "Teclas",
       "overlay": "Overlay",
-      "graphics": "Gráficos"
+      "graphics": "Gráficos",
+      "commands": "Comandos"
     },
     "shroudlink": {
       "open": "menus do shroudlink",
@@ -39,6 +76,11 @@
       "choose": "Escolher",
       "search": "Buscar",
       "gamepad": "Controle: LB / RB seções, A escolher, B voltar"
+    }
+  },
+  "shell": {
+    "sections": {
+      "commands": "Comandos"
     }
   },
   "mods": {
@@ -1258,6 +1300,15 @@
       "game_fsr3": "o FSR 3 do próprio jogo",
       "upscale_why": "{upscaler} não está rodando: {why}",
       "upscale_restart": "Reinicie o jogo para usar o {upscaler}"
+    }
+  },
+  "conflictspage": {
+    "before_kiln": "Valor de antes do Kiln",
+    "unnamed_key": "Entrada sem nome de {map}",
+    "unattributed": {
+      "shroudforge": "A passagem na inicialização de um mod do ShroudForge (o Kiln não conseguiu saber qual)",
+      "eml": "A passagem na inicialização de um mod do EML (o Kiln não conseguiu saber qual)",
+      "loader": "A passagem na inicialização de um mod do {loader} (o Kiln não conseguiu saber qual)"
     }
   }
 }

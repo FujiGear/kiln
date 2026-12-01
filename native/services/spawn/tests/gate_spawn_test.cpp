@@ -45,6 +45,8 @@
 
 #include <unistd.h>
 
+#include "host/fake_pickup_types.h"
+
 // the test's own names (spawn.cpp's anonymous namespace is this file's too)
 namespace gst {
 int failures = 0, passes = 0;
@@ -78,8 +80,14 @@ bool world_ready() { return true; }
 bool world_from_core() { return true; }
 int64_t ecs_now() { return 1000000000000ll; }
 int64_t tick_period() { return 16666667; }
-uint32_t create(const Guid&, const SpawnComponent*, size_t, unsigned long* fault) {
+std::vector<std::pair<uint32_t, std::vector<uint8_t>>> g_created;  // the last create's components (hash, bytes)
+uint32_t create(const Guid&, const SpawnComponent* comps, size_t n, unsigned long* fault) {
     *fault = 0;
+    g_created.clear();
+    for (size_t i = 0; i < n; ++i) {
+        const auto* b = static_cast<const uint8_t*>(comps[i].data);
+        g_created.push_back({comps[i].hash, std::vector<uint8_t>(b, b + comps[i].size)});
+    }
     return ++g_next_entity;
 }
 bool destroy(uint32_t, unsigned long* fault) {
@@ -176,10 +184,12 @@ KilnResult KILN_CALL a_sub_tick(KilnOwner, int32_t, KilnTickFn, void*, KilnHandl
 KilnResult KILN_CALL a_sub_log(KilnOwner, KilnLogLineFn, void*, KilnHandle* h) { return *h = 1, KILN_OK; }
 KilnResult KILN_CALL a_sub_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle* h) { return *h = 1, KILN_OK; }
 bool KILN_CALL a_on_tick() { return true; }
+bool g_types_up = true;  // kiln.types (the fake: fake_pickup_types::g_build picks the build)
 const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     const std::string s(n.ptr, n.len);
     if (s == KILN_WORLDSTATE_INTERNAL_SERVICE) return g_hub_up ? &kHub : nullptr;
     if (s == KILN_GATE_INTERNAL_SERVICE) return &kGate;
+    if (s == KILN_TYPES_SERVICE && g_types_up) return fake_pickup_types::types();
     return nullptr;
 }
 KilnResult KILN_CALL a_register(KilnOwner, KilnStr, const void*) { return KILN_OK; }
@@ -326,6 +336,55 @@ void test_ownerless_old_calls() {
           "spawn_by names its caller");
 }
 
+// Server 27054986 spawns a loose item with keen::ecs::DynamicRuntimePickupItem { PickupItemData data } (8 bytes:
+// itemId, level u8, rarity, pickupAmount u16); keen::ecs::PickupItem lost its itemId there and the engine refuses a spawn
+// naming it. 26430253 / client 26430625 take PickupItem (28 bytes). kiln.spawn builds the build's own from kiln.types.
+const std::vector<uint8_t>* pickup_component(uint32_t hash) {
+    for (const auto& [h, b] : kspawn::game::g_created)
+        if (h == hash) return &b;
+    return nullptr;
+}
+void test_item_pickup_per_build() {
+    KilnEntity e = 0;
+    // the generic pickup template the game's spawnPickupItem uses (and kiln.spawn's spawn_item)
+    kspawn::TemplateRow generic;
+    kspawn::Guid::parse("a56d2777-daf1-4164-90d4-b7b12749c723", &generic.guid);
+    generic.name = "Base_LootPickup_Generic_Gravity";
+    generic.flags_known = true, generic.transform = true;
+    g_engine.push_back(generic);
+    g_engine_ms = 0;
+    catalog::merge_engine(g_engine);
+    fake_pickup_types::g_build = &fake_pickup_types::kNew;
+    resolve_pickup();
+    g_log.clear();
+    const KilnResult rc_new = t_spawn_item(722268629, 5, KilnVec3{1, 2, 3}, 300, 0, KilnStr{"", 0}, KilnStr{"", 0}, &e);
+    check(rc_new == KILN_OK && e, "27054986: spawn_item runs (" + std::to_string(rc_new) + (g_log.empty() ? "" : ": " + g_log.back()) + ")");
+    const auto* dyn = pickup_component(0xc6bfba33u);
+    const uint8_t want_new[8] = {0xd5, 0xf1, 0x0c, 0x2b, 0xff, 0, 5, 0};  // itemId 722268629, level 300 -> 255 (u8), amount 5
+    check(dyn && dyn->size() == 8 && std::memcmp(dyn->data(), want_new, 8) == 0 && !pickup_component(0x08775a90u),
+          "27054986: the pickup is DynamicRuntimePickupItem { itemId, level clamped to its u8, rarity 0, amount }, never PickupItem");
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+    resolve_pickup();
+    check(t_spawn_item(722268629, 5, KilnVec3{1, 2, 3}, 3, 0, KilnStr{"", 0}, KilnStr{"", 0}, &e) == KILN_OK && e,
+          "26430253: spawn_item runs");
+    const auto* old = pickup_component(0x08775a90u);
+    uint8_t want_old[28] = {};
+    const uint32_t id = 722268629, lvl = 3;
+    const uint16_t amt = 5;
+    std::memcpy(want_old, &id, 4), std::memcpy(want_old + 20, &lvl, 4), std::memcpy(want_old + 26, &amt, 2);
+    check(old && old->size() == 28 && std::memcmp(old->data(), want_old, 28) == 0,
+          "26430253 / client 26430625: the pickup is PickupItem (28 bytes: itemId +0, level u32 +20, amount +26)");
+    g_types_up = false;
+    resolve_pickup();
+    kspawn::game::g_created.clear();
+    check(t_spawn_item(722268629, 5, KilnVec3{1, 2, 3}, 3, 0, KilnStr{"", 0}, KilnStr{"", 0}, &e) == KILN_ERR_UNAVAILABLE &&
+              kspawn::game::g_created.empty(),
+          "without kiln.types no item pickup is spawned (nothing compiled in to guess with)");
+    g_types_up = true;
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+    resolve_pickup();
+}
+
 }  // namespace gst
 
 int main() {
@@ -347,6 +406,7 @@ int main() {
     g_world_running = true;
     test_turn_never_reads_the_engine();
     test_ownerless_old_calls();
+    test_item_pickup_per_build();
     tracker::flush(2000);
     std::error_code ec;
     std::filesystem::remove_all(g_data_dir, ec);

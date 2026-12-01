@@ -13,19 +13,37 @@
 // not re-entered and its thread flag survives an exception; a fault stays off under a concurrent status.
 namespace estest {
 
-constexpr const char* kMeasured = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+constexpr const char* kMeasured = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";     // 26430625
+constexpr const char* kMeasuredNew = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";  // 27054636
 constexpr const char* kRow = "ui.entity_screens";
 constexpr const char* kMergeLabel = "ui.entity_screens/PlayerUiMerge";
-constexpr uint32_t kTargetAt = 0x2c50, kWorkshopAt = 0x2e48, kHudAt = 0x1cd8, kEntityAt = 0x18;
+constexpr uint32_t kTargetAt = 0x2c50, kWorkshopAt = 0x2e48, kHudAt = 0x1cd8;
+uint32_t kEntityAt = 0x18;  // play.entity: +0x18 on client 26430625, +0x20 on 27054636 (es_builds sets it)
 constexpr uint8_t kInGame = 1, kStation = 25, kNpc = 27, kNoUi = 51;
 constexpr uint32_t kLocal = 77, kOther = 901;
 constexpr uint32_t kNpcWorkshop = 0x4da88f73, kStationWorkshop = 0x11;
 constexpr uint32_t NPC = KILN_UI_ENTITY_SCREEN_NPC_CRAFTING, STATION = KILN_UI_ENTITY_SCREEN_STATION_CRAFTING;
 
 alignas(16) uint8_t merge_code[16], setter_code[16];  // the hook site's and the setter's stand-ins
-alignas(16) uint8_t play_mem[0x3000], other_mem[0x3000];  // the local player's play data, another entity's
+alignas(16) uint8_t play_mem[0x4000], other_mem[0x4000];  // the local player's play data, another entity's
+// v2 (0.2.0-dev.32.3): the play data's model list, the player's base byte and factory row, the altar bytes; the game's
+// update rebuilds them from these sets (only with v2_world on: the v1 tests keep their world)
+constexpr uint32_t kModelsAt = 0x3060, kCountAt = 0x3068, kStride = 0x8f70, kRowAt = 0x2cc0, kBaseAt = 0x83c,
+                   kLevelAt = 0x2cac, kAltarBaseAt = 0x2c68;
+constexpr uint8_t kChestHud = 22, kFactoryHud = 28, kAltarHud = 12;
+alignas(16) uint8_t models_mem[4 * kStride];
+bool v2_world = false;
+std::set<uint32_t> inventories;      // entities whose inventory the client has (the player's model, a target's)
+std::set<uint32_t> station_rows;     // stations with a factory row the client finds (in the player's base)
+std::set<uint32_t> altars;           // entities with altar data (ClientBaseIdComponent, level)
+bool in_base = true;                 // the local player stands in a base
 std::string image_sha;
 std::set<std::string> open;
+// sigdb::qualified as the core answers it over client.d/ui-entity-screens.json's data (sigdb_problem_test.cpp tests the
+// core's): each feature's measured builds, each with its own values (play.entity +0x20, base_valid +0x844 and the
+// altar level +0x2cb0 on 27054636); ui.entity_screens.view_item names only 26430625 (27054636 has no
+// ClientInteractionLock).
+bool fake_qualified(const char* f, std::string* why);
 bool ticks_ok = true;
 int tick_subscriptions = 0;
 void (*tick_fn)(uint64_t, void*) = nullptr;
@@ -83,6 +101,27 @@ void update(uint8_t* p = play_mem, uint32_t entity = kLocal) {
         if (it != world.end() && it->second) put32(p, kWorkshopAt, it->second);
     }
     if (p[kHudAt] == kInGame || (t && !world.count(t))) put32(p, kTargetAt, 0);  // the target kept while it matters
+    if (v2_world && p == play_mem) {  // what player_ui hydrates after the merge point (client 26430625)
+        const uint32_t tt = get32(p, kTargetAt);
+        p[kBaseAt] = in_base ? 1 : 0;
+        uint64_t row = in_base && tt && station_rows.count(tt) ? 0xBEEF0 : 0;
+        std::memcpy(p + kRowAt, &row, 8);
+        p[kLevelAt] = p[kAltarBaseAt] = tt && altars.count(tt) ? 1 : 0;
+        uint64_t n = 0;
+        auto add = [&](uint32_t id) { std::memcpy(models_mem + n++ * kStride, &id, 4); };
+        if (inventories.count(entity)) add(entity);
+        if (tt && inventories.count(tt)) add(tt);
+        const uintptr_t list = addr(models_mem);
+        std::memcpy(p + kModelsAt, &list, 8);
+        std::memcpy(p + kCountAt, &n, 8);
+    }
+}
+bool model_of(uint32_t id) {
+    uint64_t n = 0;
+    std::memcpy(&n, play_mem + kCountAt, 8);
+    for (uint64_t i = 0; i < n; ++i)
+        if (get32(models_mem, static_cast<uint32_t>(i * kStride)) == id) return true;
+    return false;
 }
 void tick() {
     if (tick_fn) tick_fn(++ui_frames, tick_user);
@@ -91,6 +130,14 @@ void tick() {
 void ui_frame() {
     uint8_t& hud = play_mem[kHudAt];
     if ((hud == kNpc || hud == kStation) && (!get32(play_mem, kTargetAt) || !get32(play_mem, kWorkshopAt))) hud = kInGame;
+    if (v2_world) {
+        const uint32_t t = get32(play_mem, kTargetAt);
+        // ChestWindow: either model missing -> toggleHudScreen(1); mode 2 without a row draws nothing and stays up
+        if ((hud == kChestHud || hud == kFactoryHud) && (!model_of(t) || !model_of(get32(play_mem, kEntityAt))))
+            hud = kInGame;
+        // the altar UI: no level or no base data -> toggleHudScreen(1)
+        if (hud == kAltarHud && (!play_mem[kLevelAt] || !play_mem[kAltarBaseAt])) hud = kInGame;
+    }
     tick();
 }
 void step() {  // a game frame: the client world's update, then the UI frame
@@ -143,6 +190,45 @@ bool ended(uint64_t id, uint32_t status, uint32_t why = KILN_UI_ENTITY_SCREEN_WH
     return g && results_of(id) == 1 && g->r.status == status && g->r.why == why && g->r.size == sizeof g->r;
 }
 
+bool fake_qualified(const char* f, std::string* why) {
+    using Table = std::map<std::string, int64_t>;
+    const std::string feature = f;
+    const bool now = image_sha == kMeasuredNew;
+    std::vector<std::string> builds = {kMeasured, kMeasuredNew};
+    Table want;
+    if (feature == "ui.entity_screens")
+        want = {{"ui/entity_screens.target", 0x2c50}, {"ui/entity_screens.workshop", 0x2e48},
+                {"ui/entity_screens.hud", 0x1cd8}, {"ui/entity_screens.entity", now ? 0x20 : 0x18}};
+    else if (feature == "ui.entity_screens.chest")
+        want = {{"ui/entity_chest.target", 0x2c50}, {"ui/entity_chest.models", 0x3060}, {"ui/entity_chest.count", 0x3068},
+                {"ui/entity_chest.stride", 0x8f70}, {"ui/entity_chest.entity", now ? 0x20 : 0x18}};
+    else if (feature == "ui.entity_screens.factory")
+        want = {{"ui/entity_factory.row", 0x2cc0}, {"ui/entity_factory.base_valid", now ? 0x844 : 0x83c}};
+    else if (feature == "ui.entity_screens.altar")
+        want = {{"ui/entity_altar.hud", 0x1cd8}, {"ui/entity_altar.level", now ? 0x2cb0 : 0x2cac},
+                {"ui/entity_altar.base", 0x2c68}};
+    else if (feature == "ui.entity_screens.view_item")
+        builds = {kMeasured};
+    else if (feature != "ui.entity_screens.view")
+        return *why = feature + " names no build it was measured on", false;
+    if (std::find(builds.begin(), builds.end(), image_sha) == builds.end())
+        return *why = feature + (builds.size() > 1 ? " is measured on game builds 26430625, 27054636 only; this game is "
+                                                     "another build"
+                                                   : " is measured on game build 26430625 only; this game is another build"),
+               false;
+    for (const auto& [n, v] : want) {
+        const auto it = fake::constants.find(n);
+        if (it == fake::constants.end()) return *why = n + " did not resolve", false;
+        if (it->second != v) {
+            char text[96];
+            std::snprintf(text, sizeof text, " is %#llx, not the %#llx measured on this build",
+                          static_cast<unsigned long long>(it->second), static_cast<unsigned long long>(v));
+            return *why = n + text, false;
+        }
+    }
+    return true;
+}
+
 void setup() {
     fake::reset();
     entity_screens_reset_for_tests();
@@ -151,6 +237,7 @@ void setup() {
     std::memset(play_mem, 0, sizeof play_mem);
     std::memset(other_mem, 0, sizeof other_mem);
     play_mem[kHudAt] = kInGame;
+    kEntityAt = 0x18;
     put32(play_mem, kEntityAt, kLocal);  // after its first update
     other_mem[kHudAt] = kInGame;
     put32(other_mem, kEntityAt, kOther);
@@ -177,6 +264,7 @@ void setup() {
     if (!write_before) write_before = e.write;
     e.feature_open = [](const char* n) { return open.count(n) != 0; };
     e.image_is = [](const char* sha) { return sha && image_sha == sha; };
+    e.qualified = [](const char* f, std::string* why) { return fake_qualified(f, why); };
     e.subscribe_ui_tick = [](void (*fn)(uint64_t, void*), void* user) {
         ++tick_subscriptions;
         if (!ticks_ok) return false;
@@ -870,6 +958,689 @@ void es_delivery() {
               static_cast<unsigned long long>(g.r.id));
 }
 
+
+// ---- v2 (0.2.0-dev.32.3): a chest, a factory or a Flame Altar, after the server's yes --------------------------------
+constexpr uint32_t CHEST = KILN_UI_ENTITY_SCREEN_STORAGE_CHEST, FACTORY = KILN_UI_ENTITY_SCREEN_FACTORY,
+                   ALTAR = KILN_UI_ENTITY_SCREEN_FLAME_ALTAR;
+constexpr uint32_t kChest = 800, kStationE = 810, kAltar = 820, kNoInv = 830;
+struct Asked {
+    uint64_t id;
+    uint32_t target, screen;
+};
+std::vector<Asked> asked_server;
+uint32_t link_sends = 1;                       // the link's answer to the question (0: no server to ask)
+std::function<void(const Asked&)> on_asked;    // e.g. a host answering inside the question
+uint32_t KILN_CALL fake_ask(uint64_t id, KilnEntity target, uint32_t screen, void*) {
+    asked_server.push_back({id, target, screen});
+    if (on_asked) on_asked(asked_server.back());
+    return link_sends;
+}
+// The client world's replicated view of the press rules (review-es2): ClientInteractionOffer {isOffered +8},
+// ClientInteractionLock {itemUsed +0}, the InteractionLock template {requiredItem +0x10, requiredPermission +0x14},
+// BasicPlayerInfos and the game's PlayerPermissions (the local player's permission bits).
+constexpr uint32_t kClientOfferHash = 0x8598ad86u, kClientLockHash = 0xf4158d17u, kLockHash = 0xfba1f222u;
+alignas(16) uint8_t client_world_obj[16], view_perms_code[16];
+std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> view_comps, view_templates;
+std::vector<uint8_t> client_infos(16 * 0xa0);
+uint8_t local_perms = 0xff;
+bool perms_faults = false;
+struct PermsCall {
+    uint32_t id;
+    uintptr_t infos;
+};
+std::vector<PermsCall> perms_calls;
+uint8_t* view_comp(uint32_t hash, uint32_t e, size_t n) {
+    auto& v = view_comps[{hash, e}];
+    v.assign(n, 0);
+    return v.data();
+}
+uint8_t* view_lock(uint32_t e) {  // the InteractionLock template of e
+    auto& v = view_templates[{kLockHash, e}];
+    v.assign(0x100, 0);
+    return v.data();
+}
+
+void setup2(bool linked = true) {
+    setup();
+    v2_world = true;
+    std::memset(models_mem, 0, sizeof models_mem);
+    inventories = {kLocal, kChest, kStationE};
+    station_rows = {kStationE};
+    altars = {kAltar};
+    in_base = true;
+    for (uint32_t e : {kChest, kStationE, kAltar, kNoInv}) world[e] = 0;
+    open.insert({"ui.entity_screens.chest", "ui.entity_screens.factory", "ui.entity_screens.altar"});
+    for (const auto& [n, v] : std::initializer_list<std::pair<const char*, int64_t>>{
+             {"ui/entity_chest.target", 0x2c50}, {"ui/entity_chest.models", kModelsAt}, {"ui/entity_chest.count", kCountAt},
+             {"ui/entity_chest.stride", kStride}, {"ui/entity_chest.entity", 0x18}, {"ui/entity_factory.row", kRowAt},
+             {"ui/entity_factory.base_valid", kBaseAt}, {"ui/entity_altar.hud", 0x1cd8},
+             {"ui/entity_altar.level", kLevelAt}, {"ui/entity_altar.base", kAltarBaseAt}})
+        fake::constants[n] = v;
+    for (const auto& [n, v] : std::initializer_list<std::pair<const char*, uintptr_t>>{
+             {"ui/EntityChestWindow", 0x1010}, {"ui/EntityChestCasesCallee", 0x1010}, {"ui/EntityChestRefusal", 0x1011},
+             {"ui/EntityChestModelsExit", 0x1011}, {"ui/EntityFactorySilent", 0x1020}, {"ui/EntityFactoryRowExit", 0x1020},
+             {"ui/EntityAltarRefusal", 0x1040}, {"ui/EntityAltarGateExit", 0x1040}})
+        fake::symbols[n] = v;
+    open.insert({"ui.entity_screens.view", "ui.entity_screens.view_item"});
+    fake::symbols["ui/EntityViewPermissions"] = addr(view_perms_code);
+    fake::symbols["ui/EntityViewPermissionsCall"] = addr(view_perms_code);
+    view_comps.clear();
+    view_templates.clear();
+    for (uint32_t e : {kChest, kStationE, kAltar, kNoInv}) view_comp(kClientOfferHash, e, 12)[8] = 1;  // offered
+    local_perms = 0xff;
+    perms_faults = false;
+    perms_calls.clear();
+    Env& ev = env();
+    ev.client_world = []() -> uintptr_t { return addr(client_world_obj); };
+    ev.component = [](uintptr_t w, uint32_t hash, uint32_t e) -> uintptr_t {
+        auto it = view_comps.find({hash, e});
+        return w == addr(client_world_obj) && it != view_comps.end() ? addr(it->second.data()) : 0;
+    };
+    ev.template_component = [](uintptr_t w, uint32_t hash, uint32_t e) -> uintptr_t {
+        auto it = view_templates.find({hash, e});
+        return w == addr(client_world_obj) && it != view_templates.end() ? addr(it->second.data()) : 0;
+    };
+    ev.singleton = [](uintptr_t w, const char* name) -> uintptr_t {
+        return w == addr(client_world_obj) && std::string(name) == "BasicPlayerInfos" ? addr(client_infos.data()) : 0;
+    };
+    ev.call_permissions = [](uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) {
+        perms_calls.push_back({id, infos});
+        if (fn != addr(view_perms_code) || perms_faults) return false;
+        *out = id == kLocal && infos == addr(client_infos.data()) ? local_perms : 0;
+        return true;
+    };
+    asked_server.clear();
+    link_sends = 1;
+    on_asked = nullptr;
+    env().call_entity_screen_ask = [](KilnUiEntityScreenAskFn fn, uint64_t id, uint32_t target, uint32_t screen,
+                                      void* user, uint32_t* sent) {
+        *sent = fn(id, target, screen, user);
+        return true;
+    };
+    if (linked) T()->link(&fake_ask, nullptr);
+    update();  // the play data as the game keeps it between updates (its base byte, models, rows)
+}
+// The head's question goes out on the next UI tick; answer it (why) and run frames until it ends or `n` frames.
+void answer_head(uint32_t why, const char* reason = nullptr) {
+    const Asked a = asked_server.back();
+    T()->answer(a.id, why, reason);
+}
+
+void es2_table_and_kinds() {
+    setup2();
+    CHECK(T()->header.version == 2 && T()->header.size == sizeof(KilnUiEntityScreensApi) && sizeof(KilnUiEntityScreensApi) == 48 &&
+              T()->link && T()->answer,
+          "entity screens v2: version 2, 48 bytes, link and answer appended");
+    prepared();
+    CHECK(status_now().screens == ((1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR)),
+          "entity screens v2: every kind resolved -> screens has bits 1..5 (%#x)", status_now().screens);
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        uint32_t want;
+    };
+    const uint32_t v1 = (1u << NPC) | (1u << STATION);
+    const Case cases[] = {
+        {"no chest feature", [] { open.erase("ui.entity_screens.chest"); }, v1 | (1u << ALTAR)},
+        {"no factory feature", [] { open.erase("ui.entity_screens.factory"); }, v1 | (1u << CHEST) | (1u << ALTAR)},
+        {"no altar feature", [] { open.erase("ui.entity_screens.altar"); }, v1 | (1u << CHEST) | (1u << FACTORY)},
+        {"a chest field not measured", [] { fake::constants["ui/entity_chest.stride"] = 0x8f78; }, v1 | (1u << ALTAR)},
+        {"the factory row missing", [] { fake::constants.erase("ui/entity_factory.row"); }, v1 | (1u << CHEST) | (1u << ALTAR)},
+        {"the altar's twins disagree", [] { fake::symbols["ui/EntityAltarGateExit"] = 0x9999; },
+         v1 | (1u << CHEST) | (1u << FACTORY)},
+        {"the chest's target field not v1's", [] { fake::constants["ui/entity_chest.target"] = 0x2c58; }, v1 | (1u << ALTAR)},
+        // review-es2: no client view of the press rules, no v2 kind (never an open the client cannot check itself)
+        {"no client view feature", [] { open.erase("ui.entity_screens.view"); }, v1},
+        {"the client view's twins disagree", [] { fake::symbols["ui/EntityViewPermissionsCall"] = 0x9998; }, v1},
+        {"no client world reader", [] { env().component = nullptr; }, v1},
+    };
+    for (const auto& c : cases) {
+        setup2();
+        c.make();
+        prepared();
+        uint64_t id = 9;
+        const uint32_t off = (c.want & (1u << CHEST)) == 0 ? CHEST : (c.want & (1u << FACTORY)) == 0 ? FACTORY : ALTAR;
+        const KilnResult rc = ask_rc(fake::owner("mod:kinds"), kChest, off, &id);
+        CHECK(status_now().screens == c.want && rc == KILN_ERR_UNAVAILABLE && id == 0 && fake::logged("not available") >= 1,
+              "entity screens v2: %s -> only that kind off (%#x), a request for it UNAVAILABLE, kiln.log says why", c.name,
+              status_now().screens);
+    }
+}
+
+void es2_server_missing() {
+    setup2(false);  // no link
+    prepared();
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) && writes.empty() &&
+              setter_calls.empty() && std::strstr(result_of(a)->reason.c_str(), "server"),
+          "entity screens v2: no link -> SERVER_MISSING, never a client-only open (nothing written)");
+    setup2();
+    prepared();
+    link_sends = 0;  // the link has no server to ask (an old or vanilla server)
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(asked_server.size() == 1 && ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) &&
+              writes.empty() && setter_calls.empty(),
+          "entity screens v2: a link without a server -> SERVER_MISSING, nothing written");
+    setup2();
+    prepared();
+    T()->link(nullptr, nullptr);  // removed
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    for (int i = 0; i < 2; ++i) step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) && asked_server.empty(),
+          "entity screens v2: a removed link -> SERVER_MISSING");
+    setup2();
+    prepared();
+    env().call_entity_screen_ask = [](KilnUiEntityScreenAskFn, uint64_t, uint32_t, uint32_t, void*, uint32_t*) { return false; };
+    const uint64_t d = ask(fake::owner("mod:v2"), kChest, CHEST);
+    for (int i = 0; i < 2; ++i) step();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING) &&
+              fake::logged("link to the server faulted") >= 1 && writes.empty(),
+          "entity screens v2: a faulting link -> SERVER_MISSING, kiln.log says so");
+}
+
+void es2_server_refusals() {
+    const uint32_t whys[] = {KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, KILN_UI_ENTITY_SCREEN_WHY_LOCKED,
+                             KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION, KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR,
+                             KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED};
+    for (uint32_t why : whys) {
+        setup2();
+        prepared();
+        const uint64_t a = ask(fake::owner("mod:refused"), kChest, CHEST);
+        update();  // nothing asked of the game before the server's answer
+        CHECK(writes.empty() && setter_calls.empty(), "entity screens v2: the game is not asked before the server");
+        ui_frame();
+        CHECK(asked_server.size() == 1 && asked_server[0].id == a && asked_server[0].target == kChest &&
+                  asked_server[0].screen == CHEST,
+              "entity screens v2: the question goes to the server on the UI tick (id, target, kind)");
+        CHECK(T()->answer(a, why, "the server's words") == KILN_OK, "entity screens v2: answer -> OK");
+        for (int i = 0; i < 3; ++i) step();
+        CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, why) && result_of(a)->reason == "the server's words" &&
+                  writes.empty() && setter_calls.empty(),
+              "entity screens v2: the server's refusal %u ends it NOT_OPENED with its words, nothing written", why);
+        CHECK(T()->answer(a, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr) == KILN_ERR_NOT_FOUND,
+              "entity screens v2: a late answer -> NOT_FOUND");
+    }
+    setup2();
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    CHECK(T()->answer(b, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr) == KILN_ERR_NOT_FOUND,
+          "entity screens v2: an answer before the question -> NOT_FOUND");
+    step();
+    CHECK(T()->answer(b, KILN_UI_ENTITY_SCREEN_WHY_TARGET_GONE, nullptr) == KILN_OK &&
+              T()->answer(0, 0, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "entity screens v2: answer(0) -> INVALID_ARGUMENT");
+    step();
+    step();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              !result_of(b)->reason.empty(),
+          "entity screens v2: a refusal the server cannot send (a v1 reason) is its generic NOT_CONFIRMED");
+    setup2();
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_SERVER_FRAMES + 2; ++i) step();
+    CHECK(asked_server.size() == 1 && ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              std::strstr(result_of(c)->reason.c_str(), "did not answer") && writes.empty(),
+          "entity screens v2: no answer in %u UI frames -> NOT_CONFIRMED", KILN_UI_ENTITY_SCREENS_SERVER_FRAMES);
+}
+
+// The server says yes; the next update asks the game; a frame; the update after looks; a frame delivers.
+void yes_and_open() {
+    ui_frame();  // the question
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();    // asked
+    ui_frame();
+    update();    // looked
+    ui_frame();  // delivered
+}
+
+void es2_chest() {
+    setup2();
+    prepared();
+    put32(play_mem, kWorkshopAt, 0x5555);
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+    yes_and_open();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && setter_calls[0].screen == kChestHud &&
+              writes.size() == 2 && writes[0].at == kWorkshopAt && writes[1].at == kTargetAt && writes[1].value == kChest &&
+              play_mem[kHudAt] == kChestHud,
+          "entity screens v2 chest: after the yes, the seam asks for 22 and the look sees both models: OPENED");
+    // the entity's inventory is not in this client's world: the game closes the screen
+    setup2();
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:v2"), kNoInv, CHEST);
+    yes_and_open();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_INVENTORY) && play_mem[kHudAt] == kInGame,
+          "entity screens v2 chest: no model of the entity -> NO_INVENTORY (the game went back to its HUD)");
+    // the player's own model missing: the same
+    setup2();
+    inventories.erase(kLocal);
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    yes_and_open();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NO_INVENTORY),
+          "entity screens v2 chest: no model of the player -> NO_INVENTORY");
+    // gone from the client's world before the look
+    setup2();
+    prepared();
+    const uint64_t d = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    world.erase(kChest);  // gone from the client's world between the server's yes and the game's update
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_TARGET_GONE),
+          "entity screens v2 chest: the entity gone before the game drew -> TARGET_GONE");
+    // another screen took the HUD
+    setup2();
+    prepared();
+    const uint64_t e = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    play_mem[kHudAt] = 9;  // the player opened the backpack
+    update();
+    ui_frame();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_REPLACED),
+          "entity screens v2 chest: another screen before the look -> REPLACED");
+}
+
+void es2_factory() {
+    setup2();
+    prepared();
+    const uint64_t a = ask(fake::owner("mod:v2"), kStationE, FACTORY);
+    yes_and_open();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && setter_calls[0].screen == kFactoryHud,
+          "entity screens v2 factory: in the station's base, its row and both models: OPENED");
+    // no base: refused before the game is asked
+    setup2();
+    in_base = false;
+    prepared();
+    update();  // the base byte as the game keeps it: the player left the base
+    const uint64_t b = ask(fake::owner("mod:v2"), kStationE, FACTORY);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_STATION_BASE) && writes.empty() &&
+              setter_calls.empty(),
+          "entity screens v2 factory: the player in no base -> NOT_IN_STATION_BASE before asking the game");
+    // in another base (no row): the game leaves HUD 28 up empty; Kiln puts the HUD back
+    setup2();
+    station_rows.clear();
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:v2"), kStationE, FACTORY);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    CHECK(play_mem[kHudAt] == kFactoryHud, "entity screens v2 factory: without a row the game leaves HUD 28 up");
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_STATION_BASE) &&
+              setter_calls.size() == 2 && setter_calls[1].screen == kInGame && setter_calls[1].play == addr(play_mem) &&
+              play_mem[kHudAt] == kInGame,
+          "entity screens v2 factory: no row at the look -> the setter with 1 (the game's back), NOT_IN_STATION_BASE");
+    // the revert's setter faulting turns it off
+    setup2();
+    station_rows.clear();
+    prepared();
+    const uint64_t d = ask(fake::owner("mod:v2"), kStationE, FACTORY);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    setter_faults = true;
+    update();
+    ui_frame();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_FAILED) && !entscreens::g_on.load() && status_now().available == 0,
+          "entity screens v2 factory: a faulting revert -> FAILED, off for the session");
+}
+
+void es2_altar() {
+    setup2();
+    prepared();
+    const uint64_t a = ask(fake::owner("mod:v2"), kAltar, ALTAR);
+    yes_and_open();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && setter_calls[0].screen == kAltarHud,
+          "entity screens v2 altar: HUD 12, the target, its level and base data: OPENED");
+    setup2();
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, ALTAR);
+    yes_and_open();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR) && play_mem[kHudAt] == kInGame,
+          "entity screens v2 altar: no altar data -> NOT_AN_ALTAR (the altar UI went back to the HUD)");
+}
+
+void es2_local_player_and_order() {
+    setup2();
+    prepared();
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST), b = ask(fake::owner("mod:v2"), 500, NPC);
+    ui_frame();
+    CHECK(asked_server.size() == 1 && asked_server[0].id == a, "entity screens v2: only the head asks the server");
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update(other_mem, kOther);
+    CHECK(writes.empty() && setter_calls.empty(),
+          "entity screens v2: after the yes, another entity's update is still never the one asked");
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED) && !result_of(b), "entity screens v2: first come first asked");
+    step();
+    update();
+    ui_frame();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2: the v1 request after it opens without the server");
+}
+
+void es2_hosted_cancel_world() {
+    // a host answers inside the question (its own server world, in process)
+    setup2();
+    prepared();
+    on_asked = [](const Asked& q) { T()->answer(q.id, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr); };
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2: a host's answer inside the question works");
+    on_asked = nullptr;
+    // cancelled while the server's answer waits: CANCELLED, a late answer finds nothing
+    setup2();
+    prepared();
+    const KilnOwner ob = fake::owner("mod:v2");
+    const uint64_t b = ask(ob, kChest, CHEST);
+    ui_frame();
+    CHECK(T()->cancel(ob, b) == KILN_OK, "entity screens v2: cancel while the server's answer waits -> OK");
+    CHECK(T()->answer(b, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr) == KILN_ERR_NOT_FOUND,
+          "entity screens v2: ... and the late answer -> NOT_FOUND");
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_CANCELLED) && writes.empty(), "entity screens v2: CANCELLED, nothing written");
+    // the world ends while the answer waits
+    setup2();
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    fake::client.session += 1;
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_WORLD_CHANGED) && writes.empty(),
+          "entity screens v2: a world change while the answer waits -> WORLD_CHANGED, nothing written");
+    // a revoked owner's request goes without a call
+    setup2();
+    prepared();
+    const KilnOwner gone = fake::owner("mod:gone2");
+    const uint64_t d = ask(gone, kChest, CHEST);
+    ui_frame();
+    fake::revoke(gone);
+    entity_screens_owner_retired(gone);
+    CHECK(T()->answer(d, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr) == KILN_ERR_NOT_FOUND,
+          "entity screens v2: a retired owner's request is gone (its answer finds nothing)");
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(!result_of(d) && writes.empty(), "entity screens v2: ... and it goes without a call");
+}
+
+// Review (review-es2): the server's yes is a snapshot of the server's state when it checked. It opens only while fresh:
+// within KILN_UI_ENTITY_SCREENS_YES_MS of the question; a later yes is dropped, never applied.
+void es2_yes_fresh() {
+    // a yes that arrives too late: dropped (NOT_CONFIRMED), the game never asked
+    setup2();
+    prepared();
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();  // the question
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS + 1;
+    T()->answer(a, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              std::strstr(result_of(a)->reason.c_str(), "late") && writes.empty() && setter_calls.empty(),
+          "entity screens v2: a yes later than %u ms after the question -> NOT_CONFIRMED, never applied (%s)",
+          KILN_UI_ENTITY_SCREENS_YES_MS, result_of(a) ? result_of(a)->reason.c_str() : "");
+    // a yes in time, but the game cannot open it before it goes stale (no HUD to open it in): dropped at the open
+    setup2();
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS / 2;
+    T()->answer(b, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    play_mem[kHudAt] = kNoUi;
+    update();
+    CHECK(writes.empty() && !result_of(b), "entity screens v2: a fresh yes waits for a HUD to open it in");
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS / 2 + 1;
+    play_mem[kHudAt] = kInGame;
+    update();
+    ui_frame();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              std::strstr(result_of(b)->reason.c_str(), "expired") && writes.empty() && setter_calls.empty(),
+          "entity screens v2: a yes older than %u ms at the open -> NOT_CONFIRMED, nothing written (%s)",
+          KILN_UI_ENTITY_SCREENS_YES_MS, result_of(b) ? result_of(b)->reason.c_str() : "");
+    // just in time: opens
+    setup2();
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS;
+    T()->answer(c, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2: a yes opened %u ms after the question opens",
+          KILN_UI_ENTITY_SCREENS_YES_MS);
+}
+
+// Review (review-es2): at the open the client checks the press rules it sees in its own replicated state too (the offer,
+// the lock's permission against the local player's permission bits, a required item not yet used): it opens only when
+// the server's yes and its own view agree. A disagreement waits (the client's view may lag the server's) within the
+// yes's time and the step's frames, then ends with the client's reason; nothing is written meanwhile.
+void es2_client_view() {
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        uint32_t why;
+    };
+    const Case cases[] = {
+        {"not offered now (this client's view)", [] { view_comps[{kClientOfferHash, kChest}][8] = 0; },
+         KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED},
+        {"no offer this client knows", [] { view_comps.erase({kClientOfferHash, kChest}); },
+         KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED},
+        {"a lock permission the local player lacks", [] { view_lock(kChest)[0x14] = 0x02; local_perms = 0x01; },
+         KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION},
+        {"a required item not used yet", [] { uint32_t i = 77; std::memcpy(view_lock(kChest) + 0x10, &i, 4);
+                                             view_comp(kClientLockHash, kChest, 1)[0] = 0; },
+         KILN_UI_ENTITY_SCREEN_WHY_LOCKED},
+        {"a required item, no lock state this client knows", [] { uint32_t i = 77;
+                                                                  std::memcpy(view_lock(kChest) + 0x10, &i, 4); },
+         KILN_UI_ENTITY_SCREEN_WHY_LOCKED},
+    };
+    for (const auto& c : cases) {
+        setup2();
+        prepared();
+        c.make();
+        const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+        ui_frame();
+        answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+        for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2 && !result_of(a); ++i) step();
+        CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, c.why) && writes.empty() && setter_calls.empty(),
+              "entity screens v2 client view: the server's yes but %s -> NOT_OPENED %u, nothing written (%u)", c.name,
+              c.why, result_of(a) ? result_of(a)->r.why : 0);
+    }
+    struct Pass {
+        const char* name;
+        std::function<void()> make;
+    };
+    const Pass passes_[] = {
+        {"a lock permission the local player has", [] { view_lock(kChest)[0x14] = 0x06; local_perms = 0x07; }},
+        {"a required item used", [] { uint32_t i = 77; std::memcpy(view_lock(kChest) + 0x10, &i, 4);
+                                      view_comp(kClientLockHash, kChest, 1)[0] = 1; }},
+        {"a lock without a permission or an item", [] { view_lock(kChest)[0x19] = 1; }},
+    };
+    for (const auto& p : passes_) {
+        setup2();
+        prepared();
+        p.make();
+        const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+        yes_and_open();
+        CHECK(ended(a, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2 client view: %s -> OPENED", p.name);
+    }
+    // the permission is the game's PlayerPermissions(the local player, this client's BasicPlayerInfos)
+    setup2();
+    prepared();
+    view_lock(kChest)[0x14] = 0x02;
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    yes_and_open();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED) && !perms_calls.empty() && perms_calls[0].id == kLocal &&
+              perms_calls[0].infos == addr(client_infos.data()),
+          "entity screens v2 client view: PlayerPermissions(the local player, the client's BasicPlayerInfos)");
+    // the client's view catches up within the wait: opens then
+    setup2();
+    prepared();
+    view_comps[{kClientOfferHash, kChest}][8] = 0;
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    CHECK(!result_of(c) && writes.empty(), "entity screens v2 client view: a disagreement waits, nothing written");
+    view_comps[{kClientOfferHash, kChest}][8] = 1;
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2 client view: the view agreeing later opens it");
+    // a faulting PlayerPermissions: FAILED, off for the session
+    setup2();
+    prepared();
+    view_lock(kChest)[0x14] = 0x02;
+    perms_faults = true;
+    const uint64_t d = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    update();
+    ui_frame();
+    CHECK(ended(d, KILN_UI_ENTITY_SCREEN_FAILED) && writes.empty() && !entscreens::g_on.load(),
+          "entity screens v2 client view: a faulting PlayerPermissions -> FAILED, off for the session");
+    // v1 kinds never read the view
+    setup2();
+    prepared();
+    view_comps.clear();
+    const uint64_t e = ask(fake::owner("mod:v2"), 500, NPC);
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(e, KILN_UI_ENTITY_SCREEN_OPENED) && perms_calls.empty(),
+          "entity screens v2 client view: an NPC's crafting screen (v1) does not read it");
+}
+
+// Client 27054636 (0.2.0-dev.32.6): measured too, with its own values (play.entity +0x20, the player's base byte +0x844,
+// the altar level +0x2cb0); each build takes only its own; no ClientInteractionLock there: a lock that needs an item
+// refuses without a lookup.
+void es_builds() {
+    setup2();
+    image_sha = kMeasuredNew;
+    fake::constants["ui/entity_screens.entity"] = 0x20;
+    fake::constants["ui/entity_chest.entity"] = 0x20;
+    fake::constants["ui/entity_factory.base_valid"] = 0x844;
+    fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    prepared();
+    CHECK(status_now().available == 1 &&
+              status_now().screens == ((1u << NPC) | (1u << STATION) | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR)),
+          "entity screens builds: client 27054636 with its own measured values: every kind (%#x '%s')",
+          status_now().screens, status_now().reason);
+    struct Case {
+        const char* name;
+        const char* constant;
+        int64_t other;  // 26430625's value
+        uint32_t want;
+    };
+    const uint32_t v1 = (1u << NPC) | (1u << STATION), all = v1 | (1u << CHEST) | (1u << FACTORY) | (1u << ALTAR);
+    const Case cases[] = {
+        {"27054636 with 26430625's chest entity field", "ui/entity_chest.entity", 0x18, all & ~((1u << CHEST) | (1u << FACTORY))},
+        {"27054636 with 26430625's base byte", "ui/entity_factory.base_valid", 0x83c, all & ~(1u << FACTORY)},
+        {"27054636 with 26430625's altar level", "ui/entity_altar.level", 0x2cac, all & ~(1u << ALTAR)},
+    };
+    for (const auto& c : cases) {
+        setup2();
+        image_sha = kMeasuredNew;
+        fake::constants["ui/entity_screens.entity"] = 0x20;
+        fake::constants["ui/entity_chest.entity"] = 0x20;
+        fake::constants["ui/entity_factory.base_valid"] = 0x844;
+        fake::constants["ui/entity_altar.level"] = 0x2cb0;
+        fake::constants[c.constant] = c.other;
+        prepared();
+        CHECK(status_now().screens == c.want, "entity screens builds: %s -> only that kind off (%#x)", c.name,
+              status_now().screens);
+    }
+    setup();
+    image_sha = kMeasuredNew;  // 26430625's play.entity on 27054636: v1 refuses, the row off
+    const KilnUiEntityScreenStatus s = status_now();
+    CHECK(s.available == 0 && std::strstr(s.reason, "ui/entity_screens.entity"),
+          "entity screens builds: 27054636 with 26430625's play.entity field -> unavailable ('%s')", s.reason);
+    setup();
+    image_sha = kMeasuredNew;
+    fake::constants["ui/entity_screens.entity"] = 0x20;
+    entity_screens_boot();
+    CHECK(fake::rows_off.empty(), "entity screens builds: at boot client 27054636 stays on");
+    // no ClientInteractionLock on 27054636: a lock that needs an item stays closed, and nothing looks it up
+    setup2();
+    image_sha = kMeasuredNew;
+    kEntityAt = 0x20;  // the fake game's play data in 27054636's layout
+    put32(play_mem, 0x18, 0);
+    put32(play_mem, kEntityAt, kLocal);
+    put32(other_mem, 0x18, 0);
+    put32(other_mem, kEntityAt, kOther);
+    fake::constants["ui/entity_screens.entity"] = 0x20;
+    fake::constants["ui/entity_chest.entity"] = 0x20;
+    fake::constants["ui/entity_factory.base_valid"] = 0x844;
+    fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    prepared();
+    uint32_t item = 77;
+    std::memcpy(view_lock(kChest) + 0x10, &item, 4);
+    view_comp(kClientLockHash, kChest, 1)[0] = 1;  // were it there: used
+    bool looked = false;
+    static bool* looked_at = nullptr;
+    looked_at = &looked;
+    const auto component_before = env().component;
+    static uintptr_t (*inner)(uintptr_t, uint32_t, uint32_t) = nullptr;
+    inner = component_before;
+    env().component = [](uintptr_t w, uint32_t hash, uint32_t e) -> uintptr_t {
+        if (hash == kClientLockHash) *looked_at = true;
+        return inner(w, hash, e);
+    };
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    answer_head(KILN_UI_ENTITY_SCREEN_WHY_NONE);
+    for (uint32_t i = 0; i < KILN_UI_ENTITY_SCREENS_FRAMES + 2 && !result_of(a); ++i) step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_LOCKED) && !looked && writes.empty() &&
+              setter_calls.empty() && fake::logged("no client state of a lock's item") >= 1,
+          "entity screens builds: on 27054636 a lock that needs an item stays closed (LOCKED), no ClientInteractionLock "
+          "lookup, nothing written (why %u, looked %d, logged %zu)", result_of(a) ? result_of(a)->r.why : 0, looked,
+          fake::logged("no client state of a lock's item"));
+    env().component = component_before;
+    // and a chest without such a lock opens there, read with 27054636's play.entity
+    setup2();
+    image_sha = kMeasuredNew;
+    kEntityAt = 0x20;
+    put32(play_mem, 0x18, 0);
+    put32(play_mem, kEntityAt, kLocal);
+    put32(other_mem, 0x18, 0);
+    put32(other_mem, kEntityAt, kOther);
+    fake::constants["ui/entity_screens.entity"] = 0x20;
+    fake::constants["ui/entity_chest.entity"] = 0x20;
+    fake::constants["ui/entity_factory.base_valid"] = 0x844;
+    fake::constants["ui/entity_altar.level"] = 0x2cb0;
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    yes_and_open();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_OPENED) && setter_calls.size() == 1 && setter_calls[0].screen == kChestHud &&
+              play_mem[kHudAt] == kChestHud,
+          "entity screens builds: on 27054636 a chest without an item lock opens after the yes (OPENED)");
+}
+
 }  // namespace estest
 
 static void native_entity_screens_tests() {
@@ -891,5 +1662,17 @@ static void native_entity_screens_tests() {
     estest::es_fault();
     estest::es_fault_status_race();
     estest::es_delivery();
+    estest::es2_table_and_kinds();
+    estest::es2_server_missing();
+    estest::es2_server_refusals();
+    estest::es2_chest();
+    estest::es2_factory();
+    estest::es2_altar();
+    estest::es2_local_player_and_order();
+    estest::es2_hosted_cancel_world();
+    estest::es2_yes_fresh();
+    estest::es2_client_view();
+    estest::es_builds();
+    estest::v2_world = false;
     if (estest::write_before) env().write = estest::write_before;  // the shared fake's write for the tests after these
 }

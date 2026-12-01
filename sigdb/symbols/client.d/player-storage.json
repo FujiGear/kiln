@@ -2,5 +2,19 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/player-storage.json",
-  "comment": "Hosted authority copy: all entry and layout patterns independently matched uniquely on client 26430625 (svn 1287369). See docs/re/player-storage.md."
+  "comment": "Hosted authority copy: all entry and layout patterns independently matched uniquely on client 26430625 (svn 1287369). See docs/re/player-storage.md.",
+  "symbols": {
+    "characters/Read": {
+      "find": [
+        {"pattern": "4C 89 4C 24 20 53 56 57 41 54 41 55"},
+        {"pattern": "4C 89 4C 24 20 53 56 57 41 54 41 55"}
+      ]
+    },
+    "items/GuardTargetSlotRead": {
+      "find": [
+        {"scope": {"symbol": "items/ClientInventoryTransfer", "size": 3072}, "pattern": "48 8B 56 {items/guard.pi.target_slot:d8} 4D 8B CC E8 ?? ?? ?? ?? 44 38 74 24 40 0F 85 ?? ?? ?? ?? 44"},
+        {"scope": {"symbol": "items/ClientInventoryTransfer", "size": 3072}, "pattern": "48 8B 56 {items/guard.pi.target_slot:d8} 4D 8B CC E8 ?? ?? ?? ?? 44 38 74 24 40 0F 85 ?? ?? ?? ?? 44 8B 44 24 48"}
+      ]
+    }
+  }
 }

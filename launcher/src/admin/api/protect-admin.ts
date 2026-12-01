@@ -221,6 +221,9 @@ export interface ZoneShown {
   shape?: "sphere" | "box";
   min?: AdminPos | null;
   max?: AdminPos | null;
+  /** a box's sides (full lengths: x east-west, y the height, z north-south; a base zone's: its box's); null for a
+   *  sphere (0.2.0-dev.32.3; absent on an older Kiln.Admin) */
+  size?: AdminPos | null;
   /** the zone is calm and calm works here now (false on a zone that is not calm) */
   calmActive?: boolean;
   /** why a calm zone's calmActive is false; null otherwise */

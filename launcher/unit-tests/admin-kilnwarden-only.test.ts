@@ -134,17 +134,26 @@ describe("no page reaches a Kilnwarden-only op around the gate", () => {
     expect(zones).toContain("const extended = useProtectFeatures();");
     expect(zones).toContain('kind={extended ? kind : "custom"} tiles={extended && tiles}');
     expect(zones).toContain("zoneEffectsOf(extended ? g : null)");
-    expect(zones).toContain("zoneArgs(form, extended, effects.list)");
+    expect(zones).toContain("zoneArgs(form, extended, effects.list, shapes)");
+    // the zone shapes (0.2.0-dev.32.3): the Sphere / Box tiles and the box editor only where `extended`
+    expect(zones).toContain("const shapes = zoneShapesOf(extended ? g : null);");
+    expect(zones).toContain("{extended ? (\n        <Field label={t(\"admin.zones.shape.label\")}>");
+    // (the box editor only where the server takes boxes too: elsewhere a box says it keeps its size, nothing to change)
+    expect(zones).toContain("{extended && boxes && f.shape === \"box\" && f.size ? (");
     // the map: the preset form, the kinds' colours and words, no radius to change on a base's zone
     const map = source("admin/map/MapView.tsx");
     expect(map).toContain("const zoneKinds = useProtectFeatures();");
     expect(map).toMatch(/form: zoneKinds\s*\? <ZonePresetForm /);
     expect(map).toContain(": <ZoneMapForm ");
-    expect(map).toContain("sub: zoneKinds ? zoneSummary(z) : t(\"admin.map.zoneSub\"");
-    expect(map).toContain("...(zoneKinds && z.base ? [] : [{ t: t(\"admin.map.changeRadius\")");
+    expect(map).toContain("sub: zoneKinds ? zoneSummary(z) : (isBox ? t(\"admin.map.zoneSubSize\"");
+    // a box's size is changed only on Kilnwarden; no radius change on a box anywhere (Kiln.Admin refuses it)
+    expect(map).toContain("...(isBox ? (zoneKinds && okSize(z.size) ? [{ t: t(\"admin.map.changeSize\"), keep: true, fn: () => sizeEdit(z, point) }] : []) : zoneKinds && z.base ? [] : [{ t: t(\"admin.map.changeRadius\")");
+    expect(map).toContain("if (!z || !zoneKinds || z.shape !== \"box\" || z.base) return;");
     // only those two mount the tiles; the tiles' PvP note asks the session for both of its ops
     const users = files.filter(([, text]) => /<ZoneKindTiles\b/.test(text)).map(([p]) => p).sort();
     expect(users).toEqual(["admin/map/MapView.tsx", "admin/pages/AdminZonesPage.tsx"]);
+    const shapeUsers = files.filter(([, text]) => /<(ZoneShapeTiles|BoxEditor)\b/.test(text)).map(([p]) => p).sort();
+    expect(shapeUsers).toEqual(["admin/map/MapView.tsx", "admin/pages/AdminZonesPage.tsx"]);
     const kinds = source("admin/pages/zones/ZoneKinds.tsx");
     expect(kinds).toContain('useHostOp("pvp_get")');
     expect(kinds).toContain('useHostOp("pvp_set")');

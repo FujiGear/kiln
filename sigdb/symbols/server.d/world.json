@@ -39,7 +39,21 @@
             "symbol": "world/RegisterProgram",
             "size": 1024
           },
-          "pattern": "48 69 D8 {world/programs.stride:d32} 33 D2 41 B8 {world/programs.stride:d32} 48 81 C3 {world/programs.table:d32} 48 03 DE"
+          "pattern": "48 69 D8 {world/programs.stride:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "world/RegisterProgram",
+            "size": 1024
+          },
+          "pattern": "48 81 C3 {world/programs.table:d32} 48 03 DE"
+        },
+        {
+          "scope": {
+            "symbol": "world/RegisterProgram",
+            "size": 1024
+          },
+          "pattern": "0F B7 86 ?? ?? ?? ?? 48 FF C3 49 81 C6 {world/programs.stride:d32} 48 3B D8 72"
         },
         {
           "scope": {
@@ -51,9 +65,9 @@
         {
           "scope": {
             "symbol": "world/RegisterProgram",
-            "size": 1024
+            "size": 1216
           },
-          "pattern": "0F B7 96 {world/programs.count:d32} 66 89 53 {world/entry.id:d8} F6 C1 08"
+          "pattern": "0F B7 96 {world/programs.count:d32} 66 89 53 {world/entry.id:d8}"
         }
       ]
     },

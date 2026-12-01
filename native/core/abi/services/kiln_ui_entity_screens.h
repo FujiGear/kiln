@@ -1,9 +1,24 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.entityscreens v1, client only, since 0.2.0-dev.32.2 (EMBER #14d). Opens one of the game's own screens about
+ * kiln.ui.entityscreens v2, client only, v1 since 0.2.0-dev.32.2, v2 since 0.2.0-dev.32.3 (EMBER #14d). Opens one of the game's own screens about
  * an entity for the local player, the screen the game opens itself when the player talks to that NPC or uses that
  * station: an NPC's crafting screen (KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) or a crafting station's
- * (KILN_UI_ENTITY_SCREEN_STATION_CRAFTING). The game draws it, with its look and input. No game pointer, function,
- * address or game value reaches the caller.
+ * (KILN_UI_ENTITY_SCREEN_STATION_CRAFTING); since v2 a storage chest (STORAGE_CHEST), a factory (FACTORY) or a Flame
+ * Altar (FLAME_ALTAR). The game draws it, with its look and input. No game pointer, function, address or game value
+ * reaches the caller.
+ *
+ * The v2 kinds open only after the server's yes. The server checks almost nothing per action on those screens (item
+ * moves, a factory's recipe, an altar's actions); its real gate is the interaction itself, which an open skips. So the
+ * server runs the game's own interaction checks for this player and entity first (kiln.ui.entitycheck: its target
+ * selection, the press's locks, the screen the press would open) and Kiln opens only on a yes. The question goes to the
+ * server through a link Kiln's managed side sets (link, answer): Kiln.Ui sends it on its network channel, or on a host
+ * asks its own server world. No link, or a server without that channel: NOT_OPENED with SERVER_MISSING, never a
+ * client-only open. A yes opens only within KILN_UI_ENTITY_SCREENS_YES_MS of the question, and only while the press
+ * rules this client sees itself agree (the entity offers an interaction, its lock's permission is in the local player's
+ * permission bits, a required item was used on the lock; sigdb feature ui.entity_screens.view, required by every v2
+ * kind): a disagreement waits within the step's frames, then ends with the client's reason. A factory opens only while
+ * the local player stands in a base (the game shows a station's production only from inside its base): else
+ * NOT_IN_STATION_BASE before the game is asked; in another base than the station's the game leaves its screen up empty,
+ * so Kiln puts the HUD back (the game's own back) and answers NOT_IN_STATION_BASE.
  *
  * The entity: an id of this client's world (on a host the same as the server world's), present there now, with a
  * crafting workshop (the game reads it from the entity itself). Kiln adds no distance limit: the game's own open path
@@ -19,8 +34,9 @@
  * frames. The screen stays the game's: the player's back, another screen or the entity leaving the client's world
  * closes it as usual.
  *
- * Availability (sigdb feature and capability row ui.entity_screens): the game client build Kiln measured this on
- * (client 26430625), every ui.entity_screens signature resolved, kiln.ui's UI tick, and the one hook kiln-core puts in
+ * Availability (sigdb feature and capability row ui.entity_screens): a game client build Kiln measured this on
+ * (clients 26430625 and 27054636; each with its own measured values, the sigdb qualification of ui.entity_screens and of
+ * each v2 kind), every ui.entity_screens signature resolved, kiln.ui's UI tick, and the one hook kiln-core puts in
  * at the first status() or request() (a point inside the game's player-UI update). Anything else: status() says
  * available 0 and why, request() answers UNAVAILABLE. A fault of the game's code that Kiln calls or writes turns it off
  * for the session: every open request finishes FAILED. done() is called once per request, on the game's main thread
@@ -34,15 +50,21 @@
 extern "C" {
 #endif
 #define KILN_UI_ENTITY_SCREENS_SERVICE "kiln.ui.entityscreens"
-#define KILN_UI_ENTITY_SCREENS_VERSION 1u
+#define KILN_UI_ENTITY_SCREENS_VERSION 2u
 
 #define KILN_UI_ENTITY_SCREENS_WAITING 16u  /* requests open at once (asked or waiting), process-wide */
 #define KILN_UI_ENTITY_SCREENS_FRAMES 30u   /* UI frames each step may take (to be asked, to be seen) */
 #define KILN_UI_ENTITY_SCREENS_REASON 192u  /* bytes of a reason, with its NUL */
+#define KILN_UI_ENTITY_SCREENS_SERVER_FRAMES 600u /* v2: UI frames the server's answer may take (about 10 s) */
+#define KILN_UI_ENTITY_SCREENS_YES_MS 2000u /* v2: a server's yes opens only this many ms after the question at most; a
+                                               later yes, or one the game cannot open in time, is dropped */
 
 /* request()'s screen; KilnUiEntityScreenStatus.screens has bit (1u << kind) for each kind available */
 #define KILN_UI_ENTITY_SCREEN_NPC_CRAFTING 1u      /* an NPC's crafting screen (a survivor's workshop) */
 #define KILN_UI_ENTITY_SCREEN_STATION_CRAFTING 2u  /* a crafting station's crafting screen */
+#define KILN_UI_ENTITY_SCREEN_STORAGE_CHEST 3u     /* v2: a storage container's screen (after the server's yes) */
+#define KILN_UI_ENTITY_SCREEN_FACTORY 4u           /* v2: a production station's screen (inside its base) */
+#define KILN_UI_ENTITY_SCREEN_FLAME_ALTAR 5u       /* v2: a Flame Altar's screen */
 
 /* KilnUiEntityScreenResult.status */
 #define KILN_UI_ENTITY_SCREEN_OPENED 1u       /* the game shows the screen about the entity */
@@ -61,6 +83,18 @@ extern "C" {
 #define KILN_UI_ENTITY_SCREEN_WHY_NO_WORKSHOP 6u    /* the entity has no crafting workshop the game can show */
 #define KILN_UI_ENTITY_SCREEN_WHY_REPLACED 7u       /* another screen or entity took the HUD before it showed */
 #define KILN_UI_ENTITY_SCREEN_WHY_NOT_SEEN 8u       /* asked, but no later update came in the wait to see it */
+/* 9 is left free (Kiln.Ui's managed Busy) */
+#define KILN_UI_ENTITY_SCREEN_WHY_NO_INVENTORY 10u        /* v2: the entity's (or the player's) inventory is not in this
+                                                              client's world: the game closed the screen */
+#define KILN_UI_ENTITY_SCREEN_WHY_NOT_IN_STATION_BASE 11u /* v2: a factory shows only while the player is in its base */
+#define KILN_UI_ENTITY_SCREEN_WHY_NOT_AN_ALTAR 12u        /* v2: no Flame Altar there (no altar data, or not one) */
+#define KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION 13u       /* v2: the player's user group lacks the lock's permission */
+#define KILN_UI_ENTITY_SCREEN_WHY_LOCKED 14u              /* v2: a lock: a required item never used, or a buff,
+                                                              daytime, toggle or water lock */
+#define KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED 15u         /* v2: no interaction offered now, or it opens another screen */
+#define KILN_UI_ENTITY_SCREEN_WHY_SERVER_MISSING 16u      /* v2: no server to ask (no Kiln 0.2.0-dev.32.3 there) */
+#define KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED 17u       /* v2: the server said no (its target selection), or did not
+                                                              answer in the wait */
 
 typedef struct KilnUiEntityScreenStatus {
     uint32_t size;       /* sizeof(KilnUiEntityScreenStatus): set by the caller */
@@ -84,6 +118,10 @@ typedef struct KilnUiEntityScreenResult {
 /* The end of a request: once, on the game's main thread after a UI frame. `result` is borrowed for the call. */
 typedef void(KILN_CALL* KilnUiEntityScreenDoneFn)(const KilnUiEntityScreenResult* result, void* user);
 
+/* v2: the link's question (Kiln's managed side): ask the server about request `id`; on the game's main thread after a UI
+ * frame. 1: asked (answer() comes); 0: no server to ask (the request ends SERVER_MISSING). */
+typedef uint32_t(KILN_CALL* KilnUiEntityScreenAskFn)(uint64_t id, KilnEntity target, uint32_t screen, void* user);
+
 typedef struct KilnUiEntityScreensApi {
     KilnServiceHeader header; /* { sizeof(KilnUiEntityScreensApi), KILN_UI_ENTITY_SCREENS_VERSION } */
     /* Puts the hook in once when it is not in yet (a hook briefly stops the game's other threads) and fills *out
@@ -100,6 +138,15 @@ typedef struct KilnUiEntityScreensApi {
      * was asked already is not taken back: the screen stays as the game has it. NOT_FOUND: no such request of this
      * owner, or it has ended (its done() is coming or came). INVALID_ARGUMENT: owner or id 0. */
     KilnResult(KILN_CALL* cancel)(KilnOwner owner, uint64_t id);
+    /* v2 (check header.size): sets the one link that asks the server (Kiln.Ui's network channel or its host's own server
+     * world); NULL removes it. Not for mods: a second link replaces Kiln's. OK. */
+    KilnResult(KILN_CALL* link)(KilnUiEntityScreenAskFn ask, void* user);
+    /* v2: the server's answer to request `id`: why KILN_UI_ENTITY_SCREEN_WHY_NONE (yes: Kiln opens it) or a refusal
+     * (the request ends NOT_OPENED with it and `reason`, UTF-8, NULL for the default words). A yes opens only within
+     * KILN_UI_ENTITY_SCREENS_YES_MS of the question: a later one (or one the game cannot open in time) ends the request
+     * NOT_OPENED with NOT_CONFIRMED. Any thread. OK; NOT_FOUND: no request waits for that answer (ended, cancelled, or
+     * not asked). */
+    KilnResult(KILN_CALL* answer)(uint64_t id, uint32_t why, const char* reason);
 } KilnUiEntityScreensApi;
 #ifdef __cplusplus
 }
@@ -113,9 +160,11 @@ static_assert(offsetof(KilnUiEntityScreenResult, target) == 16);
 static_assert(offsetof(KilnUiEntityScreenResult, screen) == 20);
 static_assert(offsetof(KilnUiEntityScreenResult, why) == 24);
 static_assert(offsetof(KilnUiEntityScreenResult, reason) == 32);
-static_assert(sizeof(KilnUiEntityScreensApi) == 32);
+static_assert(sizeof(KilnUiEntityScreensApi) == 48);
 static_assert(offsetof(KilnUiEntityScreensApi, status) == 8);
 static_assert(offsetof(KilnUiEntityScreensApi, request) == 16);
 static_assert(offsetof(KilnUiEntityScreensApi, cancel) == 24);
+static_assert(offsetof(KilnUiEntityScreensApi, link) == 32);
+static_assert(offsetof(KilnUiEntityScreensApi, answer) == 40);
 #endif
 #endif

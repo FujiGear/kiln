@@ -139,7 +139,9 @@ int main(){
  uintptr_t app_cell=reinterpret_cast<uintptr_t>(ui_app.data());app_at=reinterpret_cast<uintptr_t>(&app_cell);
  dyes::put(ui_app.data(),0xd0,reinterpret_cast<uintptr_t>(ui_data.data()));dyes::put(ui_data.data(),0,reinterpret_cast<uintptr_t>(app_state.data()));
  dyes::put(app_state.data(),0xc,uint8_t(KILN_UI_STATE_PLAY));dyes::put(app_state.data(),0x38,reinterpret_cast<uintptr_t>(play.data()));
- dyes::put(play.data(),0x18,uint32_t(1));dyes::put(play.data(),0x1cd8,uint8_t(42));
+ // the local player in PlayStateUi per build (sigdb ui/play.localEntity): +0x20 on 27054636, +0x18 on 26430625 (a
+ // different word there now)
+ play_local=0x20;dyes::put(play.data(),0x20,uint32_t(1));dyes::put(play.data(),0x18,uint32_t(77));dyes::put(play.data(),0x1cd8,uint8_t(42));
  build_fn=&build_palette;build_palette(state.data()+0x90b80);ui_ok.store(true);
  check(grid_hook.install(&fake_api,1,reinterpret_cast<uintptr_t>(&draw_palette),reinterpret_cast<void*>(&hk_grid),"palette"),"palette hook continuation installs");
  hk_grid(state.data());check(drawn==1,"without a supported server announcement the palette hook adds no row");

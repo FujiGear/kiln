@@ -23,6 +23,7 @@
 //    ordinary chests does the same for those chests in between: player and Magic chests first, then the chests, then
 //    the station outputs. docs/re/stations.md §8 and §9.
 #include "stations.h"
+#include "basestock.h"
 #include "dyes.h"
 #include "storage_guard.h"
 
@@ -3028,7 +3029,9 @@ void tpl_call_impl(void* p) {
     c->bytes = static_cast<const uint8_t*>(G.get_template(c->world, c->hash, c->entity));
 }
 
-// The template's canReceiveAreaDeposit when it can be read. A fault or a missing reader leaves the bit unknown.
+// The template's canReceiveAreaDeposit when it can be read. A fault, a missing reader or an entity whose archetype lacks
+// the component (GetTemplateComponent answers null: a container only the live crafting-stock overlay lists) leaves the bit
+// unknown, and takes_deposits gives such a container no deposits.
 bool template_deposit(KilnEntity e, bool* on) {
     TplCall c{items_server_world(), H_STOCK, e, nullptr};
     unsigned long code = 0;
@@ -3045,7 +3048,7 @@ bool chest_takes_deposits(const Run& run, KilnEntity e) {
         d.override_set = dep[0] != 0;
         d.override_on = dep[1] != 0;
     }
-    if (!(d.component && d.override_set)) d.template_known = template_deposit(e, &d.template_on);
+    d.template_known = template_deposit(e, &d.template_on);  // always: the override can only switch deposits off
     return takes_deposits(d);
 }
 
@@ -4274,6 +4277,15 @@ struct LockSites {
     uintptr_t count_ret = 0, paid = 0, ui_ret = 0, count_fn = 0, pay_fn = 0, row = 0;
 };
 LockSites g_lock;
+// The frame offsets the handlers read, captured per build (sigdb locks/paid.*, locks/client.ui_*, locks/client.row_*;
+// lock_resolve): game update 27054986 / 27054636 moved every one of them (PayMaterial's result rsp+0x58 -> 0x50, the
+// transaction rbp+0x230 -> 0x1f0, the locked prompt's count rbp+0x620 -> 0x6a0, the requirement row's amount +0xdc -> 0xde).
+struct LockFrame {
+    uint32_t paid_result = 0, paid_left = 0, paid_tx = 0;  // locks/LockPaid: rsp + result / left, rbp + tx
+    uint32_t ui_result = 0, ui_count = 0;                  // locks/client.UiLockCountRet: rbp + result / count
+    uint32_t row_item = 0, row_amount = 0;                 // locks/client.LockRowCount: r14 + item / amount (u16)
+};
+LockFrame g_lock_frame;
 using CurrentEntityFn = uint32_t* (*)(void* ctx, uint32_t* out);
 CurrentEntityFn g_lock_current = nullptr;
 bool g_lock_feat = false;          // items.lock_sources resolved with its pinned layout (stations_resolve)
@@ -4529,28 +4541,30 @@ void hk_lock_eval(KilnRegisters& r) {
         lock_fault("the lock check's hook", GetExceptionCode());
     }
 }
-// locks/client.UiLockCountRet: rbp+0x620 the count's result, rdi the InteractionLock (pinned by the pattern).
+// locks/client.UiLockCountRet: rbp + client.ui_result the count's result (its count at rbp + client.ui_count; per build),
+// rdi the InteractionLock (pinned by the pattern).
 void hk_lock_ui(KilnRegisters& r) {
     __try {
-        auto* out = reinterpret_cast<uint8_t*>(r.rbp + 0x620);
+        const auto* out = reinterpret_cast<const uint8_t*>(r.rbp + g_lock_frame.ui_result);
+        auto* count = reinterpret_cast<uint8_t*>(r.rbp + g_lock_frame.ui_count);
         if (out[0] != 0) return;
         const auto* lock = reinterpret_cast<const uint8_t*>(r.rdi);
-        const uint32_t item = rd<uint32_t>(lock, 0x10), need = rd<uint16_t>(lock, 0x16), bag = rd<uint32_t>(out, 8);
+        const uint32_t item = rd<uint32_t>(lock, 0x10), need = rd<uint16_t>(lock, 0x16), bag = rd<uint32_t>(count, 0);
         if (bag >= need) return;
         const uint32_t counted = lock_check(2, 0, item, bag, need, false);
-        if (counted != bag) wr<uint32_t>(out, 8, counted);
+        if (counted != bag) wr<uint32_t>(count, 0, counted);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         lock_fault("the locked prompt's hook", GetExceptionCode());
     }
 }
 // locks/client.LockRowCount (GitHub #147 follow-up): the HUD's requirement line of the looked-at lock. r8d is the HUD's own
 // count of the item in the local player's bag (the UI's inventory mirror), r14 the prompt record (player_ui's +0x2bc0:
-// item +0xd8, amount u16 +0xdc), all pinned by the pattern. The line is met (not red) when the count reaches max(amount,
+// item + client.row_item, amount u16 + client.row_amount, captured per build: +0xd8 / +0xdc on 26430625, +0xde on 27054636). The line is met (not red) when the count reaches max(amount,
 // 1); the count is shown too, so it is raised to bag + linked as the press and the locked prompt count. Logs the line's
 // state once per change (the HUD runs every frame), so a player's log shows whether the line counted the links and why not.
 void lock_row_impl(KilnRegisters& r) {
     const auto* rec = reinterpret_cast<const uint8_t*>(r.r14);
-    const uint32_t item = rd<uint32_t>(rec, 0xd8), amount = rd<uint16_t>(rec, 0xdc);
+    const uint32_t item = rd<uint32_t>(rec, g_lock_frame.row_item), amount = rd<uint16_t>(rec, g_lock_frame.row_amount);
     const uint32_t need = amount > 1 ? amount : 1, bag = static_cast<uint32_t>(r.r8);
     const LockDecision d = lock_decide(2, 0, item, bag, need);
     if (d.state == kLockUnasked) return;
@@ -4658,11 +4672,13 @@ bool lock_pay_impl(void* tx, uint32_t guest, uint32_t item, uint32_t need, uint3
              consume ? "" : " (no Consume: a presence test, the game rolls it back)", n > 1 ? " (more held back)" : "");
     return true;
 }
-// locks/LockPaid: [rsp+0x58] PayMaterial's {u8 error; u32; u32 left}, rbp+0x230 the transaction, r14 the event's guest,
-// rsi the InteractionLock (item +0x10, amount +0x16, mask +0x18 bit 0 Consume): pinned by the pattern.
+// locks/LockPaid: rsp + paid.result PayMaterial's {u8 error; u32; u32 left} (left at rsp + paid.left), rbp + paid.tx the
+// transaction (all three per build), r14 the event's guest, rsi the InteractionLock (item +0x10, amount +0x16, mask +0x18
+// bit 0 Consume): pinned by the pattern.
 void lock_paid_impl(KilnRegisters& r) {
-    auto* out = reinterpret_cast<uint8_t*>(r.rsp + 0x58);
-    const uint32_t left = rd<uint32_t>(out, 8);
+    const auto* out = reinterpret_cast<const uint8_t*>(r.rsp + g_lock_frame.paid_result);
+    auto* left_at = reinterpret_cast<uint8_t*>(r.rsp + g_lock_frame.paid_left);
+    const uint32_t left = rd<uint32_t>(left_at, 0);
     if (!left) return;  // the bag paid it: the game's own lock
     const auto* lock = reinterpret_cast<const uint8_t*>(r.rsi);
     const uint32_t item = rd<uint32_t>(lock, 0x10), need = rd<uint16_t>(lock, 0x16);
@@ -4675,7 +4691,8 @@ void lock_paid_impl(KilnRegisters& r) {
                      item, need, out[0], n > 1 ? " (more held back)" : "");
         return;
     }
-    if (lock_pay_impl(reinterpret_cast<void*>(r.rbp + 0x230), guest, item, need, left, consume)) wr<uint32_t>(out, 8, 0);
+    if (lock_pay_impl(reinterpret_cast<void*>(r.rbp + g_lock_frame.paid_tx), guest, item, need, left, consume))
+        wr<uint32_t>(left_at, 0, 0);
 }
 void hk_lock_paid(KilnRegisters& r) {
     __try {
@@ -5539,6 +5556,15 @@ uint32_t KILN_CALL t_fill_flags() {
     return f;
 }
 
+// 0.2.0-dev.32.3 (cstock-live step 3): the live crafting stock overlay's lists (basestock.cpp), for Kiln.Blocks' kiln:craftstock
+KilnResult KILN_CALL t_base_stock_lists(uint8_t* add, uint32_t add_cap, uint32_t* add_n, uint8_t* remove, uint32_t remove_cap,
+                                        uint32_t* remove_n) {
+    return basestock_server_lists(add, add_cap, add_n, remove, remove_cap, remove_n);
+}
+KilnResult KILN_CALL t_set_base_stock_lists(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n) {
+    return basestock_set_remote(add, add_n, remove, remove_n);
+}
+
 const KilnStationsApi kTable = {
     {sizeof(KilnStationsApi), KILN_STATIONS_VERSION},
     &t_status, &t_base_count, &t_base_at, &t_base_of, &t_base_at_position, &t_base_storage, &t_base_water, &t_base_stock,
@@ -5549,6 +5575,7 @@ const KilnStationsApi kTable = {
     &t_set_build_stock,  // GitHub #132 (0.2.0-dev.31.12), after #147's members
     &t_fill_flags,       // GitHub #132 (0.2.0-dev.31.16)
     &t_set_respec_stock, // GitHub #150 (0.2.0-dev.31.18)
+    &t_base_stock_lists, &t_set_base_stock_lists,  // 0.2.0-dev.32.3: the crafting stock overlay's lists for Kiln clients
 };
 
 bool sym(const char* name, uintptr_t* out) {
@@ -5611,14 +5638,33 @@ bool rules_hook(uint32_t bit, std::string* why, uint32_t* reason) {
 }
 
 // ---- GitHub #147: the lock hooks' symbols, their code check and their installation on demand ----
-// stations_resolve: items.lock_sources with its pinned layout (the patterns pin rbp-0x68, [rsp+0x58], rbp+0x620,
-// rbp+0x230; the captured InteractionLock offsets must be the ones the handlers read).
+// The {u8 error; u32; u32 count} result of InventoryItemCount and PayMaterial: the count's offset in it (the game's
+// own code reads the error at +0 and the count at +8; both captured, so a build that moves one apart refuses).
+constexpr int64_t kLockResultCount = 8;
+// One captured frame offset into `out`: a positive offset below `cap`.
+bool lock_offset(const char* name, int64_t cap, uint32_t* out) {
+    int64_t v = -1;
+    if (!cst(name, &v) || v <= 0 || v >= cap) return false;
+    *out = static_cast<uint32_t>(v);
+    return true;
+}
+// stations_resolve: items.lock_sources with its layout (the patterns pin rbp-0x68 and [rsp+0x58] at the lock check; the
+// payment's and the locked prompt's frame offsets are captured per build into g_lock_frame; the captured InteractionLock
+// offsets must be the ones the handlers read).
 void lock_resolve() {
     g_lock_row_feat = false;
     if (!feat("items.lock_sources")) return;
     int64_t item = -1, amount = -1, mask = -1;
+    LockFrame f{};
     const bool layout = cst("locks/lock.item", &item) && cst("locks/lock.amount", &amount) && cst("locks/lock.mask", &mask) &&
-                        item == 0x10 && amount == 0x16 && mask == 0x18;
+                        item == 0x10 && amount == 0x16 && mask == 0x18 && lock_offset("locks/paid.result", 0x100, &f.paid_result) &&
+                        lock_offset("locks/paid.left", 0x100, &f.paid_left) && lock_offset("locks/paid.tx", 0x10000, &f.paid_tx) &&
+                        f.paid_left == f.paid_result + kLockResultCount &&
+                        (g_api->side() != KILN_SIDE_CLIENT ||
+                         (lock_offset("locks/client.ui_result", 0x10000, &f.ui_result) &&
+                          lock_offset("locks/client.ui_count", 0x10000, &f.ui_count) &&
+                          f.ui_count == f.ui_result + kLockResultCount));
+    if (layout) g_lock_frame = f;
     g_lock_feat = layout && sym("locks/LockCountRet", &g_lock.count_ret) && sym("locks/InventoryItemCount", &g_lock.count_fn) &&
                   sym("locks/LockPaid", &g_lock.paid) && sym("gems/PayMaterial", &g_lock.pay_fn) &&
                   sym("world/CurrentEntityId", &g_lock_current) && call_matches(g_lock.count_ret, g_lock.count_fn) &&
@@ -5626,17 +5672,20 @@ void lock_resolve() {
     if (g_lock_feat && g_api->side() == KILN_SIDE_CLIENT) {
         g_lock_feat = sym("locks/client.UiLockCountRet", &g_lock.ui_ret) && call_matches(g_lock.ui_ret, g_lock.count_fn);
         // the requirement line: display only, not part of the feature (g_lock_row_feat)
-        g_lock_row_feat = g_lock_feat && sym("locks/client.LockRowCount", &g_lock.row);
+        g_lock_row_feat = g_lock_feat && sym("locks/client.LockRowCount", &g_lock.row) &&
+                          lock_offset("locks/client.row_item", 0x1000, &g_lock_frame.row_item) &&
+                          lock_offset("locks/client.row_amount", 0x1000, &g_lock_frame.row_amount);
         if (g_lock_feat && !g_lock_row_feat)
-            LOGW("locks: the lock prompt's requirement line keeps the game's count (the bag only): locks/client.LockRowCount did not "
-                 "resolve on this build; the lock checks, the locked prompt and the payment still count linked sources");
+            LOGW("locks: the lock prompt's requirement line keeps the game's count (the bag only): locks/client.LockRowCount or its "
+                 "record offsets (locks/client.row_item, row_amount) did not resolve on this build; the lock checks, the locked "
+                 "prompt and the payment still count linked sources");
     }
     if (!G.pay) sym("gems/PayMaterial", &G.pay);
     if (!g_lock_feat) {
         LOGW("locks: locks from linked sources are unavailable: a symbol or the InteractionLock layout of items.lock_sources did not check out");
         lower("items.lock_sources", KILN_CAP_REASON_SYMBOL_MISSING,
-              "locks/LockCountRet, locks/LockPaid, locks/InventoryItemCount (and on a client locks/client.UiLockCountRet) or the "
-              "InteractionLock offsets did not check out on this build");
+              "locks/LockCountRet, locks/LockPaid, locks/InventoryItemCount (and on a client locks/client.UiLockCountRet), the "
+              "InteractionLock offsets or the payment's and prompt's frame offsets did not check out on this build");
     }
 }
 

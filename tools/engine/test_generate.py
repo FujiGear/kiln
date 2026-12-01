@@ -17,14 +17,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate as g  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILES = {p.parent.name: json.loads(p.read_text()) for p in sorted((ROOT / 'sigdb/engine').glob('*/*.json'))}
+# every ported profile by '<side>/<build>'; FIRST: each side's oldest, the one the single-profile cases mutate
+PROFILES = {'%s/%s' % (p.parent.name, p.stem): json.loads(p.read_text()) for p in sorted((ROOT / 'sigdb/engine').glob('*/*.json'))}
 TARGET = {'client': 'enshrouded.exe', 'server': 'enshrouded_server.exe'}
+FIRST = {side: next(k for k in PROFILES if k.startswith(side + '/')) for side in TARGET}
+
+
+def side_of(key):
+    return key.split('/')[0]
 
 
 def run(profile, side):
     size = profile['image']['size']
     g.parse_resource_layout(profile, size)
-    return g.configure(profile, size, TARGET[side])
+    return g.configure(profile, size, TARGET[side_of(side)])
 
 
 class Rules(unittest.TestCase):
@@ -43,18 +49,18 @@ class Rules(unittest.TestCase):
             layout, sections = run(p, side)
             self.assertTrue(layout['ecs'] and layout['authority'] and layout['write']['enabled'], side)
             self.assertEqual(sections & 0x6f, 0x6f)  # resource_read is set by load() after parse_resource_layout
-            self.assertEqual(layout['dedicated_server'], side == 'server')
+            self.assertEqual(layout['dedicated_server'], side_of(side) == 'server')
 
     def test_eligibility(self):
         for side, p in PROFILES.items():
-            self.assertTrue(g.eligible(p, TARGET[side]))
-            self.assertFalse(g.eligible(p, TARGET['server' if side == 'client' else 'client']))
+            self.assertTrue(g.eligible(p, TARGET[side_of(side)]))
+            self.assertFalse(g.eligible(p, TARGET['server' if side_of(side) == 'client' else 'client']))
             for edit in (lambda q: q['provenance'].update(status='approved'),
                          lambda q: q['provenance'].update(resourceReadValidated=False),
                          lambda q: q['provenance'].pop('resourceReadValidated'),
                          lambda q: q.update(kfcFormat=3), lambda q: q.update(schemaVersion=3),
                          lambda q: q['provenance'].update(resourceReadValidated='yes')):
-                self.assertFalse(g.eligible(self.mutated(side, edit), TARGET[side]))
+                self.assertFalse(g.eligible(self.mutated(side, edit), TARGET[side_of(side)]))
 
     def test_provenance_flags_gate_sections(self):
         cases = [('ecsReadValidated', 'ECS owner layout lacks read validation'),
@@ -109,11 +115,11 @@ class Rules(unittest.TestCase):
                          'explicit queue and spawn layouts require profile format version 2')
 
     def test_dedicated_server_needs_registered_scene(self):
-        self.refuses('server', lambda q: q['ownerLayout'].update(rootObjectRva=16),
+        self.refuses(FIRST['server'], lambda q: q['ownerLayout'].update(rootObjectRva=16),
                      'dedicated server requires a validated registered Scene owner layout')
 
     def test_version1_legacy_queue(self):
-        p = copy.deepcopy(PROFILES['client'])
+        p = copy.deepcopy(PROFILES[FIRST['client']])
         p['schemaVersion'] = 1
         p.pop('entityCommandQueueLayout')
         p.pop('buildingPropSpawnLayout')
@@ -131,7 +137,7 @@ class AttributeModel(unittest.TestCase):
     profile's attributeCalculationModel is published only as "attribute-command-v1" with non-empty string evidence."""
 
     def model(self, edit):
-        p = copy.deepcopy(PROFILES['client'])
+        p = copy.deepcopy(PROFILES[FIRST['client']])
         edit(p)
         return g.attribute_model(p)
 
@@ -251,7 +257,7 @@ class TypedResourceLayout(unittest.TestCase):
         rows = [line for line in generated.splitlines() if 'Layout{' in line and 'ResourceWriteLayout{' in line]
         self.assertEqual(len(rows), len(PROFILES))
         for side, p in PROFILES.items():
-            row = next(line for line in rows if '"%s"' % TARGET[side] in line)
+            row = next(line for line in rows if '{"%s", ' % p['id'] in line)
             # the Layout initializer ends with ResourceWriteLayout{...}, ResourceLayout{..., ItemMapLayout{...}}, CallRecipes{},
             # ServiceLayout{...}}
             found = re.search(r'ResourceWriteLayout\{[^{}]*\{[^{}]*\}\}, ResourceLayout\{([^{}]*), ItemMapLayout\{([^{}]*)\}\}, '
@@ -400,7 +406,7 @@ class EngineCalls(unittest.TestCase):
                            'boundedLoops': ['the 6-component copy (6)']}}
 
     def parse(self, calls, side='server', write=True):
-        p = copy.deepcopy(PROFILES[side])
+        p = copy.deepcopy(PROFILES[FIRST[side]])
         p['engineCalls'] = calls
         return g.parse_engine_calls(p, p['image']['size'], write)
 
@@ -519,10 +525,10 @@ class EngineCalls(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp)
         for path in sorted((ROOT / 'sigdb/engine').glob('*/*.json')):
             p = json.loads(path.read_text())
-            if path.parent.name in calls_by_side:
+            if path.parent.name in calls_by_side and '%s/%s' % (path.parent.name, path.stem) == FIRST[path.parent.name]:
                 p['engineCalls'] = calls_by_side[path.parent.name]
             out = tmp / 'sigdb/engine' / path.parent.name / path.name
-            out.parent.mkdir(parents=True)
+            out.parent.mkdir(parents=True, exist_ok=True)
             raw = json.dumps(p, indent=2)
             out.write_text(edit_raw(raw) if edit_raw else raw)
         return tmp
@@ -575,8 +581,8 @@ class EngineCalls(unittest.TestCase):
         (tmp / 'check.cpp').write_text(
             '#include "profiles.g.h"\n'
             'using namespace kiln::engine;\n'
-            'constexpr const CallRecipes& c = generated::kProfiles[1].layout.calls;\n'
-            'static_assert(generated::kProfiles[1].layout.dedicated_server);\n'
+            'constexpr const CallRecipes& c = generated::kProfiles[%d].layout.calls;\n'
+            'static_assert(generated::kProfiles[%d].layout.dedicated_server);\n' % ((list(PROFILES).index(FIRST['server']),) * 2) +
             'static_assert(c.recipe[0].id == 0 && c.recipe[1].id == 0 && c.recipe[3].id == 0 && c.recipe[7].id == 0);\n'
             'static_assert(c.recipe[2].id == static_cast<std::uint32_t>(CallRecipeId::ImpactSameEntity));\n'
             'static_assert(c.recipe[2].arg_count == 2 && c.recipe[2].arg_bytes[0] == 64 && c.recipe[2].arg_bytes[7] == 0);\n'
@@ -634,6 +640,7 @@ class ServiceLayouts(unittest.TestCase):
         def contract(**values):
             return lambda q: q['serviceLayout']['contracts'][0].update(values)
         for side in PROFILES:
+            stride = PROFILES[side]['serviceLayout']['systemStride']
             self.refuses(side, model(id='engine-named-plain-services-v2'), 'named services unavailable')
             self.refuses(side, model(recordStride=0x10000001), 'invalid named service offset')
             self.refuses(side, lambda q: q['serviceLayout'].pop('mapKeysOffset'), "key 'mapKeysOffset' not found")
@@ -645,8 +652,8 @@ class ServiceLayouts(unittest.TestCase):
             self.refuses(side, model(recordNormalPointerOffset=232 - 7), 'invalid named service record layout')
             self.refuses(side, model(maximumSystems=2049), 'invalid named service record layout')
             self.refuses(side, model(systemStride=511), 'invalid named service record layout')
-            self.refuses(side, model(systemAlternateBindingsOffset=7976 - 511), 'invalid named service record layout')
-            self.refuses(side, model(systemNormalCountOffset=7976), 'invalid named service record layout')
+            self.refuses(side, model(systemAlternateBindingsOffset=stride - 511), 'invalid named service record layout')
+            self.refuses(side, model(systemNormalCountOffset=stride), 'invalid named service record layout')
             self.refuses(side, contract(key=''), 'invalid service selector')
             self.refuses(side, contract(key='x' * 128), 'invalid service selector')
             self.refuses(side, contract(key='ecs::Game\0Settings'), 'invalid service selector')
@@ -696,7 +703,11 @@ class ServiceLayouts(unittest.TestCase):
             '           c.key[0] == \'e\' && c.key[16] == \'s\' && c.key[17] == 0 && c.key_size == 17 && c.size == 144 &&\n'
             '           c.type_hash == 2298714128u && s.contracts[1].size == 0;\n'
             '}\n'
-            'static_assert(check(generated::kProfiles[0]) && check(generated::kProfiles[1]));\n'
+            'constexpr bool all() {\n'
+            '    for (const Profile& p : generated::kProfiles) if (!check(p)) return false;\n'
+            '    return sizeof generated::kProfiles / sizeof generated::kProfiles[0] == %d;\n'
+            '}\n'
+            'static_assert(all());\n' % len(PROFILES) +
             'int main() { return 0; }\n')
         done = subprocess.run([cxx, '-std=c++20', '-fsyntax-only', '-Wall', '-Wextra', '-Werror',
                                '-I' + str(ROOT / 'native/services/engine'), '-I' + str(ROOT / 'native/core/abi'),
@@ -873,13 +884,13 @@ class EngineCallOriginals(unittest.TestCase):
         root = self.tmp / 'root'
         for path in sorted((ROOT / 'sigdb/engine').glob('*/*.json')):
             p = json.loads(path.read_text())
-            if path.parent.name == 'server':
+            if '%s/%s' % (path.parent.name, path.stem) == FIRST['server']:
                 p['image']['sha256'] = sha
                 p['engineCalls'] = {'PropSpawnSubmit': EngineCalls.recipe(1, ((0x1000, 64), (0x1200, 8)))}
                 for r in p['engineCalls']['PropSpawnSubmit']['ranges']:
                     r['original_sha256'] = self.digest(r['rva'], r['size'])
             out = root / 'sigdb/engine' / path.parent.name / path.name
-            out.parent.mkdir(parents=True)
+            out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(p, indent=2))
         script = str(Path(g.__file__))
         env = {k: v for k, v in os.environ.items() if k != 'KILN_ENGINE_BINARIES'}
@@ -923,18 +934,19 @@ class EngineCallOriginalsRealCopies(unittest.TestCase):
     """Against the real exact builds: a range over the change tracker's 33 guard bytes, whose original bytes each profile
     already pins (ecsWriteLayout.changeTrackerBytes), matches; one wrong digest fails."""
 
-    def test_both_exact_builds(self):
+    def test_every_exact_build(self):
         base = Path(os.environ['KILN_ENGINE_BINARIES'])
         loaded = [g.load(p) for p in sorted((ROOT / 'sigdb/engine').glob('*/*.json'))]
+        others = [True] * (len(loaded) - 1)
         for p in loaded:
             w = p['profile']['ecsWriteLayout']
             digest = hashlib.sha256(bytes.fromhex(w['changeTrackerBytes'])).hexdigest()
             p['calls'] = [{'name': 'PropSpawnSubmit', 'id': 1, 'arg_bytes': [], 'result_bits': 0,
                            'ranges': [(w['changeTrackerRva'], 33, digest)]}] + [None] * 7
         checks = g.original_checks(loaded, base)
-        self.assertEqual([ok for ok, _ in checks], [True, True], checks)
+        self.assertEqual([ok for ok, _ in checks], [True] + others, checks)
         loaded[0]['calls'][0]['ranges'] = [(loaded[0]['calls'][0]['ranges'][0][0] + 1, 33, loaded[0]['calls'][0]['ranges'][0][2])]
-        self.assertEqual([ok for ok, _ in g.original_checks(loaded, base)], [False, True])
+        self.assertEqual([ok for ok, _ in g.original_checks(loaded, base)], [False] + others)
         # the client's executable .bind section is not .text: read_original refuses it, so the check does too
         client = loaded[0]
         self.assertEqual(client['target'], 'enshrouded.exe')

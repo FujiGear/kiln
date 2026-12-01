@@ -743,17 +743,17 @@ public unsafe class GraphicsTests : IDisposable
     public void Graphics_is_a_section_of_the_kiln_menu()
     {
         Assert.Equal(ModManagerSection.Graphics, ModManagerLogic.Step(ModManagerSection.Overlay, 1));
-        // the Server section (0.2.0-dev.31.33) comes after Graphics, so Graphics is two steps back from Mods
-        Assert.Equal(ModManagerSection.Graphics, ModManagerLogic.Step(ModManagerSection.Mods, -2));
+        // Server precedes Commands, so Server is two steps back from Mods
+        Assert.Equal(ModManagerSection.Server, ModManagerLogic.Step(ModManagerSection.Mods, -2));
         Assert.Equal("Graphics", KilnText.T("menu.sections.graphics"));
     }
 
     [Fact]
-    public void Server_is_the_last_section_of_the_kiln_menu()
+    public void Server_is_followed_by_Commands_in_the_kiln_menu()
     {
         Assert.Equal(ModManagerSection.Server, ModManagerLogic.Step(ModManagerSection.Graphics, 1));
-        Assert.Equal(ModManagerSection.Server, ModManagerLogic.Step(ModManagerSection.Mods, -1));
-        Assert.Equal(ModManagerSection.Mods, ModManagerLogic.Step(ModManagerSection.Server, 1));
+        Assert.Equal(ModManagerSection.Commands, ModManagerLogic.Step(ModManagerSection.Mods, -1));
+        Assert.Equal(ModManagerSection.Commands, ModManagerLogic.Step(ModManagerSection.Server, 1));
         Assert.Equal("Server", KilnText.T("menu.sections.server"));
     }
 }

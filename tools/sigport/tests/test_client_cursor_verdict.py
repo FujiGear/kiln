@@ -44,7 +44,8 @@ MERGE = "@client/HostedCursorMerge"
 FLAGS = "client/cpi.cursor_flags"
 # keen::ecs::CursorFlag: the four bits the server takes from the player's own cursor
 VERDICT = {"InvalidCursorTransform": 0, "AreaOccupied": 8, "InvalidSurfaceNormal": 10, "DisableCursor": 15}
-MERGE_ORDER = [0, 10, 15, 8]  # the order the server's merge tests them in
+MERGE_ORDER = [0, 10, 15, 8]  # the order the server's merge tests them in (26430625)
+MERGED = {"client/verdict.merge_normal": 10, "client/verdict.merge_disable": 15, "client/verdict.merge_occupied": 8}
 NOT_THE_SERVERS = (1 << 10) | (1 << 15)  # the two of them the server's own checks never set
 
 # client 26430625
@@ -145,15 +146,18 @@ class Mutated:
 class VerdictDefinitions(unittest.TestCase):
     """What needs no exe: the fragment, the game's reflection and the core's mask agree."""
 
-    def test_the_feature_names_the_two_probes_and_the_constant(self):
+    def test_the_feature_names_the_two_probes_and_the_constants(self):
         doc = fragment()
         self.assertEqual("client", doc["side"])
-        self.assertEqual({"symbols": [COPY, MERGE], "constants": [FLAGS]}, doc["features"][FEATURE])
+        self.assertEqual({"symbols": [COPY, MERGE], "constants": [FLAGS, *MERGED]}, doc["features"][FEATURE])
+        for name in MERGED:
+            self.assertNotIn("value", doc["constants"][name], name)  # captured per build, never fixed
         self.assertEqual(872, doc["constants"][FLAGS]["value"])
         # an unresolved verdict never turns building input off: the observation's feature does not need it
         observation = doc["features"]["client.input_observation"]
         self.assertFalse({COPY, MERGE} & set(observation["symbols"]))
         self.assertNotIn(FLAGS, observation["constants"])
+        self.assertFalse(set(MERGED) & set(observation["constants"]))
         self.assertIn(FEATURE, merged(ROOT / "sigdb/symbols/client.json")["features"])
 
     def test_the_server_composition_has_no_verdict(self):
@@ -190,25 +194,36 @@ class VerdictDefinitions(unittest.TestCase):
             self.assertEqual((0x70, 0x74), (cursor["primaryFlags"], cursor["secondaryFlags"]), side)
             self.assertEqual((0xC, 0x10), (server_cursor["primaryFlags"], server_cursor["secondaryFlags"]), side)
 
-    def test_the_merge_pattern_takes_exactly_the_four_bits_from_both_words(self):
+    def test_the_merge_pattern_takes_four_bits_from_both_words_and_captures_three(self):
+        # bit 0 is tested literally (test bl, 1); the other three are captured from both words (0.2.0-dev.32.5: 27054636
+        # merges DisableCursor 16, not 15), in the order the server tests them
         pattern = fragment()["symbols"][MERGE]["find"][0]["pattern"].upper()
         self.assertEqual(["70", "74"], re.findall(r"41 8B 5F (7[0-9A-F])", pattern))
         for target in ("0C", "10"):
-            ors = re.findall(rf"(?:83 48 {target} (01)|81 48 {target} ([0-9A-F]{{2}} [0-9A-F]{{2}} 00 00))", pattern)
-            imms = [1 if a else int("".join(reversed(b.split()[:2])), 16) for a, b in ors]
-            self.assertEqual([1 << b for b in MERGE_ORDER], imms, target)
-        tested = [0 if t == "F6 C3 01" else int(t[-2:], 16) for t in re.findall(r"F6 C3 01|0F BA E3 [0-9A-F]{2}", pattern)]
-        self.assertEqual(MERGE_ORDER * 2, tested)
+            self.assertEqual(1, len(re.findall(rf"F6 C3 01 74 04 83 48 {target} 01", pattern)), target)
+            self.assertEqual(3, len(re.findall(rf"73 07 81 48 {target} \?\? \?\? \?\? \?\?", pattern)), target)
+        tested = re.findall(r"F6 C3 01|0F BA E3 \{(CLIENT/VERDICT\.MERGE_[A-Z]+):D8\}", pattern)
+        self.assertEqual(["", "CLIENT/VERDICT.MERGE_NORMAL", "CLIENT/VERDICT.MERGE_DISABLE", "CLIENT/VERDICT.MERGE_OCCUPIED"] * 2,
+                         tested)
+        feature = fragment()["features"][FEATURE]["constants"]
+        for name in MERGED:
+            self.assertIn(name, feature)
 
-    def test_the_core_clears_the_same_four_bits(self):
+    def test_the_core_clears_the_merged_bits_when_they_are_the_builds_four_names(self):
+        # no CursorFlag number compiled in (kVerdictBits was 0, 8, 10, 15): the merged bits from sigdb, checked against
+        # the build's own names (kiln.types) at the first request
         source = CORE.read_text()
-        m = re.search(r"constexpr uint32_t kVerdictBits\s*=\s*([^;]+);", source)
-        self.assertIsNotNone(m, "client_building_input.cpp: kVerdictBits")
-        bits = sorted(int(b) for b in re.findall(r"1u << (\d+)", m[1]))
-        self.assertEqual(sorted(VERDICT.values()), bits)
+        self.assertNotIn("kVerdictBits", source)
+        body = source[source.index("const char* resolve_names("):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn('"keen::ecs::CursorFlag"', body)
+        for name in VERDICT:
+            self.assertIn(f'"{name}"', body, name)
         client = CLIENT_CPP.read_text()
         self.assertIn(f'"{FEATURE}"', client)
         self.assertIn(f'"{FLAGS}"', client)
+        for name in MERGED:
+            self.assertIn(f'"{name}"', client, name)
 
 
 class VerdictOnTheClient(unittest.TestCase):
@@ -237,6 +252,8 @@ class VerdictOnTheClient(unittest.TestCase):
         self.assertTrue(self.consts[FLAGS]["ok"])
         self.assertEqual(872, self.consts[FLAGS]["value"])
         self.assertEqual("fixed, 1 captures", self.consts[FLAGS]["source"])  # the game's own store agrees
+        for name, bit in MERGED.items():  # the server's merge, both words agreeing
+            self.assertEqual((bit, "2 captures agree"), (self.consts[name]["value"], self.consts[name]["source"]), name)
 
     def test_every_pattern_matches_once_at_the_reviewed_place(self):
         doc = fragment()

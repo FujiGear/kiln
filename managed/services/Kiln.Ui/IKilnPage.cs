@@ -12,8 +12,8 @@
 // Render thread only, unless a member says otherwise.
 namespace Kiln;
 
-/// <summary>The shell's sections, in the rail's order (DESIGN.md "Information architecture"). Tools sits under the rail's
-/// "Developer" caption.</summary>
+/// <summary>The shell's sections (DESIGN.md "Information architecture"); the rail's order is ShellNav.Order. Tools sits under
+/// the rail's "Developer" caption.</summary>
 internal enum ShellSection
 {
     Mods = 0,
@@ -22,6 +22,9 @@ internal enum ShellSection
     Server = 3,
     Conflicts = 4,
     Tools = 5,
+    /// <summary>The commands the server shares with this player (PR #169, kiln#44; PageCommands.cs): after Server on the rail,
+    /// listed only while the game is in a world.</summary>
+    Commands = 6,
 }
 
 /// <summary>How the current page came to be shown (<see cref="ShellPageContext.Entry"/>, the first frame only).</summary>

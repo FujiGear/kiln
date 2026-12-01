@@ -7,7 +7,7 @@ import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp } from "../../ap
 import { useT } from "../../i18n";
 import { NeedsOp, useServerId, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import { GAME_SETTINGS, NS_PER_MIN, checkSetting, groupLabel, optionLabel, shownSetting, withRange, type SettingSpec } from "../gameSettings";
+import { GAME_SETTINGS, NS_PER_MIN, checkSetting, groupLabel, optionLabel, settingsOnServer, shownSetting, withRange, type SettingSpec } from "../gameSettings";
 import type { SettingsGet, SettingsSet, TimeState } from "../types";
 import { Choice } from "../pick/controls";
 import { Badge, Banner, Button, Card, Page, PageHeader, Slider, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
@@ -123,11 +123,13 @@ function SettingsCard() {
   const hasSave = useHasOp("settings_save");
   // the server's own ranges (settings_get `ranges`, Kiln.Admin since 0.2.0-dev.32): settings_set keeps an operator inside them
   const ranges = q.data?.ranges;
+  // only the settings the server's game build has (settingsOnServer: 27054986 has no fishingDifficulty)
+  const reported = q.data?.values;
   const groups = useMemo(() => {
     const g = new Map<string, SettingSpec[]>();
-    for (const s of GAME_SETTINGS.map((spec) => withRange(spec, ranges?.[spec.key]))) g.set(s.group, [...(g.get(s.group) ?? []), s]);
+    for (const s of settingsOnServer(GAME_SETTINGS, reported).map((spec) => withRange(spec, ranges?.[spec.key]))) g.set(s.group, [...(g.get(s.group) ?? []), s]);
     return [...g.entries()];
-  }, [ranges]);
+  }, [ranges, reported]);
   const values = q.data?.values ?? {};
   const change = (spec: SettingSpec, raw: unknown) => {
     const v = spec.kind === "minutes" && typeof raw === "number" ? Math.round(raw) * NS_PER_MIN : spec.kind === "int" && typeof raw === "number" ? Math.round(raw) : raw;

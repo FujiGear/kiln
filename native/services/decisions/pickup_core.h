@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: the walk-over hook's reads at the helper's entry, pickup.cpp's, under its SEH guard)
 // kiln.decisions, the walk-over pickup producer (kind 2): sampled exposures, what the hook at the range pickup helper
 // does with a visit, and the explicit reset, with nothing of the game or of Windows in it. pickup.cpp gives it the
 // game (the "ports"); tests/pickup_test.cpp runs it on the host.
@@ -14,8 +15,9 @@
 // Exposure (§4.3). One per drop: (world epoch, drop and its key, receiver and its key, exposure epoch, item, raw
 // amount). A permit or a refusal never crosses drops, receivers, lives, worlds or item/amount changes: a visit whose
 // receiver, item or amount differ from the drop's exposure closes it and starts a new one. Both window calls read the
-// drop's DynamicIsPlayerInRange and PickupItem legally (no world job is live): receiver 0, another receiver, the drop
-// gone or another item/amount close the exposure; window_begin also checks that both lives are still the ones keyed.
+// drop's DynamicIsPlayerInRange and its item (the build's components: DropLayout) legally (no world job is live):
+// receiver 0, another receiver, the drop gone or another item/amount close the exposure; window_begin also checks that
+// both lives are still the ones keyed.
 // What happens wholly between two samples (leaving and coming back) is not seen: the exposure is SAMPLED.
 //
 // States of an exposure: Open (no request yet) -> Pending (a request is filed; visits are refused) -> Suppressed (a
@@ -35,12 +37,176 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
+#include "kiln_game_enum.hpp"
 #include "metadata.h"
 #include "queue.h"
 
 namespace kiln::decisions::pickup {
+
+// The walk-over helper's contract on the running build: where events/PickupInRange's receiver and feedback arguments are
+// at entry, where it reads the drop's item and raw amount, and which components hold them. The stack slots and the item
+// reads are sigdb captures (events/pickup.*, dev28-07-cancelable-events.json: the caller's stores, the helper's own
+// loads); the components come from the build's reflection (kiln.types), and the helper's amount load must sit where the
+// reflection puts pickupAmount. Two contracts are known:
+//   server 26430253 / client 26430625: Result8* f(out, ctx, source, other, singletons, senders, u32 receiver, u8
+//     feedback): receiver [rsp+0x38], feedback [rsp+0x40] at entry; *(source+8) is the drop's keen::ecs::PickupItem
+//     (28 bytes: itemId u32 +0, pickupAmount u16 +0x1a).
+//   server 27054986: one argument more (the program's template slot, 4th): receiver [rsp+0x40], feedback [rsp+0x48];
+//     *(source+8) is the drop's DynamicRuntimePickupItem { PickupItemData data } (itemId u32 +0, pickupAmount u16 +6),
+//     and when its itemId is 0 the helper takes the template's RuntimePickupItem (same PickupItemData) from *(arg 4).
+// Anything else (or no kiln.types) keeps the producer out, with the reason.
+struct DropCaptures {
+    int64_t receiver_arg = -1, feedback_arg = -1;  // the caller's stores: [rsp+X] before the call
+    int64_t source_item = -1, item_amount = -1;    // the helper's loads: *(source+X); the raw amount at +X of that record
+};
+struct DropLayout {
+    uint32_t receiver_at = 0, feedback_at = 0;  // [rsp+X] at the helper's entry (the caller's slot + the return address)
+    uint32_t source_item = 0;                   // the item record's pointer at source slice + X
+    uint32_t item_id = 0, amount = 0;           // in the record: u32 item id, u16 raw amount
+    bool template_fallback = false;             // an item id 0 in the drop's record: the template's record (arg 4's slot)
+    std::string component, template_component;  // what the window samples read: per-entity component, template one
+    uint32_t template_size = 0;                 // the template component's size (reflection)
+};
+
+namespace detail {
+inline bool same(KilnStr a, std::string_view b) { return a.ptr && a.len == b.size() && std::memcmp(a.ptr, b.data(), b.size()) == 0; }
+// The qualified name of an own field's type (typedefs kept: the reflection names the struct itself here).
+inline bool field_type(const KilnTypesApi* t, std::string_view type, std::string_view name, std::string* out) {
+    if (!t || !t->type_field) return false;
+    const KilnType* st = t->type_by_name(KilnStr{type.data(), type.size()});
+    KilnTypeInfo ti{};
+    ti.size = sizeof ti;
+    if (!st || t->type_info(st, &ti) != KILN_OK || ti.kind != KILN_TYPE_STRUCT) return false;
+    for (uint32_t i = 0; i < ti.field_count; ++i) {
+        KilnTypeField f{};
+        if (t->type_field(st, i, &f) != KILN_OK || !same(f.name, name) || !f.type) continue;
+        KilnTypeInfo fi{};
+        fi.size = sizeof fi;
+        if (t->type_info(f.type, &fi) != KILN_OK || !fi.qualified_name.ptr) return false;
+        out->assign(fi.qualified_name.ptr, fi.qualified_name.len);
+        return true;
+    }
+    return false;
+}
+// DynamicRuntimePickupItem and RuntimePickupItem both { data } of one struct type at one offset: that type and offset.
+inline bool runtime_data(const KilnTypesApi* t, std::string* type, uint64_t* at) {
+    std::string tpl;
+    uint64_t d = 0, td = 0;
+    uint32_t n = 0, tn = 0;
+    return field_type(t, "keen::ecs::DynamicRuntimePickupItem", "data", type) && field_type(t, "keen::ecs::RuntimePickupItem", "data", &tpl) &&
+           *type == tpl && kiln::game_enum::field(t, "keen::ecs::DynamicRuntimePickupItem", "data", &d, &n) &&
+           kiln::game_enum::field(t, "keen::ecs::RuntimePickupItem", "data", &td, &tn) && d == td && n == tn && (*at = d, true);
+}
+// itemId (u32) and pickupAmount (u16) of `type`, at `base` + their offsets.
+inline bool item_fields(const KilnTypesApi* t, std::string_view type, uint64_t base, uint64_t* id, uint64_t* amount) {
+    uint64_t at = 0;
+    uint32_t n = 0;
+    if (!kiln::game_enum::field(t, type, "itemId", &at, &n) || n != 4) return false;
+    *id = base + at;
+    if (!kiln::game_enum::field(t, type, "pickupAmount", &at, &n) || n != 2) return false;
+    *amount = base + at;
+    return true;
+}
+}  // namespace detail
+
+inline bool drop_layout(const KilnTypesApi* t, const DropCaptures& c, DropLayout* out, std::string* why) {
+    auto no = [&](std::string w) {
+        if (why) *why = std::move(w);
+        return false;
+    };
+    // stack arguments start at [rsp+0x20] before the call (after the home space); each is an 8-byte slot
+    auto slot = [](int64_t v) { return v >= 0x20 && v < 0x100 && v % 8 == 0; };
+    if (!slot(c.receiver_arg) || !slot(c.feedback_arg) || c.receiver_arg == c.feedback_arg)
+        return no("the walk-over program's call of events/PickupInRange does not pass the receiver and feedback in stack slots this "
+                  "build's captures name (events/pickup.receiver_arg, events/pickup.feedback_arg)");
+    if (c.source_item < 0 || c.source_item >= 0x40 || c.source_item % 8 != 0)
+        return no("events/PickupInRange does not read the drop's item record from a slot of its source slice (events/pickup.source_item)");
+    if (c.item_amount < 0 || c.item_amount >= 0x40) return no("events/PickupInRange's amount load was not captured (events/pickup.item_amount)");
+    if (!t || !t->type_by_name || !t->type_info) return no("kiln.types is not loaded: the drop's item components cannot be checked");
+    DropLayout L;
+    L.receiver_at = static_cast<uint32_t>(c.receiver_arg + 8);
+    L.feedback_at = static_cast<uint32_t>(c.feedback_arg + 8);
+    L.source_item = static_cast<uint32_t>(c.source_item);
+    uint64_t id = 0, amount = 0, data_at = 0;
+    std::string data_type;
+    if (detail::item_fields(t, "keen::ecs::PickupItem", 0, &id, &amount)) {
+        // server 26430253 / client 26430625: the drop's own PickupItem holds the item
+        if (id != 0 || static_cast<int64_t>(amount) != c.item_amount)
+            return no("this build's keen::ecs::PickupItem (itemId +" + std::to_string(id) + ", pickupAmount +" + std::to_string(amount) +
+                      ") is not where events/PickupInRange reads the item (+0) and the amount (+" + std::to_string(c.item_amount) + ")");
+        L.item_id = 0, L.amount = static_cast<uint32_t>(amount);
+        L.component = "PickupItem";
+    } else if (detail::runtime_data(t, &data_type, &data_at) && detail::item_fields(t, data_type, data_at, &id, &amount)) {
+        // server 27054986: DynamicRuntimePickupItem's PickupItemData, the template's RuntimePickupItem when its itemId is 0
+        if (id != 0 || static_cast<int64_t>(amount) != c.item_amount)
+            return no("this build's " + data_type + " (itemId +" + std::to_string(id) + ", pickupAmount +" + std::to_string(amount) +
+                      " in DynamicRuntimePickupItem) is not where events/PickupInRange reads the item (+0) and the amount (+" +
+                      std::to_string(c.item_amount) + ")");
+        L.item_id = 0, L.amount = static_cast<uint32_t>(amount);
+        L.template_fallback = true;
+        L.component = "DynamicRuntimePickupItem";
+        L.template_component = "RuntimePickupItem";
+        L.template_size = kiln::game_enum::type_size(t, "keen::ecs::RuntimePickupItem");
+    } else {
+        return no("this build's reflection has neither keen::ecs::PickupItem with an itemId nor DynamicRuntimePickupItem / "
+                  "RuntimePickupItem { PickupItemData data }: the walk-over producer does not know where the drop's item is");
+    }
+    *out = std::move(L);
+    return true;
+}
+
+// At the helper's entry (rsp = the entry stack pointer). The hook body runs under an SEH guard (pickup.cpp).
+inline uint32_t entry_receiver(const DropLayout& L, uintptr_t rsp) {
+    uint32_t v;
+    std::memcpy(&v, reinterpret_cast<const void*>(rsp + L.receiver_at), sizeof v);
+    return v;
+}
+inline uint32_t entry_feedback(const DropLayout& L, uintptr_t rsp) { return *reinterpret_cast<const uint8_t*>(rsp + L.feedback_at); }
+
+// The item and raw amount of the visit, as the build's helper reads them: the record at *(source + source_item); with
+// template_fallback, an item id 0 there means the template's record at *(arg4). False: a record pointer is null.
+inline bool hook_item(const DropLayout& L, uintptr_t source, uintptr_t arg4, uint32_t* item, uint32_t* amount) {
+    if (!source) return false;
+    const uint8_t* rec = *reinterpret_cast<const uint8_t* const*>(source + L.source_item);
+    if (!rec) return false;
+    uint32_t id;
+    std::memcpy(&id, rec + L.item_id, sizeof id);
+    if (L.template_fallback && id == 0) {
+        rec = arg4 ? *reinterpret_cast<const uint8_t* const*>(arg4) : nullptr;
+        if (!rec) return false;
+        std::memcpy(&id, rec + L.item_id, sizeof id);
+    }
+    uint16_t a;
+    std::memcpy(&a, rec + L.amount, sizeof a);
+    *item = id;
+    *amount = a;
+    return true;
+}
+
+// The same item from the drop's components, for the window samples: `rec` (n bytes) is the drop's per-entity component
+// (L.component); with template_fallback and an item id 0 there, tpl(&n) gives the template component's bytes (null: none).
+template <class Tpl>
+inline bool sample_item(const DropLayout& L, const uint8_t* rec, uint32_t n, Tpl&& tpl, uint32_t* item, uint32_t* amount) {
+    auto fits = [&](const uint8_t* r, uint32_t size) { return r && size >= L.item_id + 4 && size >= L.amount + 2; };
+    if (!fits(rec, n)) return false;
+    uint32_t id;
+    std::memcpy(&id, rec + L.item_id, sizeof id);
+    if (L.template_fallback && id == 0) {
+        uint32_t tn = 0;
+        rec = tpl(&tn);
+        if (!fits(rec, tn)) return false;
+        std::memcpy(&id, rec + L.item_id, sizeof id);
+    }
+    uint16_t a;
+    std::memcpy(&a, rec + L.amount, sizeof a);
+    *item = id;
+    *amount = a;
+    return true;
+}
 
 enum class Visit { Pass, Refuse };
 enum class State : uint8_t { Open, Pending, Suppressed, Released };  // Released: reopen() only (the reset of a spent pass)

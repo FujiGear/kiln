@@ -4,11 +4,13 @@
 // refusal while pending and after a cancel, the permit of an allow for exactly one key, fail-open paths, the window
 // samples that close an exposure, and ReevaluatePickup.
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <set>
 
 #include "../pickup_core.h"
 #include "fake_worlds.h"
+#include "fake_pickup_types.h"
 
 using namespace kiln::decisions;
 
@@ -373,7 +375,123 @@ static void test_permit_is_one_shot() {
     CHECK(x.visit(v, b) == pickup::Visit::Refuse && b.counters().filed == 5);
 }
 
+// The walk-over helper's contract per build (pickup_core.h drop_layout): where its receiver and feedback arguments are at
+// entry and where it reads the drop's item, from the sigdb captures (events/pickup.*), and which component holds the
+// item, from the build's reflection (kiln.types). Server 26430253 / client 26430625: receiver [rsp+0x38], feedback
+// [rsp+0x40], keen::ecs::PickupItem at source+8 (itemId +0, pickupAmount u16 +0x1a). Server 27054986: one argument more
+// (receiver [rsp+0x40], feedback [rsp+0x48]); DynamicRuntimePickupItem's PickupItemData at source+8 (itemId +0, amount
+// +6), and when its itemId is 0 the template's RuntimePickupItem through the fourth argument's slot.
+static const pickup::DropCaptures kOldCaptures{0x30, 0x38, 8, 0x1a}, kNewCaptures{0x38, 0x40, 8, 6};
+
+static void drop_layout_per_build() {
+    std::string why;
+    pickup::DropLayout L;
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+    CHECK(pickup::drop_layout(fake_pickup_types::types(), kOldCaptures, &L, &why));
+    CHECK(L.receiver_at == 0x38 && L.feedback_at == 0x40 && L.source_item == 8 && L.item_id == 0 && L.amount == 0x1a &&
+          !L.template_fallback && L.component == "PickupItem" && L.template_component.empty());
+    // the old build's reflection with the new helper's captures (or the other way round) is no contract Kiln knows
+    why.clear();
+    CHECK(!pickup::drop_layout(fake_pickup_types::types(), kNewCaptures, &L, &why) && why.find("pickupAmount") != std::string::npos);
+    fake_pickup_types::g_build = &fake_pickup_types::kNew;
+    why.clear();
+    CHECK(pickup::drop_layout(fake_pickup_types::types(), kNewCaptures, &L, &why));
+    CHECK(L.receiver_at == 0x40 && L.feedback_at == 0x48 && L.source_item == 8 && L.item_id == 0 && L.amount == 6 &&
+          L.template_fallback && L.component == "DynamicRuntimePickupItem" && L.template_component == "RuntimePickupItem" && L.template_size == 8);
+    why.clear();
+    CHECK(!pickup::drop_layout(fake_pickup_types::types(), kOldCaptures, &L, &why) && !why.empty());
+    // captures that are no argument slots or no slice slot
+    for (pickup::DropCaptures bad : {pickup::DropCaptures{0x18, 0x40, 8, 6}, pickup::DropCaptures{0x38, 0x38, 8, 6},
+                                     pickup::DropCaptures{0x3c, 0x40, 8, 6}, pickup::DropCaptures{0x38, 0x40, 4, 6},
+                                     pickup::DropCaptures{0x38, 0x40, 8, -1}, pickup::DropCaptures{-1, 0x40, 8, 6}}) {
+        why.clear();
+        CHECK(!pickup::drop_layout(fake_pickup_types::types(), bad, &L, &why) && !why.empty());
+    }
+    why.clear();
+    CHECK(!pickup::drop_layout(nullptr, kNewCaptures, &L, &why) && why.find("kiln.types") != std::string::npos);
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+}
+
+// What the hook reads at the helper's entry, as each build's helper reads it (host memory laid out like the game's).
+static void hook_reads_per_build() {
+    std::string why;
+    pickup::DropLayout old_l, new_l;
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+    CHECK(pickup::drop_layout(fake_pickup_types::types(), kOldCaptures, &old_l, &why));
+    fake_pickup_types::g_build = &fake_pickup_types::kNew;
+    CHECK(pickup::drop_layout(fake_pickup_types::types(), kNewCaptures, &new_l, &why));
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;
+
+    // the entry stack: return address, home space, then the stack arguments
+    uint8_t stack[0x60] = {};
+    const uint32_t r_old = 1001, r_new = 2002;
+    std::memcpy(stack + 0x38, &r_old, 4);
+    stack[0x40] = 1;  // the old feedback; the new receiver's low byte would be 0xd2
+    uint32_t item = 0, amount = 0;
+    CHECK(pickup::entry_receiver(old_l, reinterpret_cast<uintptr_t>(stack)) == 1001 && pickup::entry_feedback(old_l, reinterpret_cast<uintptr_t>(stack)) == 1);
+    std::memset(stack, 0, sizeof stack);
+    std::memcpy(stack + 0x40, &r_new, 4);
+    stack[0x48] = 1;
+    CHECK(pickup::entry_receiver(new_l, reinterpret_cast<uintptr_t>(stack)) == 2002 && pickup::entry_feedback(new_l, reinterpret_cast<uintptr_t>(stack)) == 1);
+
+    // 26430253: source slice { DynamicIsPlayerInRange*, PickupItem* }; PickupItem 28 bytes, item +0, amount u16 +0x1a
+    uint8_t range[16] = {}, pickup_item[28] = {};
+    const uint32_t id = 0x2b0cf1d5;
+    const uint16_t three = 3;
+    std::memcpy(pickup_item, &id, 4);
+    std::memcpy(pickup_item + 0x1a, &three, 2);
+    const void* old_slice[3] = {range, pickup_item, nullptr};
+    CHECK(pickup::hook_item(old_l, reinterpret_cast<uintptr_t>(old_slice), 0, &item, &amount) && item == id && amount == 3);
+    // the same bytes read as 27054986's record would be another amount (+6 is inside the ItemReference)
+    CHECK(pickup::hook_item(new_l, reinterpret_cast<uintptr_t>(old_slice), 0, &item, &amount) && amount != 3);
+
+    // 27054986: source slice { DynamicIsPlayerInRange*, DynamicRuntimePickupItem* }, template slot in the 4th argument
+    uint8_t dyn[8] = {}, tpl[8] = {};
+    const uint16_t five = 5, seven = 7;
+    std::memcpy(dyn, &id, 4);
+    std::memcpy(dyn + 6, &five, 2);
+    const uint32_t tpl_id = 0x11223344;
+    std::memcpy(tpl, &tpl_id, 4);
+    std::memcpy(tpl + 6, &seven, 2);
+    const void* tpl_slot[1] = {tpl};
+    const void* new_slice[3] = {range, dyn, nullptr};
+    CHECK(pickup::hook_item(new_l, reinterpret_cast<uintptr_t>(new_slice), reinterpret_cast<uintptr_t>(tpl_slot), &item, &amount) && item == id &&
+          amount == 5);
+    // an item id 0 in the drop's own record: the template's record, as the helper takes it
+    std::memset(dyn, 0, 4);
+    CHECK(pickup::hook_item(new_l, reinterpret_cast<uintptr_t>(new_slice), reinterpret_cast<uintptr_t>(tpl_slot), &item, &amount) &&
+          item == tpl_id && amount == 7);
+    // no template slot (or an empty one): nothing to say about this visit (the hook passes it)
+    CHECK(!pickup::hook_item(new_l, reinterpret_cast<uintptr_t>(new_slice), 0, &item, &amount));
+    const void* empty_slot[1] = {nullptr};
+    CHECK(!pickup::hook_item(new_l, reinterpret_cast<uintptr_t>(new_slice), reinterpret_cast<uintptr_t>(empty_slot), &item, &amount));
+    // the old build has no fallback: item id 0 is read as it is
+    std::memset(pickup_item, 0, 4);
+    CHECK(pickup::hook_item(old_l, reinterpret_cast<uintptr_t>(old_slice), reinterpret_cast<uintptr_t>(tpl_slot), &item, &amount) && item == 0 &&
+          amount == 3);
+    const void* no_record[3] = {range, nullptr, nullptr};
+    CHECK(!pickup::hook_item(old_l, reinterpret_cast<uintptr_t>(no_record), 0, &item, &amount));
+    CHECK(!pickup::hook_item(old_l, 0, 0, &item, &amount));
+
+    // the window samples read the same item from the drop's components: the per-entity record, then the template's
+    int tpl_reads = 0;
+    auto tpl_of = [&](uint32_t* n) -> const uint8_t* { ++tpl_reads; *n = sizeof tpl; return tpl; };
+    std::memcpy(dyn, &id, 4);
+    CHECK(pickup::sample_item(new_l, dyn, sizeof dyn, tpl_of, &item, &amount) && item == id && amount == 5 && tpl_reads == 0);
+    std::memset(dyn, 0, 4);
+    CHECK(pickup::sample_item(new_l, dyn, sizeof dyn, tpl_of, &item, &amount) && item == tpl_id && amount == 7 && tpl_reads == 1);
+    auto no_tpl = [](uint32_t* n) -> const uint8_t* { *n = 0; return nullptr; };
+    CHECK(!pickup::sample_item(new_l, dyn, sizeof dyn, no_tpl, &item, &amount));
+    CHECK(!pickup::sample_item(new_l, dyn, 4, tpl_of, &item, &amount));  // a record too short for the amount
+    std::memcpy(pickup_item, &id, 4);
+    CHECK(pickup::sample_item(old_l, pickup_item, sizeof pickup_item, tpl_of, &item, &amount) && item == id && amount == 3 && tpl_reads == 1);
+    std::memset(pickup_item, 0, 4);
+    CHECK(pickup::sample_item(old_l, pickup_item, sizeof pickup_item, tpl_of, &item, &amount) && item == 0 && tpl_reads == 1);
+}
+
 int main() {
+    drop_layout_per_build();
+    hook_reads_per_build();
     test_reset_after_answer_before_next_visit();
     test_request_and_states();
     test_keys_never_cross();

@@ -158,11 +158,19 @@ Kiln.AttachResult.Reason.init -> void
 Kiln.BuffGrant
 Kiln.BuffGrant.Active.get -> bool
 Kiln.BuffGrant.BuffId.get -> uint
+Kiln.BuffGrant.Ended.get -> System.Threading.Tasks.Task<Kiln.BuffGrantEnd>!
 Kiln.BuffGrant.Owner.get -> Kiln.ModInfo?
 Kiln.BuffGrant.Remaining.get -> System.TimeSpan
 Kiln.BuffGrant.Remove() -> System.Threading.Tasks.Task<Kiln.BuffRemoveResult!>!
 Kiln.BuffGrant.Renew(System.TimeSpan duration) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 Kiln.BuffGrant.Target.get -> Kiln.EntityId
+Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.Expired = 0 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.OwnerUnloaded = 3 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.Removed = 1 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.TakenOff = 2 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.TargetGone = 4 -> Kiln.BuffGrantEnd
+Kiln.BuffGrantEnd.WorldEnded = 5 -> Kiln.BuffGrantEnd
 Kiln.BuffRemoveResult
 Kiln.BuffRemoveResult.<Clone>$() -> Kiln.BuffRemoveResult!
 Kiln.BuffRemoveResult.Buff.get -> uint
@@ -654,6 +662,14 @@ Kiln.GemTriggeredEvent.Player.get -> Kiln.EntityId
 Kiln.GemTriggeredEvent.Step.get -> ulong
 Kiln.GemTriggeredEvent.Target.get -> Kiln.EntityId
 Kiln.Gems
+Kiln.GrantOptions
+Kiln.GrantOptions.<Clone>$() -> Kiln.GrantOptions!
+Kiln.GrantOptions.EndAtRejoin.get -> bool
+Kiln.GrantOptions.EndAtRejoin.init -> void
+Kiln.GrantOptions.Equals(Kiln.GrantOptions? other) -> bool
+Kiln.GrantOptions.GrantOptions() -> void
+Kiln.GrantOptions.Source.get -> Kiln.EntityId
+Kiln.GrantOptions.Source.init -> void
 Kiln.ImpactBuffEvent
 Kiln.ImpactBuffEvent.Buff.get -> System.Guid
 Kiln.ImpactBuffEvent.Duration.get -> System.TimeSpan
@@ -1247,6 +1263,9 @@ override Kiln.GemSourceOptions.GetHashCode() -> int
 override Kiln.GemSourceOptions.ToString() -> string!
 override Kiln.GemTrigger.ToString() -> string!
 override Kiln.GemTriggeredEvent.ToString() -> string!
+override Kiln.GrantOptions.Equals(object? obj) -> bool
+override Kiln.GrantOptions.GetHashCode() -> int
+override Kiln.GrantOptions.ToString() -> string!
 override Kiln.ImpactInstance.ToString() -> string!
 override Kiln.ImpactNativeInfo.Equals(object? obj) -> bool
 override Kiln.ImpactNativeInfo.GetHashCode() -> int
@@ -1300,11 +1319,13 @@ static Kiln.Abilities.Cast(Kiln.EntityId caster, string! abilityId, Kiln.CastOri
 static Kiln.Abilities.CooldownLeft(Kiln.EntityId caster, string! abilityId) -> System.TimeSpan
 static Kiln.Abilities.Crit(Kiln.EntityId entity) -> Kiln.CritStats?
 static Kiln.Abilities.GrantBuff(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.EntityId source = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.BuffGrant!>!
+static Kiln.Abilities.GrantBuffWith(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.GrantOptions! options) -> System.Threading.Tasks.Task<Kiln.BuffGrant!>!
 static Kiln.Abilities.GrantsOf(Kiln.EntityId target) -> System.Collections.Generic.IReadOnlyList<Kiln.BuffGrant!>!
 static Kiln.Abilities.HashOf(string! name) -> uint
 static Kiln.Abilities.HoldPrograms(params uint[]! programIds) -> System.IDisposable!
 static Kiln.Abilities.IdOf(System.Guid guid) -> uint
 static Kiln.Abilities.Instance(uint impactId) -> Kiln.ImpactInstance?
+static Kiln.Abilities.IsBuffSaved(uint buffId) -> bool
 static Kiln.Abilities.Natives.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.ImpactNativeInfo!>!
 static Kiln.Abilities.Natives.Attach(uint program, string! native, Kiln.NativeStage stage, Kiln.NativeWrapHandler! handler, uint site = 0, int priority = 0) -> Kiln.AttachResult!
 static Kiln.Abilities.Natives.Declare(string! fullName, int argc) -> void
@@ -1414,6 +1435,8 @@ static Kiln.Gems.SocketKinds.get -> Kiln.GemSocketKinds
 static Kiln.Gems.Unsocket(Kiln.EntityId player, Kiln.ItemInstanceRef carrier, Kiln.EntityId forge, Kiln.GemCraftOptions? options = null) -> System.Threading.Tasks.Task<Kiln.GemCraftResult!>!
 static Kiln.Gems.Upgrade(Kiln.EntityId player, Kiln.ItemInstanceRef gemOrCarrier, Kiln.EntityId forge, Kiln.GemCraftOptions? options = null) -> System.Threading.Tasks.Task<Kiln.GemCraftResult!>!
 static Kiln.Gems.WithdrawChestGems(Kiln.EntityId player, Kiln.EntityId holder = default(Kiln.EntityId)) -> int
+static Kiln.GrantOptions.operator !=(Kiln.GrantOptions? left, Kiln.GrantOptions? right) -> bool
+static Kiln.GrantOptions.operator ==(Kiln.GrantOptions? left, Kiln.GrantOptions? right) -> bool
 static Kiln.ImpactConfigIds.Parse(string! key) -> uint
 static Kiln.ImpactNativeAccess.Connected(ref Kiln.NativeCall call, int i) -> bool
 static Kiln.ImpactNativeAccess.Context(ref Kiln.NativeCall call) -> Kiln.NativeContext

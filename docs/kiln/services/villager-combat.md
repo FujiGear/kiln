@@ -15,7 +15,7 @@ and how Kiln keeps a fighting villager alive (he goes down at 1 health instead o
 | Worker skip | kiln.routines: a hold with `KILN_ROUTINES_HOLD_SKIP_WORKER` (`kiln_routines.h`), Kiln.Creatures' `VillagerHolds.ForFight` |
 | Enemy brain gate | kiln.creatures: `villager_brain`, `villager_brains_status` (`kiln_creatures.h`, "villager brains"; `native/services/creatures/brains.cpp`) |
 | Moves | `VillagerMoves` (Kiln.Creatures, internal; lane vc-anim): VillagerCombat's internal style hooks (StyleWhyNot, StyleArsenal) are its `WhyNot` and `Arsenal` ([villager-moves.md](villager-moves.md#the-internal-contract-for-villagercombat)) |
-| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp` |
+| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp`; since 0.2.0-dev.32.3 the gate over kiln.world's real wraps on an `enemy01` fixture (`native/services/world/tests/wraps_test.cpp`, `brain_gate_on_enemy01`) and the row from the first tick (`managed/tests/Kiln.Contract.Tests/ServiceStartTests.cs`) |
 
 ## What a mod writes
 
@@ -203,13 +203,26 @@ zone, leash and aggro range, the held target) belongs to Kiln's own owner `kiln.
 
 ## Capability `villagers.combat`
 
-Reported by Kiln.Creatures with its rows and again at each order; off with the first missing part:
+Since 0.2.0-dev.32.3 the row is always there: Kiln.Creatures reports it at Kiln's first service tick, whatever mods use it,
+then every 25 steps and at each order (Living Legends #52: before, it came with Kiln.Creatures' first use only, so a world
+whose mods had only asked the row, or never ordered a fight, had no `villagers.combat` row in `capabilities.json` at all).
+It is available, or unavailable with the reason of the first missing part:
 
 | Part | Off when |
 |---|---|
 | the villager death guard | kiln.combat's `combat.villager_guard` is off, or no villager combat bodies in this start ([villager-bodies.md](villager-bodies.md#capabilities)) |
 | the worker skip | kiln.routines older than 0.2.0-dev.31.33 (no `hold_flags`), or `routines.decisions` off |
-| the brain gate | kiln.creatures older than 0.2.0-dev.31.33, or kiln.world refused its stage on enemy01 (`faulted`; Pre still writes the switch) |
+| the brain gate | kiln.creatures older than 0.2.0-dev.31.33, or kiln.world refused its stage on enemy01, or the stage cannot reach a villager's switch (`faulted`; Pre still writes the switch) |
+
+The brain gate's reason is the gate's own words after `the villager brain gate is off:`. When kiln.world has no slot view of
+`enemy01` (its stage cannot reach `DynamicEnemy01BehaviorState`), the gate fails at once and the reason is kiln.world's, for
+example `enemy01's Before stage: no slot view: the engine's iterator counts differ from kiln.world's view of the program's
+descriptor: Pre writes only`. Until 0.2.0-dev.32.3 kiln.world had no slot view of `enemy01` at all: the game's `enemy01`
+declares `other_write_unser` (`DynamicEnemyMarker, Velocity`) on both builds (server 26430253, client 26430625), a list
+kiln.world's layout did not model, so the gate was off on every dedicated server and hosted world (Living Legends #52).
+kiln.world models it since ([docs/re/world.md](../../re/world.md), "other_write_unser, all_read and all_write"). Static
+checks of both builds establish the slot layout, and host tests show the gate reaching the switch on an `enemy01` fixture;
+this fix has not been verified in a real game.
 
 While it is off, `Fight` and `Order` answer `Unavailable` and every villager with a body keeps his enemy brain off.
 
@@ -222,11 +235,23 @@ While it is off, `Fight` and `Order` answer `Unavailable` and every villager wit
   it; an on counts from the next Pre, an off at once; `UNAVAILABLE` for an entity without `DynamicActiveNpcState` and `DynamicEnemy01BehaviorState`, or a start without
   bodies), `villager_brains_status(&status)` (any thread; `KilnVillagerBrainsStatus`, 216 bytes: `state` `OFF`, `WAITING`,
   `PENDING`, `ACTIVE`, `FAILED`, the villagers found, the brains on, the slices seen and the switches written).
-- kiln.log: `creatures: villager brains: ...` at each state change of the gate.
+- kiln.log (since 0.2.0-dev.32.3): every line starts `villagers.combat:`, so `grep "villagers.combat:" kiln.log` says why
+  villagers do not fight. Each line comes once when its state or reason changes, never again while it stays:
+  - `villagers.combat: on (<side>): ...` or `villagers.combat: off (<side>; <reason> at the <check>): <why>`: the row
+    above, with the world side (`dedicated server`, `self-hosted world`, `client without a server world`) and the first
+    check that refuses;
+  - `villagers.combat: <check>: refuses: <why>` for each of the four checks that refuses (`death guard (kiln.combat)`,
+    `worker skip (kiln.routines)`, `brain gate (kiln.creatures)`, `brain gate state (kiln.creatures)`), and
+    `villagers.combat: <check>: ok` when one passes again. A warning when the start has bodies, else Info;
+  - `villagers.combat: brain gate <off|waiting|pending|active|failed> (<server world of a dedicated server|of a self-hosted
+    client>): <why>` from kiln.creatures at each change of the gate's state or reason, and `villagers.combat: brain gate
+    not armed (...)` once when a world starts without villager combat bodies (with kiln.content's
+    `villagers.combat.body` row). kiln.combat's own `villager guard: ...` lines say why the death guard is off.
 
 ## Not seen in a real game yet
 
 Everything here was checked on the host (the managed rules over a fake game; kiln.routines' hooks over a stubbed villager
-worker; kiln.creatures' gate over a fake kiln.world). Not seen: a fight with a player near (both brains then run in the
+worker; kiln.creatures' gate over a fake kiln.world, and since 0.2.0-dev.32.3 over kiln.world's real wraps and layout on an
+`enemy01` fixture with the game's lists). Not seen: a fight with a player near (both brains then run in the
 game), the enemy brain walking him, an escort's catch-up, a Watch's alarm, the moves, a hosted world, a client joined to a
 server.

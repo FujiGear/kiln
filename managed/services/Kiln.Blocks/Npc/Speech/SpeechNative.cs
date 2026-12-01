@@ -15,6 +15,8 @@ internal static unsafe class SpeechNative
     public const string VoiceCapability = "npcspeech.voice";
     /// <summary>Since 0.2.0-dev.32: the dialogue menu's farewell, its own line, and Kiln topics on talk pages.</summary>
     public const string FarewellCapability = "npcspeech.farewell", MenuLineCapability = "npcspeech.menu_line", TopicsCapability = "npcspeech.topics";
+    /// <summary>Since 0.2.0-dev.32.3: a topic that closes the talk ends it at the pick (a dialogue option's or a talk page's "close").</summary>
+    public const string CloseCapability = "npcspeech.close";
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Status
@@ -109,9 +111,9 @@ internal static unsafe class SpeechNative
     internal static void ReportRows()
     {
         if (ServiceCaps.Probe(Name)) return;  // the service is here: sigdb's rows say what works
-        ServiceCaps.LowerFeatures(Name, BubbleCapability, VoiceCapability, FarewellCapability, MenuLineCapability, TopicsCapability);
+        ServiceCaps.LowerFeatures(Name, BubbleCapability, VoiceCapability, FarewellCapability, MenuLineCapability, TopicsCapability, CloseCapability);
         var server = !Client.IsClient;
-        foreach (var row in new[] { BubbleCapability, VoiceCapability, FarewellCapability, MenuLineCapability, TopicsCapability })
+        foreach (var row in new[] { BubbleCapability, VoiceCapability, FarewellCapability, MenuLineCapability, TopicsCapability, CloseCapability })
             if (Capabilities.Get(row).Reason == CapabilityReason.Unknown)
                 ServiceCaps.Report(row, CapabilityState.Unavailable, server ? CapabilityReason.WrongSide : CapabilityReason.ServiceMissing,
                     server ? "the NPC speech bubble and dialogue menu are the game client's: a server sends Kiln.Npcs' decisions to its Kiln clients, which show them"

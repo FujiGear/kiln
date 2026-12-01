@@ -27,7 +27,7 @@
       "comment": "the list constructor (client 0x83761d): each of the four inline lists gets capacity 1024",
       "find": [
         {
-          "pattern": "48 C7 83 {markers/main.capacity_offset:d32} {markers/list.capacity:d32} 48 89 8B 18 EA 36 00 48 89 BB 48 6A 39 00 48 89 BB 30 6A 39 00 48 C7 83 {markers/custom.capacity_offset:d32} {markers/list.capacity:d32} 48 89 8B 40 6A 39 00 48 89 BB 70 EA 3B 00 48 89 BB 58 EA 3B 00 48 C7 83 {markers/labels.capacity_offset:d32} {markers/list.capacity:d32} 48 89 8B 68 EA 3B 00 48 89 BB 98 6A 3E 00 48 89 BB 80 6A 3E 00 48 C7 83 {markers/special.capacity_offset:d32} {markers/list.capacity:d32}"
+          "pattern": "48 C7 83 {markers/main.capacity_offset:d32} {markers/list.capacity:d32} 48 89 BB 18 A0 39 00 48 89 BB 00 A0 39 00 48 C7 83 {markers/custom.capacity_offset:d32} {markers/list.capacity:d32} 48 89 BB 40 20 3C 00 48 89 BB 28 20 3C 00 48 C7 83 {markers/labels.capacity_offset:d32} {markers/list.capacity:d32} 48 89 BB 68 A0 3E 00 48 89 BB 50 A0 3E 00 48 C7 83 {markers/special.capacity_offset:d32} {markers/list.capacity:d32}"
         }
       ]
     },
@@ -53,31 +53,17 @@
       "value": 1024,
       "min_votes": 4
     },
-    "markers/main.capacity_offset": {
-      "value": 3598864
-    },
-    "markers/custom.capacity_offset": {
-      "value": 3762744
-    },
-    "markers/labels.capacity_offset": {
-      "value": 3926624
-    },
-    "markers/special.capacity_offset": {
-      "value": 4090504
-    },
+    "markers/main.capacity_offset": {},
+    "markers/custom.capacity_offset": {},
+    "markers/labels.capacity_offset": {},
+    "markers/special.capacity_offset": {},
     "markers/entry.size": {
       "value": 160,
       "comment": "the stride, guarded by @markers/EntryStride (not an immediate)"
     },
-    "markers/main.count": {
-      "value": 3598856
-    },
-    "markers/special.count": {
-      "value": 4090496
-    },
-    "markers/labels.count": {
-      "value": 3926616
-    },
+    "markers/main.count": {},
+    "markers/special.count": {},
+    "markers/labels.count": {},
     "markers/entry.tag": {
       "value": 8
     },

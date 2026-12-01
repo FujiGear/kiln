@@ -56,6 +56,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= -I"$here/../../npcai/tests/stubs" \
     -I"$here/../../../core/abi" "$here/../shelter.cpp" "$here/shelter_ready_test.cpp" -o "$out/shelter-ready-test"
 timeout 10 "$out/shelter-ready-test"
+# combat.shelter's row follows kiln.world's ai.target binder (game update 27054986): aggro: false with the binder's reason
+# while it refuses (no layout for this build, writes not ready), a changed reason re-reported, aggro: true once it applies
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -D__fastcall= -I"$here/../../npcai/tests/stubs" \
+    -I"$here/../../../core/abi" "$here/../shelter.cpp" "$here/shelter_aggro_row_test.cpp" -o "$out/shelter-aggro-row-test"
+timeout 10 "$out/shelter-aggro-row-test"
 # the shelter (kiln.combat.shelter, 0.2.0-dev.32.1): the villager guard's civilian path for players: holds, hits on a
 # sheltered player, the aggro scan's plan, the row text; ASan/UBSan, then TSan
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/shelter_test.cpp" -o "$out/shelter-test"

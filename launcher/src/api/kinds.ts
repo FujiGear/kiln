@@ -47,8 +47,9 @@ export const KIND_PLUGIN: Partial<Record<ModKind, string>> = {
   emf: "kiln-emf", eml: "kiln-eml", shroudforge: "kiln-shroudforge", set: "kiln-set", greeneye: "kiln-greeneye", flame: "kiln-flame",
   shroudtopia: "kiln-shroudtopia", enshwick: "kiln-enshwick", shroudlink: "kiln-shroudlink", ember: "kiln-ember", dllmod: "kiln-dllmod",
 };
-/** Kinds whose settings the launcher edits (engine_settings_get/set). EMF's ini is the Configs tab's. */
-export const SETTINGS_KINDS: ModKind[] = ["shroudforge", "shroudtopia"];
+/** Kinds whose Settings window the launcher opens (engine_settings_get/set). EMF's ini is the Configs tab's. EML and XHL
+ *  (0.2.0-dev.32.3): their live config.txt / config.ini, with "Use the package's default". */
+export const SETTINGS_KINDS: ModKind[] = ["shroudforge", "shroudtopia", "eml", "xhl"];
 
 /** A profile's `mods` with every kind's list empty (profile.rs serializes all kinds). */
 export const emptyMods = (): Record<ModKind, ProfileMod[]> => Object.fromEntries(MOD_KINDS.map((k) => [k, []])) as unknown as Record<ModKind, ProfileMod[]>;

@@ -13,7 +13,8 @@ import type { ServerAddPlan, TaskId } from "../../api/commands";
 import { qk } from "../../api/hooks";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, Modal, Skeleton, TextInput, Toggle, fmtBytes, pickPaths, runTask, toast } from "../../ui";
 import { useT } from "../../i18n";
-import { PICK, useServerDrop } from "./ServerModsDrop";
+import { PICK, PackSection, useServerDrop } from "./ServerModsDrop";
+import { packSections } from "./serverAddMods";
 import { sk, useServer } from "./serverApi";
 import { RentedLinkDialog, TrustCard } from "./RentedLink";
 import {
@@ -68,6 +69,7 @@ function PlanReview({ plan, onWrite, onCancel, busy }: { plan: RentedPlan; onWri
 function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: () => void; onCancel: () => void }) {
   const t = useT();
   const go = plan.items.filter((i) => i.action === "new" || i.action === "update");
+  const packs = packSections(plan);
   return (
     <Modal open onClose={onCancel} width={600} title={t("servers.rented.drop.title")}
       footer={<><Button variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
@@ -83,6 +85,8 @@ function DropReview({ plan, onNext, onCancel }: { plan: ServerAddPlan; onNext: (
         ))}
         {plan.skipped.map((s) => <li key={s.path} className="k-hint">{s.path}: {s.reason}</li>)}
       </ul>
+      {/* (0.2.0-dev.32.3) a dropped modpack: what stays off the server and why, as on a server on this PC */}
+      {packs.length > 0 && <div className="k-stack" style={{ gap: 12, marginTop: 12 }}>{packs.map((p) => <PackSection key={p.pack.file + p.pack.name} section={p} />)}</div>}
       {plan.notes.map((x, i) => <p key={i} className="k-hint">{x}</p>)}
     </Modal>
   );

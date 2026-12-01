@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT
+// gate: binder gameplay (kiln.ui.entitycheck's game side: the server world's components and singletons read on the tick
+// thread, the game's interaction test and the press's helpers called under structured-exception guards, the two hooks
+// in the game's interaction query; nothing is written; DESIGN 8.1 G15)
+// kiln.ui.entitycheck v1 (abi/services/kiln_ui_entity_check.h, since 0.2.0-dev.32.3): the production environment of
+// ui_entity_check.cpp. Published on a dedicated server and on a game client (which hosts single player and co-op worlds
+// with the same server-world code); the measured builds and their values are the logic's (ui_entity_check.cpp:
+// kBuilds). GetComponent (dynamic components) and GetTemplateComponent (template data) are the core's sigdb
+// names; the server world and its singletons come from KilnApi.
+#include <cstring>
+
+#include "../api.h"
+#include "../gates.h"
+#include "../guard.h"
+#include "../image.h"
+#include "../log.h"
+#include "../registry.h"
+#include "../sigdb.h"
+#include "../crash.h"
+#include "hooks_chain.h"
+#include "hooks_internal.h"
+#include "service.h"
+#include "ui_entity_check.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+namespace kiln::entitycheck {
+namespace {
+
+KilnOwner g_owner = 0;
+uintptr_t g_get_component = 0, g_get_template = 0;
+
+// ---- the game's code, guarded (no C++ object with a destructor in these functions: __try) ----
+
+using GetComponentFn = void (*)(void* out, uintptr_t world, uint32_t hash, uint32_t entity);
+using GetTemplateFn = void* (*)(uintptr_t world, uint32_t hash, uint32_t entity);
+using CandidateFn = void* (*)(uint8_t* out, uintptr_t block, uintptr_t r8, uint32_t target, void* a5, void* a6,
+                              uint8_t perm, float a8);
+using BoolFn = bool (*)(uintptr_t a, uintptr_t b);
+using PermissionsFn = uint8_t* (*)(uint8_t* out, uint32_t id, uintptr_t infos);
+using GuidToSeqFn = uint32_t (*)(uintptr_t guid);
+using SequenceFn = void* (*)(uint32_t id, uintptr_t registry);
+
+uintptr_t component(uintptr_t world, uint32_t hash, uint32_t entity) {
+    struct Slice {
+        void* ptr;
+        uint64_t size;
+    } s = {nullptr, 0};
+    if (!g_get_component || !world || !entity) return 0;
+    __try {
+        reinterpret_cast<GetComponentFn>(g_get_component)(&s, world, hash, entity);
+        return reinterpret_cast<uintptr_t>(s.ptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+uintptr_t template_component(uintptr_t world, uint32_t hash, uint32_t entity) {
+    if (!g_get_template || !world || !entity) return 0;
+    __try {
+        return reinterpret_cast<uintptr_t>(reinterpret_cast<GetTemplateFn>(g_get_template)(world, hash, entity));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+bool call_candidate(uintptr_t fn, uint8_t* out, uintptr_t block, uint32_t target, uint8_t perm) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    // r8, a5, a6 and the float are read only by the geometry, which Kiln's geometry hook never lets run
+    __try {
+        reinterpret_cast<CandidateFn>(fn)(out, block, 0, target, nullptr, nullptr, perm, 0.0f);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entitycheck: the game's interaction test", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+bool call_bool(uintptr_t fn, uintptr_t a, uintptr_t b, bool* out) {
+    __try {
+        *out = reinterpret_cast<BoolFn>(fn)(a, b);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool call_permissions(uintptr_t fn, uint32_t id, uintptr_t infos, uint8_t* out) {
+    __try {
+        reinterpret_cast<PermissionsFn>(fn)(out, id, infos);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool call_guid_to_seq(uintptr_t fn, uintptr_t guid, uint32_t* out) {
+    __try {
+        *out = reinterpret_cast<GuidToSeqFn>(fn)(guid);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool call_sequence(uintptr_t fn, uint32_t id, uintptr_t registry, uintptr_t* out) {
+    __try {
+        *out = reinterpret_cast<uintptr_t>(reinterpret_cast<SequenceFn>(fn)(id, registry));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool call_done(KilnUiEntityCheckDoneFn fn, uint64_t id, uint32_t why, const char* reason, void* user) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        fn(id, why, reason, user);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.entitycheck done callback", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
+KilnResult hook_mid(uintptr_t target, const char* label, KilnMidFn fn) {
+    if (!target || !hooks::ensure_ready()) return KILN_ERR_UNAVAILABLE;
+    hooks::chain::Order o;
+    o.label = label;
+    KilnHandle h = 0;
+    return hooks::chain::install_mid(0, target, o, fn, nullptr, &h);
+}
+
+void (*g_tick_fn)(void*) = nullptr;
+void* g_tick_user = nullptr;
+void KILN_CALL on_tick(const KilnTickInfo*, void*) {
+    if (g_tick_fn) g_tick_fn(g_tick_user);
+}
+
+void wire() {
+    CheckEnv& e = env();
+    e.qualified = [](const char* f, std::string* why) { return sigdb::qualified(f, why); };
+    e.feature_open = [](const char* n) { return sigdb::feature(n) && !gates::is_held(n); };
+    e.symbol = [](const char* n, uintptr_t* out) { return sigdb::symbol(n, out) && *out != 0; };
+    e.constant = [](const char* n, int64_t* out) { return sigdb::constant(n, out); };
+    e.hook_mid = &hook_mid;
+    e.subscribe_tick = [](void (*fn)(void*), void* user) {
+        g_tick_fn = fn;
+        g_tick_user = user;
+        KilnHandle h = 0;
+        return api()->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_POST, &on_tick, nullptr, &h) == KILN_OK;
+    };
+    e.owner_alive = [](KilnOwner o) { return reg::owner_alive(o); };
+    e.world = []() -> uintptr_t { return api()->world(KILN_WORLD_SERVER); };
+    e.component = &component;
+    e.template_component = &template_component;
+    e.singleton = [](uintptr_t world, const char* name) -> uintptr_t {
+        return world ? api()->singleton(world, KilnStr{name, std::strlen(name)}) : 0;
+    };
+    e.read = [](void* dst, uintptr_t src, size_t n) { return src != 0 && guard::copy(dst, src, n); };
+    e.call_candidate = &call_candidate;
+    e.call_bool = &call_bool;
+    e.call_permissions = &call_permissions;
+    e.call_guid_to_seq = &call_guid_to_seq;
+    e.call_sequence = &call_sequence;
+    e.call_done = &call_done;
+    e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
+}
+
+bool init() {
+    wire();
+    g_owner = reg::owner_create("kiln.ui.entitycheck");
+    if (reg::add_owner_retiring(g_owner, [](KilnOwner owner, void*) { owner_retired(owner); }, nullptr, nullptr) != KILN_OK)
+        return false;
+    if (!sigdb::symbol("GetComponent", &g_get_component) || !g_get_component ||
+        !sigdb::symbol("GetTemplateComponent", &g_get_template) || !g_get_template) {
+        KLOG_W("ui.entity_check: GetComponent or GetTemplateComponent did not resolve: the server's check is off");
+        g_get_component = g_get_template = 0;
+        env().component = nullptr;  // ensure() refuses without them
+        env().template_component = nullptr;
+    }
+    return true;  // availability is per call (status says why not)
+}
+
+}  // namespace
+}  // namespace kiln::entitycheck
+
+// kiln.ui.entitycheck v1 (0.2.0-dev.32.3, EMBER #14d v2): the server's yes or no before a client opens a chest, factory or
+// altar screen; on a dedicated server and on a hosting client. The first status or check schedules its two hooks for the
+// next server tick (never patches on a calling worker).
+KILN_SERVICE(ui_entity_check, KILN_UI_ENTITY_CHECK_SERVICE, KILN_UI_ENTITY_CHECK_VERSION, kiln::entitycheck::table(),
+             &kiln::entitycheck::init);

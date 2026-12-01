@@ -10,7 +10,9 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string_view>
+#include <utility>
 
 namespace {
 int calls=0,checks=0; bool allow_area=true,nest=false,fault=false,retire_in_area=false;
@@ -25,9 +27,17 @@ uint8_t expected_type=0; uint32_t expected_policy=100;
 KilnHooksApi hooks{};
 uint32_t live_code=KILN_CODE_ORIGINAL;
 bool wrong_original=false,original_unreadable=false,state_unreadable=false,retire_in_call=false;
+// gameplay/TerraformImpact's first 23 bytes on each build, as its exe has them (impact_entry_sigdb_test.py reads them
+// there): it homes rcx and r8, pushes rbp, rbx, rsi and three callee-saved registers, which three being the compiler's
+// choice: r13 r14 r15 on server 26430253 and client 26430625, r12 r13 r15 on server 27054986.
+constexpr uint8_t entry_server_26430253[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,0x55,0x53,0x56,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac,0x24};
+constexpr uint8_t entry_client_26430625[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,0x55,0x53,0x56,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d,0xac,0x24};
+constexpr uint8_t entry_server_27054986[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,0x55,0x53,0x56,0x41,0x54,0x41,0x55,0x41,0x57,0x48,0x8d,0xac,0x24};
+// A real non-impact entry, client 26430625 RVA 0xac4680: FOUR high-register pushes, then a different frame.
+constexpr uint8_t entry_client_other[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,0x55,0x53,0x56,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8d};
+const uint8_t* entry=entry_server_27054986;
 KilnResult KILN_CALL read_original(uintptr_t address,void* out,size_t size) {
-    constexpr uint8_t entry[]={0x4c,0x89,0x44,0x24,0x18,0x48,0x89,0x4c,0x24,0x08,0x55,0x53,0x56,0x41,0x55,0x41,0x56,0x41,0x57};
-    if(original_unreadable || address!=1 || size!=sizeof(entry))return KILN_ERR_UNAVAILABLE;
+    if(original_unreadable || address!=1 || size!=sizeof(entry_server_27054986))return KILN_ERR_UNAVAILABLE;
     std::memcpy(out,entry,size);if(wrong_original)static_cast<uint8_t*>(out)[0]^=1;
     return KILN_OK;
 }
@@ -130,6 +140,32 @@ int main(){
     live_code=KILN_CODE_MANAGED;
     // Without the world layout the binding cannot tell the authoritative world: it never installs.
     constants_missing=true;check(!kiln_tools_impact_install(&api,1,&area));constants_missing=false;
+    // The entry is qualified by its shape, not by the compiler's choice of callee-saved registers (the binding reads
+    // none): every build's own entry installs, so would another three of r12..r15 in order, and nothing else does.
+    {
+        uint8_t changed[sizeof(entry_server_27054986)];
+        auto installs=[&](std::initializer_list<std::pair<size_t,uint8_t>> edits) {
+            std::memcpy(changed,entry_server_27054986,sizeof changed);
+            for(auto [at,value]:edits)changed[at]=value;
+            entry=changed;const bool on=kiln_tools_impact_install(&api,1,&area);entry=entry_server_27054986;return on;
+        };
+        for(const uint8_t* build:{entry_server_26430253,entry_client_26430625,entry_server_27054986}) {
+            entry=build;check(kiln_tools_impact_install(&api,1,&area));entry=entry_server_27054986;
+        }
+        check(installs({{14,0x54},{16,0x56}}));            // r12 r14 r15
+        check(installs({{18,0x56}}));                       // r12 r13 r14
+        check(!installs({{14,0x50}}));                      // r8 is no callee-saved register
+        check(!installs({{14,0x53}}));                      // nor r11
+        check(!installs({{18,0x58}}));                      // 41 58 pops r8
+        check(!installs({{14,0x56},{16,0x55}}));            // r14 before r13: not the prologue's order
+        check(!installs({{16,0x54}}));                      // r12 twice
+        check(!installs({{13,0x40}}));                      // 40 54 pushes rsp
+        check(!installs({{12,0x57}}));                      // rdi instead of rsi
+        check(!installs({{4,0x10}}));                       // r8 homed elsewhere
+        check(!installs({{9,0x10}}));                       // rcx homed elsewhere
+        entry=entry_client_other;check(!kiln_tools_impact_install(&api,1,&area));entry=entry_server_27054986;
+        check(!installs({{21,0xa4}}));                      // lea rsp, not rbp: a different frame
+    }
     check(kiln_tools_impact_install(&api,1,&area));check(retiring!=nullptr);
     // No family bound (a player without a tool mod): every impact is vanilla and passes through without its context
     // being read, even one this hook could not read
@@ -221,6 +257,7 @@ int main(){
     // Closed admission (service shutdown) refuses a bound program; a reinstallation opens it again.
     check(kiln_tools_impact_close());
     check(exited(ActionExit::Closed,[&]{Fixture f;int before=calls;kiln_tools_impact_detour(&f.call,nullptr);check(calls==before&&f.result[0]==0x18);}));
+    entry=entry_server_26430253; // the older builds' entry, through the rest of the binding's life
     check(kiln_tools_impact_install(&api,1,&area));
     check(exited(ActionExit::GameStopped,[&]{Fixture f;int before=calls;kiln_tools_impact_detour(&f.call,nullptr);check(calls==before+1);}));
     check(exited(ActionExit::ContinuationFault,[&]{Fixture f;fault=true;int before=calls;auto args=f.call.args[1],ctx=f.call.args[2];kiln_tools_impact_detour(&f.call,nullptr);check(calls==before+1&&f.result[0]==0x18&&!kiln_tools_active_policy()&&f.call.args[1]==args&&f.call.args[2]==ctx);fault=false;}));

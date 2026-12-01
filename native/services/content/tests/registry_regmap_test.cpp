@@ -421,10 +421,63 @@ int main(int argc, char** argv) {
         client_look_map(argv[1], "intro", 4, {});
         client_look_map(argv[1], "mapMarkerLooks", 1, {});
     }
+    // ---- 0.2.0-dev.32.3 (cstock-live step 2): storage.craftingStock, a boot hasComponent row of a now field, has its live overlay
+    // (kiln-items' crafting stock overlay) and routes with check_routing's one exception: its own read is the template's at the
+    // start, a later value goes through the overlay, no joinedClient restart. The committed row gets it from regmap.h's table
+    // (regmap/common is bound to its proof); a row naming "live" itself takes it too; without the overlay the same row breaks the
+    // rule; "live" names that overlay only, on a boot hasComponent row only.
+    if (argc > 1) {
+        std::ifstream in(std::string(argv[1]) + "/common/storage.json");
+        std::stringstream text;
+        text << in.rdbuf();
+        std::vector<std::string> errs;
+        map::RegistryMap m;
+        CHECK(map::load_common(map::json::parse(text.str()), &m, &errs) && errs.empty());
+        CHECK(m.rows.count("craftingStock") && map::is_live_overlay(m.rows.at("craftingStock")) && !map::is_live_overlay(m.rows.at("water")));
+        auto craft_errors = [](const map::RegistryMap& rm) {
+            size_t n = 0;
+            for (const std::string& e : map::check_routing(rm))
+                if (e.find("storage.craftingStock") != std::string::npos) ++n, std::printf("  routing: %s\n", e.c_str());
+            return n;
+        };
+        CHECK(craft_errors(m) == 0);
+        map::json doc = map::json::parse(text.str());
+        doc["rows"]["craftingStock"]["live"] = "baseStock";
+        map::RegistryMap named;
+        errs.clear();
+        CHECK(map::load_common(doc, &named, &errs) && errs.empty() && map::is_live_overlay(named.rows.at("craftingStock")) && craft_errors(named) == 0);
+        map::RegistryMap plain = m;
+        plain.rows.at("craftingStock").live.clear();
+        std::vector<std::string> plain_errs = map::check_routing(plain);
+        CHECK(has(plain_errs, "storage.craftingStock: a boot back-end write acts only after a restart") &&
+              has(plain_errs, "storage.craftingStock: a shared client-needed boot value needs joinedClient restart"));
+        doc["rows"]["craftingStock"]["live"] = "toolWear";
+        map::RegistryMap wrong;
+        errs.clear();
+        map::load_common(doc, &wrong, &errs);
+        CHECK(has(errs, "storage.craftingStock: live names a Kiln overlay") && !wrong.rows.count("craftingStock"));
+        doc["rows"]["craftingStock"].erase("live");
+        doc["rows"]["water"]["live"] = "baseStock";
+        doc["rows"]["water"]["backend"] = "boot";  // the exception is storage.craftingStock's, not every hasComponent row's
+        map::RegistryMap water;
+        errs.clear();
+        map::load_common(doc, &water, &errs);
+        CHECK(has(errs, "storage.water: live names a Kiln overlay"));
+        // check_routing itself must not trust a forged tag on another now field, even without load_common's validation.
+        auto forged = m;
+        auto& deposit = forged.rows.at("areaDeposit");
+        deposit.live = "baseStock";
+        deposit.conv = "hasComponent";
+        deposit.backend = map::Backend::Boot;
+        deposit.read = map::Read::Restart;
+        CHECK(has(map::check_routing(forged), "storage.areaDeposit: a boot back-end write acts only after a restart"));
+    }
     // ---- the repository's regmap: every file loads, every row routes as the schema says, the records are whole
     if (argc > 1) {
         map::RegMap rm;
         std::vector<std::string> errs;
+        std::map<std::string, map::BuildRow> server_rows;  // f0d824be's, for the 27054986 record below
+        std::map<std::string, map::BuildRow> client_rows;  // 5d9ef2f1's, for the 27054636 mirror below
         for (const char* side : {"server", "client"}) {
             const std::string sha = std::string(side) == "server" ? "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
                                                                   : "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
@@ -604,7 +657,61 @@ int main(int argc, char** argv) {
                             same_layout, one.build.rows.size(), client_only);
                 CHECK(one.build.game_build == rm.build.game_build && one.build.regmap_digest == rm.build.regmap_digest);
             }
+            if (std::string(side) == "server") server_rows = one.build.rows;
+            else client_rows = one.build.rows;
             rm = std::move(one);
+        }
+        // server 27054986 (d6037fd6, game build 1313305): its record from the lab proof of gu-regproof, bound to this
+        // regmap/common. Every row as on f0d824be (the same unproven rows with the same reasons) but one: the game removed
+        // GameSettings.fishingDifficulty, so difficultyPresets.fishingDifficulty is unmapped on it and refused per entry.
+        {
+            map::RegMap nb;
+            std::vector<std::string> e2;
+            CHECK(map::load_dir(argv[1], "server", "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", &nb, &e2));
+            for (const std::string& e : e2) std::printf("  regmap 27054986: %s\n", e.c_str());
+            CHECK(e2.empty());
+            CHECK(nb.has_build && nb.build.verified && nb.build.side == "server" && nb.build.game_build == "1313305");
+            CHECK(nb.build.regmap_digest == nb.common_digest);
+            std::string why;
+            CHECK(nb.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0 &&
+                  why.find("1313305") != std::string::npos);
+            CHECK(nb.mapping("items", "toolWear", &why) == Mapping::Mapped);  // tool wear approved on this build (wear.h)
+            int same = 0, differ = 0;
+            for (const auto& [q, state] : server_rows) {
+                const auto it = nb.build.rows.find(q);
+                if (it != nb.build.rows.end() && it->second == state) { ++same; continue; }
+                ++differ;
+                if (q != "difficultyPresets.fishingDifficulty") std::printf("  27054986: %s differs from f0d824be's\n", q.c_str());
+            }
+            std::printf("regmap server 27054986: %d rows as on f0d824be, %d differ\n", same, differ);
+            CHECK(differ == 1 && nb.build.rows.size() == server_rows.size());
+            const auto fishing = nb.build.rows.find("difficultyPresets.fishingDifficulty");
+            CHECK(fishing != nb.build.rows.end() && fishing->second == map::BuildRow::Unmapped);
+        }
+        // client 27054636 (9dc2f50d, the same game build): mirrored from that server record (kilnctl regproof --mirror, owner
+        // ruling: no client is run for a proof) with the client offline proof of the client-local rows. Every row as on
+        // client 26430625 but fishingDifficulty: unproven here (unmapped on the server build it mirrors), refused per entry.
+        {
+            map::RegMap nc;
+            std::vector<std::string> e3;
+            CHECK(map::load_dir(argv[1], "client", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c", &nc, &e3));
+            for (const std::string& e : e3) std::printf("  regmap client 27054636: %s\n", e.c_str());
+            CHECK(e3.empty());
+            CHECK(nc.has_build && nc.build.verified && nc.build.side == "client" && nc.build.game_build == "1313305");
+            CHECK(nc.build.regmap_digest == nc.common_digest);
+            std::string why;
+            CHECK(nc.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("Unproven: ") == 0 &&
+                  why.find("1313305") != std::string::npos);
+            CHECK(nc.mapping("items", "toolWear", &why) == Mapping::Mapped);
+            int same = 0, differ = 0;
+            for (const auto& [q, state] : client_rows) {
+                const auto it = nc.build.rows.find(q);
+                if (it != nc.build.rows.end() && it->second == state) { ++same; continue; }
+                ++differ;
+                if (q != "difficultyPresets.fishingDifficulty") std::printf("  client 27054636: %s differs from 5d9ef2f1's\n", q.c_str());
+            }
+            std::printf("regmap client 27054636: %d rows as on 5d9ef2f1, %d differ\n", same, differ);
+            CHECK(differ == 1 && nc.build.rows.size() == client_rows.size());
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }

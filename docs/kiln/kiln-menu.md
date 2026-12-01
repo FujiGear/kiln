@@ -102,10 +102,36 @@ the mod sync (content and synced settings), and the server's warnings and mods. 
 the windows the server offers you (pick one to open it), and two switches, **Server windows** (every server) and **On
 this server**. A server can never open one by itself.
 
+### Commands (in a world)
+
+Since Kiln 0.2.0-dev.32.4 (beta), while you are in a world, **Commands** follows Server: the chat commands the server
+lets you use, of Kiln and its mods (other loaders' commands are not listed), with how each is typed. The command browser
+is by bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44).
+
+- **Search** names, aliases, descriptions and mod names as you type (**Ctrl+F** or **Y** jumps to the box); the selector
+  beside it shows all commands or one mod's, with their counts.
+- **The command's page** on the right: what it does, its other names, each way to type it, and what each part means
+  (a whole number from 1 to 1000, optional, its default; a choice shows its values).
+- **Copy** copies a line as shown, with its placeholders. **Use** keeps the words before the first part you fill in
+  (`/zone create `) and closes the menu: open the chat with an empty line within 30 seconds and it is typed there for
+  you to finish. Kiln never sends a command, and a line you had already started is kept (nothing is typed then). Use
+  needs **Chat completion** on (Kiln's settings in the launcher) and a server whose commands start with `/`.
+- The list comes from the server when you open the page, filtered for you: only what you may use. **Refresh** asks again.
+  A server without the list (an older Kiln, or no Kiln) says so: `/help` still works there.
+- **A key for it**: Kiln's **Commands** binding on the **Keys** page opens the menu here. It has no key until you set one.
+
 ### Conflicts
 
 Where two or more mods change the same record of the game's data: each record in words, the mods that change it in the
 order they apply, and which value is in effect and why. **# Show raw ID** shows the record's own name.
+
+### Your mods' own sections (Mods)
+
+Since Kiln 0.2.0-dev.32.3 a mod can add up to two sections of its own (a ledger, a map of its places): they are listed
+under a **Mods** caption between Conflicts and Developer, each with its mod's icon and a small number when something waits
+for you there. They work like Kiln's own: **Q** / **E** or **LB** / **RB** step through them, **Esc** or **B** goes back.
+The caption is only there while a mod you run has a section. When there are more sections than fit, the list on the left
+scrolls (mouse wheel, or the controller's focus).
 
 ### Tools (Developer)
 

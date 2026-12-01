@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+// Scenes of the redesign's Kiln shell that are no plate of the design (preview.sh --shell-scene NAME|all): drawn exactly as
+// the plates are (kiln.ui.theme, kiln.ui.widgets, the render harness's game data or placeholders, the design's review
+// profile) but not scored, for what came after the plates. Today: a mod's own sections in the rail (Ui.AddMenuSection,
+// 0.2.0-dev.32.3): Flame Altars' two and Hearth & Home's one under the Mods caption between Conflicts and Developer, the
+// rail full (16, it scrolls), a large Kiln size (the rows give way), a controller; the Commands section (PR #169's command
+// browser, on the rail in a world only) with a server's sample list, a shortened one and a server that shares none. The plates
+// themselves have no mod section and no world (gate.sh proves they did not move). Output: $KILN_OUT/preview/shell/<scene>.png.
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+
+namespace Kiln.UiPreview;
+
+internal static unsafe class ShellScenes
+{
+    private sealed record ShellScene(int W, int H, Action<PlateRun> Draw)
+    {
+        public float? UiScale { get; init; }
+        public string? Input { get; init; }
+    }
+
+    private static readonly Dictionary<string, ShellScene> All = new(StringComparer.Ordinal)
+    {
+        ["menu-sections"] = new(1920, 1080, r => Sections(r, 3, "flame-altars", "altars")),
+        ["menu-sections-list"] = new(1920, 1080, r => Sections(r, 3, "flame-altars", "map")) { Input = "xbox" },
+        ["menu-sections-many"] = new(1920, 1080, r => Sections(r, 16, "hearth-and-home", null)),
+        // the player's Kiln size at 150 %: the canvas is 720 units tall, the rows give way and then the rail scrolls
+        ["menu-sections-large"] = new(1920, 1080, r => Sections(r, 3, "flame-altars", "altars")) { UiScale = 1.5f },
+        ["menu-sections-none"] = new(1920, 1080, r => Sections(r, 0, null, null)),
+        ["commands"] = new(1920, 1080, r => Commands(r, SampleCommands(false), "zone")),
+        ["commands-controller"] = new(1920, 1080, r => Commands(r, SampleCommands(false), "pet")) { Input = "xbox" },
+        ["commands-shortened"] = new(1920, 1080, r => Commands(r, SampleCommands(true), "help")),
+        ["commands-unsupported"] = new(1920, 1080, r => Commands(r, null, null)),
+        // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
+        ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
+        ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },
+        // the smallest canvas (1280 x 720 units) with the Needs restart badge's row in view: the badge beside the name never
+        // runs into the slider
+        ["settings-restart-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "inventoryAndCrafting.chestRange")) { UiScale = 1.5f },
+    };
+
+    /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into
+    /// <paramref name="outDir"/>. 0: at least one rendered.</summary>
+    public static int Run(string which, string outDir, int w, int h, string? glyphs)
+    {
+        var mock = MockDir();
+        var rendered = 0;
+        foreach (var (name, scene) in All)
+        {
+            if (which != "all" && which != name) continue;
+            if (scene.W != w || scene.H != h)
+            {
+                if (which == name) Console.Error.WriteLine($"shell: {name} is drawn at {scene.W}x{scene.H} (--size {scene.W}x{scene.H})");
+                continue;
+            }
+            var work = Path.Combine(outDir, "work", name);
+            if (Directory.Exists(work)) Directory.Delete(work, true);
+            Directory.CreateDirectory(work);
+            var spec = new PlateSpec(name, name, [w, h], []) { UiScale = scene.UiScale, Input = scene.Input };
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            using (var run = new PlateRun(spec, work, w, h, mock))
+            {
+                Plates.Reset(spec);
+                Plates.SetInput(Plates.Lib, glyphs ?? scene.Input ?? "keyboard");
+                scene.Draw(run);
+                var png = Path.Combine(outDir, name + ".png");
+                Program.WritePng(png, run.Pixels, w, h);
+                Console.WriteLine($"{png}  ({sw.Elapsed.TotalSeconds:0.0} s{(run.Notes.Count > 0 ? "; " + string.Join("; ", run.Notes) : "")})");
+            }
+            rendered++;
+        }
+        if (rendered == 0) Console.Error.WriteLine($"shell: no scene {which} at {w}x{h} (scenes: {string.Join(", ", All.Keys)})");
+        return rendered > 0 ? 0 : 1;
+    }
+
+    // plates.json's mock_dir (the design's mock, outside the tree: the review profile's icons), or KILN_UI_MOCK
+    private static string MockDir([CallerFilePath] string source = "")
+    {
+        if (Environment.GetEnvironmentVariable("KILN_UI_MOCK") is { Length: > 0 } m) return m;
+        try
+        {
+            var plates = Path.Combine(Path.GetDirectoryName(source)!, "..", "plates.json");
+            using var doc = JsonDocument.Parse(File.ReadAllText(plates));
+            return doc.RootElement.TryGetProperty("mock_dir", out var d) ? d.GetString() ?? "" : "";
+        }
+        catch (Exception) { return ""; }
+    }
+
+    private sealed class Several(List<IDisposable> all) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var d in all) d.Dispose();
+        }
+    }
+
+    // The review profile, `count` mods' sections (Flame Altars' Altars and Altar map, Hearth & Home's Hearth, then other
+    // fixture mods' pages), the shell open on `modId`'s `sectionId` (none: Mods, as plate 01).
+    private static void Sections(PlateRun r, int count, string? modId, string? sectionId)
+    {
+        var root = Path.Combine(r.Work, "session");
+        var kilnMods = PlatesFixture.Write(root, r.MockDir);
+        ModCatalog.Sources = () => new CatalogSources
+        {
+            KilnRoot = Path.Combine(root, "kiln"), KilnMods = () => kilnMods, Side = "client", ProcessStartUtc = DateTime.UtcNow.AddMinutes(-5),
+        };
+        ModCatalog.WaitForSnapshot();
+        var page = ModManagerHost.Page;
+        page.Section = ModManagerSection.Mods;
+        page.Filter = EngineFilter.All;
+        page.Search = "";
+        page.Selected = PlatesFixture.CatalogId("Flame Altars");
+        var added = new List<IDisposable>();
+        ModIcon IconOf(string id) =>
+            Directory.Exists(Path.Combine(root, "library", "kiln", id)) && Directory.GetDirectories(Path.Combine(root, "library", "kiln", id)) is [var folder, ..]
+                ? ModIcons.For("kiln", folder) : ModIcons.Default("kiln");
+        if (count > 0)
+            added.Add(Ui.AddMenuSection("flame-altars", new UiMenuSection { Id = "altars", Title = "Altars", Icon = IconOf("flame-altars"), Draw = AltarsPage }));
+        if (count > 1)
+            added.Add(Ui.AddMenuSection("flame-altars", new UiMenuSection
+            {
+                Id = "map", Title = "Altar map", Order = 1, Icon = IconOf("flame-altars"), Draw = MapPage, Badge = () => 3,
+                Hints = () => [new(UiHintAction.Alt, "Mark", "M")],
+            }));
+        if (count > 2)
+            added.Add(Ui.AddMenuSection("hearth-and-home", new UiMenuSection { Title = "Hearth", Order = 2, Icon = IconOf("hearth-and-home"), Draw = MapPage }));
+        string[] more = ["Storage", "Farming", "Bestiary", "Quests", "Trader", "Smithing", "Fishing", "Recipes", "Pets", "Journal", "Bounties",
+            "Weather", "Guilds"];
+        for (var i = 3; i < count; i++)
+            added.Add(Ui.AddMenuSection($"sample-mod-{i}", new UiMenuSection { Title = more[(i - 3) % more.Length], Order = 3, Draw = MapPage }));
+        r.Owned.Add(new Several(added));
+        foreach (var d in added)
+            if (d is UiMenuSectionHandle { Added: false } h) r.Notes.Add("refused: " + h.RefusedReason);
+        r.Owned.Add(new Undo(() => KilnShell.Request(ShellSection.Mods)));  // the next scene starts where plate 01 does
+        var slot = modId is null ? null : MenuSections.Find(modId, sectionId);
+        PlatesShell.Open(r, slot ?? ShellSection.Mods);
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(2);
+    }
+
+    private sealed class Undo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
+    // The shell open on Commands in a world whose server answered `reply` (null: a server without kiln:commands), `selected`
+    // picked. The server is the scene's: the link and the answer go in through CommandBrowser's seams.
+    private static void Commands(PlateRun r, CommandIndexReply? reply, string? selected)
+    {
+        var root = Path.Combine(r.Work, "session");
+        var kilnMods = PlatesFixture.Write(root, r.MockDir);
+        ModCatalog.Sources = () => new CatalogSources
+        {
+            KilnRoot = Path.Combine(root, "kiln"), KilnMods = () => kilnMods, Side = "client", ProcessStartUtc = DateTime.UtcNow.AddMinutes(-5),
+        };
+        ModCatalog.WaitForSnapshot();
+        var (listed, link, ask, take) = (PageCommands.Listed, CommandBrowser.LinkForTests, CommandBrowser.Ask, CommandBrowser.TakeReply);
+        var asked = false;
+        PageCommands.Listed = () => true;
+        CommandBrowser.LinkForTests = () => reply is null ? CommandIndexLink.Unsupported : CommandIndexLink.Available;
+        CommandBrowser.Ask = () =>
+        {
+            asked = true;
+            return 7;
+        };
+        CommandBrowser.TakeReply = () =>
+        {
+            if (!asked) return null;  // the server answers a request, once
+            asked = false;
+            return reply;
+        };
+        CommandBrowser.Search = "";
+        CommandBrowser.Mod = null;
+        r.Owned.Add(new Undo(() =>
+        {
+            (PageCommands.Listed, CommandBrowser.LinkForTests, CommandBrowser.Ask, CommandBrowser.TakeReply) = (listed, link, ask, take);
+            CommandBrowser.Model.Update(null, 0, CommandIndexLink.NoWorld, false, Environment.TickCount64, () => 0);  // forget the scene's list
+            KilnShell.Request(ShellSection.Mods);  // the next scene starts where plate 01 does
+        }));
+        PlatesShell.Open(r, ShellSection.Commands);
+        CommandBrowser.Selected = selected;  // after the answer: a new server link forgets the pick
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(2);
+    }
+
+    // A server's list as the browser gets it (kiln:commands' IndexReply): Kiln's own commands and two mods', the arguments as
+    // facts with their choices; `shortened`: the server cut it to fit.
+    private static CommandIndexReply SampleCommands(bool shortened)
+    {
+        static CommandIndexArgument A(string name, string kind, string description = "", byte flags = 0, string fallback = "", params string[] options) =>
+            new(name, kind, description, flags, fallback, options);
+        CommandIndexEntry[] all =
+        [
+            new("altar", ["fa"], "Flame altar tools: pin, list and relight your altars.", "flame-altars", "Flame Altars",
+                ["altar list", "altar pin <name>", "altar relight [radius]"],
+                [A("name", "one word", "The altar's name as the ledger shows it."), A("radius", "number 1..64", "Metres around you.", 1, "32")]),
+            new("ban", [], "Bans a player from this server.", "kiln", "Kiln", ["ban <player> [reason]"],
+                [A("player", "player name, @s, @p or @r"), A("reason", "text to the end of the line", "", 3)]),
+            new("hearth", ["home"], "Teleports you to your hearth, or sets it here.", "hearth-and-home", "Hearth & Home", ["hearth", "hearth set"], []),
+            new("help", ["?"], "Lists the commands you can use, or how to use one.", "kiln", "Kiln", ["help [command]"],
+                [A("command", "one word", "A command's name, without the slash.", 1)]),
+            new("kick", [], "Removes a player from the server.", "kiln", "Kiln", ["kick <player> [reason]"],
+                [A("player", "player name, @s, @p or @r"), A("reason", "text to the end of the line", "", 3)]),
+            new("pet", ["pets"], "Calls, sends home or renames your pets.", "kiln", "Kiln", ["pet list", "pet summon <pet>", "pet rename <pet> <name>"],
+                [A("pet", "one word", "Your pet's name."), A("name", "text to the end of the line", "", 2)]),
+            new("time", [], "Shows or sets the time of day.", "kiln", "Kiln", ["time", "time set <time>"],
+                [A("time", "time of day (7, 07:30, 7pm, noon, dusk)")]),
+            new("weather", [], "Shows or sets the weather.", "kiln", "Kiln", ["weather", "weather set <kind>"],
+                [A("kind", "one of", "", 0, "", "clear", "rain", "storm", "fog", "snow", "ash")]),
+            new("zone", ["area", "region"], "Creates, lists and removes protected zones.", "kiln", "Kiln",
+                ["zone list", "zone create <name> <shape> [radius]", "zone delete <name>"],
+                [A("name", "one word", "The zone's name."), A("shape", "one of", "A sphere or a box.", 0, "", "sphere", "box"),
+                 A("radius", "whole number 1..2000", "Metres from the centre.", 1, "30")]),
+        ];
+        return new CommandIndexReply(7, shortened, "/", shortened ? all[..6] : all);
+    }
+
+    private static bool _glow = true;
+    private static float _opacity = 0.6f;
+    private static readonly UiScrollList Places = new();
+
+    // Flame Altars' overview: the widget set as a mod uses it (a divider, values, a toggle, a slider, a note, buttons).
+    private static void AltarsPage(UiDraw ui, UiMenuPageContext page)
+    {
+        ui.SectionDivider("Flame Altars", "Overview");
+        ui.ValueRow("Altars placed", "4 of 32");
+        ui.ValueRow("Build radius", "32 m");
+        ui.Toggle("Show the build area", ref _glow);
+        ui.ValueSlider("Preview opacity", ref _opacity, 0.1f, 1f, 0.05f, "%.2f");
+        ui.InfoLine("Each altar widens the area you may build in. Relight them after a world update.");
+        ui.ActionButton("Relight altars", UiButtonKind.Primary);
+        ui.SameLine();
+        ui.ActionButton("Reset", UiButtonKind.Secondary);
+    }
+
+    // A list page (Altar map, the other samples): rows with a state.
+    private static void MapPage(UiDraw ui, UiMenuPageContext page)
+    {
+        ui.SectionDivider("Marked places", "6");
+        string[] places = ["Springlands shrine", "Ancient Spire", "Kindlewastes cave", "Revelwood camp", "Nomad Highlands tower", "Blackmire ruin"];
+        if (Places.Begin(ui, "##altars.places", places.Length, 64))
+        {
+            foreach (var i in Places.Visible)
+                ui.ListRow("##altars.place." + i, new UiRowContent
+                {
+                    Title = places[i], Subtitle = i % 2 == 0 ? "Lit" : "Waiting for fuel", Tone = i % 2 == 0 ? UiTone.Ok : UiTone.Warn, Chevron = true,
+                });
+            Places.End();
+        }
+    }
+}
