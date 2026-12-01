@@ -6,7 +6,7 @@
 #                           ASan+UBSan
 #   launch_test (TSan)      the same, built with ThreadSanitizer: readers racing the freeze, designations racing
 #   launch_boot_order_test  boot.cpp's boot() up to the signatures step, cut out of the file as it is, against stubs:
-#                           the freeze comes after compat's early rules and before native mods and early plugins, which
+#                           the build decision precedes the proxy chain and the freeze follows compat rules. Native mods and early plugins
 #                           see kiln.launch frozen, with boot's own build_verified answer (0 for backend none)
 #   load_one                api.cpp's plugin loader (Windows code): the designation is asked for plugins only, for
 #                           kiln/plugins/kiln-sfi.dll, with the build-stamp test, before the plugin's kiln_plugin_main
@@ -126,7 +126,7 @@ PY
 asan=(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
 "$cxx" "${common[@]}" "${asan[@]}" "$here/launch_test.cpp" "$launch_src" -o "$out/launch_test"
 "$cxx" "${common[@]}" -fsanitize=thread -DKILN_TEST_TSAN "$here/launch_test.cpp" "$launch_src" -o "$out/launch_test_tsan"
-"$cxx" "${common[@]}" "${asan[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-unused-variable -I"$out" "$here/launch_boot_order_test.cpp" \
+"$cxx" "${common[@]}" "${asan[@]}" -Wno-unused-function -Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable -I"$out" "$here/launch_boot_order_test.cpp" \
   "$launch_src" -o "$out/launch_boot_order_test"
 
 for ((i = 1; i <= repeat; i++)); do

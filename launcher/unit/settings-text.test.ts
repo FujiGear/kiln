@@ -67,3 +67,9 @@ test("More holds only what the line does not say", () => {
   expect(moreBeyond(undefined, "Text.")).toBe("Text.");
   expect(moreBeyond("Line.", undefined)).toBeUndefined();
 });
+
+test("game version policy defaults to ask and retains both explicit choices", () => {
+  const policy = snapshot.entries.find((entry) => entry.path === "policy");
+  expect(policy?.default).toBe("ask");
+  expect(policy?.options).toEqual(["ask", "verified-only", "any"]);
+});

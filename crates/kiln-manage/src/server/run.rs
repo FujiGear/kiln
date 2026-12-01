@@ -1344,6 +1344,7 @@ mod restart_tests {
                 source: root.join("src"),
                 build: root.join("out"),
                 policy: Default::default(),
+                policy_explicit: false,
                 samples: false,
             },
             env: Default::default(),

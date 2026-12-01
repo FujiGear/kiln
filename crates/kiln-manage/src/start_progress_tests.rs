@@ -404,6 +404,23 @@ fn progress_json_is_read_as_the_contract_writes_it() {
 }
 
 #[test]
+fn build_policy_prompt_waits_for_the_player() {
+    let o = Owner::start();
+    let t = o.boot_at() + o.runtime[0].dur + 1;
+    let mut p = o.progress(t).unwrap();
+    let step = p.steps.last_mut().unwrap();
+    assert_eq!(step.id, "native-early");
+    step.detail = Some("Waiting for your answer in Kiln's dialog".into());
+    let written = BASE + t as i64;
+    let input = Inputs {
+        progress: Some(&p), written: Some(written), running: true, now: written + 2 * QUIET_MS as i64,
+        ..Default::default()
+    };
+    assert_eq!(timeline(&input).unwrap().phase, Phase::Booting);
+    assert_eq!(timeline(&Inputs { running: false, ..input }).unwrap().phase, Phase::Ended);
+}
+
+#[test]
 fn silence_idle_failure_an_ended_game_and_a_runtime_without_progress_are_not_progress() {
     let o = Owner::start();
     let t = o.boot_at() + 15_000; // in the services

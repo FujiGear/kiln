@@ -45,9 +45,9 @@ ignored with a warning. Sample: `native/samples/native-raw`.
 ## Phases
 | Phase | When | Hooks | Notes |
 |---|---|---|---|
-| `dllmain` | in the proxy's `DllMain`, before Kiln's gate and before any game code | no Kiln yet | listed in `kiln/chain.ini [profile]` (the launcher writes it); `init` not allowed; inside the loader lock: start a thread, never wait. A drop-in dllmain mod loads only when chain.ini lists it |
-| `early` (default) | first in `kiln_boot`, after the log, kiln.json, the profile and the build check, before anything is hooked | `hooks_enabled` 0 | runs in safe idle too |
-| `boot` | after Kiln's service DLLs and plugins (`kiln_plugin_main` + `on_ready`) | as Kiln decided | runs in safe idle too (then services answer NULL) |
+| `dllmain` | in the mod's `DllMain`, after the build decision and before the game entry point | no Kiln yet | listed in `kiln/chain.ini [profile]` (the launcher writes it); `init` not allowed; inside the loader lock: start a thread, never wait. A drop-in dllmain mod loads only when chain.ini lists it |
+| `early` (default) | first in `kiln_boot`, after the log, kiln.json, the profile and the build check, before anything is hooked | `hooks_enabled` 0 | runs when the build policy allows mods |
+| `boot` | after Kiln's service DLLs and plugins (`kiln_plugin_main` + `on_ready`) | as Kiln decided | may run without resolved hook definitions (then services answer NULL) |
 | `world` | at the first world start: the server world on a dedicated server, the client world in a game client | on | on that world's thread (server: GameServer/tick thread; client: main thread); skipped in safe idle |
 
 Within a phase the order follows the managed resolver's rules: `requires` (a dependency), `after`, `before`, ties by
@@ -61,12 +61,10 @@ FreeLibrary** on a native mod.
 ## Switches and policy
 - Enabled precedence: a profile entry with `enabled: false` wins, then `<configDir>/native.json`
   (`{"format": 1, "mods": {"<id>": {"enabled": false}}}`, written by the launcher), then native.json `enabled`.
-- `kiln.json`: `"native": {"policy": "always" | "verified-only" | "never"}` (also in the `server`/`client`
-  sections). `always` (default) loads native mods on any build, in safe idle too; `verified-only` only when the
-  game build's record says verified; `never` loads none. Refused mods get state `policy`. Dllmain mods are loaded by
-  the proxy before kiln.json is read: they keep loading and carry a note instead. A dllmain DLL that
-  `chain.ini [late]` defers has not loaded yet, so the policy, the side and the switches above apply to it: a disabled,
-  other-side or refused mod's late DLL is not loaded (`state/native.json` `chain.late`: status `skipped`, with the reason).
+- `kiln.json` supports `native.policy` in the top-level, server and client sections. `always` is the default.
+  `verified-only` also allows native mods when the build policy lets an unverified session continue.
+  `never` disables native mods, including profile DLLs loaded by the proxy. An idle session skips native mods
+  and the proxy chain. A DLL deferred by `chain.ini [late]` also follows its mod's side and enable switches.
 - A mod switched off after the proxy loaded its DLL (a compat rule, `<configDir>/native.json`, a profile entry) still
   runs: the loader shows it as `loaded` with a note, and a compat rule for it is reported as not applied. Activate the
   profile again in the launcher so `chain.ini` leaves the DLL out.

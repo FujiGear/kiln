@@ -404,6 +404,7 @@ fn the_foreground_runner_writes_the_profile_again_before_wine() {
             source: s.root.join("src"),
             build: s.root.join("out"),
             policy: Default::default(),
+            policy_explicit: false,
             samples: false,
         },
         env: Default::default(),

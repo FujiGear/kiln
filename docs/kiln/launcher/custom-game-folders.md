@@ -93,19 +93,19 @@ Steam Deck Game Mode is not covered.
 
 ## Unknown game builds
 
-Kiln's hooks run only on game builds it has a verified record of (sigdb's build records, by the SHA-256 of
-`enshrouded.exe`). The launcher checks the folder's exe against the records of the Kiln in the game (or, before Kiln is
-installed, the Kiln the launcher would install). For a build it doesn't know, Play and Settings say:
+Kiln checks the executable against the build records of the installed runtime, or the runtime the launcher would
+install. On an unverified build under the default `ask` policy, the launcher offers Continue or Cancel before
+a modded start:
 
-> Kiln doesn't know this game build (`<first 12 hex digits>`). Kiln starts with the game but stays idle: no mods load.
+> This game version is not verified by Kiln yet (build `<first 8 hex digits>`). Saves may not be safe and things may not work right. Continue with mods anyway?
 
-The game itself runs normally. A Kiln update that knows the build fixes it. The support report says the same in its
-`unknown-build` finding. Known builds say nothing extra.
+The runtime also checks the executable at startup. Its Yes button enables mods for that session. No launches
+the game with Kiln idle. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
+idle on unverified builds. Dedicated servers warn and continue under the default.
 
-**Where the build comes from.** The 12 hex digits are the start of the SHA-256 of `enshrouded.exe` (on a dedicated
-server `enshrouded_server.exe`). Kiln looks for `kiln/sigdb/builds/<client|server>/<sha256>.json` with
-`"verified": true`. The game's own build number (its `svn`) is not enough: two exes
-of the same game version can differ, and Kiln's hooks go to exact places in one exe.
+The eight digits identify the SHA-256 of the executable. Kiln reads
+`kiln/sigdb/builds/<client|server>/<sha256>.json` and requires `"verified": true` for a verified build. The
+game's own version number is insufficient because two executables can report the same version.
 
 **What to do** (GitHub issue 99):
 - A Steam copy: in Steam, Enshrouded > Properties > **Betas** should be "None" (the public branch), and Installed Files >
@@ -116,5 +116,5 @@ of the same game version can differ, and Kiln's hooks go to exact places in one 
 - At your own risk: `"policy": "any"` in `<game folder>/kiln/kiln.json` (or only for the game client:
   `"client": { "policy": "any" }`, [client.md](../client.md#kilnjson-per-side)) makes Kiln resolve its signatures on the
   unknown exe and run anyway, as the test labs do. A signature can land on the wrong place there, which can crash the
-  game or damage a save: back up your saves first, and set it back to `"verified-only"` if anything misbehaves. Kiln
+  game or damage a save: back up your saves first, and set `"client": { "policy": "verified-only" }` if anything misbehaves. Kiln
   never falls back to another build's record by itself.

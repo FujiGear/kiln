@@ -81,10 +81,17 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 
 ## kiln.json per side
 ```json
-{ "policy": "verified-only", "clr": true, "plugins": true, "log_level": "info",
-  "client": { "policy": "any" } }
+{ "policy": "ask", "clr": true, "plugins": true, "log_level": "info",
+  "server": { "policy": "verified-only" } }
 ```
 A `"server"` or `"client"` section overrides the top-level keys on that side (`config.cpp: apply_side`).
+
+On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. The dedicated
+server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
+unverified builds with Kiln idle. Top-level `"policy": "verified-only"` uses the new default, including files
+edited for other settings. Put the opt-out in the client or server section as above. The launcher saves the
+setting to the selected game's side. Verification and record holds still come from sigdb.
+
 `"preview"`: lifts the client gate ([services/caps.md](services/caps.md#the-client-gate-dev28)) for capabilities that
 are held until their game test (the list is empty in 0.2.0-dev.29): `true` for all of them, or a list of capability names. In a side section it
 replaces the top-level value.
@@ -369,7 +376,7 @@ First run (core + services + probe, policy any, saves backed up first):
 5. Quit: the game exits cleanly (enshrouded.log `Shutdown 'Steam'`, no crash dialog, process gone).
 6. `client.sh undeploy --real`.
 7. If all of this holds, re-run `build_record.py client … --verified --note "…"`, deploy the record, and test once more
-   with `policy verified-only`.
+   with `client.policy` set to `verified-only`.
 
 Session 2: join the client-core lab server (`tools/lab/lab.sh start client-core`, UDP 25870) to check `REMOTE`: no
 server world, the client world ticks, the local player id. This needs a way to reach the lab from the client: a LAN or

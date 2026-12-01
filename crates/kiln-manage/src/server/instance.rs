@@ -54,7 +54,7 @@ pub struct ServerInstance {
     pub query_port: u16,
     /// kilnctl wine spec ("ge:...", "system", ...).
     pub wine: Option<String>,
-    /// verified-only | any
+    /// ask | verified-only | any
     pub policy: String,
     /// "kilnctl" | "launcher" | "remote" | "steam" (detected Steam install, no record yet)
     pub source: String,
@@ -160,12 +160,10 @@ fn query_port_of(dir: &Path) -> u16 {
     super::game::read_config(&dir.join(super::game::CONFIG)).map(|c| c.query_port).unwrap_or(DEFAULT_PORT)
 }
 
-fn policy_of(dir: &Path) -> String {
+fn policy_of(dir: &Path) -> Policy {
     std::fs::read_to_string(dir.join("kiln/kiln.json"))
-        .ok()
-        .and_then(|t| crate::admin::parse_jsonc(&t).ok())
-        .and_then(|v| v.get("policy").and_then(|p| p.as_str()).map(String::from))
-        .unwrap_or_else(|| "verified-only".into())
+        .map(|text| crate::config::build_policy(&text, "server"))
+        .unwrap_or_default()
 }
 
 #[cfg(feature = "server")]
@@ -203,7 +201,7 @@ pub fn steam_instance(id: &str, dir: &Path, library: Option<&Path>) -> ServerIns
         port: q,
         query_port: q,
         wine: None,
-        policy: policy_of(dir),
+        policy: policy_of(dir).as_str().into(),
         source: "steam".into(),
         remote: None,
         runner: ServerRunner::Steam,
@@ -364,10 +362,7 @@ fn write_instance(spec: &ServerSpec, file: &Path, progress: &mut dyn Progress) -
             .ok_or_else(|| Error::new(ErrorCode::Unsupported, "no GE-Proton installed (see docs/kiln/kilnctl.md), or give a wine"))?;
         wine = WineSpec::Ge(n);
     }
-    let policy = match spec.policy.as_deref() {
-        Some("any") => Policy::Any,
-        _ => Policy::VerifiedOnly,
-    };
+    let policy = spec.policy.as_deref().and_then(Policy::parse).unwrap_or_default();
     let source = compiled_source();
     let prefix = crate::util::with_suffix(&spec.dir, ".pfx");
     let backup_dir = crate::util::with_suffix(&spec.dir, ".backups");
@@ -428,7 +423,7 @@ pub fn windows_instance(id: &str, name: &str, dir: &Path) -> ServerInstance {
         port: q,
         query_port: q,
         wine: None,
-        policy: policy_of(dir),
+        policy: policy_of(dir).as_str().into(),
         source: "launcher".into(),
         remote: None,
         runner: ServerRunner::Windows,
@@ -516,7 +511,7 @@ fn import_kilnctl(id: &str, dir: &Path, name: &str) -> Result<ServerInstance> {
         backup_dir: &crate::util::with_suffix(dir, ".backups"),
         source: &source,
         build: &source.join("native/build"),
-        policy: if policy_of(dir) == "any" { Policy::Any } else { Policy::VerifiedOnly },
+        policy: policy_of(dir),
         samples: false,
     });
     let file = instance_file(id);
@@ -613,25 +608,8 @@ use std::time::Duration;
 /// The game's default query port.
 pub const DEFAULT_PORT: u16 = 15637;
 
-/// kiln/kiln.json `policy` an instance deploys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Policy {
-    /// Hooks only on builds with a verified record (kiln/sigdb/builds/server/<sha256>.json)
-    #[default]
-    VerifiedOnly,
-    /// Also on unverified builds (labs)
-    Any,
-}
+pub use crate::config::BuildPolicy as Policy;
 
-impl Policy {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Policy::VerifiedOnly => "verified-only",
-            Policy::Any => "any",
-        }
-    }
-}
 
 #[cfg(feature = "server")]
 #[derive(Debug, Deserialize)]
@@ -665,6 +643,8 @@ struct RawKiln {
     #[serde(default)]
     policy: Policy,
     #[serde(default)]
+    policy_explicit: bool,
+    #[serde(default)]
     samples: bool,
 }
 
@@ -693,6 +673,7 @@ pub struct Kiln {
     /// Kiln build output (`KILN_OUT`).
     pub build: PathBuf,
     pub policy: Policy,
+    pub policy_explicit: bool,
     pub samples: bool,
 }
 
@@ -855,7 +836,15 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
         backup_dir,
         require_ntsync: raw.require_ntsync,
         stop_timeout: Duration::from_secs(raw.stop_timeout),
-        kiln: Kiln { source, build, policy: raw.kiln.policy, samples: raw.kiln.samples },
+        kiln: Kiln {
+            source, build,
+            policy: match raw.kiln.policy {
+                Policy::VerifiedOnly if !raw.kiln.policy_explicit => Policy::Ask,
+                policy => policy,
+            },
+            policy_explicit: raw.kiln.policy_explicit,
+            samples: raw.kiln.samples,
+        },
         env: raw.env,
         steamcmd,
     })
@@ -943,8 +932,8 @@ stop_timeout = 90
 {source}
 # Kiln build output (KILN_OUT) that kilnctl deploy lays out
 {build}
-# "verified-only": hooks only on builds with a verified record; "any": unverified builds too (labs)
-policy = "{policy}"
+# "ask": warn and continue (default); "verified-only": stay idle on unverified builds; "any": allow all builds
+policy = "{policy}"{policy_marker}
 # Also deploy the sample mod and native plugin
 samples = {samples}
 
@@ -967,6 +956,7 @@ samples = {samples}
             format!("build = {}", qp(s.build))
         },
         policy = s.policy.as_str(),
+        policy_marker = if s.policy != Policy::Ask { "\npolicy_explicit = true" } else { "" },
         samples = s.samples,
         overrides = crate::wine::DLL_OVERRIDES,
     )

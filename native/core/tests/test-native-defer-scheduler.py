@@ -40,7 +40,7 @@ std::recursive_mutex g_mutex;
 std::vector<Mod*> g_order[4];std::vector<Mod> g_mods;
 bool g_defer_worker=false,g_defer_ready=false,thread_failure=false,g_verified=true,external=false,channel_failure=false;
 namespace fs=std::filesystem;
-struct Config {bool plugins=true,policy_any=false;} cfg;
+struct Config {bool plugins=true,unverified_allowed=false;} cfg;
 const Config& config(){return cfg;}
 struct Paths {fs::path plugins,game;} test_paths;
 const Paths& paths(){return test_paths;}
@@ -200,10 +200,10 @@ int main(int,char** argv){
   run_early();check(g_mods[0].wait_rule.has_value()==(mode==0),"exact package companion matches new ids without traversing or matching another package");
  }
  setup();run_phase(1);simulate_boot(true);check(g_first_pass.status==first_pass::State::Running,"boot only finalizes the wait after plugin callbacks");
- setup();run_phase(1);simulate_boot(false);deferred_main(nullptr);check(sleeps==0 && g_mods[0].state==St::Loaded,"safe-idle boot releases an expected host");
+ setup();run_phase(1);simulate_boot(false);deferred_main(nullptr);check(sleeps==0 && g_mods[0].state==St::Loaded,"missing hook definitions release an expected host on an allowed start");
  std::cout<<checks-failures<<"/"<<checks<<" checks passed\n";return failures?1:0;
 }
 '''
-(out/'test.cpp').write_text(pre+phase+worker+early+start+"\nvoid simulate_boot(bool hooks){\n"+boot+"}\n"+main)
+(out/'test.cpp').write_text(pre+phase+worker+early+start+"\nvoid simulate_boot(bool hooks, bool allow_mods = true){\n"+boot+"}\n"+main)
 subprocess.run(['c++','-std=c++20','-O0','-g0','-pthread','-I'+str(root/'native/core/src'),'-I'+str(root/'native/plugins/compat'),str(out/'test.cpp'),'-o',str(out/'test')],check=True)
 subprocess.run([str(out/'test'),str(out/'game')],check=True)

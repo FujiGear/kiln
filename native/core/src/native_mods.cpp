@@ -586,27 +586,19 @@ void resolve() {
                 break;
             }
     }
-    // 2. side and policy
+    // 2. Side and the effective native policy for this start.
     const std::string side = side_name();
+    const char* policy_refusal = nullptr;
+    if (config().native_policy == NativePolicy::Never) policy_refusal = "kiln.json native.policy is \"never\"";
+    else if (config().native_policy == NativePolicy::VerifiedOnly && !g_verified)
+        policy_refusal = "kiln.json native.policy is \"verified-only\" and this game build is not verified";
     for (Mod& m : g_mods) {
         if (m.state != St::Pending) continue;
-        const bool policy_refuses = config().native_policy == NativePolicy::Never ||
-                                    (config().native_policy == NativePolicy::VerifiedOnly && !g_verified);
         if (m.side != "both" && m.side != side) fail(m, St::Skipped, "side '" + m.side + "': not loaded on a " + side);
-        else if (m.phase == KILN_NATIVE_PHASE_DLLMAIN && policy_refuses)  // the proxy loaded it before kiln.json is read
-            m.notes.push_back("phase dllmain: loaded by the proxy, before kiln.json native.policy (" +
-                              std::string(native_policy_name(config().native_policy)) + ") applies");
-        else if (config().native_policy == NativePolicy::Never)
-            fail(m, St::Policy, "kiln.json native.policy is \"never\"");
-        else if (config().native_policy == NativePolicy::VerifiedOnly && !g_verified)
-            fail(m, St::Policy, "kiln.json native.policy is \"verified-only\" and this game build is not verified");
+        else if (policy_refusal && m.phase != KILN_NATIVE_PHASE_DLLMAIN) fail(m, St::Policy, policy_refusal);
     }
-    // 3. dllmain: what the proxy did (kiln/chain.ini [profile]). Every dllmain mod is matched, loadable or not: a DLL the
-    // proxy loaded is running whatever the profile says, and a DLL it deferred (chain.ini [late]) must not be loaded
-    // by run_late() when its mod is disabled, on the wrong side or refused.
+    // 3. Match dllmain mods, including disabled mods, to what the proxy loaded or deferred.
     const KilnBootInfo& bi = boot_info();
-    const bool policy_refuses = config().native_policy == NativePolicy::Never ||
-                                (config().native_policy == NativePolicy::VerifiedOnly && !g_verified);
     for (Mod& m : g_mods) {
         if (m.phase != KILN_NATIVE_PHASE_DLLMAIN) continue;
         const bool pending = m.state == St::Pending;
@@ -649,18 +641,18 @@ void resolve() {
             }
             continue;
         }
+        if (policy_refusal && loaded == 0) {
+            fail(m, St::Policy, policy_refusal);
+            if (late > 0) m.late_block = "native mod " + m.key + " is policy (" + m.reason + ")";
+            continue;
+        }
+        if (policy_refusal && loaded > 0)
+            m.notes.push_back(std::string("phase dllmain: loaded by an older proxy before applying ") + policy_refusal);
         if (found == 0)
             fail(m, St::Skipped, "phase dllmain: not in kiln/chain.ini [profile] (the launcher writes it when it activates the profile)");
         else if (!bad.empty()) fail(m, St::Failed, "the proxy did not load it: " + bad);
-        else if (late > 0 && policy_refuses) {
-            // [late] kept the proxy from loading it, so kiln.json can still decide
-            m.notes.erase(std::remove_if(m.notes.begin(), m.notes.end(),
-                                         [](const std::string& n) { return n.rfind("phase dllmain: loaded by the proxy", 0) == 0; }),
-                          m.notes.end());
-            fail(m, St::Policy, std::string(config().native_policy == NativePolicy::Never
-                                                ? "kiln.json native.policy is \"never\""
-                                                : "kiln.json native.policy is \"verified-only\" and this game build is not verified") +
-                                    " (chain.ini [late] deferred its DLL, so the policy applies to it)");
+        else if (late > 0 && policy_refusal) {
+            fail(m, St::Policy, policy_refusal);
             m.late_block = "native mod " + m.key + " is policy (" + m.reason + ")";
         } else if (late > 0 && loaded + late == static_cast<int>(m.dlls.size())) {
             m.reason = "loads late: chain.ini [late] puts its DLL after the plugins";  // stays Pending until run_late()
@@ -1093,9 +1085,9 @@ void run_early() {
     const auto rules = compat::native_wait_rules(&facts);
     if (rules.empty()) { run_phase(KILN_NATIVE_PHASE_EARLY); return; }
     std::error_code ec;
-    bool host = config().plugins && (g_verified || config().policy_any) &&
+    bool host = config().plugins && (g_verified || config().unverified_allowed) &&
                 fs::is_regular_file(paths().plugins / L"kiln-shroudtopia.dll", ec);
-    if (!host && config().plugins && (g_verified || config().policy_any)) {
+    if (!host && config().plugins && (g_verified || config().unverified_allowed)) {
         for (const auto& e : profile::state().mods[KILN_PROFILE_KIND_PLUGIN])
             if (e.enabled && lower(to_wide(e.path)).ends_with(L"\\kiln-shroudtopia.dll")) host = true;
     }

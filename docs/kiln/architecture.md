@@ -12,7 +12,7 @@ enshrouded_server.exe / enshrouded.exe
                                               ├─ native   native mods (native.json): early / boot / world phases
                                               ├─ image    exe sha256 + CodeView identity
                                               ├─ sigdb    kiln/sigdb/server.json → symbols, constants, features
-                                              ├─ policy   verified-only | any  (unverified build = safe idle)
+                                              ├─ policy   ask | verified-only | any
                                               ├─ tick     SimStep detour: Pre / step / WaitWorldJobs / Post
                                               ├─ log      kiln/logs/kiln.log + game-log mirror (addLogListener)
                                               ├─ registry owners, subscriptions, posted tasks
@@ -63,8 +63,10 @@ agreeing captures (`world.storage` is captured from four functions). Features na
 disables that feature only. The same file resolves on build 1273043 (`world.storage` 0xE15DC0) and on svn 1285601
 (0xE179C0) without edits; `tools/sigport/sigdb_check.py` runs the resolver offline against any exe.
 
-Policy: `verified-only` (default) installs hooks only when `kiln/sigdb/builds/server/<sha256>.json` says
-`"verified": true`; otherwise Kiln logs a report (`kiln/logs/sigdb-report.json`) and stays idle. Labs use `any`.
+Kiln verifies the executable against its side's sigdb build record. With the default `ask` policy, an unverified
+client shows a warning before loading mods. Yes enables the mods for that launch and No starts the game with
+Kiln idle. Dedicated servers warn in the console and `kiln.log` and continue. `any` skips the client prompt.
+`verified-only` keeps Kiln idle on unverified builds. Build-record holds apply in every policy.
 
 ## Tick model
 The dedicated server steps its server world (kind 0) every ~40.9 ms (24.5 Hz); the game's 60 Hz clock advances 2-3

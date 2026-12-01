@@ -194,7 +194,10 @@ void set_level(int level) { g_level.store(level); }
 int64_t current_line_time() { return t_line_ns; }
 
 void write(int level, std::string_view source, std::string_view text) {
-    if (level > g_level.load(std::memory_order_relaxed)) return;
+    if (level <= g_level.load(std::memory_order_relaxed)) write_unfiltered(level, source, text);
+}
+
+void write_unfiltered(int level, std::string_view source, std::string_view text) {
     Entry e;
     GetLocalTime(&e.time);
     e.level = level;

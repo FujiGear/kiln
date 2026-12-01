@@ -14,14 +14,14 @@
 #   <server>/kiln/compat-rules.json Kiln's shipped compat rules (native/core/compat-rules.json), replaced every deploy
 #   <server>/kiln/locales/          Kiln's own in-game texts (runtime/locales/*.json), replaced every deploy
 # The server must be stopped first; this script does not restart it.
-#   tools/deploy-server.sh <server dir> [--policy any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]
+#   tools/deploy-server.sh <server dir> [--policy ask|any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]
 # --cooked local|warn|any: what kiln.assets does with a mod's cooked file (assets/cooked) no cook of this server made (a
 # receipt in kiln/state/cook-receipts: kiln cook <mod> --game <server>; docs/kiln/modding/cooking.md): refuse it, load it
 # with a warning (Kiln's default), or load it. Without --cooked the server's kiln.json keeps what it says.
 # KILN_OUT (default <repo>/native/build) holds all build output; parallel builds each use their own.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-server=${1:?usage: $0 <server dir> [--policy any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]}
+server=${1:?usage: $0 <server dir> [--policy ask|any|verified-only] [--cooked local|warn|any] [--samples] [--loader-samples] [--no-build]}
 shift
 policy="" cooked="" samples=0 build=1 loader_samples=0
 while (($#)); do
@@ -100,7 +100,7 @@ mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
 # Lab-only parts: kiln-labbot (bot players, native/services/labbot), labbot-test (their control channel) and tools-test
 # (the bot's terrain strokes, mods/tests/tools-test) go to a lab only: a server whose kiln.json policy is "any" (the rule
 # kiln.labbot reads: the top level, then the "server" section's). Any other server (tools/live/live.sh deploys the live
-# server with --policy verified-only) never gets them, and an earlier deploy's copy is removed. Release bundles never
+# server with the default ask) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
 lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test tools-test aitarget-lab)
 effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
@@ -109,15 +109,22 @@ path, given = sys.argv[1:]
 try:
     cfg = json.load(open(path))
 except FileNotFoundError:
-    cfg = {}  # this deploy writes it: the policy given, else verified-only
+    cfg = {}  # this deploy writes it: the policy given, else ask
 except (OSError, ValueError):
     cfg = None
 if not isinstance(cfg, dict):
     print("unreadable")
 else:
-    top = given or cfg.get("policy") or "verified-only"
+    top = given or cfg.get("policy") or "ask"
+    if not given and top == "verified-only":
+        top = "ask"
     server = cfg.get("server")
-    print(server["policy"] if isinstance(server, dict) and isinstance(server.get("policy"), str) else top)
+    if given:
+        print(given)
+    elif isinstance(server, dict) and isinstance(server.get("policy"), str):
+        print(server["policy"])
+    else:
+        print(top)
 PY
 )
 lab=0
@@ -202,13 +209,21 @@ if [[ -n $policy && -f $k/kiln.json ]]; then  # change only the policy key, keep
 import json, sys
 path, policy = sys.argv[1:]
 cfg = json.load(open(path))
-cfg["policy"] = policy
+server = cfg.get("server")
+if policy == "verified-only" or (isinstance(server, dict) and "policy" in server):
+    if not isinstance(server, dict):
+        server = cfg["server"] = {}
+    server["policy"] = policy
+else:
+    cfg["policy"] = policy
 json.dump(cfg, open(path, "w"), indent=2)
 PY
+elif [[ $policy == verified-only ]]; then
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask",\n  "server": { "policy": "verified-only" }\n}\n' > "$k/kiln.json"
 elif [[ -n $policy ]]; then
-  printf '{\n  "policy": "%s",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n' "$policy" > "$k/kiln.json"
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "%s"\n}\n' "$policy" > "$k/kiln.json"
 elif [[ ! -f $k/kiln.json ]]; then
-  printf '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n' > "$k/kiln.json"
+  printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask"\n}\n' > "$k/kiln.json"
 fi
 if [[ -n $cooked ]]; then
   python3 - "$k/kiln.json" "$cooked" <<'PY'  # "cooked": change only that key, keep other edits
@@ -229,4 +244,4 @@ if [[ ${KILN_NO_BOOT_SNAPSHOT:-} != 1 ]] && ! python3 -I "$repo/tools/bootsnap/b
   warn "the game data for OnBoot mods was not made (see above): the server starts without it"
 fi
 shown=$(grep -o '"cooked": "[^"]*"' "$k/kiln.json" | cut -d'"' -f4 || true)
-echo "Kiln deployed to $server (policy: $(grep -o '"policy": "[^"]*"' "$k/kiln.json" | cut -d'"' -f4), cooked: ${shown:-warn, the default})"
+echo "Kiln deployed to $server (policy: $effective_policy, cooked: ${shown:-warn, the default})"

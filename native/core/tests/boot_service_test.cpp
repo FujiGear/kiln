@@ -817,12 +817,12 @@ void test_refuse_case() {
         return false;
     };
     t_config.boot_test_refuse = {{"opt", "skills"}, {"keep", "no-such-collector"}};
-    t_config.policy_any = false;
+    t_config.policy = kiln::BuildPolicy::Ask;
     deferred_with({"opt", "keep"});
     run_authors({"opt", "keep"});
     auto c = commit_with(envelope({"opt", "keep"}));
     CHECK(c.status == KILN_BOOT_STATUS_PUBLISHED && !lab_entry(t_fake[3].seen.at(0), "skills"));  // not a lab: ignored
-    t_config.policy_any = true;
+    t_config.policy = kiln::BuildPolicy::Any;
     deferred_with({"opt", "keep"});
     run_authors({"opt", "keep"});
     t_fake[3].act = Do::Refuse;  // the fake refuses as the real collector does an unreadable document
@@ -834,7 +834,7 @@ void test_refuse_case() {
     CHECK(state_of("opt") == KILN_BOOT_STATE_REJECTED_PREPARE && state_of("keep") == KILN_BOOT_STATE_COMMITTED);
     CHECK(!lab_entry(t_fake[0].seen.at(0), "assets"));  // only the named collector
     t_config.boot_test_refuse.clear();
-    t_config.policy_any = false;
+    t_config.policy = kiln::BuildPolicy::Ask;
     pass_line("BOOT-TEST-REFUSE the lab switch hands one collector an unreadable document of the mod (policy any only)", f0);
 }
 
@@ -851,12 +851,12 @@ void test_fault_case() {
         return kiln::boot::parse(&p).test_fault;
     };
     t_config.boot_test_fault = {{"opt", "content"}, {"keep", "skills"}};
-    t_config.policy_any = false;
+    t_config.policy = kiln::BuildPolicy::Ask;
     deferred_with({"opt", "keep"});
     run_authors({"opt", "keep"});
     CHECK(commit_with(envelope({"opt", "keep"})).status == KILN_BOOT_STATUS_PUBLISHED);
     CHECK(!t_fake[2].seen.back().contains("testFault") && fault_of(t_fake[2].seen.back()).empty());  // not a lab: ignored
-    t_config.policy_any = true;
+    t_config.policy = kiln::BuildPolicy::Any;
     deferred_with({"opt", "keep"});
     run_authors({"opt", "keep"});
     CHECK(commit_with(envelope({"opt", "keep"})).status == KILN_BOOT_STATUS_PUBLISHED);
@@ -871,7 +871,7 @@ void test_fault_case() {
     CHECK(commit_with(envelope({"opt", "keep"})).status == KILN_BOOT_STATUS_PUBLISHED);
     CHECK(fault_of(t_fake[2].seen.back()).empty());
     t_config.boot_test_fault.clear();
-    t_config.policy_any = false;
+    t_config.policy = kiln::BuildPolicy::Ask;
     pass_line("BOOT-TEST-FAULT the lab switch names a mod whose content fails after the publication (policy any, content only)", f0);
 }
 
