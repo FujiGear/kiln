@@ -14,7 +14,9 @@ namespace Kiln;
 /// compiled at run time: the check compares the fields and generated methods named in its stamp. For each enum or
 /// bitmask referenced in the mod's metadata (including field and local types and <c>typeof</c> tokens), it compares
 /// every value. An enum constant folded by the compiler into a number, with no metadata reference to its enum, is not
-/// stamped and is not checked; this is not a source-level check.
+/// stamped and is not checked; this is not a source-level check. A Kiln.Game generated with its build's alias table
+/// (sigdb/typealias) holds the old shape of a struct the build moved, over the component that holds its data now, and
+/// a refusal names the table's reason (what the build has instead).
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GameLayoutStamps
@@ -94,7 +96,7 @@ public static class GameLayoutStamps
             foreach (var t in types.EnumerateObject())
             {
                 if (!table.Types.TryGetValue(t.Name, out var have))
-                    return Fail(out reason, $"{who}{t.Name} is not in this Kiln.Game ({table.Describe()})");
+                    return Fail(out reason, $"{who}{t.Name} is not in this Kiln.Game ({table.Describe()}){table.Why(t.Name, null)}");
                 if (t.Value.ValueKind != JsonValueKind.Object)
                     return Fail(out reason, $"{who}{t.Name}: the stamp's entry is not an object");
                 // Roles are not part of the physical layout hash. Check them before the per-type shortcut: losing a
@@ -132,14 +134,14 @@ public static class GameLayoutStamps
                                 ImplicitMethod => $"{who}{t.Name}: the conversion to and from {was} is gone in this Kiln.Game ({table.Describe()}): it is no longer a single-field wrapper",
                                 ValuesMethod => $"{who}{t.Name}: the attribute view Values ({was}) is gone in this Kiln.Game ({table.Describe()})",
                                 _ => $"{who}{t.Name}.{f.Name} ({was}) is gone in this Kiln.Game ({table.Describe()})",
-                            });
+                            } + table.Why(t.Name, f.Name));
                         if (!string.Equals(was, now, StringComparison.Ordinal))
                             return Fail(out reason, f.Name switch
                             {
                                 ImplicitMethod => $"{who}{t.Name}: the conversion to and from {was} is now to and from {now} in this Kiln.Game ({table.Describe()})",
                                 ValuesMethod => $"{who}{t.Name}: the attribute view Values changed from {was} to {now} in this Kiln.Game ({table.Describe()})",
                                 _ => $"{who}{t.Name}.{f.Name} changed from {was} to {now} in this Kiln.Game ({table.Describe()})",
-                            });
+                            } + table.Why(t.Name, f.Name));
                     }
                 }
                 if (t.Value.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Object)
@@ -153,9 +155,9 @@ public static class GameLayoutStamps
                             !decimal.TryParse(was, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var wasN))
                             return Fail(out reason, $"{who}{t.Name}.{v.Name}: the stamp's value {was} is not an integer");
                         if (!have.Values.TryGetValue(v.Name, out var nowN))
-                            return Fail(out reason, $"{who}{t.Name}.{v.Name} (= {was}) is gone in this Kiln.Game ({table.Describe()})");
+                            return Fail(out reason, $"{who}{t.Name}.{v.Name} (= {was}) is gone in this Kiln.Game ({table.Describe()}){table.Why(t.Name, v.Name)}");
                         if (wasN != nowN)
-                            return Fail(out reason, $"{who}{t.Name}.{v.Name} changed from {was} to {nowN.ToString(CultureInfo.InvariantCulture)} in this Kiln.Game ({table.Describe()})");
+                            return Fail(out reason, $"{who}{t.Name}.{v.Name} changed from {was} to {nowN.ToString(CultureInfo.InvariantCulture)} in this Kiln.Game ({table.Describe()}){table.Why(t.Name, v.Name)}");
                     }
                 }
             }
@@ -182,8 +184,15 @@ public static class GameLayoutStamps
         public string Set = "", Side = "?", Exe = "";
         public string? Error;
         public readonly Dictionary<string, Entry> Types = new(StringComparer.Ordinal);
+        // The refusal lines of the build's alias table (docs/kiln/typegen.md §7): (C# name, member) -> reason; member
+        // "-" is the whole type, "*" every member of the type the table names no reason for.
+        public readonly Dictionary<(string Type, string Member), string> Refused = new();
 
         public string Describe() => Exe.Length >= 8 ? $"{Side} {Exe[..8]}" : Side;
+
+        /// <summary>": reason" of the alias table for a type (member null) or one of its members, else "".</summary>
+        public string Why(string type, string? member) =>
+            Refused.TryGetValue((type, member ?? "-"), out var r) || (member != null && Refused.TryGetValue((type, "*"), out r)) ? ": " + r : "";
 
         public static LayoutTable Parse(string text)
         {
@@ -211,6 +220,17 @@ public static class GameLayoutStamps
                         else if (k == "exe_sha256") t.Exe = v;
                     }
                     header = true;
+                    continue;
+                }
+                // R, C# full name, member (- the type, * every member), the alias table's reason
+                if (p[0] == "R")
+                {
+                    if (p.Length != 4 || p[1].Length == 0 || p[2].Length == 0 || p[3].Length == 0)
+                    {
+                        t.Error = "bad line: " + (line.Length > 80 ? line[..80] : line);
+                        return t;
+                    }
+                    t.Refused[(p[1], p[2])] = p[3];
                     continue;
                 }
                 // S|E|F, C# full name, layout, qualified name, size, role or underlying type, members...

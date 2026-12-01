@@ -67,6 +67,61 @@ sealed class GameDump
     }
 }
 
+/// <summary>A build's alias table (sigdb/typealias/side/sha256.json, docs/kiln/typegen.md §7), read for the round trip:
+/// the structs an alias lays over another component of the build, and that component when the dump lacks it.</summary>
+sealed class AliasTable
+{
+    public sealed record Alias(string RefQn, string Storage, Dictionary<string, string> Fields);
+
+    public GameDump Reference = null!;
+    public readonly Dictionary<string, GameDump.Ty> Storage = new(StringComparer.Ordinal);
+    public readonly List<Alias> Aliases = [];
+
+    /// <summary>The committed table of the dump's exe, or null.</summary>
+    public static AliasTable? For(GameDump d)
+    {
+        var path = GenRepo.Path_("sigdb", "typealias", d.Side, d.Exe + ".json");
+        if (!File.Exists(path)) return null;
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        var r = doc.RootElement;
+        var from = r.GetProperty("from").GetString()!;
+        var refPath = new[] { "server", "client" }.Select(s => GenRepo.Path_("sigdb", "types", s, from + ".json")).First(File.Exists);
+        var a = new AliasTable { Reference = GameDump.Read(refPath) };
+        foreach (var t in r.GetProperty("storage").EnumerateArray())
+        {
+            var ty = new GameDump.Ty(t.GetProperty("name").GetString()!, t.GetProperty("qualifiedName").GetString()!,
+                t.GetProperty("hash").GetString()!, t.GetProperty("kind").GetInt32(), t.GetProperty("size").GetInt32(),
+                t.GetProperty("align").GetInt32(), null,
+                t.GetProperty("fields").EnumerateArray().Select(f => new GameDump.Field(f.GetProperty("name").GetString()!,
+                    f.GetProperty("offset").GetInt32(), f.GetProperty("type").GetString()!)).ToList(), null);
+            a.Storage[ty.Qn] = ty;
+        }
+        foreach (var e in r.GetProperty("types").EnumerateObject())
+            if (e.Value.TryGetProperty("as", out var s))
+                a.Aliases.Add(new Alias(e.Name, s.GetString()!, e.Value.GetProperty("fields").EnumerateObject()
+                    .ToDictionary(f => f.Name, f => f.Value.GetString()!, StringComparer.Ordinal)));
+        return a;
+    }
+
+    public GameDump.Ty Type(GameDump d, string qn) => d.By.TryGetValue(qn, out var t) ? t : Storage[qn];
+
+    /// <summary>The offset and leaf type of a dotted path in a struct of the build.</summary>
+    public (int Offset, string Leaf) Resolve(GameDump d, string storage, string path)
+    {
+        var (qn, off) = (storage, 0);
+        foreach (var part in path.Split('.'))
+        {
+            var t = Type(d, qn);
+            while (t.Kind == 17) t = d.By[t.Inner!];
+            var fields = d.By.ContainsKey(t.Qn) ? RoundTrip.Flat(d, t) : t.Fields!;
+            var f = fields.Single(x => x.Name == part);
+            off += f.Offset;
+            qn = f.Type;
+        }
+        return (off, qn);
+    }
+}
+
 static class RoundTrip
 {
     public const string Root = "Ecs";  // Kiln.Game.csproj KilnGameRoot
@@ -143,8 +198,10 @@ static class RoundTrip
     public static int SizeOf(Type t) =>
         (int)typeof(Unsafe).GetMethod(nameof(Unsafe.SizeOf))!.MakeGenericMethod(t).Invoke(null, null)!;
 
-    /// <summary>Every difference between the assembly and the dump, one line each; empty when they agree.</summary>
-    public static List<string> Check(Assembly asm, GameDump d)
+    /// <summary>Every difference between the assembly and the dump, one line each; empty when they agree. With the
+    /// build's alias table, a struct an alias replaces is checked as the alias says instead (its old name and fields over
+    /// the storage component).</summary>
+    public static List<string> Check(Assembly asm, GameDump d, AliasTable? aliases = null)
     {
         var bad = new List<string>();
         var memo = new Dictionary<string, ulong>();
@@ -185,11 +242,15 @@ static class RoundTrip
             }
         }
 
+        var replaced = aliases?.Aliases.Select(x => CsName(x.RefQn)).ToHashSet(StringComparer.Ordinal) ?? [];
         foreach (var t in d.Types)
         {
             var at = t.Qn;
             switch (t.Kind)
             {
+                case 18 when replaced.Contains(CsName(t.Qn)):
+                    expectedTypes++;  // the alias's struct has this C# name (checked below)
+                    break;
                 case 18:
                 {
                     expectedTypes++;
@@ -278,6 +339,33 @@ static class RoundTrip
                     break;
                 }
             }
+        }
+        foreach (var x in aliases?.Aliases ?? [])
+        {
+            var cs = CsName(x.RefQn);
+            var at = $"alias {x.RefQn} over {x.Storage}";
+            if (!d.Types.Any(t => t.Kind == 18 && CsName(t.Qn) == cs)) expectedTypes++;
+            var ty = Nested(cs);
+            if (ty is null) { bad.Add($"{at}: no generated type {Root}.{cs}"); continue; }
+            var st = aliases!.Type(d, x.Storage);
+            if (!ty.IsValueType || ty.StructLayoutAttribute?.Value != LayoutKind.Explicit || ty.StructLayoutAttribute.Size != st.Size || SizeOf(ty) != st.Size)
+                bad.Add($"{at}: {cs} is not an explicit struct of {st.Size} bytes");
+            object? S(string n) => ty.GetField(n, BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+            if (!Equals(S("Hash"), Fnv32(x.Storage)) || !Equals(S("Name"), st.Name) || !Equals(S("QualifiedName"), x.Storage) || !Equals(S("Size"), st.Size))
+                bad.Add($"{at}: Hash/Name/QualifiedName/Size are not the storage component's ({S("Name")}, {S("QualifiedName")}, {S("Size")})");
+            var fields = ty.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name);
+            if (!fields.Keys.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(x.Fields.Keys.OrderBy(k => k, StringComparer.Ordinal)))
+                bad.Add($"{at}: fields {string.Join(",", fields.Keys)}, the alias maps {string.Join(",", x.Fields.Keys)}");
+            foreach (var (name, path) in x.Fields)
+            {
+                if (!fields.TryGetValue(name, out var fi)) continue;
+                var (off, leaf) = aliases!.Resolve(d, x.Storage, path);
+                if (fi.GetCustomAttribute<FieldOffsetAttribute>()?.Value != off) bad.Add($"{at}.{name}: FieldOffset is not {off} ({path})");
+                if (Expect(d.By[leaf], out var clr) is null || clr != fi.FieldType) bad.Add($"{at}.{name}: C# type {fi.FieldType}, {path} is {leaf}");
+            }
+            bool Implements(Type def) => ty.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == def && i.GetGenericArguments()[0] == ty);
+            if (Implements(iComp) != aliases!.Reference.Components.Contains(x.RefQn) || Implements(iEvent) != aliases!.Reference.Events.Contains(x.RefQn))
+                bad.Add($"{at}: its marker interfaces are not the reference type's role");
         }
         foreach (var n in lengths)
         {

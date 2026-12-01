@@ -94,6 +94,16 @@ bool seh_get_component(uintptr_t world, uint32_t hash, uint32_t entity, Slice* o
     }
 }
 
+bool seh_get_template_component(uintptr_t world, uint32_t hash, uint32_t entity, const void** out) {
+    __try {
+        *out = fn.get_template_component(world, hash, entity);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out = nullptr;
+        return false;
+    }
+}
+
 bool seh_get_transform(uintptr_t world, uint32_t entity, const void** out) {
     __try {
         *out = fn.get_transform(world, entity);

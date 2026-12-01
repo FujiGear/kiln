@@ -318,6 +318,8 @@ public static unsafe partial class World
         ArgumentNullException.ThrowIfNull(change);
         var t = WorldWrites.Use("World.Update", entity);
         if (WorldWrites.LayoutProblem(typeof(T), T.Name, T.QualifiedName, T.Size, sizeof(T), entity) is { } bad) return Task.FromResult(bad);
+        if (WorldWrites.UpdateWhyNot?.Invoke(typeof(T)) is { } why)
+            return Task.FromResult(new WorldWriteResult { Status = WorldWriteStatus.LayoutMismatch, Entity = entity, Component = T.Name, Reason = why });
         return WorldWrites.Submit(t, entity, T.Name, 0, default, whole: true, change: (data, size) =>
         {
             if (size != (uint)sizeof(T)) return false;  // another layout on this build: leave the component alone
@@ -414,6 +416,11 @@ internal static unsafe class WorldWrites
     /// the type can be used, else the difference. Set by Kiln.Game's module initializer, which runs before any member of
     /// a generated type does.</summary>
     internal static Func<Type, string, string?>? LayoutWhyNot;
+
+    /// <summary>Kiln.Game's answer for World.Update alone (EcsAliases.cs): null when <c>Update</c> may change the type,
+    /// else why not (a build's alias that reads the entity's template where its own component holds zero). Set by the
+    /// same module initializer.</summary>
+    internal static Func<Type, string?>? UpdateWhyNot;
 
     private static WorldWritesTable* _table;
     private static bool _looked;

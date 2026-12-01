@@ -78,6 +78,16 @@ public sealed unsafe class WorldContractTests
     }
 
     [Fact]
+    public void The_template_component_mirror_puts_it_where_the_header_does()
+    {
+        var abi = Abi();
+        Assert.Equal((int)abi["KilnWorldApiTemplateComponent"]!["size"]!, sizeof(TemplateComponentTable));
+        var f = abi["KilnWorldApiTemplateComponent"]!["fields"]!.AsArray().Single()!;
+        Assert.Equal("template_component", (string)f[0]!);
+        Assert.Equal((int)f[1]!, (int)Marshal.OffsetOf<TemplateComponentTable>(nameof(TemplateComponentTable.TemplateComponent)));
+    }
+
+    [Fact]
     public void WorldConcurrents_table_mirror_puts_the_read_members_and_capabilities_where_the_header_does()
     {
         var abi = Abi();

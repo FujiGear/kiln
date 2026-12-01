@@ -1,0 +1,17 @@
+<Project>
+  <!-- Lab test of the per-build alias tables (docs/kiln/typegen.md §7): a mod compiled against the Kiln.Game the SDK ships
+       (the default dump, server 26430253), stamped by Kiln.Sdk (kiln.gametypes.json), reading ground pickups through
+       Ecs.PickupItem.itemId, rarity and pickupAmount as Kiln Auto Loot 0.2.17 does. On server 27054986 the host loads
+       game/server-d6037fd60049/Kiln.Game.dll, whose alias lays PickupItem over DynamicRuntimePickupItem (and the
+       template's RuntimePickupItem where that holds item id 0). Logs "typed-compat-test: PASS|FAIL|INFO ..." and
+       "typed-compat-test: summary: N PASS, M FAIL". Lab only. -->
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
+  <PropertyGroup>
+    <KilnModId>typed-compat-test</KilnModId>
+    <KilnModName>typed-compat lab test</KilnModName>
+    <Version>0.1.0</Version>
+    <KilnServices>Game;World;Spawn;Content;Items</KilnServices>
+    <KilnSide>server</KilnSide>
+  </PropertyGroup>
+  <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
+</Project>

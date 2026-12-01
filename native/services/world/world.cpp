@@ -93,6 +93,7 @@ bool resolve() {
     fn.job_event_buffer = reinterpret_cast<JobEventBufferFn>(sym("gameplay/JobEventBuffer"));
     fn.program_time = reinterpret_cast<ProgramTimeFn>(sym("gameplay/ProgramTime"));
     fn.get_component = reinterpret_cast<GetComponentFn>(sym("GetComponent"));
+    fn.get_template_component = reinterpret_cast<GetTemplateComponentFn>(sym("GetTemplateComponent"));
     fn.get_transform = reinterpret_cast<GetEntityTransformFn>(sym("GetEntityTransform"));
 
     L.world_storage = cst("world.storage");
@@ -244,6 +245,10 @@ uint32_t KILN_CALL t_component_hash(KilnStr name) { return component_hash(sv(nam
 const void* KILN_CALL t_component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (game_in_slice()) return size ? (*size = 0, nullptr) : nullptr;
     return component(e, hash, size);
+}
+const void* KILN_CALL t_template_component(KilnEntity e, uint32_t hash, uint32_t* size) {
+    if (game_in_slice()) return size ? (*size = 0, nullptr) : nullptr;
+    return template_component(e, hash, size);
 }
 bool KILN_CALL t_exists(KilnEntity e) { return !game_in_slice() && exists(e); }
 KilnResult KILN_CALL t_transform(KilnEntity e, KilnTransform* out) {
@@ -399,8 +404,10 @@ const KilnWorldApi kTable = {
     &t_ecs_registration,
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
+    &t_template_component,
 };
-static_assert(sizeof(KilnWorldApi) == 664 && offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
+static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_component) == 664 &&
+                  offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
                   offsetof(KilnWorldApi, named_service_open) == 616 &&
                   offsetof(KilnWorldApi, named_service_compare_exchange) == 640 &&
                   offsetof(KilnWorldApi, foreign_attr_changed) == 488 &&

@@ -1395,6 +1395,18 @@ typedef struct KilnWorldApi {
                                                    uint32_t component, const void* expected, const void* mask,
                                                    const void* desired, uint32_t bytes, void* confirmed,
                                                    KilnMutationReply* reply);
+
+    /* ---- since 0.2.0-dev.32.9 (check header.size >= offsetof(KilnWorldApi, template_component) + sizeof(void*); the
+     * table is 672 bytes with it) ----
+     * The template value of component `hash` for the entity: the data its template gives every entity spawned from it,
+     * what the game's own programs read through a `tpl` slot (the game's GetTemplateComponent: the template resource's
+     * data, shared and read-only), with the component type's reflected size (kiln.types) in *size. Server world, tick
+     * thread or inside a Kiln program's update, and never inside a wrap stage, as component(). NULL (*size 0) when the
+     * entity has no template value of that component, kiln.types does not know the hash, GetTemplateComponent did not
+     * resolve on this build, or there is no server world. The bytes are the template's: never write through the
+     * pointer, and copy what you keep (it is valid for the current step). Kiln.Game's per-build aliases read a
+     * template's value through it where the game does (docs/kiln/typegen.md §7). */
+    const void*(KILN_CALL* template_component)(KilnEntity entity, uint32_t hash, uint32_t* size);
 } KilnWorldApi;
 
 enum {
@@ -1461,7 +1473,9 @@ static_assert(sizeof(KilnEcsRegistrationDetail) == 56 && offsetof(KilnEcsRegistr
               "KilnEcsRegistrationDetail layout");
 static_assert(offsetof(KilnWorldApi, ecs_registration) == 648,
               "kiln.world ecs_registration appends at 648 (table 656 bytes, x64)");
-static_assert(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && sizeof(KilnWorldApi) == 664,
+static_assert(offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656,
               "kiln.world ecs_compare_exchange_by appends at 656 (table 664 bytes, x64; G5b)");
+static_assert(offsetof(KilnWorldApi, template_component) == 664 && sizeof(KilnWorldApi) == 672,
+              "kiln.world template_component appends at 664 (table 672 bytes, x64; 0.2.0-dev.32.9)");
 #endif
 #endif

@@ -89,6 +89,7 @@ using JobProgramIdFn = uint16_t (*)(void* job);
 using JobEventBufferFn = void* (*)(void* job);
 using ProgramTimeFn = int64_t* (*)(void* ctx, int64_t* out);
 using GetComponentFn = void (*)(Slice* out, uintptr_t world, uint32_t hash, uint32_t entity);
+using GetTemplateComponentFn = void* (*)(uintptr_t world, uint32_t hash, uint32_t entity);
 using GetEntityTransformFn = const void* (*)(uintptr_t world, uint32_t entity);
 
 struct Fns {
@@ -108,6 +109,7 @@ struct Fns {
     JobEventBufferFn job_event_buffer = nullptr;
     ProgramTimeFn program_time = nullptr;
     GetComponentFn get_component = nullptr;
+    GetTemplateComponentFn get_template_component = nullptr;  // the template value of a component (template_component)
     GetEntityTransformFn get_transform = nullptr;
 };
 extern Fns fn;
@@ -186,6 +188,7 @@ bool seh_call(void (*fn)(void*), void* ctx, unsigned long* code);  // fn(ctx) un
 bool seh_iter_begin(void* ctx, void* iter, uint32_t size, unsigned long* code);
 bool seh_iter_next(void* ctx, void* iter, uint32_t size, bool* more, unsigned long* code);
 bool seh_get_component(uintptr_t world, uint32_t hash, uint32_t entity, Slice* out);
+bool seh_get_template_component(uintptr_t world, uint32_t hash, uint32_t entity, const void** out);
 bool seh_get_transform(uintptr_t world, uint32_t entity, const void** out);
 bool seh_read_u64(uintptr_t address, uint64_t* out);
 bool seh_queue_push(void* cb, void* buf, uint8_t kind, uint32_t size, uint32_t entity, void** out);
@@ -369,6 +372,7 @@ KilnResult KILN_CALL t_named_service_compare_exchange(KilnOwner owner, KilnHandl
 // ---- entities.cpp ----
 bool may_touch_world();  // tick thread or inside a program
 const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size);
+const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_size);
 bool exists(KilnEntity entity);
 KilnResult transform(KilnEntity entity, KilnTransform* out);
 KilnResult position(KilnEntity entity, KilnVec3* out);

@@ -161,6 +161,25 @@ public static unsafe partial class World
         return true;
     }
 
+    /// <summary>Copies the first <c>sizeof(T)</c> bytes of the entity's template value of <paramref name="component"/>
+    /// (kiln.world's template_component, since 0.2.0-dev.32.9): the data its template gives every entity spawned from
+    /// it, what the game's programs read through a <c>tpl</c> slot. False when the entity has none, the type is smaller
+    /// than T, or kiln.world is older. Kiln.Game's per-build aliases read it where the game does
+    /// (docs/kiln/typegen.md §7).</summary>
+    [TickThreadOnly]
+    internal static bool TryReadTemplate<T>(EntityId entity, string component, out T value) where T : unmanaged
+    {
+        var t = Tick("World.TryReadTemplate");
+        value = default;
+        if (entity.IsNone || t->Header.Size < sizeof(TemplateComponentTable)) return false;
+        var read = ((TemplateComponentTable*)t)->TemplateComponent;
+        uint size = 0;
+        var p = read == null ? null : read(entity.Value, ComponentHash(component), &size);
+        if (p == null || size < (uint)sizeof(T)) return false;
+        value = *(T*)p;
+        return true;
+    }
+
     /// <summary>Copies <paramref name="value"/> into the entity's component at <paramref name="offset"/>, as a raw store:
     /// the game is not told. False when the entity has no such component or it doesn't fit. It keeps working as before;
     /// what replaces it depends on what the value is: see <see cref="WriteRaw{T}"/>.</summary>

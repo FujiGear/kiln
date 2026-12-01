@@ -43,7 +43,7 @@ public class RoundTripTests
         if (dump == NoDump) Assert.Skip(NoDump);
         var d = GameDump.Read(GenRepo.Path_(dump));
         var game = LoadIsolated(GenRepo.Built("variants", $"dump-{d.Side}-{d.Exe[..12]}", "Kiln.Game.dll"));
-        var problems = RoundTrip.Check(game, d);
+        var problems = RoundTrip.Check(game, d, AliasTable.For(d));  // the build's alias table, as build-game.sh applies it
         Assert.True(problems.Count == 0, $"{problems.Count} problem(s):\n" + string.Join("\n", problems.Take(40)));
     }
 

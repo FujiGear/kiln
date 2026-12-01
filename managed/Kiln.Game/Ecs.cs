@@ -42,7 +42,12 @@ public static partial class Ecs
     {
         value = default;
         RequireWorld("Ecs.TryGet");
-        return global::Kiln.EcsSupport.Usable(typeof(T), T.QualifiedName) && global::Kiln.World.TryRead(entity, T.Name, out value);
+        if (!global::Kiln.EcsSupport.Usable(typeof(T), T.QualifiedName) || !global::Kiln.World.TryRead(entity, T.Name, out value))
+            return false;
+        // A required template fallback must succeed too; the dynamic component's zero is not the pickup's value.
+        if (global::Kiln.EcsAliases.Apply(entity, ref value)) return true;
+        value = default;
+        return false;
     }
 
     /// <summary>The component, or null when the entity does not have it or <typeparamref name="T"/> is not supported
