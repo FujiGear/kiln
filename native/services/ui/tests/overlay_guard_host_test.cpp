@@ -130,7 +130,7 @@ int main() {
     api.version = &fake_version;
     kui::g_api = &api;
     const std::string id = kui::overlay_guard::detect_wrappers(g_root / "game").identity;
-    auto rec = [&](const char* fields) { return std::string("4 ") + fields + " 0.2.0-dev.29.19 " + id + "\n"; };
+    auto rec = [&](const char* fields) { return std::string("5 ") + fields + " 0.2.0-dev.29.19 " + id + "\n"; };
     auto reset = [&] { std::filesystem::remove(g_state / "overlay-start.guard"); };
 
     // The owner's sequence, 0.2.0-dev.29.18 candidate on Proton, 2026-11-19: the game died while the overlay was
@@ -159,9 +159,9 @@ int main() {
         expect(record_text() == rec("1 0 1 1 0"), "an attempt, the first death kept, got " + record_text());
         stages(Stage::swapchain);
         draw_frames();
-        expect(record_text() == rec("0 6 1 0 0"), "60 drawn frames complete it and clear the history, got " + record_text());
+        expect(record_text() == rec("0 7 1 0 0"), "60 drawn frames complete it and clear the history, got " + record_text());
         kui::overlay_guard_exit();
-        expect(record_text() == rec("0 6 1 0 0"), "the exit of a complete start writes nothing");
+        expect(record_text() == rec("0 7 1 0 0"), "the exit of a complete start writes nothing");
     });
 
     // The record the candidate left on the owner's disk ("2 2 1 1 1 0 w2-...") heals at the next start.
@@ -218,10 +218,10 @@ int main() {
         expect(!kui::overlay_guard_start(), "on");
         stages(Stage::swapchain);
         draw_frames();
-        expect(record_text() == rec("0 6 0 0 0"), "complete, got " + record_text());
+        expect(record_text() == rec("0 7 0 0 0"), "complete, got " + record_text());
         kui::overlay_guard_exit();
         kui::overlay_guard_failed();
-        expect(record_text() == rec("0 6 0 0 0"), "a failure after the exit arms nothing, got " + record_text());
+        expect(record_text() == rec("0 7 0 0 0"), "a failure after the exit arms nothing, got " + record_text());
     });
     // ... while the same failure before the exit still arms it, and a death in its window guards the next start
     start("failed, then died", [&] {
@@ -366,6 +366,138 @@ int main() {
         expect(record_text() == rec("4 5 5 2 0") && logged("it failed twice at this stage"), "locked, got " + record_text());
     });
 
+    // ---- 0.2.0-dev.32.8: the game stalled after the overlay's first frame (the owner's start, 2026-12-01) ----
+    // Regression replay. The overlay drew and presented its first frame and two more, then the game froze in
+    // Wine/Xwayland's swapchain (vkAcquireNextImageKHR returned VK_TIMEOUT; it froze the same with Kiln not loaded): "only 3
+    // frames presented in 20 s since the overlay's first frame". The owner killed it, twice, and both kills read "the
+    // overlay's first draw": the overlay stayed off ("it failed twice") until the record was deleted. A whole window with
+    // too few presents and none of Kiln's drawing in it is the game's own stall now, and an end in it is not counted.
+    reset();
+    for (int session = 1; session <= 2; ++session) {
+        start("the overlay's first frame, then the game froze and was killed", [&] {
+            const std::string s = " (session " + std::to_string(session) + ")";
+            expect(!kui::overlay_guard_start(), "the overlay's drawing is on" + s);
+            if (session == 2)
+                expect(logged("during the last start the game stalled after Kiln's overlay had presented its first frame") &&
+                       logged("not an overlay failure, so it is not counted and the overlay's drawing stays on") &&
+                       !logged("still counts") && !logged("stays off"), "kiln.log says which case it judged" + s);
+            kui::g_presents = 0;
+            stages(Stage::swapchain);
+            kui::g_presents = 2;  // loading
+            for (int i = 0; i < 3; ++i) {  // the overlay's first frame and two more, drawn and presented
+                kui::overlay_guard_first_draw();
+                kui::overlay_guard_drawn();
+                ++kui::g_presents;
+            }
+            expect(record_text() == rec("1 5 0 0 0"), "watched at the overlay's first draw, got " + record_text());
+            expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the first window after the overlay's first frame" + s);
+            expect(record_text() == rec("1 5 0 0 0"), "the overlay drew in that window: not a stall yet, got " + record_text());
+            expect(logged("only 3 frames presented in 20 s since the overlay's first frame; the start is still being watched"),
+                   "the slow window is logged" + s);
+            // frozen: nothing presented, nothing of Kiln's drawn
+            expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the next window" + s);
+            expect(record_text() == rec("1 6 0 0 0"), "the game stalled after the overlay's first frame, got " + record_text());
+            expect(logged("the game has stalled: only 0 frames presented in the last 20 s, none of them with Kiln's overlay drawing") &&
+                   logged("it is not counted against Kiln's overlay"), "kiln.log says the game stalled" + s);
+            expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"), "still stalled" + s);
+            expect(count_logged("the game has stalled") == 1, "said once" + s);
+            // killed: no exit step runs
+        });
+        expect(record_text() == rec("1 6 0 0 0"), "the killed start's record: stalled, got " + record_text());
+    }
+    start("after two kills of the frozen game", [&] {
+        expect(!kui::overlay_guard_start(), "the overlay's drawing is on: neither guarded nor locked");
+        expect(!logged("failed twice") && !logged("stays off"), "no lock, no guarded start");
+        stages(Stage::begun);
+        expect(record_text() == rec("1 0 0 0 0"), "an attempt with no failure counted, got " + record_text());
+        kui::overlay_guard_exit();
+    });
+
+    // A stall the game recovers from: the start completes as before.
+    reset();
+    start("stalled, then presents normally again", [&] {
+        kui::overlay_guard_start();
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"), "stalled, got " + record_text());
+        kui::g_presents += 1200;  // the swapchain came back, nothing of Kiln's open
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("0 6 0 0 0"),
+               "complete once the game presents normally, got " + record_text());
+        expect(guard_host::fire(kui::kDrawnProofMs) == 0, "the watch has ended");
+    });
+
+    // The overlay draws again after a stall and the game dies in that draw: counted again, at the overlay's first draw.
+    reset();
+    start("stalled, then a death in the overlay's next draw", [&] {
+        kui::overlay_guard_start();
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1 && record_text() == rec("1 6 0 0 0"), "stalled, got " + record_text());
+        kui::overlay_guard_first_draw();  // vk.cpp draw(): Kiln's overlay draws again, before its work
+        expect(record_text() == rec("1 5 0 0 0"), "back at the overlay's first draw before its work, got " + record_text());
+        expect(logged("Kiln's overlay draws again after the game's stall"), "said");
+        // dies inside the draw
+    });
+    start("guarded after the death in the draw", [&] {
+        expect(kui::overlay_guard_start(), "counted: the drawing stays off");
+        expect(record_text() == rec("2 5 5 1 0"), "one failure at the overlay's first draw, got " + record_text());
+        expect(logged("while Kiln's overlay was starting (stage: the overlay's first draw)") && !logged("the game stalled"),
+               "named as an overlay start");
+    });
+
+    // A slow window while Kiln's overlay is making a frame (its own work hung, the game killed): not the game's stall.
+    reset();
+    start("slow window inside Kiln's drawing, killed", [&] {
+        kui::overlay_guard_start();
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        kui::overlay_guard_first_draw();
+        kui::g_drawing = true;  // vk.cpp draw() never returns
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the first window");
+        expect(guard_host::fire(kui::kDrawnProofMs) == 1, "the next window, nothing begun since but a draw running");
+        expect(record_text() == rec("1 5 0 0 0"), "still at the overlay's first draw, got " + record_text());
+        expect(!logged("the game has stalled"), "no stall said");
+        kui::g_drawing = false;
+    });
+    start("guarded after the hang in the draw", [&] {
+        expect(kui::overlay_guard_start(), "counted");
+        expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
+    });
+
+    // Real overlay crashes still end with the overlay off after two: a crash during the overlay's first draw (before its
+    // first present completed), then one right after its first frame (within the first window, the game still presenting).
+    reset();
+    start("crash during the overlay's first draw", [&] {
+        expect(!kui::overlay_guard_start(), "on");
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::g_drawing = true;  // dies inside it
+    });
+    start("guarded after the crash in the first draw", [&] {
+        expect(kui::overlay_guard_start(), "counted: the drawing stays off");
+        expect(record_text() == rec("2 5 5 1 0"), "got " + record_text());
+        kui::overlay_guard_exit();
+    });
+    start("crash right after the overlay's first frame", [&] {
+        expect(!kui::overlay_guard_start(), "the start after the guarded one tries again");
+        kui::g_presents = 0;
+        stages(Stage::swapchain);
+        kui::overlay_guard_first_draw();
+        kui::overlay_guard_drawn();
+        kui::g_presents = 30;  // presenting, then it dies before the window ends
+        expect(record_text() == rec("1 5 5 1 0"), "trying at the overlay's first draw, got " + record_text());
+    });
+    start("locked after two real crashes", [&] {
+        expect(kui::overlay_guard_start(), "the drawing stays off");
+        expect(record_text() == rec("4 5 5 2 0") && logged("it failed twice at this stage"), "locked, got " + record_text());
+    });
+
     // Kiln's menu asked for in the overlay while no frame of the overlay reaches the screen (ReShade's Vulkan layer kept,
     // 0.2.0-dev.30.1: the Mods entry opened a menu nobody could see). About a second without a frame of the overlay drawn
     // and presented: the Mods entry falls back to the game's own Mods rows (logged once), and opens Kiln's menu again once
@@ -482,7 +614,7 @@ int main() {
         reset();
         std::ofstream(streamline, std::ios::binary) << "Streamline";
         const std::string sl_id = kui::overlay_guard::detect_wrappers(g_root / "game").identity;
-        auto rec_sl = [&](const char* fields) { return std::string("4 ") + fields + " 0.2.0-dev.29.19 " + sl_id + "\n"; };
+        auto rec_sl = [&](const char* fields) { return std::string("5 ") + fields + " 0.2.0-dev.29.19 " + sl_id + "\n"; };
         const std::string who = by_file ? "kiln.json ui.overlay \"on\"" : "KILN_UI_OVERLAY=1";
         const std::string run = by_file ? " (kiln.json)" : " (KILN_UI_OVERLAY=1)";
         set_json(by_file ? R"({"ui": {"look": "game", "overlay": "on"}})" : nullptr);
@@ -534,7 +666,7 @@ int main() {
             kui::overlay_guard_exit();
         });
         records.push_back(record_text());
-        expect(records.back() == rec_sl("0 6 1 0 0"), "60 drawn frames complete it and clear the history, got " + records.back() + run);
+        expect(records.back() == rec_sl("0 7 1 0 0"), "60 drawn frames complete it and clear the history, got " + records.back() + run);
         std::filesystem::remove(streamline);
         set_json(nullptr);
         return records;

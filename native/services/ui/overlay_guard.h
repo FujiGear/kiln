@@ -6,10 +6,16 @@ namespace kui::overlay_guard {
 // drawing (since 0.2.0-dev.30.2): the overlay's first draw of the process began its own work (its Vulkan resources,
 // ImGui, the frame, the submit: vk.cpp draw()). Before, a start that died there read "swapchain created" too, and a
 // start that only waited after its swapchain (nothing of Kiln's drawn yet) could not be told from one that drew.
-enum class Stage { begun, hooks, instance, device, swapchain, drawing, frame };
+// stalled (since 0.2.0-dev.32.8): the overlay drew and presented its first frame, then the game's own presents stopped
+// for a whole watched window (overlay_guard.cpp drawn_proof: fewer than 60 frames in 20 s) while none of Kiln's drawing
+// began or ran. The game itself hung (a Wine/Xwayland swapchain whose vkAcquireNextImageKHR keeps returning VK_TIMEOUT,
+// the owner's start 2026-12-01, which froze the same with Kiln not loaded); a process that ends in it (killed, or a crash
+// while it hung) is not an overlay failure (begin). The overlay's next draw puts the start back at "drawing".
+enum class Stage { begun, hooks, instance, device, swapchain, drawing, stalled, frame };
 inline const char* stage_name(Stage s) {
     static const char* names[] = {"before hooks", "hooks installed", "instance seen", "device seen", "swapchain created",
-                                  "the overlay's first draw", "first frame presented"};
+                                  "the overlay's first draw", "the game stalled after the overlay's first frame",
+                                  "first frame presented"};
     return names[unsigned(s)];
 }
 enum class Phase { complete, trying, guarded, retry, locked };
@@ -35,6 +41,12 @@ struct Start { Record record; bool off; };
 // stays locked. A wrapper change permits one recovery until a drawn frame succeeds. Further changes preserve the
 // history, so a wrapper updated on every start cannot keep crashing forever. Deleting the record resets it all.
 // Versioned identities give old presence-only records one fresh attempt after an update too.
+// A start that ended at "the game stalled after the overlay's first frame" (0.2.0-dev.32.8) is no failure at all: the
+// overlay's frames had reached the screen, then the game's own presents stopped outside Kiln's drawing, and the player
+// closed the frozen game. It is neither counted nor guarded: the next start tries the overlay as after a normal one, and
+// the failure history stays as it was (a real death at the first draw before or after it still counts towards the lock).
+// Until then such a start read "the overlay's first draw": two kills of a game frozen by Wine's swapchain locked the
+// overlay off until the record was deleted.
 inline Start begin(Record r, const std::string& modules) {
     if (r.modules != modules && !r.wrapper_retry) {
         const bool had_identity = !r.modules.empty();
@@ -50,6 +62,8 @@ inline Start begin(Record r, const std::string& modules) {
         // layer compiles its effects there) reads so too; until 0.2.0-dev.30.2 two such ends locked the overlay off. Only
         // this one start is guarded: the failure history stays as it was (failed stage and count), the next start tries.
         r.phase = Phase::guarded;
+    } else if (r.phase == Phase::trying && r.stage == Stage::stalled) {
+        r.stage = Stage::begun;  // a fresh attempt, as after a complete start; failures and failed stage unchanged
     } else if (r.phase == Phase::trying) {
         r.failures = r.failures && r.failed_stage == r.stage ? 2 : 1;
         r.failed_stage = r.stage;
@@ -110,31 +124,33 @@ inline Record at_exit(Record r) {
     return r;
 }
 inline std::string encode(const Record& r) {
-    return "4 " + std::to_string(unsigned(r.phase)) + " " + std::to_string(unsigned(r.stage)) + " " +
+    return "5 " + std::to_string(unsigned(r.phase)) + " " + std::to_string(unsigned(r.stage)) + " " +
         std::to_string(unsigned(r.failed_stage)) + " " + std::to_string(r.failures) + " " +
         std::to_string(unsigned(r.wrapper_retry)) + " " + (r.kiln.empty() ? std::string("-") : r.kiln) + " " + r.modules + "\n";
 }
-// First field is the format version: 4 since 0.2.0-dev.30.2 (stage 5 the overlay's first draw, 6 its frames
-// presented), 3 since 0.2.0-dev.29.19 (the Kiln version before the wrapper identity), 2 and 1 before; in formats 1 to 3
+// First field is the format version: 5 since 0.2.0-dev.32.8 (stage 6 the game stalled after the overlay's first frame,
+// 7 its frames presented), 4 since 0.2.0-dev.30.2 (stage 5 the overlay's first draw, 6 its frames presented), 3 since
+// 0.2.0-dev.29.19 (the Kiln version before the wrapper identity), 2 and 1 before; in format 4 stage 6, in formats 1 to 3
 // stage 5 is the frames presented (read as Stage::frame). Reject partial, oversized, future or malformed records. A Kiln
-// before 0.2.0-dev.29.19 rejects a version 3 record, one before 0.2.0-dev.30.2 a version 4 record, as one it cannot read
-// and starts without it: it tries the overlay, it does not lock.
+// before 0.2.0-dev.29.19 rejects a version 3 record, one before 0.2.0-dev.30.2 a version 4 record, one before
+// 0.2.0-dev.32.8 a version 5 record, as one it cannot read and starts without it: it tries the overlay, it does not lock.
 inline bool parse(const std::string& text, Record& out) {
     out = {};
     if (text.size() > 512) return false;
     std::istringstream in(text);
     unsigned version, phase, stage, failed, count, wrapper_retry = 0;
     std::string modules, extra, kiln;
-    if (!(in >> version >> phase >> stage >> failed >> count) || version < 1 || version > 4) return false;
+    if (!(in >> version >> phase >> stage >> failed >> count) || version < 1 || version > 5) return false;
     if (version >= 2 && (!(in >> wrapper_retry) || wrapper_retry > 1)) return false;
     if (version >= 3 && (!(in >> kiln) || kiln.size() > 64)) return false;
     if (kiln == "-") kiln.clear();
-    const unsigned last = version >= 4 ? unsigned(Stage::frame) : 5;
+    // the frames presented, the last stage of each format
+    const unsigned last = version >= 5 ? unsigned(Stage::frame) : version == 4 ? 6 : 5;
     if (!(in >> modules) || (in >> extra) || phase > 4 || stage > last || failed > last || count > 2 || modules.size() > 128)
         return false;
-    if (version < 4) {  // no first-draw stage before format 4: its 5 is the frames presented
-        if (stage == 5) stage = unsigned(Stage::frame);
-        if (failed == 5) failed = unsigned(Stage::frame);
+    if (version < 5) {  // no stalled stage before format 5, no first-draw stage before format 4: their last is the frames
+        if (stage == last) stage = unsigned(Stage::frame);
+        if (failed == last) failed = unsigned(Stage::frame);
     }
     out = {Phase(phase), Stage(stage), Stage(failed), count, modules, wrapper_retry != 0, kiln};
     return true;

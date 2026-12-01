@@ -4,9 +4,11 @@ namespace kui {
 bool overlay_guard_start() noexcept; // choose mode and prepare guard; true: drawing off, keep non-Vulkan services
 void overlay_guard_stage(overlay_guard::Stage stage) noexcept;
 // Right before the overlay's own work of each draw (vk.cpp draw(), render thread, g_mu held; after the first, one atomic
-// read): the first of the process stops the idle timer from completing the start and moves a start still watched to the
-// stage "the overlay's first draw", or arms the record again when the timer already counted it as fine
-// (overlay_guard::rearm). A present Kiln does not draw on (no swapchain or device of its own seen, a queue it does not
+// add and two atomic reads): the first of the process stops the idle timer from completing the start and moves a start
+// still watched to the stage "the overlay's first draw", or arms the record again when the timer already counted it as
+// fine (overlay_guard::rearm). Every draw is counted: a watched window after the overlay's first frame with too few
+// presents and no draw in it is the game's own stall (Stage::stalled), and the next draw puts the start back at "the
+// overlay's first draw" before its work begins. A present Kiln does not draw on (no swapchain or device of its own seen, a queue it does not
 // draw on) is no draw of the overlay: a start that dies with only those stays at "swapchain created", which never locks.
 void overlay_guard_first_draw() noexcept;
 // After each present with the overlay drawn (render thread; one atomic add): the start counts as fine once the overlay's
