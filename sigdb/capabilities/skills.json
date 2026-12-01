@@ -13,22 +13,23 @@
       "inputs": {
         "capabilities": [
           "kiln.assets",
+          "kiln.types",
           "kiln.world"
         ],
         "literals": [
-          "native/services/skills/skills.cpp:115 Layout fallbacks used when a constant is missing: tree data 0x20, guid 0x38, maps 0x48/0xa0/0xf8, ids 0x150, roots 0x178, login tree 0xd0, unlocked 0x80, ui 0x20"
+          "native/services/skills/skills.cpp:117 Layout fallbacks used when a constant is missing: tree data 0x20, guid 0x38, maps 0x48/0xa0/0xf8, ids 0x150, roots 0x178, login tree 0xd0, unlocked 0x80, ui 0x20"
         ]
       },
       "hooks": [
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:1584"
+          "at": "native/services/skills/skills.cpp:1619"
         },
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:1593"
+          "at": "native/services/skills/skills.cpp:1628"
         },
         {
           "symbol": "skills/IsUnlocked",
@@ -73,9 +74,9 @@
           ],
           "literals": [
             "native/services/skills/tree.cpp:6 SkillTreeResource layout: node 140 B, link 16 B, sub-arrays +0x5c/+0x64/+0x6c/+0x74/+0x7c",
-            "native/services/skills/skills.cpp:519 asset type hash 0xe4b6994f (keen::SkillTreeResource)"
+            "native/services/skills/skills.cpp:521 asset type hash 0xe4b6994f (keen::SkillTreeResource)"
           ],
-          "at": "native/services/skills/skills.cpp:516-530"
+          "at": "native/services/skills/skills.cpp:518-532"
         },
         {
           "what": "unknown and shadow ids stripped from a joining player's UnlockedSkillNodes; the join check answered 'not ready'",
@@ -89,22 +90,45 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:123 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
-            "native/services/skills/skills.cpp:787 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
+            "native/services/skills/skills.cpp:125 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
+            "native/services/skills/skills.cpp:789 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
           ],
-          "at": "native/services/skills/skills.cpp:697-735"
+          "at": "native/services/skills/skills.cpp:699-737"
         },
         {
-          "what": "game_request: a player's PlayerInput unlockSkillAction written (skillId, unlearn, reset, version+1); lab ops poke UnlockedSkillNodes, PerkContainerNew, SlotSelection",
+          "what": "game_request: a player's PlayerInput unlockSkillAction written (skillId, unlearn, reset, version+1); lab ops poke UnlockedSkillNodes, PerkContainerNew, SlotSelection; every size and offset from the build's reflection (kiln.types, native/services/skills/game_request.h), the handler's skillId read (skills/input.unlock) must agree",
+          "via": [
+            "@skills/Unlock.calls"
+          ],
           "constants": [
             "skills/input.unlock"
           ],
-          "literals": [
-            "native/services/skills/skills.cpp:1237 PlayerInput unlockSkillAction at +0x180 when the constant is missing; skillId +0, unlearn +4, reset +5, version +8",
-            "native/services/skills/skills.cpp:1381 PlayerInput size 1472",
-            "native/services/skills/skills.cpp:1370 PerkContainerNew +1 (size 2), SlotSelection +0xc0 (size 216)"
+          "layouts": [
+            "keen::ecs::PlayerInput@size",
+            "keen::ecs::PlayerInput.fromClient",
+            "keen::ecs::ClientPlayerInputData.unlockSkillAction",
+            "keen::ecs::UnlockSkillAction.skillId",
+            "keen::ecs::UnlockSkillAction.unlearnSkill",
+            "keen::ecs::UnlockSkillAction.resetAllSkills",
+            "keen::ecs::UnlockSkillAction.versionData",
+            "keen::VersionedData.version",
+            "keen::ecs::UnlockedSkillNodes@size",
+            "keen::ecs::UnlockedSkillNodes.initialized",
+            "keen::ecs::UnlockedSkillNodes.knownSkillNodes",
+            "keen::ecs::UnlockedSkillNodes.unlockLevel",
+            "keen::SkillNodeId@size",
+            "keen::SkillUnlockLevel@size",
+            "keen::ecs::PerkContainerNew@size",
+            "keen::ecs::PerkContainerNew.unlockedPerks",
+            "keen::ecs::SlotSelection@size",
+            "keen::ecs::SlotSelection.actionbarSlotSelection",
+            "keen::ecs::SlotSelection.equipment",
+            "keen::InventorySlotId@size",
+            "keen::InventorySlotId.entityId",
+            "keen::InventorySlotId.slotIndex",
+            "keen::ecs::PlayerState@size"
           ],
-          "at": "native/services/skills/skills.cpp:1238-1384"
+          "at": "native/services/skills/skills.cpp:1237-1405"
         },
         {
           "what": "the client's skill-tree screen records of shadow nodes (level +0x41, +0x42, unlocked +0x43)",
@@ -129,11 +153,11 @@
         "GameTree.SetShadowLevels"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:1561-1605",
+        "native/services/skills/skills.cpp:1596-1640",
         "native/services/skills/shadow.cpp:648-700"
       ],
       "confidence": "checked",
-      "note": "a service row carries every part: tree expansion, login guard, shadow table hooks and the client screen hook. Several layout fallbacks are compiled in (skills.cpp:115-123) and used when sigdb lacks the constant."
+      "note": "a service row carries every part: tree expansion, login guard, shadow table hooks and the client screen hook. Several layout fallbacks are compiled in (skills.cpp:117-125) and used when sigdb lacks the constant."
     },
     "kiln.skills.client": {
       "kind": "service",
@@ -206,9 +230,9 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:743 LoginCheck verdict at out[0] and out[8]"
+            "native/services/skills/skills.cpp:745 LoginCheck verdict at out[0] and out[8]"
           ],
-          "at": "native/services/skills/skills.cpp:738-777"
+          "at": "native/services/skills/skills.cpp:740-779"
         }
       ],
       "api": [
@@ -216,9 +240,9 @@
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:1576-1580",
-        "native/services/skills/skills.cpp:1083-1130",
-        "native/services/skills/skills.cpp:738-777"
+        "native/services/skills/skills.cpp:1611-1615",
+        "native/services/skills/skills.cpp:1085-1132",
+        "native/services/skills/skills.cpp:740-779"
       ],
       "confidence": "guess",
       "note": "mostly diagnostics: simulate() runs NodeSet/Reachable/PointsSpent on Kiln's own static scratch copies (reads). Class 3 because log_failed_check calls UiRebuild on the joining player's own PlayerSkillsUi; whether UiRebuild changes anything the game would not rebuild itself is not traced."
@@ -240,7 +264,7 @@
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:1593"
+          "at": "native/services/skills/skills.cpp:1628"
         }
       ],
       "writes": [
@@ -256,9 +280,9 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:123 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20"
+            "native/services/skills/skills.cpp:125 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20"
           ],
-          "at": "native/services/skills/skills.cpp:697-735"
+          "at": "native/services/skills/skills.cpp:699-737"
         },
         {
           "what": "the join check's result forged as 'not ready yet' while Kiln.Rules has not given the player's paid record",
@@ -266,18 +290,18 @@
             "skills/LoginCheck"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:787 out[0]=1, out+4=0, out[8]=0"
+            "native/services/skills/skills.cpp:789 out[0]=1, out+4=0, out[8]=0"
           ],
-          "at": "native/services/skills/skills.cpp:779-792"
+          "at": "native/services/skills/skills.cpp:781-794"
         }
       ],
       "api": [
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:1589-1597",
-        "native/services/skills/skills.cpp:697-735",
-        "native/services/skills/skills.cpp:779-830"
+        "native/services/skills/skills.cpp:1624-1632",
+        "native/services/skills/skills.cpp:699-737",
+        "native/services/skills/skills.cpp:781-832"
       ],
       "confidence": "checked"
     },
@@ -420,7 +444,7 @@
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:1584"
+          "at": "native/services/skills/skills.cpp:1619"
         }
       ],
       "writes": [
@@ -437,9 +461,9 @@
             "native/services/skills/tree.cpp:6 SkillTreeResource nodes +0 / links +8; SkillTreeNode 140 B, SkillTreeNodeLink 16 B",
             "native/services/skills/tree.cpp:7 node sub-arrays uiValues +0x5c, simple +0x64, scaled +0x6c, incomingLinks +0x74, outgoingLinks +0x7c",
             "native/services/skills/tree.cpp:681 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
-            "native/services/skills/skills.cpp:519 asset type hash 0xe4b6994f"
+            "native/services/skills/skills.cpp:521 asset type hash 0xe4b6994f"
           ],
-          "at": "native/services/skills/skills.cpp:671-681"
+          "at": "native/services/skills/skills.cpp:673-683"
         }
       ],
       "api": [
@@ -447,8 +471,8 @@
         "GameTree.DefineJson"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:1582-1588",
-        "native/services/skills/skills.cpp:671-681",
+        "native/services/skills/skills.cpp:1617-1623",
+        "native/services/skills/skills.cpp:673-683",
         "native/services/skills/tree.cpp:1-16"
       ],
       "confidence": "checked",
