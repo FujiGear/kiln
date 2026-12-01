@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (kiln.combat.damage, 0.2.0-dev.32.9: four mid links inside the game's applyDamage are behaviour hooks D7; the only writes are that call's own eax and crit byte, decided by Kiln.Combat's handlers, not game data a mod writes)
+// gate: binder creatureState (kiln.combat.damage, 0.2.0-dev.32.9: four mid links inside the game's applyDamage only read; the decided amount and crit flag go into the step's pending hits in kiln.combat's conclusion hook, behaviour hooks D7, decided by Kiln.Combat's handlers, not game data a mod writes)
 // kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h; Kiln.Combat's Combat.OnDamageCalculated): the end of
 // the game's damage computation (kiln#174). Published by kiln-combat.dll next to kiln.combat.
 //
 // sigdb feature combat.damage_calc (sigdb/symbols/server.d/combat-damage.json) gives applyDamage's four mid sites and the
-// frame slots they read; damage_core.h is what they do (host-tested). The links go in through kiln.hooks the first time a
-// dispatcher is set (checked: no game thread inside the bytes they replace), never before, and stay for the process; with
-// no dispatcher each one returns at once.
+// frame slots they read; damage_core.h is what they do (host-tested): they read each call's parts into the stash. The
+// dispatcher runs in kiln.combat's conclusion hook (land_step, below): once per hit that lands, never for the repeats a
+// zone spell computes several times a step. The links go in through kiln.hooks the first time a dispatcher is set
+// (checked: no game thread inside the bytes they replace), never before, and stay for the process; with no dispatcher
+// each one returns at once.
 #include <windows.h>
 
 #include <atomic>
@@ -18,12 +20,15 @@
 
 #include "damage_core.h"
 #include "kiln_api.h"
+#include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_combat_damage.h"
 
 namespace kc::damage {
-void boot(const KilnApi* api, KilnOwner owner);
+void boot(const KilnApi* api, KilnOwner owner, bool hits);
+void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
+               void* user);
 }  // namespace kc::damage
 
 namespace {
@@ -37,6 +42,8 @@ bool g_available = false;
 std::atomic<bool> g_installed{false};
 std::atomic<const Dispatch*> g_dispatch{nullptr};
 Counters g_c;
+Stash g_stash;
+std::atomic<uint32_t> g_bit_blocked{0}, g_bit_crit{0}, g_bit_immune{0};  // keen::ecs::HitEventFlags, from kiln.types
 std::mutex g_mu;          // installation, the detail text
 std::string g_detail;     // why available / installed is 0
 kiln::MidHook2 g_raw_hook, g_hit_hook, g_target_hook, g_final_hook;
@@ -84,12 +91,15 @@ void hk_target(KilnRegisters& r) {
     if (g_dispatch.load(std::memory_order_acquire)) on_target(t_stage, r, g_L);
 }
 void hk_final(KilnRegisters& r) {
-    const Dispatch* d = g_dispatch.load(std::memory_order_acquire);
-    const uint64_t faults = g_c.faults.load(std::memory_order_relaxed), slow = g_c.slow.load(std::memory_order_relaxed);
-    on_final(t_stage, r, g_L, d, &guarded, g_c);
-    const uint64_t f2 = g_c.faults.load(std::memory_order_relaxed), s2 = g_c.slow.load(std::memory_order_relaxed);
-    if (f2 != faults && f2 <= 3) LOGW("the dispatcher faulted (fault %llu): the game's result stood", static_cast<unsigned long long>(f2));
-    if (s2 != slow && s2 <= 5) LOGW("the dispatcher took over 0.2 ms (slow call %llu)", static_cast<unsigned long long>(s2));
+    if (!g_dispatch.load(std::memory_order_acquire)) {
+        t_stage.seen = 0;
+        return;
+    }
+    KilnDamageHit h;
+    if (on_final(t_stage, r, g_L, &h)) {
+        g_stash.put(h);
+        g_c.computed.fetch_add(1, std::memory_order_relaxed);
+    }
 }
 
 // ---- installation (tick thread, under g_mu) ----
@@ -128,6 +138,21 @@ KilnResult KILN_CALL t_set_dispatcher(KilnDamageFn fn, void* user) {
         return KILN_OK;
     }
     std::lock_guard lock(g_mu);
+    if (!g_bit_crit.load()) {  // the record's flag bits by name from the build's reflection (kiln.types loads late)
+        const KilnTypesApi* t = kiln::game_enum::types(g_api);
+        const uint64_t blocked = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasBlocked");
+        const uint64_t crit = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasCrit");
+        const uint64_t immune = kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasImmune");
+        if (!crit || !blocked || !immune) {
+            g_detail = t ? "keen::ecs::HitEventFlags has no WasCrit / WasBlocked / WasImmune on this build (kiln.types)"
+                         : "kiln.types is not loaded: the hit record's flag bits are read from the build's reflection";
+            return KILN_ERR_UNAVAILABLE;
+        }
+        g_bit_blocked.store(static_cast<uint32_t>(blocked)), g_bit_immune.store(static_cast<uint32_t>(immune));
+        g_bit_crit.store(static_cast<uint32_t>(crit));
+        LOGI("hit flags from kiln.types: WasCrit 0x%llx, WasBlocked 0x%llx, WasImmune 0x%llx", static_cast<unsigned long long>(crit),
+             static_cast<unsigned long long>(blocked), static_cast<unsigned long long>(immune));
+    }
     if (!install_links()) return KILN_ERR_UNAVAILABLE;
     // kept for the process: a call in flight may still read the one it loaded (dispatchers change a handful of times)
     g_dispatch.store(new Dispatch{fn, user}, std::memory_order_release);
@@ -141,7 +166,8 @@ KilnResult KILN_CALL t_status(KilnDamageStatus* out) {
     out->available = g_available;
     out->installed = g_installed.load();
     out->dispatcher = g_dispatch.load() != nullptr;
-    out->calls = g_c.calls.load(), out->dispatched = g_c.dispatched.load();
+    out->computed = g_c.computed.load(), out->dispatched = g_c.dispatched.load();
+    out->repeats = g_c.repeats.load(), out->unmatched = g_c.unmatched.load();
     out->amount_changed = g_c.amount_changed.load(), out->crit_changed = g_c.crit_changed.load();
     out->partial = g_c.partial.load(), out->faults = g_c.faults.load(), out->slow = g_c.slow.load();
     std::lock_guard lock(g_mu);
@@ -154,8 +180,8 @@ const KilnCombatDamageApi kTable = {{sizeof(KilnCombatDamageApi), KILN_COMBAT_DA
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out; }
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
 
-// Every slot within the frame the prologue builds (sub rsp 0x7c8, rbp = entry rsp - 0x708): a value outside means a
-// changed function, not a usable layout.
+// The captures as signed displacements; the two vectors and the stack bytes must be distinct slots (sigdb's votes check
+// the values themselves).
 bool resolve() {
     if (!g_api->feature(KilnStr{kRow, sizeof kRow - 1})) {
         g_detail = "sigdb combat.damage_calc did not resolve on this build (applyDamage's sites or frame slots)";
@@ -174,12 +200,8 @@ bool resolve() {
     g_L.attack_mod = disp8(v[3]), g_L.attack_mod_off = disp8(v[4]), g_L.healing = static_cast<int32_t>(v[5]);
     g_L.ctx = static_cast<int32_t>(v[6]), g_L.crit = disp8(v[7]), g_L.immune = disp8(v[8]);
     g_L.ctx_impact = disp8(v[9]), g_L.ctx_program = disp8(v[10]);
-    const auto in_frame = [](int32_t d, int32_t size) { return d >= -0x700 && d + size <= 0x730; };
-    const auto in_stack = [](int32_t d) { return d >= 0 && d < 0x80; };
-    if (!in_frame(g_L.vec_a, 52) || !in_frame(g_L.vec_b, 52) || !in_frame(g_L.raw, 4) || !in_frame(g_L.attack_mod, 8) ||
-        !in_frame(g_L.attack_mod_off, 1) || !in_frame(g_L.healing, 1) || !in_frame(g_L.ctx, 8) || !in_stack(g_L.crit) ||
-        !in_stack(g_L.immune) || g_L.ctx_impact < 0 || g_L.ctx_program < 0 ||
-        g_L.vec_a == g_L.vec_b) {
+    if (g_L.vec_a == g_L.vec_b || g_L.crit < 0 || g_L.immune < 0 || g_L.crit == g_L.immune || g_L.ctx_impact < 0 ||
+        g_L.ctx_program < 0) {
         g_detail = "applyDamage's frame slots on this build are not the layout kiln.combat.damage reads";
         return false;
     }
@@ -204,13 +226,17 @@ void report_row() {
 
 namespace kc::damage {
 
-void boot(const KilnApi* api, KilnOwner owner) {
+void boot(const KilnApi* api, KilnOwner owner, bool hits) {
     g_api = api;
     g_owner = owner;
     QueryPerformanceFrequency(&g_freq);
     {
         std::lock_guard lock(g_mu);
         g_available = resolve();
+        if (g_available && !hits) {
+            g_available = false;
+            g_detail = "kiln.combat's conclusion hook is not in on this build (sigdb combat.hits): no point where hits land";
+        }
     }
     if (g_available)
         LOGI("applyDamage sites resolved (frame: hit %d, base %d, raw %d, ctx %d; crit rsp+%d, immune rsp+%d); links go in "
@@ -220,6 +246,24 @@ void boot(const KilnApi* api, KilnOwner owner) {
     report_row();
     // published even when off: set_dispatcher answers UNAVAILABLE and status says why
     api->register_service(owner, KilnStr{KILN_COMBAT_DAMAGE_SERVICE, std::strlen(KILN_COMBAT_DAMAGE_SERVICE)}, &kTable);
+}
+
+// kiln.combat's conclusion hook, before anything else touches the step's pending list (worker thread, no kiln.combat lock
+// held): the hits that land get the dispatcher, the parts of the step's applyDamage calls are let go.
+void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
+               void* user) {
+    const Dispatch* d = g_dispatch.load(std::memory_order_acquire);
+    if (!d) return;
+    const std::vector<KilnDamageHit> parts = g_stash.take();
+    if (parts.empty() || !data || !count) return;
+    HitLayout L = layout;
+    L.blocked = g_bit_blocked.load(), L.crit = g_bit_crit.load(), L.immune = g_bit_immune.load();
+    const uint64_t faults = g_c.faults.load(std::memory_order_relaxed), slow = g_c.slow.load(std::memory_order_relaxed);
+    land(data, count, L, [&](uint32_t impact, uint32_t target) { return already_hit(user, impact, target); }, parts, d,
+         &guarded, g_c);
+    const uint64_t f2 = g_c.faults.load(std::memory_order_relaxed), s2 = g_c.slow.load(std::memory_order_relaxed);
+    if (f2 != faults && f2 <= 3) LOGW("the dispatcher faulted (fault %llu): the game's result stood", static_cast<unsigned long long>(f2));
+    if (s2 != slow && s2 <= 5) LOGW("the dispatcher took over 0.2 ms (slow call %llu)", static_cast<unsigned long long>(s2));
 }
 
 }  // namespace kc::damage

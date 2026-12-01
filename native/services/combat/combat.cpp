@@ -38,6 +38,7 @@
 #include "attr_table.h"
 #include "combat_internal.h"
 #include "gate_binder.h"
+#include "damage_core.h"
 #include "hold_filter.h"
 #include "villager_guard.h"
 #include "kiln_api.h"
@@ -73,7 +74,9 @@ void pre(uintptr_t world);
 void world_reset();
 }  // namespace kc::shelter
 namespace kc::damage {  // damage.cpp: kiln.combat.damage (Combat.OnDamageCalculated), published by this plugin too
-void boot(const KilnApi* api, KilnOwner owner);
+void boot(const KilnApi* api, KilnOwner owner, bool hits);
+void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*already_hit)(void* user, uint32_t impact, uint32_t target),
+               void* user);
 }  // namespace kc::damage
 static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
@@ -389,6 +392,11 @@ void before_conclusion(void* sys) {
                 uint8_t* rec = data + i * H.size;
                 if (kinds[i] == 0 && !hold[next_hit++]) {
                     c_unheld.fetch_add(1, std::memory_order_relaxed);
+                } else if (kinds[i] == 0 && consecutive_repeat(rec, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); })) {
+                    // a repeat of an impact that already hit the target: the conclusion skips it in this step, as without
+                    // the hold (held, it would be judged a step later, after a zone's timer may have cleared the impact's
+                    // hits: it would land unreported)
+                    c_repeats.fetch_add(1, std::memory_order_relaxed);
                 } else if (kinds[i] == 0) {  // entity hit: hold it for the listener
                     Held h{g_next_id++, step, 0, {}};
                     if (copy_bytes(h.rec.b, rec, static_cast<size_t>(H.size))) {
@@ -488,8 +496,23 @@ void after_conclusion() {
     g_injected.clear();
 }
 
+// kiln.combat.damage: the step's fresh pending list (nothing held, released or injected yet) gets the damage handlers
+// first, so the hold, EntityHurtEvent and the conclusion see their decisions (damage.cpp land_step; no lock of ours held
+// while a handler runs).
+bool damage_already_hit(void* sys, uint32_t impact, uint32_t target) { return already_hit(sys, impact, target); }
+void damage_land(void* sys) {
+    uint8_t* data = nullptr;
+    uint64_t count = 0;
+    if (!read_list(sys, &data, &count) || !count) return;
+    kc::damage::HitLayout layout;
+    layout.size = H.size, layout.kind = H.kind, layout.flags = H.flags, layout.health_change = H.health_change;
+    layout.ignore_consecutive = HitOffsets::ignore_consecutive;
+    kc::damage::land_step(data, count, layout, &damage_already_hit, sys);
+}
+
 void __fastcall hk_conclusion(void* ctx) {
     void* sys = g_system.load(std::memory_order_acquire);
+    if (sys) damage_land(sys);
     if (sys) before_conclusion(sys);
     g_conclusion_hook.call<void>(ctx);
     if (sys) after_conclusion();
@@ -1089,7 +1112,8 @@ struct Group {
     size_t leader;
     std::vector<size_t> members;
     int32_t ev = -1;
-    int32_t kb = -1;  // KNOCKBACK event index
+    int32_t kb = -1;      // KNOCKBACK event index
+    bool repeat = false;  // the impact already hit the target: the conclusion would skip it; dropped, not reported
 };
 
 
@@ -1212,7 +1236,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             const uint32_t t = get<uint32_t>(r, HitOffsets::target), rt = get<uint32_t>(r, HitOffsets::root_target);
             const uint64_t key = (static_cast<uint64_t>(rt ? rt : t) << 32) | get<uint32_t>(r, HitOffsets::impact_id);
             auto [it, fresh] = by_key.try_emplace(key, groups.size());
-            if (fresh) groups.push_back(Group{i, {}, -1, -1});
+            if (fresh) groups.push_back(Group{i, {}, -1, -1, false});
             Group& g = groups[it->second];
             g.members.push_back(i);
             const int32_t a = std::abs(get<int32_t>(held[g.leader].rec.b, H.health_change));
@@ -1221,22 +1245,20 @@ void on_pre_impl(const KilnTickInfo* tick) {
         for (auto& g : groups) {
             const uint8_t* r = held[g.leader].rec.b;
             const int32_t hc = get<int32_t>(r, H.health_change);
+            // A repeat hit of an impact that already hit this target (a swing spanning several steps, a zone spell's
+            // calls between its ticks): the game skips it in the step it was made, so it is neither reported nor put back
+            // (put back a step late, after a zone's timer cleared the impact's hits, it would land unreported: kiln#174).
+            void* sys = g_system.load();
+            if (consecutive_repeat(r, HitOffsets::ignore_consecutive, [sys](uint32_t imp, uint32_t e) { return already_hit(sys, imp, e); })) {
+                g.repeat = true;
+                c_repeats.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
             const uint32_t kind = hc < 0 ? KILN_COMBAT_HURT : hc > 0 ? KILN_COMBAT_HEAL : 0;
             const bool want_kind = kind && (interest & KILN_COMBAT_MASK(kind));
             const bool want_kb = kind != KILN_COMBAT_HEAL && (interest & KILN_COMBAT_MASK(KILN_COMBAT_KNOCKBACK)) &&
                                  (get<uint8_t>(r, HitOffsets::push_back) != 0 || get<uint16_t>(r, HitOffsets::reaction) != 0);
             if (!want_kind && !want_kb) continue;
-            // A repeat hit of an impact that already hit this target (a swing spanning several steps): the conclusion
-            // will skip it, so it is not reported.
-            if (get<uint8_t>(r, HitOffsets::ignore_consecutive)) {
-                void* sys = g_system.load();
-                const uint32_t imp = get<uint32_t>(r, HitOffsets::impact_id);
-                if (already_hit(sys, imp, get<uint32_t>(r, HitOffsets::target)) ||
-                    already_hit(sys, imp, get<uint32_t>(r, HitOffsets::root_target))) {
-                    c_repeats.fetch_add(1, std::memory_order_relaxed);
-                    continue;
-                }
-            }
             KilnCombatEvent ev = blank(kind);
             fill_from_hit(ev, r);
             ev.id = held[g.leader].id;
@@ -1527,6 +1549,10 @@ void on_pre_impl(const KilnTickInfo* tick) {
     std::lock_guard lock(g_mu);
     std::vector<bool> drop(held.size(), false);
     for (auto& g : groups) {
+        if (g.repeat) {
+            for (size_t m : g.members) drop[m] = true;
+            continue;
+        }
         if (g.ev < 0) continue;
         const KilnCombatEvent& ev = events[g.ev];
         const int32_t hc = get<int32_t>(held[g.leader].rec.b, H.health_change);
@@ -2578,7 +2604,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // the shelter (kiln.combat.shelter, row combat.shelter): the villager guard's civilian path for players, on the same hook
     kc::shelter::boot(api, owner, g_hits_ok);
     // kiln.combat.damage (0.2.0-dev.32.9, kiln#174): the end of the game's damage computation; links only with a handler
-    kc::damage::boot(api, owner);
+    kc::damage::boot(api, owner, g_hits_ok);
     // Published even when parts are off on this build: those functions return KILN_ERR_UNAVAILABLE, status() says so.
     return api->register_service(owner, KilnStr{KILN_COMBAT_SERVICE, std::strlen(KILN_COMBAT_SERVICE)}, &kTable);
 }

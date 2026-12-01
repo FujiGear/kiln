@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (kiln.combat.damage: what damage.cpp's mid links inside applyDamage read and write, D7; see damage.cpp)
-// kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h): the four mid sites inside the game's applyDamage and
-// the one record they build for the dispatcher. Pure: host-tested by tests/damage_test.cpp over a fake frame, no game.
-// The game side (sigdb, links, the table) is damage.cpp. Evidence: docs/re/combat.md "Damage computation".
+// gate: binder creatureState (kiln.combat.damage: what damage.cpp's mid links inside applyDamage read, and the pending hits of the conclusion it writes, D7; see damage.cpp)
+// kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h): the four mid sites inside the game's applyDamage, the
+// parts they read, and the dispatch at the point a hit lands. Pure: host-tested by tests/damage_test.cpp over a fake frame
+// and a fake pending list, no game. The game side (sigdb, links, the table) is damage.cpp; combat.cpp's conclusion hook
+// calls land(). Evidence: docs/re/combat.md "Damage computation".
 //
 // One applyDamage call passes the sites in this order on one thread (the frame pointer rbp ties them together):
 //   raw    after the raw sum:   [rbp+vec_b] = the Damage config (13 floats), eax = its sum; AttackMod's float* at
@@ -10,24 +11,31 @@
 //   hit    after the hit sum:   [rbp+vec_a] = hit, [rbp+vec_b] = base, eax = hit sum; xmm11 crit chance, xmm13 crit
 //                               factor, xmm14 weapon scale, xmm15 stat scale; [rbp+healing] byte
 //   target before the target:   [rbp+vec_a] = hit + crit + backstab increments
-//   final  after the final sum: eax = final sum (the game uses eax next), [rbp+vec_a] = final, [rbp+vec_b] = after
-//                               susceptibility; [rsp+crit] crit byte, [rsp+immune] immune byte; r12d root source, r15d
-//                               target, sil attack category; [rbp+ctx] = NativeCtx* (impact id, program id)
-// final builds the KilnDamageHit, runs the dispatcher and writes back what it changed: eax (not for an immune target:
-// the game forces 0 there) and the crit byte. Without a dispatcher, or without the hit stage of the same call, nothing
-// is read or written.
+//   final  after the final sum: eax = final sum, [rbp+vec_a] = final, [rbp+vec_b] = after susceptibility; [rsp+crit] crit
+//                               byte, [rsp+immune] immune byte; r12d root source, r15d target, sil attack category;
+//                               [rbp+ctx] = NativeCtx* (impact id, program id)
+// final puts the call's parts into the Stash (nothing in the game is written there). The game then pushes the call's
+// pending hit. In the same step impact_hit_conclusion takes the pending list; before it does, land() picks the hits it will
+// apply (per merge group the largest abs(healthChange), the first of equals; never a repeat it skips), finds each one's
+// parts, runs the dispatcher and writes the decided amount and crit flag into every pending hit of the group.
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
+#include "hold_filter.h"
 #include "services/kiln_combat_damage.h"
 #include "services/kiln_hooks.h"
 
 namespace kc::damage {
 
 constexpr uint32_t kTypes = KILN_DAMAGE_TYPES;
-constexpr uint32_t kMaxPlayer = 1023;  // player entities are 1..1023 (the game's own test: id - 1 < 0x3ff)
+constexpr uint32_t kMaxPlayer = 1023;   // player entities are 1..1023 (the game's own test: id - 1 < 0x3ff)
+constexpr size_t kStashMax = 4096;      // parts kept per step (a step computes far fewer hits)
 
 // sigdb's frame slots: signed displacements from rbp (vec_a, vec_b, raw, attack_mod, attack_mod_off, healing, ctx) or
 // rsp (crit, immune), and offsets into the NativeCtx (ctx_impact, ctx_program).
@@ -36,7 +44,17 @@ struct Layout {
     int32_t crit = 0, immune = 0, ctx_impact = 0, ctx_program = 0;
 };
 // A disp8 hole (sigdb d8, 0..255) as the signed displacement the instruction means.
-inline int32_t disp8(int64_t v) { return v >= 0x80 && v <= 0xFF ? static_cast<int32_t>(v) - 0x100 : static_cast<int32_t>(v); }
+inline int32_t disp8(int64_t v) {
+    return v >= 128 && v <= 255 ? static_cast<int32_t>(v) - 256 : static_cast<int32_t>(v);  // kiln-game-value: not a game value: an x86 disp8's sign
+}
+
+// The pending hit record as kiln.combat reads it (its H: size, kind, flags, healthChange captured by sigdb; ignoreConsecutive
+// its HitOffsets; the entity fields hold_filter.h's) and the HitEventFlags bits damage.cpp reads from kiln.types
+// (keen::ecs::HitEventFlags WasBlocked, WasCrit, WasImmune). Zero until set: a record of no size is never read.
+struct HitLayout {
+    int64_t size = 0, kind = 0, flags = 0, health_change = 0, ignore_consecutive = 0;
+    uint32_t blocked = 0, crit = 0, immune = 0;
+};
 
 enum : uint32_t { kSeenRaw = 1, kSeenHit = 2, kSeenTarget = 4 };
 
@@ -56,7 +74,33 @@ struct Dispatch {
 };
 
 struct Counters {
-    std::atomic<uint64_t> calls{0}, dispatched{0}, amount_changed{0}, crit_changed{0}, partial{0}, faults{0}, slow{0};
+    std::atomic<uint64_t> computed{0}, dispatched{0}, repeats{0}, unmatched{0}, amount_changed{0}, crit_changed{0},
+        partial{0}, faults{0}, slow{0}, stash_full{0};
+};
+
+// The parts of this step's applyDamage calls, from the impact threads until the conclusion takes them.
+class Stash {
+public:
+    void put(const KilnDamageHit& h) {
+        std::lock_guard lock(mu_);
+        if (items_.size() < kStashMax) items_.push_back(h);
+        else ++full_;
+    }
+    std::vector<KilnDamageHit> take() {
+        std::lock_guard lock(mu_);
+        std::vector<KilnDamageHit> out;
+        out.swap(items_);
+        return out;
+    }
+    uint64_t full() const {
+        std::lock_guard lock(mu_);
+        return full_;
+    }
+
+private:
+    mutable std::mutex mu_;
+    std::vector<KilnDamageHit> items_;
+    uint64_t full_ = 0;
 };
 
 // Runs fn(hit, user); false when it faulted (damage.cpp wraps it in SEH; the host test calls it directly).
@@ -69,12 +113,14 @@ inline float xmm_float(const KilnXmm& x) {
 }
 inline uint8_t* at(uintptr_t base, int32_t disp) { return reinterpret_cast<uint8_t*>(base + static_cast<intptr_t>(disp)); }
 inline void read_vec(float* out, uintptr_t base, int32_t disp) { std::memcpy(out, at(base, disp), kTypes * sizeof(float)); }
-
-void on_raw(Stage& st, const KilnRegisters& r, const Layout& L);
-void on_hit(Stage& st, const KilnRegisters& r, const Layout& L);
-void on_target(Stage& st, const KilnRegisters& r, const Layout& L);
-// Returns true when the dispatcher ran.
-bool on_final(Stage& st, KilnRegisters& r, const Layout& L, const Dispatch* d, GuardedCall call, Counters& c);
+template <class T>
+inline T field(const uint8_t* rec, int64_t off) {
+    T v;
+    std::memcpy(&v, rec + off, sizeof v);
+    return v;
+}
+template <class T>
+inline void put_field(uint8_t* rec, int64_t off, T v) { std::memcpy(rec + off, &v, sizeof v); }
 
 // --------------------------------------------------------------------------------------------------- the sites --
 
@@ -111,14 +157,13 @@ inline void on_target(Stage& st, const KilnRegisters& r, const Layout& L) {
     st.seen |= kSeenTarget;
 }
 
-inline bool on_final(Stage& st, KilnRegisters& r, const Layout& L, const Dispatch* d, GuardedCall call, Counters& c) {
-    c.calls.fetch_add(1, std::memory_order_relaxed);
+// The final site: the call's parts as a KilnDamageHit (amount and crit as the computation left them; land() puts the
+// pending hit's in). False, and nothing filled, without the hit stage of this same call. The stage is consumed.
+inline bool on_final(Stage& st, const KilnRegisters& r, const Layout& L, KilnDamageHit* out) {
     const bool mine = st.frame == r.rbp && (st.seen & kSeenHit);
     const uint32_t seen = st.seen;
-    if (!mine || !d || !d->fn) {
-        st.seen = 0, st.frame = 0;
-        return false;
-    }
+    st.seen = 0, st.frame = 0;
+    if (!mine) return false;
     KilnDamageHit h{};
     h.size = sizeof h;
     const bool immune = *at(r.rsp, L.immune) != 0;
@@ -150,25 +195,93 @@ inline bool on_final(Stage& st, KilnRegisters& r, const Layout& L, const Dispatc
     h.amount = h.game_amount;
     h.game_crit = *at(r.rsp, L.crit) != 0;
     h.crit = h.game_crit;
-    st.seen = 0, st.frame = 0;  // consumed before the dispatcher runs: a fault there leaves no stale stage
-    uint64_t ns = 0;
-    const bool ok = call(d->fn, &h, d->user, &ns);
-    c.dispatched.fetch_add(1, std::memory_order_relaxed);
-    if ((seen & (kSeenRaw | kSeenTarget)) != (kSeenRaw | kSeenTarget)) c.partial.fetch_add(1, std::memory_order_relaxed);
-    if (ns > 200000) c.slow.fetch_add(1, std::memory_order_relaxed);
-    if (!ok) {
-        c.faults.fetch_add(1, std::memory_order_relaxed);
-        return false;
-    }
-    if (!immune && h.amount != h.game_amount) {
-        r.rax = static_cast<uint32_t>(h.amount);  // a 32-bit write: the game reads eax (cmove ecx, eax)
-        c.amount_changed.fetch_add(1, std::memory_order_relaxed);
-    }
-    if ((h.crit != 0) != (h.game_crit != 0)) {
-        *at(r.rsp, L.crit) = h.crit ? 1 : 0;
-        c.crit_changed.fetch_add(1, std::memory_order_relaxed);
-    }
+    *out = h;
     return true;
+}
+
+// ------------------------------------------------------------------------------------------------- the landing --
+
+// The parts of a pending hit: same impact and target; of several (a zone computes a target several times a step), the
+// one whose computed amount is the hit's, else the last.
+inline const KilnDamageHit* parts_of(const std::vector<KilnDamageHit>& parts, uint32_t impact, uint32_t target, int32_t hc) {
+    const KilnDamageHit* any = nullptr;
+    for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+        if (it->impact_id != impact || it->target != target) continue;
+        if (it->game_amount == hc) return &*it;
+        if (!any) any = &*it;
+    }
+    return any;
+}
+
+// The step's fresh pending list (data[count] records of L.size bytes), before kiln.combat holds anything: for each hit
+// the conclusion will apply, its parts from `parts` go to the dispatcher, and the amount and crit flag it decided go into
+// every entity hit of its merge group. already_hit(impact, entity) is the game's repeat test. Returns the hits dispatched.
+template <class AlreadyHit>
+uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& already_hit, const std::vector<KilnDamageHit>& parts,
+              const Dispatch* d, GuardedCall call, Counters& c) {
+    if (!d || !d->fn || !data || !count || L.size <= 0 || !L.crit) return 0;
+    struct Group {
+        uint64_t winner;
+        std::vector<uint64_t> members;
+    };
+    std::unordered_map<uint64_t, size_t> index;
+    std::vector<Group> groups;
+    for (uint64_t i = 0; i < count; ++i) {
+        const uint8_t* rec = data + i * L.size;
+        if (field<uint8_t>(rec, L.kind) != 0) continue;  // terrain and building hits change no health
+        if (consecutive_repeat(rec, L.ignore_consecutive, already_hit)) {  // the conclusion skips it
+            c.repeats.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        auto [it, fresh] = index.try_emplace(hit_group(rec), groups.size());
+        if (fresh) groups.push_back(Group{i, {}});
+        Group& g = groups[it->second];
+        g.members.push_back(i);
+        const int32_t best = field<int32_t>(data + g.winner * L.size, L.health_change);
+        if (std::abs(field<int32_t>(rec, L.health_change)) > std::abs(best)) g.winner = i;  // the first of equals stays
+    }
+    uint32_t n = 0;
+    for (const Group& g : groups) {
+        uint8_t* win = data + g.winner * L.size;
+        const int32_t hc = field<int32_t>(win, L.health_change);
+        const uint32_t flags = field<uint32_t>(win, L.flags);
+        const KilnDamageHit* p = parts_of(parts, field<uint32_t>(win, kHitImpact), field<uint32_t>(win, kHitTarget), hc);
+        if (!p) {
+            c.unmatched.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        KilnDamageHit h = *p;
+        if (flags & L.blocked) h.flags |= KILN_DAMAGE_HIT_BLOCKED;
+        if (flags & L.immune) h.flags |= KILN_DAMAGE_HIT_IMMUNE;
+        h.game_amount = h.amount = hc;
+        h.game_crit = h.crit = (flags & L.crit) != 0;
+        uint64_t ns = 0;
+        const bool ok = call(d->fn, &h, d->user, &ns);
+        ++n;
+        c.dispatched.fetch_add(1, std::memory_order_relaxed);
+        if ((h.flags & (KILN_DAMAGE_HIT_RAW | KILN_DAMAGE_HIT_TARGET)) != (KILN_DAMAGE_HIT_RAW | KILN_DAMAGE_HIT_TARGET))
+            c.partial.fetch_add(1, std::memory_order_relaxed);
+        if (ns > 200000) c.slow.fetch_add(1, std::memory_order_relaxed);
+        if (!ok) {
+            c.faults.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        const bool amount = h.amount != hc && !(h.flags & KILN_DAMAGE_HIT_IMMUNE);
+        const bool crit = (h.crit != 0) != ((flags & L.crit) != 0);
+        if (amount) c.amount_changed.fetch_add(1, std::memory_order_relaxed);
+        if (crit) c.crit_changed.fetch_add(1, std::memory_order_relaxed);
+        if (!amount && !crit) continue;
+        // every hit of the group: whichever one the conclusion keeps applies the decision
+        for (uint64_t m : g.members) {
+            uint8_t* rec = data + m * L.size;
+            if (amount) put_field<int32_t>(rec, L.health_change, h.amount);
+            if (crit) {
+                const uint32_t f = field<uint32_t>(rec, L.flags);
+                put_field<uint32_t>(rec, L.flags, h.crit ? (f | L.crit) : (f & ~L.crit));
+            }
+        }
+    }
+    return n;
 }
 
 }  // namespace kc::damage

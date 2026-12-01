@@ -5,6 +5,7 @@ use crate::*;
 pub type KilnDamageFn = Option<unsafe extern "C" fn(*mut KilnDamageHit, *mut core::ffi::c_void)>;
 pub const KILN_COMBAT_DAMAGE_SERVICE: &[u8] = b"kiln.combat.damage\0";
 pub const KILN_COMBAT_DAMAGE_VERSION: u32 = 1;
+pub const KILN_DAMAGE_HIT_BLOCKED: u32 = 32;
 pub const KILN_DAMAGE_HIT_HEALING: u32 = 1;
 pub const KILN_DAMAGE_HIT_IMMUNE: u32 = 2;
 pub const KILN_DAMAGE_HIT_PLAYER_ATTACKER: u32 = 4;
@@ -50,14 +51,16 @@ pub struct KilnDamageStatus {
     pub available: u32,
     pub installed: u32,
     pub dispatcher: u32,
-    pub calls: u64,
+    pub computed: u64,
     pub dispatched: u64,
+    pub repeats: u64,
+    pub unmatched: u64,
     pub amount_changed: u64,
     pub crit_changed: u64,
     pub partial: u64,
     pub faults: u64,
     pub slow: u64,
-    pub detail: [core::ffi::c_char; 184],
+    pub detail: [core::ffi::c_char; 168],
 }
 
 #[repr(C)]
