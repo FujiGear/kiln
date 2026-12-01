@@ -4930,13 +4930,13 @@
     {
       "version": "0.2.0-dev.32.7",
       "status": "next",
-      "title": "Hotfix: the game no longer hangs at start",
-      "summary": "A hotfix for 0.2.0-dev.32.6: on the current game client the game could hang at start because Kiln's bundled ShroudForge had no profile for build 27063612. This release bundles one. Mod API 0.2.36, unchanged.",
+      "title": "Hotfix: ShroudForge's profile for the current client",
+      "summary": "A hotfix for 0.2.0-dev.32.6: Kiln's bundled ShroudForge gets its profile for the current game client (build 27063612). Mod API 0.2.36, unchanged.",
       "patch": true,
       "features": [
         {
-          "title": "No hang at start",
-          "text": "Kiln's bundled ShroudForge has a profile for client build 27063612, so the game starts normally and ShroudForge mods' in-game features work on it.",
+          "title": "ShroudForge on the current client",
+          "text": "Kiln's bundled ShroudForge has a profile for client build 27063612, so it no longer searches for one at every start and its in-game features work there.",
           "area": "core",
           "kind": "fix",
           "gamePending": true
