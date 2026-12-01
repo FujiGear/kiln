@@ -45,6 +45,11 @@ public static partial class Ui
     /// thread's after <c>Client.Post</c> or <c>Client.Tick</c>, the mod's scheduler in a server tick); without one, or
     /// with <c>ConfigureAwait(false)</c>, it resumes on a thread-pool thread, which is no tick thread: hop back with
     /// <c>Client.Post</c> before touching the game.</para>
+    /// <para>While Kiln's menu or a full-screen Kiln screen is open when you ask, Kiln shows the question in its own
+    /// confirmation there instead (the game's dialog would be hidden under it), with <paramref name="no"/> focused; the
+    /// answers, cancellation, completion and the limit of 64 waiting are the same. Closing Kiln's menu or that screen while
+    /// the question waits or shows answers <c>false</c>, as the game's back/close does. Kiln's menu never opens over the
+    /// game's dialog: asked to open while a question shows or waits there, it opens right after the answer.</para>
     /// <para>The question is a wish of this client, never authority: a server half checks whatever the answer
     /// triggers.</para>
     /// <para>Since 0.2.0-dev.32.2.</para></summary>
@@ -148,6 +153,8 @@ internal static unsafe class UiConfirm
         public readonly ulong Owner = owner;
         public readonly TaskCompletionSource<bool> Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ulong NativeId;
+        public ConfirmRequest? Panel;  // Kiln's ConfirmPanel presents it (a Kiln surface was open when asked): never the game's dialog
+        public bool Native;  // asked in the game's dialog: until its answer, the Kiln shell does not open over it
         public bool Answered;  // native answer claimed; keep tracking until the dispatcher completes or the mod unloads
         public CancellationTokenRegistration Registration;
     }
@@ -194,19 +201,30 @@ internal static unsafe class UiConfirm
             Pendings[key] = p;  // before the native call: its done() may come at the next UI frame
         }
         ulong id = 0;
-        int rc;
+        int rc = Ok;
+        bool panel;
         try
         {
-            rc = t->Request(owner, Utf8.Of(title), Utf8.Of(body), Utf8.Of(yes), Utf8.Of(no), &OnDone, (void*)key, &id);
+            // one presenter per question, chosen here and only here (PLAN 5.2): while Kiln's shell or a full-screen Kiln
+            // screen is open, Kiln's own ConfirmPanel asks (the game's dialog would be hidden under the overlay) and the
+            // native request is never made; else the game's dialog. A full panel refuses as the game's dialog does.
+            panel = Present(key, p, title, body, yes, no);
+            if (!panel)
+            {
+                lock (Lock) p.Native = true;  // before the request: the dialog may show at the next UI frame
+                rc = t->Request(owner, Utf8.Of(title), Utf8.Of(body), Utf8.Of(yes), Utf8.Of(no), &OnDone, (void*)key, &id);
+            }
         }
         catch
         {
             lock (Lock) Pendings.Remove(key);
+            ReleaseShell();
             throw;
         }
-        if (rc != Ok || id == 0)
+        if (!panel && (rc != Ok || id == 0))
         {
             lock (Lock) Pendings.Remove(key);
+            ReleaseShell();
             switch (rc)
             {
                 case ErrUnavailable:
@@ -232,7 +250,8 @@ internal static unsafe class UiConfirm
         {
             // Unload can remove the pending while Request is still returning its id. Retire could not cancel id 0;
             // now that the id exists, close the native question as well (an already delivered answer is NOT_FOUND).
-            t->Cancel(owner, id);
+            // (The panel's question: RemoveOwnedBy withdrew it.)
+            if (id != 0) t->Cancel(owner, id);
             return p.Tcs.Task;
         }
         if (ct.CanBeCanceled)
@@ -256,6 +275,46 @@ internal static unsafe class UiConfirm
         return p.Tcs.Task;
     }
 
+    /// <summary>Hands the question to Kiln's ConfirmPanel when a Kiln surface is open now (true: the panel answers it, or
+    /// unload already retired it). False: the game's dialog asks. Throws InvalidOperationException when the panel has
+    /// <see cref="ConfirmPanel.MaxWaiting"/> waiting (the caller drops the pending).</summary>
+    private static bool Present(long key, Pending p, string title, string body, string yes, string no)
+    {
+        if (!ConfirmPanel.SurfaceOpen) return false;  // the common case: no Kiln surface, nothing built
+        var request = new ConfirmRequest(ConfirmQuestion.FromMod(title, body, yes, no, ModName(p.Mod)), act => PanelAnswered(key, act));
+        lock (Lock)
+        {
+            if (!Pendings.ContainsKey(key)) return true;  // unload won: the retired path
+            p.Panel = request;  // before it can be shown: cancellation and unload withdraw it
+        }
+        if (ConfirmPanel.TryPresent(request)) return true;
+        lock (Lock)
+        {
+            p.Panel = null;
+            // refused because unload withdrew it meanwhile, not because no Kiln surface is open: the retired path, never a
+            // game dialog for a question nobody waits for
+            if (!Pendings.ContainsKey(key)) return true;
+        }
+        return false;
+    }
+
+    // the caption's mod name: its display name, never its id
+    private static string? ModName(ModContext? mod) =>
+        mod is { Info: { } i } && !string.IsNullOrWhiteSpace(i.Name) && !string.Equals(i.Name, i.Id, StringComparison.Ordinal) ? i.Name : null;
+
+    /// <summary>The panel's answer (render thread, after the shell's frame): completed like a native answer.</summary>
+    private static void PanelAnswered(long key, bool yes)
+    {
+        Pending? p;
+        lock (Lock)
+        {
+            if (!Pendings.TryGetValue(key, out p) || p.Answered) return;  // canceled, unloaded or answered first
+            p.Answered = true;
+        }
+        p.Registration.Dispose();
+        Complete(key, p, yes ? Yes : No, "");
+    }
+
     /// <summary>The token was canceled: the question comes off the screen and the task is canceled now.</summary>
     private static void Cancel(long key, CancellationToken ct)
     {
@@ -268,10 +327,13 @@ internal static unsafe class UiConfirm
         // NOT_FOUND also means the native answer has arrived and done() is queued for the post-frame tick. Do not
         // turn that answer into cancellation just because its managed callback has not run yet.
         if (t != null && p.NativeId != 0 && t->Cancel(p.Owner, p.NativeId) == NotFound) return;
+        // the panel's question: an answer it already gave wins (its completion is on its way)
+        if (p.Panel is { } panel && !panel.Withdraw()) return;
         lock (Lock)
         {
             if (p.Answered || !Pendings.Remove(key)) return;  // done() won while native cancel was running
         }
+        ReleaseShell();
         p.Tcs.TrySetCanceled(ct);
     }
 
@@ -288,9 +350,11 @@ internal static unsafe class UiConfirm
         foreach (var p in gone)
         {
             if (t != null && p.NativeId != 0) t->Cancel(p.Owner, p.NativeId);
+            p.Panel?.Withdraw();
             p.Registration.Dispose();
             p.Tcs.TrySetCanceled();
         }
+        if (gone.Count > 0) ReleaseShell();
     }
 
     /// <summary>kiln-core's end of a question: on the game's UI thread after a UI frame, once.</summary>
@@ -307,6 +371,7 @@ internal static unsafe class UiConfirm
                 if (!Pendings.TryGetValue(key, out p) || p.Answered) return;  // canceled, unloaded or answered first
                 p.Answered = true;  // token cancellation loses now, but unload still owns this task until completion
             }
+            ReleaseShell();  // the game's dialog closed (done() comes after its frame): a shell that waited opens now
             var status = r->Status;
             var why = Text(r->Reason);
             p.Registration.Dispose();
@@ -349,12 +414,73 @@ internal static unsafe class UiConfirm
         else PostToUi(() => WhenOutOfWorld(p, work));
     }
 
+    // ---- the Kiln shell and the game's dialog (PLAN.md 5.2: the shell does not open over the game's confirmation) ----
+
+    private static bool _shellWaits;  // under Lock: the shell's opening waits for the game's dialog; kiln.ui's menu opens after it
+    private static bool _pageLeft;    // under Lock: the game's main-menu page was left for it (once)
+
+    /// <summary>A question of Ui.Confirm is in the game's dialog (shown, or waiting its turn there): asked and its answer not
+    /// come. Any thread.</summary>
+    internal static bool GameDialogUp { get { lock (Lock) return GameDialogUpLocked(); } }
+
+    private static bool GameDialogUpLocked()
+    {
+        foreach (var p in Pendings.Values)
+            if (p.Native && !p.Answered) return true;
+        return false;
+    }
+
+    /// <summary>The Kiln shell is about to open (render thread, KilnShell's GameDialogHolds): true keeps it closed while the
+    /// game's dialog is up. The input goes back to the game so the player can answer (kiln.ui's menu closed; the game's
+    /// main-menu page left, once), and kiln.ui's menu opens again right after the last answer (<see cref="ReleaseShell"/>),
+    /// where the shell takes the section, target or F9 request it was opened with.</summary>
+    internal static bool HoldShell(MenuHost host)
+    {
+        bool leave;
+        lock (Lock)
+        {
+            if (!GameDialogUpLocked()) return false;
+            _shellWaits = true;
+            leave = host == MenuHost.GamePage && !_pageLeft;
+            if (leave) _pageLeft = true;
+        }
+        if (host != MenuHost.GamePage) Ui.MenuOpen = false;  // also again after another Insert while it waits
+        else if (leave) GamePageHost.Leave();
+        return true;
+    }
+
+    /// <summary>A question of the game's dialog ended (answered, canceled, refused, unloaded): a shell that waited for the
+    /// dialog opens now, once none is left there. Any thread.</summary>
+    private static void ReleaseShell()
+    {
+        lock (Lock)
+        {
+            if (!_shellWaits || GameDialogUpLocked()) return;
+            _shellWaits = _pageLeft = false;
+        }
+        Ui.MenuOpen = true;
+    }
+
     internal static void ResetForTests()
     {
-        lock (Lock) Pendings.Clear();
+        lock (Lock)
+        {
+            Pendings.Clear();
+            _shellWaits = _pageLeft = false;
+        }
         Volatile.Write(ref _address, new Lazy<nint>(Find));
         InWorld = static () => Client.InGame;
         PostToClient = static work => Client.Post(work);
         PostToUi = static work => UiKeyDispatch.Post(work, release: true);
+    }
+}
+
+internal static partial class KilnShell
+{
+    // the shell's opening waits for Ui.Confirm's game dialog (UiConfirm.HoldShell); never a fault that turns the shell off
+    static partial void GameDialogHolds(MenuHost host, ref bool hold)
+    {
+        try { hold = UiConfirm.HoldShell(host); }
+        catch (Exception e) { UiEngine.Log(LogLevel.Error, "Ui.Confirm: the Kiln menu's wait for the game's dialog failed: " + e.Message); }
     }
 }
