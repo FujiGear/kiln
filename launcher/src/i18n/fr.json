@@ -6376,7 +6376,7 @@
       "pickItem": "Choisir un objet",
       "notFound": "Aucun objet n'a été trouvé dans cet inventaire, et l'éditeur ne peut pas savoir avec certitude où il se trouve dans cette sauvegarde. Si le jeu montre des objets ici, ils n'ont pas pu être lus : rien ne peut être ajouté. Nous envoyer une copie de cette sauvegarde aide à corriger cela.",
       "modItem": "Objet de mod, laissé intact",
-      "hiddenModItem": "{place} contient un objet caché d'un autre mod (id {id}) ; Kiln le laisse intact.",
+      "hiddenModItem": "{place} contient un objet que Kiln ne connaît pas encore (id {id}) ; Kiln le laisse intact.",
       "place": {
         "backpack": "Emplacement {n} du sac",
         "swap": "Emplacement {n} de la barre d'échange",
@@ -6539,7 +6539,7 @@
       },
       "unknownItem": "Objet inconnu (0x{h})",
       "errors": {
-        "unknownItems": "Objets inconnus dans cette sauvegarde (un mod retiré ?) : lecture seule",
+        "unknownItems": "Objets que Kiln ne connaît pas encore dans cette sauvegarde (d'une version plus récente du jeu, d'un DLC ou d'un mod non installé) : lecture seule",
         "levelXp": "Niveau ou XP invalide",
         "skill": "Compétence invalide",
         "item": "Objet inconnu : {id}",

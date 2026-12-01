@@ -354,7 +354,7 @@ test.describe("the save editor in Deck mode", () => {
     await walk(page, "down", "char-character2.ksd", 4);
     await pad(page, "a");
     await expect(page.locator(".dke-name")).toHaveText("Mordred");
-    await expect(page.locator(".dke-status")).toContainText("Unknown items in this save");
+    await expect(page.locator(".dke-status")).toContainText("Items Kiln does not know yet in this save");
     await expect(say(page)).toContainText("This save can only be read");
     await expect(hint(page, "x")).toBeDisabled();
     await shot(page, "read-only");

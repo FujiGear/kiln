@@ -18,7 +18,8 @@ export const nomeDe = (o, reserva) => {
   return o[campo] || o[campo === 'pt' ? 'en' : 'pt'] || reserva;
 };
 
-// Kiln: an id with no entry (an item of a mod that is gone) is named "Unknown item (0x…)"
+// Kiln: an id with no entry (an item of a newer game version or DLC than Kiln's lists, or of a mod that is not
+// installed) is named "Unknown item (0x…)"
 export const nomeDesconhecido = (id) => t('Item desconhecido (0x{h})', { h: ((Number(id) || 0) >>> 0).toString(16).padStart(8, '0') });
 export const itemName = (id) => gameName('items', id, currentLocale()) || nomeDe(items[id], items[id]?.debug || nomeDesconhecido(id));
 export const englishItemName = (id) => gameName('items', id, 'en') || items[id]?.en || items[id]?.debug || '';

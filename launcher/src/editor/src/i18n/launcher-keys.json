@@ -3,7 +3,7 @@
   "Nós sem ligação com o resto da árvore: {nos}": "editor.game.tree.orphans",
   "Pontos em uso ({usados}) passam do total do personagem ({total})": "editor.game.tree.overTotal",
   "Item desconhecido (0x{h})": "editor.game.unknownItem",
-  "Itens desconhecidos neste save (mod removido?): somente leitura": "editor.game.errors.unknownItems",
+  "Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura": "editor.game.errors.unknownItems",
   "Nível ou XP inválido": "editor.game.errors.levelXp",
   "Habilidade inválida": "editor.game.errors.skill",
   "Item desconhecido: {id}": "editor.game.errors.item",

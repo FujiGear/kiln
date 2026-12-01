@@ -14,7 +14,8 @@ import { Slot } from './parts.jsx';
 import { gridKey, useDeckActions, useEditorEnv } from './env.jsx';
 import { readOnly } from './session.js';
 
-/** An item no table has (another mod keeps it in the slot): shown locked, kept untouched (the save is read-only). */
+/** An item no table has (a newer game version or DLC than Kiln's lists, or a mod that is not installed): shown locked,
+ *  kept untouched (the save is read-only). */
 const isModItem = (e) => !!e && !items[e.itemId];
 const hexId = (id) => '0x' + ((Number(id) || 0) >>> 0).toString(16).padStart(8, '0');
 

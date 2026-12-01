@@ -6376,7 +6376,7 @@
       "pickItem": "Gegenstand wählen",
       "notFound": "In diesem Inventar wurden keine Gegenstände gefunden, und der Editor kann nicht sicher sagen, wo es in diesem Spielstand liegt. Zeigt das Spiel hier Gegenstände, konnten sie nicht gelesen werden: Es lässt sich nichts hinzufügen. Eine Kopie dieses Spielstands an uns hilft, das zu beheben.",
       "modItem": "Mod-Gegenstand, bleibt unverändert",
-      "hiddenModItem": "{place} enthält einen versteckten Gegenstand einer anderen Mod (ID {id}); Kiln lässt ihn unverändert.",
+      "hiddenModItem": "{place} enthält einen Gegenstand, den Kiln noch nicht kennt (ID {id}); Kiln lässt ihn unverändert.",
       "place": {
         "backpack": "Rucksackplatz {n}",
         "swap": "Wechselleiste, Platz {n}",
@@ -6539,7 +6539,7 @@
       },
       "unknownItem": "Unbekannter Gegenstand (0x{h})",
       "errors": {
-        "unknownItems": "Unbekannte Gegenstände in diesem Spielstand (eine Mod, die fehlt?): nur lesbar",
+        "unknownItems": "Gegenstände in diesem Spielstand, die Kiln noch nicht kennt (aus einer neueren Spielversion, einem DLC oder einer nicht installierten Mod): nur lesbar",
         "levelXp": "Ungültige Stufe oder EP",
         "skill": "Ungültiges Talent",
         "item": "Unbekannter Gegenstand: {id}",

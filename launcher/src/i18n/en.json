@@ -7647,7 +7647,7 @@
       "pickItem": "Pick item",
       "notFound": "No items were found in this inventory, and the editor cannot tell for sure where it sits in this save. If the game shows items here, they could not be read: nothing can be added. A copy of this save sent to us helps fix it.",
       "modItem": "Mod item, kept untouched",
-      "hiddenModItem": "{place} holds a hidden item from another mod (id {id}); Kiln keeps it untouched.",
+      "hiddenModItem": "{place} holds an item Kiln does not know yet (id {id}); Kiln keeps it untouched.",
       "place": {
         "backpack": "Backpack slot {n}",
         "swap": "Swap bar slot {n}",
@@ -7810,7 +7810,7 @@
       },
       "unknownItem": "Unknown item (0x{h})",
       "errors": {
-        "unknownItems": "Unknown items in this save (a mod that is gone?): read-only",
+        "unknownItems": "Items Kiln does not know yet in this save (from a newer game version, DLC, or a mod that is not installed): read-only",
         "levelXp": "Invalid level or XP",
         "skill": "Invalid skill",
         "item": "Unknown item: {id}",

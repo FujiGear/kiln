@@ -6376,7 +6376,7 @@
       "pickItem": "Elegir objeto",
       "notFound": "No se encontraron objetos en este inventario y el editor no puede saber con certeza dónde está en esta partida. Si el juego muestra objetos aquí, no se pudieron leer: no se puede añadir nada. Enviarnos una copia de esta partida nos ayuda a arreglarlo.",
       "modItem": "Objeto de mod, se deja intacto",
-      "hiddenModItem": "{place} guarda un objeto oculto de otro mod (id {id}); Kiln lo deja intacto.",
+      "hiddenModItem": "{place} guarda un objeto que Kiln aún no conoce (id {id}); Kiln lo deja intacto.",
       "place": {
         "backpack": "Espacio {n} de la mochila",
         "swap": "Espacio {n} de la barra de cambio",
@@ -6539,7 +6539,7 @@
       },
       "unknownItem": "Objeto desconocido (0x{h})",
       "errors": {
-        "unknownItems": "Objetos desconocidos en esta partida (¿un mod que ya no está?): solo lectura",
+        "unknownItems": "Objetos que Kiln aún no conoce en esta partida (de una versión más nueva del juego, un DLC o un mod que no está instalado): solo lectura",
         "levelXp": "Nivel o XP no válidos",
         "skill": "Habilidad no válida",
         "item": "Objeto desconocido: {id}",
