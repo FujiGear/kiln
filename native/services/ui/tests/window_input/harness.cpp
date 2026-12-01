@@ -2358,6 +2358,28 @@ void pad_a_that_opened_menu() {
     ImGui::DestroyContext();
 }
 
+// Wine's own xinput1_3 (not overridden here; Proton's is the same code): it exports XInputGetStateEx at ordinal 100 as
+// Windows' does, Kiln finds and hooks both exports in it after the load, and both still answer through the hooks (no
+// controller 3 here). The stand-in above proves the rules; this proves the real library's exports and prologues.
+void pad_wine_builtin_xinput() {
+    HMODULE m = LoadLibraryW(L"xinput1_3.dll");
+    const auto ex = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, MAKEINTRESOURCEA(100))) : nullptr;
+    const auto by_name = m ? reinterpret_cast<XPollFn>(GetProcAddress(m, "XInputGetState")) : nullptr;
+    check(ex && by_name && reinterpret_cast<void*>(ex) != reinterpret_cast<void*>(by_name),
+          "pad (Wine's xinput1_3): XInputGetStateEx at ordinal 100 and XInputGetState by name");
+    if (!ex || !by_name) return;
+    kui::input_hook_xinput();  // as after the game's LoadLibrary of XInput (load_hook.h)
+    auto hooked = [](XPollFn fn) {  // safetyhook's jump at the entry: E9 rel32, or FF 25 (an absolute jump)
+        const auto* b = reinterpret_cast<const unsigned char*>(fn);
+        return b[0] == 0xE9 || (b[0] == 0xFF && b[1] == 0x25);
+    };
+    check(hooked(ex) && hooked(by_name), "pad (Wine's xinput1_3): both exports hooked");
+    XPad p{};
+    const DWORD r_ex = ex(3, &p), r_name = by_name(3, &p);
+    check(r_ex == ERROR_DEVICE_NOT_CONNECTED && r_name == ERROR_DEVICE_NOT_CONNECTED,
+          "pad (Wine's xinput1_3): both answer through the hooks (controller 3 not connected: %lu, %lu)", r_ex, r_name);
+}
+
 // With raw keyboard input seen, a key whose first raw record never came (Proton): its WM_KEYDOWN reaches the game, then the
 // raw record of its auto-repeat is a new press to Kiln, which an owner takes. The game saw the key go down, so it must get
 // the WM_KEYUP too (the stuck-press guard: the claim is leaked), and the owner hears the release marked leaked (review 31.13).
@@ -2496,6 +2518,7 @@ int main() {
     replay_screen_opens();
     mod_sent_key_in_text_field();
     pad_a_that_opened_menu();
+    pad_wine_builtin_xinput();
 
     std::printf("%s: %d checks, %d failed\n", g_fails ? "FAIL" : "PASS", g_checks, g_fails);
     return g_fails ? 1 : 0;
