@@ -134,6 +134,7 @@ struct Request {
     uint32_t frames = 0;       // UI frames since it became the head, or since it was asked
     uint32_t wait_why = KILN_UI_ENTITY_SCREEN_WHY_NO_UPDATE;  // why it was not asked yet (the last reason seen)
     uint8_t server = 0;        // v2: 0 the server not asked yet, 1 asked (its answer waits), 2 its yes
+    double asked_ms = 0;       // v2: when the server was asked (now_ms); its yes opens only within YES_MS of it
 };
 struct Ended {
     KilnOwner owner = 0;
@@ -268,6 +269,12 @@ bool refuse(const std::string& why, bool row) {
     return false;
 }
 
+// v2: the server's yes is a snapshot of the server's state when it checked (after the question): it opens only within
+// KILN_UI_ENTITY_SCREENS_YES_MS of the question. No clock: never fresh.
+bool yes_fresh(const Request& h) {
+    return env().now_ms && env().now_ms() - h.asked_ms <= static_cast<double>(KILN_UI_ENTITY_SCREENS_YES_MS);
+}
+
 // What the game shows now for the asked request `h` (NONE: its screen, its target and a workshop).
 uint32_t look(const Request& h, uint8_t hud, uint32_t target, uint32_t workshop) {
     if (target == h.target && hud == h.hud && workshop != 0) return KILN_UI_ENTITY_SCREEN_WHY_NONE;
@@ -380,6 +387,12 @@ void merge(uintptr_t play) {
             id = h.id;  // revert below, outside the lock: game code runs
         } else {
             if (v2(h.kind) && h.server != 2) return;  // the server's answer first (on the UI tick)
+            if (v2(h.kind) && !yes_fresh(h)) {  // the server's yes is too old to open on: dropped, never applied
+                end_locked(h, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                           "the server's yes expired before the game could open the screen (ask again)");
+                g->queue.pop_front();
+                return;
+            }
             if (hud == kHudNone || hud == kHudNoUi) {  // no HUD to open it in: it waits (bounded)
                 h.wait_why = KILN_UI_ENTITY_SCREEN_WHY_HUD_HIDDEN;
                 return;
@@ -476,6 +489,7 @@ void on_tick(uint64_t, void*) {
                 } else {
                     h.server = 1;
                     h.frames = 0;
+                    h.asked_ms = env().now_ms ? env().now_ms() : 0;
                     ask = {g->ask, g->ask_user, h.id, h.target, h.kind};
                 }
             } else if (v2(h.kind) && h.server == 1) {
@@ -735,6 +749,12 @@ KilnResult KILN_CALL answer(uint64_t id, uint32_t why, const char* reason) {
         std::lock_guard lk(g->mu);
         for (auto it = g->queue.begin(); it != g->queue.end(); ++it) {
             if (it->id != id || !v2(it->kind) || it->server != 1) continue;
+            if (why == KILN_UI_ENTITY_SCREEN_WHY_NONE && !yes_fresh(*it)) {  // a late yes: dropped, never applied
+                end_locked(*it, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED,
+                           "the server's yes came too late to open on (ask again)");
+                g->queue.erase(it);
+                return KILN_OK;
+            }
             if (why == KILN_UI_ENTITY_SCREEN_WHY_NONE) {
                 it->server = 2;
                 it->frames = 0;  // the game's own wait starts now

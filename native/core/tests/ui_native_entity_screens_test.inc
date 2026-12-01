@@ -1280,6 +1280,54 @@ void es2_hosted_cancel_world() {
     CHECK(!result_of(d) && writes.empty(), "entity screens v2: ... and it goes without a call");
 }
 
+// Review (review-es2): the server's yes is a snapshot of the server's state when it checked. It opens only while fresh:
+// within KILN_UI_ENTITY_SCREENS_YES_MS of the question; a later yes is dropped, never applied.
+void es2_yes_fresh() {
+    // a yes that arrives too late: dropped (NOT_CONFIRMED), the game never asked
+    setup2();
+    prepared();
+    const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();  // the question
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS + 1;
+    T()->answer(a, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    for (int i = 0; i < 3; ++i) step();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              std::strstr(result_of(a)->reason.c_str(), "late") && writes.empty() && setter_calls.empty(),
+          "entity screens v2: a yes later than %u ms after the question -> NOT_CONFIRMED, never applied (%s)",
+          KILN_UI_ENTITY_SCREENS_YES_MS, result_of(a) ? result_of(a)->reason.c_str() : "");
+    // a yes in time, but the game cannot open it before it goes stale (no HUD to open it in): dropped at the open
+    setup2();
+    prepared();
+    const uint64_t b = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS / 2;
+    T()->answer(b, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    play_mem[kHudAt] = kNoUi;
+    update();
+    CHECK(writes.empty() && !result_of(b), "entity screens v2: a fresh yes waits for a HUD to open it in");
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS / 2 + 1;
+    play_mem[kHudAt] = kInGame;
+    update();
+    ui_frame();
+    CHECK(ended(b, KILN_UI_ENTITY_SCREEN_NOT_OPENED, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED) &&
+              std::strstr(result_of(b)->reason.c_str(), "expired") && writes.empty() && setter_calls.empty(),
+          "entity screens v2: a yes older than %u ms at the open -> NOT_CONFIRMED, nothing written (%s)",
+          KILN_UI_ENTITY_SCREENS_YES_MS, result_of(b) ? result_of(b)->reason.c_str() : "");
+    // just in time: opens
+    setup2();
+    prepared();
+    const uint64_t c = ask(fake::owner("mod:v2"), kChest, CHEST);
+    ui_frame();
+    fake::clock_ms += KILN_UI_ENTITY_SCREENS_YES_MS;
+    T()->answer(c, KILN_UI_ENTITY_SCREEN_WHY_NONE, nullptr);
+    update();
+    ui_frame();
+    update();
+    ui_frame();
+    CHECK(ended(c, KILN_UI_ENTITY_SCREEN_OPENED), "entity screens v2: a yes opened %u ms after the question opens",
+          KILN_UI_ENTITY_SCREENS_YES_MS);
+}
+
 }  // namespace estest
 
 static void native_entity_screens_tests() {
@@ -1309,6 +1357,7 @@ static void native_entity_screens_tests() {
     estest::es2_altar();
     estest::es2_local_player_and_order();
     estest::es2_hosted_cancel_world();
+    estest::es2_yes_fresh();
     estest::v2_world = false;
     if (estest::write_before) env().write = estest::write_before;  // the shared fake's write for the tests after these
 }

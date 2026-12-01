@@ -102,7 +102,9 @@ public enum EntityScreenRefusal
     ServerMissing = 16,
 
     /// <summary>The server did not confirm the open: the game's interaction checks refused it for the player (a knowledge
-    /// lock, an NPC's dialogue condition, the building spark, a permission rule, ...), or no answer came in the wait.
+    /// lock, an NPC's dialogue condition, the building spark, a permission rule, ...), no answer came in the wait, or its
+    /// yes came too late or went stale before the game could open the screen (a yes opens only within 2 seconds of the
+    /// question).
     /// <see cref="EntityScreenOpenResult.Reason"/> has the server's words. Since 0.2.0-dev.32.3.</summary>
     NotConfirmed = 17,
 }

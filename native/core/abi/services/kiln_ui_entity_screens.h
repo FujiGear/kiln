@@ -51,6 +51,8 @@ extern "C" {
 #define KILN_UI_ENTITY_SCREENS_FRAMES 30u   /* UI frames each step may take (to be asked, to be seen) */
 #define KILN_UI_ENTITY_SCREENS_REASON 192u  /* bytes of a reason, with its NUL */
 #define KILN_UI_ENTITY_SCREENS_SERVER_FRAMES 600u /* v2: UI frames the server's answer may take (about 10 s) */
+#define KILN_UI_ENTITY_SCREENS_YES_MS 2000u /* v2: a server's yes opens only this many ms after the question at most; a
+                                               later yes, or one the game cannot open in time, is dropped */
 
 /* request()'s screen; KilnUiEntityScreenStatus.screens has bit (1u << kind) for each kind available */
 #define KILN_UI_ENTITY_SCREEN_NPC_CRAFTING 1u      /* an NPC's crafting screen (a survivor's workshop) */
@@ -135,8 +137,10 @@ typedef struct KilnUiEntityScreensApi {
      * world); NULL removes it. Not for mods: a second link replaces Kiln's. OK. */
     KilnResult(KILN_CALL* link)(KilnUiEntityScreenAskFn ask, void* user);
     /* v2: the server's answer to request `id`: why KILN_UI_ENTITY_SCREEN_WHY_NONE (yes: Kiln opens it) or a refusal
-     * (the request ends NOT_OPENED with it and `reason`, UTF-8, NULL for the default words). Any thread. OK; NOT_FOUND: no
-     * request waits for that answer (ended, cancelled, or not asked). */
+     * (the request ends NOT_OPENED with it and `reason`, UTF-8, NULL for the default words). A yes opens only within
+     * KILN_UI_ENTITY_SCREENS_YES_MS of the question: a later one (or one the game cannot open in time) ends the request
+     * NOT_OPENED with NOT_CONFIRMED. Any thread. OK; NOT_FOUND: no request waits for that answer (ended, cancelled, or
+     * not asked). */
     KilnResult(KILN_CALL* answer)(uint64_t id, uint32_t why, const char* reason);
 } KilnUiEntityScreensApi;
 #ifdef __cplusplus
