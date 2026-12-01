@@ -122,11 +122,7 @@ internal static unsafe class UiEngine
         ModContext.CurrentMod = null;
         try
         {
-            KeyBindings.Register("kiln.commands", "None", () => {
-                ModManagerHost.Page.CancelRequest();
-                ModManagerHost.Page.Section = ModManagerSection.Commands;
-                Ui.MenuOpen = true;
-            }, KilnText.T("menu.sections.commands"));
+            KeyBindings.Register("kiln.commands", "None", CommandBrowser.OpenMenu, KilnText.T("menu.sections.commands"));
         }
         finally { ModContext.CurrentMod = bindingOwner; }
         ApplyMenuKey(KeyBindings.MenuKey);
@@ -433,7 +429,8 @@ internal static unsafe class UiEngine
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
         // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
         UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && KilnShell.AsksBackdrop(host, page, KilnShell.Visible)));
-        CommandBrowser.Update((f.MenuOpen != 0 || page.IsShown) && ModManagerHost.Page.Section == ModManagerSection.Commands);
+        // the command browser asks the server only while it is on screen: the shell's Commands section, or the old page's tab
+        CommandBrowser.Update(CommandBrowser.Shown(KilnShell.Usable(ui), f.MenuOpen != 0, page.IsShown));
         ShroudlinkMenu.BeginFrame();
         var menuCompleted = false;
         try

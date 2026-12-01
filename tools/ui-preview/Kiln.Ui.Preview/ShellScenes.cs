@@ -3,8 +3,9 @@
 // the plates are (kiln.ui.theme, kiln.ui.widgets, the render harness's game data or placeholders, the design's review
 // profile) but not scored, for what came after the plates. Today: a mod's own sections in the rail (Ui.AddMenuSection,
 // 0.2.0-dev.32.3): Flame Altars' two and Hearth & Home's one under the Mods caption between Conflicts and Developer, the
-// rail full (16, it scrolls), a large Kiln size (the rows give way), a controller. The plates themselves have no mod section
-// (gate.sh proves they did not move). Output: $KILN_OUT/preview/shell/<scene>.png.
+// rail full (16, it scrolls), a large Kiln size (the rows give way), a controller; the Commands section (PR #169's command
+// browser, on the rail in a world only) with a server's sample list, a shortened one and a server that shares none. The plates
+// themselves have no mod section and no world (gate.sh proves they did not move). Output: $KILN_OUT/preview/shell/<scene>.png.
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -26,6 +27,10 @@ internal static unsafe class ShellScenes
         // the player's Kiln size at 150 %: the canvas is 720 units tall, the rows give way and then the rail scrolls
         ["menu-sections-large"] = new(1920, 1080, r => Sections(r, 3, "flame-altars", "altars")) { UiScale = 1.5f },
         ["menu-sections-none"] = new(1920, 1080, r => Sections(r, 0, null, null)),
+        ["commands"] = new(1920, 1080, r => Commands(r, SampleCommands(false), "zone")),
+        ["commands-controller"] = new(1920, 1080, r => Commands(r, SampleCommands(false), "pet")) { Input = "xbox" },
+        ["commands-shortened"] = new(1920, 1080, r => Commands(r, SampleCommands(true), "help")),
+        ["commands-unsupported"] = new(1920, 1080, r => Commands(r, null, null)),
     };
 
     /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into
@@ -130,6 +135,78 @@ internal static unsafe class ShellScenes
     private sealed class Undo(Action undo) : IDisposable
     {
         public void Dispose() => undo();
+    }
+
+    // The shell open on Commands in a world whose server answered `reply` (null: a server without kiln:commands), `selected`
+    // picked. The server is the scene's: the link and the answer go in through CommandBrowser's seams.
+    private static void Commands(PlateRun r, CommandIndexReply? reply, string? selected)
+    {
+        var root = Path.Combine(r.Work, "session");
+        var kilnMods = PlatesFixture.Write(root, r.MockDir);
+        ModCatalog.Sources = () => new CatalogSources
+        {
+            KilnRoot = Path.Combine(root, "kiln"), KilnMods = () => kilnMods, Side = "client", ProcessStartUtc = DateTime.UtcNow.AddMinutes(-5),
+        };
+        ModCatalog.WaitForSnapshot();
+        var (listed, link, ask, take) = (PageCommands.Listed, CommandBrowser.LinkForTests, CommandBrowser.Ask, CommandBrowser.TakeReply);
+        var asked = false;
+        PageCommands.Listed = () => true;
+        CommandBrowser.LinkForTests = () => reply is null ? CommandIndexLink.Unsupported : CommandIndexLink.Available;
+        CommandBrowser.Ask = () =>
+        {
+            asked = true;
+            return 7;
+        };
+        CommandBrowser.TakeReply = () =>
+        {
+            if (!asked) return null;  // the server answers a request, once
+            asked = false;
+            return reply;
+        };
+        CommandBrowser.Search = "";
+        CommandBrowser.Mod = null;
+        r.Owned.Add(new Undo(() =>
+        {
+            (PageCommands.Listed, CommandBrowser.LinkForTests, CommandBrowser.Ask, CommandBrowser.TakeReply) = (listed, link, ask, take);
+            CommandBrowser.Model.Update(null, 0, CommandIndexLink.NoWorld, false, Environment.TickCount64, () => 0);  // forget the scene's list
+            KilnShell.Request(ShellSection.Mods);  // the next scene starts where plate 01 does
+        }));
+        PlatesShell.Open(r, ShellSection.Commands);
+        CommandBrowser.Selected = selected;  // after the answer: a new server link forgets the pick
+        Plates.Mouse(-1000, -1000, 0);
+        r.Settle(2);
+    }
+
+    // A server's list as the browser gets it (kiln:commands' IndexReply): Kiln's own commands and two mods', the arguments as
+    // facts with their choices; `shortened`: the server cut it to fit.
+    private static CommandIndexReply SampleCommands(bool shortened)
+    {
+        static CommandIndexArgument A(string name, string kind, string description = "", byte flags = 0, string fallback = "", params string[] options) =>
+            new(name, kind, description, flags, fallback, options);
+        CommandIndexEntry[] all =
+        [
+            new("altar", ["fa"], "Flame altar tools: pin, list and relight your altars.", "flame-altars", "Flame Altars",
+                ["altar list", "altar pin <name>", "altar relight [radius]"],
+                [A("name", "one word", "The altar's name as the ledger shows it."), A("radius", "number 1..64", "Metres around you.", 1, "32")]),
+            new("ban", [], "Bans a player from this server.", "kiln", "Kiln", ["ban <player> [reason]"],
+                [A("player", "player name, @s, @p or @r"), A("reason", "text to the end of the line", "", 3)]),
+            new("hearth", ["home"], "Teleports you to your hearth, or sets it here.", "hearth-and-home", "Hearth & Home", ["hearth", "hearth set"], []),
+            new("help", ["?"], "Lists the commands you can use, or how to use one.", "kiln", "Kiln", ["help [command]"],
+                [A("command", "one word", "A command's name, without the slash.", 1)]),
+            new("kick", [], "Removes a player from the server.", "kiln", "Kiln", ["kick <player> [reason]"],
+                [A("player", "player name, @s, @p or @r"), A("reason", "text to the end of the line", "", 3)]),
+            new("pet", ["pets"], "Calls, sends home or renames your pets.", "kiln", "Kiln", ["pet list", "pet summon <pet>", "pet rename <pet> <name>"],
+                [A("pet", "one word", "Your pet's name."), A("name", "text to the end of the line", "", 2)]),
+            new("time", [], "Shows or sets the time of day.", "kiln", "Kiln", ["time", "time set <time>"],
+                [A("time", "time of day (7, 07:30, 7pm, noon, dusk)")]),
+            new("weather", [], "Shows or sets the weather.", "kiln", "Kiln", ["weather", "weather set <kind>"],
+                [A("kind", "one of", "", 0, "", "clear", "rain", "storm", "fog", "snow", "ash")]),
+            new("zone", ["area", "region"], "Creates, lists and removes protected zones.", "kiln", "Kiln",
+                ["zone list", "zone create <name> <shape> [radius]", "zone delete <name>"],
+                [A("name", "one word", "The zone's name."), A("shape", "one of", "A sphere or a box.", 0, "", "sphere", "box"),
+                 A("radius", "whole number 1..2000", "Metres from the centre.", 1, "30")]),
+        ];
+        return new CommandIndexReply(7, shortened, "/", shortened ? all[..6] : all);
     }
 
     private static bool _glow = true;

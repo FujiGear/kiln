@@ -130,19 +130,60 @@ internal static class CommandBrowser
     private static ulong _typingFrame;
     internal static bool Typing(ulong frame) => _typingFrame != 0 && frame <= _typingFrame + 1;
 
+    // What the player picked, shared by the shell's page (PageCommands) and today's page: the search, the mod (its id, a
+    // grouping key that is never shown) and the command (its name). A server or world change forgets the mod and the command.
+    internal static string Search { get => _search; set => _search = value ?? ""; }
+    internal static string? Mod { get => _mod; set => _mod = value; }
+    internal static string? Selected { get => _selected; set => _selected = value; }
+
+    /// <summary>The browser is on screen this frame, so it may ask the server: with the shell (a kiln.ui with the layout calls
+    /// and the theme) when the shell shows its Commands section, never because of the old page's tab, which the shell does
+    /// not draw; on an older kiln.ui when the old page's menu is open on its Commands tab. Render thread (UiEngine's frame).</summary>
+    internal static bool Shown(bool shell, bool menuOpen, bool pageShown) => shell
+        ? KilnShell.Shows(ShellSection.Commands)
+        : (menuOpen || pageShown) && ModManagerHost.Page.Section == ModManagerSection.Commands;
+
+    /// <summary>The "kiln.commands" key: the Kiln menu on Commands. The shell's section is on its rail in a world (elsewhere the
+    /// menu opens where it was); an older kiln.ui shows the old page's Commands tab. Any thread.</summary>
+    internal static void OpenMenu()
+    {
+        ModManagerHost.Page.CancelRequest();
+        ModManagerHost.Page.Section = ModManagerSection.Commands;
+        KilnShell.Request(ShellSection.Commands);  // opens the menu (Ui.MenuOpen)
+    }
+
+    /// <summary>What the browser can do over the link it has: no world; a hosted world (the local path, answered on the server
+    /// tick for the local player, once the game knows that player); a joined Kiln server with kiln:commands; anything else
+    /// (an older Kiln without the channel, a vanilla server, a refused handshake, no Kiln link) is a server that does not share
+    /// its list, and a handshake still running waits.</summary>
+    internal static CommandIndexLink LinkOf(bool inGame, bool hosting, bool hasLocalPlayer, NetPeerState? server, bool serverHasChannel) =>
+        !inGame ? CommandIndexLink.NoWorld
+        : hosting ? (hasLocalPlayer ? CommandIndexLink.Available : CommandIndexLink.Connecting)
+        : server == NetPeerState.Ready ? (serverHasChannel ? CommandIndexLink.Available : CommandIndexLink.Unsupported)
+        : server == NetPeerState.Connecting ? CommandIndexLink.Connecting : CommandIndexLink.Unsupported;
+
+    // Tests and the UI preview: a link and a server of their own (null / the network's by default).
+    internal static Func<CommandIndexLink>? LinkForTests;
+    internal static Func<uint> Ask = CommandIndexNetwork.Ask;
+    internal static Func<CommandIndexReply?> TakeReply = static () => CommandIndexNetwork.TakeReply(out var reply) ? reply : null;
+
     internal static void Update(bool open)
     {
         var peer = Network.Server;
         var world = Client.ClientWorldSession;
-        var link = !Client.InGame ? CommandIndexLink.NoWorld : Client.IsHosting
-            ? (Client.HasLocalPlayer ? CommandIndexLink.Available : CommandIndexLink.Connecting)
-            : peer is { State: NetPeerState.Ready }
-                ? (peer.HasChannel(CommandIndexNetwork.ChannelName) ? CommandIndexLink.Available : CommandIndexLink.Unsupported)
-                : peer is { State: NetPeerState.Connecting } ? CommandIndexLink.Connecting : CommandIndexLink.Unsupported;
+        CommandIndexLink link;
+        if (LinkForTests is { } fixedLink) link = fixedLink();
+        else
+        {
+            var inGame = Client.InGame;
+            var hosting = inGame && Client.IsHosting;
+            link = LinkOf(inGame, hosting, hosting && Client.HasLocalPlayer, peer?.State,
+                peer is { State: NetPeerState.Ready } && peer.HasChannel(CommandIndexNetwork.ChannelName));
+        }
         var now = Environment.TickCount64;
         Pending.Expire(now);
-        Model.Update(peer, world, link, open, now, CommandIndexNetwork.Ask);
-        if (CommandIndexNetwork.TakeReply(out var reply)) Model.Receive(reply, now);
+        Model.Update(peer, world, link, open, now, Ask);
+        if (TakeReply() is { } reply) Model.Receive(reply, now);
     }
     internal static bool Copy(string prefix, string usage) => CopyText(prefix + usage);
 
@@ -233,7 +274,7 @@ internal static class CommandBrowser
         var now = Environment.TickCount64;
         var can = Model.CanRefresh(now);
         if (ActionButton(ui, KilnText.T(Model.Status == CommandIndexStatus.NoAnswer ? "commands.retry" : "commands.refresh"), can))
-            Model.Refresh(now, CommandIndexNetwork.Ask);
+            Model.Refresh(now, Ask);
         ui.Separator();
         if (Model.Reply?.Truncated == true) ui.TextWrapped(KilnText.T("commands.truncated"));
         if (Model.Status != CommandIndexStatus.Ready)
