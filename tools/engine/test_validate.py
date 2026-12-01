@@ -22,7 +22,7 @@ import validate as v  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 # every ported profile by '<side>/<build>'; PROFILES['server'] / ['client']: each side's oldest
 ALL = {'%s/%s' % (p.parent.name, p.stem): json.loads(p.read_text()) for p in sorted((ROOT / 'sigdb/engine').glob('*/*.json'))}
-PROFILES = dict(ALL, **{side: next(v for k, v in ALL.items() if k.startswith(side + '/')) for side in ('server', 'client')})
+PROFILES = {side: next(v for k, v in ALL.items() if k.startswith(side + '/')) for side in ('server', 'client')}
 TEXT_VA = 0x1000
 PAD = b'\xcc' * 64
 
