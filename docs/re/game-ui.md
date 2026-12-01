@@ -959,8 +959,51 @@ its level and base bytes. The
 server checks no item move afterwards (section above). A screen Kiln opened is the game's own HUD, so the same holds:
 once open it behaves exactly as one the player opened himself.
 
+### 6. Server 27054986 (`d6037fd6…`, 2026-12-01; 0.2.0-dev.32.4): the same check, re-derived **[dis]**
+Static only, both server exes read as bytes (capstone, the program catalog reader), nothing run. S2 = 27054986's RVAs.
+Qualified by `native/services/ui/tests/ui_entity_check_sigdb_test.py --server <either server exe>`; the service takes
+each build's own measured values (`ui_entity_check.cpp` `kBuilds`), never another build's.
+- **The query update** (S2 `0xa9130`, 0xbb6 bytes) is other code with the same job. Its frame moved: the iterator block
+  is at `[rbp-0x20]` (was `-0x60`; the same 0x160 bytes, so every block field is 0x40 higher, BasicPlayerInfos
+  `[block+0xd8]` = `[rbp+0xb8]`), the iterated player's id at `[rbp+0xf98]` (was `0xf90`, which now receives the id of
+  the player's nearby-component query, below), the permission byte still at `[rbp+0xf88]`. Sigdb captures the block
+  (`ui/entity_check.block`, the raw disp8 of `lea rdx,[rbp+block]`, three captures: both iterator calls and the
+  candidate call) and the player slot. New before the hook: a per-player test (S2 `0x3c5d0` on `[block+0x10]` with
+  0x32); failing it, or with `[block+0x38]` set (a test 26430253 makes there too, also skipping the hook), the player
+  goes to S2 `0xa3a70` and the next player; a skipped player never reaches the hook, so Kiln's check for him ends
+  NOT_CONFIRMED after its wait. New after the hook: the player's nearby-component query over a box around the
+  player's position (`[rbp-0x80]`, position ± a constant), created when the id where `[block+0x70]` points is 0 (S2
+  `0x5ff820`, its id out through `[rbp+0xf90]` and stored there), else updated (S2 `0x5ffe50`; a failed update only
+  logs "[updateNearbyComponentQuery] Couldn't update query." through GameLog S2 `0x579410`); both branches rejoin
+  before the entity search, so it gates no rule (the box is geometry, which Kiln's call skips anyway); the two
+  candidate calls (S2 `0xa9823`, `0xa9a23`, gated as on 26430253) pass the block `[rbp-0x20]` and the byte
+  `[rbp+0xf88]`. The hook: update `+0x1bd`
+  (S2 `0xa92ed`), right after PlayerPermissions, the same three `movups` (xmm13, 14, 15), 14 position-independent bytes,
+  no branch into them, no jump table; sigdb `find[1]` of `ui/EntityCheckQueryHook` and `ui/EntityCheckCandidateCall`.
+- **The candidate test** (S2 `0xa46e0`, 0x9c3 bytes): instruction for instruction 26430253's up to the rules' join
+  `+0x4a4` (normalised; their callees too, four calls deep, but for CurrentEntityId's world offset 0x830 → 0x838), the
+  refusal exit (`+0x96a`, out = {6, 0, 0, 0}) and the epilogue. At the join 27054986 first calls S2 `0xa40e0` with the
+  block's world, `[block+0x128]`, `[block+0x148]` and the entity: it follows a component's parent entity while that one
+  exists (GetComponent and an existence test, recursively, writing only its own frame) and returns the root; the root's
+  id goes only into the range and view test's entity argument (r9d; on 26430253 the entity itself). Nothing between the
+  join and that test branches. So the geometry starts at the join itself: Kiln's geometry hook moves there (S2
+  `0xa4b84`, `mov r8 / mov r9d / mov rdx`, 19 position-independent bytes, no branch into them; `find[1]` of
+  `ui/EntityCheckGeometry`). Every rule's refusal still jumps to the refusal exit before it, every passing path reaches
+  it, xmm7..10 are saved only after it (`+0x523`), the arguments Kiln does not supply are read only after it.
+- **The press's lock check** (S2 `0xb2250`): the same 297 instructions, only the press's program slots differ: its
+  sys_read list gained PlayerBasesSystemClient and PlayerBasesSystemServer before the Daytime singleton, so the daytime
+  lock gets `[rsi+0x418]` (was `0x408`); BuffContainer `[rsi+0x18]` and BasicPlayerInfos `[rsi+0x3c8]` stay
+  (`ui/EntityCheckLockRules` wildcards that one slot). Its other_read/other_tpl lists swapped PickupItem for
+  DynamicRuntimePickupItem/RuntimePickupItem, which no lock rule reads.
+- **Unchanged:** every helper Kiln calls (buff, toggle and daytime locks S2 `0xa55f0`, `0xa5690`, `0xa56c0`;
+  PlayerPermissions `0x166280`; GuidToSeq `0x41550`; the sequence lookup `0x943ab0`), the event walk (`0x35450`),
+  `interaction_query_new`'s access lists, and the reflection of every type the check reads (InteractionOfferRuntime,
+  InteractionLock, DynamicInteractionLock, BuffContainer, ServerToggleState, DynamicIsInWaterCheck,
+  ClientInteractionOffer, OpenHudScreenEvent, HudScreenType; a type dump of both exes).
+
 ### Open (needs a real game)
 That the knowledge evaluation and the collider layer test, called from the query's update for one more entity, behave
 as for the game's own candidates (static: same function, same block); round-trip time and the state changing between
 the server's yes and the client's open (one step plus the network, at most 2 s); the client's view agreeing with the
-server's yes in practice (replication lag); every rule above against data.
+server's yes in practice (replication lag); every rule above against data. Server 27054986 at runtime (section 6 is
+static only).
