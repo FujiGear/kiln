@@ -9,7 +9,7 @@ nothing. Since 0.2.0-dev.32.3 kiln.npcspeech ends the talk at the pick: the wind
 click (SayLine) inside it, and a 0 from the draw the HUD's NPC layer calls runs the game's own leave.
 
     KILN_NPCDIALOG_CLIENT_EXE=<read-only copy of enshrouded.exe 26430625> \\
-        python3 -I -m unittest tools/sigport/tests/test_npcdialog_close.py
+        python3 -I tools/sigport/tests/test_npcdialog_close.py
 """
 import hashlib
 import json
