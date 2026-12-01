@@ -2,7 +2,7 @@
 // The Kiln shell's hint bar, without drawing: which hints show for the device the player used last, in the mock's order
 // (Sections, Move, the page's own, Choose, Back), with the keyboard's key caps or the pad's glyphs (DESIGN.md "Controller
 // and feedback"; the mock's ui.js footer()). The actions are kiln.ui.widgets' KILN_UI_HINT_* (kiln_ui_widgets.h), so a
-// hint maps 1:1 onto the widget set's hint bar. Also the last-device rule until lane D1's input snapshot lands.
+// hint maps 1:1 onto the widget set's hint bar. Also the last-device rule where kiln.ui.widgets' input snapshot is not live.
 // Render thread only.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface (UiHint)
 
@@ -100,21 +100,25 @@ internal static class ShellHints
     }
 
     /// <summary>The bar, left to right: Sections (LB RB / Q E), Move (controller only), the page's or the modal's hints,
-    /// Choose, Back. A modal's hints replace the page's and Sections (a modal traps input). A page hint for Confirm or Back
-    /// replaces the shell's own (its words win, its place stays at the end).</summary>
-    public static IReadOnlyList<ShellHint> Compose(ShellDevice device, ShellHintList page, ShellHintWords words, bool modal = false)
+    /// Choose, Back. A modal's hints replace the page's and Move (a modal traps input). A page hint for Confirm or Back
+    /// replaces the shell's own (its words win, its place stays at the end). Sections shows dimmed while it does nothing:
+    /// a modal is up, or the page holds the keys (<paramref name="held"/>: a text field, a key capture, whose own Q / E and
+    /// LB / RB they are then; ShellKeys.Steps), as plates 03 and 11 keep it in the bar.</summary>
+    public static IReadOnlyList<ShellHint> Compose(ShellDevice device, ShellHintList page, ShellHintWords words, bool modal = false,
+        bool held = false)
     {
         var bar = new List<ShellHint>(page.Count + 4);
-        ComposeInto(bar, device, page, words, modal);
+        ComposeInto(bar, device, page, words, modal, held);
         return bar;
     }
 
     /// <summary><see cref="Compose"/> into <paramref name="bar"/> (cleared first): the shell's frames reuse one list.</summary>
-    public static void ComposeInto(List<ShellHint> bar, ShellDevice device, ShellHintList page, ShellHintWords words, bool modal)
+    public static void ComposeInto(List<ShellHint> bar, ShellDevice device, ShellHintList page, ShellHintWords words, bool modal,
+        bool held = false)
     {
         bar.Clear();
         ShellHint? confirm = null, back = null;
-        if (!modal) bar.Add(new ShellHint(ShellHintAction.Prev, words.Sections, With: ShellHintAction.Next));
+        bar.Add(new ShellHint(ShellHintAction.Prev, words.Sections, Disabled: modal || held, With: ShellHintAction.Next));
         if (device == ShellDevice.Gamepad && !modal) bar.Add(new ShellHint(ShellHintAction.Move, words.Move));
         for (var i = 0; i < page.Count; i++)
         {

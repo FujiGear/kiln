@@ -119,13 +119,17 @@ internal sealed partial class PageSettings : IKilnPage
 
     private double _nowMs;
 
+    // a locked value's inspect mark: the box of the game's diamond (which fills about 83 % of it) and its gap after the value,
+    // in units: plate 16's " ◇", 20 units across, 6 after the digits
+    private const float LockMark = 24, LockMarkGap = 4;
+
     /// <summary>The section changed or the menu closed: a value being typed or dragged applies now, as losing the focus would (a
     /// valid one is saved, a refused one shows its reason on the next visit), and the waiting live saves are due at the next
     /// tick instead of after their burst delay: nothing waits for a visit that may never come.</summary>
     public void Hidden()
     {
         _editor.Flush(_target, _nowMs);
-        _inspector.HasFocus = false;
+        _inspector.Forget();  // its exact-value box applies on Enter only, as on focus loss: what was half typed there goes
         ConfigScreens.SaveLiveSoon();
     }
 
@@ -572,14 +576,20 @@ internal sealed partial class PageSettings : IKilnPage
         var id = "##" + f.Key;
         if (!f.Editable)
         {
-            // a locked value: read, never changed here; still focusable so the inspector can say why
+            // a locked value: read, never changed here; still focusable so the inspector can say why. The value and its
+            // inspect mark, an outlined diamond (the mock's "6 ◇", settings.js readvalue), over one underline
             var text = SettingsText.Value(f, shown);
             var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
-            var tx = x1 - tw;
+            float mark = LockMark * s, cy = y + h / 2;
+            var tx = x1 - mark - LockMarkGap * s - tw;
             SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
-            ui.Selectable(id, false, tw + 12 * s, th + 12 * s);
+            ui.Selectable(id, false, x1 - tx + 12 * s, th + 12 * s);
             var it = ui.LastItem;
             SettingsDraw.Text(ui, t, tx, y + (h - th) / 2, text, GameTextStyle.UiControl, UiToken.Sub);
+            // inside it, what is behind: the form's book panel (its gradient, top to bottom of the work area), the row's highlight
+            var c = ctx.Content;
+            var ground = SettingsDraw.Mix(t[UiToken.ListTop], t[UiToken.ListBottom], c.Height > 0 ? Math.Clamp((cy - c.Y) / c.Height, 0, 1) : 0);
+            SettingsDraw.DiamondOutline(ui, x1 - mark / 2, cy, mark, t[UiToken.Sub], ground, s, f.Key == _inspected ? t[UiToken.Selected] : null);
             ui.DrawRect(UiLayer.Window, tx, y + (h + th) / 2 + 2 * s, x1, y + (h + th) / 2 + 3 * s, t[UiToken.Muted]);
             if (it.Focused) ctx.Focused(key);
             return (it.Focused, it.Hovered);
@@ -861,6 +871,34 @@ internal static class SettingsDraw
     }
 
     public static (float W, float H) Measure(UiDraw ui, UiTokens t, string text, GameTextStyle style) => ui.MeasureStyledText(text, style);
+
+    private static readonly UiNineSliceOptions Stretched = new() { Stretch = true };
+
+    /// <summary>The colour <paramref name="k"/> of the way from <paramref name="a"/> to <paramref name="b"/> (0 to 1).</summary>
+    public static Color Mix(Color a, Color b, float k)
+    {
+        byte L(byte x, byte y) => (byte)Math.Clamp(MathF.Round(x + (y - x) * k), 0, 255);
+        return new Color(L(a.R, b.R), L(a.G, b.G), L(a.B, b.B), L(a.A, b.A));
+    }
+
+    /// <summary>An outlined diamond <paramref name="size"/> pixels tall centred on (cx, cy): the game's diamond in
+    /// <paramref name="edge"/>, a smaller one inside in what is behind it (<paramref name="ground"/>, then <paramref name="over"/>
+    /// as a row's highlight lies over it); a square where the art is not loaded (as the Keys page's shared-binding mark).</summary>
+    public static void DiamondOutline(UiDraw ui, float cx, float cy, float size, Color edge, Color ground, float s, Color? over = null)
+    {
+        Diamond(ui, cx, cy, size, edge);
+        Diamond(ui, cx, cy, size - 3 * s, ground);
+        if (over is { } o) Diamond(ui, cx, cy, size - 3 * s, o);
+    }
+
+    private static void Diamond(UiDraw ui, float cx, float cy, float size, Color fill)
+    {
+        var art = UiGameLook.Art(UiArt.Diamond);
+        var h = size / 2;
+        if (art is { State: UiArtState.Ready } && ui.NineSlice(art, cx - h, cy - h, cx + h, cy + h, fill, UiLayer.Window, Stretched)) return;
+        var q = h * 0.72f;
+        ui.DrawRect(UiLayer.Window, cx - q, cy - q, cx + q, cy + q, fill);
+    }
 
     /// <summary>A panel's whole inside as one region laid out by hand (its scroll range cannot then spill into the panel's own
     /// scroll bar): at the cursor, the space left. <paramref name="scroll"/>: it scrolls when what it holds is taller. Call

@@ -57,29 +57,29 @@ public sealed class ImGuiFlagsTests
     [Fact]
     public void Kiln_uis_window_table_tree_and_input_flags_are_the_headers()
     {
-        Assert.Equal(H("ImGuiWindowFlags_NoTitleBar"), ImGuiFlags.NoTitleBar);
-        Assert.Equal(H("ImGuiWindowFlags_NoResize"), ImGuiFlags.NoResize);
-        Assert.Equal(H("ImGuiWindowFlags_NoMove"), ImGuiFlags.NoMove);
-        Assert.Equal(H("ImGuiWindowFlags_NoScrollbar"), ImGuiFlags.NoScrollbar);
-        Assert.Equal(H("ImGuiWindowFlags_NoScrollWithMouse"), ImGuiFlags.NoScrollWithMouse);
-        Assert.Equal(H("ImGuiWindowFlags_NoCollapse"), ImGuiFlags.NoCollapse);
-        Assert.Equal(H("ImGuiWindowFlags_AlwaysAutoResize"), ImGuiFlags.AlwaysAutoResize);
-        Assert.Equal(H("ImGuiWindowFlags_NoBackground"), ImGuiFlags.NoBackground);
-        Assert.Equal(H("ImGuiWindowFlags_NoSavedSettings"), ImGuiFlags.NoSavedSettings);
-        Assert.Equal(H("ImGuiWindowFlags_NoMouseInputs"), ImGuiFlags.NoMouseInputs);
-        Assert.Equal(H("ImGuiWindowFlags_NoFocusOnAppearing"), ImGuiFlags.NoFocusOnAppearing);
-        Assert.Equal(H("ImGuiWindowFlags_NoBringToFrontOnFocus"), ImGuiFlags.NoBringToFrontOnFocus);
-        Assert.Equal(H("ImGuiWindowFlags_AlwaysVerticalScrollbar"), ImGuiFlags.AlwaysVerticalScrollbar);
-        Assert.Equal(H("ImGuiWindowFlags_NoNavInputs"), ImGuiFlags.NoNavInputs);
-        Assert.Equal(H("ImGuiWindowFlags_NoNavFocus"), ImGuiFlags.NoNavFocus);
-        Assert.Equal(H("ImGuiWindowFlags_UnsavedDocument"), ImGuiFlags.UnsavedDocument);
-        Assert.Equal(H("ImGuiWindowFlags_NoNav"), ImGuiFlags.NoNav);
-        Assert.Equal(H("ImGuiWindowFlags_NoInputs"), ImGuiFlags.NoInputs);
-        Assert.Equal(H("ImGuiTableFlags_Resizable"), ImGuiFlags.TableResizable);
-        Assert.Equal(H("ImGuiTableFlags_RowBg"), ImGuiFlags.TableRowBg);
-        Assert.Equal(H("ImGuiTableFlags_BordersInnerH"), ImGuiFlags.TableBordersInnerH);
-        Assert.Equal(H("ImGuiTreeNodeFlags_DefaultOpen"), ImGuiFlags.TreeDefaultOpen);
-        Assert.Equal(H("ImGuiInputTextFlags_ReadOnly"), ImGuiFlags.InputReadOnly);
+        Assert.Equal(ImGuiFlags.NoTitleBar, H("ImGuiWindowFlags_NoTitleBar"));
+        Assert.Equal(ImGuiFlags.NoResize, H("ImGuiWindowFlags_NoResize"));
+        Assert.Equal(ImGuiFlags.NoMove, H("ImGuiWindowFlags_NoMove"));
+        Assert.Equal(ImGuiFlags.NoScrollbar, H("ImGuiWindowFlags_NoScrollbar"));
+        Assert.Equal(ImGuiFlags.NoScrollWithMouse, H("ImGuiWindowFlags_NoScrollWithMouse"));
+        Assert.Equal(ImGuiFlags.NoCollapse, H("ImGuiWindowFlags_NoCollapse"));
+        Assert.Equal(ImGuiFlags.AlwaysAutoResize, H("ImGuiWindowFlags_AlwaysAutoResize"));
+        Assert.Equal(ImGuiFlags.NoBackground, H("ImGuiWindowFlags_NoBackground"));
+        Assert.Equal(ImGuiFlags.NoSavedSettings, H("ImGuiWindowFlags_NoSavedSettings"));
+        Assert.Equal(ImGuiFlags.NoMouseInputs, H("ImGuiWindowFlags_NoMouseInputs"));
+        Assert.Equal(ImGuiFlags.NoFocusOnAppearing, H("ImGuiWindowFlags_NoFocusOnAppearing"));
+        Assert.Equal(ImGuiFlags.NoBringToFrontOnFocus, H("ImGuiWindowFlags_NoBringToFrontOnFocus"));
+        Assert.Equal(ImGuiFlags.AlwaysVerticalScrollbar, H("ImGuiWindowFlags_AlwaysVerticalScrollbar"));
+        Assert.Equal(ImGuiFlags.NoNavInputs, H("ImGuiWindowFlags_NoNavInputs"));
+        Assert.Equal(ImGuiFlags.NoNavFocus, H("ImGuiWindowFlags_NoNavFocus"));
+        Assert.Equal(ImGuiFlags.UnsavedDocument, H("ImGuiWindowFlags_UnsavedDocument"));
+        Assert.Equal(ImGuiFlags.NoNav, H("ImGuiWindowFlags_NoNav"));
+        Assert.Equal(ImGuiFlags.NoInputs, H("ImGuiWindowFlags_NoInputs"));
+        Assert.Equal(ImGuiFlags.TableResizable, H("ImGuiTableFlags_Resizable"));
+        Assert.Equal(ImGuiFlags.TableRowBg, H("ImGuiTableFlags_RowBg"));
+        Assert.Equal(ImGuiFlags.TableBordersInnerH, H("ImGuiTableFlags_BordersInnerH"));
+        Assert.Equal(ImGuiFlags.TreeDefaultOpen, H("ImGuiTreeNodeFlags_DefaultOpen"));
+        Assert.Equal(ImGuiFlags.InputReadOnly, H("ImGuiInputTextFlags_ReadOnly"));
         // the old numbers are what they are now: no Kiln window asks for the unsaved bullet or an unused bit
         Assert.Equal(0u, ImGuiFlags.NoInputs & (H("ImGuiWindowFlags_UnsavedDocument") | (1u << 19)));
         // kiln_ui.h's KILN_UI_WINDOW_NO_INPUTS (static_assert'ed against ImGui in draw_slots.h) is the same value
@@ -91,20 +91,20 @@ public sealed class ImGuiFlagsTests
     [Fact]
     public void The_public_flag_enums_are_imguis_values()
     {
-        Assert.Equal(H("ImGuiChildFlags_Borders"), (uint)UiChildFlags.Border);
-        Assert.Equal(H("ImGuiChildFlags_AlwaysUseWindowPadding"), (uint)UiChildFlags.Padding);
-        Assert.Equal(H("ImGuiChildFlags_AutoResizeY"), (uint)UiChildFlags.AutoHeight);
-        Assert.Equal(H("ImGuiChildFlags_FrameStyle"), (uint)UiChildFlags.FrameStyle);
-        Assert.Equal(H("ImGuiChildFlags_NavFlattened"), (uint)UiChildFlags.NavFlattened);
-        Assert.Equal(H("ImGuiWindowFlags_NoScrollbar"), (uint)UiWindowFlags.NoScrollbar);
-        Assert.Equal(H("ImGuiWindowFlags_NoScrollWithMouse"), (uint)UiWindowFlags.NoScrollWithMouse);
-        Assert.Equal(H("ImGuiWindowFlags_NoBackground"), (uint)UiWindowFlags.NoBackground);
-        Assert.Equal(H("ImGuiWindowFlags_AlwaysVerticalScrollbar"), (uint)UiWindowFlags.AlwaysVerticalScrollbar);
-        Assert.Equal(H("ImGuiSelectableFlags_SpanAllColumns"), (uint)UiSelectableFlags.SpanAllColumns);
-        Assert.Equal(H("ImGuiSelectableFlags_AllowDoubleClick"), (uint)UiSelectableFlags.AllowDoubleClick);
-        Assert.Equal(H("ImGuiSelectableFlags_Disabled"), (uint)UiSelectableFlags.Disabled);
-        Assert.Equal(H("ImGuiSelectableFlags_AllowOverlap"), (uint)UiSelectableFlags.AllowOverlap);
-        Assert.Equal(H("ImGuiSelectableFlags_Highlight"), (uint)UiSelectableFlags.Highlight);
+        Assert.Equal((uint)UiChildFlags.Border, H("ImGuiChildFlags_Borders"));
+        Assert.Equal((uint)UiChildFlags.Padding, H("ImGuiChildFlags_AlwaysUseWindowPadding"));
+        Assert.Equal((uint)UiChildFlags.AutoHeight, H("ImGuiChildFlags_AutoResizeY"));
+        Assert.Equal((uint)UiChildFlags.FrameStyle, H("ImGuiChildFlags_FrameStyle"));
+        Assert.Equal((uint)UiChildFlags.NavFlattened, H("ImGuiChildFlags_NavFlattened"));
+        Assert.Equal((uint)UiWindowFlags.NoScrollbar, H("ImGuiWindowFlags_NoScrollbar"));
+        Assert.Equal((uint)UiWindowFlags.NoScrollWithMouse, H("ImGuiWindowFlags_NoScrollWithMouse"));
+        Assert.Equal((uint)UiWindowFlags.NoBackground, H("ImGuiWindowFlags_NoBackground"));
+        Assert.Equal((uint)UiWindowFlags.AlwaysVerticalScrollbar, H("ImGuiWindowFlags_AlwaysVerticalScrollbar"));
+        Assert.Equal((uint)UiSelectableFlags.SpanAllColumns, H("ImGuiSelectableFlags_SpanAllColumns"));
+        Assert.Equal((uint)UiSelectableFlags.AllowDoubleClick, H("ImGuiSelectableFlags_AllowDoubleClick"));
+        Assert.Equal((uint)UiSelectableFlags.Disabled, H("ImGuiSelectableFlags_Disabled"));
+        Assert.Equal((uint)UiSelectableFlags.AllowOverlap, H("ImGuiSelectableFlags_AllowOverlap"));
+        Assert.Equal((uint)UiSelectableFlags.Highlight, H("ImGuiSelectableFlags_Highlight"));
         // every member is covered above (a new one needs its line here)
         Assert.Equal(6, Enum.GetValues<UiChildFlags>().Length);
         Assert.Equal(5, Enum.GetValues<UiWindowFlags>().Length);

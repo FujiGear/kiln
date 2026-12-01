@@ -418,8 +418,8 @@ internal static unsafe class UiEngine
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
-        // motion included), so it asks for the backdrop over the game page too
-        UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && (host != MenuHost.None || KilnShell.Visible)));
+        // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
+        UiBackdrop.Frame(WantsBackdrop(host, KilnShell.Usable(ui) && KilnShell.AsksBackdrop(host, page, KilnShell.Visible)));
         ShroudlinkMenu.BeginFrame();
         var menuCompleted = false;
         try

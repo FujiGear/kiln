@@ -17,7 +17,7 @@ Two scores per region (plates.json says which rectangles, and the limits):
 A region is judged against its limits only when its scene drew it with existing code; a region the scene marked "not
 implemented" is reported with its scores as a baseline and never fails, but the report says how many regions were not
 gated, and --require OWNER makes a region of that owner that is not implemented a failure (on the plates being run; a
-plate without a region of that owner requires nothing of it). A region plates.json marks
+plate without a region of that owner requires nothing of it; an owner no region of plates.json has fails). A region plates.json marks
 "accept": "<reason>" (a known, decided difference from the plate) is reported as ACCEPTED with its scores and the reason:
 never a pass, never a failure, counted on its own in the result line; --require counts it as implemented.
 "accept_placeholders": "<reason>" does the same only in a run with the placeholders (no game data): a difference the
@@ -435,12 +435,16 @@ def main():
     failing = [f"{r['id']}:{x['name']}" for r in results for x in r["regions"] if x["verdict"] == "FAIL"]
     failing += [f"{r['id']}:{'scene failed' if r['state'] == 'failed' else r['state']}" for r in results if r["state"] not in DRAWN]
     # --require OWNER: every region OF that owner on the plates being run is implemented (judged) or accepted; plates without
-    # one of its regions have nothing to require (one run over all plates passes every lane's owner)
+    # one of its regions have nothing to require (one run over all plates passes every lane's owner). An owner no region of
+    # plates.json has at all (a typo, "c1" for "C1", or an owner renamed or removed there) fails: it would require nothing
+    # anywhere, and the run would read as that lane's pass
     required = {o.strip() for o in ",".join(a.require).split(",") if o.strip()}
     unowned = []
     for owner in sorted(required):
         mine = [(r["id"], x) for r in results for x in r["regions"] if x["owner"] == owner]
-        if not any(reg.get("owner") == owner for p in plates for reg in p["regions"]):
+        if not any(reg.get("owner") == owner for p in cfg["plates"] for reg in p["regions"]):
+            failing.append(f"--require {owner}: no region of plates.json has this owner")
+        elif not any(reg.get("owner") == owner for p in plates for reg in p["regions"]):
             unowned.append(owner)
         failing += [f"{pid}:{x['name']} not implemented (--require {owner})" for pid, x in mine if x["verdict"] == "not implemented"]
     report(results, a.renders, failing)

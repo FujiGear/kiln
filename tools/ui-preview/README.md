@@ -75,7 +75,8 @@ tools/ui-preview/gate.sh --plate 13                           # one plate (its i
 tools/ui-preview/gate.sh --no-game                            # the placeholders even when the game is installed
 tools/ui-preview/gate.sh --report-only                        # exit 0 even when a region is over its limit
 tools/ui-preview/gate.sh --require C2                         # a C2 region the scene leaves not implemented fails too (plates
-                                                              # without a C2 region require nothing: one run can name every lane)
+                                                              # without a C2 region require nothing: one run can name every lane;
+                                                              # an owner no region of plates.json has, a typo, fails)
 tools/ui-preview/gate.sh --branch dev32/ui-b1                 # another branch, untouched: a temporary worktree of it
 tools/ui-preview/gate.sh --branch dev32/ui-b1 --branch dev32/ui-b2   # ... or a merge of several (and the gate)
 tools/ui-preview/gate.sh --plate 12 --glyphs playstation      # the input the widgets see (default: plates.json's per plate)

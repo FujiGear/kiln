@@ -77,10 +77,10 @@ work under the same API.
 
 ## The backdrop (since 0.2.0-dev.32.2)
 The world behind Kiln's menu and windows, calmed like behind the game's own tabbed menus (backpack, crafting, map). Kiln.Ui asks for it
-while Kiln's menu is open over the game (the pause menu's **Mods**, the menu key in a world), a Kiln screen that dims its background
-(`UiScreenOptions.DimBackground`, on by default) or a Kiln window that takes input (`UiWindowOptions.Interactive`, on by default) is open.
-The Kiln page inside the game's main menu has none (the game draws its own background there), nor do HUD lines, toasts and windows that
-take no input. Windows and screens of a mod made for an older mod API than 0.2.35 never ask (a published mod cannot opt out, so they
+while Kiln's menu is open (the pause menu's **Mods**, the menu key in a world, and the main menu's **Mods**: the menu is full-screen
+for every way in, so the main menu's scene is calmed too, except while the game's error popup is over it), a Kiln screen that dims its
+background (`UiScreenOptions.DimBackground`, on by default) or a Kiln window that takes input (`UiWindowOptions.Interactive`, on by
+default) is open. HUD lines, toasts and windows that take no input have none. Windows and screens of a mod made for an older mod API than 0.2.35 never ask (a published mod cannot opt out, so they
 show the world as they always did); a window can opt out, and Kiln's own windows over a game screen (the map's menu, item details) and
 its developer tools do. Kiln.Ui: `UiBackdrop.cs`; [ui.md](../ui.md#the-world-behind-since-020-dev322).
 

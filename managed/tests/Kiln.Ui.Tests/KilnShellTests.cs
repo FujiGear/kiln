@@ -658,4 +658,20 @@ public sealed class PageHiddenTests : IDisposable
         KilnShell.Showing(null);
         Assert.Equal((1, 1), (settings.Hidden, mods.Hidden));
     }
+
+    [Fact]
+    public void TheClosingMotionDoesNotShowThePageAgain()
+    {
+        var settings = new Counting(ShellSection.Settings);
+        var mods = new Counting(ShellSection.Mods);
+        KilnShell.Drawing(settings, interactive: true);   // open on Settings
+        KilnShell.Showing(null);                          // closed (CloseNow): told once
+        Assert.Equal(1, settings.Hidden);
+        KilnShell.Drawing(settings, interactive: false);  // the closing motion draws it a few frames more
+        KilnShell.Drawing(settings, interactive: false);
+        KilnShell.Drawing(mods, interactive: true);       // opened again, on Mods: Settings was not shown since
+        Assert.Equal(1, settings.Hidden);
+        KilnShell.Showing(null);                          // closed, or turned off
+        Assert.Equal((1, 1), (settings.Hidden, mods.Hidden));
+    }
 }

@@ -127,14 +127,15 @@ internal static partial class KilnShell
     // lane C5: the confirmation drawn inside the shell (PLAN.md 5.2)
     static partial void ShellModal(ref IShellModal? modal);
 
-    // ---- integration seams (nothing implements them on this branch) ----
-    // Lane backdrop's UiBackdrop.FlatDim: true when kiln.screen draws no backdrop this frame and the shell dims the world itself.
+    // ---- integration seams ----
+    // Lane backdrop's UiBackdrop.FlatDim: true when kiln.screen draws no backdrop this frame and the shell dims the world itself
+    // (KilnShell.Backdrop.cs).
     static partial void BackdropFlat(ref bool flat);
-    // The world's name for the header (the Server page's lane may know it), or null.
+    // The world's name for the header (the Server page's, PageServer.cs), or null.
     static partial void WorldName(ref string? name);
-    // Ui.Confirm's game dialog (lane C5, UiConfirm.cs; PLAN.md 5.2: the shell does not open over it): hold = true while a
-    // question shows or waits there; the shell stays closed, the input goes back to the game, and kiln.ui's menu opens again
-    // right after the answer (the open is not dropped).
+    // Ui.Confirm's game dialog (UiConfirm.cs with lane C5's routing patch; PLAN.md 5.2: the shell does not open over it):
+    // hold = true while a question shows or waits there; the shell stays closed, the input goes back to the game, and kiln.ui's
+    // menu opens again right after the answer (the open is not dropped).
     static partial void GameDialogHolds(MenuHost host, ref bool hold);
 
     /// <summary>The game's confirmation dialog keeps the shell from opening this frame (<see cref="GameDialogHolds"/>).</summary>
@@ -176,7 +177,6 @@ internal static partial class KilnShell
     private static bool _gameDialog, _backMuted;
     private static bool _modalSaid;  // a throwing confirmation was logged
     private static MenuHost _lastHost = MenuHost.Standalone;
-    private static string _glyphs = "xbox";
     private static uint _padHeld;
     private static (float X, float Y)? _pointerWas;
     private static int _railHover = -1, _railFocus = -1;
@@ -544,7 +544,6 @@ internal static partial class KilnShell
         if (ui.ButtonHeld(UiMouseButton.Left) || ui.ButtonHeld(UiMouseButton.Right)) mouse = true;
         ShellDevice? reported = input.Live ? input.Device == UiInputDevice.Gamepad ? ShellDevice.Gamepad : ShellDevice.Keyboard : null;
         Devices.Observe(pad, keys || mouse, reported);
-        _glyphs = GlyphField(input.Glyphs);
         if (pad || keys) _navVisible = true;
         else if (mouse) _navVisible = false;
     }
@@ -624,7 +623,7 @@ internal static partial class KilnShell
         var s = L.Scale;
         var section = Nav.Section;
         var page = PageFor(section);
-        Showing(page);  // the page shown last frame is not this one: it is told first
+        Drawing(page, interactive);  // the page shown last frame is not this one: it is told first
         // a confirmation up as the frame starts traps the keys: the page behind it reads no letters (and no section keys or
         // Back: Input), and is told so for the controller buttons it reads itself
         var trapped = ActiveModal() is not null;
@@ -688,6 +687,15 @@ internal static partial class KilnShell
     internal static void Showing(IKilnPage? page)
     {
         if (!ReferenceEquals(page, _shown)) HideShown(page);
+    }
+
+    /// <summary>Body draws <paramref name="page"/> this frame: it is the page shown while the shell is open
+    /// (<paramref name="interactive"/>). The closing motion draws it once more after CloseNow told it Hidden: those frames
+    /// do not show it again, or it would be told a second time when the shell next opens on another section, or turns off,
+    /// without having been shown in between.</summary>
+    internal static void Drawing(IKilnPage page, bool interactive)
+    {
+        if (interactive) Showing(page);
     }
 
     private static void HideShown(IKilnPage? next)
@@ -1243,156 +1251,19 @@ internal static partial class KilnShell
         var words = new ShellHintWords(KilnText.T("shell.hints.sections"), KilnText.T("shell.hints.move"), KilnText.T("shell.hints.choose"),
             KilnText.T("shell.hints.back"));
         var bar = Bar;
-        ShellHints.ComposeInto(bar, Devices.Device, PageHints, words, modal);  // the same lists every frame
-        bool back = false, step = false;
-        if (UiWidgets.Available)
-        {
-            // kiln.ui.widgets' hint bar, right-aligned in the bar's free part: the last device's key caps or glyphs
-            ShellHints.ToWidgetsInto(bar, WidgetHints, WidgetOwners);
-            ui.PlaceNextWidget(L.Inset + 360 * s, y0, w - L.Inset, y1);
-            var hit = ui.HintBar(WidgetHints);
-            if (interactive && hit >= 0 && hit < WidgetOwners.Count && WidgetOwners[hit] is var k && k >= 0)
-            {
-                back = bar[k].Action == ShellHintAction.Back;
-                step = bar[k].With == ShellHintAction.Next;
-            }
-            return (back, step);
-        }
-        // until kiln.ui.widgets is here: the same bar drawn by the shell.
-        // TODO(integration): lane B2's hint_bar (dev32/ui-b2 04f32511) does this layout, the Sections pair, the "+" caps and
-        // the arrow caps itself; once it is in the tree this fallback (Hint, HintWidth, Keycap, Glyph) is a duplicate and goes.
-        var x = w - L.Inset;
-        for (var i = bar.Count - 1; i >= 0; i--)
-        {
-            var h = bar[i];
-            var width = HintWidth(ui, h, s);
-            x -= width;
-            var clicked = Hint(ui, h, x, cy, s, interactive && (h.Action == ShellHintAction.Back || h.With == ShellHintAction.Next));
-            if (clicked && h.Action == ShellHintAction.Back) back = true;
-            if (clicked && h.With == ShellHintAction.Next) step = true;
-            x -= 26 * s;
-        }
-        return (back, step);
+        // the same lists every frame; Sections dims while a question is up or the page holds the keys (a text field, a key
+        // capture: Q / E and LB / RB are its own then, ShellKeys.Steps)
+        ShellHints.ComposeInto(bar, Devices.Device, PageHints, words, modal, held: Ctx.HoldsKeys);
+        // kiln.ui.widgets' hint bar, right-aligned in the bar's free part: the last device's key caps or glyphs (it ships in
+        // kiln-ui.dll beside kiln.ui.theme, which the shell needs: Usable)
+        ShellHints.ToWidgetsInto(bar, WidgetHints, WidgetOwners);
+        ui.PlaceNextWidget(L.Inset + 360 * s, y0, w - L.Inset, y1);
+        var hit = ui.HintBar(WidgetHints);
+        if (!interactive || hit < 0 || hit >= WidgetOwners.Count || WidgetOwners[hit] is not (var k and >= 0)) return (false, false);
+        return (bar[k].Action == ShellHintAction.Back, bar[k].With == ShellHintAction.Next);
     }
 
     private static readonly List<ShellHint> Bar = [];
     private static readonly List<UiHint> WidgetHints = [];
     private static readonly List<int> WidgetOwners = [];
-
-    private static bool Pad => Devices.Device == ShellDevice.Gamepad;
-
-    private static float HintWidth(UiDraw ui, in ShellHint h, float s)
-    {
-        float glyphs;
-        if (Pad) glyphs = (h.With is null ? 38 : 38 * 2 + 3) * s;
-        else
-        {
-            glyphs = 0;
-            var caps = h.Caps;
-            foreach (var cap in caps) glyphs += CapWidth(ui, cap, s);
-            glyphs += Math.Max(0, caps.Length - 1) * 3 * s;
-        }
-        return glyphs + 8 * s + ui.MeasureStyledText(h.Label, GameTextStyle.UiControl, 21).Width;
-    }
-
-    private static float CapWidth(UiDraw ui, string cap, float s) =>
-        Math.Max(27 * s, ui.MeasureStyledText(cap, GameTextStyle.UiKeycap).Width + 12 * s);
-
-    // One hint at x (its left edge), centred on cy; a click target when `clickable`. True when clicked.
-    private static bool Hint(UiDraw ui, in ShellHint h, float x, float cy, float s, bool clickable)
-    {
-        var x0 = x;
-        var ink = h.Disabled ? 0.48f : 1f;
-        if (Pad)
-        {
-            Glyph(ui, h.Action, x, cy, s, ink);
-            x += 38 * s;
-            if (h.With is { } with)
-            {
-                x += 3 * s;
-                Glyph(ui, with, x, cy, s, ink);
-                x += 38 * s;
-            }
-        }
-        else
-        {
-            var caps = h.Caps;
-            for (var i = 0; i < caps.Length; i++)
-            {
-                if (i > 0) x += 3 * s;
-                x += Keycap(ui, caps[i], x, cy, s, ink);
-            }
-        }
-        x += 8 * s;
-        var (lw, lh) = ui.MeasureStyledText(h.Label, GameTextStyle.UiControl, 21);
-        Text(ui, x, cy - lh / 2, h.Label, GameTextStyle.UiControl, 21, h.Disabled ? UiToken.Muted : UiToken.Ink);
-        if (!clickable) return false;
-        var c = ui.Cursor;
-        ui.SetCursor(x0 - 6 * s - c.WindowX, cy - 22 * s - c.WindowY);
-        var clear = Color.Black.WithAlpha(0);
-        using (ui.PushColor(UiColorSlot.Header, clear))
-        using (ui.PushColor(UiColorSlot.HeaderHovered, C(UiToken.Hover, 0.6f)))
-        using (ui.PushColor(UiColorSlot.HeaderActive, C(UiToken.Selected, 0.6f)))
-            return ui.Selectable("##kiln.shell.hint." + (uint)h.Action, false, x + lw - x0 + 12 * s, 44 * s, UiSelectableFlags.AllowOverlap);
-    }
-
-    // A keyboard key cap: the cream cap with its darker lower edge (style.css kbd). Returns its width.
-    private static float Keycap(UiDraw ui, string cap, float x, float cy, float s, float ink)
-    {
-        var w = CapWidth(ui, cap, s);
-        float h = 23 * s, y = cy - h / 2, rad = _t.Metric(UiMetric.KeycapRadius) * s;
-        ui.DrawRect(UiLayer.Window, x, y, x + w, y + h, C(UiToken.KeycapShade, ink), rad);
-        ui.DrawRect(UiLayer.Window, x, y, x + w, y + h - 2 * s, C(UiToken.Keycap, ink), rad);
-        if (cap is "\u2191" or "\u2193")
-        {
-            // the game's font has no arrows: the game's triangle mask, pointing up or down, in the legend's ink
-            var tri = UiGameLook.Art(UiArt.Triangle);
-            float a = 9 * s, ax = x + (w - a) / 2, ay = y + (h - 2 * s - a) / 2;
-            if (tri is { State: UiArtState.Ready } &&
-                ui.NineSlice(tri, ax, ay, ax + a, ay + a, C(UiToken.KeycapInk, ink), UiLayer.Window, cap == "\u2193" ? FlippedY : Stretched))
-                return w;
-            var up = cap == "\u2191";  // flat: a stepped triangle of three bars
-            for (var i = 0; i < 3; i++)
-            {
-                var row = up ? i : 2 - i;
-                float half = (1 + row) * 1.5f * s, by = ay + i * 3 * s;
-                ui.DrawRect(UiLayer.Window, x + w / 2 - half, by, x + w / 2 + half, by + 3 * s, C(UiToken.KeycapInk, ink));
-            }
-            return w;
-        }
-        var (tw, th) = ui.MeasureStyledText(cap, GameTextStyle.UiKeycap);
-        Text(ui, x + (w - tw) / 2, y + (h - 2 * s - th) / 2, cap, GameTextStyle.UiKeycap);
-        return w;
-    }
-
-    private static readonly UiNineSliceOptions FlippedY = new() { Stretch = true, FlipY = true };
-
-    // A controller glyph from the game's own input art for the family in use; a key cap with its letters where it is missing.
-    private static void Glyph(UiDraw ui, ShellHintAction a, float x, float cy, float s, float ink)
-    {
-        var field = a switch
-        {
-            ShellHintAction.Confirm => "faceBottom",
-            ShellHintAction.Back => "faceRight",
-            ShellHintAction.Alt => "faceLeft",
-            ShellHintAction.Search => "faceTop",
-            ShellHintAction.Prev => "shoulderLeftUpper",
-            ShellHintAction.Next => "shoulderRightUpper",
-            ShellHintAction.Move => "dpad",
-            ShellHintAction.Scroll => "rightStick",
-            _ => null,
-        };
-        var size = 38 * s;
-        if (field is not null && UiGameLook.ArtAt("inputAssets.gamepadButtons." + _glyphs + "." + field) is { State: UiArtState.Ready } art &&
-            ui.NineSlice(art, x, cy - size / 2, x + size, cy + size / 2, Color.White.WithAlpha((byte)(255 * ink * _alpha)), UiLayer.Window, Stretched))
-            return;
-        var legend = a switch
-        {
-            ShellHintAction.Confirm => "A", ShellHintAction.Back => "B", ShellHintAction.Alt => "X", ShellHintAction.Search => "Y",
-            ShellHintAction.Prev => "LB", ShellHintAction.Next => "RB", ShellHintAction.Lt => "LT", ShellHintAction.Rt => "RT",
-            ShellHintAction.Move => "+", ShellHintAction.Scroll => "R", ShellHintAction.Menu => "≡", _ => "□",
-        };
-        var w = CapWidth(ui, legend, s);
-        Keycap(ui, legend, x + (size - w) / 2, cy, s, ink);
-    }
 }
