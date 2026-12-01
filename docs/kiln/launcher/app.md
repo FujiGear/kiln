@@ -687,7 +687,9 @@ earlier lines.
 - *A launcher that is closing* drops its presence at its exit, a moment before the system lets its lock go: for that
   moment Windows and macOS name no holder and Linux names an older launcher. The screen keeps showing the launcher it
   named for up to one more retry (`HOLD_GONE_MS`, 4.5 s) and only then says "Kiln cannot tell which program it is" (or
-  "older launcher"); a holder that is unnamed from the start shows at once.
+  "older launcher"); a holder that is unnamed from the start shows at once. Likewise right after Close it or End it
+  came to "closed": a retry that still finds the folder in use shows no error line, the screen leaves its "closing" step
+  and the next quiet retry goes on.
 
 **The process's data folder (`src-tauri/src/folder.rs`):** found once, the first time anything asks, and kept until
 the process ends. `state::dirs()` refuses while it is held: a broken pointer (the crate's `data_folder` error), another

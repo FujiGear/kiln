@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 const TITLE = /Kiln Launcher( 0\.2\.0-dev\.32\.7)? is already running/;
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock.calls());
 const dialog = (page: Page) => page.getByRole("dialog", { name: TITLE });
+type Mock = { planCommand: (cmd: string, plan: unknown) => void; openGate: (name: string) => void };
 /** A press of the controller as the native reader sends it (src/deck/input.ts). */
 async function pad(page: Page, button: string) {
   for (const pressed of [true, false]) await page.evaluate(([b, p]) => (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock
@@ -69,6 +70,24 @@ test("when the other launcher closes by itself, this one goes on without a click
   await page.evaluate(() => (window as unknown as { __kilnMock: { peerLeaves: () => void } }).__kilnMock.peerLeaves());
   await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
   expect(await calls(page)).not.toContain("launcher_peer_close");
+});
+
+test("a launcher that said it closed and still holds the folder for a moment: no error, the start goes on by itself", async ({ page }) => {
+  await page.goto("/?peer=new#/settings/mods");
+  // Windows and macOS: its presence goes at its exit, a moment before its lock; the first retry still finds it held
+  await page.evaluate(() => (window as unknown as { __kilnMock: Mock }).__kilnMock.planCommand("launcher_peer_close", { gate: "closed" }));
+  await dialog(page).getByRole("button", { name: "Close it and continue" }).click();
+  await expect(dialog(page)).toContainText("Asking the other launcher to close");
+  await page.evaluate(() => {
+    const m = (window as unknown as { __kilnMock: Mock }).__kilnMock;
+    m.planCommand("launcher_peer_retry", { error: { code: "busy", message: "Another Kiln Launcher uses the data folder. Close it to go on." } });
+    m.openGate("closed");
+  });
+  await expect.poll(async () => (await calls(page)).filter((c) => c === "launcher_peer_retry").length).toBeGreaterThan(0);
+  // not left on "closing" (only Quit, no quiet retries): the next quiet retry goes on, without a click
+  await expect(dialog(page)).not.toContainText("Asking the other launcher to close");
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  await expect(dialog(page)).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("focus follows the step, on a choice that changes nothing for the other launcher, from the keyboard alone", async ({ page }) => {

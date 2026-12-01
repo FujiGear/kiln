@@ -165,13 +165,20 @@ export function AlreadyRunning({ status, refresh }: { status: api.SnapshotStartu
     if (key === "cannotEnd") { setError(null); setStep("cannotEnd"); } else { setError(key); setStep("ask"); }
     refresh();
   };
-  const goOn = async () => {
+  // `closed`: right after Close it or End it came to "closed". The step leaves "closing"/"ending" whatever the answer
+  // (left there, the screen had only Quit and its quiet retries stopped), and "still in use" is no error then: a launcher
+  // lets its lock go a moment after its presence (Windows, macOS), and the next quiet retry goes on.
+  const goOn = async (closed = false) => {
     try { await api.launcherPeerRetry(); setError(null); setStep("ask"); }
-    catch (e) { setError(peerErrorKey("retry", e)); }
+    catch (e) {
+      const key = peerErrorKey("retry", e);
+      if (!closed) setError(key);
+      else { setError(key === "shell.alreadyRunning.errStillHeld" ? null : key); setStep("ask"); }
+    }
     refresh();
   };
   const after = async (r: api.LauncherPeerClosed) => {
-    if (r === "closed") return goOn();
+    if (r === "closed") return goOn(true);
     if (r === "noAnswer") return setStep(target?.canEnd ? "confirmEnd" : "cannotEnd");
     setStep("stillRunning");
   };
