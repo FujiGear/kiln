@@ -503,8 +503,11 @@ and generated files are out of scope. It flags displacements (`p + 0x104`, `info
 `rd<uint32_t>(info, 0x674)`, `.add(0xa0)`), layout constants and game-struct size checks (`kDynamicAggroSize = 0xb20`,
 `static_assert(sizeof(WorldTransform) == 56)`), enum numbers next to a game enum's name (the names come from the
 reflection dumps in `sigdb/types/`; an enum body or a constant list over several lines counts by its first line and the
-comment above it), SHA-256s, link stamps and Steam build ids in code, and byte patterns: four or more byte literals in a
-row, or a pattern string like `"48 8B ?? 05"`. Comments and message strings are not scanned. `python3 -I tools/gate/game_values.py --list` shows every hit and its standing; `--json <file>` writes them.
+comment above it, and a block of constants with no blank line between them by the comments above all of them),
+SHA-256s, link stamps and Steam build ids in code, and byte patterns: four or more byte literals in a row, or a pattern
+string like `"48 8B ?? 05"`. Comments and message strings are not scanned. Any hex constant counts as a layout value
+unless its name says it is a limit, version or magic number, or it has 8 or more digits (a hash): Kiln's own flags read
+better as `1u << n`, which counts only under a game enum's name. `python3 -I tools/gate/game_values.py --list` shows every hit and its standing; `--json <file>` writes them.
 
 A new value **fails the stage** (owner, 12-01). For an emergency hotfix, `KILN_GAME_VALUES_WARN=1 tools/check.sh` (or
 `game_values.py --warn`) prints the findings and passes; the next patch sources or exempts them.
