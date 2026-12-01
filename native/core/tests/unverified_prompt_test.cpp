@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// Host test of Kiln's question on a game build it has not verified (src/unverified_prompt.h, shown by boot.cpp
+// ask_unverified_build): the owner's question as written, then what No does to a modded world and where a backup is
+// (0.2.0-dev.32.8, idle-dataloss). Built and run by test-unverified-prompt.sh.
+#include "unverified_prompt.h"
+
+#include <cstdio>
+#include <string>
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) {
+        std::printf("FAIL  %s\n", what);
+        ++failures;
+    }
+}
+bool has(const std::string& text, const char* part) { return text.find(part) != std::string::npos; }
+}  // namespace
+
+int main() {
+    const std::string sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const std::string text = kiln::unverified_prompt_text(sha);
+    // the owner's question, intact and first (0.2.0-dev.32.6), naming the build by its first 8 hex digits
+    const std::string owner = "This game version is not verified by Kiln yet (build 01234567). Saves may not be safe and things may "
+                              "not work right. Continue with mods anyway?";
+    check(text.rfind(owner, 0) == 0, "the text starts with the owner's question, word for word");
+    check(!has(text, "89abcdef0123"), "only the first 8 hex digits of the build");
+    // what a No (a start without mods) does to a modded world, in the words the launcher uses too
+    check(has(text, "\n\nStarting without mods: blocks and items that mods added to a modded world are deleted when the game "
+                    "saves."),
+          "the loss sentence follows the question as its own paragraph");
+    // no backup can be made before the game's own question: only a launcher start makes one
+    check(has(text, "Only a start from Kiln's launcher backs up your saves first."), "where a backup comes from");
+    check(text.find('\r') == std::string::npos, "MessageBoxW breaks lines at \\n");
+    // a short or empty hash never throws
+    check(has(kiln::unverified_prompt_text("abc"), "(build abc)."), "a short hash as it is");
+    check(has(kiln::unverified_prompt_text(""), "(build )."), "an empty hash");
+    std::printf("unverified prompt: %d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}
