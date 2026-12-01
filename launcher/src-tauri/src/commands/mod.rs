@@ -44,6 +44,9 @@ pub type TaskId = String;
 pub const NAMES: &[&str] = &[
     "snapshot_status",
     "snapshot_continue",
+    "launcher_peer_show",
+    "launcher_peer_close",
+    "launcher_peer_retry",
     "app_info",
     "app_settings_get",
     "app_settings_set",

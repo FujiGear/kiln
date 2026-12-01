@@ -1053,6 +1053,11 @@ pub fn launcher_log(area: &str, msg: &str) {
     }
     match f.dirs() {
         Ok(d) => append_log(&d, &[line]),
+        Err(_) if let Some(d) = beside_another_launcher() => {
+            flush_early_log_to(&d);
+            append_log(&d, std::slice::from_ref(&line));
+            eprintln!("{line}");
+        }
         Err(_) => {
             // the folder is fine and only the beta copy's gate is not open yet: the line goes into the log later
             if f.held_error().is_none() && crate::snapshot::startup::refusal().is_some() {
@@ -1072,6 +1077,37 @@ pub fn flush_early_log() {
     let lines = std::mem::take(&mut *EARLY_LOG.lock().unwrap_or_else(|e| e.into_inner()));
     if let (false, Ok(d)) = (lines.is_empty(), crate::state::dirs()) {
         append_log(&d, &lines);
+    }
+}
+
+/// The data folder while this start waits for another launcher (crate::snapshot::startup, phase "elsewhere") and nothing
+/// else holds it: both launchers hold its lock shared, nothing moves or copies it, and the other launcher appends to the
+/// same launcher.log, so this start's lines go there at once. Up to 0.2.0-dev.32.6 they waited for a gate that never
+/// opened: a start that ended at that screen left no line at all.
+fn beside_another_launcher() -> Option<kiln_manage::paths::DataDirs> {
+    let f = crate::folder::current();
+    if crate::snapshot::startup::status().phase != "elsewhere" || f.held_error().is_some() {
+        return None;
+    }
+    if !f.lock().as_ref().is_some_and(|l| !l.is_exclusive()) {
+        return None;
+    }
+    f.located().ok().map(|l| l.dirs.clone())
+}
+
+/// The start's lines so far into launcher.log of the folder at `root`, while this start waits for another launcher
+/// ([`beside_another_launcher`]; nothing otherwise: they wait for the gate as before).
+pub fn flush_early_log_beside_another_launcher(root: &std::path::Path) {
+    let _writing = crate::state::writing();
+    if let Some(d) = beside_another_launcher().filter(|d| d.root == root) {
+        flush_early_log_to(&d);
+    }
+}
+
+fn flush_early_log_to(d: &kiln_manage::paths::DataDirs) {
+    let lines = std::mem::take(&mut *EARLY_LOG.lock().unwrap_or_else(|e| e.into_inner()));
+    if !lines.is_empty() {
+        append_log(d, &lines);
     }
 }
 

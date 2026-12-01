@@ -2637,7 +2637,7 @@ export const dataFolderRestart = () => call<null>("data_folder_restart");
 
 /** Every command name (the Rust side registers the same list; mock.ts answers or rejects each). */
 export const COMMANDS = [
-  "snapshot_status", "snapshot_continue",
+  "snapshot_status", "snapshot_continue", "launcher_peer_show", "launcher_peer_close", "launcher_peer_retry",
   "app_info", "app_settings_get", "app_settings_set", "app_open_path", "app_open_file", "app_open_url", "app_open_discord", "task_list", "task_get", "task_cancel",
   "game_list", "game_detect", "game_add", "game_remove", "game_status", "game_start_get", "game_start_set",
   "runtime_list", "runtime_import", "runtime_status", "runtime_install", "runtime_uninstall", "runtime_rollback", "runtime_classify",
@@ -2728,9 +2728,21 @@ export async function onKilnEvent<E extends KilnEventName>(name: E, handler: (pa
   return (await loadMock()).mockListen(name, handler as (payload: unknown) => void);
 }
 
-export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready"; reasons: string[]; canContinue?: boolean }
+/** Another Kiln Launcher that holds the data folder (kiln_manage::launcher_peers::Holder). `answers`: it takes Show it and
+ *  Close it requests (0.2.0-dev.32.7 on); `canEnd`: the system confirms it, so it may be ended after the player confirms. */
+export interface LauncherHolder { pid: number; version?: string | null; answers: boolean; canEnd: boolean }
+/** The start's gate. "elsewhere" (0.2.0-dev.32.7): another Kiln Launcher holds the data folder and this start waits for
+ *  it ("Kiln Launcher is already running", src/shell/AlreadyRunning.tsx). */
+export interface SnapshotStartup { phase: "preparing" | "blocked" | "ready" | "elsewhere"; reasons: string[]; canContinue?: boolean; holders?: LauncherHolder[] }
 export const snapshotStatus = () => call<SnapshotStartup>("snapshot_status");
 export const snapshotContinue = () => call<null>("snapshot_continue");
+/** Asks the other launcher to bring its window forward; true when it answered. */
+export const launcherPeerShow = (pid: number) => call<boolean>("launcher_peer_show", { pid });
+/** Asks the other launcher to close (`end`: ends it, after the player confirmed). */
+export type LauncherPeerClosed = "closed" | "noAnswer" | "stillRunning";
+export const launcherPeerClose = (pid: number, end: boolean) => call<LauncherPeerClosed>("launcher_peer_close", { pid, end });
+/** The start again, once the other launcher let the folder go. */
+export const launcherPeerRetry = () => call<null>("launcher_peer_retry");
 
 export interface ShroudlinkNotice { mods: string[]; addons: LibraryRef[] }
 export const shroudlinkNotice = (profile: Profile, gameId: GameId) => call<ShroudlinkNotice | null>("shroudlink_notice", { profile, gameId });
