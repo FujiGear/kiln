@@ -7,7 +7,7 @@
 //! A row counts when, compared with the baseline, it is off on the new build only, lowered (available -> pending),
 //! available with its reason gone or changed (digits and hex masked, as the gate masks FAIL lines), or missing. Such a row
 //! is explained when the new build's record says so: a `holds` entry (`[{feature, reason}]`, read defensively; it may be
-//! absent) or a feature set off in `features`, naming the row, a parent of it, or a row its reason says it needs.
+//! absent) or a feature set off in `features`, naming the row itself or a row its reason says it needs (`needs X: ...`).
 //! Unexplained rows turn the gate red; explained ones are listed as info.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -117,16 +117,19 @@ impl Explanations {
         e
     }
 
-    /// The record's word for this row: a hold or an off feature that is the row, a parent of it (`tools.actions` for
-    /// `tools.actions.add`), or that its new reason names (`needs gems.craft: ...`); a hold also when the reason quotes it.
+    /// The record's word for this row: a hold or an off feature that is the row itself (the core holds exact names, so a
+    /// hold of `items.gear` says nothing about `items.gear.armor`), or that the row's new reason says it needs (`needs
+    /// gems.craft: ...`, the form kiln.caps' helpers write); a hold also when the reason carries the core's held text
+    /// for it (`game test pending: <its reason> (held on this game build)`, a dependent that passes the row on). A row
+    /// that merely names the feature (`a server sends markers (markers.send)`) is not explained by it.
     pub fn explain(&self, name: &str, text: &str) -> Option<String> {
         for (f, why) in &self.holds {
-            if covers(f, name) || mentions(text, f) || (why.len() >= 8 && text.contains(why.as_str())) {
+            if f == name || needs(text, f) || text.contains(&format!("{HELD_TEXT}{why}{HELD_TAIL}")) {
                 return Some(if why.is_empty() { format!("held in the build record ({f})") } else { format!("held in the build record ({f}: {why})") });
             }
         }
         for f in &self.off {
-            if covers(f, name) || mentions(text, f) {
+            if f == name || needs(text, f) {
                 return Some(format!("off in the build record ({f})"));
             }
         }
@@ -134,16 +137,17 @@ impl Explanations {
     }
 }
 
-fn covers(feature: &str, row: &str) -> bool {
-    row == feature || row.strip_prefix(feature).is_some_and(|r| r.starts_with('.') || r.starts_with('/'))
-}
+/// The core's text of a row the build record holds (native/core/src/gates.h kBuildHoldText + reason + kBuildHoldTail).
+const HELD_TEXT: &str = "game test pending: ";
+const HELD_TAIL: &str = " (held on this game build)";
 
 fn ident(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
 }
 
-/// `name` stands in `text` as a whole name (not inside `gems.crafting` or `xgems.craft`).
-fn mentions(text: &str, name: &str) -> bool {
+/// `text` says it needs `name` as a whole name: `needs gems.craft: ...` (not `needs gems.crafting`, not a text that only
+/// names it). A chain (`needs abilities.natives: needs gems.craft: ...`) needs each.
+fn needs(text: &str, name: &str) -> bool {
     if name.is_empty() {
         return false;
     }
@@ -151,12 +155,11 @@ fn mentions(text: &str, name: &str) -> bool {
     let mut from = 0;
     while let Some(i) = text[from..].find(name).map(|i| i + from) {
         let j = i + name.len();
-        let before = i == 0 || !(ident(t[i - 1]) || t[i - 1] == b'.' || t[i - 1] == b'/');
         let after = j >= t.len() || !(ident(t[j]) || ((t[j] == b'.' || t[j] == b'/') && t.get(j + 1).is_some_and(|c| ident(*c))));
-        if before && after {
+        if after && text[..i].ends_with("needs ") {
             return true;
         }
-        from = i + 1;
+        from = i + name.len();
     }
     false
 }
@@ -339,7 +342,8 @@ pub fn sweep(base: &Snapshot, new: &Snapshot, record: &Value) -> Sweep {
     let mut changes = Vec::new();
     for (name, o) in &base.rows {
         let Some(n) = new.rows.get(name) else {
-            let explained_by = if rank(&o.state) == 0 { Some("it was off on the baseline too".to_string()) } else { ex.explain(name, &o.text) };
+            // by its name only: the baseline's reason says why the row was there, not why it went
+            let explained_by = if rank(&o.state) == 0 { Some("it was off on the baseline too".to_string()) } else { ex.explain(name, "") };
             changes.push(Change {
                 name: name.clone(), kind: Kind::Missing, old_state: o.state.clone(), new_state: String::new(), reason: o.reason.clone(),
                 reason_text: o.text.clone(), old_reason_text: String::new(), source: o.source.clone(), explained_by,
@@ -528,10 +532,54 @@ mod tests {
         assert_eq!(e.holds, vec![("tools.actions".to_string(), String::new()), ("gems.craft".to_string(), String::new()),
                                  ("gate.ai_target".to_string(), "r".to_string())]);
         assert_eq!(e.off, vec!["a.b".to_string(), "c".to_string()]);
-        assert!(e.explain("tools.actions.add", "").is_some(), "a parent feature covers its rows");
+        assert!(e.explain("tools.actions", "").is_some() && e.explain("a.b", "").is_some(), "the row itself");
+        assert!(e.explain("tools.actions.add", "").is_none() && e.explain("a.b/c", "").is_none(), "the core holds exact names, no children");
         assert!(e.explain("gems.sources", "needs gems.craft: symbol @gems/GemAction.calls").is_some(), "a row that needs it");
-        assert!(e.explain("gems.crafting", "").is_none() && e.explain("x", "see gems.crafts").is_none() && e.explain("x", "gems.craft.x").is_none());
-        assert!(e.explain("a.bc", "").is_none() && e.explain("a.b/c", "").is_some());
+        assert!(e.explain("x", "needs abilities.natives: needs gems.craft: symbol missing").is_some(), "a chain");
+        assert!(e.explain("gems.crafting", "").is_none() && e.explain("x", "needs gems.crafts").is_none() && e.explain("x", "needs gems.craft.x").is_none());
+        assert!(e.explain("a.bc", "").is_none());
+        // a reason that only names it is no explanation (real texts: "a server sends markers (markers.send)")
+        assert!(e.explain("x", "symbol-missing; see gems.craft").is_none() && e.explain("x", "gems.craft's clamp moved").is_none());
+        assert!(e.explain("x", "(gate.ai_target) needs a world").is_none());
+    }
+
+    /// The core holds exact names: on server 27054986's record items.gear and items.gear.armor are both sigdb features,
+    /// so a hold of items.gear does not explain items.gear.armor going off for its own reason.
+    #[test]
+    fn a_hold_explains_its_row_and_its_dependents_not_its_children() {
+        let row = |state: &str, reason: &str, text: &str| Row { state: state.into(), reason: reason.into(), text: text.into(), source: "sigdb".into() };
+        let snap = |rows: Vec<(&str, Row)>| Snapshot { sha256: "a".repeat(64), rows: rows.into_iter().map(|(n, r)| (n.to_string(), r)).collect() };
+        let old = snap(vec![
+            ("items.gear", row("available", "none", "")),
+            ("items.gear.armor", row("available", "none", "")),
+            ("items.gear.read", row("available", "none", "")),
+            ("markers.world", row("available", "none", "")),
+            ("items.copy", row("available", "none", "")),
+            ("items.near", row("available", "none", "")),
+            ("gate.ai_target", row("available", "none", "frame markers.send: 0xb20 bytes")),
+        ]);
+        let why = "the game moved gear rolls; Kiln has not re-checked them";
+        let held = format!("game test pending: {why} (held on this game build)");
+        let new = snap(vec![
+            ("items.gear", row("unavailable", "policy", &held)),
+            ("items.gear.armor", row("unavailable", "symbol-missing", "symbol @items/Gear.armor: 0 matches")),
+            ("items.gear.read", row("unavailable", "service-missing", &format!("needs items.gear: {held}"))),
+            ("markers.world", row("unavailable", "faulted", "its hook failed; a server sends markers (markers.send)")),
+            ("items.copy", row("unavailable", "policy", &held)),
+            ("items.near", row("unavailable", "faulted", "the game moved gear rolls; Kiln has not re-checked them, and its hook failed")),
+        ]);
+        let rec = json!({"holds": [{"feature": "items.gear", "reason": why}, {"capability": "markers.send", "reason": "markers wait"}]});
+        let s = sweep(&old, &new, &rec);
+        assert_eq!(names(&s), vec![
+            ("gate.ai_target".to_string(), Kind::Missing),
+            ("items.gear.armor".to_string(), Kind::Off),
+            ("items.near".to_string(), Kind::Off),
+            ("markers.world".to_string(), Kind::Off),
+        ], "{:#?}", s.changes);
+        let by: BTreeMap<&str, &str> = s.changes.iter().map(|c| (c.name.as_str(), c.explained_by.as_deref().unwrap_or("-"))).collect();
+        assert!(by["items.gear"].starts_with("held in the build record (items.gear: "), "{by:?}");
+        assert!(by["items.gear.read"].starts_with("held in the build record (items.gear: "), "needs it: {by:?}");
+        assert!(by["items.copy"].starts_with("held in the build record (items.gear: "), "passes the held text on: {by:?}");
     }
 
     #[test]
