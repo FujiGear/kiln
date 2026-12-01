@@ -5,7 +5,8 @@
   "symbols": {
     "items/InventoryTxCtor": {
       "find": [
-        { "pattern": "33 D2 33 C0 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78 48" }
+        { "pattern": "33 D2 33 C0 48 89 11 48 89 51 08 48 89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78 48" },
+        { "pattern": "33 D2 48 8D 81 18 01 00 00 88 91 8C" }
       ]
     },
     "items/RecipeApply": {
@@ -111,7 +112,7 @@
       "comment": "createPide right before it copies the override list (pointer [rbp+(int8)pide.list], count [rbp+(int8)pide.count], capacity after the count) for the spawn of the pide template; rdi = ItemInfo. The mid hook of KILN_ITEMS_UNLOCK / GEM_SLOT goes here",
       "find": [
         { "scope": { "symbol": "items/CreatePide", "size": 1600 },
-          "pattern": "48 8B 4D {items/pide.list:d8} 48 8D 97 4C 05 00 00 48 89 8D 80 00 00 00 45 8B CC 48 8B 4D {items/pide.count:d8} 44 8B C3 48 89 8D 88 00 00 00 0F B6 0D ?? ?? ?? ?? 88 4C 24 38 48 8D 8D 80 00 00 00 C6 44 24 30 04 48 89 4C 24 28 48 8B C8 48 89 54 24 20 48 8D 54 24 48 E8" }
+          "pattern": "48 8B 4D {items/pide.list:d8} 48 8D 97 ?? ?? ?? ?? 48 89 8D 80 00 00 00 45 8B CC 48 8B 4D {items/pide.count:d8}" }
       ]
     },
     "items/PideRarity": {
@@ -246,7 +247,8 @@
     "items/SortTxReady": {
       "comment": "the game's sort (gameplay/InventorySort, the SortInventoryAction handler): the instruction after its own transaction's init (items/InventoryTxInit), r14 the program context, the transaction at rbp + items/sort.tx. kiln.items reads the sorted inventory there and which of its slots transfer rules keep (EMBER #1; docs/re/items.md section 13). Server 26430253 0x19f632, client 26430625 0x3fe352",
       "find": [
-        { "scope": { "symbol": "gameplay/InventorySort", "size": 2600 }, "offset": 17, "pattern": "66 0F 7F 85 ?? ?? 00 00 48 89 7D ?? E8 {items/InventoryTxInit:rel32} 48 8B 8D ?? ?? 00 00 0F 57 C0" }
+        { "scope": { "symbol": "gameplay/InventorySort", "size": 2600 }, "offset": 17, "pattern": "66 0F 7F 85 ?? ?? 00 00 48 89 7D ?? E8 {items/InventoryTxInit:rel32} 48 8B 8D ?? ?? 00 00 0F 57 C0" },
+        { "scope": { "symbol": "gameplay/InventorySort", "size": 2600 }, "offset": 23, "pattern": "66 0F 7F 85 30 01 00 00 88 9D 4C 01 00 00 48 89 7D 68 E8 {items/InventoryTxInit:rel32} 48" }
       ]
     },
     "@items/SortTxReady.input": {
@@ -399,7 +401,7 @@
     "items/setup.operator": { "value": 200 },
     "items/tx.flags": { "value": 176 },
     "items/setup_c.initialized": { "value": 83 },
-    "items/item.flags": { "value": 1496 },
+    "items/item.flags": { "min_votes": 1 },
     "items/item.max_stack": { "value": 20 },
     "items/registry.items": { "value": 56 },
     "items/registry.components": { "value": 136 },
