@@ -110,8 +110,10 @@ impact (`0x192670`); the cost builder and scale are reached through `0x17e8a0` (
 synchronously under the impact on the calling thread and the binding's policy scope covers it. The impact VM's native
 call site is the same code on both servers (`NativeCtx` at `rbp-0x30`, args at `rbp-0x50`, out at `rbp-0x68`; the
 interpreter differs only in addresses). The binding qualifies the entry by that shape, not by its register choice
-(`native/services/tools/impact_entry.h`); `native/services/tools/tests/impact_entry_sigdb_test.py` checks all of
-the above per build.
+(`native/services/tools/impact_entry.h`): exactly three high-register pushes followed by `lea rbp,[rsp+disp32]`,
+with the displacement left build-dependent. Checking only the first 19 bytes would also admit client `0xac4680`,
+a different function that pushes four high registers. `native/services/tools/tests/impact_entry_sigdb_test.py` checks
+the contract and that no other function entry in any of the three executables has the qualified shape.
 
 **Lab, 2026-12-01** (Kiln built from `3a8e805c`, `mods/tests/tools-test` with a lab bot player, the standard lab save,
 which has no base): on both servers `tools/TerrainAction` links on the impact (27054986: `0x1918f0`, beside the rules and

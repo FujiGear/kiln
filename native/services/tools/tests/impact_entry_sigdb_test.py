@@ -7,7 +7,8 @@ build is identified by its sha256 (a build record in sigdb/builds) and checked f
 
 - sigdb resolves the symbol where the build record says, at a function start (.pdata);
 - its first bytes have the shape impact_entry.h qualifies: rcx and r8 homed, rbp, rbx, rsi pushed, then three of r12..r15
-  in order. Which three is the compiler's register choice (r13 r14 r15 on server 26430253 and client 26430625, r12 r13
+  in order, followed by lea rbp,[rsp+disp32] (no fourth push); no other .pdata entry matches it. Which three is the
+  compiler's register choice (r13 r14 r15 on server 26430253 and client 26430625, r12 r13
   r15 on server 27054986); the binding reads no callee-saved register, so the shape leaves it free;
 - those bytes are impact_dispatch_test.cpp's fixture for that build (the host test installs the binding with them);
 - the native ABI the binding copies: out in rcx and returned, args in rdx (ArgSlice: its data qword, the nine handles read
@@ -63,18 +64,21 @@ def entry_rule():
     text = path.read_text()
     prefix = re.search(r"impact_entry_prefix\[\]\s*=\s*\{([^}]*)\}", text)
     saves = re.search(r"impact_entry_saves\s*=\s*(\d+)", text)
-    if not prefix or not saves:
+    suffix = re.search(r"impact_entry_suffix\[\]\s*=\s*\{([^}]*)\}", text)
+    if not prefix or not saves or not suffix:
         return None
-    return bytes(int(x, 16) for x in prefix.group(1).split(",")), int(saves.group(1))
+    return (bytes(int(x, 16) for x in prefix.group(1).split(",")), int(saves.group(1)),
+            bytes(int(x, 16) for x in suffix.group(1).split(",")))
 
 
 def qualifies(entry, rule):
-    """The C++ rule (impact_entry.h, kt::impact_entry_shape): the prefix, then `saves` pushes 41 54..41 57 ascending."""
-    prefix, saves = rule
-    if len(entry) != len(prefix) + 2 * saves or entry[:len(prefix)] != prefix:
+    """The C++ rule: the prefix, `saves` ascending pushes 41 54..41 57, then the frame instruction's fixed bytes."""
+    prefix, saves, suffix = rule
+    end = len(prefix) + 2 * saves
+    if len(entry) != end + len(suffix) or entry[:len(prefix)] != prefix or entry[end:] != suffix:
         return False
     last = 0x53
-    for i in range(len(prefix), len(entry), 2):
+    for i in range(len(prefix), end, 2):
         if entry[i] != 0x41 or not last < entry[i + 1] <= 0x57:
             return False
         last = entry[i + 1]
@@ -255,8 +259,11 @@ def main():
             continue
         functions = Functions(image)
         check(rva in functions.chunks, f"{label}: {SYMBOL} {rva:#x} is a function start (.pdata)")
-        entry = image.img[rva:rva + 19]
+        size = len(rule[0]) + 2 * rule[1] + len(rule[2]) if rule else 19
+        entry = image.img[rva:rva + size]
         check(rule is not None and qualifies(entry, rule), f"{label}: its entry {entry.hex(' ')} has the qualified shape")
+        matches = [f for f in functions.chunks if rule and qualifies(image.img[f:f + size], rule)]
+        check(matches == [rva], f"{label}: no other function entry has the qualified shape: {[hex(f) for f in matches]}")
         # the shape is no wildcard: a volatile register pushed, the saves out of order, another prefix byte all refuse
         for at, value, what in [(14, 0x50, "r8 pushed"), (16, entry[14], "a register pushed twice"), (12, 0x57, "rdi for rsi"),
                                 (18, 0x58, "pop r8")]:
