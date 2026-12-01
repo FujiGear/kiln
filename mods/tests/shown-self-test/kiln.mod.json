@@ -1,0 +1,9 @@
+{
+  "id": "shown-self-test",
+  "name": "kiln.content: a copy of a building tool shown as itself (lab test)",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "ShownSelfTest.dll",
+  "side": "server",
+  "clients": "kiln"
+}

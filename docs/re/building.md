@@ -98,6 +98,38 @@ improved tools (flags 0x8, 0x90, 0xa0 like their tools) and the hammer's picked 
 so this is what a player sees in it. Kiln: `Items.ShownAs` (ShownItems.cs); `tools/sigport/tests/test_items_shownas.py` matches the
 table once and compares it.
 
+**Two inline copies, and new items that copy a tool** (0.2.0-dev.32.9, **[dis]** client 27063612 `20f1d447`, checked on 26430625 and
+27054636 by `native/services/content/tests/shown_self_sigdb_test.py`). The helper is `0xd566b0` on 27063612 (`0xd56800` on 27054636);
+it reads `flags` at `+0x5dc` there (the field moved 4 bytes in game update 27054986). Its callers on 27063612 are `0xc054b7`,
+`0xc1bc06`, `0xc30484`, `0xd32508`; each passes `out` on its stack and tests `out+0xc` (present) before it takes the answer's id or
+name tag, else the item's own (`+0x48`, its icon id). Two more places swap the same way without the helper, each from the tool's id
+written into its code: the **tooltip** `0xb272d0` (`0xb2749c`: `test al,8` → `mov ecx,0x2950da8d; call ItemRegistryFind` →
+`mov rsi,rax`; `test al,0x40` → the Sparkworks Tool; bit 8 through `0xd51c70`) and the **item presentation constructor**
+(`tools/MaterialPreview`, `0xb20600`, the same three branches into `rdi`). Both then store the tool's label text and compare:
+`test rsi,rsi; mov eax,[r14]; cmp [rsi],eax; je` (tooltip) / `test rdi,rdi; mov eax,[rsi]; cmp [rdi],eax; je` (presentation); a
+different id names the item after the tool (`lea rcx,[rsi+0x48]` / `[rdi+0x48]`), and the presentation joins the tool's and the
+item's names. A kiln.content copy keeps its base's `flags`, so a copy of the Construction Hammer was named and drawn as the hammer in
+all of them (Discord #bug-reports, belka_strelka, Kiln 32.8, client 27063612: "Prop Hammer" showed as "Construction Hammer" in the
+action bar, bag and workbench; its tertiary action text, read from the item itself, was its own). The `VoxelBlueprintConfig` both
+share (`5d9bd376…`) holds only snapping rules (`snappingConfig.rules`, `debugName`): no name, no camera. Kiln (`content.shown_self`,
+`content.shown_self_tooltip`, `content.shown_self_presentation`; `native/services/content/shown_self.h`): where the game would show
+a new item as its root base (the game item at the end of its `BaseOn` chain), the helper's answer becomes present 0 and the two
+inline sites go on with the item's own ItemInfo (hooked at the label store right before their test, `content/ItemShownTooltip`
+27063612 `0xb275a1`, `content/ItemShownPresentation` `0xb20976`). A copy of a shape keeps the game's swap. Not changed: the icon
+helper `0xd1fbf8` (`test byte [rdi+0x5dc],8` and `cmp [rdi],0x2950da8d`) draws an extra layer for every IsBlueprint item but the
+hammer itself, a copy of the hammer too; which screen uses it was not followed.
+
+**The building camera mode is not read** (**[dis]**, same builds). `equipment.buildingCameraMode` (`keen::BuildingCameraMode`:
+Orbit 0, Free 1, FreeHorizontalWhileUsing 2) sits at ItemInfo `+0x104 +0x29e = +0x3a2` on 27063612 (`+0x39e` on 26430625). The game
+data sets Orbit on its 92 building items (the hammer, the shapes, the Overgrowth and Decay tools and brushes, the Sparkworks Tool,
+the `BuildTool_Voxel_Placement_*` pieces) and Free on the other 4,294. No load of the field was found in either client or the
+27054986 server: every `+0x3a2` / `+0x29e` (`+0x39e` / `+0x29a` on 26430625) operand is an ECS program-accessor block (`[rbx+0x3a8]`,
+`[rbx+0x388..0x398]`, `word [rbx+0x3a0]`, `call 0x9d9830`) or an engine struct, and no wider load of an ItemInfo covers it; the same
+search finds the neighbouring `restrictDistance` / `directionalDistances` reads (`cmp byte [rax+0x3ac/0x3ad],0`, cursor code
+`0x294be0` with the held ItemInfo at `ctx+0x70`). So a copy's `Fields["equipment.buildingCameraMode"]` is written (Kiln's
+registry shows it) and changes nothing; `FbUiLocaGameplayActionLabels.buildingCameraMode` is the label of the player's own
+camera-mode input.
+
 **A pool lists 64 items at most** (client, **[dec] [data]**, and a crash on a client). The client program `player_ui` (`0x2b8430`, from the program table at
 `0x1e25a90`) calls `0x3cca80` on every update of the local player. It builds a cache at `player_ui + 0x1f50`, keyed by item id, of entries of `0x610` bytes:
 64 records of 24 bytes `{material item id, how many of it the inventories it gathered hold, ...}` (the count from `0xe93080`), a count byte at `+0x600` and the shape's cell count at `+0x608`
