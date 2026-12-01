@@ -15,7 +15,7 @@ internal static unsafe class DamageNative
     public const int Ok = 0, ErrInvalidArgument = 1, ErrUnavailable = 3, ErrWrongThread = 4;
     // KILN_DAMAGE_HIT_*: kiln.combat.damage's own flags (kiln_combat_damage.h), not the game's
     public const uint FlagHealing = 1u << 0, FlagImmune = 1u << 1, FlagPlayerAttacker = 1u << 2, FlagRaw = 1u << 3, FlagTarget = 1u << 4,
-        FlagBlocked = 1u << 5;
+        FlagBlocked = 1u << 5, FlagBackstab = 1u << 6, FlagVisceral = 1u << 7;
     public const int Types = 13, DetailSize = 168;
 
     /// <summary>KilnDamageHit (384 bytes).</summary>

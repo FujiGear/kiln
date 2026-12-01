@@ -58,6 +58,8 @@ extern "C" {
 #define KILN_DAMAGE_HIT_RAW 0x8u             /* raw and attack_mod were read (else 0 and 1) */
 #define KILN_DAMAGE_HIT_TARGET 0x10u         /* pre_target was read (else a copy of hit) */
 #define KILN_DAMAGE_HIT_BLOCKED 0x20u        /* the target blocked the hit (HitEvent flag 1): the game's amount is 0 */
+#define KILN_DAMAGE_HIT_BACKSTAB 0x40u       /* a backstab (HitEventFlags WasBackstab): pre_target holds DamageModBackstab's increment */
+#define KILN_DAMAGE_HIT_VISCERAL 0x80u       /* a visceral attack (WasVisceral): pre_target holds DamageModSneak's or _Merciless' increment */
 
 typedef struct KilnDamageHit {
     uint32_t size;               /* sizeof(KilnDamageHit) */
@@ -77,7 +79,8 @@ typedef struct KilnDamageHit {
     float final_value[KILN_DAMAGE_TYPES];
     float stat_scale;            /* 1 + the damageScaleAttribute's points x the balancing table's damage per point (1 without) */
     float weapon_scale;          /* the attacker's float attribute the hit's weapon category names (1 without) */
-    float attack_mod;            /* the call's AttackMod (1 when it is not connected or not read) */
+    float attack_mod;            /* the call's AttackMod (1 when it is not connected or not read): a melee combo's factor
+                                    (a hammer's x1 / x1.3 / x2), and what Abilities.OnDamage set */
     float crit_chance;           /* what the game compared its roll with: CritChance + the category and soaked adders */
     float crit_factor;           /* CritDamageMod (+ CritDamageMod_Vs_Soaked on a soaked target): a crit adds
                                     (crit_factor - 1) x base */

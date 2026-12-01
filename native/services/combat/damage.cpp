@@ -43,7 +43,7 @@ std::atomic<bool> g_installed{false};
 std::atomic<const Dispatch*> g_dispatch{nullptr};
 Counters g_c;
 Stash g_stash;
-std::atomic<uint32_t> g_bit_blocked{0}, g_bit_crit{0}, g_bit_immune{0};  // keen::ecs::HitEventFlags, from kiln.types
+std::atomic<uint32_t> g_bit_blocked{0}, g_bit_crit{0}, g_bit_immune{0}, g_bit_backstab{0}, g_bit_visceral{0};  // keen::ecs::HitEventFlags, from kiln.types
 std::mutex g_mu;          // installation, the detail text
 std::string g_detail;     // why available / installed is 0
 kiln::MidHook2 g_raw_hook, g_hit_hook, g_target_hook, g_final_hook;
@@ -150,6 +150,9 @@ KilnResult KILN_CALL t_set_dispatcher(KilnDamageFn fn, void* user) {
         }
         g_bit_blocked.store(static_cast<uint32_t>(blocked)), g_bit_immune.store(static_cast<uint32_t>(immune));
         g_bit_crit.store(static_cast<uint32_t>(crit));
+        // informative only: a build without them reports no backstab / visceral flag
+        g_bit_backstab.store(static_cast<uint32_t>(kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasBackstab")));
+        g_bit_visceral.store(static_cast<uint32_t>(kiln::game_enum::bit(t, "keen::ecs::HitEventFlags", "WasVisceral")));
         LOGI("hit flags from kiln.types: WasCrit 0x%llx, WasBlocked 0x%llx, WasImmune 0x%llx", static_cast<unsigned long long>(crit),
              static_cast<unsigned long long>(blocked), static_cast<unsigned long long>(immune));
     }
@@ -258,6 +261,7 @@ void land_step(uint8_t* data, uint64_t count, const HitLayout& layout, bool (*al
     if (parts.empty() || !data || !count) return;
     HitLayout L = layout;
     L.blocked = g_bit_blocked.load(), L.crit = g_bit_crit.load(), L.immune = g_bit_immune.load();
+    L.backstab = g_bit_backstab.load(), L.visceral = g_bit_visceral.load();
     const uint64_t faults = g_c.faults.load(std::memory_order_relaxed), slow = g_c.slow.load(std::memory_order_relaxed);
     land(data, count, L, [&](uint32_t impact, uint32_t target) { return already_hit(user, impact, target); }, parts, d,
          &guarded, g_c);

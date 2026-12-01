@@ -154,11 +154,17 @@ public delegate void DamageCalculationHandler(ref DamageCalculation hit);
 /// weapon-type bonuses, buffs that raise them), ToolDamageMod for wood, stone and metal, the skill-shot bonus and
 /// DamageModAgainst (against melee, ranged or mage enemies, flying ones, a faction);</item>
 /// <item><see cref="PreTarget"/> = Hit + (<see cref="CritFactor"/> - 1) x Base when the crit roll landed (the game crits
-/// the base only), plus the backstab, sneak or merciless increment;</item>
+/// the base only), plus the backstab, sneak or merciless increment (<see cref="BackstabBonus"/>);</item>
 /// <item><see cref="Susceptible"/>: PreTarget times the target's damage susceptibility per type;</item>
 /// <item><see cref="Final"/>: after the target's armour (a fraction, then armour points per type, not below 0). The
 /// game's amount is its sum, rounded (<see cref="GameAmount"/>).</item>
 /// </list>
+/// <para>So per type the game's hit is Raw x StatScale x WeaponScale x AttackMod x (crit + <see cref="Bonus"/> +
+/// <see cref="BackstabBonus"/>), crit being 1 or <see cref="CritFactor"/>: what multiplies with a crit is the main stat, the
+/// weapon category's attribute (Warrior's Path, Barbarian's Path, Titan Edge, Wand Mastery) and AttackMod (a combo's
+/// factor); what is added next to it are the attribute groups the code adds (DamageMod, Melee/Ranged/MagicDamageMod and
+/// their per-type parts: Slasher, Brute, Iceman, Arsonist, Mage Apprentice; DamageModAgainst; backstab). The split follows
+/// the attribute a skill feeds, not its description.</para>
 /// <para>A handler that changes nothing leaves the game's result as it was, byte for byte. A target the game makes immune
 /// (<see cref="TargetImmune"/>) takes 0 whatever <see cref="Amount"/> says. A hit the target blocked comes with
 /// <see cref="IsBlocked"/> and a <see cref="GameAmount"/> of 0 (the vectors still show what it would have done); a
@@ -193,6 +199,12 @@ public readonly unsafe ref struct DamageCalculation
     /// <summary>The target blocked the hit: the game applies no health change (<see cref="GameAmount"/> 0); the target
     /// pays stamina instead. A handler may still set an <see cref="Amount"/>.</summary>
     public bool IsBlocked => (_h->Flags & DamageNative.FlagBlocked) != 0;
+    /// <summary>A hit from behind: the game added its backstab bonus (DamageModBackstab, <see cref="BackstabBonus"/>)
+    /// into <see cref="PreTarget"/>.</summary>
+    public bool IsBackstab => (_h->Flags & DamageNative.FlagBackstab) != 0;
+    /// <summary>A visceral attack: the game added its sneak or merciless bonus (DamageModSneak, DamageModMerciless,
+    /// <see cref="BackstabBonus"/>) into <see cref="PreTarget"/>.</summary>
+    public bool IsVisceral => (_h->Flags & DamageNative.FlagVisceral) != 0;
     /// <summary><see cref="Raw"/> and <see cref="AttackMod"/> were read (false only when Kiln's links went in during
     /// this very hit: then Raw is all 0 and AttackMod 1).</summary>
     public bool HasRaw => (_h->Flags & DamageNative.FlagRaw) != 0;
@@ -220,7 +232,9 @@ public readonly unsafe ref struct DamageCalculation
     public float StatScale => _h->StatScale;
     /// <summary>The attacker's attribute the hit's weapon category names; 1 without.</summary>
     public float WeaponScale => _h->WeaponScale;
-    /// <summary>The call's AttackMod (1 when the program passes none; <c>Abilities.OnDamage</c> can change it).</summary>
+    /// <summary>The call's AttackMod: a melee combo's factor (a hammer's x1 / x1.3 / x2 over its three hits, a
+    /// greatsword's x1 / x1 / x1.5), a spell's or skill's own multiplier; 1 when the program passes none.
+    /// <c>Abilities.OnDamage</c> can change it. Part of <see cref="Base"/>: critted.</summary>
     public float AttackMod => _h->AttackMod;
     /// <summary>What the game compared its crit roll with: CritChance plus the attack category's and the soaked
     /// target's adders, unclamped (1 or more always crits).</summary>
@@ -287,6 +301,17 @@ public readonly unsafe ref struct DamageCalculation
     {
         var b = Base[type];
         return b != 0f ? (Hit[type] - b) / b : 0f;
+    }
+
+    /// <summary>The backstab bonus (DamageModBackstab), or a visceral attack's sneak or merciless bonus, on one type:
+    /// (<see cref="PreTarget"/> - <see cref="Hit"/>) / <see cref="Base"/> without the crit's (<see cref="CritFactor"/>
+    /// - 1) when <see cref="GameCrit"/>. 0 for an ordinary hit (0.1 for a +10 % backstab). Added next to the crit, like
+    /// <see cref="Bonus"/>.</summary>
+    public float BackstabBonus(DamageType type)
+    {
+        var b = Base[type];
+        if (b == 0f || !(IsBackstab || IsVisceral)) return 0f;
+        return (PreTarget[type] - Hit[type]) / b - (GameCrit ? CritFactor - 1f : 0f);
     }
 
     /// <summary>The game's sum of a vector: |Healing| - <see cref="DamageVector.Damage"/>, rounded half away from zero

@@ -274,6 +274,27 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
     }
 
     [Fact]
+    public void A_backstab_crit_shows_its_bonus_apart_from_the_crit()
+    {
+        // kiln#174 run H: hammer 138 blunt, a backstab crit = 138 x (1.5 + 0.1) = 220.8 -> 221
+        var read = (false, 0f, 0f, 0f);
+        using var sub = Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+            read = (hit.IsBackstab, hit.BackstabBonus(DamageType.Blunt), hit.Bonus(DamageType.Blunt), hit.BackstabBonus(DamageType.Ice)));
+        var h = new DamageNative.Hit { Flags = DamageNative.FlagBackstab | DamageNative.FlagRaw | DamageNative.FlagTarget, CritFactor = 1.5f, GameCrit = 1, Crit = 1 };
+        const int blunt = (int)DamageType.Blunt;
+        h.Base[blunt] = 138f;
+        h.HitValue[blunt] = 138f;
+        h.PreTarget[blunt] = 138f + 0.5f * 138f + 0.1f * 138f;
+        h.Final[blunt] = h.PreTarget[blunt];
+        h.GameAmount = h.Amount = -221;
+        Run(ref h);
+        Assert.True(read.Item1);
+        Assert.Equal(0.1f, read.Item2, 4);
+        Assert.Equal(0f, read.Item3);
+        Assert.Equal(0f, read.Item4);
+    }
+
+    [Fact]
     public void Healing_hits_keep_a_positive_amount()
     {
         var read = (false, 0);

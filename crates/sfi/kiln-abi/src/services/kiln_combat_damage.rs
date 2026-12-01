@@ -5,12 +5,14 @@ use crate::*;
 pub type KilnDamageFn = Option<unsafe extern "C" fn(*mut KilnDamageHit, *mut core::ffi::c_void)>;
 pub const KILN_COMBAT_DAMAGE_SERVICE: &[u8] = b"kiln.combat.damage\0";
 pub const KILN_COMBAT_DAMAGE_VERSION: u32 = 1;
+pub const KILN_DAMAGE_HIT_BACKSTAB: u32 = 64;
 pub const KILN_DAMAGE_HIT_BLOCKED: u32 = 32;
 pub const KILN_DAMAGE_HIT_HEALING: u32 = 1;
 pub const KILN_DAMAGE_HIT_IMMUNE: u32 = 2;
 pub const KILN_DAMAGE_HIT_PLAYER_ATTACKER: u32 = 4;
 pub const KILN_DAMAGE_HIT_RAW: u32 = 8;
 pub const KILN_DAMAGE_HIT_TARGET: u32 = 16;
+pub const KILN_DAMAGE_HIT_VISCERAL: u32 = 128;
 pub const KILN_DAMAGE_TYPES: u32 = 13;
 
 #[repr(C)]

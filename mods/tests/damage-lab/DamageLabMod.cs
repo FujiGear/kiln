@@ -29,6 +29,8 @@ public sealed class DamageLabMod : Mod
     private static readonly Guid MagicIce = Guid.Parse("11cce559-2ebb-44a5-9584-7384a881cacd");               // 0x58522414
     private static readonly Guid MeleeIce = Guid.Parse("b6d2a1ed-294a-4898-8da2-2b3ded039306");               // 0x49feb860
     private static readonly Guid MeleeCut = Guid.Parse("f5f03c4b-1963-46d5-893e-dd9d840116d6");               // 0xfc316434
+    private static readonly Guid MeleeBlunt = Guid.Parse("ab9dcc78-4e9e-4795-b93a-d1fc43741d49");             // 0x6e54a812
+    private static readonly Guid MagicFire = Guid.Parse("2c6e590c-c3e2-4c90-b7a2-d8d81855ade4");              // 0xa67e2fdc
     private static readonly Guid DamageModMultiplier = Guid.Parse("ee7181db-bb23-441d-b54e-a5351245f8fa");    // 0x91e2fbbf
     private static readonly Guid CritDamageAdder = Guid.Parse("5cb226d7-1e6a-4247-8913-3fc2e88a4b60");        // 0x2ac05b6b
     private static readonly Guid CritChanceMelee = Guid.Parse("1b61182f-9392-4e20-be07-91ee1914158e");        // 0xaca624c1
@@ -173,7 +175,7 @@ public sealed class DamageLabMod : Mod
 
     private async Task Reset(EntityId bot)
     {
-        foreach (var a in new[] { MagicIce, MagicDamageMod, MeleeIce, MeleeCut, DamageModMultiplier }) await SetAttr(bot, a, 1f);
+        foreach (var a in new[] { MagicIce, MagicDamageMod, MeleeIce, MeleeCut, MeleeBlunt, MagicFire, DamageModMultiplier }) await SetAttr(bot, a, 1f);
         await SetAttr(bot, CritDamageAdder, 0f);
         await SetAttr(bot, CritChanceMelee, 0f);
         await SetAttr(bot, CritChanceMagic, 0f);
@@ -208,21 +210,35 @@ public sealed class DamageLabMod : Mod
             // hit of a combo x1.5. Each: hits 1-2 and hit 3, normal / the game's crit / crit = hit x crit damage.
             var sword = new DamageSetup { Cut = 92f };
             var aurora = new DamageSetup { Cut = 46f, Ice = 46f };
-            var runs = new (string Name, DamageSetup Damage, float Mod, (Guid, float)[] Set, int N1, int C1, int W1, int N3, int C3, int W3)[]
+            var hammer = new DamageSetup { Blunt = 138f };
+            var greatsword = new DamageSetup { Cut = 138f };
+            var wand = new DamageSetup { Fire = 68f };
+            const float strength = 1.55f, path = 1.15f;  // Strength 11; a weapon-type node +15 % (Warrior's/Barbarian's Path, Titan Edge, Wand Mastery)
+            // name, damage, category, crit chance adder, bonuses, the multiplicative part, combo hits: (factor, normal, game crit, crit = hit x 1.5)
+            var runs = new (string Name, DamageSetup Damage, int Category, Guid CritChance, (Guid, float)[] Set, float Mod, (string Hit, float Combo, int N, int C, int W)[] Hits)[]
             {
-                ("A", sword, 1f, [], 92, 138, 138, 138, 207, 207),
-                ("B", sword, 1.15f, [], 106, 159, 159, 159, 238, 238),
-                ("C", sword, 1f, [(MeleeCut, 1.3f)], 120, 166, 179, 179, 248, 269),
-                ("D", aurora, 1f, [], 92, 138, 138, 138, 207, 207),
-                ("E", aurora, 1f, [(MeleeIce, 1.3f)], 106, 152, 159, 159, 228, 238),
-                ("F", sword, 1.55f * 1.15f, [(MeleeCut, 1.3f)], 213, 295, 320, 320, 443, 480),
-                ("G", aurora, 1.55f * 1.15f, [(MeleeCut, 1.3f)], 189, 271, 283, 283, 406, 424),
+                ("A", sword, 0x1, CritChanceMelee, [], 1f, [("1", 1f, 92, 138, 138), ("3", 1.5f, 138, 207, 207)]),
+                ("B", sword, 0x1, CritChanceMelee, [], path, [("1", 1f, 106, 159, 159), ("3", 1.5f, 159, 238, 238)]),
+                ("C", sword, 0x1, CritChanceMelee, [(MeleeCut, 1.3f)], 1f, [("1", 1f, 120, 166, 179), ("3", 1.5f, 179, 248, 269)]),
+                ("D", aurora, 0x1, CritChanceMelee, [], 1f, [("1", 1f, 92, 138, 138), ("3", 1.5f, 138, 207, 207)]),
+                ("E", aurora, 0x1, CritChanceMelee, [(MeleeIce, 1.3f)], 1f, [("1", 1f, 106, 152, 159), ("3", 1.5f, 159, 228, 238)]),
+                ("F", sword, 0x1, CritChanceMelee, [(MeleeCut, 1.3f)], strength * path, [("1", 1f, 213, 295, 320), ("3", 1.5f, 320, 443, 480)]),
+                ("G", aurora, 0x1, CritChanceMelee, [(MeleeCut, 1.3f)], strength * path, [("1", 1f, 189, 271, 283), ("3", 1.5f, 283, 406, 424)]),
+                ("H", hammer, 0x1, CritChanceMelee, [], 1f, [("1", 1f, 138, 207, 207), ("2", 1.3f, 179, 269, 269), ("3", 2f, 276, 414, 414)]),
+                ("I", hammer, 0x1, CritChanceMelee, [], path, [("1", 1f, 159, 238, 238), ("2", 1.3f, 206, 309, 309), ("3", 2f, 317, 476, 476)]),
+                ("J", hammer, 0x1, CritChanceMelee, [(MeleeBlunt, 1.3f)], 1f, [("1", 1f, 179, 248, 269), ("2", 1.3f, 233, 323, 350), ("3", 2f, 359, 497, 538)]),
+                ("K", greatsword, 0x1, CritChanceMelee, [], 1f, [("1", 1f, 138, 207, 207), ("3", 1.5f, 207, 311, 311)]),
+                ("L", greatsword, 0x1, CritChanceMelee, [], path, [("1", 1f, 159, 238, 238), ("3", 1.5f, 238, 357, 357)]),
+                ("M", wand, 0x4, CritChanceMagic, [], 1f, [("1", 1f, 68, 102, 102)]),
+                ("N", wand, 0x4, CritChanceMagic, [], path, [("1", 1f, 78, 117, 117)]),
+                ("O", wand, 0x4, CritChanceMagic, [(MagicDamageMod, 1.15f)], 1f, [("1", 1f, 78, 112, 117)]),
+                ("P", wand, 0x4, CritChanceMagic, [(MagicFire, 1.3f)], 1f, [("1", 1f, 88, 122, 133)]),
             };
             foreach (var r in runs)
             {
-                await Bonuses(bot, r.Set, CritChanceMelee, 0f);
-                await Hit(bot, $"run {r.Name} hit 1", r.Damage, 0x1, r.Mod, r.N1, r.C1, r.W1);
-                await Hit(bot, $"run {r.Name} hit 3", r.Damage, 0x1, r.Mod * 1.5f, r.N3, r.C3, r.W3);
+                await Bonuses(bot, r.Set, r.CritChance, 0f);
+                foreach (var h in r.Hits)
+                    await Hit(bot, $"run {r.Name} hit {h.Hit}", r.Damage, r.Category, r.Mod * h.Combo, h.N, h.C, h.W);
                 await Reset(bot);
             }
 
@@ -230,7 +246,11 @@ public sealed class DamageLabMod : Mod
             while (_seen.TryDequeue(out _)) { }
             var hurts0 = _hurts.Count;
             Combat.SetHealth(_doll, Combat.GetHealth(_doll)?.Max ?? 10000);
-            var zone = await Abilities.RunImpact(Blizzard, World.Position(_doll)!.Value, new ImpactOptions { Root = bot, Tag = "damage-lab" });
+            // without a used spell item the zone's Damage config stands (empty): give it kiln#174's 48 ice per tick
+            var zone = await Abilities.RunImpact(Blizzard, World.Position(_doll)!.Value, new ImpactOptions
+            {
+                Root = bot, Tag = "damage-lab", Configs = new ImpactConfigs { ["0x72864524"] = DamageSetup.IceOnly(48f) },
+            });
             var ticks = new List<Seen>();
             for (var i = 0; i < 150; i++)
             {
@@ -240,7 +260,7 @@ public sealed class DamageLabMod : Mod
             }
             try { Spawn.Destroy(zone); } catch (Exception) { }
             await Steps(4);  // the last tick's EntityHurtEvent (held one step)
-            foreach (var t in ticks.Take(4)) Info($"blizzard tick: {t.Line}");
+            foreach (var t in ticks.Take(3)) Info($"blizzard tick: {t.Line}");
             var onDoll = ticks.Count(t => t.Target == _doll);
             var hurts = _hurts.Count - hurts0;
             Check(onDoll > 0 && onDoll <= 20, $"a Blizzard zone's ticks reach Combat.OnDamageCalculated once each (6 s): {onDoll} on the doll, {ticks.Count} calls of its program 0x{BlizzardProgram:x8} in all (zone {zone})");

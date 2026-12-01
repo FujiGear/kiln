@@ -128,7 +128,7 @@ struct Hit {
 HitLayout hit_layout() {
     HitLayout L;
     L.size = 0x150, L.kind = 0x144, L.flags = 0x98, L.health_change = 0xBC, L.ignore_consecutive = 0x14D;
-    L.blocked = 0x1, L.crit = 0x8, L.immune = 0x200;
+    L.blocked = 0x1, L.crit = 0x8, L.immune = 0x200, L.backstab = 0x20, L.visceral = 0x10;
     return L;
 }
 struct List {
@@ -378,6 +378,15 @@ void test_land_crit_and_blocked() {
     CHECK(land(blocked.b.data(), blocked.count(), blocked.L, already, parts, &d, &direct, c) == 1);
     CHECK((g_seen.flags & KILN_DAMAGE_HIT_BLOCKED) && g_seen.game_amount == 0 && g_seen.hit_amount == -124);
     CHECK(blocked.hc(0) == -10);
+    // a backstab and a visceral hit say so
+    reset_dispatcher();
+    List back{Hit{.hc = -124, .flags = 0x20}};
+    CHECK(land(back.b.data(), back.count(), back.L, already, parts, &d, &direct, c) == 1);
+    CHECK((g_seen.flags & KILN_DAMAGE_HIT_BACKSTAB) && !(g_seen.flags & KILN_DAMAGE_HIT_VISCERAL));
+    reset_dispatcher();
+    List visc{Hit{.hc = -124, .flags = 0x10}};
+    CHECK(land(visc.b.data(), visc.count(), visc.L, already, parts, &d, &direct, c) == 1);
+    CHECK((g_seen.flags & KILN_DAMAGE_HIT_VISCERAL) && !(g_seen.flags & KILN_DAMAGE_HIT_BACKSTAB));
 }
 
 void test_land_no_parts_no_dispatcher() {

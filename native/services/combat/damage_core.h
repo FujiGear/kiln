@@ -50,10 +50,10 @@ inline int32_t disp8(int64_t v) {
 
 // The pending hit record as kiln.combat reads it (its H: size, kind, flags, healthChange captured by sigdb; ignoreConsecutive
 // its HitOffsets; the entity fields hold_filter.h's) and the HitEventFlags bits damage.cpp reads from kiln.types
-// (keen::ecs::HitEventFlags WasBlocked, WasCrit, WasImmune). Zero until set: a record of no size is never read.
+// (keen::ecs::HitEventFlags WasBlocked, WasCrit, WasImmune, WasBackstab, WasVisceral). Zero until set: a record of no size is never read.
 struct HitLayout {
     int64_t size = 0, kind = 0, flags = 0, health_change = 0, ignore_consecutive = 0;
-    uint32_t blocked = 0, crit = 0, immune = 0;
+    uint32_t blocked = 0, crit = 0, immune = 0, backstab = 0, visceral = 0;
 };
 
 enum : uint32_t { kSeenRaw = 1, kSeenHit = 2, kSeenTarget = 4 };
@@ -253,6 +253,8 @@ uint32_t land(uint8_t* data, uint64_t count, const HitLayout& L, AlreadyHit&& al
         KilnDamageHit h = *p;
         if (flags & L.blocked) h.flags |= KILN_DAMAGE_HIT_BLOCKED;
         if (flags & L.immune) h.flags |= KILN_DAMAGE_HIT_IMMUNE;
+        if (flags & L.backstab) h.flags |= KILN_DAMAGE_HIT_BACKSTAB;
+        if (flags & L.visceral) h.flags |= KILN_DAMAGE_HIT_VISCERAL;
         h.game_amount = h.amount = hc;
         h.game_crit = h.crit = (flags & L.crit) != 0;
         uint64_t ns = 0;
