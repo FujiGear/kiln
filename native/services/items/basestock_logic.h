@@ -58,6 +58,7 @@ inline bool guid_zero(const Guid& g) {
 // ---- kiln.internal.basestock's values: per template, the effective crafting stock (0 / 1) ----
 class Values {
 public:
+    explicit Values(uint32_t capacity = kMaxValues) : capacity_(capacity) {}
     // -1 drops the template's value; an unchanged value changes nothing (the version stays)
     KilnResult set(const Guid& g, int32_t value) {
         if (guid_zero(g) || value < -1 || value > 1) return KILN_ERR_INVALID_ARGUMENT;
@@ -72,7 +73,7 @@ public:
             if (it->second != value) it->second = static_cast<int8_t>(value), ++version_;
             return KILN_OK;
         }
-        if (m_.size() >= kMaxValues) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (m_.size() >= capacity_) return KILN_ERR_BUFFER_TOO_SMALL;
         m_.emplace(g, static_cast<int8_t>(value));
         ++version_;
         return KILN_OK;
@@ -88,6 +89,7 @@ public:
 
 private:
     std::map<Guid, int8_t> m_;
+    uint32_t capacity_;
     uint64_t version_ = 0;
 };
 

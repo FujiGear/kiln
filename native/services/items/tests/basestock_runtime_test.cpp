@@ -122,6 +122,22 @@ void refused_rebuild_leaves_no_guard() {
     CHECK(!h_rebuild && !h_deposit && !g_hooks_on.load() && !g_guard_on.load());
     CHECK(g_status.load() == KILN_BASESTOCK_STOOD_DOWN && revoked == std::vector<KilnHandle>{102});
 }
+void both_bounded_remote_lists_are_kept_whole() {
+    reset();
+    std::vector<basestock::Guid> add(kMaxListGuids), remove(kMaxListGuids);
+    for (uint32_t i = 0; i < kMaxListGuids; ++i) {
+        const uint32_t a = i + 1, r = i + 1 + kMaxListGuids;
+        std::memcpy(add[i].b, &a, sizeof a);
+        std::memcpy(remove[i].b, &r, sizeof r);
+    }
+    CHECK(basestock_set_remote(reinterpret_cast<const uint8_t*>(add.data()), kMaxListGuids,
+                               reinterpret_cast<const uint8_t*>(remove.data()), kMaxListGuids) == KILN_OK);
+    CHECK(g_remote.size() == 2 * kMaxListGuids);
+    CHECK(g_remote.list() == remote_values(add, remove, nullptr));
+    CHECK(basestock_set_remote(nullptr, 1, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(basestock_set_remote(nullptr, kMaxListGuids + 1, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(basestock_set_remote(nullptr, 0, nullptr, 0) == KILN_OK && g_remote.size() == 0);
+}
 void guard_keeps_the_right_prefix() {
     reset();
     tracked_world(0, 0x5000);
@@ -147,6 +163,7 @@ int main() {
     fake_api.size = sizeof fake_api;
     fake_api.service = &service;
     g_api = &fake_api;
+    both_bounded_remote_lists_are_kept_whole();
     guard_keeps_the_right_prefix();
     stand_down_retires_after_both_rebuilds();
     stopped_world_retires_without_another_frame();

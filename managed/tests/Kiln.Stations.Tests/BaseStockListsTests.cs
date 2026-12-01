@@ -50,6 +50,18 @@ public sealed class BaseStockListsTests : IDisposable
         Bad(w => w.UInt16(1).Guid(Guid.Empty).UInt16(0));                               // no template
         Bad(w => w.UInt16(1).Guid(Chest).UInt16(1).Guid(Chest));                        // made crafting stock and taken out
         Bad(w => w.UInt16((ushort)(BaseStockNet.MaxGuids + 1)));                        // too many
+        Bad(w => w.UInt16(0).UInt16((ushort)(BaseStockNet.MaxGuids + 1)));               // removal count is bounded too
+        var add = Enumerable.Range(1, BaseStockNet.MaxGuids).Select(i => new Guid(i, 0, 0, new byte[8])).ToArray();
+        var remove = Enumerable.Range(BaseStockNet.MaxGuids + 1, BaseStockNet.MaxGuids)
+            .Select(i => new Guid(i, 0, 0, new byte[8])).ToArray();
+        var full = RoundTrip(new BaseStockLists(add, remove));                        // each list may fill its own cap
+        Assert.Equal(add, full.Add);
+        Assert.Equal(remove, full.Remove);
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var r = new NetReader(new byte[] { 1, 0 });                              // a server promised a GUID but sent none
+            BaseStockLists.Decode(ref r);
+        });
     }
 
     [Fact]

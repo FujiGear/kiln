@@ -111,7 +111,7 @@ KilnOwner g_owner = 0;
 
 std::mutex g_mu;  // the values, the worlds, the status text; never held while hooks are installed
 Values g_values;
-Values g_remote;  // step 3: a joined Kiln client's values from the server's lists (kiln:craftstock); its client world plans them
+Values g_remote{2 * kMaxListGuids};  // each remote list has its own cap; keep the entire bounded message
 std::atomic<uint32_t> g_status{KILN_BASESTOCK_UNAVAILABLE};
 std::string g_why = "not resolved";  // g_mu
 
@@ -985,7 +985,7 @@ KilnResult basestock_set_remote(const uint8_t* add, uint32_t add_n, const uint8_
     uint32_t dropped = 0;
     const auto values = remote_values(a, r, &dropped);
     std::lock_guard lock(g_mu);
-    Values next;
+    Values next{2 * kMaxListGuids};
     for (const auto& [g, v] : values) next.set(g, v);
     // the same values: nothing changes (the client world plans again only when they differ)
     if (next.list() == g_remote.list()) return KILN_OK;
