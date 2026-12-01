@@ -66,6 +66,20 @@ Record56 is `{count:u16 +0, level:u8 +2/present +3, slot:u8 +4, upgrades:max:u8 
 
 Evidence: `decomp/s-char-reader-writer-723a30-743d00.c:252-340`; complete record writer/reader in `decomp/s-record-context.c:1690-1944`. The reader accepts at most 16 pages per range and 248 records across both ranges. The 16 equipment slots are owned records; ranged weapon, arrow, spell and fishing bait are references into saved Generic pages, not additional records.
 
+### Character record revisions
+
+The `player_character` block's revision is the u32 at S2BH header +10; `characters/Read` gets it at ReadContext +8 and branches on it: below 3 the equipment mask has the four legacy reference bits 20..23, below 5 the appearance head is 37 bytes instead of 38. After the inventory records comes the tail: u16 + u16 actionbar page indices, u8 selection, u8 flag (read `& 1`), four u32 material ids, 22 bytes.
+
+**Revision 6** (Enshrouded Patch #2; kiln#173) inserts one i64 after the selection byte, so the tail is 30 bytes. Read takes 8 raw bytes into Character +0x54c0 only when the revision is at least 6; Write writes them unconditionally (the game now saves revision 6, as kiln#173's files show). Capture fills +0x54c0 with `BuffContainer.hungerStartTime` (reflection: `keen::Time` at component +0x1c8, the same on 26430253) minus the value Capture gets as its sixth argument, with `keen::Time`'s saturating subtraction (`INT64_MAX`/`INT64_MIN` stay infinite): the hunger timer saved relative to the save's clock. It is not armour visibility. Static reads of the revision-6 builds:
+
+| Build | `characters/Read` | the revision-6 branch | `characters/Write` | Capture's store |
+|---|---:|---:|---:|---:|
+| server 27054986 | `0x729e70` | `0x72a74b` | `0x74a3b0` (u64 at `0x74b1b0`) | `0x7323bb` |
+| client 27054636 | `0xe2cd60` | `0xe2d63b` | | |
+| client 27063612 | `0xe2cc50` | `0xe2d52b` | | |
+
+Server Read and Write against 26430253 differ only by this field and register allocation, and every function they call (record read, buff read, the byte/u32 readers) is instruction-identical, so nothing else in the record moved. The launcher's exact codec (`launcher/src/editor/shared/character-exact.mjs`, `CHARACTER_VERSION_MAX`) reads and writes revisions 0..6 and refuses a newer one; the editor's heuristic `character.mjs` keeps everything after the inventory as opaque bytes and needed no change.
+
 ## R3: the capture reads live ECS
 
 The save machine retains its original context (`decomp/s-save-context.c:197`), calls the snapshot with the live storage and stores its result separately at :324, then passes the **original** storage to the per-player step at :677. That step constructs an entity reference containing its `param_2`, the live storage, and calls Capture (:100-113). It does not read the returned snapshot object. The independently decompiled hosted path is identical (`decomp/c-save-context.c:197,324,677`, capture at :99).
