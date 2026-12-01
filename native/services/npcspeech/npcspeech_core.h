@@ -293,7 +293,8 @@ public:
     // its close): the picked entry's end action, the reply SayLine put in the box (0: none), the dialogue's NPC. A
     // PlayOutro pick inside the NPC layer's draw closes the talk when that draw returns, once; its reply goes to the
     // NPC's speech bubble for kCloseReplyMs. True when this pick closes the talk (the caller makes sure the bubble's hooks
-    // go in). The pick's own event is the game's, queued by SayLine: the server hears it after this frame.
+    // go in). SayLine queues the game's own pick before the caller queues its farewell; it is not held by Kiln's
+    // deferred talk-page events. Its server-side processing relative to the visible close is not established here.
     bool said(const void* w, uint8_t end_action, uint32_t reply, uint32_t npc, uint64_t now) {
         {
             std::lock_guard lock(mu_);

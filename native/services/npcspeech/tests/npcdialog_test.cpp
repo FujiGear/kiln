@@ -330,10 +330,10 @@ int main() {
             w.b[0x2ae] = p.end;  // SayLine's copy of the entry
             w.set_line(p.reply);
             c.said(w.b.data(), p.end, p.reply, npc, now);
-            if (order) order->push_back("pick queued");  // SayLine queues the pick's event; the server hears it later
+            if (order) order->push_back("pick queued");  // models only the local append, not server receipt
         }
         const uint8_t r = c.window_leave(w.b.data(), kept, &w.b[0x2ae]);
-        if (order) order->push_back(r ? "talk open" : "talk closed");
+        if (order) order->push_back(r ? "talk open" : "leave requested");
         return r;
     };
     {  // a close topic ends the talk exactly once; its reply shows in the NPC's bubble
@@ -342,7 +342,7 @@ int main() {
         std::vector<std::string> order;
         CHECK(draw(c, w, true, 7, {{npcspeech::kPlayOutro, 0x5eed}}, 1, 1000, &order) == 0,
               "a close topic's pick: the draw answers 0, the game's own leave follows");
-        CHECK(order.size() == 2 && order[1] == "talk closed", "the talk closes in the pick's own draw, before its event leaves the frame");
+        CHECK(order.size() == 2 && order[1] == "leave requested", "the pick's own draw requests leave (server delivery is not modeled)");
         CHECK(w.b[0x2ae] == 0, "the window's copy of the end action is None: no later box dismissal reads PlayOutro");
         CHECK(draw(c, w, true, 7, {}, 1, 1016) == 1, "the next draw: the game's answer (one close per pick)");
         CHECK(c.counts().closes == 1 && c.counts().close_replies == 1, "one close, its reply counted");

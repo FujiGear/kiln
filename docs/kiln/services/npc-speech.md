@@ -118,7 +118,7 @@ Npcs.Topics(npc).Clear();
 | `NpcLines Npcs.MenuLine(EntityId npc)` | any | this mod's override of the NPC's own line in its menu: `Replace`, `Clear`, `Pick`, `Priority` |
 | `SpeechResult Npcs.MenuSay(EntityId npc, EntityId player, string\|UiText text)` | any | one line in that player's menu with the NPC: now if it is open, else when it opens within 5 s; once |
 | `NpcTopics Npcs.Topics(EntityId npc)` | any | this mod's topics on the NPC's talk page: `Set(params NpcTopic[])`, `Add`, `Remove(id)`, `Clear()`, `List` |
-| `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the talk ends at the pick, the Reply shows as the NPC's speech bubble, OnPick runs after the close; since 0.2.0-dev.32.3), `OnPick` (`Action<NpcTopicContext>`) |
+| `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the player's talk ends at the pick, the Reply shows as the NPC's speech bubble; with npcspeech.close active, OnPick waits for that client's observed close, not a server farewell acknowledgement; since 0.2.0-dev.32.3), `OnPick` (`Action<NpcTopicContext>`) |
 | `NpcTopicContext` | tick | `Npc`, `Player`, `Topic`, `ModId`, `Reply(text)` |
 | `NpcLineContext` | tick | what a `By` callback is asked: `Npc`, `Player`, `Kind`, `Opens` (this player's opens of it so far), `Last` (-1: none), `Lines` |
 
@@ -248,17 +248,26 @@ whatever the option did to the NPC (a teleport, a follow order) dragged the talk
 
 What happens now, on the player's game:
 
-1. The player picks the topic. The game shows its reply in the speech box and queues the pick for the server, as for
-   any topic.
+1. The player picks the topic. For a quest dialogue option, the game's SayLine shows the reply in the speech box and
+   queues the game's pick event. For a Kiln talk-page topic, Kiln also records a separate pick for `OnPick`.
 2. In the same frame, kiln.npcspeech ends the dialogue window's draw with the game's own "the player left" answer, so
    the HUD's NPC layer runs the game's own leave, as Esc does: the farewell the server hears, the normal screen, the
    UI sound. Kiln sets the window's copy of the end action back to None, so the game never reads PlayOutro for a Kiln
    close.
 3. The reply shows as the NPC's speech bubble for 5 s (a Say), so nothing the topic says is lost.
-4. The server hears the pick after that frame: the option's `do` (or the topic's `OnPick` on the host) runs **after
-   the talk has closed**. Before 0.2.0-dev.32.3 it ran with the talk screen still open; a mod that relied on that
-   notices. For a closing talk-page topic, Kiln holds its pick event until a post-frame UI tick observes that the NPC
-   talk screen is gone; even the host's own server tick cannot run `OnPick` during the closing draw.
+4. Follow-up effects take **two different paths**; the visible close is not a general server-side effect barrier:
+   - A **quest option's `do`** still runs from the game's `ServerSelectDialogOptionEvent`, through kiln.knowledge and
+     Kiln.Quests. It is **not delayed until the close or farewell**, on a dedicated server or in a hosted world. The
+     client queues the game's pick before its farewell in the same local UI command queue; no ordering guarantee
+     between server processing and the visible close has been established. A `do` must not rely on the talk screen
+     being open or closed.
+   - A **talk-page `NpcTopic.OnPick`**, with `npcspeech.close` active on the player's client, waits until a post-frame
+     UI tick observes that player's NPC talk screen gone. The next speech tick handles the released Kiln pick. For
+     the host's own player, the hosted server tick runs it locally. A joined client's own topic runs locally too.
+     For a remote host's topic, the client sends `PickedMsg` (message 7 on `kiln:npcdialog`); the dedicated or hosted
+     server then queues and runs `OnPick` on its tick. That message uses kiln.net's game channel 12, not the game's
+     dialogue-event path. This guarantees release after the client's observed close, **not** that the server has
+     processed the game's farewell: there is no cross-channel farewell acknowledgement or wait.
 
 Two hooks do it: the dialogue window's draw (only its call from the HUD's NPC layer; the pre-altar Flame speech
 window's two calls stay the game's) and the line call. Both go in on kiln.ui's post-frame UI tick, never on a caller's

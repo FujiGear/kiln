@@ -167,7 +167,7 @@ enum: Pickup, Craft
 - `Text { get; init; } -> UiText?` — Shown instead of the step's text when a step has several objectives.
 
 ## OptionBlock — An option of a node: a topic in the game's NPC menu, with its condition, its actions and where it leads.
-- `Close { get; init; } -> bool` — Picking the topic ends the talk (as the player's own leave does): the reply shows as the NPC's speech bubble, and do...
+- `Close { get; init; } -> bool` — Picking the topic ends the talk on the player's screen (as the player's own leave does); the reply shows as the...
 - `Do { get; init; } -> IReadOnlyList<ActionBlock>?` — Run when it is chosen.
 - `Goto { get; init; } -> string?` — The next node: its text is the reply, and its options join the NPC's topics from then on.
 - `Hint { get; init; } -> string?` — The topic's marker: Hint, Attention or MainQuest.

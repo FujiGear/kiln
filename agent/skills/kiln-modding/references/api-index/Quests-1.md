@@ -128,7 +128,7 @@ enum: Start, Stop
 - `Voice { get; set; } -> string?` — A voice-over line, played by the game's dialogue: a name in the mod's cooked audio, or a GUID (any line of the game).
 
 ## DialogueOption — One choice the player can pick at a node.
-- `Close { get; set; } -> bool` — The game's menu: picking the topic ends the talk (as the player's own leave does): the reply shows as the NPC's...
+- `Close { get; set; } -> bool` — The game's menu: picking the topic ends the talk on the player's screen (as the player's own leave does); the reply...
 - `Do { get; set; } -> List<QuestAction>` — Actions that run when the option is chosen.
 - `Goto { get; set; } -> string?` — The next node; "end" or null ends the conversation.
 - `Hint { get; set; } -> string?` — The game's menu: the topic's marker (Hint, Attention, MainQuest).

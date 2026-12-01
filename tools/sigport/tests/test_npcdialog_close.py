@@ -44,7 +44,7 @@ TOPIC_CLICK = 0xD91D10         # a topic's click: kind 0 -> SayLine(W, entry cop
 TOPIC_CLICK_CALLS = (0xB9096D, 0xB90DA0)
 SAY_LINE = 0xD80AB0
 SAY_CALLS = {0xB90D1D: TOPIC_MENU, 0xD91D7E: TOPIC_CLICK, 0xD95E78: 0xD95CA0}  # the last: DialogUpdate's Flame greeting
-EVENT_ALLOC = 0xB0F2C0         # the UI's local event (the line's voice event): queued, sent after the frame
+EVENT_ALLOC = 0xB0F2C0         # appends the line's voice event to the local UI queue; not a server-close barrier
 HUD_REQUEST = 0xD74850         # (app, HudScreenType): queues a HUD screen change
 LAYER_ESI_ZERO = 0xC49452      # xor esi, esi: the farewell's line id 0 at the leave
 OUTRO_READS = (0xB3994E, 0xB8FE85)  # the only reads of the shown line's end action (W+0x2ae)
@@ -78,6 +78,15 @@ class CloseDefinitions(unittest.TestCase):
         self.assertTrue(layer["pattern"].startswith("49 8B CD E8 ?? ?? ?? ?? 84 C0 75"))
         self.assertIn(FEATURE, merged(ROOT / "sigdb/symbols/client.json")["features"])
         self.assertNotIn(FEATURE, merged(ROOT / "sigdb/symbols/server.json").get("features", {}))
+
+    def test_quest_close_descriptions_do_not_promise_a_server_effect_barrier(self):
+        # Quest do is driven by the game's ServerSelectDialogOptionEvent, not the deferred Kiln talk-page pick.
+        for schema, definition in (("kiln-quests", "option"), ("kiln-blocks", "dialogueOption")):
+            with self.subTest(schema=schema):
+                doc = json.loads((ROOT / f"schema/{schema}.schema.json").read_text())
+                text = doc["$defs"][definition]["properties"]["close"]["description"]
+                self.assertIn("not delayed until the close or farewell", text)
+                self.assertIn("must not rely on the talk screen being open or closed", text)
 
     def test_the_service_gates_on_the_measured_build_and_the_ui_tick(self):
         source = SERVICE.read_text()
@@ -169,6 +178,21 @@ class CloseOnTheClient(unittest.TestCase):
         ops = [f"{i.mnemonic} {i.op_str}" for i in say]
         self.assertIn("add rcx, 0x1c", ops)
         self.assertIn(EVENT_ALLOC, [int(i.op_str, 16) for i in say if i.mnemonic == "call"])
+
+    def test_the_game_queues_pick_then_farewell_then_screen_request_not_a_server_barrier(self):
+        # SayLine's event append occurs inside the draw; only after the draw returns does the NPC layer append the
+        # farewell and request the normal screen. Neither game's event is Kiln's deferred talk-page PickedMsg.
+        self.assertEqual(EVENT_ALLOC, self.rel32(0xD80B8A))
+        self.assertEqual(EVENT_ALLOC, self.rel32(0xC49A65))
+        self.assertEqual(HUD_REQUEST, self.rel32(0xC49A7E))
+        alloc = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, EVENT_ALLOC, 0xB0F36C)]
+        self.assertIn("mov rbx, qword ptr [rax + 0x33ce0]", alloc)
+        self.assertIn("mov byte ptr [rdi], 0x55", alloc)
+        self.assertIn("inc qword ptr [rbx + 0x10]", alloc)
+        request = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, HUD_REQUEST, 0xD7499A)]
+        self.assertIn("mov rbx, qword ptr [rax + 0x33ce0]", request)
+        self.assertIn("mov word ptr [rdi], 1", request)
+        self.assertIn("inc qword ptr [rbx + 0x10]", request)
 
     def test_a_picks_new_box_cannot_read_playoutro_in_the_same_draw(self):
         # The menu is drawn only when the box was hidden at entry; that saved flag also skips the dismissal block

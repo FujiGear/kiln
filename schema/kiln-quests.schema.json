@@ -460,7 +460,7 @@
         "voice": { "type": "string", "minLength": 1, "description": "The reply's voice-over; default the target node's." },
         "set": { "type": "array", "description": "Knowledge the game itself sets when the line runs (at most 8 operations with the node gate).", "items": { "type": "string", "minLength": 1 } },
         "once": { "type": "boolean", "description": "The topic goes away once heard." },
-        "close": { "type": "boolean", "description": "Picking the topic ends the talk (as the player's own leave does): the reply shows as the NPC's speech bubble, and do runs after the talk has closed. Since 0.2.0-dev.32.3 on Kiln clients (capability npcspeech.close)." },
+        "close": { "type": "boolean", "description": "Picking the topic ends the talk on the player's screen (as the player's own leave does); the reply shows as the NPC's speech bubble. The server runs do from the game's pick event, not delayed until the close or farewell; do must not rely on the talk screen being open or closed. Since 0.2.0-dev.32.3 on Kiln clients (capability npcspeech.close)." },
         "hint": { "enum": ["None", "Hint", "Attention", "MainQuest"], "description": "The topic's marker." }
       },
       "x-kiln-unknownKeys": "warning"
