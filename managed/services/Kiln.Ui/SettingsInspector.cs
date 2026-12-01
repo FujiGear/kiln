@@ -127,17 +127,29 @@ internal sealed class SettingsInspector
             End(ui, x0, y, s);
             return;
         }
-        Centred(ui, t, x0, top + 155 * s, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption, null, s);
+        var caption = KilnText.T("settingspage.inspector.caption");
+        Centred(ui, t, x0, top + 155 * s, caption, GameTextStyle.UiCaption, null, s);
         // the raw id on demand (DESIGN.md: ids only in a raw "#" view), at the caption line's end
-        // (as wide as its words need with the player's text scale, a little more than 40 units for its box)
+        // (as wide as its words need with the player's text scale, a little more than 40 units for its box); where the
+        // caption leaves no room for it (a large Kiln size or text scale), on a line of its own under the caption, the rest
+        // of the panel moved down by that line
         var raw = KilnText.T("settingspage.inspector.raw");
-        var rawW = Math.Max(Math.Min(w * 0.45f, 190 * s), Math.Min(w * 0.6f, ui.MeasureStyledText(raw, GameTextStyle.UiControl).Width + 40 * s));
+        var rawNeed = ui.MeasureStyledText(raw, GameTextStyle.UiControl).Width + 40 * s;
+        var rawW = Math.Max(Math.Min(w * 0.45f, 190 * s), Math.Min(w * 0.6f, rawNeed));
         var g = PageSettings.Grow(t);
-        ui.PlaceNextWidget(x1 - rawW, top + 155 * s - 14 * s * g, x1, top + 155 * s + 14 * s * g);
+        float rawY = top + 155 * s, below = 0;
+        if (x0 + ui.MeasureStyledText(caption, GameTextStyle.UiCaption).Width + 16 * s > x1 - rawW)
+        {
+            rawW = Math.Min(w, rawNeed);
+            below = 36 * s * g;
+            rawY += below;
+            ui.PlaceNextWidget(x0, rawY - 14 * s * g, x0 + rawW, rawY + 14 * s * g);
+        }
+        else ui.PlaceNextWidget(x1 - rawW, rawY - 14 * s * g, x1, rawY + 14 * s * g);
         ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
         if (ui.LastWidget.Focused) HasFocus = true;
         var titleLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiWindowTitle, s);
-        y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s - titleLh / 2, w, s);
+        y = SettingsDraw.Paragraph(ui, t, f.Label, GameTextStyle.UiWindowTitle, UiToken.Ink, x0, top + 199 * s + below - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiBody, s);
         var textEnd = y;
         if (f.Description is { Length: > 0 } about)
