@@ -730,7 +730,7 @@
         {
           "symbol": "content/ItemShown",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:5833"
+          "at": "native/services/content/newcontent.cpp:5839"
         }
       ],
       "writes": [
@@ -747,10 +747,10 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:5833",
+        "native/services/content/newcontent.cpp:5839",
         "native/services/content/newcontent.cpp:4336",
         "native/services/content/newcontent.cpp:1368",
-        "native/services/content/shown_self.h"
+        "native/services/content/shown_self.h:93"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool (the Construction Hammer) shows as itself in the item view helper's callers; the game's own items keep the game's answer"
@@ -771,7 +771,7 @@
         {
           "symbol": "content/ItemShownTooltip",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:5835"
+          "at": "native/services/content/newcontent.cpp:5841"
         }
       ],
       "writes": [
@@ -788,10 +788,10 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:5835",
+        "native/services/content/newcontent.cpp:5841",
         "native/services/content/newcontent.cpp:4351",
         "native/services/content/newcontent.cpp:1368",
-        "native/services/content/shown_self.h"
+        "native/services/content/shown_self.h:104"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool keeps its own name in the item tooltip; registers pinned by the sigdb pattern"
@@ -812,7 +812,7 @@
         {
           "symbol": "content/ItemShownPresentation",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:5837"
+          "at": "native/services/content/newcontent.cpp:5844"
         }
       ],
       "writes": [
@@ -829,10 +829,10 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:5837",
+        "native/services/content/newcontent.cpp:5844",
         "native/services/content/newcontent.cpp:4359",
         "native/services/content/newcontent.cpp:1368",
-        "native/services/content/shown_self.h"
+        "native/services/content/shown_self.h:104"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool keeps its own name in the item presentation (bag, workbench); registers pinned by the sigdb pattern"
