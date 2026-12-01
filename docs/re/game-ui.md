@@ -905,7 +905,8 @@ FNV `0x7cd057a3`: `destroy +0`, `itemUsed +1`) that is not destroyed:
   pays nothing, so the server refuses a lock whose item was never used (LOCKED);
 - the buff lock (C `0x2a6430`, S `0xa3c70`, the presser's BuffContainer), the permission (`requiredPermission +0x14 ⊆
   PlayerPermissions`, C `0x3b8410`, S `0x163040`), the daytime lock (C `0x2a6500`, S `0xa3d40`, the Daytime singleton),
-  the toggle lock (C `0x2a64d0`, S `0xa3d10`, ServerToggleState on and not extinguished), the water lock (`+0x19`,
+  the toggle lock (C `0x2a64d0`, S `0xa3d10`, ServerToggleState on and not extinguished; tested only when the entity has
+a ServerToggleState, C `0x2c5644..0x2c564b`), the water lock (`+0x19`,
   DynamicIsInWaterCheck missing or byte 0 set). Each helper answers "unlocked" when its enable flag is 0 and is a leaf
   (or calls leaves) that reads its arguments only. Kiln calls them with the same arguments on the server tick.
 `interaction_attempt` (C `0x2a7a10`, S `0xa4e80`) checks the same locks again on acceptance (S `0xa5024..0xa510e`) and

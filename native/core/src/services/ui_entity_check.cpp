@@ -20,7 +20,7 @@
 //      helpers with its own arguments: no InteractionLock template, no DynamicInteractionLock or a destroyed one: no lock
 //      rule; a required item never used refuses (the game pays it on acceptance; an open pays nothing); the buff lock
 //      (the player's BuffContainer), the permission (PlayerPermissions with the server's BasicPlayerInfos), the daytime
-//      lock (the Daytime singleton), the toggle lock (ServerToggleState on and not extinguished), the water lock
+//      lock (the Daytime singleton), the toggle lock (with a ServerToggleState: on and not extinguished), the water lock
 //      (DynamicIsInWaterCheck missing or set).
 //   3. the screen: the sequence the press would play (the offer's override or default; unlocked with no item pending,
 //      the lock's successfulAttempt through GuidToSeq) looked up in the server's ActionSequenceRegistry, every track's
@@ -337,10 +337,13 @@ Verdict decide(const Check& c, uintptr_t world) {
             locked = u8at(lock + kDaytimeEnable) != 0;
         }
         if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's daytime lock refuses now");
-        const uintptr_t st = comp(kToggle, c.target);
-        const bool on = st && u8at(st) && !u8at(st + static_cast<uintptr_t>(g_l.extinguished()));
-        if (!e.call_bool || !e.call_bool(g_l.toggle, lock, on ? 1 : 0, &locked)) return no(0xFFFF, "the toggle lock test");
-        if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's toggle lock refuses now");
+        // the press tests the toggle lock only for an entity with a ServerToggleState (its own null test skips it)
+        if (const uintptr_t st = comp(kToggle, c.target)) {
+            const bool on = u8at(st) && !u8at(st + static_cast<uintptr_t>(g_l.extinguished()));
+            if (!e.call_bool || !e.call_bool(g_l.toggle, lock, on ? 1 : 0, &locked))
+                return no(0xFFFF, "the toggle lock test");
+            if (locked) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's toggle lock refuses now");
+        }
         if (u8at(lock + static_cast<uintptr_t>(g_l.water()))) {
             const uintptr_t w = comp(kWater, c.target);
             if (!w || u8at(w)) return no(KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "the entity's water lock refuses now");

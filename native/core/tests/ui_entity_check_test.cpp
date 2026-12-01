@@ -214,7 +214,8 @@ void wire_fakes() {
         const uint8_t* lock = reinterpret_cast<const uint8_t*>(a);
         if (fn == BUFF) *out = lock[0x64] && buff_locked && b;
         else if (fn == DAY) *out = lock[0xa0] && day_locked && b;
-        else if (fn == TOGGLE) *out = lock[0x3c] && (lock[0x40] == 0 ? b == 0 : b != 0);  // mode 0: needs it on
+        // as the game's helper (C 0x2a64d0): mode 0 locks while on, mode 1 while off, another mode never
+        else if (fn == TOGGLE) *out = lock[0x3c] && (lock[0x40] == 0 ? b != 0 : lock[0x40] == 1 && b == 0);
         else return false;
         return true;
     };
@@ -510,10 +511,15 @@ void ec_refusals() {
          KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION, "permission"},
         {"a daytime lock", [=] { lock_on(kChest)[0xa0] = 1; day_locked = true; }, kChest, CHEST,
          KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "daytime"},
-        {"a toggle lock, off", [=] { lock_on(kChest)[0x3c] = 1; }, kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "toggle"},
-        {"a toggle lock, extinguished",
-         [=] { lock_on(kChest)[0x3c] = 1; uint8_t* t = comp(0xe996da6du, kChest, 0x18); t[0] = 1; t[0x10] = 1; }, kChest,
-         CHEST, KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "toggle"},
+        {"a toggle lock needing it on, off",
+         [=] { uint8_t* l = lock_on(kChest); l[0x3c] = 1; l[0x40] = 1; comp(0xe996da6du, kChest, 0x18); }, kChest, CHEST,
+         KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "toggle"},
+        {"a toggle lock needing it on, extinguished",
+         [=] { uint8_t* l = lock_on(kChest); l[0x3c] = 1; l[0x40] = 1; uint8_t* t = comp(0xe996da6du, kChest, 0x18);
+               t[0] = 1; t[0x10] = 1; }, kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "toggle"},
+        {"a toggle lock needing it off, on",
+         [=] { lock_on(kChest)[0x3c] = 1; comp(0xe996da6du, kChest, 0x18)[0] = 1; }, kChest, CHEST,
+         KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "toggle"},
         {"a water lock, no water check", [=] { lock_on(kChest)[0x19] = 1; }, kChest, CHEST,
          KILN_UI_ENTITY_SCREEN_WHY_LOCKED, "water"},
         {"a water lock, set", [=] { lock_on(kChest)[0x19] = 1; comp(0x3ac9045au, kChest, 4)[0] = 1; }, kChest, CHEST,
@@ -556,7 +562,11 @@ void ec_refusals() {
         {"a lock template without its dynamic part", [=] { uint8_t* l = lock_on(kChest); l[0x19] = 1;
                                                            comps.erase({0x7cd057a3u, kChest}); }},
         {"a permission the group has", [=] { lock_on(kChest)[0x14] = 0x06; player_perms = 0x07; }},
-        {"a toggle lock that is on", [=] { lock_on(kChest)[0x3c] = 1; comp(0xe996da6du, kChest, 0x18)[0] = 1; }},
+        {"a toggle lock needing it on, on",
+         [=] { uint8_t* l = lock_on(kChest); l[0x3c] = 1; l[0x40] = 1; comp(0xe996da6du, kChest, 0x18)[0] = 1; }},
+        // the press tests the toggle lock only when the entity has a ServerToggleState (C 0x2c5644..0x2c564b)
+        {"a toggle lock without a toggle state (the press skips it)",
+         [=] { uint8_t* l = lock_on(kChest); l[0x3c] = 1; l[0x40] = 1; }},
         {"a water lock with water clear", [=] { lock_on(kChest)[0x19] = 1; comp(0x3ac9045au, kChest, 4)[0] = 0; }},
         {"a buff lock the player passes", [=] { lock_on(kChest)[0x64] = 1; buff_locked = false; }},
     };
