@@ -41,6 +41,11 @@ ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initiali
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/bootpack_compile_test.cpp" "$here/../bootpack.cpp" "$here/../questpack.cpp" "$here/../bodypack.cpp" "$here/../motionclose.cpp" "$here/../motionpack.cpp" "$here/../questbuild.cpp" -o "$out/bootpack_compile_test"
 ASAN_OPTIONS=detect_leaks=0 "$out/bootpack_compile_test"
+# The mods' recipes' knowledge (0.2.0-dev.32.3, the crafting menu's "new" mark): the one-pass build and the per-mod build's last layer
+${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined \
+  -I"$here/.." -I"$here/../../../third_party" \
+  "$here/auto_knowledge_test.cpp" "$here/../bootpack.cpp" "$here/../questpack.cpp" "$here/../bodypack.cpp" "$here/../motionclose.cpp" "$here/../motionpack.cpp" "$here/../questbuild.cpp" -o "$out/auto_knowledge_test"
+ASAN_OPTIONS=detect_leaks=0 "$out/auto_knowledge_test"
 # authored roster bodies (16f S3): the real compiler/publisher over a synthetic Fisher, and the local cook cache's admission
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined \
   -I"$here/.." -I"$here/../../../third_party" \

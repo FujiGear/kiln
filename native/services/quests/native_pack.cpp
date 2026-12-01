@@ -35,6 +35,7 @@
 #include "bodyadmit.h"
 #include "../assets/bootpack_internal.h"
 #include "../content/bootpack_internal.h"
+#include "../content/recipe_knowledge.h"
 #include "services/kiln_caps.h"
 #include "knowledge_internal.h"
 #include "questpack.h"
@@ -436,13 +437,36 @@ void collect_mods(std::vector<qb::ModInput>* mods, bool client, const kiln::boot
             const auto bundle = qb::parse_blocks_json(read_block_file(body_manifest));
             authored_body = authored_body || !bundle.is_object() || !bundle.contains("bodies") || !bundle["bodies"].is_object() || !bundle["bodies"].empty();
         }
-        if (!authored_body && skipped_bodies.empty() && !fs::is_directory(qdir, ec) && !fs::exists(code, ec) && !fs::exists(npc_blocks, ec) &&
-            block_npcs.empty() && block_quests.empty() && boot_docs.empty())
-            return;
+        // the recipes kiln.content registered for it at an earlier start (content/recipe_knowledge.h): Kiln's own record, never this
+        // mod's error. Whatever the side: a recipe registered in this game's worlds is on this side.
+        std::vector<uint32_t> recipes;
+        {
+            const fs::path rec = fs::path(code).replace_filename(widen(kiln::recipe_knowledge::file_name(mf["id"].get<std::string>())));
+            if (fs::exists(rec, ec)) {
+                std::set<uint32_t> ids;
+                if (!kiln::recipe_knowledge::parse(read_file(rec), &ids))
+                    KW("native: %s: %s is not Kiln's recipe record: skipped (the mod's recipes keep the crafting menu's \"new\" mark until Kiln writes it again)",
+                       mf["id"].get_ref<const std::string&>().c_str(), kiln::recipe_knowledge::file_name(mf["id"].get<std::string>()).c_str());
+                recipes.assign(ids.begin(), ids.end());
+            }
+            ec.clear();
+        }
         const std::string side = mf.value("side", "both");
-        if ((side == "server" && client) || (side == "client" && !client)) return;
+        const bool other_side = (side == "server" && client) || (side == "client" && !client);
+        if (other_side || (!authored_body && skipped_bodies.empty() && !fs::is_directory(qdir, ec) && !fs::exists(code, ec) &&
+                           !fs::exists(npc_blocks, ec) && block_npcs.empty() && block_quests.empty() && boot_docs.empty())) {
+            if (!recipes.empty() && std::none_of(mods->begin(), mods->end(), [&](const qb::ModInput& x) { return x.id == mf["id"].get<std::string>(); })) {
+                qb::ModInput only;  // nothing native of its own here: only its recipes' knowledge
+                only.id = mf["id"].get<std::string>();
+                only.dir = dir;
+                only.recipes = std::move(recipes);
+                mods->push_back(std::move(only));
+            }
+            return;
+        }
         qb::ModInput m;
         m.id = mf["id"].get<std::string>();
+        m.recipes = std::move(recipes);
         m.authored_body = authored_body;
         m.dir = dir;
         m.body_refusal = body_refusal;

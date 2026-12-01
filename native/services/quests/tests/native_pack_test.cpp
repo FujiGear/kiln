@@ -77,8 +77,20 @@ std::vector<std::pair<std::string, Bytes>> t_compile_bases;
 std::vector<ModInput> t_compile_inputs;  // what each per-mod compile was given (16f: admitted authored bodies)
 // A document with "broken" is one mod's own error (ok: false); "knowledge", "quests" or "npcs" is native content;
 // "template": a template the build adds for that mod.
-PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game) {
+// The mods' recipes' layer (0.2.0-dev.32.3) as questpack.cpp builds its input; the fake compile builds nothing for it.
+ModInput auto_layer_input(const std::vector<ModInput>& mods) {
+    ModInput layer;
+    layer.id = kAutoLayer;
+    layer.auto_layer = true;
+    for (const ModInput& m : mods)
+        if (!m.auto_layer && !m.recipes.empty()) layer.auto_sets.emplace_back(m.id, m.recipes);
+    return layer;
+}
+std::map<std::string, std::vector<uint32_t>> t_seen_recipes;  // the recipe records the compiles were given, by mod
+PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bool) {
     ++t_compiles;
+    for (const ModInput& m : mods)
+        if (!m.recipes.empty()) t_seen_recipes[m.id] = m.recipes;
     PackOut out;
     ojson m_mods = ojson::array();
     for (const ModInput& m : mods) {
@@ -315,6 +327,7 @@ void start(const char* name) {
     kiln::qb::t_bootpack_test = false;
     kiln::qb::t_compile_bases.clear();
     kiln::qb::t_compile_inputs.clear();
+    kiln::qb::t_seen_recipes.clear();
     g_built = false;
     g_boot = false;
     A = nullptr;
@@ -819,6 +832,41 @@ void texts() {
     CHECK(r["exitCode"] == 19202 && r["unixExitStatus"] == 2 && r["side"] == "client" && r["bootStop"] == false);
 }
 
+// Since 0.2.0-dev.32.3: Kiln's record of the recipes a mod registered (kiln/data/kiln-quests/native/<mod>.recipes.json, written by
+// kiln.content) goes to the build with the mod, whatever else the mod has and whatever its side; it is never the mod's own native
+// content (it never ships, so no whole-build failure stops a start for it), and a damaged record is a log line.
+void recipe_records() {
+    start("a mod with only Kiln's recipe record: collected with its recipes, the start goes on");
+    const fs::path native = t_root / "data" / "kiln-quests" / "native";
+    mod("recipes-only", "");
+    write(native / "recipes-only.recipes.json", kiln::recipe_knowledge::serialize({0x10, 0x20}));
+    mod("alpha", kGood);
+    write(native / "alpha.recipes.json", kiln::recipe_knowledge::serialize({0x30}));
+    write(t_root / "mods" / "server-only" / "kiln.mod.json", R"({"id":"server-only","side":"server"})");
+    write(native / "server-only.recipes.json", kiln::recipe_knowledge::serialize({0x40}));
+    mod("junk", "");
+    write(native / "junk.recipes.json", "not json");
+    t_client = true;  // a client: the server-side mod's recipes registered here too (a hosted world)
+    boot_and_resource_init();
+    CHECK(t_stops.empty());
+    CHECK(kiln::qb::t_seen_recipes["recipes-only"] == (std::vector<uint32_t>{0x10, 0x20}));
+    CHECK(kiln::qb::t_seen_recipes["alpha"] == (std::vector<uint32_t>{0x30}));
+    CHECK(kiln::qb::t_seen_recipes["server-only"] == (std::vector<uint32_t>{0x40}));
+    CHECK(!kiln::qb::t_seen_recipes.count("junk"));
+    CHECK(logged("junk: junk.recipes.json is not Kiln's recipe record"));
+    dump();
+
+    for (const char* word : {"read", "compile", "shared", "assets"}) {
+        start((std::string("only recipe records, lab switch ") + word + ": no stop").c_str());
+        mod("recipes-only", "");
+        write(t_root / "data" / "kiln-quests" / "native" / "recipes-only.recipes.json", kiln::recipe_knowledge::serialize({0x10}));
+        lab_switch(word);
+        boot_and_resource_init();
+        CHECK(t_stops.empty());
+        dump();
+    }
+}
+
 int main(int argc, char** argv) {
     t_root = fs::path(argc > 1 ? argv[1] : "/tmp") / "native-pack-test";
     g_api = &t_api;
@@ -835,6 +883,7 @@ int main(int argc, char** argv) {
     late();
     boot_generation();
     texts();
+    recipe_records();
     std::error_code ec;
     fs::remove_all(t_root, ec);
     std::printf("NATIVE PACK TESTS %d checks, %d FAIL\n", g_checks, g_failures);

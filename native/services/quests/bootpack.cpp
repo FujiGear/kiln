@@ -162,14 +162,24 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
     };
     for (size_t i = 0; i < mods.size(); ++i) visit(i);
 
-    for (size_t index : order) {
-        const auto& mod = mods[index];
+    // One mod's layer, or the last layer (the mods' recipes' knowledge, auto_layer): compiled against the effective resources,
+    // published under its own owner, withdrawn whole when any part is refused.
+    const auto layer = [&](const ModInput& mod) {
+        // the recipes' layer is no mod's content: what would refuse or stop a mod is a warning (the recipes keep their "new"
+        // mark), but for a rollback that did not restore the resources, which stops as for any mod
+        const auto refuse_layer = [&](const std::string& id, const std::string& why) {
+            if (mod.auto_layer) out.warnings.push_back("bootpack:" + id + ": " + why + " (the mods' recipes keep the crafting menu's \"new\" mark)");
+            else refuse(id, why);
+        };
+        const auto stop_layer = [&](const std::string& id, const std::string& why, bool roster = false) {
+            if (mod.auto_layer) refuse_layer(id, why);
+            else stop(id, why, roster);
+        };
         try {
-            if (cycles.count(index)) { refuse(mod.id, "required native dependency cycle"); continue; }
             std::string dependency_failure;
             for (const auto& dependency : mod.required_mods)
                 if (failed.count(dependency)) { dependency_failure = dependency; break; }
-            if (!dependency_failure.empty()) { refuse(mod.id, "required dependency " + dependency_failure + " did not commit"); continue; }
+            if (!dependency_failure.empty()) { refuse(mod.id, "required dependency " + dependency_failure + " did not commit"); return; }
             // An authored body is admitted once, before compilation, against this machine's cook of the mod; a refusal
             // publishes nothing of the mod. The admitted copy (cooked ids in its NPC bodies) is what compiles.
             ModInput admitted;
@@ -177,16 +187,16 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
             const ModInput* input = &mod;
             if (mod.authored_body && (!backend.admit_body || !backend.put_body)) {
                 refuse(mod.id, "authored roster-body lowering is not installed; no part of this native pack was published");
-                continue;
+                return;
             }
-            if (!mod.body_refusal.empty()) { refuse(mod.id, mod.body_refusal); continue; }
+            if (!mod.body_refusal.empty()) { refuse(mod.id, mod.body_refusal); return; }
             if (mod.authored_body) {
                 admitted = mod;
                 std::string why;
                 bool ok = false;
                 try { ok = backend.admit_body(&admitted, &body_assets, &why); }
                 catch (const std::exception& error) { why = std::string("body admission failed: ") + error.what(); }
-                if (!ok) { refuse(mod.id, why.empty() ? "authored body admission refused the mod" : why); continue; }
+                if (!ok) { refuse(mod.id, why.empty() ? "authored body admission refused the mod" : why); return; }
                 input = &admitted;
             }
 
@@ -212,14 +222,14 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                     return captured.present;
                 };
                 PackOut pack;
-                try { pack = compile_pack({*input}, snapshot); }
-                catch (const std::exception& error) { stop(mod.id, std::string("native compilation failed: ") + error.what()); break; }
+                try { pack = compile_pack({*input}, snapshot, false); }
+                catch (const std::exception& error) { stop_layer(mod.id, std::string("native compilation failed: ") + error.what()); break; }
                 out.warnings.insert(out.warnings.end(), pack.warnings.begin(), pack.warnings.end());
-                if (pack.roster_refused) { stop(mod.id, pack.roster_refusal, true); break; }
-                if (!pack.shared_failure.empty()) { stop(mod.id, pack.shared_failure); break; }
-                if (pack.manifest.contains("failed")) { refuse(mod.id, pack.manifest["failed"].get<std::string>()); break; }
+                if (pack.roster_refused) { stop_layer(mod.id, pack.roster_refusal, true); break; }
+                if (!pack.shared_failure.empty()) { stop_layer(mod.id, pack.shared_failure); break; }
+                if (pack.manifest.contains("failed")) { refuse_layer(mod.id, pack.manifest["failed"].get<std::string>()); break; }
                 if (!pack.ok || !pack.errors.empty()) {
-                    refuse(mod.id, pack.errors.empty() ? "native compilation refused the mod" : pack.errors.front());
+                    refuse_layer(mod.id, pack.errors.empty() ? "native compilation refused the mod" : pack.errors.front());
                     break;
                 }
                 if (!pack.any) {
@@ -263,18 +273,18 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                         }
                     }
                 } catch (const std::exception& error) { refusal = std::string("preflight failed: ") + error.what(); }
-                if (!refusal.empty()) { refuse(mod.id, refusal); break; }
+                if (!refusal.empty()) { refuse_layer(mod.id, refusal); break; }
                 bool changed = false;
                 for (const auto& [key, before] : reads) changed |= !current_matches(before, backend.game);
                 if (changed) {
                     if (attempt == 0) continue;
-                    refuse(mod.id, "effective resources changed twice during native preparation");
+                    refuse_layer(mod.id, "effective resources changed twice during native preparation");
                     break;
                 }
                 Applied applied{mod.id, 0, {}};
                 try { applied.owner = backend.owner(mod.id); }
-                catch (const std::exception& error) { stop(mod.id, std::string("process owner creation failed: ") + error.what()); break; }
-                if (!applied.owner) { stop(mod.id, "could not create its process-lifetime owner"); break; }
+                catch (const std::exception& error) { stop_layer(mod.id, std::string("process owner creation failed: ") + error.what()); break; }
+                if (!applied.owner) { stop_layer(mod.id, "could not create its process-lifetime owner"); break; }
                 for (const auto& [key, before] : reads) applied.before.push_back(before);
                 bool began = false;
                 try {
@@ -300,7 +310,7 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                         stop(mod.id, "rollback invariant failed after " + refusal + ": " + rollback_reason);
                         break;
                     }
-                    refuse(mod.id, refusal);
+                    refuse_layer(mod.id, refusal);
                     break;
                 }
                 if (pack.knowledge_source_size) {
@@ -310,6 +320,11 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                 }
                 out.applied.push_back(std::move(applied));
                 if (mod.authored_body) admitted_inputs[mod.id] = *input;
+                if (mod.auto_layer) {
+                    out.manifest["autoKnowledge"] = pack.manifest.value("autoKnowledge", ojson::object());
+                    out.knowledge += pack.knowledge.size();
+                    break;
+                }
                 out.manifest = pack.manifest;
                 for (const auto& entry : pack.manifest.value("mods", ojson::array())) manifest_mods.push_back(entry);
                 if (!pack.roster_kiln_ids.empty() && out.roster_kiln_ids.empty()) out.roster_boot_ids = pack.roster_boot_ids;
@@ -319,11 +334,20 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                 break;
             }
         } catch (const std::exception& error) {
-            stop(mod.id, std::string("native preparation failed: ") + error.what());
+            stop_layer(mod.id, std::string("native preparation failed: ") + error.what());
         } catch (...) {
-            stop(mod.id, "native preparation raised an unknown exception");
+            stop_layer(mod.id, "native preparation raised an unknown exception");
         }
+    };
+    for (size_t index : order) {
+        if (cycles.count(index)) refuse(mods[index].id, "required native dependency cycle");
+        else layer(mods[index]);
         if (out.stopped) break;
+    }
+    // the last layer: the mods' recipes, on the table every mod's own knowledge is in (since 0.2.0-dev.32.3)
+    if (!out.stopped) {
+        const ModInput recipes = auto_layer_input(mods);
+        if (!recipes.auto_sets.empty()) layer(recipes);
     }
     unique_ids(&out.roster_kiln_ids);
     // 16f S5: the status of every authored body this build saw, for NpcBodies.Status and the join handshake
