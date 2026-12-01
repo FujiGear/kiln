@@ -2,8 +2,9 @@
 // The Kiln shell's Settings section (the in-game UI redesign, 0.2.0-dev.32.2, lane C3; DESIGN.md "Settings and actions",
 // "Controller and feedback"; plates 02, 16, 17, 08; the mock's settings.js and style.css as the pixel reference):
 //  - the directory (route ""): the SETTINGS title, the search box with its clear X (Ctrl+F, Y / Triangle), "Kiln preferences"
-//    (Kiln, Graphics) and "Mod settings" (each mod with settings, by name, in the scroll list), each row with its icon, name,
-//    setting count and its Modified / Needs restart badge; a row opens the owner's form;
+//    (Kiln, Graphics side by side on one compact line) and "Mod settings" (each mod with settings, by name, in the scroll list
+//    of one-line rows), each with its icon, name, setting count and its Modified / Needs restart badge; one opens the owner's
+//    form;
 //  - an owner's form (route "owner:<id>"): "‹ Settings" back, the owner's name, its fields by section as visual pickers
 //    (toggle, slider with wheel steps and a typed value, drop-down, swatches, item slots, text), applied as they change (no
 //    Apply button), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo
@@ -26,7 +27,12 @@ internal static partial class KilnShell
 internal sealed partial class PageSettings : IKilnPage
 {
     // the design's sizes, UI units (style.css: .directory, .ownerrow, .settingrow, .backline, .panelhead, .actions)
-    internal const float DirectoryWidth = 1120, RowUnits = 82, BarHeight = 84;
+    internal const float DirectoryWidth = 1120, BarHeight = 84;
+    // the directory's rows (HadToRegister 12-01: "only around 4-6 mods showing before you have to scroll"; were 82 units each,
+    // Kiln's two rows over the mod list): Kiln's owners side by side as tiles on one line of KilnTile units, then the mod
+    // list's rows of ModRow units, one line each (the name, the setting count on the right) with the mod's icon in a slot
+    // of ModIcon units (was 56), so about twice as many mods show; the tiles and rows grow with the player's text scale (Grow)
+    internal const float KilnTile = 48, KilnTileGap = 16, KilnToMods = 30, ModRow = 48, ModIcon = 34;
     // a field's row (0.2.0-dev.32.3, HadToRegister: "a lot of excess vertical space in each entry"; was 78 units for every row):
     // one compact line for the name and its picker, a taller row only when a smaller second line (a note) is under the name,
     // a row of tiles as tall as its tiles need with a margin over and under them, and an error's line under the row
@@ -253,17 +259,23 @@ internal sealed partial class PageSettings : IKilnPage
                 Empty(ui, ctx, t, x0, y + 40 * s, x1);
                 return;
             }
+            var g = Grow(t);
             if (kiln.Count > 0)
             {
+                // Kiln's owners as tiles on one line (two columns at least, so one left by a search keeps its size)
                 SettingsDraw.Divider(ui, x0, y, KilnText.T("settingspage.group.kiln"), s);
                 y += CaptionToRow * s;
-                foreach (var o in kiln)
+                var columns = Math.Max(2, kiln.Count);
+                var gap = KilnTileGap * s;
+                var tw = (x1 - x0 - gap * (columns - 1)) / columns;
+                var th = MathF.Round(KilnTile * s * g);
+                for (var i = 0; i < kiln.Count; i++)
                 {
-                    ui.PlaceNextWidget(x0, y, x1, y + RowUnits * s);
-                    OwnerRow(ui, ctx, o, false, defaultFocus && o.Id == first);
-                    y += RowUnits * s;
+                    var tx = MathF.Round(x0 + i * (tw + gap));
+                    ui.PlaceNextWidget(tx, y, MathF.Round(tx + tw), y + th);
+                    OwnerRow(ui, ctx, kiln[i], false, defaultFocus && kiln[i].Id == first, tile: true);
                 }
-                y += 24 * s;
+                y += th + KilnToMods * s;
             }
             if (mods.Count == 0) return;
             SettingsDraw.Divider(ui, x0, y, KilnText.T("settingspage.group.mods"), s);
@@ -279,7 +291,8 @@ internal sealed partial class PageSettings : IKilnPage
                 }
             }
             SettingsDraw.MoveTo(ui, x0, y);
-            if (!ui.BeginChild("kiln.settings.mods", x1 - x0, Math.Max(RowUnits * s, pb - 20 * s - y), UiChildFlags.NavFlattened,
+            var rowUnits = ModRow * g;
+            if (!ui.BeginChild("kiln.settings.mods", x1 - x0, Math.Max(rowUnits * s, pb - 20 * s - y), UiChildFlags.NavFlattened,
                     UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
             {
                 ui.EndChild();
@@ -287,10 +300,12 @@ internal sealed partial class PageSettings : IKilnPage
             }
             try
             {
-                if (_list.Begin(ui, "kiln.settings.mods", mods.Count, RowUnits))
+                if (_list.Begin(ui, "kiln.settings.mods", mods.Count, rowUnits))
                 {
-                    foreach (var i in _list.Visible)
-                        OwnerRow(ui, ctx, mods[i], i == _list.Selected, defaultFocus && mods[i].Id == first, i);
+                    // the rows' icon slot at ModIcon units (kiln.ui.widgets' library row draws it at the theme's list-icon size)
+                    using (ui.TokenOverride(OwnerIcons))
+                        foreach (var i in _list.Visible)
+                            OwnerRow(ui, ctx, mods[i], i == _list.Selected, defaultFocus && mods[i].Id == first, index: i);
                     _list.End();
                 }
             }
@@ -306,7 +321,15 @@ internal sealed partial class PageSettings : IKilnPage
         }
     }
 
-    private void OwnerRow(UiDraw ui, ShellPageContext ctx, SettingsOwner o, bool selected, bool defaultFocus, int index = -1)
+    private static readonly UiTokenOverride OwnerIcons = new UiTokenOverride().SetMetric(UiMetric.ListIcon, ModIcon);
+
+    /// <summary>What an owner's row says on its right: its setting count, or that it has a page or actions of its own.</summary>
+    internal static string CountOf(SettingsOwner o) => o.Fields.Count > 0 ? KilnText.Plural("settingspage.count", o.Fields.Count)
+        : KilnText.T(o.HasActions && !o.HasPage ? "settingspage.count_actions" : "settingspage.count_page");
+
+    // An owner's one-line row in the mod list (index: its place there), or a Kiln owner's tile (a compact boxed row with its
+    // icon at text height): the name, the setting count on the right, its Modified / Needs restart badge, the chevron.
+    private void OwnerRow(UiDraw ui, ShellPageContext ctx, SettingsOwner o, bool selected, bool defaultFocus, int index = -1, bool tile = false)
     {
         var key = RowKey(o.Id);
         if (ctx.WantsFocus(key) || defaultFocus) ui.FocusKeyboardHere();
@@ -314,8 +337,8 @@ internal sealed partial class PageSettings : IKilnPage
         var row = new UiRowContent
         {
             Title = o.Name,
-            Subtitle = o.Fields.Count > 0 ? KilnText.Plural("settingspage.count", o.Fields.Count)
-                : KilnText.T(o.HasActions && !o.HasPage ? "settingspage.count_actions" : "settingspage.count_page"),
+            Trailing = CountOf(o),
+            SmallIcon = tile,
             Badge = marker switch
             {
                 SettingsMarker.NeedsRestart => KilnText.T("settingspage.marker.restart"),
@@ -331,11 +354,11 @@ internal sealed partial class PageSettings : IKilnPage
         if (row.Icon is null && st.MaxY > st.MinY)
         {
             // no picture (this game build lacks the art, it did not load): Kiln's glyph in the row's icon slot (kiln.ui.widgets'
-            // list row: 13 units in, the theme's list-icon size in a 2-unit frame, centred on the row)
+            // list row: 13 units in, the ModIcon slot in a 2-unit frame centred on the row; a tile's icon is 22 units)
             var t = UiGameLook.Tokens;
             var s = ctx.Scale;
-            float box = (t.Metric(UiMetric.ListIcon) + 4) * s, bx = st.MinX + 13 * s, by = (st.MinY + st.MaxY - box) / 2;
-            SettingsIcons.Fallback(ui, o, bx + 8 * s, by + 8 * s, bx + box - 8 * s, by + box - 8 * s, t[UiToken.CaptionGold]);
+            float box = (tile ? 22 : ModIcon + 4) * s, inset = (tile ? 0 : 5) * s, bx = st.MinX + 13 * s, by = (st.MinY + st.MaxY - box) / 2;
+            SettingsIcons.Fallback(ui, o, bx + inset, by + inset, bx + box - inset, by + box - inset, t[UiToken.CaptionGold]);
         }
         if (st.Focused) ctx.Focused(key);
         if (!clicked) return;

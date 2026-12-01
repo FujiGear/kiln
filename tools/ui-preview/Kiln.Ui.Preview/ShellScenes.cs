@@ -43,6 +43,10 @@ internal static unsafe class ShellScenes
         ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
         // the Keys page with fifteen bindings in eight groups, three sharing F6 (HadToRegister 12-01: "a lot of vertical space in
         // each entry that causes more scrolling than necessary"), at 100 % and at the player's Kiln size 150 %
+        // the Settings directory with eighteen mods (Kiln's owners on one line, one-line mod rows: HadToRegister 12-01), at 100 %
+        // and at the player's Kiln size 150 %
+        ["settings-directory-many"] = new(1920, 1080, PlatesSettings.DirectoryScene),
+        ["settings-directory-many-large"] = new(1920, 1080, PlatesSettings.DirectoryScene) { UiScale = 1.5f },
         ["keys-many"] = new(1920, 1080, PlatesSystemPages.KeysMany),
         ["keys-many-large"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f },
     };

@@ -200,6 +200,46 @@ internal static unsafe class PlatesSettings
         Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
 
+    // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,
+    // "only around 4-6 mods showing before you have to scroll") ----
+
+    public sealed class FewSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int Range { get; set; } = 10;
+    }
+
+    public sealed class SomeSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public int Range { get; set; } = 10;
+        public double Speed { get; set; } = 1;
+        public bool Sounds { get; set; } = true;
+        public string Name { get; set; } = "Hearth";
+        public bool Markers { get; set; }
+        public int Limit { get; set; } = 4;
+        public bool Notices { get; set; } = true;
+        public double Scale { get; set; } = 1;
+        public int Count { get; set; } = 3;
+    }
+
+    /// <summary>The Settings directory with the fixture's mods, Unified Tweaks and twelve more (one of them changed).</summary>
+    internal static void DirectoryScene(PlateRun r)
+    {
+        Fixture(r);
+        var root = Path.Combine(r.Work, "session");
+        Register<TweaksConfig>("unified-tweaks", "Unified Tweaks", root);
+        string[] some = ["Busy Hands", "Kiln Auto Loot", "More Flame Altars", "Flamebound Ledger", "Living Legends", "Kiln Equipment"];
+        string[] few = ["Q Toggle", "Dressed to Kill", "Kilnwarden", "War Horse", "Multi Planter", "Smart Chests"];
+        foreach (var n in some)
+        {
+            var c = Register<SomeSettings>(n.ToLowerInvariant().Replace(' ', '-'), n, root);
+            if (n == "Kiln Auto Loot") c.TrySet("range", 24, out _);  // a Modified badge in the list
+        }
+        foreach (var n in few) Register<FewSettings>(n.ToLowerInvariant().Replace(' ', '-'), n, root);
+        Scene(r, null, null, fixture: false);
+    }
+
     private static readonly Dictionary<string, ModContext> Contexts = [];
     private static IDisposable? _actions;
     private static string _relit = "Moon white";

@@ -100,6 +100,19 @@ public sealed class TilesAndUnitsTests
     }
 
     [Fact]
+    public void The_directory_puts_Kiln_on_one_line_and_lists_mods_in_one_line_rows()
+    {
+        // HadToRegister 12-01 (option c, his pick): Kiln's two owners side by side on one 48-unit line instead of two 82-unit
+        // rows, and the mod rows one line of 48 units (was 82), so about twice as many mods show
+        Assert.Equal(48, PageSettings.KilnTile);
+        Assert.Equal(PageSettings.FieldRow, PageSettings.ModRow);
+        Assert.True(PageSettings.ModRow <= 82 * 0.6f);
+        // the mod's icon stays clearly visible: its slot (the icon and a 2-unit frame each side) keeps a margin in the row
+        Assert.True(PageSettings.ModIcon >= 32);
+        Assert.True(PageSettings.ModIcon + 2 * 2 + 2 * 4 <= PageSettings.ModRow);
+    }
+
+    [Fact]
     public void The_inspector_names_and_explains_a_setting_one_step_down_the_type_scale()
     {
         // HadToRegister 12-01: the description needed a scroll bar; the name is a subsection title (30 units, was the window
