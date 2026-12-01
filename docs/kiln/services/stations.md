@@ -315,9 +315,8 @@ per session (`kiln_stations.h`: `set_output_source`, `output_sources`).
 
 ## Crafting stock after the start
 
-**Since 0.2.0-dev.32.3 (Kiln-internal, no mod API yet).** Whether a placed container is a base's crafting stock is fixed
-when the entity is created, from its template as the world loaded it, so a template edited after the start changes no
-placed container (the storage registry's `craftingStock` is `restart`). The game rebuilds each base's crafting stock list
+**Since 0.2.0-dev.32.3.** Whether a placed container is a base's crafting stock is fixed when the entity is created, from its
+template as the world loaded it, so a template edited after the start changes no placed container. The game rebuilds each base's crafting stock list
 every frame, though, and every reader takes it as it stands. kiln-items' overlay edits that list right after each rebuild,
 in every world of the process (the server world, a hosting player's own world): placed containers of a template taken out
 leave it, placed containers of a template made crafting stock join it through the game's own add, which places them by
@@ -327,8 +326,9 @@ never doubles. A container the overlay adds **takes no area deposits**: the game
 component of every container it sees without checking it is there, so its view is cut back to the game's own entries
 (and `Bases.Storage(deposit: true)`, `FindRoomFor` and `CollectToBase` follow the game's rule: no template value, no
 deposits). Nothing is written to a template, a component or the save. Its values come through the Kiln-internal table
-`kiln.internal.basestock` v1 (`native/services/items/basestock_internal.h`); the registry binder that hands it
-`craftingStock` edits made after the start is the next step of the same wave. Capability `stations.stock_overlay`; the
+`kiln.internal.basestock` v1 (`native/services/items/basestock_internal.h`); since 0.2.0-dev.32.3 the storage registry's
+`craftingStock` (now `applies: now`) hands it every value composed after the start (kiln.content's live back-end,
+`registry_live.cpp` `bind_base_stock`), so a live change or a reloaded pack reaches the bases at once. Capability `stations.stock_overlay`; the
 game's facts: [docs/re/stations.md](../../re/stations.md) 16.1. Where another module patched the code it needs
 (Cross-Base Storage's list rewrite in RebuildBaseStock or AddToBaseStock), the overlay stands down with one kiln.log line and
 no value applies. Where only the area deposit's guard cannot go in (Unified Tweaks Live's hook inside BaseStockForPlayer,

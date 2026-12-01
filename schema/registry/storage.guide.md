@@ -5,9 +5,15 @@ A container's id is its template's: `game:prop_decoration_t1_storage_24` (an ord
 
 - `"field": "craftingStock", "op": true` makes a container (any template with an inventory: a chest, a production station, a
   villager) part of its base's linked storage, so a station's fill and crafting from base storage take from it; `false` takes one
-  out, the game's Magic chests too. It is a restart field: the game decides which placed things are stock when it loads the
-  templates, so the change applies from the next start, to every placed container of the template, also in a saved world. What a
-  container holds stays in it either way. An entry without an inventory (a well) is refused.
+  out, the game's Magic chests too. The game decides which placed things are stock when it loads the templates: a change in the
+  start's edits (a data pack, `GameStart`) is made in the templates and applies from that start, to every placed container of the
+  template, also in a saved world. Since 0.2.0-dev.32.3 the field is `now`: a change after the start (a live change, a reloaded
+  pack, `WorldLoad`) applies at once, through Kiln's own list of each base's crafting stock (the game's list, edited every frame
+  after the game rebuilds it): a container made crafting stock that way takes **no** area deposits and has no deposit switch
+  until a start makes it crafting stock (its `areaDeposit` reads false, an edit of it is refused for that entry). Where Kiln
+  cannot do that on a game build, or another mod changed the same game code, such an edit is refused for that entry with the
+  reason (with only the area deposit guard missing, taking a container out still works). What a container holds stays in it
+  either way. An entry without an inventory (a well) is refused.
 - `"field": "areaDeposit", "op": true`: a crafting stock container takes the quick stack station's area deposits (read at every
   deposit). A container newly made crafting stock starts with it **off**; a container that is not crafting stock has none (it reads
   `null` and an edit of it is refused for that entry), so make a container crafting stock and give it area deposits in one section
@@ -32,7 +38,7 @@ public sealed class ChestStock : Mod
         Kiln.Registry.Registries.For(context).Alter(stage =>
         {
             var chest = stage.Storage["game:prop_decoration_t1_storage_24"];
-            chest.CraftingStock = true;                         // restart field: GameStart only
+            chest.CraftingStock = true;                         // GameStart: in the templates (WorldLoad: Kiln's list)
             if (chest.CraftingStock) chest.AreaDeposit = true;  // a container without crafting stock has no switch
         });
     }
@@ -74,8 +80,10 @@ This is [`mods/samples/BaseStorage`](../../../../mods/samples/BaseStorage/conten
 
 ## In multiplayer
 
-`craftingStock` is `restart`: each side applies it at its own start, so **every player needs the mod** (`side: both`,
-`clients: mod`), and the join compares it (`kiln.registry.boot`). `areaDeposit` is `now`: the content sync carries it to Kiln
+`craftingStock`'s start value is made in the templates on each side at its own start, so **every player needs the mod**
+(`side: both`, `clients: mod`), and the join compares it (`kiln.registry.boot`). A change after the start is the server's
+alone for now (`joinedClient: serverOnly`): the server's fills, crafts and deposits follow it, and a joined client's crafting
+menu shows the game's own counts until Kiln clients receive it too. `areaDeposit` is `now`: the content sync carries it to Kiln
 clients, whose inventory screen shows the switch. `water` is read-only
 ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
@@ -84,4 +92,6 @@ clients, whose inventory screen shows the switch. `water` is read-only
 - A player's own deposit switch on a container taken out of crafting stock is not kept: put back, it follows `areaDeposit` again.
 - Taking the Magic chests out is allowed (every chest keeps its items, a saved world loads as before).
 - Not yet seen in a real game: a Kiln client's crafting menu and fill button counting a chest made crafting stock, a quick stack
-  station depositing into it, a vanilla client joining a server whose crafting stock differs.
+  station depositing into it, a vanilla client joining a server whose crafting stock differs, and a change after the start (Kiln's
+  list of a base's crafting stock: the server's fills and crafts take from the chest; a container made crafting stock that way
+  takes no area deposits).

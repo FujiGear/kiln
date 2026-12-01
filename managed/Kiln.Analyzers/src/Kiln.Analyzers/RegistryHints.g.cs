@@ -35,7 +35,7 @@ internal static class RegistryHints
         ("skills", "0.1.2"),
         ("spawns", "0.1.0"),
         ("stations", "0.1.0"),
-        ("storage", "0.1.0"),
+        ("storage", "0.1.1"),
         ("terrainMaterials", "0.1.0"),
         ("world", "0.1.0"),
     };

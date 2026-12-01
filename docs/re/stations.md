@@ -1403,6 +1403,9 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
     component (the list stays sorted by type name), and of the two chests placed in the base the game's base stock list
     (Kiln.Blocks `Bases.Storage`, RebuildBaseStock's list A) holds the ordinary chest and not the Tier 2 Magic chest; with
     `areaDeposit` true the ordinary chest's switch is on and `Bases.Storage(deposit: true)` lists it. **[dis][kiln][lab]**
+    Since 0.2.0-dev.32.3 the field is `now`: the start's values still go through the templates this way, and a value composed
+    after the start goes through kiln-items' list overlay (16.1; kiln.content's `bind_base_stock`, the regmap row's live overlay
+    `baseStock`).
   - *Area deposit* is a byte of template-only data, read through the template at every deposit (and by the inventory screen):
     `now`. The deposit takes from an entity only when that byte is true and the entity's override is not set to off
     (`cmp byte [template], 0` at S `0x1b2f04` / C `0x413364`, then the override's two bytes at S `0x1b2f20`..`0x1b2f2c` /

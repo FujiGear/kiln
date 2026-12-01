@@ -4409,11 +4409,14 @@
     },
     "storage": {
       "id": 19,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -4421,7 +4424,7 @@
           "id": 1,
           "since": "0.1.0",
           "kind": "bool",
-          "applies": "restart",
+          "applies": "now",
           "ops": "set",
           "readOnly": false
         },

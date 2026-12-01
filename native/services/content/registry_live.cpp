@@ -26,6 +26,7 @@
 
 #include "../../core/src/gate_internal.h"
 #include "../items/toolwear_internal.h"  // G11b: items.toolWear's back-end (kiln.internal.toolwear, lane G10)
+#include "../items/basestock_logic.h"   // cstock-live step 2: storage.craftingStock after the start (kiln.internal.basestock)
 #include "registry/drift.h"
 #include "registry/live_conv.h"
 #include "registry/live_table.h"
@@ -2163,6 +2164,9 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
     track();
 }
 
+void bind_base_stock(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section);
+bool base_stock_overlay_only(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section,
+                             const std::string& path);
 void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr, const registry::FieldOutcome& fo,
              const std::vector<const ChainRow*>& rows, bool raw, uint32_t section) {
     // by its GUID; an element entry without one (a skill node of the skill tree's array) by its 32-bit id
@@ -2186,6 +2190,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     if (row == rm->second.rows.end()) return refuse(fr, rows, "no regmap row");
     b->row = row->second;
     const rmap::Row& rw = row->second;
+    if (rmap::is_live_overlay(rw)) return bind_base_stock(b, rows, section);  // cstock-live step 2: storage.craftingStock after the start
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
@@ -2241,6 +2246,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         return bind_ref(b, s.kind, s.id, s.field, s.addr, s.f, fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check : nullptr);
     }
     if (rw.conv == "int" || rw.conv == "float" || rw.conv == "bool" || rw.conv == "time" || rw.conv == "enum") {
+        if (base_stock_overlay_only(b, rows, section, rw.paths[0])) return;  // cstock-live step 2: storage.areaDeposit
         if (!section_slot(b, section, rows, rw.paths[0], &s)) return;
         if (s.f.ref || s.f.vt == KILN_CV_GUID)  // a GUID or a reference is no plain value: a mapping this build broke
             return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build: it is not a plain value there") + kMappingUpdate, member0);
@@ -2587,6 +2593,171 @@ void tool_wear_world_stop() {
             g_tool_wear_due = true;
         }
     }
+}
+
+// ---- storage.craftingStock after the start (0.2.0-dev.32.3, cstock-live step 2): kiln-items' live crafting-stock overlay ----
+// Whether a placed container is crafting stock is fixed when the world creates it, from the template it loaded at its first
+// step (out/research/rcstock/ANSWER.md): the boot back-end writes the start's values into the templates (as before; the join
+// compares them), and a value composed after the start reaches the game through kiln-items' overlay of the bases' crafting stock
+// lists (kiln.internal.basestock v1, basestock_internal.h). The field's store slot is one Kiln-memory int32 cell per template
+// (-1: no registry layer; 0 / 1), its layers evaluated over the value below the registry (the game's, with the older writers);
+// after each flush base_stock_written() hands every changed cell to the overlay by the template's GUID (-1 when the layers
+// went), and a world's end clears it. The overlay compares each value with the world's own component, so a start's value never
+// makes an entry twice. An entry that needs the overlay (its value differs from what the world's template holds) is refused
+// alone while the overlay cannot do it: off on this build or stood down (status), or, for a container made crafting stock,
+// while the area deposit's guard cannot go in (removals only); a template without an inventory never becomes crafting stock.
+struct BaseStockCell {
+    int32_t* cell = nullptr;
+    int32_t sent = -1;       // what kiln-items holds from the registry for the template
+    uint8_t guid[16] = {};
+    registry::FieldRef ref;  // the field the cell was last bound for (a refusal at the hand-over names it)
+    bool world_has = false;  // this world's template holds the component: that value needs no overlay
+};
+std::map<std::string, BaseStockCell> g_base_stock;  // template GUID text -> its cell (store_mutex)
+int32_t* (*g_base_stock_cell)() = &heap_tool_wear_cell;  // host tests: cells in their made-up memory
+const KilnBaseStockInternalApi* base_stock_service() { return kitems::basestock::table(g_api); }
+const KilnBaseStockInternalApi* (*g_base_stock_api)() = &base_stock_service;
+bool guid_bytes(const std::string& text, uint8_t out[16]) {
+    std::string hex;
+    for (char c : text)
+        if (std::isxdigit(static_cast<unsigned char>(c))) hex += c;
+        else if (c != '-') return false;
+    if (hex.size() != 32) return false;
+    for (int i = 0; i < 16; ++i) out[i] = static_cast<uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+    return true;
+}
+// The value below the registry band: the game's own, with the older writers' rows (the base where no chain holds the field)
+bool base_stock_game(const registry::FieldRef& fr) {
+    if (const auto it = g.in->result.fields.find(fr); it != g.in->result.fields.end()) {
+        const Value v = registry::saves::before_registry(it->second);
+        if (v.kind == Value::Bool) return v.b;
+    }
+    if (const auto reg_it = g.in->base.registries.find(fr.registry); reg_it != g.in->base.registries.end())
+        for (const auto& e : reg_it->second)
+            if (e.id == fr.id) {
+                const auto f = e.fields.find(fr.field);
+                return f != e.fields.end() && f->second.kind == Value::Bool && f->second.b;
+            }
+    return false;
+}
+bool base_stock_container(const registry::FieldRef& fr) {
+    if (const auto reg_it = g.in->base.registries.find(fr.registry); reg_it != g.in->base.registries.end())
+        for (const auto& e : reg_it->second)
+            if (e.id == fr.id) return e.traits.count("container") != 0;
+    return false;
+}
+// Whether this world's template holds the crafting stock component: its area deposit switch (the component's one member, the
+// areaDeposit row's path) is there. False where the regmap has no such row.
+bool base_stock_world_has(uint32_t section, const Entry& entry) {
+    const auto rm = g.in->regmap->registries.find("storage");
+    if (rm == g.in->regmap->registries.end()) return false;
+    const auto row = rm->second.rows.find("areaDeposit");
+    if (row == rm->second.rows.end() || row->second.paths.empty()) return false;
+    GdValueSlot s;
+    std::string why;
+    return gd_value_slot(section, entry, row->second.paths[0], &s, &why);
+}
+std::string base_stock_why(const KilnBaseStockInternalApi* t, uint32_t* status) {
+    char why[256] = "kiln-items' crafting stock overlay is not running";
+    *status = t ? t->status(why, sizeof why) : KILN_BASESTOCK_UNAVAILABLE;
+    return why;
+}
+void bind_base_stock(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section) {
+    const registry::FieldRef& fr = b->ref;
+    uint8_t guid[16] = {};
+    const auto id = g.in->ids.find(fr.registry + "|" + fr.id);
+    if (id == g.in->ids.end() || !guid_bytes(id->second, guid)) return refuse(fr, rows, "the entry is not in this world");
+    const std::string key = guid_text(guid);
+    BaseStockCell& c = g_base_stock[key];
+    if (!c.cell) c.cell = g_base_stock_cell();
+    if (!c.cell) return refuse(fr, rows, "Kiln has no memory left for the value");
+    std::memcpy(c.guid, guid, 16);
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+    if (!store_has(addr)) *c.cell = -1;
+    c.ref = fr;
+    const bool game = base_stock_game(fr), world_has = base_stock_world_has(section, b->entry), container = base_stock_container(fr);
+    c.world_has = world_has;
+    LayerEval ev = [b, game, world_has, container](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        int32_t v = -1;
+        std::memcpy(&v, below, 4);
+        Value r;
+        if (!evaluate_binding(b, Value::boolean(v < 0 ? game : v != 0), &r, why)) return false;
+        if (r.kind != Value::Bool) return fail(b, *why = "the result is not true or false");
+        // only a value the world's template does not hold needs the overlay: it alone can be refused
+        if (r.b != world_has && (!g.reading || g.initializing_entry)) {
+            if (r.b && !container) return fail(b, *why = "only a container (an entry with an inventory) can be crafting stock");
+            uint32_t status = KILN_BASESTOCK_UNAVAILABLE;
+            const std::string state = base_stock_why(g_base_stock_api(), &status);
+            if (!kitems::basestock::removals_apply(status))
+                return fail(b, *why = "crafting stock cannot change after the start here (" + state +
+                                      "); a change in a data pack applies at the next start");
+            if (r.b && !kitems::basestock::adds_apply(status))
+                return fail(b, *why = "a container made crafting stock after the start cannot be listed here (" + state +
+                                      "); taking one out still works, and a change in a data pack applies at the next start");
+        }
+        const int32_t x = r.b ? 1 : 0;
+        std::memcpy(out, &x, 4);
+        return true;
+    };
+    if (!put_at(b, 16 + section, b->entry.id, -1, -1, addr, 4, std::move(ev))) return refuse(fr, rows, "the field is not readable");
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{addr, 4}}, [world_has](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        int32_t v = -1;
+        std::memcpy(&v, bytes[0].data(), 4);
+        return std::optional<Value>(Value::boolean(v < 0 ? world_has : v != 0));
+    }});
+}
+// storage.areaDeposit of a container only the overlay made crafting stock: its template holds no switch (the component comes
+// only with a start's edit), so it reads false and an edit of it is refused alone. False: not such an entry (bind as before).
+bool base_stock_overlay_only(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section,
+                             const std::string& path) {
+    const registry::FieldRef& fr = b->ref;
+    if (fr.registry != "storage" || fr.field != "areaDeposit") return false;
+    GdValueSlot s;
+    std::string why;
+    if (gd_value_slot(section, b->entry, path, &s, &why) || !s.absent) return false;
+    const auto cs = g.in->result.fields.find({fr.registry, fr.id, "craftingStock"});
+    if (cs == g.in->result.fields.end() || cs->second.result.kind != Value::Bool || !cs->second.result.b) return false;
+    if (g.reading && !g.initializing_entry) {
+        fields_target().insert_or_assign(b->ref, LiveField{b->spec, {}, [](const std::vector<SlotBytes>&, std::vector<double>*) {
+            return std::optional<Value>(Value::boolean(false));
+        }});
+        return true;
+    }
+    refuse(fr, rows, "a container made crafting stock after the start takes no area deposits: its switch comes only with a change "
+                     "made at the start (put the crafting stock in a data pack and restart)");
+    return true;
+}
+// After a flush: every cell whose value changed goes to the overlay (any thread: kiln.internal.basestock's set is).
+void base_stock_written() {
+    if (g_base_stock.empty()) return;
+    const auto* t = g_base_stock_api();
+    if (!t) return;
+    for (auto& [key, c] : g_base_stock) {
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+        if (!store_has(addr)) *c.cell = -1;  // a slot the store forgot: no registry value
+        int32_t v = -1;
+        std::memcpy(&v, c.cell, 4);
+        if (v < 0) v = -1;
+        if (v == c.sent) continue;
+        const KilnResult rc = t->set(c.guid, v);
+        // a value the world's template already holds needs no overlay: an overlay that cannot take it changes nothing
+        if (rc == KILN_OK || v < 0 || (v != 0) == c.world_has) {
+            c.sent = v;
+            continue;
+        }
+        uint32_t status = 0;
+        const std::string state = base_stock_why(t, &status);
+        const std::string why = rc == KILN_ERR_BUFFER_TOO_SMALL
+                                    ? "kiln-items keeps crafting stock values for 1024 templates per game process and has no room left"
+                                    : "crafting stock cannot change after the start here (" + state + ")";
+        if (g.in)
+            if (const auto fo = g.in->result.fields.find(c.ref); fo != g.in->result.fields.end()) refuse(c.ref, registry_rows(fo->second), why);
+    }
+}
+// A world ends: the overlay forgets the registry's values (the next world's bindings give them again).
+void base_stock_world_stop() {
+    for (auto& [key, c] : g_base_stock) c.sent = -1;
+    if (const auto* t = g_base_stock_api()) t->clear();
 }
 
 void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, const std::vector<const ChainRow*>& rows, uint8_t band) {
@@ -3766,6 +3937,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         store_flush_checked(&ignored, &missed);
         gd_section_written();  // kiln.gamedata's slots: events re-sorted, the buff mirror follows (dev.32 buffs, abilities)
         tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
+        base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
         unwritten = {missed.begin(), missed.end()};
         if (refuse_removals(failed_drop_exclusions(true))) continue;
         const std::string visibility_error = g.in->verify_visibility ? g.in->verify_visibility(missed) : std::string();
@@ -5625,6 +5797,7 @@ void registry_live_world_stop() {
     std::lock_guard lock(store_mutex());
     g.world = 0; g.world_kind = KILN_WORLD_KINDS; ++g.epoch, ++g.bind_epoch;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
+    base_stock_world_stop();  // cstock-live step 2: kiln-items' crafting stock overlay forgets the ended world's values
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });
     g.fields.clear(); g.pending_tables.clear(); g.table_addrs.clear(); g.table_fields.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();  // J3c: the next world's begin puts them again

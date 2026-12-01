@@ -35,7 +35,8 @@ public sealed class RegistryEditsMod : Mod
             registry.Alter(stage => stage.World.NoBuildZones.Clear());
             registry.Alter(stage => stage.Difficulty.EnemyDamageFactor.Max = Math.Max(stage.Difficulty.EnemyDamageFactor.Max, 10));
             // dev.32 (experimental): an ordinary storage chest counts as its base's crafting stock (the linked storage a
-            // station's fill takes from), as a Magic chest does. A restart field: GameStart only.
+            // station's fill takes from), as a Magic chest does. At GameStart it is made in the templates (area deposits can
+            // follow); since 0.2.0-dev.32.3 a later change applies at once through Kiln's list of each base's crafting stock.
             registry.Alter(stage => stage.Storage["game:prop_decoration_t1_storage_24"].CraftingStock = true);
         }
         // ...and takes area deposits (read at every deposit, so any entry point); a container that is not crafting stock has
