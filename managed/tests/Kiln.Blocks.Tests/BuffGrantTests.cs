@@ -22,6 +22,10 @@ public sealed class BuffGrantTests
         public bool Tick = true;  // on the tick thread
         public readonly HashSet<uint> Unknown = [];  // ids the game's buff table does not have
         public bool TableReadable = true;            // false: kiln.gamedata cannot say (not loaded, not ready)
+        public readonly HashSet<uint> NotSaved = []; // buff types the game does not save with a character
+        public readonly Dictionary<EntityId, Guid> Characters = [];  // players in game: their character (Empty: unknown)
+        public List<RejoinNote> Stored = [];         // kiln/data's notes, as last saved (or there at the start)
+        public int Saves;
 
         public long NowMs => Now;
         public long Session => World;
@@ -52,9 +56,20 @@ public sealed class BuffGrantTests
         }
         public long? EndOf(EntityId t, uint id) => Ends.TryGetValue((t, id), out var e) ? e : null;
         public bool? KnownBuff(uint id) => TableReadable ? !Unknown.Contains(id) : null;
+        public bool? SavedBuff(uint id) => TableReadable ? !Unknown.Contains(id) && !NotSaved.Contains(id) : null;
+        public Guid? CharacterOf(EntityId e) => Characters.TryGetValue(e, out var c) ? c : null;
+        public IReadOnlyList<(EntityId Player, Guid Character)> PlayersInWorld() =>
+            [.. Characters.Where(kv => Here.Contains(kv.Key) && kv.Value != Guid.Empty).Select(kv => (kv.Key, kv.Value))];
+        public IReadOnlyList<RejoinNote> LoadRejoins() => [.. Stored];
+        public void SaveRejoins(IReadOnlyList<RejoinNote> notes)
+        {
+            Stored = [.. notes];
+            Saves++;
+        }
     }
 
     private static readonly EntityId Player = new(3), Other = new(4);
+    private static readonly Guid Hero = new("6b696c6e-0000-4000-8000-000000000001"), Second = new("6b696c6e-0000-4000-8000-000000000002");
     private const uint Aura = 0xcdbe9c80u;
     private static ModContext NewMod(string id) => HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "no-such-folder"), 0, "no-such-folder");
     private static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
@@ -64,6 +79,8 @@ public sealed class BuffGrantTests
         var g = new Game();
         g.Here.Add(Player);
         g.Here.Add(Other);
+        g.Characters[Player] = Hero;
+        g.Characters[Other] = Second;
         return (g, new BuffGrants(g), NewMod("living-legends"), NewMod("other-mod"));
     }
 
@@ -359,6 +376,200 @@ public sealed class BuffGrantTests
         var again = Done(ledger.Grant(Player, Aura, S(60), Player, b));
         Assert.True(again.Active);
         Assert.Equal(game.Now + 60_000, game.EndOf(Player, Aura));
+    }
+
+    // Living Legends' ask (PR #47 review): a buff type the game saves with the character comes back with the player at the
+    // next join (the server sends the character back to the player's game every 30 s and at the leave, with the buff and its
+    // time left). GrantOptions.EndAtRejoin notes the grant when the player leaves while it holds, and the next join takes
+    // the leftover off again: so a mod can grant a saved buff for hours, not 30 s renewed every 10 s.
+    [Fact]
+    public void ASavedGrantThatEndsAtRejoinIsTakenOffAtThePlayersNextJoin()
+    {
+        var (g, l, a, _) = Setup();
+        var ours = Done(l.Grant(Player, Aura, TimeSpan.FromHours(2), Player, a, endAtRejoin: true));
+        g.Now += 60_000;
+        var left = g.EndOf(Player, Aura)!.Value - g.Now;
+        g.Here.Remove(Player);  // the player leaves: his game keeps the character with the buff
+        g.Ends.Remove((Player, Aura));
+        l.Sweep();
+        Assert.Equal(BuffGrantEnd.TargetGone, EndOf(ours));
+        var note = Assert.Single(g.Stored);
+        Assert.Equal((Hero, Aura, 0L, "living-legends"), (note.Character, note.BuffId, note.KeepMs, note.Mod));
+        // the next join, in another slot, an hour later: the buff is back with the time it had left
+        var back = new EntityId(7);
+        g.Now += 3_600_000;
+        g.Here.Add(back);
+        g.Characters[back] = Hero;
+        g.Ends[(back, Aura)] = g.Now + left;
+        g.Calls.Clear();
+        l.Sweep();
+        Assert.Equal(["remove"], g.Calls);
+        Assert.Null(g.EndOf(back, Aura));
+        Assert.Empty(g.Stored);
+        l.Sweep();
+        Assert.Equal(["remove"], g.Calls);  // once
+    }
+
+    [Fact]
+    public void AtTheNextJoinTheBuffKeepsWhatAnotherSourceStillHad()
+    {
+        var (g, l, a, b) = Setup();
+        g.Ends[(Player, Aura)] = g.Now + 600_000;  // the game (or a plain ApplyBuffById) gave 10 min first
+        Done(l.Grant(Player, Aura, TimeSpan.FromHours(2), Player, a, endAtRejoin: true));
+        Done(l.Grant(Player, Aura, S(300), Player, b));  // another mod's grant without the option: 5 min
+        g.Now += 60_000;
+        g.Here.Remove(Player);
+        l.Sweep();
+        Assert.Equal(540_000, Assert.Single(g.Stored).KeepMs);  // the game's 10 min, 9 left
+        var back = new EntityId(7);
+        g.Here.Add(back);
+        g.Characters[back] = Hero;
+        g.Ends[(back, Aura)] = g.Now + 7_140_000;
+        g.Calls.Clear();
+        l.Sweep();
+        Assert.Equal(["renew 540 s"], g.Calls);
+        Assert.Equal(g.Now + 540_000, g.EndOf(back, Aura));
+        Assert.Empty(g.Stored);
+    }
+
+    [Fact]
+    public void WithoutTheOptionOrForABuffTheGameDoesNotSaveNothingIsNoted()
+    {
+        var (g, l, a, _) = Setup();
+        const uint Unsaved = 0x0e0e0001u;
+        g.NotSaved.Add(Unsaved);
+        Done(l.Grant(Player, Aura, TimeSpan.FromHours(2), Player, a));
+        Done(l.Grant(Player, Unsaved, TimeSpan.FromHours(2), Player, a, endAtRejoin: true));
+        g.Here.Remove(Player);
+        l.Sweep();
+        Assert.Empty(g.Stored);
+        Assert.Equal(0, g.Saves);
+    }
+
+    // the mod grants again at the join, before Kiln's look: the leftover is not a share, so the buff gets the new grant's end
+    [Fact]
+    public void AGrantAtTheNextJoinCutsTheLeftoverToTheShares()
+    {
+        var (g, l, a, _) = Setup();
+        Done(l.Grant(Player, Aura, TimeSpan.FromHours(2), Player, a, endAtRejoin: true));
+        g.Here.Remove(Player);
+        l.Sweep();
+        var back = new EntityId(7);
+        g.Here.Add(back);
+        g.Characters[back] = Hero;
+        g.Ends[(back, Aura)] = g.Now + 7_000_000;
+        g.Calls.Clear();
+        var again = Done(l.Grant(back, Aura, S(600), back, a));
+        Assert.Equal(["renew 600 s"], g.Calls);
+        Assert.Equal(g.Now + 600_000, g.EndOf(back, Aura));
+        Assert.Empty(g.Stored);
+        l.Sweep();
+        Assert.Equal(["renew 600 s"], g.Calls);
+        Done(again.Remove());
+        Assert.Null(g.EndOf(back, Aura));  // the last share: off, the leftover with it
+    }
+
+    // the server stops with the player in game, and starts again: the note is in kiln/data, so the next join still finds it
+    [Fact]
+    public void TheNoteOutlivesTheWorldAndARestart()
+    {
+        var (g, l, a, _) = Setup();
+        Done(l.Grant(Player, Aura, TimeSpan.FromHours(2), Player, a, endAtRejoin: true));
+        l.EndAll();
+        Assert.Single(g.Stored);
+        var g2 = new Game { Stored = g.Stored };
+        var l2 = new BuffGrants(g2);
+        var back = new EntityId(2);
+        g2.Here.Add(back);
+        g2.Characters[back] = Hero;
+        g2.Ends[(back, Aura)] = g2.Now + 7_000_000;
+        l2.Sweep();
+        Assert.Equal(["remove"], g2.Calls);
+        Assert.Empty(g2.Stored);
+    }
+
+    [Fact]
+    public void ANoteWhoseBuffDidNotComeBackGoesAfterAWhile()
+    {
+        var (g, l, a, _) = Setup();
+        Done(l.Grant(Player, Aura, TimeSpan.FromHours(2), Player, a, endAtRejoin: true));
+        g.Here.Remove(Player);
+        l.Sweep();
+        var back = new EntityId(7);
+        g.Here.Add(back);
+        g.Characters[back] = Hero;  // back without it (it ran out on another server)
+        l.Sweep();
+        Assert.Single(g.Stored);
+        g.Now += BuffGrants.RejoinWindowMs + 1;
+        l.Sweep();
+        Assert.Empty(g.Stored);
+        Assert.DoesNotContain("remove", g.Calls);
+    }
+
+    [Fact]
+    public void EndAtRejoinIsForAPlayersCharacter()
+    {
+        var (g, l, a, _) = Setup();
+        var creature = new EntityId(900);
+        g.Here.Add(creature);
+        var e = Assert.IsType<ArgumentException>(l.Grant(creature, Aura, S(60), creature, a, endAtRejoin: true).Exception!.GetBaseException());
+        Assert.Equal("target", e.ParamName);
+        g.Characters[Player] = Guid.Empty;  // kiln.characters cannot read his character
+        var off = Assert.IsType<KilnUnavailableException>(l.Grant(Player, Aura, S(60), Player, a, endAtRejoin: true).Exception!.GetBaseException());
+        Assert.Equal("kiln.characters", off.Capability);
+        Assert.Equal(0, l.Count);
+        Assert.Empty(g.Calls);
+    }
+
+    [Fact]
+    public void TheNotesFileKeepsWhatTheNextStartNeeds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-rejoin-" + Guid.NewGuid().ToString("N"));
+        var path = RejoinFile.PathOf(dir);
+        try
+        {
+            Assert.EndsWith(Path.Combine("data", "abilities", "buff-rejoins.json"), path);
+            Assert.Empty(RejoinFile.Load(path));
+            var note = new RejoinNote(Hero, Aura, 540_000, "living-legends", new DateTime(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc));
+            RejoinFile.Save(path, [note]);
+            Assert.Contains("\"buff\": \"0xcdbe9c80\"", File.ReadAllText(path));
+            Assert.Equal(note, Assert.Single(RejoinFile.Load(path)));
+            RejoinFile.Save(path, []);
+            Assert.False(File.Exists(path));  // nothing to keep: no file, so the next start starts no watch
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void IsBuffSavedReadsTheGamesBuffTable()
+    {
+        var saved = new Dictionary<uint, bool> { [Aura] = true, [0x0e0e0001u] = false };
+        GameBuffTypes.Override = id => new GameBuffTypes.Facts(saved.ContainsKey(id), saved.TryGetValue(id, out var x) && x);
+        try
+        {
+            Assert.True(Abilities.IsBuffSaved(Aura));
+            Assert.False(Abilities.IsBuffSaved(0x0e0e0001u));
+            var e = Assert.Throws<ArgumentException>(() => Abilities.IsBuffSaved(0x12345678u));
+            Assert.Equal("buffId", e.ParamName);
+            Assert.Contains("0x12345678", e.Message);
+            Assert.Throws<ArgumentException>(() => Abilities.IsBuffSaved(0));
+            GameBuffTypes.Override = _ => null;  // kiln.gamedata cannot say
+            Assert.Equal("kiln.gamedata", Assert.Throws<KilnUnavailableException>(() => Abilities.IsBuffSaved(Aura)).Capability);
+        }
+        finally
+        {
+            GameBuffTypes.Override = null;
+        }
+    }
+
+    [Fact]
+    public void GrantBuffWithNoOptionsFaultsTheTask()
+    {
+        var t = Abilities.GrantBuffWith(Player, Aura, S(60), null!);
+        Assert.IsType<ArgumentNullException>(t.Exception!.GetBaseException());
     }
 
     // Living Legends' ask (PR #47 review): a grant's end as a Task, so a mod needs no look at Active each tick. It completes

@@ -10,11 +10,13 @@
 - `static Crit(EntityId entity) -> CritStats?` `0.2.35` — The caster's seven resolved critical-hit attributes, or null if any read fails.
 - `static readonly GenericImpactTemplate -> Guid` — The default template the game spawns for a SpawnImpact sequence event without its own template (an entity with only...
 - `static GrantBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default(EntityId)) -> Task<BuffGrant>` `0.2.32` — Gives `target` the buff `buffId` for `duration` as a share of the calling mod's own (Living Legends #31): the task...
+- `static GrantBuffWith(EntityId target, uint buffId, TimeSpan duration, GrantOptions options) -> Task<BuffGrant>` `0.2.35` — `Abilities.GrantBuff` with options (`GrantOptions`): its source, and `GrantOptions.EndAtRejoin`, so a buff type the...
 - `static GrantsOf(EntityId target) -> IReadOnlyList<BuffGrant>` `0.2.32` — The grants on an entity that still hold (every mod's; `Abilities.GrantBuff`).
 - `static HashOf(string name) -> uint` — FNV-1a of a name (native hashes: "ApplyDamage" 0xb04d0e7a, "mymod.Chill").
 - `static HoldPrograms(params uint[] programIds) -> IDisposable` — Holds only instances of these programs for `ImpactStartingEvent` (the union over all callers; no filter = every new...
 - `static IdOf(Guid guid) -> uint` — FNV-1a of a GUID's bytes (program, sequence, skill ids).
 - `static Instance(uint impactId) -> ImpactInstance?` — A live instance by impact id (null when it does not exist).
+- `static IsBuffSaved(uint buffId) -> bool` `0.2.35` — Whether the game saves buffs of this type with the character (Living Legends, PR #47 review): the type's `isSaved`...
 - `static OnDamage(DamageHandler handler, int priority = 0) -> IDisposable` — Synchronous applyDamage hook (job thread): scale or cancel a program's hit before the game computes it (armour, crit...
 - `static PlaySequence(EntityId actor, Guid sequence, SequenceOptions options) -> bool` — Starts an existing action sequence with explicit options (see the other overload).
 - `static PlaySequence(EntityId actor, Guid sequence, bool abortCurrent = true) -> bool` — Starts an existing action sequence (its animation state, VFX/SFX notifies, timed SpawnImpacts, costs and ability...
@@ -539,6 +541,10 @@ enum: Done, AlreadyHasSocket, KindNotAllowed, Equipped, NotFound, NotGear, Refus
 
 ## GemTriggerKind `0.2.5` — What sets off a gem's C# handler (`GemDefinition.OnTrigger`).
 enum: Hit, Crit, Kill, Backstab, HitTaken, Passive
+
+## GrantOptions `0.2.35` — How `Abilities.GrantBuffWith` grants a buff: `Abilities.GrantBuff`'s source, and options of its own.
+- `EndAtRejoin { get; init; } -> bool` — The buff also goes at the player's next join (Living Legends, PR #47 review).
+- `Source { get; init; } -> EntityId` — The impact's root (credit, faction checks), as GrantBuff's `source`; none: the target.
 
 ## ImpactBuffEvent — applyBuff ran (args: 0 buff type, 1 target, 2 damage setup, 4 duration).
 - `Buff { get; } -> Guid` — The buff type's GUID (argument 0); empty when it is not connected.
