@@ -109,14 +109,32 @@ pub fn record_baseline(inst: &Instance, r: &GateResult) -> Result<()> {
     Ok(())
 }
 
+/// The baseline's capability table at `path` for the sweep, only when it belongs to the baseline `base` (baseline.json):
+/// None when there is no baseline or it kept no table (recorded before kilnctl kept them, or by a kilnctl that does not,
+/// which leaves an older table behind), Err when baseline.json names one that is gone, unreadable or another exe's.
+pub fn baseline_table(path: &Path, base: Option<&GateResult>) -> Option<Result<capsweep::Snapshot, String>> {
+    let b = base?;
+    b.capabilities_file.as_ref()?;
+    let snap = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|t| capsweep::parse(&t));
+    Some(snap.and_then(|s| {
+        if s.sha256.is_empty() || s.sha256 == b.sha256 {
+            Ok(s)
+        } else {
+            Err(format!("it was written on another exe ({}) than the baseline's ({})", capsweep::short(&s.sha256), capsweep::short(&b.sha256)))
+        }
+    }))
+}
+
 /// The capability sweep of a finished run: the copy's table (`new`, None when the copy wrote none) against the baseline's
-/// (`base`: None when no baseline table was kept, Err when it is unreadable), explained by the new build's record.
+/// (`base`: None when no baseline table was kept, Err when it is unreadable or not the baseline's), explained by the new
+/// build's record.
 pub fn capability_sweep(sha: &str, base: Option<Result<capsweep::Snapshot, String>>, new: Option<Result<capsweep::Snapshot, String>>,
     record: &serde_json::Value, base_off: &[String], new_off: &[String]) -> (capsweep::Sweep, Option<String>) {
     let base = match base {
-        None => return (capsweep::Sweep::not_compared("no baseline capabilities (a baseline recorded before kilnctl kept them): \
-            record one on a verified build with kilnctl gate <name> --baseline".into()), None),
-        Some(Err(e)) => return (capsweep::Sweep::not_compared(format!("the baseline's capabilities are unreadable ({e})")), None),
+        None => return (capsweep::Sweep::not_compared("no baseline capabilities (no baseline, or one recorded before kilnctl kept \
+            them): record one on a verified build with kilnctl gate <name> --baseline".into()), None),
+        Some(Err(e)) => return (capsweep::Sweep::not_compared(format!("the baseline's capabilities are unusable ({e}): record the \
+            baseline again on a verified build")), None),
         Some(Ok(b)) => b,
     };
     let new = match new {
@@ -537,7 +555,7 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
         std::fs::write(results_dir(inst).join(&f), t)?;
         r.capabilities_file = Some(f);
     }
-    let base_caps = std::fs::read_to_string(baseline_caps_path(inst)).ok().map(|t| capsweep::parse(&t));
+    let base_caps = baseline_table(&baseline_caps_path(inst), base.as_ref());
     let record = std::fs::read_to_string(g.dir.join(format!("kiln/sigdb/builds/server/{sha}.json"))).ok()
         .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::Value::Null);
     let base_off = base.as_ref().map(|b| b.off_lines.clone()).unwrap_or_default();
@@ -638,6 +656,32 @@ mod tests {
         assert!(back.capabilities.is_none());
     }
 
+    /// The sweep compares only with the baseline's own table: a baseline.capabilities.json that baseline.json does not
+    /// name (left by an older baseline, or with baseline.json gone) or that another exe wrote is no baseline.
+    #[test]
+    fn only_the_baseline_s_own_table_is_compared() {
+        let dir = std::env::temp_dir().join(format!("kilnctl-baseline-table-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("baseline.capabilities.json");
+        let base_sha = "b".repeat(64);
+        let table = |sha: &str| format!(r#"{{"exe": {{"sha256": "{sha}"}}, "capabilities": [{{"name": "x", "state": "available"}}]}}"#);
+        let with = GateResult { sha256: base_sha.clone(), capabilities_file: Some("bbbb-1.capabilities.json".into()), ..Default::default() };
+        let without = GateResult { sha256: base_sha.clone(), ..Default::default() };
+        std::fs::write(&path, table(&base_sha)).unwrap();
+        assert!(baseline_table(&path, None).is_none(), "no baseline.json: the table left beside it is not compared");
+        assert!(baseline_table(&path, Some(&without)).is_none(), "a baseline that kept no table");
+        assert_eq!(baseline_table(&path, Some(&with)).unwrap().unwrap().rows.len(), 1);
+        std::fs::write(&path, table(&"e".repeat(64))).unwrap();
+        let e = baseline_table(&path, Some(&with)).unwrap().unwrap_err();
+        assert!(e.contains("another exe (eeeeeeeeeeee) than the baseline's (bbbbbbbbbbbb)"), "{e}");
+        std::fs::remove_file(&path).unwrap();
+        assert!(baseline_table(&path, Some(&with)).unwrap().is_err(), "named by baseline.json but gone");
+        let (s, why) = capability_sweep(&"d".repeat(64), baseline_table(&path, Some(&with)), caps(&"d".repeat(64), ""), &serde_json::Value::Null, &[], &[]);
+        assert!(!s.compared && why.is_none() && s.note.contains("unusable") && s.note.contains("record the baseline again"), "{s:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn caps(sha: &str, rows: &str) -> Option<Result<capsweep::Snapshot, String>> {
         Some(capsweep::parse(&format!(r#"{{"exe": {{"sha256": "{sha}"}}, "capabilities": [{rows}]}}"#)))
     }
@@ -652,7 +696,7 @@ mod tests {
         let (s, why) = capability_sweep(&sha, None, caps(&sha, off), &null, &[], &[]);
         assert!(!s.compared && why.is_none() && s.note.contains("--baseline"), "{s:?}");
         let (s, why) = capability_sweep(&sha, Some(Err("not JSON".into())), caps(&sha, off), &null, &[], &[]);
-        assert!(!s.compared && why.is_none() && s.note.contains("unreadable"));
+        assert!(!s.compared && why.is_none() && s.note.contains("unusable (not JSON)"));
         let (_, why) = capability_sweep(&sha, caps("f", on), None, &null, &[], &[]);
         assert!(why.unwrap().contains("wrote no kiln/state/capabilities.json"));
         let (_, why) = capability_sweep(&sha, caps("f", on), caps(&"e".repeat(64), on), &null, &[], &[]);
