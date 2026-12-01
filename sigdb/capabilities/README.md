@@ -29,7 +29,7 @@ and Kiln.Items; `core.json`: caps.cpp, kiln.boot, the in-core services). Format:
 | `sides` | `server`, `client`; a `sigdb-feature` names every side whose sigdb declares it (the client's sigdb includes the shared `server.d` files, `tools/sigport/sides.py`) |
 | `producer` | the service, plugin or `core` whose code decides the row |
 | `class` | the safety class, below |
-| `game` | `false` when the row touches nothing of the game (`kiln.log`); no proof level applies to it |
+| `game` | `false` when the row touches nothing of the game (`kiln.log`); no proof level applies to it, so it is always on: such a row names no game input, write or hook on a sigdb symbol (the checker refuses one) |
 | `inputs` | what the row rests on beyond a feature's own declaration: sigdb `features`, `symbols`, `constants`; kiln.types `enums` and `layouts` by name (`keen::ecs::PlayerInputType.Sprint`, `keen::ItemInfo.itemLevelRange`, `keen::ecs::DynamicAggro@size`); `regmap` rows (`items` or `items.maxStack`); `engineProfile` sections (`ecsWriteLayout`); other `capabilities`; `literals` a read relies on (`"<file>:<line> <value>"`, as in `writes`) |
 | `hooks` | each detour: the sigdb `symbol` (or a `site` sigdb does not name), `mode` `observe` or `steer`, `at` file:line |
 | `writes` | each write path and exactly what it relies on: `via` (sigdb symbols called or detoured on the way: their code must be byte-identical), `constants` (sigdb offsets, sizes), `layouts` and `enums` (kiln.types names), `literals` (`"<file>:<line> <value>"`: a game value compiled into Kiln with no per-build source), `at` |

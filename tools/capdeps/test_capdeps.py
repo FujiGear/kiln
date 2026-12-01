@@ -295,6 +295,19 @@ class Classes(Fixture):
         self.manifest["items.write"]["writes"] = [{"what": "x", "via": ["items/Write"]}]
         self.assertError("a checked class 4 row names the layout")
 
+    def test_a_game_false_row_names_nothing_of_the_game(self):
+        self.manifest["tasks.pool"]["inputs"] = {"capabilities": ["kiln.items"]}  # Kiln rows are fine
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.manifest["tasks.pool"]["inputs"] = {"constants": ["base.off"]}
+        self.assertError("game false (always on) but it names game inputs: constants")
+        self.manifest["tasks.pool"]["inputs"] = {}
+        self.manifest["tasks.pool"].update({"class": 3, "hooks": [{"symbol": "Base", "mode": "steer"}]})
+        self.assertError("a hook on a sigdb symbol")
+        self.manifest["tasks.pool"]["hooks"] = [{"site": "a loader's DLL", "mode": "steer"}]  # outside the game
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.manifest["items.base"]["game"] = False  # its feature lists the symbol Base
+        self.assertError("its sigdb feature's symbols or constants")
+
     def test_guess_needs_a_note_and_checked_needs_evidence(self):
         self.manifest["items.read"]["confidence"] = "guess"
         self.assertError('confidence "guess" needs a note')

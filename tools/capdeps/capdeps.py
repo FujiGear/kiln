@@ -6,6 +6,8 @@
 Errors (exit 1), each one line "capdeps: ERROR <file>: <entry>: <what>":
   - a manifest file or entry that breaks the format (schema/capability-deps.schema.json);
   - a class outside 1-4, a class-2 row with a steering hook, a class-1 row with a hook or a write;
+  - a "game": false row (always on) that names a game input, a write or a hook on a sigdb symbol, or whose sigdb
+    feature lists symbols or constants;
   - a sigdb feature, symbol or constant the entry cites that sigdb does not declare (on the entry's sides; a side's sigdb
     is <side>.json plus its .d as the core loads it, the client's composed from server.d: side_docs);
   - a sigdb-feature entry whose sides leave out a side that declares the feature (the core reports it there too);
@@ -120,7 +122,8 @@ def side_docs(root, side):
 
 
 def load_sigdb(root):
-    """side -> {"symbols": set, "constants": set, "features": {name: requires}}, over the side's composed documents
+    """side -> {"symbols": set, "constants": set, "features": {name: requires}, "uses": {feature: its own names}}, over
+    the side's composed documents
     (side_docs: the client's include the shared server.d files).
 
     A name is declared by a top-level "symbols"/"constants" key, by a {name:kind} capture in a pattern (a rel32 hole
@@ -128,7 +131,7 @@ def load_sigdb(root):
     "symbols"/"constants" list."""
     out = {}
     for side in SIDES:
-        s = {"symbols": set(), "constants": set(), "features": {}}
+        s = {"symbols": set(), "constants": set(), "features": {}, "uses": {}}
         for d in side_docs(root, side):
             s["symbols"].update(d.get("symbols", {}))
             s["constants"].update(d.get("constants", {}))
@@ -136,6 +139,7 @@ def load_sigdb(root):
                 s["symbols" if kind == "rel32" else "constants"].add(name)
             for k, v in d.get("features", {}).items():
                 s["features"].setdefault(k, set()).update(v.get("requires", []))
+                s["uses"].setdefault(k, set()).update(v.get("symbols", []), v.get("constants", []))
                 s["symbols"].update(v.get("symbols", []))
                 s["constants"].update(v.get("constants", []))
         out[side] = s
@@ -389,6 +393,16 @@ def check_entry(name, e, where, ctx, rep):
             check_evidence(w, x["at"], ctx, rep)
         for lit in x.get("literals", []):
             check_literal(w, lit, ctx, rep)
+    if e.get("game") is False:  # always on (no proof level applies), so nothing of the game may hide behind it
+        named = [k for k in INPUT_KEYS if k != "capabilities" and inp.get(k)]
+        if kind == "sigdb-feature" and any(ctx["sigdb"][s]["uses"].get(name) for s in SIDES):
+            named.append("its sigdb feature's symbols or constants")
+        if writes:
+            named.append("writes")
+        if any("symbol" in h for h in hooks):
+            named.append("a hook on a sigdb symbol")
+        if named:
+            rep.error(w, f"game false (always on) but it names game inputs: {', '.join(named)}")
     if cls == 1 and (hooks or writes):
         rep.error(w, "class 1 (read) has no hooks and no writes")
     if cls == 2 and (writes or any(h["mode"] != "observe" for h in hooks)):
