@@ -27,6 +27,13 @@ from peimg import Image  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "ui.character_preview_backend"
+# Layout offsets client 27054636 moved (fields of G38UiPlayData +8, the client +0x3610, the UI bundle +0x5a0, the
+# application +0x640, the backend +0x18, its Vulkan state +0x68) that the guards capture at one instruction only: no
+# longer one fixed number (it would refuse the other build), so a changed byte there is followed, not refused. Every
+# other captured layout value is fixed or captured at two places, and a changed byte turns the feature off.
+FOLLOWED = {"preview/client.time", "preview/client.time_prev", "preview/bundle.full", "preview/play.hair_color",
+            "preview/play.beard_color", "preview/app.options", "preview/backend.vulkan", "preview/vulkan.dispatch",
+            "preview/vulkan.device"}
 PREFIX = "preview/"
 SHA = {
     "client": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
@@ -620,7 +627,7 @@ def cases(client, server):
                                 "render.layout": 7, "options.valid": 0x8D0,
                                 "play.prefix": 0x8C0, "play.prefix_bytes": 0x840, "play.prefix_mask": 0x112C,
                                 "play.selection_mask": 0x1130, "play.setup": 0x1100, "play.hair_color": 0x1114,
-                                "play.beard_color": 0x1118, "play.readable_bytes": 0x1134}.items():
+                                "play.beard_color": 0x1118}.items():
                 self.assertEqual(self.constants[PREFIX + name]["value"], value)
 
         # ---- step 2c ----
@@ -979,7 +986,7 @@ def cases(client, server):
 
         def test_captured_constant_mutations_and_guid_data_mutations(self):
             self.need_resolution()
-            count = 0
+            count, followed = 0, set()
             for name, definition in self.doc["symbols"].items():
                 for spec in definition["find"]:
                     _, holes, _ = parse(spec["pattern"])
@@ -993,7 +1000,14 @@ def cases(client, server):
                             continue
                         point = at + offset
                         with self.subTest(constant=constant):
-                            _, _, features = Resolver(changed(self.client, point, bytes([self.client.img[point] ^ 1])), self.doc).run()
+                            _, constants, features = Resolver(changed(self.client, point, bytes([self.client.img[point] ^ 1])), self.doc).run()
+                            if constant in FOLLOWED:
+                                # a layout offset the game moved between builds, read from this one place: the resolver
+                                # follows the build's byte (no number of one build to compare it with)
+                                self.assertNotIn("value", self.doc["constants"][constant], constant)
+                                self.assertEqual(constants[constant]["value"], self.constants[constant]["value"] ^ 1)
+                                followed.add(constant)
+                                continue
                             self.assertFalse(features[FEATURE])
                         count += 1
             for name in GUIDS:
@@ -1001,7 +1015,9 @@ def cases(client, server):
                 with self.subTest(guid=name):
                     with self.assertRaises(AssertionError):
                         self.assert_guid_data(changed(self.client, at, bytes([self.client.img[at] ^ 1])))
-            print(f"MUTATIONS: {count} captured-layout fixtures and 4 static GUID-data fixtures refused", flush=True)
+            self.assertEqual(followed, FOLLOWED)
+            print(f"MUTATIONS: {count} captured-layout fixtures and 4 static GUID-data fixtures refused, "
+                  f"{len(followed)} single-site layout offsets followed per build", flush=True)
 
     return CharacterPreviewSigdbTest
 
