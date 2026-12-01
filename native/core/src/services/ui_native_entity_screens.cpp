@@ -37,8 +37,9 @@
 // its refusal; no link or no server: SERVER_MISSING; no answer in KILN_UI_ENTITY_SCREENS_SERVER_FRAMES: NOT_CONFIRMED).
 // After a yes it goes through the same seam, only while the yes is fresh (KILN_UI_ENTITY_SCREENS_YES_MS from the
 // question) and the client's own view of the press rules agrees (client_view(), read in the same update just before the
-// seam writes: offered, the lock's permission, a required item used; a disagreement waits, bounded). A factory is refused before asking the game when play+base_valid is 0 (the
-// local player stands in no base: the game finds the factory row only inside the station's base). The look reads what
+// seam writes: offered, the lock's permission, a required item used; a disagreement waits, bounded). A factory is
+// refused before asking the game when play+base_valid is 0 (the local player stands in no base: the game finds the
+// factory row only inside the station's base). The look reads what
 // the game's drawers read: chest = HUD 22, the target and both models in play+models (count, stride: the target's and
 // play.entity's, ChestWindow's own two lookups; tested before the HUD, as the game's queued close may have reset it);
 // factory = the chest test with HUD 28 plus the row play+row (none: the game left HUD 28 up empty, so Kiln calls the
@@ -375,7 +376,8 @@ bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
     if (item) {
         const uintptr_t state = e.component(w, kViewLockState, target);
         uint8_t used = 0;
-        if (!state || !game_read(state + kViewItemUsed, &used) || !used) return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;
+        if (!state || !game_read(state + kViewItemUsed, &used) || !used)
+            return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;
     }
     return true;
 }

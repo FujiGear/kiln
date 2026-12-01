@@ -674,8 +674,9 @@ void wire() {
     e.call_screen_setter = &call_screen_setter;
     e.call_entity_screen_done = &call_entity_screen_done;
     e.call_entity_screen_ask = &call_entity_screen_ask;
-    if (sigdb::symbol("GetComponent", &g_get_component) && g_get_component && sigdb::symbol("GetTemplateComponent", &g_get_template) &&
-        g_get_template) {  // else the v2 kinds stay off (ui_native_entity_screens.cpp: no client view)
+    if (sigdb::symbol("GetComponent", &g_get_component) && g_get_component &&
+        sigdb::symbol("GetTemplateComponent", &g_get_template) && g_get_template) {
+        // else the v2 kinds stay off (ui_native_entity_screens.cpp: no client view)
         e.client_world = []() -> uintptr_t { return api()->world(KILN_WORLD_CLIENT); };
         e.component = &client_component;
         e.template_component = &client_template;

@@ -576,10 +576,18 @@ void ec_refusals() {
         {"no server world", [] { have_world = false; }, kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "world"},
         // review-es2: a sequence longer than the walk's bound is refused, never judged on the part walked
         {"more tracks than the walk takes (the last opens 21)",
-         [] { make_long_sequence(0x777, kTracksMax + 1, 21); std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 8, "\x77\x07\0\0", 4); },
+         [] {
+             make_long_sequence(0x777, kTracksMax + 1, 21);
+             const uint32_t seq = 0x777;
+             std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 8, &seq, 4);
+         },
          kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "could not be read"},
         {"more events in a track than the walk takes (the last opens 21)",
-         [] { make_long_track(0x778, kEventsMax + 1, 21); std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 8, "\x78\x07\0\0", 4); },
+         [] {
+             make_long_track(0x778, kEventsMax + 1, 21);
+             const uint32_t seq = 0x778;
+             std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 8, &seq, 4);
+         },
          kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "could not be read"},
     };
     for (const auto& c : cases) {

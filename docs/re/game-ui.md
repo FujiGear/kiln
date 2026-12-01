@@ -895,6 +895,12 @@ permission byte, under a structured-exception guard. A second mid hook at the fi
 their join) is active only for Kiln's own call: it records "every rule passed" and resumes at the refusal exit `+0x94a`,
 so the game's range, view and occlusion tests never run for Kiln (the open has no distance limit, as v1) and the
 function returns through its own epilogue. Calling it once more per step is what the game does for every nearby entity.
+Review es2 (static, both exes): the rules write only the out record (`+0`, `+4`, `+8`, `+0x10`, at most 0x14 bytes),
+their own frame and the caller's home slots; their callees (record and component lookups, the knowledge evaluation, the
+dialogue condition, the collider and build-zone tests) write only their out records; the refusal exit restores exactly
+what the prologue saved (`rbx`, `xmm6`; `xmm7..10` are saved only after `+0x4ac`); `r15` (out) is unchanged from
+`+0x2a`.
+The server takes one open check per player, so the query hook calls the test at most once per player and update.
 
 ### 2. The press's lock check (C `0x2c5350`, S `0xb08a0`) **[dis]**
 Same code on both exes (297 instructions). It runs only for an offered target (`InteractionOfferRuntime+0x2d`, `+0x166`)
@@ -922,7 +928,8 @@ event's payload `+0x60`. Layout (C `0xe8b680`/S `0x9327c0` the registry lookup, 
 event walk): sequence `+0x10` self-relative tracks (`+0x14` count, stride 0x48, flags `+0x41`); track `+0` self-relative
 events (`+4` count, stride 12); event `+0` type, `+4` self-relative payload. Kiln's server decodes every track's events
 the same way: the kind is confirmed only when the sequence has OpenHudScreen events and every one names that kind's
-screen (22, 28, 12).
+screen (22, 28, 12). A sequence longer than Kiln's walk (64 tracks, 4096 events a track) is refused as unreadable, never
+judged on the part walked.
 
 ### 4. How a screen gets onto a client
 The server never sends one: `OpenHudScreenEvent` is made and consumed on the client (`actor_client_play` out,
@@ -932,7 +939,28 @@ factory = the chest check with HUD 28 and the row `play+0x2cc0` (only while the 
 `play+0x83c`, checked before asking; a missing row leaves HUD 28 up empty, so Kiln calls the setter with 1, the game's own
 back); altar = HUD 12, the target, `play+0x2c68` and `play+0x2cac`.
 
+The yes opens only within 2 s of the question (`KILN_UI_ENTITY_SCREENS_YES_MS`), and only when the client's own view
+agrees, read in the same player-UI update just before the seam writes (feature `ui.entity_screens.view`, review es2):
+`ClientInteractionOffer.isOffered` (+8; reflection, 12 bytes, FNV `0x8598ad86`), the `InteractionLock` template's
+`requiredPermission` (+0x14) against the local player's bits from PlayerPermissions (C `0x3b8410`, the function the
+player-UI update itself calls for its player at C `0x2baa7c` with its BasicPlayerInfos slot `[rbp+0x158]`), and, for a
+lock with `requiredItem` (+0x10), `ClientInteractionLock.itemUsed` (+0; 1 byte, FNV `0xf4158d17`). The program catalog
+lists exactly these in `player_ui`'s reads (`ClientInteractionOffer`, `ClientInteractionLock` other_read,
+`InteractionLock` other_tpl, `BasicPlayerInfos` sys_read). Missing data refuses.
+
+### 5. What the game does when the lock or the permission changes while the screen is open **[dis]**
+Nothing closes it. The player-UI update keeps the HUD's target while the entity exists: its target maintenance
+(C `0x2baa81`) clears it only on HUD 1 or 0x30, a screen ClosesTarget names, or an entity that no longer Exists, with no
+offer, lock or permission test. It rebuilds the target's inventory model every update (C `0x2bab0a..0x2babe5`) from the
+entity's InventorySetup alone, handing the builder the player's current permission byte (PlayerPermissions at
+C `0x2baa7c` into `[rbp+0x2d5f0]`, read at C `0x2babb4`; what the builder does with it was not traced). ChestWindow
+(chest and factory) closes only without a model (a factory without its row stays up empty), the altar UI only without
+its level and base bytes. The
+server checks no item move afterwards (section above). A screen Kiln opened is the game's own HUD, so the same holds:
+once open it behaves exactly as one the player opened himself.
+
 ### Open (needs a real game)
 That the knowledge evaluation and the collider layer test, called from the query's update for one more entity, behave
 as for the game's own candidates (static: same function, same block); round-trip time and the state changing between
-the server's yes and the client's open (one step plus the network); every rule above against data.
+the server's yes and the client's open (one step plus the network, at most 2 s); the client's view agreeing with the
+server's yes in practice (replication lag); every rule above against data.
