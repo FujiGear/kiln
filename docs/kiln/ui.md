@@ -1207,10 +1207,13 @@ preview = null;
   full-body camera of the equipment screen. It renders into two pictures of the size you asked for (one per frame the GPU
   may still be working on), and Kiln's overlay draws the newest finished one straight from the GPU: no copy, no readback.
   No game menu opens, and the gameplay camera, input and the game's own preview are not touched.
-- **The capability** `ui.character_preview` (`Capabilities.Is(Ui.CharacterPreviewCapability)`): available only on the
-  measured client executable 26430625, with every engine site qualified, once Kiln's overlay draws with Vulkan on the
-  game's device; pending before the overlay's first frame. An unmeasured executable is refused even with the runtime's
-  "any build" policy. Unavailable otherwise, and `Capabilities.Why` says why: an unmeasured executable, missing engine sites, a dedicated
+- **The capability** `ui.character_preview` (`Capabilities.Is(Ui.CharacterPreviewCapability)`): available only on a
+  measured client executable (26430625, and 27054636 since 0.2.0-dev.32.7), with every engine site qualified, once Kiln's
+  overlay draws with Vulkan on the game's device; pending before the overlay's first frame. The measured builds are data:
+  the sigdb definition of `ui.character_preview_backend` names each exe with the values measured there (its
+  qualification, [sigport.md](sigport.md#measured-build-qualification)); a game update stays off until Kiln measured
+  the new client. An unmeasured executable is refused even with the runtime's "any build" policy. Unavailable otherwise,
+  and `Capabilities.Why` says why: an unmeasured executable, missing engine sites, a dedicated
   server, a hook that could not go in, the preview faulted earlier this session, or the overlay does not draw (its crash
   guard, frame generation presenting from its own queue, a lost device).
 - **States** (`UiCharacterPreview.State`, with `UiCharacterPreview.Detail` saying why): `Waiting` until the first frame,
@@ -1229,8 +1232,9 @@ preview = null;
   `ui.character_preview` row say whether it works here.
 
 ### Not yet seen in a real game (0.2.0-dev.32.2)
-Every engine address is checked on client build 26430625 byte by byte and every rule runs in host tests with a fake
-engine, a fake GPU and the real bookkeeping; nothing of it has rendered in a running game yet. To be seen:
+Every engine address is checked on client builds 26430625 and 27054636 byte by byte (`character_preview_sigdb_test.py`,
+one table per build) and every rule runs in host tests with a fake engine, a fake GPU and the real bookkeeping; nothing
+of it has rendered in a running game yet. To be seen:
 - **Framing and aspect**: the equipment screen's full-body camera at your size. A tall picture (2:3) should look like the
   equipment screen; a wide or square one may crop or leave space; the picture is not letterboxed.
 - **Colour, alpha and format**: the picture's pixel format is the one the game picks for its own preview (often RGBA8, in
