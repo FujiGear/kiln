@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
     "symbols": 1529,
-    "constants": 1476,
+    "constants": 1477,
     "features": 352
   },
   "features": {
@@ -1513,6 +1513,7 @@
     "client/input.slot": "0x658",
     "client/input.step": "0xe19a9c",
     "client/input.world": "0x8",
+    "client/msg.step_modrm": "0x67",
     "client/nrw.charge": "0x10",
     "client/nrw.hash": "0x959918c4",
     "client/nrw.item": "0x38",
@@ -3504,6 +3505,7 @@
       "constants": {
         "client/input.play": "static",
         "client/input.slot": "static",
+        "client/msg.step_modrm": "static",
         "client/nrw.charge": "static",
         "client/nrw.hash": "static",
         "client/nrw.item": "static",

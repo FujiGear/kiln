@@ -24,14 +24,22 @@
       ]
     },
     "client/InputMessageCopy": {
-      "comment": "the stale press guard's link: the first instruction after the message's 'step already sent' early return (cmp r14d, [slot + 0xc]; jne here), right before it copies the whole ClientPlayerInputData out of the record: r13 = the record (GetComponent of the local player's ClientPlayerInput, checked by the sigport test), edi = the local player's entity ([slot + 4]), r14d = the step this message sends. lea rcx, [rbp - 0x48] (4 bytes) and movaps [rsp + ...], xmm6 (8 bytes) are relocated; neither is rip-relative and no branch lands inside them (sigport test)",
+      "comment": "the stale press guard's link: the first instruction after the message's 'step already sent' early return (cmp r14d, [slot + 0xc]; jne here), right before it copies the whole ClientPlayerInputData out of the record: r13 = the record (GetComponent of the local player's ClientPlayerInput, checked by the sigport test), edi = the local player's entity ([slot + 4]), and the step this message sends in the register the early return compares (client/msg.step_modrm: r14d on 26430625, r12d on 27054636, where r14 is the input object). lea rcx, [rbp - 0x48] (4 bytes) and movaps [rsp + ...], xmm6 (8 bytes) are relocated; neither is rip-relative and no branch lands inside them (sigport test)",
       "find": [
         {
           "scope": {
             "symbol": "client/InputMessage",
             "size": 256
           },
-          "pattern": "41 8B 7F 04 48 8D 4D 88 44 8B 05 ?? ?? ?? ?? 44 8B CF 49 8B 56 08 E8 ?? ?? ?? ?? 4C 8B 28 4D 85 ED 0F 84 ?? ?? ?? ?? 45 3B 67 0C 75 ?? C6 06 01 E9 ?? ?? ?? ?? 48",
+          "pattern": "41 8B 7C 24 04 48 8D 4D ?? 44 8B 05 ?? ?? ?? ?? 44 8B CF 49 8B 57 08 E8 ?? ?? ?? ?? 4C 8B 28 4D 85 ED 0F 84 ?? ?? ?? ?? 45 3B {client/msg.step_modrm:d8} 24 0C 75 08 C6 06 01 E9 ?? ?? ?? ?? 48 8D 4D ?? 0F 29 B4 24 ?? ?? ?? ??",
+          "offset": 55
+        },
+        {
+          "scope": {
+            "symbol": "client/InputMessage",
+            "size": 256
+          },
+          "pattern": "41 8B 7F 04 48 8D 4D 88 44 8B 05 ?? ?? ?? ?? 44 8B CF 49 8B 56 08 E8 ?? ?? ?? ?? 4C 8B 28 4D 85 ED 0F 84 ?? ?? ?? ?? 45 3B {client/msg.step_modrm:d8} 0C 75 ?? C6 06 01 E9 ?? ?? ?? ?? 48",
           "offset": 53
         }
       ]
@@ -57,6 +65,10 @@
       "value": 1624
     },
     "client/world.period": {},
+    "client/msg.step_modrm": {
+      "min_votes": 1,
+      "comment": "the ModRM byte of the input message's `cmp r?d, [slot + 0xc]` (after REX 45 = REX.R + REX.B, pinned by each strategy, so the step is in r8..r15: 8 + ModRM.reg; mod must be 01): 0x74 (r14d) on 26430625, 0x67 (r12d) on 27054636. The stale press guard reads the step from that register (client_game_input.h step_register)"
+    },
     "client/nrw.hash": {
       "comment": "keen::ecs::NetworkRangedWeapon's type hash (GetComponent's key)",
       "value": 2509838532
@@ -104,6 +116,7 @@
         "client/play.held_item",
         "client/input.slot",
         "client/world.period",
+        "client/msg.step_modrm",
         "client/nrw.hash",
         "client/nrw.size",
         "client/nrw.state",
