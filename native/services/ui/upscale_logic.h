@@ -103,7 +103,8 @@ inline const char* desc_matches_input(const uint8_t* in, const uint8_t* desc, co
 
 // ---- Kiln's render command in the game's stream ---------------------------------------------------------------------
 // The game's header (u16 size, u8 type) and Kiln's fields. Type 0xF0 is above the game's last command type (sigdb
-// upscale/client.cmd.last, 0x2e): the game's executor skips it, Kiln's executor hook runs it.
+// upscale/client.cmd.last: 0x2e on client 26430625, 0x30 on 27054636): the game's executor skips it, Kiln's executor
+// hook runs it.
 struct KCmd {
     uint16_t size;
     uint8_t type;
