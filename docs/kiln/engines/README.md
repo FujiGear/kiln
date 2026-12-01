@@ -462,14 +462,17 @@ only as "Ultimate ASI Loader late, Auto Loot Plus not". The rule writes exactly 
   dropped`) and keeps the file's other rules. Nothing moves there.
 
 **Two auto loot mods (`warn`, 0.2.0-dev.32.3).** Kiln Auto Loot (`kiln:kiln-auto-loot`) and another auto loot mod both
-smash and loot the same things. Four shipped rules warn when both are on in the profile: Auto Loot Plus as a native mod
-(`auto-loot-plus-beside-kiln-auto-loot`, `native:auto-loot-plus`) or as an EML mod
-(`auto-loot-plus-eml-beside-kiln-auto-loot`, `eml:auto-loot-plus`), and XHL Auto Loot as XHL's Kiln build
-(`xhl-auto-loot-beside-kiln-auto-loot`, `kiln:xhl-auto-loot`) or his XHL-Core plugin
-(`xhl-auto-loot-xhl-beside-kiln-auto-loot`, `xhl:xhl-auto-loot`). The message ("... are both on: both smash and loot the
-same things. Turn one of them off.") shows in the activation's notes and on the profile's Native page, and kiln-core logs
-it (`compat: rule <id>: ...`) for the `kiln:`, `native:` and `eml:` ones; the core has no `xhl` facts, so the XHL-Core
-plugin's rule is the launcher's only. A copy installed by hand in the game's `mods/` is no profile entry: the support
+pick up the same things. Five shipped rules warn when both are on in the profile: Auto Loot Plus (Full or Lite) as a
+native mod (`auto-loot-plus-beside-kiln-auto-loot`, `native:auto-loot-plus`) or Full's EML part
+(`auto-loot-plus-eml-beside-kiln-auto-loot`, `eml:auto-loot-plus`): "... both smash and loot the same things"; and XHL
+Auto Loot, which picks up drops on the ground, as XHL's Kiln build (`xhl-auto-loot-beside-kiln-auto-loot`,
+`kiln:xhl-auto-loot`), his own package as the Library imports it, an EML mod (`xhl-auto-loot-eml-beside-kiln-auto-loot`,
+`eml:xhl-auto-loot`), or an XHL-Core plugin (`xhl-auto-loot-xhl-beside-kiln-auto-loot`, `xhl:xhl-auto-loot`): "... both
+pick up the same things". Each message ends "Turn one of them off." and shows in the activation's notes and on the
+profile's Native page, and kiln-core logs it (`compat: rule <id>: ...`) for the `kiln:`, `native:` and `eml:` ones (the
+core names Kiln, native and plugin entries `kiln:<id>`, EML ones `eml:<id>`; `native/core/tests/test-native-defer.py`
+checks these on the core's evaluator); the core has no `xhl` facts, so the XHL-Core plugin's rule is the launcher's only.
+A copy installed by hand in the game's `mods/` is no profile entry: the support
 report's `auto-loot-double` finding catches that one ([../launcher/support-report.md](../launcher/support-report.md)).
 
 Limits: the core knows an engine from the profile's lists, ShroudForge's state, a few DLL names (`shroudforge-runtime.dll`,

@@ -44,7 +44,16 @@
         { "mod": "kiln:kiln-auto-loot" }
       ],
       "action": "warn",
-      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both smash and loot the same things. Turn one of them off."
+      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both pick up the same things. Turn one of them off."
+    },
+    {
+      "id": "xhl-auto-loot-eml-beside-kiln-auto-loot",
+      "when": [
+        { "mod": "eml:xhl-auto-loot" },
+        { "mod": "kiln:kiln-auto-loot" }
+      ],
+      "action": "warn",
+      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both pick up the same things. Turn one of them off."
     },
     {
       "id": "xhl-auto-loot-xhl-beside-kiln-auto-loot",
@@ -53,7 +62,7 @@
         { "mod": "kiln:kiln-auto-loot" }
       ],
       "action": "warn",
-      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both smash and loot the same things. Turn one of them off."
+      "message": "XHL Auto Loot and Kiln Auto Loot are both on: both pick up the same things. Turn one of them off."
     },
     {
       "id": "livemap-known-hooks",

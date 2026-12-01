@@ -180,14 +180,21 @@ fn the_shipped_auto_loot_rules_warn_when_two_auto_loot_mods_are_on() {
         (&["kiln:kiln-auto-loot", "native:auto-loot-plus", "eml:auto-loot-plus"][..],
             &["auto-loot-plus-beside-kiln-auto-loot", "auto-loot-plus-eml-beside-kiln-auto-loot"][..]),
         (&["kiln:kiln-auto-loot", "kiln:xhl-auto-loot"][..], &["xhl-auto-loot-beside-kiln-auto-loot"][..]),
+        // XHL Auto Loot's own package (EML's dbghelp.dll + mods/XHL-Auto-Loot) imports as the EML mod xhl-auto-loot
+        (&["kiln:kiln-auto-loot", "eml:xhl-auto-loot"][..], &["xhl-auto-loot-eml-beside-kiln-auto-loot"][..]),
         (&["kiln:kiln-auto-loot", "xhl:xhl-auto-loot"][..], &["xhl-auto-loot-xhl-beside-kiln-auto-loot"][..]),
-        (&["native:auto-loot-plus", "eml:auto-loot-plus", "xhl:xhl-auto-loot"][..], &[][..]),
+        (&["native:auto-loot-plus", "eml:auto-loot-plus", "eml:xhl-auto-loot", "xhl:xhl-auto-loot"][..], &[][..]),
         (&["kiln:kiln-auto-loot"][..], &[][..]),
         (&["kiln:kiln-auto-loot", "emf:auto-loot-plus"][..], &[][..]),
     ] {
         assert_eq!(fired(mods), want, "{mods:?}");
     }
-    for r in rules.iter().filter(|r| r.rule.id.contains("beside-kiln-auto-loot")) {
+    let ours: Vec<_> = rules.iter().filter(|r| r.rule.id.contains("beside-kiln-auto-loot")).collect();
+    assert_eq!(ours.len(), 5);
+    for r in ours {
         assert!(r.rule.message.contains("Turn one of them off") && r.rule.subject.is_none(), "{:?}", r.rule);
+        // XHL Auto Loot picks up drops on the ground and smashes nothing
+        let what = if r.rule.id.starts_with("xhl-") { "both pick up the same things" } else { "both smash and loot the same things" };
+        assert!(r.rule.message.contains(what), "{:?}", r.rule);
     }
 }
