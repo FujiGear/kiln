@@ -169,7 +169,7 @@ public sealed record PlayerRules
     /// movement is predicted there), and it is off on every server until its <c>rules.json</c> sets
     /// <c>allowNoClip</c>; denied where the build has no collision hook (<see cref="Kiln.NoClip.Available"/>).
     /// <para>A death or a teleport of the player ends it: collision is back, and this rule set's request counts as used
-    /// until the set is updated or applied again (<see cref="Kiln.NoClip.Set"/> does that for Kiln's own switch). When it
+    /// until the set is updated or applied again (<see cref="Kiln.NoClip.Set(EntityId, bool)"/> does that for Kiln's own switch). When it
     /// ends inside something solid, Kiln first puts the character back at the last place where it was free
     /// (<see cref="Kiln.NoClip.Of"/>, <see cref="PlayerNoClipEndedEvent"/>).</para></summary>
     public bool? NoClip { get; init; }

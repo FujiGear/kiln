@@ -23,6 +23,9 @@ public sealed class OldCallShapesTests
         {
             static void Shapes(Player player, ChatPlayer chatter, ContentEntry entry, CreatureRef creature)
             {
+                // NoClip keeps ordinary calls and explicitly typed delegates.
+                NoClipResult clip = NoClip.Set(default, true);
+                Func<EntityId, bool, NoClipResult> toggle = NoClip.Set;
                 // a one-overload group has a natural delegate type
                 var destroy = Spawn.Destroy;
                 Func<EntityId, bool> destroy2 = Spawn.Destroy;
@@ -116,9 +119,12 @@ public sealed class OldCallShapesTests
         }
     }
 
-    /// <summary>Groups that took a new overload which no dev.26 call can meet, and why.</summary>
+    /// <summary>Explicit exceptions to the overload gate, with their compatibility limits.</summary>
     private static readonly Dictionary<string, string> Accepted = new(StringComparer.Ordinal)
     {
+        // Explicitly requested notification overload: ordinary calls and typed delegates retain the old signature.
+        // Unlike the entries below, an inferred `var toggle = NoClip.Set` needs an explicit delegate type now.
+        ["Kiln.NoClip.Set"] = "required notify argument; legacy calls and typed delegates covered above",
         // nine overloads in dev.26: `var d = Blocks.Define;` and `Blocks.Define(null)` were ambiguous already; the two
         // new ones take AffixBlock and AffixPoolBlock, types new in dev.27 (affix-blocks, the owner's decision)
         ["Kiln.Blocks.Define"] = "the two typed affix overloads of dev.27",

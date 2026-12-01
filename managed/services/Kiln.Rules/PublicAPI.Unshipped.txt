@@ -1,1 +1,2 @@
 #nullable enable
+static Kiln.NoClip.Set(Kiln.EntityId player, bool on, bool notify) -> Kiln.NoClipResult!
