@@ -2375,3 +2375,101 @@ fn a_kiln_build_beside_its_xhl_core_plugin_is_named_when_both_run() {
     let a = profile::activate(&dirs, &p.id, &g).unwrap();
     assert!(!a.warnings.iter().any(|w| w.contains(TWICE)), "{:?}", a.warnings);
 }
+
+/// The Live settings file (0.2.0-dev.32.3) of a game-folder EML mod: Kiln's copy in `mods/<folder>/` is the live file,
+/// and the DLL's own value there is listed against the package's default.
+#[test]
+fn the_live_config_of_a_game_folder_copy_is_kilns_copy() {
+    let d = drop_on_launcher("alp-full", "AutoLootPlus 1.1.8");
+    let copy = d.g.path.join("mods/auto-loot-plus");
+    std::fs::write(copy.join("config.txt"), b"radius=42").unwrap();
+    let c = kiln_manage::engine_mods::live_configs(&d.dirs, &my_mods(&d), ModKind::Eml, "auto-loot-plus", Some(&d.g.path)).unwrap();
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!((c[0].owner, c[0].live.as_str()), (kiln_manage::engine_mods::ConfigOwner::Kiln, copy.join("config.txt").to_str().unwrap()));
+    assert_eq!(c[0].changed_keys.iter().map(|k| (k.key.as_str(), k.live.as_deref(), k.default.as_deref())).collect::<Vec<_>>(),
+        [("radius", Some("42"), Some("15"))]);
+}
+
+/// A folder the player installed by hand wins over a copy of Kiln's (Kiln places none beside it): it is the live file,
+/// marked as theirs, and Kiln writes the package's file there only once the player confirmed it.
+#[test]
+fn the_live_config_of_a_hand_installed_folder_is_theirs_and_a_reset_needs_their_yes() {
+    let t = tmp("own-config");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game_with_z(&t.0);
+    eml_mod(&g.path, "mods/auto-loot-plus", "auto-loot-plus");
+    put(&g.path, "mods/auto-loot-plus/config.txt", b"radius=3\n");
+    let z = zip(&t, "alp-full", "AutoLootPlus 1.1.8");
+    kiln_manage::quick::add_with(&dirs, &g, &[z], false, &mut NoProgress).unwrap();
+    let p = profile::get(&dirs, "my-mods").unwrap();
+    let own = g.path.join("mods/auto-loot-plus/config.txt");
+    let c = kiln_manage::engine_mods::live_configs(&dirs, &p, ModKind::Eml, "auto-loot-plus", Some(&g.path)).unwrap().remove(0);
+    assert_eq!((c.owner, c.live.as_str(), c.differs), (kiln_manage::engine_mods::ConfigOwner::Own, own.to_str().unwrap(), true), "{c:?}");
+    assert_eq!(c.changed_keys[0].live.as_deref(), Some("3"));
+    let ask = kiln_manage::engine_mods::config_default(&dirs, &p, ModKind::Eml, "auto-loot-plus", &g.path, "config.txt", false, &|| Ok(false)).unwrap_err();
+    assert_eq!(ask.code, kiln_manage::ErrorCode::Conflict, "{ask:?}");
+    assert!(ask.message.contains("installed by hand"), "{ask:?}");
+    assert_eq!(std::fs::read(&own).unwrap(), b"radius=3\n", "never silently");
+    let done = kiln_manage::engine_mods::config_default(&dirs, &p, ModKind::Eml, "auto-loot-plus", &g.path, "config.txt", true, &|| Ok(false)).unwrap();
+    assert_eq!(std::fs::read(&own).unwrap(), b"radius=15");
+    assert_eq!(std::fs::read(g.path.join("kiln/kept-mod-files/eml/auto-loot-plus").join(done.kept.unwrap())).unwrap(), b"radius=3\n");
+    assert!(kiln_manage::engine_mods::marker(&g.path.join("mods/auto-loot-plus")).is_none(), "still their folder");
+}
+
+/// A plain EML mod kiln-eml runs from the Library: its Library file is the live one, shown read-only (the Library entry
+/// stays as imported, so there is nothing to reset).
+#[test]
+fn a_plain_eml_mod_shows_its_library_file_as_live_and_read_only() {
+    let d = drop_on_launcher("mod-at-root", "mod-at-root");
+    let p = my_mods(&d);
+    let c = kiln_manage::engine_mods::live_configs(&d.dirs, &p, ModKind::Eml, "quick-stack-range", Some(&d.g.path)).unwrap();
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!((c[0].file.as_str(), c[0].owner, c[0].differs, c[0].keyed), ("config.ini", kiln_manage::engine_mods::ConfigOwner::Library, false, true));
+    assert!(c[0].live.contains("/data/library/eml/") && c[0].library.as_deref() == Some(c[0].live.as_str()), "{c:?}");
+    let err = kiln_manage::engine_mods::config_default(&d.dirs, &p, ModKind::Eml, "quick-stack-range", &d.g.path, "config.ini", true, &|| Ok(false)).unwrap_err();
+    assert_eq!(err.code, kiln_manage::ErrorCode::Refused, "{err:?}");
+    // a mod without a config file has no card; neither has a kind without config files
+    assert!(kiln_manage::engine_mods::live_configs(&d.dirs, &p, ModKind::Set, "quick-stack-range", Some(&d.g.path)).unwrap().is_empty());
+}
+
+/// In Copy mode kiln-eml reads the game's copy of a plain EML mod (`kiln/profiles/<profile>/eml/...`), not the Library
+/// entry: that copy is the live file. Activation keeps a copy whose only change is its settings file (the player's), so
+/// it is Kiln's copy like a game-folder one: its values can differ from the package's and stay, and "Use the package's
+/// default" and the undo work there; the next activation keeps either.
+#[test]
+fn in_copy_mode_a_plain_eml_mods_live_file_is_the_games_copy() {
+    let t = tmp("copy-config");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let mut g = game_with_z(&t.0);
+    // (the mode follows the install: no Z: drive in the prefix means Copy, game::path_mode_for)
+    g.prefix = None;
+    g.path_mode = PathMode::Copy;
+    let z = zip(&t, "mod-at-root", "mod-at-root");
+    kiln_manage::quick::add_with(&dirs, &g, &[z], false, &mut NoProgress).unwrap();
+    let p = profile::get(&dirs, "my-mods").unwrap();
+    let c = kiln_manage::engine_mods::live_configs(&dirs, &p, ModKind::Eml, "quick-stack-range", Some(&g.path)).unwrap();
+    assert_eq!(c.len(), 1, "{c:?}");
+    let copies = g.path.join("kiln/profiles/my-mods/eml");
+    assert!(Path::new(&c[0].live).starts_with(&copies) && Path::new(&c[0].live).is_file(), "{c:?}");
+    assert!(c[0].library.as_deref().is_some_and(|l| l.contains("/data/library/eml/")), "{c:?}");
+    assert_eq!((c[0].owner, c[0].differs), (kiln_manage::engine_mods::ConfigOwner::Kiln, false));
+
+    // the player's value in the copy stays through an activation, and differs from the package's
+    let live = PathBuf::from(&c[0].live);
+    let package = std::fs::read(c[0].library.as_deref().unwrap()).unwrap();
+    std::fs::write(&live, b"range=99\n").unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(), b"range=99\n", "activation keeps the player's settings file");
+    let c = kiln_manage::engine_mods::live_configs(&dirs, &p, ModKind::Eml, "quick-stack-range", Some(&g.path)).unwrap().remove(0);
+    assert!(c.differs && c.keyed, "{c:?}");
+    // "Use the package's default" there, kept first; the next activation keeps the package's file
+    let done = kiln_manage::engine_mods::config_default(&dirs, &p, ModKind::Eml, "quick-stack-range", &g.path, "config.ini", false, &|| Ok(false)).unwrap();
+    assert!(done.changed, "{done:?}");
+    assert_eq!(std::fs::read(&live).unwrap(), package);
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(), package);
+    // the undo puts the player's value back, and it stays through the next activation too
+    kiln_manage::engine_mods::config_restore(&dirs, &p, ModKind::Eml, "quick-stack-range", &g.path, "config.ini", done.kept.as_deref().unwrap(), &|| Ok(false)).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(), b"range=99\n");
+}

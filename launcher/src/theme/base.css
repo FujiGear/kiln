@@ -536,3 +536,26 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-sact-of { flex: none; color: var(--k-text-2); }
 .k-sact-plan { margin: 0; padding-left: 22px; font-size: 15px; color: var(--k-text-1); }
 .k-sact-cell { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 15px; }
+
+/* ---------------------------------------------------------------- a mod's live settings file (components/EngineSettings.tsx) */
+/* 0.2.0-dev.32.3: where the config.txt the game reads is, how it differs from the package's, the gold-trimmed reset.
+   One hairline above, no box; the changed keys are a quiet three-column grid that fades in. */
+.k-live { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--k-line); animation: k-live-in .22s ease-out; }
+.k-live-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.k-live-file { color: var(--k-text-0); font-size: 15px; }
+.k-live-where { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.k-live-where-words { flex: none; color: var(--k-text-1); }
+.k-live-keys { display: grid; grid-template-columns: minmax(120px, 1.2fr) 1fr 1fr; border-radius: var(--k-radius-s); background: var(--k-well); overflow: hidden; }
+.k-live-keys-head, .k-live-key { display: contents; }
+.k-live-keys-head > span { padding: 6px 12px; font-family: var(--k-font-label); font-size: 14px; color: var(--k-text-2); box-shadow: inset 0 -1px 0 var(--k-line); }
+.k-live-key > span { padding: 6px 12px; min-width: 0; overflow-wrap: anywhere; font-size: 15px; animation: k-live-in .25s ease-out both; }
+.k-live-key:not(:last-child) > span { box-shadow: inset 0 -1px 0 var(--k-line); }
+.k-live-key-name { color: var(--k-text-1); }
+.k-live-key-section { display: block; font-family: var(--k-font-label); font-size: 13px; color: var(--k-text-2); }
+.k-live-key-yours { color: var(--k-ember-300); }
+.k-live-key-default { color: var(--k-gold-300); }
+.k-live-unset { font-style: italic; color: var(--k-text-2); }
+.k-btn.k-btn-gold { color: var(--k-gold-300); box-shadow: inset 0 0 0 1px var(--k-gold-500); transition: box-shadow .18s, background .18s, color .18s; }
+.k-btn.k-btn-gold:hover:not(:disabled) { color: var(--k-gold-300); background: rgba(249, 199, 79, .08); box-shadow: inset 0 0 0 1px var(--k-gold-400), 0 0 12px rgba(249, 199, 79, .22); }
+@keyframes k-live-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .k-live, .k-live-key > span { animation: none; } }

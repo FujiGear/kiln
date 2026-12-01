@@ -4,14 +4,17 @@
 // Each change writes one top-level key at once, like the config editor. "Open <file>" opens the file the engine reads
 // (`openFile`: shroudtopia.json once it exists, the copy in the game's mods folder ShroudForge runs, never the Library's)
 // in the desktop's app for it (app_open_file), "Show in folder" shows it selected in its folder (app_open_path).
+// EML, XHL and ShroudForge mods (0.2.0-dev.32.3): a "Live settings file" block per config.txt / config.ini (`configs`):
+// where the file the game reads is, whether it differs from the package's (the changed keys side by side), and "Use the
+// package's default" (engine_config_default) with an undo (engine_config_restore) that puts the player's file back.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import * as api from "../api/commands";
-import type { EngineSettings, Json, ModKind, ProfileId, SchemaSnapshot, SnapshotEntry } from "../api/commands";
+import type { EngineConfigChanged, EngineSettings, Json, LiveConfig, ModKind, ProfileId, SchemaSnapshot, SnapshotEntry } from "../api/commands";
 import { KIND_NAME } from "../api/kinds";
 import { useActiveProfile, useGameStatus } from "../api/hooks";
 import { t, useT } from "../i18n";
-import { Banner, Button, EmptyState, Field, Modal, SchemaForm, Skeleton, TextArea, TextInput, Toggle, errorText, toast } from "../ui";
+import { Badge, Banner, Button, EmptyState, Field, Modal, SchemaForm, Skeleton, TextArea, TextInput, Toggle, errorText, fmtAgo, toast } from "../ui";
 import { OwnFolderRow, useOwnFolders } from "./OwnFolders";
 
 type Obj = Record<string, Json>;
@@ -141,6 +144,121 @@ export function SettingsFileOpen({ s }: { s: EngineSettings }) {
 
 export const engineSettingsKey = (kind: ModKind, id: string, profileId: ProfileId, gameId: string | null) => ["engine_settings", kind, id, profileId, gameId] as const;
 
+/** Where the live file is, in plain words (the full path is the hover text). */
+function whereWords(c: LiveConfig): string {
+  return t(c.owner === "kiln" ? "engineSettings.live.whereKiln" : c.owner === "own" ? "engineSettings.live.whereOwn" : "engineSettings.live.whereLibrary");
+}
+
+/** The changed keys as two columns: the player's value and the package's ("not set" where a file lacks the key). */
+export function ChangedKeys({ c }: { c: LiveConfig }) {
+  const t = useT();
+  const keys = c.changedKeys ?? [];
+  if (!keys.length) return null;
+  const val = (v: string | null) => v === null ? <span className="k-live-unset">{t("engineSettings.live.unset")}</span> : <span className="k-mono">{v === "" ? "\u00a0" : v}</span>;
+  return (
+    <div className="k-live-keys" role="table" aria-label={t("engineSettings.live.keysLabel", { file: c.file })}>
+      <div className="k-live-keys-head" role="row">
+        <span role="columnheader">{t("engineSettings.live.key")}</span>
+        <span role="columnheader">{t("engineSettings.live.yours")}</span>
+        <span role="columnheader">{t("engineSettings.live.packageDefault")}</span>
+      </div>
+      {keys.map((k) => (
+        <div key={`${k.section ?? ""}\u0000${k.key}`} className="k-live-key" role="row" data-live-key={k.key}>
+          <span role="cell" className="k-live-key-name">{k.section && <span className="k-live-key-section">{k.section}</span>}{k.key}</span>
+          <span role="cell" className="k-live-key-yours">{val(k.live)}</span>
+          <span role="cell" className="k-live-key-default">{val(k.default)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One "Live settings file" block: where the file the game reads is, how it differs from the package's, and the reset.
+ *  `blocked`: why the files cannot be changed now (the game runs, the profile is not the game's), or null. `onFailed`:
+ *  a reset or undo failed; the files may still have changed (the player's copy kept before a write that failed), so
+ *  the window reads them again. */
+export function LiveConfigCard({ c, kind, id, profileId, gameId, blocked, onChanged, onFailed }: {
+  c: LiveConfig; kind: ModKind; id: string; profileId: ProfileId; gameId: string | null; blocked: string | null;
+  onChanged: (r: EngineConfigChanged) => void; onFailed?: () => void;
+}) {
+  const t = useT();
+  const [ask, setAsk] = useState(false);
+  const restore = useMutation({
+    mutationFn: (kept: string) => api.engineConfigRestore(kind, id, profileId, gameId!, c.file, kept),
+    onSuccess: (r) => { onChanged(r); toast.ok(t("engineSettings.live.restored", { file: c.file })); },
+    onError: (e) => { onFailed?.(); toast.error(e, t("engineSettings.live.restoreFailed")); },
+  });
+  const reset = useMutation({
+    mutationFn: (own: boolean) => api.engineConfigDefault(kind, id, profileId, gameId!, c.file, own),
+    onSuccess: (r) => {
+      setAsk(false);
+      onChanged(r);
+      const kept = r.change.kept;
+      if (!r.change.changed) { toast.info(t("engineSettings.live.alreadyDefault", { file: c.file })); return; }
+      toast.ok(t("engineSettings.live.usingDefault", { file: c.file }), t("engineSettings.live.usingDefaultHint", { file: c.file }),
+        kept ? { actions: [{ label: t("engineSettings.live.undo"), onClick: () => restore.mutate(kept) }], ms: 15_000 } : {});
+    },
+    onError: (e) => { setAsk(false); onFailed?.(); toast.error(e, t("engineSettings.live.resetFailed")); },
+  });
+  const busy = reset.isPending || restore.isPending;
+  const canReset = c.owner !== "library" && !!c.library && c.differs;
+  const sf = kind === "shroudforge" || kind === "eml";
+  return (
+    <section className="k-live" data-live-config={c.file} data-owner={c.owner} aria-label={t("engineSettings.live.title", { file: c.file })}>
+      <header className="k-live-head">
+        <span className="k-label">{t("engineSettings.live.heading")}</span>
+        <span className="k-mono k-live-file">{c.file}</span>
+        {c.library ? (c.differs
+          ? <Badge tone="warn">{t("engineSettings.live.differs")}</Badge>
+          : <Badge tone="ok">{t("engineSettings.live.same")}</Badge>)
+          : <Badge tone="idle">{t("engineSettings.live.noDefault")}</Badge>}
+      </header>
+      {/* plain words only: the path names the mod's folder and Library version (ids), so it is the hover text */}
+      <div className="k-live-where" title={c.live}>
+        <span className="k-live-where-words">{whereWords(c)}</span>
+      </div>
+      {c.present ? (
+        <div className="k-row k-live-open">
+          <Button size="s" onClick={() => void openSettingsFile(c.live, c.file)}>{t("engineSettings.openFile", { file: c.file })}</Button>
+          <Button size="s" variant="ghost" onClick={() => api.appOpenPath(c.live).catch((e) => toast.error(e))}>{t("engineSettings.showInFolder")}</Button>
+          {c.mtime ? <span className="k-hint">{t("engineSettings.live.changedAgo", { ago: fmtAgo(c.mtime * 1000) })}</span> : null}
+        </div>
+      ) : <span className="k-hint" data-live-missing="">{t("engineSettings.live.missing", { file: c.file })}</span>}
+      {c.owner === "own" && <span className="k-hint">{t("engineSettings.live.ownHint")}</span>}
+      {c.differs && c.keyed && <ChangedKeys c={c} />}
+      {c.differs && !c.keyed && c.present && <span className="k-hint" data-live-unkeyed="">{t("engineSettings.live.unkeyed", { file: c.file })}</span>}
+      {c.owner === "library" && <span className="k-hint" data-live-readonly="">{t("engineSettings.live.libraryHint")}</span>}
+      {canReset && (
+        <div className="k-row k-live-actions">
+          <Button size="s" className="k-btn-gold" loading={reset.isPending} disabled={busy || !!blocked || !gameId}
+            title={blocked ?? undefined} onClick={() => c.owner === "own" ? setAsk(true) : reset.mutate(false)}>
+            {t("engineSettings.live.useDefault")}
+          </Button>
+          {blocked && <span className="k-hint">{blocked}</span>}
+        </div>
+      )}
+      {canReset && sf && <span className="k-hint">{t("engineSettings.live.prepAgain")}</span>}
+      {c.kept && c.owner !== "library" && (
+        <div className="k-row k-live-kept" data-live-kept={c.kept}>
+          <span className="k-hint">{t("engineSettings.live.keptCopy", { ago: c.keptAt ? fmtAgo(c.keptAt * 1000) : "-" })}</span>
+          <Button size="s" variant="ghost" loading={restore.isPending} disabled={busy || !!blocked || !gameId} title={blocked ?? undefined}
+            onClick={() => restore.mutate(c.kept!)}>{t("engineSettings.live.restore")}</Button>
+        </div>
+      )}
+      <Modal open={ask} onClose={() => setAsk(false)} locked={reset.isPending} title={t("engineSettings.live.ownTitle", { file: c.file })} width={560}
+        footer={<>
+          <Button onClick={() => setAsk(false)} disabled={reset.isPending}>{t("common.cancel")}</Button>
+          <Button variant="primary" loading={reset.isPending} onClick={() => reset.mutate(true)}>{t("engineSettings.live.ownConfirm")}</Button>
+        </>}>
+        <div className="k-stack" style={{ gap: 10 }} data-live-own-confirm="">
+          <span className="k-mono" style={{ overflowWrap: "anywhere" }}>{c.live}</span>
+          <p>{t("engineSettings.live.ownText", { file: c.file })}</p>
+        </div>
+      </Modal>
+    </section>
+  );
+}
+
 export function EngineSettingsForm({ kind, id, profileId, gameId }: { kind: ModKind; id: string; profileId: ProfileId; gameId: string | null }) {
   const t = useT();
   const qc = useQueryClient();
@@ -159,8 +277,14 @@ export function EngineSettingsForm({ kind, id, profileId, gameId }: { kind: ModK
   if (q.error) return <EmptyState title={t("engineSettings.unreadable")} hint={errorText(q.error)} />;
   const s = q.data!;
   const groups = s.format === "none" ? [] : settingsGroups(s);
+  const configs = s.configs ?? [];
   const blocked = gameId && (!status.data || status.data.running) ? t("engineSettings.closeGame")
     : kind === "shroudforge" && (!gameId || active.data?.profileId !== profileId) ? t("engineSettings.activateProfile") : null;
+  // the config files belong to the game the profile is loaded in
+  const configBlocked = gameId && (!status.data || status.data.running) ? t("engineSettings.closeGame")
+    : !gameId || active.data?.profileId !== profileId ? t("engineSettings.live.activate") : null;
+  const noneTitle = (kind === "eml" || kind === "xhl") ? t("engineSettings.live.none")
+    : s.note ? s.note.charAt(0).toUpperCase() + s.note.slice(1) + "." : t("engineSettings.none");
   return (
     <div className="k-stack" style={{ gap: 14 }} data-engine-settings={`${kind}/${id}`}>
       {blocked && groups.length > 0 && <Banner tone="info" title={blocked} />}
@@ -168,7 +292,7 @@ export function EngineSettingsForm({ kind, id, profileId, gameId }: { kind: ModK
       {s.ownFolder && own && gameId && <OwnFolderRow compact folder={own} profileId={profileId} gameId={gameId} />}
       {s.file && <span className="k-hint k-mono k-ellipsis" title={s.file}>{s.format}: {s.file}</span>}
       <SettingsFileOpen s={s} />
-      {!groups.length ? <EmptyState title={s.note ? s.note.charAt(0).toUpperCase() + s.note.slice(1) + "." : t("engineSettings.none")} /> : groups.map((g) => (
+      {!groups.length ? (!configs.length && <EmptyState title={noneTitle} />) : groups.map((g) => (
         <div key={g.title ?? "_"} className="k-stack" style={{ gap: 6 }}>
           {g.title && <span className="k-label" style={{ fontSize: 16 }}>{g.title}</span>}
           {g.paths.some((parts) => parts.some((p) => /[.\[\]]/.test(p))) ? g.schema.entries.map((entry, index) => {
@@ -180,6 +304,8 @@ export function EngineSettingsForm({ kind, id, profileId, gameId }: { kind: ModK
             onChange={(path, value) => { const index = g.schema.entries.findIndex((e) => e.path === path); const c = topLevelChange(s.values, g.paths[index], value); set.mutate({ k: c.key, v: c.value }); }} />}
         </div>
       ))}
+      {configs.map((c) => <LiveConfigCard key={c.file} c={c} kind={kind} id={id} profileId={profileId} gameId={gameId} blocked={configBlocked}
+        onChanged={(r) => qc.setQueryData(key, r.settings)} onFailed={() => void qc.invalidateQueries({ queryKey: key })} />)}
     </div>
   );
 }

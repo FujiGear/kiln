@@ -5,7 +5,7 @@
 
 use crate::state::{blocking, dirs};
 use kiln_manage::{Error, ErrorCode};
-use kiln_manage::engine_mods::{self, Adopted, EmlBackup, EngineSettings, EngineStatus, OwnFolder};
+use kiln_manage::engine_mods::{self, Adopted, ConfigChange, EmlBackup, EngineSettings, EngineStatus, OwnFolder};
 use kiln_manage::library::LibraryRef;
 use kiln_manage::manifest::ModKind;
 use std::path::PathBuf;
@@ -99,11 +99,36 @@ fn settings_ctx(kind: ModKind, id: &str, profile_id: &str, game_id: Option<&str>
     Ok((game_dir, config_dir, folder))
 }
 
+/// `EngineSettings::configs` (0.2.0-dev.32.3): the live config.txt / config.ini of an EML, XHL or ShroudForge entry
+/// (engine_mods::live_configs). Only while the profile is the one the selected game uses: the game folder then holds
+/// this profile's copies, not another profile's. Reads only. A config file Kiln cannot read (a link on the way, no
+/// access) never hides the engine's own settings (ShroudForge's form, or the value a set just wrote): launcher.log says
+/// why the cards are missing. Without settings of its own (EML, XHL) the window shows the error.
+fn with_configs(mut s: EngineSettings, kind: ModKind, id: &str, profile_id: &str, game_id: Option<&str>) -> Result<EngineSettings, Error> {
+    if !engine_mods::has_live_configs(kind) { return Ok(s); }
+    let read = || -> Result<_, Error> {
+        let d = dirs()?;
+        let profile = kiln_manage::profile::get(&d, profile_id)?;
+        let game = game_id.map(crate::state::game).transpose()?;
+        let active = game.as_ref().map(|g| kiln_manage::profile::read_game_profile(&g.path)).transpose()?.flatten();
+        let game_dir = game.filter(|_| active.as_ref().is_some_and(|p| p.id == profile_id)).map(|g| g.path);
+        engine_mods::live_configs(&d, &profile, kind, id, game_dir.as_deref())
+    };
+    match read() {
+        Ok(configs) => s.configs = configs,
+        Err(e) if s.format != "none" => crate::commands::app::launcher_log("engines",
+            &format!("{}:{id}: its config.txt / config.ini are not shown: {}", kind.as_str(), e.message)),
+        Err(e) => return Err(e),
+    }
+    Ok(s)
+}
+
 #[tauri::command]
 pub async fn engine_settings_get(kind: ModKind, id: String, profile_id: String, game_id: Option<String>) -> Result<EngineSettings, Error> {
     blocking(move || {
         let (game_dir, config_dir, folder) = settings_ctx(kind, &id, &profile_id, game_id.as_deref(), false)?;
-        engine_mods::settings(kind, &id, game_dir.as_deref(), &config_dir, folder.as_deref())
+        let s = engine_mods::settings(kind, &id, game_dir.as_deref(), &config_dir, folder.as_deref())?;
+        with_configs(s, kind, &id, &profile_id, game_id.as_deref())
     })
     .await
 }
@@ -113,9 +138,63 @@ pub async fn engine_settings_set(kind: ModKind, id: String, profile_id: String, 
                                  value: serde_json::Value) -> Result<EngineSettings, Error> {
     blocking(move || {
         let (game_dir, config_dir, folder) = settings_ctx(kind, &id, &profile_id, game_id.as_deref(), true)?;
-        engine_mods::set_setting(kind, &id, &key, &value, game_dir.as_deref(), &config_dir, folder.as_deref())
+        let s = engine_mods::set_setting(kind, &id, &key, &value, game_dir.as_deref(), &config_dir, folder.as_deref())?;
+        with_configs(s, kind, &id, &profile_id, game_id.as_deref())
     })
     .await
+}
+
+/// What `engine_config_default` / `engine_config_restore` return: the settings window's new state and what changed.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineConfigChanged {
+    pub settings: EngineSettings,
+    pub change: ConfigChange,
+}
+
+/// A config file change needs the profile the game uses (the game folder holds its copies) and the game closed; the
+/// engine call asks `running` again under its lock.
+fn check_config_context(profile_id: &str, active: Option<&str>) -> Result<(), Error> {
+    if active != Some(profile_id) {
+        return Err(Error::new(ErrorCode::Conflict, "Load this profile in the selected game first: the game folder holds the files of the profile it uses."));
+    }
+    Ok(())
+}
+
+fn config_change(kind: ModKind, id: &str, profile_id: &str, game_id: &str,
+                 run: impl FnOnce(&kiln_manage::paths::DataDirs, &kiln_manage::profile::Profile, &std::path::Path, &dyn Fn() -> Result<bool, Error>) -> Result<ConfigChange, Error>)
+                 -> Result<EngineConfigChanged, Error> {
+    let d = dirs()?;
+    // get validates profile_id before it is ever joined to a path; the entry must be in this profile
+    let profile = kiln_manage::profile::get(&d, profile_id)?;
+    settings_entry(&profile, kind, id)?;
+    let game = crate::state::game(game_id)?;
+    let active = kiln_manage::profile::read_game_profile(&game.path)?;
+    check_config_context(profile_id, active.as_ref().map(|p| p.id.as_str()))?;
+    let change = run(&d, &profile, &game.path, &|| game_running(&game))?;
+    if change.changed { crate::commands::app::launcher_log("engines", &change.note); }
+    let (game_dir, config_dir, folder) = settings_ctx(kind, id, profile_id, Some(game_id), false)?;
+    let s = engine_mods::settings(kind, id, game_dir.as_deref(), &config_dir, folder.as_deref())?;
+    Ok(EngineConfigChanged { settings: with_configs(s, kind, id, profile_id, Some(game_id))?, change })
+}
+
+/// "Use the package's default" (0.2.0-dev.32.3, engine_mods::config_default): the package's config.txt / config.ini
+/// goes over the one the game reads, after Kiln kept the player's in kiln/kept-mod-files (undo: engine_config_restore).
+/// `own`: the player confirmed replacing the file in a folder they installed by hand (without it: `conflict`).
+#[tauri::command]
+pub async fn engine_config_default(kind: ModKind, id: String, profile_id: String, game_id: String, file: String, own: Option<bool>)
+                                   -> Result<EngineConfigChanged, Error> {
+    blocking(move || config_change(kind, &id, &profile_id, &game_id, |d, p, game, running|
+        engine_mods::config_default(d, p, kind, &id, game, &file, own.unwrap_or(false), running))).await
+}
+
+/// The undo of engine_config_default (engine_mods::config_restore): the kept copy `kept` (`config.txt.kept-N`) is the
+/// live file again.
+#[tauri::command]
+pub async fn engine_config_restore(kind: ModKind, id: String, profile_id: String, game_id: String, file: String, kept: String)
+                                   -> Result<EngineConfigChanged, Error> {
+    blocking(move || config_change(kind, &id, &profile_id, &game_id, |d, p, game, running|
+        engine_mods::config_restore(d, p, kind, &id, game, &file, &kept, running))).await
 }
 
 /// Taking a folder over needs the same state a placement does: no game reading the folder, and the profile the game
@@ -170,6 +249,13 @@ pub async fn engine_adopt_folder(kind: ModKind, id: String, profile_id: String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_config_reset_needs_the_profile_the_game_uses() {
+        assert_eq!(check_config_context("p", Some("other")).unwrap_err().code, ErrorCode::Conflict);
+        assert_eq!(check_config_context("p", None).unwrap_err().code, ErrorCode::Conflict);
+        assert!(check_config_context("p", Some("p")).is_ok());
+    }
 
     #[test]
     fn taking_a_folder_over_needs_the_game_closed_and_its_profile_loaded() {

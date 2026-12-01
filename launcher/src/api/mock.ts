@@ -536,6 +536,48 @@ const sfSettings: Record<string, { schema: Json; values: Record<string, Json> }>
 const sfOwn = new Set<string>();
 /** `<profile configDir>/shroudtopia/shroudtopia.json` `mods`, by profile. */
 const shroudtopiaFiles = new Map<string, Record<string, Record<string, Json>>>();
+/** The live config files of EML / XHL / ShroudForge mods (engine_mods::live_configs, 0.2.0-dev.32.3), by `<kind>/<id>`:
+ *  whose folder the game reads, the live file's values (null: no file), the package's, and the copies Kiln kept.
+ *  Tests: `__kilnMock.setLiveConfig`. Seeded: Loot Tables X's config.txt at 2 where the package says 20. */
+interface MockLiveConfig { file: string; owner: "kiln" | "own" | "library"; live: Record<string, string> | null; def: Record<string, string> | null;
+  kept: { name: string; values: Record<string, string>; at: number }[]; keyed?: boolean }
+const liveConfigs = new Map<string, MockLiveConfig>([
+  ["eml/loot-tables-x", { file: "config.txt", owner: "kiln", live: { multiplier: "2", log: "1" }, def: { multiplier: "20", log: "1", radius: "15" }, kept: [] }],
+]);
+function liveConfigOf(kind: ModKind, id: string, pid: string, gid: string | null) {
+  const c = liveConfigs.get(`${kind}/${id}`);
+  const g = gid ? games.find((x) => x.id === gid) : undefined;
+  if (!c || !g || activations[g.id]?.profileId !== pid) return [];
+  const live = c.owner === "library" ? `/home/player/.local/share/kiln/library/${kind}/${id}/1.0.0+abcd1234/${c.file}` : `${g.path}/mods/${id}/${c.file}`;
+  const library = c.def ? (c.owner === "library" ? live : `/home/player/.local/share/kiln/library/${kind}/${id}/1.0.0+abcd1234/${c.file}`) : null;
+  const keys = [...new Set([...Object.keys(c.live ?? {}), ...Object.keys(c.def ?? {})])];
+  const changedKeys = c.live && c.def ? keys.filter((k) => c.live![k] !== c.def![k]).map((k) => ({ key: k, live: c.live![k] ?? null, default: c.def![k] ?? null })) : [];
+  const keyed = c.keyed !== false && !!c.live && !!c.def;
+  const differs = !c.def ? false : !c.live ? true : keyed ? changedKeys.length > 0 : JSON.stringify(c.live) !== JSON.stringify(c.def);
+  const kept = c.owner === "library" ? undefined : c.kept[c.kept.length - 1];
+  return [{ file: c.file, live, present: !!c.live, library, differs, changedKeys: keyed ? changedKeys : [], keyed, mtime: Math.floor(Date.now() / 1000) - 86_400 * 17,
+    owner: c.owner, ...(kept ? { kept: kept.name, keptAt: kept.at } : {}) }];
+}
+function liveConfigChange(a: Record<string, unknown>, run: (c: MockLiveConfig) => { changed: boolean; kept?: string }) {
+  const kind = a.kind as ModKind, id = S(a.id), pid = S(a.profileId), gid = S(a.gameId);
+  engineSettings(kind, id, pid);
+  gameOf(gid);
+  if (activations[gid]?.profileId !== pid) reject("conflict", "Load this profile in the selected game first: the game folder holds the files of the profile it uses.");
+  if (running[gid]) reject("game_running", "Close the game first: it reads this file while it runs.");
+  const c = liveConfigs.get(`${kind}/${id}`) ?? reject("not_found", `${kind} mod ${id} is not in the game folder yet: activate the profile first`);
+  if (c.owner === "library") reject("refused", `${id} runs from its Library entry, which stays as imported: its ${c.file} is the package's own`);
+  const r = run(c);
+  const live = `${gameOf(gid).path}/mods/${id}/${c.file}`;
+  return { settings: engineSettings(kind, id, pid, gid), change: { file: c.file, live, changed: r.changed, note: `${kind}:${id}: ${live}`,
+    ...(r.kept ? { kept: r.kept, keptPath: `${gameOf(gid).path}/kiln/kept-mod-files/${kind}/${id}/${r.kept}` } : {}) } };
+}
+const sameValues = (a: Record<string, string> | null, b: Record<string, string> | null) => JSON.stringify(a) === JSON.stringify(b);
+function keepLive(c: MockLiveConfig, values: Record<string, string>): string {
+  const n = (c.kept.length ? Math.max(...c.kept.map((k) => Number(k.name.split(".kept-")[1]))) : 0) + 1;
+  const name = `${c.file}.kept-${n}`;
+  c.kept.push({ name, values: { ...values }, at: Math.floor(Date.now() / 1000) });
+  return name;
+}
 /** EML patched enshrouded.kfc (its `.kfc.bak` is the vanilla file). */
 let emlPatched = true;
 /** engine_mods::xhl_host's sentence when no XHL-Core is on the game's proxy/chain paths (the fake game has none). */
@@ -550,7 +592,12 @@ function schemaFromValues(v: Json): Json {
   return {};
 }
 
-function engineSettings(kind: ModKind, id: string, pid: string) {
+function engineSettings(kind: ModKind, id: string, pid: string, gid: string | null = null) {
+  const s = engineSettingsBase(kind, id, pid);
+  const configs = liveConfigOf(kind, id, pid, gid);
+  return configs.length ? { ...s, configs } : s;
+}
+function engineSettingsBase(kind: ModKind, id: string, pid: string) {
   const p = profiles.get(pid) ?? reject("not_found", `No profile '${pid}'.`);
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(id)) reject("invalid_argument", "invalid engine mod id");
   if (!(p.mods[kind] ?? []).some((m) => m.id === id)) reject("not_found", `${kind} mod ${id} is not in profile ${pid}`);
@@ -1704,7 +1751,7 @@ const handlers: Record<string, Handler> = {
   },
 
   // other engines' mods (kiln_manage::engine_mods)
-  engine_settings_get: (a) => engineSettings(a.kind as ModKind, S(a.id), S(a.profileId)),
+  engine_settings_get: (a) => engineSettings(a.kind as ModKind, S(a.id), S(a.profileId), a.gameId ? S(a.gameId) : null),
   engine_settings_set: (a) => {
     const kind = a.kind as ModKind, id = S(a.id), pid = S(a.profileId), key = S(a.key), value = a.value as Json;
     const cur = engineSettings(kind, id, pid);
@@ -1721,8 +1768,25 @@ const handlers: Record<string, Handler> = {
       file[cur.id] = { ...(cur.values as Record<string, Json>), [key]: value };
       shroudtopiaFiles.set(pid, file);
     }
-    return engineSettings(kind, id, pid);
+    return engineSettings(kind, id, pid, a.gameId ? S(a.gameId) : null);
   },
+  // engine_mods::config_default / config_restore (0.2.0-dev.32.3): the package's config file over the live one, and back
+  engine_config_default: (a) => liveConfigChange(a, (c) => {
+    if (c.owner === "own" && !a.own) reject("conflict", `/games/Enshrouded/mods/${S(a.id)} was installed by hand, not placed by Kiln: confirm to replace its ${c.file}`);
+    if (!c.def) reject("not_found", `${S(a.id)}'s package ships no ${c.file}`);
+    if (sameValues(c.live, c.def)) return { changed: false };
+    const kept = c.live ? keepLive(c, c.live) : undefined;
+    c.live = { ...c.def! };
+    return { changed: true, kept };
+  }),
+  engine_config_restore: (a) => liveConfigChange(a, (c) => {
+    const k = c.kept.find((x) => x.name === S(a.kept)) ?? reject("not_found", `${S(a.kept)}: no such kept copy`);
+    const parked = c.live && !sameValues(c.live, k.values) && !sameValues(c.live, c.def) ? keepLive(c, c.live) : undefined;
+    const changed = !sameValues(c.live, k.values);
+    c.live = { ...k.values };
+    c.kept = c.kept.filter((x) => x !== k);
+    return { changed, kept: parked };
+  }),
   // engine_mods::own_folders / adopt: the player's own ShroudForge folders, and "Let Kiln manage this folder"
   engine_own_folders: (a) => {
     const pid = S(a.profileId), p = profiles.get(pid) ?? reject("not_found", `No profile '${pid}'.`);
@@ -2852,6 +2916,11 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   webPanelMods: webPanelModMockHooks,
   planAddNotices: (lines: string[]) => { addNotices.push(...lines); },
   setSfOwnFolder: (id: string, own = true) => { if (own) sfOwn.add(id); else sfOwn.delete(id); },
+  /** The live config file of `<kind>/<id>` (engine_mods::live_configs); null removes it. */
+  setLiveConfig: (kind: ModKind, id: string, c: Partial<MockLiveConfig> | null) => {
+    if (!c) { liveConfigs.delete(`${kind}/${id}`); return; }
+    liveConfigs.set(`${kind}/${id}`, { file: "config.txt", owner: "kiln", live: null, def: null, kept: [], ...liveConfigs.get(`${kind}/${id}`), ...c });
+  },
   setCookPace: (ms: number) => { cookStepMs = ms; },
   /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
    *  fail with that message. null clears it. */
