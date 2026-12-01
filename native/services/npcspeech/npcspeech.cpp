@@ -18,6 +18,16 @@
 // crafting. BuildTopics' detour adds Kiln's topics after the game's own (through the list's own grow callback), and
 // SayLine's notes a pick of one. The dialogue's NPC is the UI's play.target (ui/UiApp -> ui.data -> state ->
 // state.play -> play.target, as kiln.ui reads it).
+//
+// Since 0.2.0-dev.32.3 (Living Legends #49) a topic that closes the talk (a quest dialogue option's or a talk page's
+// "close": end action PlayOutro in its line entry) ends it at the pick, the way the player's own leave does: the window's
+// draw (DialogWindow), called by the HUD's NPC layer, runs a topic's click inside it; SayLine's detour notes a PlayOutro
+// pick, and DialogWindow's detour answers 0 for that draw, so the NPC layer runs the game's own leave (the farewell event
+// to the server, the normal screen, the UI sound). The reply SayLine put in the speech box goes to the NPC's speech bubble
+// for a few seconds instead. The game itself reads the end action only when the player dismisses the box, as a UI state
+// request (the one its ending uses); Kiln clears the window's copy at the close, so a Kiln close never makes it. Both hooks
+// go in on kiln.ui's post-frame UI tick on every Kiln client of the measured build where they resolve (feature
+// npcspeech.close); else close stays the game's (the talk stays open) and the row says why.
 #include <windows.h>
 
 #include <atomic>
@@ -32,7 +42,9 @@
 
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
+#include "services/kiln_caps.h"
 #include "services/kiln_npcspeech.h"
+#include "services/kiln_ui.h"
 #include "npcspeech_core.h"
 
 namespace {
@@ -311,13 +323,134 @@ void hk_build(void* window) {
     if (fault && g_topic_faults.fetch_add(1) == 7) NS_W("the topic list faulted 8 times: talk pages are left to the game for this session");
 }
 
+// ---- since 0.2.0-dev.32.3: a topic that closes the talk ends it at the pick ----
+// The client build the close path (DialogWindow, its NPC-layer call site and the game's leave after it, SayLine's copy of
+// the entry, the box's end-action read) was measured on: client 26430625. Matching signatures alone do not qualify
+// another build. tools/sigport/tests/test_npcdialog_close.py checks the same SHA.
+constexpr const char* kCloseMeasuredClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+constexpr const char* kCloseRow = "npcspeech.close";
+uintptr_t g_window_at = 0, g_layer_ret = 0;
+npcspeech::CloseLayout g_clay;
+bool g_close_ok = false;                       // resolved, measured build, layout sane (resolve_close)
+std::string g_close_why;                       // why not (resolve_close, install_close)
+uint32_t g_close_reason = KILN_CAP_REASON_NONE;
+kiln::RawHook g_h_window;
+std::atomic<bool> g_close_on{false}, g_close_failed{false};  // both hooks in / refused for the session
+std::atomic<bool> g_bubble_wanted{false};      // a close put a reply in the bubble: its hooks go in on the next UI tick
+std::atomic<uint32_t> g_close_faults{0};
+const KilnCapsApi* g_caps = nullptr;
+const KilnUiApi* g_ui_api = nullptr;  // kiln.ui, once its tick is ours
+KilnHandle g_ui_tick = 0;
+
+void report_close(uint32_t state, uint32_t reason, const std::string& text) {
+    if (!g_caps || !g_caps->report) return;
+    g_caps->report(g_owner, KilnStr{kCloseRow, std::strlen(kCloseRow)}, state, reason, KilnStr{text.data(), text.size()});
+}
+
+void resolve_close() {
+    int64_t v = 0;
+    auto off = [](uint32_t reason, std::string why) {
+        g_close_ok = false;
+        g_close_reason = reason;
+        g_close_why = std::move(why);
+    };
+    if (!g_api->feature(S(kCloseRow))) return off(KILN_CAP_REASON_SYMBOL_MISSING, "the sigdb feature npcspeech.close did not resolve on this game build");
+    KilnBuildInfo bi{};
+    bi.size = sizeof bi;
+    if (g_api->build_info(&bi) != KILN_OK || std::strcmp(bi.exe_sha256, kCloseMeasuredClient) != 0)
+        return off(KILN_CAP_REASON_SYMBOL_MISSING,
+                   "a topic that closes the talk is measured on client build 26430625 only; this game is another build: the talk stays open");
+    const bool ok = g_api->symbol(S("npcdialog/DialogWindow"), &g_window_at) == KILN_OK && g_window_at &&
+                    g_api->symbol(S("npcdialog/NpcLayerWindowCall"), &g_layer_ret) == KILN_OK && g_layer_ret &&
+                    g_api->symbol(S("npcdialog/SayLine"), &g_say_at) == KILN_OK && g_say_at && constant("npcdialog/win.entry", &v) &&
+                    (g_clay.entry = v, true) && constant("npcdialog/win.say_end", &v) && (g_clay.say_end = v, true) &&
+                    constant("npcdialog/win.line", &v) && (g_clay.line = v, true) && constant("npcdialog/entry.end_action", &v) &&
+                    (g_clay.end = v, true);
+    if (!ok) return off(KILN_CAP_REASON_SYMBOL_MISSING, "a symbol or constant of npcspeech.close did not resolve: the talk stays open");
+    if (!g_clay.sane())
+        return off(KILN_CAP_REASON_SYMBOL_MISSING, "npcspeech.close's captures disagree (win.entry + entry.end_action != win.say_end): the talk stays open");
+    if (!g_ui.ui_app) return off(KILN_CAP_REASON_SYMBOL_MISSING, "ui/UiApp (the dialogue's NPC) did not resolve: the talk stays open");
+    g_close_ok = true;
+}
+
+// SayLine's detour after the game's SayLine: the picked entry's end action and the reply now in the box, under SEH.
+bool seh_close_read(const uint8_t* entry, const uint8_t* w, uint8_t* end, uint32_t* reply) {
+    __try {
+        *end = entry[g_clay.end];
+        std::memcpy(reply, w + g_clay.line, 4);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_leave(void* w, uint8_t kept, uint8_t* out) {
+    __try {
+        *out = g_core.window_leave(w, kept, static_cast<uint8_t*>(w) + g_clay.say_end);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void close_fault() {
+    if (g_close_faults.fetch_add(1) == 7)
+        NS_W("the dialogue window faulted 8 times while Kiln looked for a closing topic: the talk stays open for this session");
+}
+
+void note_close(bool closes, uint32_t npc) {
+    if (!closes) return;
+    g_bubble_wanted.store(true, std::memory_order_release);
+    NS_I("a topic that closes the talk was picked at NPC %u: the talk ends now (the game's own leave)", npc);
+}
+
 void hk_say(void* window, const void* entry) {
+    const auto* e = static_cast<const uint8_t*>(entry);
+    const bool close_on = g_close_on.load(std::memory_order_acquire) && g_close_faults.load(std::memory_order_relaxed) < 8;
+    const uint32_t npc = (close_on || g_core.has_topics()) && e ? dialog_npc() : 0;
     uint32_t id = 0;
-    bool reply = true;
-    if (entry && g_core.has_topics() && seh_line_id(static_cast<const uint8_t*>(entry), &id) && g_core.picked(dialog_npc(), id, &reply) &&
-        !reply)
-        return;  // a topic of Kiln's without a reply: reported, and no empty speech box
+    bool reply = true, closes = false;
+    if (e && g_core.has_topics() && seh_line_id(e, &id) && g_core.picked(npc, id, &reply, &closes) && !reply) {
+        // a topic of Kiln's without a reply: reported, and no empty speech box; a close still ends the talk
+        if (close_on && closes) note_close(g_core.said(window, npcspeech::kPlayOutro, 0, npc, GetTickCount64()), npc);
+        return;
+    }
     g_h_say.original<SayFn>()(window, entry);
+    if (!close_on || !e || !window) return;
+    uint8_t end = 0;
+    uint32_t shown = 0;
+    if (!seh_close_read(e, static_cast<const uint8_t*>(window), &end, &shown)) return close_fault();
+    if (end == npcspeech::kPlayOutro) note_close(g_core.said(window, end, shown, npc, GetTickCount64()), npc);
+}
+
+using WindowFn = uint8_t (*)(void*);
+
+// The window's draw: only the HUD's NPC layer's call can end the talk for a pick (the Flame speech window's two calls run
+// as the game's). caller() is read before the original runs.
+uint8_t hk_window(void* window) {
+    if (!window || !g_close_on.load(std::memory_order_acquire) || g_close_faults.load(std::memory_order_relaxed) >= 8)
+        return g_h_window.original<WindowFn>()(window);
+    g_core.window_enter(window, g_h_window.caller() == g_layer_ret);
+    const uint8_t kept = g_h_window.original<WindowFn>()(window);
+    uint8_t out = kept;
+    if (!seh_leave(window, kept, &out)) {
+        close_fault();
+        return kept;
+    }
+    return out;
+}
+
+std::mutex g_say_mu;
+std::atomic<bool> g_say_installed{false};
+
+// SayLine's hook, shared by talk pages and closing topics: in once.
+bool install_say() {
+    if (g_say_installed.load()) return true;
+    std::lock_guard lock(g_say_mu);
+    if (g_say_installed.load()) return true;
+    if (!g_say_at || !g_h_say.install(g_api, g_owner, g_say_at, reinterpret_cast<void*>(&hk_say), "npcdialog/SayLine")) return false;
+    g_say_installed.store(true);
+    return true;
 }
 
 std::mutex g_topics_mu;
@@ -327,12 +460,11 @@ bool install_topics() {
     if (g_topics_failed.load() || !g_topics_ok) return false;
     std::lock_guard lock(g_topics_mu);
     if (g_topics_installed.load()) return true;
-    if (!g_h_say.install(g_api, g_owner, g_say_at, reinterpret_cast<void*>(&hk_say), "npcdialog/SayLine") ||
+    if (!install_say() ||
         !g_h_build.install(g_api, g_owner, g_build_at, reinterpret_cast<void*>(&hk_build), "npcdialog/BuildTopics")) {
         NS_W("the topic list's hooks could not go in (%s %s): talk pages stay the game's for this session",
              g_h_say.error() ? g_h_say.error() : "", g_h_build.error() ? g_h_build.error() : "");
         g_h_build.revoke();
-        g_h_say.revoke();
         g_topics_failed.store(true);
         return false;
     }
@@ -366,6 +498,23 @@ bool install_dialog() {
     g_dialog_installed.store(true);
     NS_I("dialogue window hook in (DialogUpdate 0x%llx)", static_cast<unsigned long long>(g_update_at));
     return true;
+}
+
+// Both hooks of a closing topic, on kiln.ui's post-frame UI tick (never on a caller's thread), once.
+void install_close() {
+    if (!g_close_ok || g_close_on.load() || g_close_failed.load()) return;
+    if (!install_say() || !g_h_window.install(g_api, g_owner, g_window_at, reinterpret_cast<void*>(&hk_window), "npcdialog/DialogWindow")) {
+        g_h_window.revoke();
+        g_close_failed.store(true);
+        g_close_why = std::string("kiln.hooks refused the dialogue window's hooks (") + (g_h_say.error() ? g_h_say.error() : "") + " " +
+                      (g_h_window.error() ? g_h_window.error() : "") + "): the talk stays open after a closing topic";
+        NS_W("%s", g_close_why.c_str());
+        report_close(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_close_why);
+        return;
+    }
+    g_close_on.store(true, std::memory_order_release);
+    NS_I("closing topics end the talk at the pick (DialogWindow 0x%llx, its NPC-layer call 0x%llx, SayLine 0x%llx)",
+         static_cast<unsigned long long>(g_window_at), static_cast<unsigned long long>(g_layer_ret), static_cast<unsigned long long>(g_say_at));
 }
 
 uint32_t dialog_resolved() { return (g_farewell_ok ? 1u : 0u) | (g_menu_ok ? 2u : 0u) | (g_topics_ok ? 4u : 0u); }
@@ -493,20 +642,58 @@ KilnResult KILN_CALL status(KilnNpcSpeechStatus* out) {
 const KilnNpcSpeechApi kTable = {{sizeof(KilnNpcSpeechApi), KILN_NPCSPEECH_VERSION}, &set, &say, &text, &clear_all, &status,
                                   &set_lines, &next, &events, &dialog_status, &menu_say, &topics};
 
+// kiln.ui's tick after every UI frame (its UI thread): the closing topic's hooks go in here, and the bubble's after a
+// close put a reply there.
+void KILN_CALL on_ui_tick(const KilnUiScreen*, void*) {
+    install_close();
+    if (g_bubble_wanted.exchange(false, std::memory_order_acq_rel) && !install())
+        NS_W("a closing topic's reply could not go to the NPC's speech bubble (its hooks are off)");
+}
+
+// A topic that closes the talk: its hooks are scheduled for the next post-frame UI tick, or its row says why not.
+void ready_close() {
+    if (!g_close_ok) {
+        NS_I("npcspeech.close is off: %s", g_close_why.c_str());
+        report_close(KILN_CAP_UNAVAILABLE, g_close_reason, g_close_why);
+        return;
+    }
+    KilnStr name{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1};
+    const auto* ui = static_cast<const KilnUiApi*>(g_api->service(name, 1));
+    if (!ui || ui->header.size < offsetof(KilnUiApi, subscribe_ui_tick) + sizeof(void*) || !ui->subscribe_ui_tick) {
+        g_close_why = "kiln.ui with its post-frame UI tick is not here: the talk stays open after a closing topic";
+        NS_W("%s", g_close_why.c_str());
+        report_close(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, g_close_why);
+        return;
+    }
+    if (ui->subscribe_ui_tick(g_owner, &on_ui_tick, nullptr, &g_ui_tick) == KILN_OK) {
+        g_ui_api = ui;
+    } else {
+        g_close_why = "kiln.ui refused its post-frame UI tick (the game's UI integration is off): the talk stays open after a closing topic";
+        NS_W("%s", g_close_why.c_str());
+        report_close(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, g_close_why);
+    }
+}
+
 void KILN_CALL on_ready(void*) {
     if (!texts_here()) NS_W("kiln.content's loca hooks (content.loca) are not here: Kiln's lines cannot be shown, only Suppress works");
+    ready_close();
 }
 
 void KILN_CALL on_unload(void*) {
+    if (g_ui_api && g_ui_tick && g_ui_api->unsubscribe) g_ui_api->unsubscribe(g_ui_tick);
+    g_ui_tick = 0;
     g_core.clear_all();
     g_h_bubble.revoke();
     g_h_draw.revoke();
     g_h_update.revoke();
     g_h_build.revoke();
     g_h_say.revoke();
+    g_h_window.revoke();
     g_installed.store(false);
     g_dialog_installed.store(false);
     g_topics_installed.store(false);
+    g_say_installed.store(false);
+    g_close_on.store(false);
 }
 
 }  // namespace
@@ -525,8 +712,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         NS_I("npcspeech.bubble is off in this process (a dedicated server, or a client build without the bubble functions): NPCs keep the game's lines here");
         return KILN_ERR_UNAVAILABLE;
     }
+    g_caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
     resolve();
     resolve_dialog();
+    resolve_close();
     if (!g_bubble_ok) {
         NS_W("npcspeech.bubble's symbols or layout did not resolve: NPCs keep the game's lines");
         return KILN_ERR_UNAVAILABLE;

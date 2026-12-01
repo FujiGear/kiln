@@ -74,7 +74,10 @@ public sealed record NpcTopic
     /// <summary>The marker in the list.</summary>
     public NpcTopicHint Hint { get; init; }
 
-    /// <summary>The dialogue ends after the <see cref="Reply"/> (the game's outro). Needs a Reply.</summary>
+    /// <summary>Picking the topic ends the talk at once, the way the player's own leave does, and the <see cref="Reply"/>
+    /// shows as the NPC's speech bubble for a few seconds; <see cref="OnPick"/> runs after the talk has closed. Needs a Reply.
+    /// Since 0.2.0-dev.32.3 on a Kiln client of the measured game build (capability <c>npcspeech.close</c>); before, and
+    /// elsewhere, the talk stays open.</summary>
     public bool Close { get; init; }
 
     /// <summary>Runs on the host's tick thread when a player picks the topic (the host's own player too), as the mod

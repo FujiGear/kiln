@@ -39,6 +39,7 @@ struct Counts {
     uint64_t bubbles = 0, changed = 0, muted = 0, opens = 0, dropped = 0, farewells = 0, menu_lines = 0;
     uint32_t topics = 0;               // NPCs with Kiln topics
     uint64_t topic_rows = 0, picks = 0;
+    uint64_t closes = 0, close_replies = 0;  // talks a closing topic ended, and their replies Kiln put in the bubble
 };
 
 // The dialogue window's topic list and a topic (sigdb client.d/npcdialog.json; 26430625's values as defaults).
@@ -72,6 +73,25 @@ struct DialogLayout {
                direct < 0x100;
     }
 };
+
+// Since 0.2.0-dev.32.3 (Living Legends #49): a topic that closes the talk ends it at the pick. The window's draw
+// (DialogWindow, sigdb npcdialog/DialogWindow) runs a topic's click inside it (SayLine copies the picked entry into the
+// window at `entry`); a 0 from the draw called by the HUD's NPC layer is the player leaving, and the caller runs the
+// game's own leave (the farewell event, the normal screen, the UI sound). The game itself reads the shown line's end
+// action only when the player dismisses the speech box (`say_end`, PlayOutro 1: a UI state request, not a close), so
+// "close" never closed anything before. Offsets from sigdb client.d/npcdialog.json; 26430625's values as defaults.
+struct CloseLayout {
+    int64_t entry = 0x1c;     // the window: the shown line (SayLine's copy of the picked entry)
+    int64_t say_end = 0x2ae;  // the window: that line's end action (entry + the entry's end)
+    int64_t line = 0x2b0;     // the window: the speech box's text (the reply SayLine picked)
+    int64_t end = 0x292;      // a line entry: its end action
+    bool sane() const {
+        return entry > 0 && entry < 0x100 && end > 0 && end < 0x1000 && entry + end == say_end && line >= say_end + 1 &&
+               line + 4 <= 0x4000;
+    }
+};
+constexpr uint8_t kPlayOutro = 1;          // keen::DialogAction PlayOutro: the end action Kiln writes for "close"
+constexpr uint32_t kCloseReplyMs = 5000;   // a closing topic's reply in the NPC's speech bubble
 
 // What the caller does after the game's DialogUpdate: show a line with the game's SetLine, keep the menu open.
 struct DialogStep {
@@ -241,8 +261,8 @@ public:
     }
 
     // SayLine with a line entry of id `line` in npc's menu: a Kiln topic was picked (an event); has_reply: its entry has
-    // a reply to show (else the caller skips the empty box).
-    bool picked(uint32_t npc, uint32_t line, bool* has_reply) {
+    // a reply to show (else the caller skips the empty box); closes: the topic closes the talk.
+    bool picked(uint32_t npc, uint32_t line, bool* has_reply, bool* closes = nullptr) {
         if (!npc) return false;
         std::lock_guard lock(mu_);
         auto it = npcs_.find(npc);
@@ -250,11 +270,57 @@ public:
         for (const auto& k : it->second.topics)
             if (k.id == line) {
                 if (has_reply) *has_reply = k.reply != 0;
+                if (closes) *closes = k.close != 0;
                 push({npc, KILN_SPEECH_EVENT_TOPIC, 0, 0, 0, line});
                 picks_++;
                 return true;
             }
         return false;
+    }
+
+    // ---- a topic that closes the talk (since 0.2.0-dev.32.3) ----
+    // DialogWindow's detour, before the game's draw of window `w`: npc_layer = the HUD's NPC layer called it (the talk
+    // with an NPC); the pre-altar Flame speech window's calls are not, and nothing below acts for them.
+    void window_enter(const void* w, bool npc_layer) {
+        std::lock_guard lock(mu_);
+        win_ = npc_layer ? w : nullptr;
+        close_armed_ = false;
+    }
+
+    // SayLine's detour, after the game's SayLine(w, entry) (or in its place for a Kiln topic without a reply, end_action
+    // its close): the picked entry's end action, the reply SayLine put in the box (0: none), the dialogue's NPC. A
+    // PlayOutro pick inside the NPC layer's draw closes the talk when that draw returns, once; its reply goes to the
+    // NPC's speech bubble for kCloseReplyMs. True when this pick closes the talk (the caller makes sure the bubble's hooks
+    // go in). The pick's own event is the game's, queued by SayLine: the server hears it after this frame.
+    bool said(const void* w, uint8_t end_action, uint32_t reply, uint32_t npc, uint64_t now) {
+        {
+            std::lock_guard lock(mu_);
+            if (!w || w != win_ || end_action != kPlayOutro) return false;
+            if (close_armed_) return true;  // a second pick in the same frame: one close
+            close_armed_ = true;
+            closes_++;
+            if (!reply || !npc) return true;
+            close_replies_++;
+        }
+        say(npc, reply, kCloseReplyMs, now);
+        return true;
+    }
+
+    // DialogWindow's detour, after the game's draw: its answer `kept`, 0 when a pick in this draw closes the talk (the
+    // NPC layer then runs the game's own leave). say_end: the window's copy of the shown line's end action, set to None
+    // for a close, so no later dismissal of that box can read PlayOutro. Writes game memory outside the lock (the
+    // caller's SEH).
+    uint8_t window_leave(const void* w, uint8_t kept, uint8_t* say_end) {
+        bool close;
+        {
+            std::lock_guard lock(mu_);
+            close = close_armed_ && w && w == win_;
+            close_armed_ = false;
+            win_ = nullptr;
+        }
+        if (!close) return kept;
+        if (say_end) *say_end = 0;
+        return 0;
     }
 
     // A host's reply waits for a menu (the window's hook looks every frame, not only at an open or a close).
@@ -473,6 +539,8 @@ public:
         c.menu_lines = menu_lines_;
         c.topic_rows = topic_rows_;
         c.picks = picks_;
+        c.closes = closes_;
+        c.close_replies = close_replies_;
         c.queued = static_cast<uint32_t>(events_.size());
         return c;
     }
@@ -676,6 +744,9 @@ private:
     std::unordered_map<uint32_t, MenuSay> says_;  // a host's replies waiting for their NPC's menu
     std::atomic<bool> says_waiting_{false}, topics_{false};
     uint64_t topic_rows_ = 0, picks_ = 0;
+    const void* win_ = nullptr;  // the NPC layer's window whose draw runs now (its UI thread)
+    bool close_armed_ = false;   // a pick in that draw closes the talk
+    uint64_t closes_ = 0, close_replies_ = 0;
     uint32_t rng_ = 0x9e3779b9u;
 };
 

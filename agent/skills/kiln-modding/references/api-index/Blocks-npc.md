@@ -405,7 +405,7 @@ enum: DistanceAndFaction, Voxels
 ## NpcTopic `0.2.33` — One topic of a mod on an NPC's talk page: its `NpcTopic.Label` in the list, the NPC's `NpcTopic.Reply` in the speech box when a player picks it, and...
 - `NpcTopic(string id, UiText label)` — A topic with a label per language.
 - `NpcTopic(string id, string label)` — A topic with the same label in every language.
-- `Close { get; init; } -> bool` — The dialogue ends after the `NpcTopic.Reply` (the game's outro).
+- `Close { get; init; } -> bool` — Picking the topic ends the talk at once, the way the player's own leave does, and the `NpcTopic.Reply` shows as the...
 - `Hint { get; init; } -> NpcTopicHint` — The marker in the list.
 - `Id { get; } -> string` — The topic's id within its mod: the same id names the same topic (Remove, the pick).
 - `Label { get; } -> UiText` — Its text in the topic list.

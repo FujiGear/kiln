@@ -734,7 +734,7 @@ A conversation in the game's own NPC menu: nodes of text and options, each with 
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `close` | boolean |  | The NPC plays its outro after the reply. |
+| `close` | boolean |  | Picking the topic ends the talk (as the player's own leave does): the reply shows as the NPC's speech bubble, and do runs after the talk has closed. Since 0.2.0-dev.32.3 on Kiln clients (capability npcspeech.close). |
 | `do` | array of [questAction](#questaction) |  |  |
 | `goto` | string |  | The next node: its text is the reply, and its options join the NPC's topics from then on. "end" or none: nothing more. min length 1 |
 | `hint` | `"None"` \| `"Hint"` \| `"Attention"` \| `"MainQuest"` |  | The topic's marker. |

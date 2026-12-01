@@ -555,7 +555,9 @@ public sealed class DialogueOption
     public string? Voice { get; set; }
     /// <summary>The game's menu: the topic goes away once heard.</summary>
     public bool Once { get; set; }
-    /// <summary>The game's menu: the NPC plays its outro after the reply.</summary>
+    /// <summary>The game's menu: picking the topic ends the talk (as the player's own leave does): the reply shows as the
+    /// NPC's speech bubble, and <see cref="Do"/> runs after the talk has closed. Since 0.2.0-dev.32.3 on Kiln clients (capability
+    /// npcspeech.close).</summary>
     public bool Close { get; set; }
     /// <summary>The game's menu: the topic's marker (Hint, Attention, MainQuest).</summary>
     public string? Hint { get; set; }

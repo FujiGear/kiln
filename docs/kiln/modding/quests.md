@@ -150,7 +150,8 @@ A dialogue goes into the game's own NPC menu. A node has `text` and `options`; a
 
 The game's menu is **one flat list of topics**, so this is how a graph maps to it:
 - A `goto` to a node with options adds those options to the list from then on, and they stay.
-- `once` removes a topic after it was heard, `if` keeps it for its moment, `close` ends the talk with the NPC's outro, `hint` (`Hint`, `Attention`, `MainQuest`) is the marker over its head.
+- `once` removes a topic after it was heard, `if` keeps it for its moment, `hint` (`Hint`, `Attention`, `MainQuest`) is the marker over its head.
+- **`close` ends the talk at the pick** (since 0.2.0-dev.32.3, Living Legends #49): the talk screen closes the way the player's own leave does, the `reply` shows as the NPC's speech bubble for a few seconds, and the option's `do` runs after the talk has closed. Before 0.2.0-dev.32.3 the talk stayed open and `do` ran under it: a `do` that counted on the open talk now runs without it. On a game client without Kiln, or a game build Kiln has not measured this on (capability `npcspeech.close`), the talk stays open as before.
 - A dialogue on a game NPC adds topics to its own, and several mods can add to one NPC. On a clone it replaces the base's greetings and topics.
 - **A hand-in is on offer only with the items**: an option whose `do` advances a `deliver` step is listed while the player holds what it takes.
 - `if` can be any condition. The game checks one knowledge query per line: `quest`, `step` and `knowledge` are that query and act at once; anything else gets a knowledge object of its own that the engine keeps for each player, about a second behind.

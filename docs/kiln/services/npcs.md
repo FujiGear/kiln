@@ -237,8 +237,17 @@ The game's dialogue is one flat list of topics, and each line has exactly one kn
 - **A hand-in** (an option whose `do` advances a step with a `deliver` objective, with `if` the step being active or no `if`) is on offer only while the player holds the items: its one query is
   `s.<quest>.<step>.ready`, which the engine keeps. With the items gone between the menu and the pick, `Advance` refuses, the step stays, and the player gets the reason in chat.
 - **An NPC without a dialogue** that is a quest's `giver` or a `deliver`'s `to` gets a topic for each by itself: the quest's name, and the step's text.
-- `once` hides a topic after it was heard; `close` plays the NPC's outro after the reply; `hint` (`Hint`, `Attention`,
-  `MainQuest`) is the marker over the NPC's head.
+- `once` hides a topic after it was heard; `hint` (`Hint`, `Attention`, `MainQuest`) is the marker over the NPC's head.
+- **`close` ends the talk at the pick** (since 0.2.0-dev.32.3, Living Legends #49). The player's game closes the talk
+  screen the way the player's own leave does (Esc: the game's farewell to the server, the normal screen, its sound), in
+  the frame of the pick, and shows the `reply` as the NPC's speech bubble for 5 s. The server hears the pick after that,
+  so the option's `do` (and an `NpcTopic`'s `OnPick`) runs **after the talk has closed**: a teleport or a follow order no
+  longer moves the talk camera. Before 0.2.0-dev.32.3 `close` wrote the game's PlayOutro end action, which the game
+  only reads when the player dismisses the reply box (a UI state request of its story's ending, not a close), so the
+  talk stayed open and `do` ran under it; a `do` that relied on running inside the open talk notices the change. Kiln
+  still writes PlayOutro as its marker, and clears it at the close, so the game never sees it read. Needs Kiln
+  0.2.0-dev.32.3 on the player's game, client build 26430625 (capability `npcspeech.close`); elsewhere the talk stays
+  open after the reply, as before ([npc-speech.md](npc-speech.md#a-topic-that-closes-the-talk-since-020-dev323)).
 - A dialogue on a **game NPC** adds topics, and its lines stay. Its start node needs no text then, unless `"greet": true` makes it one
   more greeting. Several mods can add to one NPC; they share one override, in load order. On a **clone** the dialogue replaces the base's
   greetings and topics; the base's `farewell` and `transition` lines stay, with the base's voice, unless you give your own.
@@ -424,7 +433,7 @@ it instead of around it:
 | It cannot | Why | Do this |
 |---|---|---|
 | More than one knowledge check on a line | the data format | nothing to do: anything more becomes a computed object, about a second behind |
-| Nested menus: a node's options replacing the list | one flat topic list | `goto` adds the node's topics to the list from then on. `once` removes a topic, `if` keeps it for its moment, `close` ends the talk |
+| Nested menus: a node's options replacing the list | one flat topic list | `goto` adds the node's topics to the list from then on. `once` removes a topic, `if` keeps it for its moment, `close` ends the talk at the pick (the reply as the NPC's speech bubble, `do` after the close) |
 | Open the NPC's talk menu (its topics) from a mod | no Kiln API yet, not a game limit: the client builds the talk window's record when the player talks to the NPC, and Kiln has not traced building it without the talk | a marker on the NPC, a `hint` over its head, a greeting that wins while a step is active. `{"talk": …}` stays a chat conversation |
 | Open the NPC's crafting screen from the server | the game can (the client opens it without the talk; its open path tests no distance, not yet seen far away in a real game), but a server cannot draw a client's UI | since 0.2.0-dev.32.2: message that player's client, which calls `Ui.OpenEntityScreen(npc, EntityScreenKind.NpcCrafting)` ([ui.md](../ui.md#the-games-screens-about-an-entity-since-020-dev322)); every craft is still the server's decision |
 | A free-text notification | its notifications come from journal knowledge | a step's text, an NPC's reply. `{"toast": …}` is a chat line now, and lint warns |

@@ -27,9 +27,9 @@ Larder).
 | C table | `native/core/abi/services/kiln_npcspeech.h` (`kiln.npcspeech` v1, game client only) |
 | Native | `native/services/npcspeech/` → `kiln/services/kiln-npcspeech.dll` (`npcspeech_core.h`: the rule inside the game's calls) |
 | Managed | `managed/services/Kiln.Blocks/Npc/Speech/` (`Npcs`, `NpcSpeech`, `NpcLines`, `SpeechMode`, `SpeechResult`, `SayOptions`, `SpeechPick`, `NpcLineKind`, `NpcLineContext`, `NpcTopics`, `NpcTopic`, `NpcTopicContext`, `NpcTopicHint`; channels `kiln:npcspeech` v1 and `kiln:npcdialog` v1) |
-| Symbols | `sigdb/symbols/client.d/npcspeech.json` (features `npcspeech.bubble`, `npcspeech.voice`), `client.d/npcdialog.json` (`npcspeech.farewell`, `npcspeech.menu_line`, `npcspeech.topics`) |
+| Symbols | `sigdb/symbols/client.d/npcspeech.json` (features `npcspeech.bubble`, `npcspeech.voice`), `client.d/npcdialog.json` (`npcspeech.farewell`, `npcspeech.menu_line`, `npcspeech.topics`, `npcspeech.close`) |
 | Sample | `mods/samples/HungryCrafter` (`/hunger starve|feed [all]`) |
-| Tests | `native/services/npcspeech/tests/run.sh` (host: the bubble rule, the picks and the voice-over mute on fake structs; `npcdialog_test.cpp`: farewells, the menu's line, replies and topics on a fake dialogue window), `managed/tests/Kiln.Blocks.Tests/NpcSpeechTests.cs`, `NpcDialogTests.cs`, `managed/tests/Kiln.TestKit.Tests/NpcSpeechFakeTests.cs`; lab: `mods/tests/npcspeech-test` (console driver) + `tools/nettest/npcspeechtest.py` and `npcdialogtest.py` (dev.32, 31.21-like and vanilla lab peers, a LABBOT bot) |
+| Tests | `native/services/npcspeech/tests/run.sh` (host: the bubble rule, the picks and the voice-over mute on fake structs; `npcdialog_test.cpp`: farewells, the menu's line, replies, topics and a topic that closes the talk on a fake dialogue window), `tools/sigport/tests/test_npcdialog_close.py` (static, on the client exe), `managed/tests/Kiln.Blocks.Tests/NpcSpeechTests.cs`, `NpcDialogTests.cs`, `managed/tests/Kiln.TestKit.Tests/NpcSpeechFakeTests.cs`; lab: `mods/tests/npcspeech-test` (console driver) + `tools/nettest/npcspeechtest.py` and `npcdialogtest.py` (dev.32, 31.21-like and vanilla lab peers, a LABBOT bot) |
 | Evidence | [docs/re/npc-speech.md](../../re/npc-speech.md) |
 
 ## Status
@@ -118,7 +118,7 @@ Npcs.Topics(npc).Clear();
 | `NpcLines Npcs.MenuLine(EntityId npc)` | any | this mod's override of the NPC's own line in its menu: `Replace`, `Clear`, `Pick`, `Priority` |
 | `SpeechResult Npcs.MenuSay(EntityId npc, EntityId player, string\|UiText text)` | any | one line in that player's menu with the NPC: now if it is open, else when it opens within 5 s; once |
 | `NpcTopics Npcs.Topics(EntityId npc)` | any | this mod's topics on the NPC's talk page: `Set(params NpcTopic[])`, `Add`, `Remove(id)`, `Clear()`, `List` |
-| `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the dialogue ends after the Reply), `OnPick` (`Action<NpcTopicContext>`) |
+| `NpcTopic(string id, string\|UiText label)` | any | `Reply` (UiText?), `Hint` (`NpcTopicHint`), `Close` (the talk ends at the pick, the Reply shows as the NPC's speech bubble, OnPick runs after the close; since 0.2.0-dev.32.3), `OnPick` (`Action<NpcTopicContext>`) |
 | `NpcTopicContext` | tick | `Npc`, `Player`, `Topic`, `ModId`, `Reply(text)` |
 | `NpcLineContext` | tick | what a `By` callback is asked: `Npc`, `Player`, `Kind`, `Opens` (this player's opens of it so far), `Last` (-1: none), `Lines` |
 
@@ -239,6 +239,32 @@ three of its functions on the client, with their own hooks going in at the first
 - the topic list's builder: after the game's topics, the mods' rows, through the list's own grow callback;
 - the line call a topic's click makes: a pick of a Kiln topic (by its line id) is reported to the host.
 
+### A topic that closes the talk (since 0.2.0-dev.32.3)
+A quest dialogue option's `"close": true` and an `NpcTopic`'s `Close` end the talk **at the pick** (Living Legends #49,
+reported by Marshall). Kiln marks such a line with the game's end action PlayOutro. The game itself reads that only
+when the player dismisses the reply box, and then only requests a UI state (the one its story's ending uses); whether
+the talk stays open is up to the topics left. So before 0.2.0-dev.32.3 the talk stayed open after "Come with me.", and
+whatever the option did to the NPC (a teleport, a follow order) dragged the talk camera with him.
+
+What happens now, on the player's game:
+
+1. The player picks the topic. The game shows its reply in the speech box and queues the pick for the server, as for
+   any topic.
+2. In the same frame, kiln.npcspeech ends the dialogue window's draw with the game's own "the player left" answer, so
+   the HUD's NPC layer runs the game's own leave, as Esc does: the farewell the server hears, the normal screen, the
+   UI sound. Kiln sets the window's copy of the end action back to None, so the game never reads PlayOutro for a Kiln
+   close.
+3. The reply shows as the NPC's speech bubble for 5 s (a Say), so nothing the topic says is lost.
+4. The server hears the pick after that frame: the option's `do` (or the topic's `OnPick` on the host) runs **after
+   the talk has closed**. Before 0.2.0-dev.32.3 it ran with the talk screen still open; a mod that relied on that
+   notices.
+
+Two hooks do it: the dialogue window's draw (only its call from the HUD's NPC layer; the pre-altar Flame speech
+window's two calls stay the game's) and the line call. Both go in on kiln.ui's post-frame UI tick, never on a caller's
+thread, on every Kiln client of client build 26430625 where they resolve (capability `npcspeech.close`, below). Where
+they do not, the talk stays open after the reply, as before. Static evidence: [docs/re/npc-speech.md](../../re/npc-speech.md)
+section 7 and `tools/sigport/tests/test_npcdialog_close.py`.
+
 ### Limits
 - **Kiln clients only** (the text is the client's own data and its own pick).
 - **A Say shows where the game draws bubbles**: over NPCs the HUD's NPC layer covers (near the player). Not seen yet:
@@ -249,7 +275,7 @@ three of its functions on the client, with their own hooks going in at the first
   menu's speech box shows one line at a time (a topic's reply, a farewell, the menu's line, a `MenuSay`).
 - **Topics**: the same for every player of an NPC (a per-player answer is `ctx.Reply`); 16 per NPC with every mod's; a
   topic without a `Reply` shows nothing when picked until the host answers (and nothing if it does not); `Close` needs a
-  Reply. A topic's reply most likely plays the NPC's talk gesture on the server (the game's own select input, [hyp], not
+  Reply, which shows as the NPC's speech bubble when the talk closes. A topic's reply most likely plays the NPC's talk gesture on the server (the game's own select input, [hyp], not
   seen); its id is none of the NPC's lines, so the server sets no knowledge for it (docs/re/npc-speech.md section 6).
 - **`By` picks** reach a player's game one greeting late after a change (the answer travels to the client); `Refresh()`
   shortens that to one round trip.
@@ -272,6 +298,7 @@ three of its functions on the client, with their own hooks going in at the first
 | `npcspeech.farewell` | the dialogue window's update and its fields check out (`client.d/npcdialog.json`) | farewells stay the game's on that client; kiln.log `npcspeech: npcspeech.farewell did not resolve ...` |
 | `npcspeech.menu_line` | ... and the game's line setter | the menu's line and `MenuSay` stay the game's on that client (`MenuSay` to this game's own player answers `Ok: false`) |
 | `npcspeech.topics` | the topic list's builder, the line call and the list's layout | no Kiln topics on that client's pages; kiln.log `npcspeech: npcspeech.topics did not resolve ...` |
+| `npcspeech.close` (since 0.2.0-dev.32.3) | the dialogue window's draw, its NPC-layer call, the line call and the window's copy of the shown line, on client build 26430625 (the measured-build gate), and the bubble's functions for the reply | a topic that closes the talk leaves it open after the reply, as before 0.2.0-dev.32.3; kiln.log `npcspeech: npcspeech.close is off: ...` with the reason (`symbol-missing`: not resolved, or another game build; `service-missing`: no kiln.ui tick; `faulted`: kiln.hooks refused the hooks) |
 | `content.loca` | kiln.content's loca hooks | kiln.log `npcspeech: kiln.content's loca hooks ... are not here`: only Suppress works; Replace and Say leave that client the game's lines (the call answers `Ok` with that note, a host still sends to its clients), and the next change of the NPC tries again |
 
 `kiln.log` lines on a client: `npcspeech: ready: bubble 0x..., draw 0x..., voice on; hooks go in with the first

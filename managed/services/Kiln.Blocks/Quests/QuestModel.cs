@@ -489,7 +489,8 @@ public sealed record OptionBlock
     public string? Voice { get; init; }
     /// <summary>The topic goes away once heard.</summary>
     public bool Once { get; init; }
-    /// <summary>The NPC plays its outro after the reply.</summary>
+    /// <summary>Picking the topic ends the talk (as the player's own leave does): the reply shows as the NPC's speech bubble, and do
+    /// runs after the talk has closed. Since 0.2.0-dev.32.3 on Kiln clients (capability npcspeech.close).</summary>
     public bool Close { get; init; }
     /// <summary>The topic's marker: Hint, Attention or MainQuest.</summary>
     public string? Hint { get; init; }

@@ -4,6 +4,7 @@
 // The game's DialogUpdate has run when Core::dialog is asked; it sees the requests the window had at the call's entry.
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "npcspeech_core.h"
@@ -305,6 +306,91 @@ int main() {
         c.topics(7, food, 2);
         c.clear_all();
         CHECK(!c.has_topics(), "clear_all ends topics");
+    }
+    // ---- slice 5 (0.2.0-dev.32.3, Living Legends #49): a topic that closes the talk ends it at the pick ----------------
+    // On 26430625 the window's draw (DialogWindow) runs a topic's click inside it: SayLine copies the entry to W+0x1c and
+    // the reply to W+0x2b0; a 0 from the draw called by the HUD's NPC layer runs the game's own leave. The game reads the
+    // shown line's end action (W+0x2ae) only when the player dismisses the box.
+    npcspeech::CloseLayout cl;
+    CHECK(cl.sane() && cl.entry + cl.end == cl.say_end, "26430625: win.entry 0x1c + entry.end_action 0x292 = win.say_end 0x2ae");
+    {
+        npcspeech::CloseLayout b = cl;
+        b.say_end = 0x2b0;
+        CHECK(!b.sane(), "review: captures that disagree (the code moved) are refused");
+    }
+    // One draw of the window: the game's SayLine of a picked entry (end action, reply), then the draw's own answer.
+    struct Pick {
+        uint8_t end;
+        uint32_t reply;
+    };
+    auto draw = [](npcspeech::Core& c, Window& w, bool npc_layer, uint32_t npc, const std::vector<Pick>& picks, uint8_t kept,
+                   uint64_t now, std::vector<std::string>* order = nullptr) {
+        c.window_enter(w.b.data(), npc_layer);
+        for (const auto& p : picks) {
+            w.b[0x2ae] = p.end;  // SayLine's copy of the entry
+            w.set_line(p.reply);
+            c.said(w.b.data(), p.end, p.reply, npc, now);
+            if (order) order->push_back("pick queued");  // SayLine queues the pick's event; the server hears it later
+        }
+        const uint8_t r = c.window_leave(w.b.data(), kept, &w.b[0x2ae]);
+        if (order) order->push_back(r ? "talk open" : "talk closed");
+        return r;
+    };
+    {  // a close topic ends the talk exactly once; its reply shows in the NPC's bubble
+        npcspeech::Core c;
+        Window w;
+        std::vector<std::string> order;
+        CHECK(draw(c, w, true, 7, {{npcspeech::kPlayOutro, 0x5eed}}, 1, 1000, &order) == 0,
+              "a close topic's pick: the draw answers 0, the game's own leave follows");
+        CHECK(order.size() == 2 && order[1] == "talk closed", "the talk closes in the pick's own draw, before its event leaves the frame");
+        CHECK(w.b[0x2ae] == 0, "the window's copy of the end action is None: no later box dismissal reads PlayOutro");
+        CHECK(draw(c, w, true, 7, {}, 1, 1016) == 1, "the next draw: the game's answer (one close per pick)");
+        CHECK(c.counts().closes == 1 && c.counts().close_replies == 1, "one close, its reply counted");
+        // the reply in the NPC's speech bubble, for kCloseReplyMs (the bubble's draw, as in npcspeech_test)
+        npcspeech::Layout l;
+        uint8_t params[16] = {};
+        c.draw(7, params, l, 1500);
+        uint32_t shown;
+        std::memcpy(&shown, params, 4);
+        CHECK(shown == 0x5eed && params[4] == 1, "the bubble shows the reply text");
+        uint8_t later[16] = {};
+        c.draw(7, later, l, 1000 + npcspeech::kCloseReplyMs + 1);
+        std::memcpy(&shown, later, 4);
+        CHECK(shown == 0, "after kCloseReplyMs the bubble is the game's again");
+        KilnSpeechEvent ev[4];
+        CHECK(c.drain(ev, 4) == 0, "the close itself reports nothing to the host (the pick is the game's own event)");
+    }
+    {  // a non-close topic keeps the talk open; two picks in one draw close once
+        npcspeech::Core c;
+        Window w;
+        CHECK(draw(c, w, true, 7, {{0, 0x5eee}}, 1, 1000) == 1, "a topic without close: the talk stays open");
+        CHECK(c.counts().closes == 0 && !c.active(), "no close, nothing in the bubble");
+        CHECK(draw(c, w, true, 7, {{npcspeech::kPlayOutro, 0x5eed}, {npcspeech::kPlayOutro, 0x5eef}}, 1, 2000) == 0 &&
+                  c.counts().closes == 1,
+              "two closing picks in one draw: one close");
+        CHECK(draw(c, w, true, 7, {{npcspeech::kPlayOutro, 0x5eed}}, 0, 3000) == 0 && c.counts().closes == 2,
+              "the game ends the talk itself in that draw (no topic left): still one leave, the game's");
+        CHECK(draw(c, w, true, 7, {{npcspeech::kPlayOutro, 0}}, 1, 4000) == 0 && c.counts().close_replies == 2,
+              "a close without a reply (a Kiln topic with none): closes, nothing for the bubble");
+    }
+    {  // the pre-altar Flame speech window's calls (not the NPC layer's) and SayLine outside a draw stay the game's
+        npcspeech::Core c;
+        Window w;
+        w.b[0x2ae] = npcspeech::kPlayOutro;
+        CHECK(draw(c, w, false, 7, {{npcspeech::kPlayOutro, 0x5eed}}, 1, 1000) == 1, "a Flame window's draw: the game's answer");
+        CHECK(w.b[0x2ae] == npcspeech::kPlayOutro, "and its window untouched");
+        CHECK(!c.said(w.b.data(), npcspeech::kPlayOutro, 0x5eed, 7, 1100), "DialogUpdate's Flame greeting (no draw running): nothing");
+        Window other;
+        c.window_enter(w.b.data(), true);
+        CHECK(!c.said(other.b.data(), npcspeech::kPlayOutro, 0x5eed, 7, 1200), "another window's SayLine: nothing");
+        CHECK(c.window_leave(w.b.data(), 1, &w.b[0x2ae]) == 1 && c.counts().closes == 0 && !c.active(), "no close, no bubble");
+    }
+    {  // a Kiln talk-page topic that closes: picked() says so (the caller closes even when it has no reply box)
+        npcspeech::Core c;
+        c.topics(7, food, 2);
+        bool reply = true, closes = false;
+        CHECK(c.picked(7, 0x70d2, &reply, &closes) && !reply && closes, "the closing topic without a reply");
+        CHECK(c.picked(7, 0x70d1, &reply, &closes) && reply && !closes, "the other one stays open");
     }
     std::printf("npcdialog core: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
