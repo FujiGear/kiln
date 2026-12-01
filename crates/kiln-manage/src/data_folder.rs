@@ -38,8 +38,8 @@ pub const MOVE_MARKER: &str = ".kiln-data-move.json";
 pub const LOCK: &str = "data-folder.lock";
 
 /// The top-level entries a launcher data folder has (contracts.md section 3, and the launcher's and the `kiln` CLI's
-/// own folders), with whether each is a folder. Lock files and the files of the default root ([`POINTER`],
-/// [`JOURNAL`]) are not in it: they are not data.
+/// own folders), with whether each is a folder. Lock files (with the save backups' lock folder, [`SAVE_LOCKS`]) and the
+/// files of the default root ([`POINTER`], [`JOURNAL`]) are not in it: they are not data.
 pub const KNOWN_ENTRIES: [(&str, bool); 19] = [
     ("settings.json", false),
     ("library", true),
@@ -664,8 +664,8 @@ pub enum FolderState {
     /// A link or a junction: a data root must be a real folder.
     Link,
     /// Nothing in it, or only what a default root keeps after a move: the pointer, the journal (and their `.tmp`),
-    /// lock files (`*.lock`, a `nexus/` holding only `*.lock` files), and, when the folder is the default root, the
-    /// entry that holds Kiln's state or settings folder (Windows: `state\`).
+    /// lock files (`*.lock`, a `nexus/` holding only `*.lock` files, the save backups' lock folder [`SAVE_LOCKS`]), and,
+    /// when the folder is the default root, the entry that holds Kiln's state or settings folder (Windows: `state\`).
     Empty,
     /// A Kiln data folder: it has the marker, or the layout of one (see [`recognize`]).
     Kiln { by: Evidence },
@@ -750,9 +750,28 @@ fn is_lock_name(name: &str) -> bool {
 }
 
 /// The lock files at the top of a data folder: `quick.lock` and [`LOCK`], by their exact names. Any other `*.lock`
-/// there is an entry the launcher does not know (copied, kept). Inside `nexus/` every `*.lock` is a lock file.
+/// there is an entry the launcher does not know (copied, kept). Inside `nexus/` every `*.lock` is a lock file, and so is
+/// every file of the save backups' lock folder ([`is_lock_folder`]).
 pub fn is_top_lock(name: &str, style: PathStyle) -> bool {
     style.same_name(name, "quick.lock") || style.same_name(name, LOCK)
+}
+
+/// (0.2.0-dev.32.8) The save backups' lock folder at the top of a data folder: `saves::backup_lock` takes
+/// `<root>/save-locks/<sha256 of the game's id>`, an empty file per game, at the first backup, restore or deletion of a
+/// backup. Lock files, not data ([`is_lock_folder`]): a move never copies it (the new place makes its own at its next
+/// backup), removes it from the old place with the other lock files, and a default root holding it is still empty.
+pub const SAVE_LOCKS: &str = "save-locks";
+
+/// `name` in `dir` is the save backups' lock folder ([`SAVE_LOCKS`], by name as the platform compares names) as the
+/// launcher makes it: a real folder (not a link or a junction) holding only empty regular files. One holding anything
+/// else (a file with bytes, a folder, a link) is an entry the launcher does not know, copied and kept as any other.
+pub fn is_lock_folder(dir: &Path, name: &str, style: PathStyle) -> bool {
+    let path = dir.join(name);
+    style.same_name(name, SAVE_LOCKS)
+        && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && !is_link(&m))
+        && std::fs::read_dir(&path).is_ok_and(|mut rd| {
+            rd.all(|e| e.is_ok_and(|e| std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file() && !is_link(&m) && m.len() == 0)))
+        })
 }
 
 /// The launcher's file-hash cache (`state/file-hashes.json`, keyed by absolute paths): never copied by a move.
@@ -762,11 +781,12 @@ fn is_hash_cache(names: &[String], style: PathStyle) -> bool {
     names.len() == 2 && style.same_name(&names[0], HASH_CACHE[0]) && style.same_name(&names[1], HASH_CACHE[1])
 }
 
-/// What a default root keeps after a move ([`FolderState::Empty`]): the data-folder files, the two lock files, the
-/// entry holding Kiln's state or settings folder. Nothing a move would write into.
+/// What a default root keeps after a move ([`FolderState::Empty`]): the data-folder files, the two lock files, the save
+/// backups' lock folder (one a 0.2.0-dev.32.8 move left there), the entry holding Kiln's state or settings folder.
+/// Nothing a move would write into.
 fn is_leftover(dir: &Path, name: &str, own: &[String], style: PathStyle) -> bool {
     let is = |b: &str| style.same_name(name, b);
-    if is_own_file(name, style) || own.iter().any(|o| is(o)) {
+    if is_own_file(name, style) || own.iter().any(|o| is(o)) || is_lock_folder(dir, name, style) {
         return true;
     }
     is_top_lock(name, style) && std::fs::symlink_metadata(dir.join(name)).is_ok_and(|m| m.is_file() && !is_link(&m))
@@ -866,7 +886,8 @@ pub struct Inventory {
     /// (and their `.tmp`), the markers [`MARKER`] and [`MOVE_MARKER`], and the entry that holds Kiln's state or settings
     /// folder (Windows: `state\` in the default root). Not in the totals.
     pub stays: Vec<EntrySize>,
-    /// Lock files (`quick.lock` and [`LOCK`] at the top, `nexus/*.lock`): not data, not in the totals.
+    /// Lock files (`quick.lock` and [`LOCK`] at the top, `nexus/*.lock`, the files of the save backups' lock folder
+    /// `save-locks/*`, [`is_lock_folder`]): not data, not in the totals.
     pub locks: Vec<String>,
     /// Caches a move does not copy (`state/file-hashes.json`): not in the totals.
     #[serde(default)]
@@ -988,6 +1009,10 @@ pub fn inventory(root: &Path, env: &DataEnv) -> Result<Inventory> {
         let stay = is_own_file(&name, style) || own.iter().any(|o| is(o));
         if !stay && em.is_file() && !is_link(&em) && is_top_lock(&name, style) {
             w.locks.push(name);
+            continue;
+        }
+        if !stay && is_lock_folder(root, &name, style) {
+            w.locks.extend(names_in(&path)?.into_iter().map(|f| format!("{name}/{f}")));
             continue;
         }
         if stay {

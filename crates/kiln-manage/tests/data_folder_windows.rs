@@ -197,7 +197,8 @@ mod win {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
                 let m = std::fs::symlink_metadata(e.path()).unwrap();
-                let top = rel.is_empty() && (df::is_own_file(&name, PathStyle::Windows) || df::is_top_lock(&name, PathStyle::Windows));
+                let top = rel.is_empty()
+                    && (df::is_own_file(&name, PathStyle::Windows) || df::is_top_lock(&name, PathStyle::Windows) || df::is_lock_folder(dir, &name, PathStyle::Windows));
                 if top || (rel == "nexus" && name.ends_with(".lock")) {
                     continue;
                 }

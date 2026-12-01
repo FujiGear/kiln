@@ -178,7 +178,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   them). A folder with `.kiln-data-move.json` (`{format, id}`) is a move in progress: never an ordinary "use this one"
   or move target; only Choose folder after a broken pointer can recover a matching committed move, as above.
 - **Picked folder** (`data_folder::target_rule`): missing or empty (nothing, or only the pointer, the journal and file
-  record, `quick.lock`, `data-folder.lock`, and in the default root the entry holding Kiln's state or settings folder):
+  record, `quick.lock`, `data-folder.lock`, the save backups' lock folder `save-locks/`, and in the default root the
+  entry holding Kiln's state or settings folder):
   it becomes the data folder; a Kiln data folder: used as it is (no merge); anything else, and a volume root or mount
   point, gets the subfolder `Kiln` (Windows) or `kiln`, which must itself be missing, empty or a Kiln data folder. The
   default root never gets the subfolder: with anything else in it (also launcher entries only, such as `settings.json`
@@ -189,7 +190,12 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   writable, too small, a path the game reads longer than 259 characters (Windows), a link or special file inside the data
   folder, a target that already holds an entry of a name the move would make there.
 - **Lock files** at the top of a data folder are `quick.lock` and `data-folder.lock`, by their names; inside `nexus/`
-  every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. Lock files are never copied.
+  every `*.lock`. Any other `*.lock` at the top is an entry the launcher does not know. (0.2.0-dev.32.8) The save
+  backups' lock folder `save-locks/` (`data_folder::SAVE_LOCKS`, `is_lock_folder`: `saves` takes
+  `save-locks/<sha256 of the game's id>`, an empty file per game, for every backup, restore and deletion of a backup)
+  is lock files too while it holds only empty regular files (anything else in it makes it an entry the launcher does not
+  know). Lock files are never copied; the old copy's removal removes them, `save-locks/` with its files, and a default
+  root keeping them is still empty (a move back there is not refused for them).
 - **Lock** `data-folder.lock` in the data root (`data_folder::DataLock`): shared by every launcher process from dev.26 on
   for as long as it runs, by `kiln` for its whole command when the root exists, and by `kilnctl` for every command
   that uses the root (the library, profiles, client and bundle installs, `deploy --bundle`, `backup`, `report`; for
@@ -352,8 +358,8 @@ The whole data folder moves as one (`kiln_manage::data_folder`, `kiln_manage::da
   file changed since)", "it is a link, which Kiln never follows or removes", "it is not a plain file or folder", "the
   move copied nothing by this name" (a top-level entry the journal does not list), "the old folder has no such folder,
   so Kiln cannot tell that the move made it" (an empty folder), "the move never copies this file" (`nexus/*.lock`, the
-  hash cache). The launcher's own files at the target's top (lock files; at a default root the pointer, the journal and
-  the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
+  hash cache). The launcher's own files at the target's top (lock files and `save-locks/`; at a default root the pointer,
+  the journal and the file record, and the entry holding Kiln's state) are not the copy's and stay without a word. Leftovers of the
   move's marker writes (`.kiln-data-move.json.tmp`, `.kiln-data-folder.json.tmp`) go only when their content shows they
   are this move's (the journal's id; a folder marker created at or after the move started); any other stays, named ("its
   content does not show that this move wrote it"). Only when nothing was kept do the folder marker, the lock file the

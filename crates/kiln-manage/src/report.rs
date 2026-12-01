@@ -2559,9 +2559,15 @@ fn mod_data_never(name: &str) -> bool {
 /// `root` resolved, when it is a data root Kiln itself makes: `<game>/kiln/data`, Copy mode's
 /// `<game>/kiln/profiles/<pid>/data`, or the launcher's `<launcher data>/profiles/<pid>/data`, by the path the profile
 /// gives or once resolved (a link the player put in its place is followed); Ok(None): such a path, not there (yet). Any
-/// other folder, a path with `..` or a network path (never opened: Windows would sign in to its server): Err.
+/// other folder, a path with `..` or a network path (never opened: Windows would sign in to its server): Err. Windows'
+/// verbatim prefix names the folder its plain spelling names (`\\?\C:\x` is `C:\x`, [`crate::winpath::plain`]): a game
+/// folder named with it is compared without it, `\\?\UNC\server\share` is the network path `\\server\share`, and a
+/// path that has no plain spelling (a volume without a drive letter) keeps the prefix and is refused.
 fn kiln_data_root(root: &Path, game: &Path, launcher: Option<&Path>) -> std::result::Result<Option<PathBuf>, ()> {
     use std::path::Component;
+    let plain = |p: &Path| crate::winpath::plain(p.to_path_buf());
+    let (root, game, launcher) = (plain(root), plain(game), launcher.map(plain));
+    let (root, launcher) = (root.as_path(), launcher.as_deref());
     let text = root.to_string_lossy();
     if text.starts_with("\\\\") || text.starts_with("//") || root.components().any(|c| c == Component::ParentDir) {
         return Err(());

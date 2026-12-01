@@ -2738,6 +2738,34 @@ fn a_profiles_data_dir_never_leads_out_of_kilns_data_folders() {
     }
 }
 
+/// A game folder named with Windows' verbatim prefix (`\\?\C:\...`, what canonicalizing gives on Windows) is the same
+/// folder as without it: its mods' logs are read as from `C:\...`. A network folder stays refused in every spelling
+/// (`\\server\share`, `\\?\UNC\server\share`, `//server/share`), and so does a volume path that has no drive letter.
+#[test]
+fn verbatim_game_paths_read_mod_logs_and_network_roots_stay_refused() {
+    for (game, root) in [
+        (r"\\srv\share\game", r"\\srv\share\game\kiln\data"),
+        (r"\\?\UNC\srv\share\game", r"\\?\UNC\srv\share\game\kiln\data"),
+        ("//srv/share/game", "//srv/share/game/kiln/data"),
+        (r"\\?\Volume{0d6f1c2a-0000-0000-0000-100000000000}\game", r"\\?\Volume{0d6f1c2a-0000-0000-0000-100000000000}\game\kiln\data"),
+    ] {
+        assert_eq!(kiln_data_root(Path::new(root), Path::new(game), None), Err(()), "{root}");
+    }
+    #[cfg(windows)]
+    {
+        let f = Fx::healthy("mod-data-verbatim");
+        f.profile(serde_json::json!(false), serde_json::json!({"kiln": [{"id": "kiln-auto-loot", "version": "0.2.14", "path": "p", "enabled": true}]}));
+        f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log", "the mod's own line\n");
+        let mut input = f.input();
+        let game = f.game.canonicalize().unwrap();
+        assert!(game.to_string_lossy().starts_with(r"\\?\"), "{}", game.display());
+        input.install.as_mut().unwrap().path = game;
+        let r = build(&input);
+        assert_eq!(mod_data_names(&r), ["mod-data/kiln-auto-loot/kiln-auto-loot.log"], "{:?}", r.errors);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+    }
+}
+
 /// Links in the data folder: a mod's folder that is a link (to a folder outside, or to kiln-admin/ beside it) is not
 /// followed, and a hard link named *.log to a file elsewhere (an admin token) is not read: the file has two names.
 #[cfg(unix)]
