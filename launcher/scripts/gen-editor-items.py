@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Regenerates the save editor's item table (launcher/src/editor/data/items.json) from a game client's own data.
+"""Regenerates the save editor's item table (launcher/src/editor/data/items.json) from a game client's own data, and adds
+the game's items and recipes to its knowledge map (data/conhecimento.json).
 
     python3 -I launcher/scripts/gen-editor-items.py <client folder> \\
         --base launcher/src/editor/data/items.json > items.json.new && mv items.json.new launcher/src/editor/data/items.json
+    python3 -I launcher/scripts/gen-editor-items.py <client folder> \\
+        --knowledge launcher/src/editor/data/conhecimento.json > k.json.new && mv k.json.new launcher/src/editor/data/conhecimento.json
 
 <client folder>: an Enshrouded client's folder, read only (enshrouded.kfc, enshrouded.kfc_resources, its enshrouded_NNN.dat
 content files for the texts, enshrouded.exe read as data through tools/kfc). The vendored Enshrouded Save Editor (MIT,
@@ -13,6 +16,10 @@ keen::ItemInfo by item number, {"debug", "pt" (Brazilian Portuguese), "en" (Engl
 --base: the table's entries keep their order, an item this build no longer has keeps its entry (an older build's save may
 hold it), new items follow by item number. The editor opens a save holding an item it has no entry for read-only, so the
 table must know every item of the game build players run (since 0.2.0-dev.32.7: Enshrouded Patch #2).
+--knowledge: the knowledge map (the Knowledge tab's names, by knowledge id) gets an entry for each item ({"t": "i", "i": item,
+"c": its category}) and recipe ({"t": "r", "i": its first output item, "c": that item's category}; {"t": "r", "n": its debug
+name} without an output) it lacks, the rules its upstream entries follow; its other entries (named world and player
+knowledge) stay as they are. Ordered by knowledge id.
 """
 import argparse
 import json
@@ -86,15 +93,42 @@ def game_items(game):
             "maxStack": v.get("maxStackSize"), "minLevel": levels.get("minLevel"), "maxLevel": levels.get("maxLevel"),
             "class": v.get("itemClassAlignment"), "blueprint": "IsBlueprint" in (v.get("flags") or []),
         }
-    return out, kfc.summary().get("version", "").split("|")[0]
+    recipes = []
+    for r in dec.decode("keen::RecipeRegistryResource", kfc.read(kfc.resources_of_type(fnv1a32(b"keen::RecipeRegistryResource"))[0]))["recipes"]:
+        outputs = [scalar(o.get("item")) for o in r.get("output") or []]
+        recipes.append((scalar(r.get("recipeId")), r.get("debugName") or "", outputs[0] if outputs else None))
+    return out, recipes, kfc.summary().get("version", "").split("|")[0]
+
+
+def knowledge(game, recipes, base):
+    """The knowledge map with the game's items and recipes it lacks added (see the module doc)."""
+    added = 0
+    for item, e in game.items():
+        if item not in base:
+            base[item] = {"t": "i", "i": int(item), "c": e["category"]}
+            added += 1
+    for rid, debug, output in recipes:
+        key = str(rid)
+        if key in base:
+            continue
+        base[key] = {"t": "r", "i": output, "c": game[str(output)]["category"]} if output is not None and str(output) in game \
+            else {"t": "r", "n": debug}
+        added += 1
+    return {k: base[k] for k in sorted(base, key=int)}, added
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("game")
     ap.add_argument("--base", help="the table to update (its order and the entries of items this build lacks are kept)")
+    ap.add_argument("--knowledge", help="instead: the knowledge map to add the game's items and recipes to")
     a = ap.parse_args()
-    game, build = game_items(a.game)
+    game, recipes, build = game_items(a.game)
+    if a.knowledge:
+        table, added = knowledge(game, recipes, json.loads(Path(a.knowledge).read_text(encoding="utf-8")))
+        sys.stdout.write(json.dumps(table, ensure_ascii=False, separators=(",", ":")))
+        print(f"gen-editor-items: knowledge map {len(table)} entries ({added} added), game data {build}", file=sys.stderr)
+        return
     table = json.loads(Path(a.base).read_text(encoding="utf-8")) if a.base else {}
     kept = sum(1 for k in table if k not in game)
     for k in list(table):

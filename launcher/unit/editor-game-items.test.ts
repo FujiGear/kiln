@@ -30,3 +30,13 @@ test("a new weapon gets a whole entry", () => {
   const e = newEntry(1434284689, 0, 1, undefined, 30);
   expect(e).toMatchObject({ itemId: 1434284689, count: 1, level: 30 });
 });
+
+test("the knowledge map names Patch #2's items and recipes", async () => {
+  // @ts-ignore: plain JSON
+  const map = (await import("../src/editor/data/conhecimento.json")).default as Record<string, { t: string; i?: number; c?: string; n?: string }>;
+  expect(map["3435927287"]).toEqual({ t: "i", i: 3435927287, c: "BuildTools" }); // Pipsqueak
+  expect(map["1434284689"]).toEqual({ t: "i", i: 1434284689, c: "Weapons" }); // Ambergris Bow
+  expect(map["1696257648"]).toEqual({ t: "r", i: 1399332001, c: "Equipment" }); // Vanity_T3_moth_Chest: Mei-Yin Chen's Mothling set
+  expect(map["1161920779"]).toEqual({ t: "r", i: 1140666474, c: "AnimalFood" }); // the piglet's food
+  expect(map["4282132917"]).toEqual({ t: "r", i: 2276260824, c: "BuildTools" }); // a Scavenger mini-boss trophy
+});
