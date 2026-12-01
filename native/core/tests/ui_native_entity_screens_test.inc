@@ -1099,8 +1099,7 @@ void es2_server_refusals() {
     for (uint32_t why : whys) {
         setup2();
         prepared();
-        const KilnOwner o = fake::owner("mod:refused");
-        const uint64_t a = ask(fake::owner("mod:v2"), kChest, CHEST);
+        const uint64_t a = ask(fake::owner("mod:refused"), kChest, CHEST);
         update();  // nothing asked of the game before the server's answer
         CHECK(writes.empty() && setter_calls.empty(), "entity screens v2: the game is not asked before the server");
         ui_frame();
