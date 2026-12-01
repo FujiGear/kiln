@@ -236,7 +236,7 @@ fn a_download_with_a_game_copy_and_a_server_copy_gives_the_server_its_copy_and_t
 }
 
 #[test]
-fn a_modpack_is_left_out_and_a_remote_server_is_refused_before_anything_is_imported() {
+fn an_unpacked_modpack_folder_is_left_out_and_a_remote_server_is_refused_before_anything_is_imported() {
     let t = tmp("modpack-remote");
     let dirs = DataDirs::at(t.0.join("data"));
     let server = t.0.join("server");
@@ -245,7 +245,10 @@ fn a_modpack_is_left_out_and_a_remote_server_is_refused_before_anything_is_impor
     let owl = kiln_mod(&t.0, "night-owl", "1.0.0", "both");
     let plan = add::plan_paths(&dirs, &inst, &[t.0.join("src/pack"), owl.clone()], &mut NoProgress).unwrap();
     assert_eq!(plan.items.len(), 1);
-    assert!(plan.skipped.iter().any(|s| s.path.ends_with("pack") && s.reason.contains("Modpack page")), "{:?}", plan.skipped);
+    // why, and what to do instead: the pack's file itself
+    assert!(plan.skipped.iter().any(|s| s.path.ends_with("pack") && s.reason.contains("unpacked modpack folder") && s.reason.contains(".kilnpack")),
+        "{:?}", plan.skipped);
+    assert!(plan.packs.is_empty() && plan.pack_skipped.is_empty());
 
     let remote: ServerInstance = serde_json::from_value(serde_json::json!({"id":"far","name":"far","kind":"remote","dir":null,"port":27140,
         "queryPort":27140,"wine":null,"policy":"any","source":"remote","remote":{"host":"vps-01","dir":"/srv/far"},"runner":"remote"})).unwrap();
@@ -253,4 +256,167 @@ fn a_modpack_is_left_out_and_a_remote_server_is_refused_before_anything_is_impor
     let e = add::plan_paths(&fresh, &remote, &[owl], &mut NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::Unsupported);
     assert!(!fresh.library().exists(), "nothing imported for a server with no folder here");
+}
+
+/// A whole modpack dropped on the server's Mods page (Genshi, Nexus 301; 0.2.0-dev.32.3): its server-side mods only.
+#[cfg(feature = "zip")]
+mod packs {
+    use super::*;
+    use kiln_manage::modpack::pack::{self, BuildRequest, Env, Need, OverrideSpec, PartSide};
+    use kiln_manage::profile::{self, ProfileMod};
+    use kiln_manage::server::add::{PackExtra, PackSkip, PackSkipped};
+    use std::collections::BTreeMap;
+
+    /// The creator's profile, made into a .kilnpack: keeper (both sides), warden (server only), hud (client only), extra
+    /// (optional, off), an EMF Lua mod and an XHL plugin; a layer, a server config override and game settings.
+    fn creator_pack(t: &Path) -> (DataDirs, pack::BuiltPack) {
+        let dirs = DataDirs::at(t.join("creator"));
+        put(t, "src/beastmaster/mod.json", br#"{"id":"beastmaster","name":"Beastmaster","version":"1.17.1","emf":14,"side":"server","main":"main.lua"}"#);
+        put(t, "src/beastmaster/main.lua", b"return {}\n");
+        put(t, "src/xhl/mods/XHL-Vein-Mining/XHL-Vein-Mining.dll", &build_test_dll(&["XhlPluginEntry"], b"XHL plugin"));
+        put(t, "src/xhl/mods/XHL-Vein-Mining/native-plugin.ini", b"[Plugin]\nDll=XHL-Vein-Mining.dll\n");
+        let paths = vec![
+            kiln_mod(t, "keeper", "1.0.0", "both"), kiln_mod(t, "warden", "1.0.0", "server"), kiln_mod(t, "hud", "1.0.0", "client"),
+            kiln_mod(t, "extra", "1.0.0", "both"), t.join("src/beastmaster"), t.join("src/xhl"),
+        ];
+        let r = library::import(&dirs, &paths, &mut NoProgress).unwrap();
+        let refs: Vec<LibraryRef> = r.imported.iter().chain(&r.existing).cloned().collect();
+        let mut p = profile::create(&dirs, "Ember Isle", None).unwrap();
+        for id in ["keeper", "warden", "hud", "extra", "beastmaster", "xhl-vein-mining"] {
+            let e = refs.iter().find(|x| x.id == id).unwrap_or_else(|| panic!("{id} imported: {refs:?} {:?}", r.skipped));
+            p.mods.list_mut(e.kind).push(ProfileMod { id: e.id.clone(), version: e.version.clone(), hash: e.hash.clone(), enabled: id != "extra" });
+        }
+        profile::save(&dirs, &p).unwrap();
+        put(&dirs.profile(&p.id).join("config"), "keeper.json", br#"{ "range": 20 }"#);
+        put(t, "layer/content/recipes.json", br#"{ "format": 1, "recipes": [] }"#);
+        let req = BuildRequest {
+            profile: p.id.clone(),
+            version: "1.2.0".into(),
+            layer: Some(t.join("layer")),
+            env: BTreeMap::from([("warden".to_string(), Env { client: Need::Unsupported, server: Need::Required })]),
+            overrides: vec![OverrideSpec { path: "keeper.json".into(), side: PartSide::Server, keys: vec![] }],
+            server_settings: Some(serde_json::json!({ "gameSettings": { "playerHealthFactor": 1.5 } })),
+            ..Default::default()
+        };
+        let built = pack::build(&dirs, &req, &t.join("out"), &mut NoProgress).unwrap();
+        (dirs, built)
+    }
+
+    fn skipped<'a>(plan: &'a ServerAddPlan, id: &str) -> &'a PackSkipped {
+        plan.pack_skipped.iter().find(|s| s.entry.id == id).unwrap_or_else(|| panic!("{id} not in packSkipped: {:#?}", plan.pack_skipped))
+    }
+
+    #[test]
+    fn a_kilnpack_puts_its_server_mods_on_the_server_and_lists_what_stays_off_with_the_reason() {
+        let t = tmp("pack-drop");
+        let (_, built) = creator_pack(&t.0);
+        // the server owner's PC: an empty Library, a server with a mod of its own
+        let dirs = DataDirs::at(t.0.join("owner"));
+        let server = t.0.join("server");
+        let inst = instance(&server);
+        let owl = add::plan_paths(&dirs, &inst, &[kiln_mod(&t.0, "night-owl", "1.0.0", "both")], &mut NoProgress).unwrap();
+        add::add(&dirs, &inst, &entries(&owl), &mut NoProgress).unwrap();
+
+        let plan = add::plan_paths(&dirs, &inst, std::slice::from_ref(&built.file), &mut NoProgress).unwrap();
+        assert!(plan.skipped.is_empty(), "{:#?}", plan.skipped);
+        // what goes in: the mods servers run, from the pack, each where its loader reads it
+        let ids: Vec<&str> = plan.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, ["keeper", "warden"], "{plan:#?}");
+        for i in &plan.items {
+            assert_eq!((i.action, i.pack.as_deref(), i.to.clone()), (AddAction::New, Some("Ember Isle"), Some(format!("kiln/mods/{}", i.entry.id))), "{i:#?}");
+            assert_eq!(i.profile_entry, None, "players get the pack's mods with the pack, not one by one");
+        }
+        // what stays off the server, and why
+        assert_eq!(skipped(&plan, "hud").why, PackSkip::Client);
+        assert_eq!(skipped(&plan, "extra").why, PackSkip::Off);
+        let emf = skipped(&plan, "beastmaster");
+        assert_eq!((emf.why, emf.name.as_str()), (PackSkip::Refused, "Beastmaster"));
+        assert!(emf.reason.as_deref().unwrap().contains("EMF"), "{emf:#?}");
+        let xhl = skipped(&plan, "xhl-vein-mining");
+        assert_eq!(xhl.why, PackSkip::Refused);
+        assert!(xhl.reason.as_deref().is_some_and(|r| !r.is_empty()), "{xhl:#?}");
+        assert_eq!(plan.pack_skipped.len(), 4, "{:#?}", plan.pack_skipped);
+        assert!(plan.pack_skipped.iter().all(|s| s.pack == "Ember Isle"));
+        // the pack as a whole: complete for servers; its settings, config files and layer are not applied
+        assert_eq!(plan.packs.len(), 1);
+        let p = &plan.packs[0];
+        assert_eq!((p.name.as_str(), p.version.as_str(), p.format, p.for_players), ("Ember Isle", "1.2.0", 2, false));
+        assert_eq!(p.not_applied, [PackExtra::Settings, PackExtra::Overrides, PackExtra::Layer]);
+        // only the server's mods went into the Library: no client mod, no layer
+        let lib: Vec<String> = library::list(&dirs, None).unwrap().into_iter().map(|e| e.id).collect();
+        assert!(!lib.iter().any(|id| id == "hud" || id == "extra" || id.starts_with("pack.")), "{lib:?}");
+        // the plan changed nothing on the server
+        assert!(!server.join("kiln/mods/keeper").exists());
+
+        // installing is an addition: the server's own mod stays, nothing of the pack's layer, overrides or settings
+        let r = add::add(&dirs, &inst, &entries(&plan), &mut NoProgress).unwrap();
+        assert_eq!(r.items.len(), 2);
+        for to in ["kiln/mods/keeper", "kiln/mods/warden", "kiln/mods/night-owl"] {
+            assert!(server.join(to).join("kiln.mod.json").is_file(), "{to}");
+        }
+        assert!(!server.join("kiln/mods/pack.ember-isle").exists());
+        assert!(!server.join("kiln/config/keeper.json").exists());
+        assert!(!server.join("enshrouded_server.json").exists());
+        // the same pack again: there already
+        let again = add::plan_paths(&dirs, &inst, std::slice::from_ref(&built.file), &mut NoProgress).unwrap();
+        assert!(again.items.iter().all(|i| i.action == AddAction::Same), "{again:#?}");
+    }
+
+    #[test]
+    fn a_pack_made_for_players_warns_that_its_server_only_mods_are_not_in_it() {
+        let t = tmp("pack-client");
+        let (creator, built) = creator_pack(&t.0);
+        // what Crucible's download assembles for a game client: no server-only mod
+        // (the creator's Library has the layer once the pack is unpacked and imported, as Crucible's own copy does)
+        let read = pack::read(&built.file, None, Some(&t.0.join("unpacked"))).unwrap();
+        library::import(&creator, &[t.0.join("unpacked/layer")], &mut NoProgress).unwrap();
+        let blobs: BTreeMap<String, Vec<u8>> = read.overrides.values().map(|b| (kiln_manage::hash::sha256_hex(b), b.clone())).collect();
+        let client = t.0.join("v1.client.kilnpack");
+        let done = pack::assemble_for(&creator, &built.index, &pack::client_skips, &BTreeMap::new(), &blobs, &client).unwrap();
+        assert_eq!(done.left_out, ["warden"]);
+
+        let dirs = DataDirs::at(t.0.join("owner"));
+        let inst = instance(&t.0.join("server"));
+        let plan = add::plan_paths(&dirs, &inst, &[client], &mut NoProgress).unwrap();
+        assert!(plan.packs[0].for_players, "{:#?}", plan.packs);
+        assert_eq!(skipped(&plan, "warden").why, PackSkip::Absent);
+        let ids: Vec<&str> = plan.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, ["keeper"], "what the file has still goes in");
+    }
+
+    #[test]
+    fn a_servers_modpack_for_players_brings_its_mods_and_says_it_was_made_for_players() {
+        let t = tmp("pack-format1");
+        let dirs = DataDirs::at(t.0.join("data"));
+        // server A runs keeper (players need it) and a server-only mod; its modpack for players holds keeper only
+        let a = t.0.join("server-a");
+        let ia = instance(&a);
+        let warden = t.0.join("src/warden");
+        put(&warden, "kiln.mod.json", br#"{ "id": "warden", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "server", "clients": "none" }"#);
+        put(&warden, "M.dll", b"warden");
+        let first = add::plan_paths(&dirs, &ia, &[kiln_mod(&t.0, "keeper", "1.0.0", "both"), warden], &mut NoProgress).unwrap();
+        add::add(&dirs, &ia, &entries(&first), &mut NoProgress).unwrap();
+        let built = kiln_manage::modpack::build(&a, &t.0.join("out"), "Server A", "1.0.0", &mut NoProgress).unwrap();
+        assert!(built.file.to_string_lossy().ends_with(".zip"));
+
+        let b = t.0.join("server-b");
+        let ib = instance(&b);
+        let plan = add::plan_paths(&DataDirs::at(t.0.join("owner")), &ib, std::slice::from_ref(&built.file), &mut NoProgress).unwrap();
+        assert!(plan.skipped.is_empty(), "{:#?}", plan.skipped);
+        let ids: Vec<&str> = plan.items.iter().map(|i| i.entry.id.as_str()).collect();
+        assert_eq!(ids, ["keeper"], "{plan:#?}");
+        assert_eq!((plan.packs[0].format, plan.packs[0].for_players), (1, true));
+        assert_eq!(plan.items[0].pack.as_deref(), Some(plan.packs[0].name.as_str()));
+    }
+
+    #[test]
+    fn a_broken_pack_is_left_out_with_the_reason_and_the_rest_of_the_drop_goes_on() {
+        let t = tmp("pack-broken");
+        let dirs = DataDirs::at(t.0.join("data"));
+        let inst = instance(&t.0.join("server"));
+        put(&t.0, "broken.kilnpack", b"not a zip");
+        let plan = add::plan_paths(&dirs, &inst, &[t.0.join("broken.kilnpack"), kiln_mod(&t.0, "night-owl", "1.0.0", "both")], &mut NoProgress).unwrap();
+        assert_eq!(plan.items.len(), 1);
+        assert!(plan.skipped.iter().any(|s| s.path.ends_with("broken.kilnpack") && !s.reason.is_empty()), "{:?}", plan.skipped);
+    }
 }

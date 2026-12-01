@@ -448,6 +448,7 @@ pub fn plan_drop_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, 
             item.reason = Some(e.message);
         }
     }
+    crate::server::add::fold_pack_refusals(&mut p);
     p.notes.push("A rented server reads new mods when it starts: restart it from your host's panel afterwards.".into());
     Ok(p)
 }

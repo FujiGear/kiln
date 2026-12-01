@@ -7,6 +7,13 @@
 //! markers as the Mods page's "Sync from the library" ([`super::control::sync_add`]: an addition, nothing else in the
 //! folder is touched). Mods made for the game client only are refused, with the copy a profile can take
 //! (`profileEntry`), as are mods for players too (`clients: "mod"`).
+//!
+//! A modpack file in the drop (0.2.0-dev.32.3, Genshi; owner: "modpack onto a server = server-side mods only"): a
+//! Crucible pack (.kilnpack, format 2) brings the mods its index does not mark unsupported on servers (optional ones as
+//! the pack has them), a server's modpack for players (format 1) the mods it carries; they go through the same plan, so
+//! every refusal applies, and the install is the same addition (never removes the server's other mods). What stays off
+//! the server is listed in `packSkipped`; the pack's layer, config overrides and game settings are not applied
+//! ([`pack_extras`]).
 
 use super::control;
 use super::instance::ServerInstance;
@@ -73,9 +80,73 @@ pub struct ServerAddItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<LiveApply>,
     /// The copy of this drop a game profile takes (the game's copy when the drop holds a game and a server copy): set
-    /// for client-only mods and for mods players need (`clients: "mod"`).
+    /// for client-only mods and for mods players need (`clients: "mod"`). Never for a modpack's mods: players get
+    /// those with the pack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_entry: Option<LibraryRef>,
+    /// The name of the modpack of the drop this mod comes from (0.2.0-dev.32.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<String>,
+}
+
+/// Why a mod of a dropped modpack is not among the plan's items (0.2.0-dev.32.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PackSkip {
+    /// The pack says servers do not run it (its `env.server` is unsupported): players install it with the pack.
+    Client,
+    /// An optional mod the pack has switched off.
+    Off,
+    /// Not in this pack file: a pack put together for players' launchers leaves out the mods only a server runs.
+    Absent,
+    /// It went through the plan and can't go on this server (`reason`: client side, EMF, XHL, another tool's package).
+    Refused,
+}
+
+/// A mod of a dropped modpack that does not go on the server, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackSkipped {
+    /// The mod as the pack pins it (in the Library only when it went through the plan: `why` refused).
+    pub entry: LibraryRef,
+    /// Its display name (the pack's or the Library's; the id only when neither has one).
+    pub name: String,
+    /// The pack's name.
+    pub pack: String,
+    pub why: PackSkip,
+    /// The refusal's words (`why` refused).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// What a drop does not apply of a pack: only its mods go on the server (owner, 2026-11-30).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PackExtra {
+    /// The server's game settings (`server.settings`).
+    Settings,
+    /// Config files for the server (`overrides` of both sides and the server's).
+    Overrides,
+    /// The pack layer (`pack.<id>`: its data changes).
+    Layer,
+}
+
+/// A modpack of the drop (0.2.0-dev.32.3): its server-side mods go into the plan, the rest is in `packSkipped`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedPack {
+    pub name: String,
+    pub version: String,
+    /// The file's name.
+    pub file: String,
+    /// 2: a Crucible pack (.kilnpack); 1: a server's modpack for its players.
+    pub format: u32,
+    /// Made for players' launchers: server-only mods are not in it (a pack downloaded from Crucible, which leaves them
+    /// out; every format-1 modpack, which holds only what players need). The player gets the server pack from its author.
+    pub for_players: bool,
+    /// What the pack has that a drop does not apply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_applied: Vec<PackExtra>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +159,12 @@ pub struct ServerAddPlan {
     pub notes: Vec<String>,
     /// The server runs (a process in its folder).
     pub running: bool,
+    /// The modpacks of the drop (0.2.0-dev.32.3).
+    #[serde(default)]
+    pub packs: Vec<DroppedPack>,
+    /// The mods of those modpacks that do not go on the server, with the reason (0.2.0-dev.32.3).
+    #[serde(default)]
+    pub pack_skipped: Vec<PackSkipped>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,10 +194,14 @@ pub fn plan_paths_with(dirs: &DataDirs, server: &Path, paths: &[PathBuf], runnin
     crate::quick::wait_until_ready(paths, progress)?;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
+    let mut packs = Vec::new();
     for p in paths {
         crate::quick::validate_import_path(p)?;
-        if crate::quick::is_modpack(p) {
-            skipped.push(Skipped { path: p.display().to_string(), reason: "A modpack is for players' launchers: build this server's modpack on its Modpack page.".into() });
+        if p.is_dir() && crate::quick::is_modpack(p) {
+            skipped.push(Skipped { path: p.display().to_string(), reason: "An unpacked modpack folder: drop the modpack's file itself (.kilnpack or \
+                .zip) to put its server-side mods on this server, or add its mods one by one.".into() });
+        } else if let Some(format) = pack_format(p) {
+            packs.push((p.clone(), format));
         } else {
             files.push(p.clone());
         }
@@ -128,7 +209,127 @@ pub fn plan_paths_with(dirs: &DataDirs, server: &Path, paths: &[PathBuf], runnin
     let report = if files.is_empty() { ImportReport::default() } else { library::import(dirs, &files, progress)? };
     let mut plan = plan_report(dirs, server, &report, running)?;
     plan.skipped.splice(0..0, skipped);
+    for (p, format) in packs {
+        if let Err(e) = format.and_then(|f| plan_pack(dirs, server, &p, f, running, &mut plan, progress)) {
+            plan.skipped.push(Skipped { path: p.display().to_string(), reason: e.message });
+        }
+    }
+    fold_pack_refusals(&mut plan);
     Ok(plan)
+}
+
+/// The format of a modpack file (`kiln-modpack.json` at the root of a .kilnpack, or of a .zip): 2 a Crucible pack, 1 a
+/// server's modpack for its players, an error when it can't be read; None for anything else (a mod archive goes to the
+/// Library's import).
+fn pack_format(p: &Path) -> Option<Result<u32>> {
+    let name = p.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let kilnpack = name.ends_with(&format!(".{}", crate::modpack::pack::EXTENSION));
+    if !p.is_file() || !(kilnpack || (name.ends_with(".zip") && crate::quick::is_modpack(p))) {
+        return None;
+    }
+    Some(peek(p))
+}
+
+#[cfg(feature = "zip")]
+fn peek(p: &Path) -> Result<u32> {
+    crate::modpack::pack::peek_format(p)
+}
+
+#[cfg(not(feature = "zip"))]
+fn peek(_: &Path) -> Result<u32> {
+    Err(Error::new(ErrorCode::Unsupported, "kiln-manage was built without the zip feature"))
+}
+
+/// What a drop leaves out of a pack: everything but its mods (the owner's call for 0.2.0-dev.32.3: a modpack onto a
+/// server is its server-side mods only). The one place a later "also apply its server settings" choice changes.
+#[cfg(feature = "zip")]
+fn pack_extras(ix: &crate::modpack::pack::PackIndex) -> Vec<PackExtra> {
+    let mut out = Vec::new();
+    if ix.server.as_ref().and_then(|s| s.settings.as_ref()).is_some() {
+        out.push(PackExtra::Settings);
+    }
+    if ix.overrides.iter().any(|o| o.side != crate::modpack::pack::PartSide::Client) {
+        out.push(PackExtra::Overrides);
+    }
+    if ix.layer.is_some() {
+        out.push(PackExtra::Layer);
+    }
+    out
+}
+
+/// A modpack file of the drop: its server-side mods into the Library and the plan (every rule of [`plan_one`] applies),
+/// the others into `pack_skipped` with the reason. The server folder does not change.
+#[cfg(feature = "zip")]
+fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: bool, plan: &mut ServerAddPlan, progress: &mut dyn Progress) -> Result<()> {
+    use crate::modpack::pack::{self, PackMod};
+    let file = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (dropped, refs) = match format {
+        2 => {
+            let (ix, present) = pack::peek_parts(zip)?;
+            let named = |m: &PackMod| m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
+            let mut wanted: Vec<(ModKind, String)> = Vec::new();
+            let mut absent = false;
+            for m in &ix.mods {
+                let why = if pack::server_skips(m) {
+                    Some(PackSkip::Client)
+                } else if !m.on(&Default::default()) {
+                    Some(PackSkip::Off)
+                } else if !present.contains(&m.id) {
+                    absent = true;
+                    Some(PackSkip::Absent)
+                } else {
+                    None
+                };
+                match why {
+                    Some(why) => plan.pack_skipped.push(PackSkipped { entry: m.library_ref(), name: named(m), pack: ix.name.clone(), why, reason: None }),
+                    None => wanted.push((m.kind, m.id.clone())),
+                }
+            }
+            let refs: Vec<LibraryRef> = ix.mods.iter().filter(|m| wanted.contains(&(m.kind, m.id.clone()))).map(PackMod::library_ref).collect();
+            if !refs.is_empty() {
+                pack::import_pack_mods(dirs, zip, None, &|m| wanted.contains(&(m.kind, m.id.clone())), progress)?;
+            }
+            (DroppedPack { name: ix.name.clone(), version: ix.version.clone(), file, format, for_players: absent, not_applied: pack_extras(&ix) }, refs)
+        }
+        1 => {
+            // a server's modpack for its players: the mods players need of that server (each with its side), never the
+            // ones only that server runs
+            let manifest = crate::modpack::verify(zip, None)?;
+            let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
+            let imported = crate::modpack::extract(zip, &manifest, &staging).and_then(|paths| library::import(dirs, &paths, progress));
+            let _ = std::fs::remove_dir_all(&staging);
+            imported?;
+            let refs = manifest.mods.iter().map(|m| LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }).collect();
+            (DroppedPack { name: manifest.name.clone(), version: manifest.version.clone(), file, format, for_players: true, not_applied: Vec::new() }, refs)
+        }
+        n => return Err(Error::new(ErrorCode::Unsupported, format!("This modpack's format ({n}) is newer than this launcher: update Kiln."))),
+    };
+    for mut item in plan_refs(dirs, server, &refs, running)? {
+        // the same mod dropped on its own as well: the loose copy is the one planned
+        if plan.items.iter().any(|i| i.entry.kind == item.entry.kind && i.entry.id == item.entry.id) {
+            continue;
+        }
+        item.pack = Some(dropped.name.clone());
+        plan.items.push(item);
+    }
+    plan.packs.push(dropped);
+    Ok(())
+}
+
+#[cfg(not(feature = "zip"))]
+fn plan_pack(_: &DataDirs, _: &Path, _: &Path, _: u32, _: bool, _: &mut ServerAddPlan, _: &mut dyn Progress) -> Result<()> {
+    Err(Error::new(ErrorCode::Unsupported, "kiln-manage was built without the zip feature"))
+}
+
+/// Moves the refused mods of dropped modpacks from the plan's items into `pack_skipped` (the player sees one list of
+/// what of the pack stays off the server). [`crate::rented`] calls it again after its own refusals.
+pub fn fold_pack_refusals(plan: &mut ServerAddPlan) {
+    let (refused, keep): (Vec<ServerAddItem>, Vec<ServerAddItem>) =
+        std::mem::take(&mut plan.items).into_iter().partition(|i| i.pack.is_some() && i.action == AddAction::Refused);
+    plan.items = keep;
+    for i in refused {
+        plan.pack_skipped.push(PackSkipped { entry: i.entry, name: i.name, pack: i.pack.unwrap_or_default(), why: PackSkip::Refused, reason: i.reason });
+    }
 }
 
 /// The plan for what an import took: one item per mod (kind and id), the copy that fits a server best when the drop
@@ -186,7 +387,7 @@ fn plan_one(server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: 
     let name = rec.name.clone().unwrap_or_else(|| r.id.clone());
     let mut item = ServerAddItem {
         entry: r.clone(), name, action: AddAction::Refused, to: None, replaces: None, reason: None, client_only: false,
-        side: rec.side, clients: rec.clients, stays_off: false, live: None, profile_entry: None,
+        side: rec.side, clients: rec.clients, stays_off: false, live: None, profile_entry: None, pack: None,
     };
     let refuse = |mut item: ServerAddItem, why: String| { item.reason = Some(why); Ok(item) };
     if !control::server_kinds().any(|k| k == r.kind) {
