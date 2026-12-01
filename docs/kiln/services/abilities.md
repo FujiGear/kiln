@@ -310,6 +310,13 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
     For such a type keep the grant short and renew it (30 s, renewed every 10 s), so what comes back runs out soon.
     "Taken off by someone else" is the buff missing at Kiln's once-a-second look: a removal and a new application between
     two looks is not seen. A renewal is written whenever it moves the buff's end later by more than a quarter second.
+  - **An id the game does not know is refused** (since 0.2.0-dev.32.3; Living Legends, PR #47 review). Before anything is
+    written, the grant checks the id against the game's buff table (kiln.gamedata's buffs: the game's buff types and the
+    buff clones registered in this world). An id it lacks faults the task with an `ArgumentException` (`ParamName`
+    `buffId`) that names the id. Before, the grant was made, the game logged `[apply buff] Unknown Buff`, applied nothing,
+    and Kiln's look ended the grant about 3 s later, so a typo in a mod's data was granted again and again. While
+    kiln.gamedata cannot say (not loaded, or its world data not ready yet), nothing is refused and the grant is made as
+    before. A clone a mod defined is known once it is registered in the running world (`Content.Buffs.Get(id)` finds it).
   ```csharp
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
   await aura.Renew(TimeSpan.FromMinutes(10));   // no gap

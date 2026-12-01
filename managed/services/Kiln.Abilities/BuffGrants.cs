@@ -38,6 +38,10 @@ internal interface IBuffGrantGame
     void Warn(string text);
     /// <summary>Throws <see cref="InvalidOperationException"/> off the tick thread (Game.AssertTickThread).</summary>
     void AssertTickThread();
+    /// <summary>Whether the game's buff table (kiln.gamedata's buffs: the game's buff types and the buff clones registered
+    /// in this world) has <paramref name="buffId"/>; null when the table cannot say (kiln.gamedata not loaded or not ready).
+    /// Since 0.2.0-dev.32.3.</summary>
+    bool? KnownBuff(uint buffId);
 }
 
 /// <summary>One mod's share of a buff on an entity (<see cref="Abilities.GrantBuff"/>): ending it ends only this share. The
@@ -156,6 +160,10 @@ internal sealed class BuffGrants
     internal static Exception? Refusal(EntityId target, uint buffId, TimeSpan duration) =>
         Abilities.BuffRenewal.Refusal(target, buffId, duration);
 
+    /// <summary>The refusal of a buff id the game's buff table does not have (since 0.2.0-dev.32.3).</summary>
+    internal static ArgumentException UnknownBuff(uint buffId) =>
+        new($"buff 0x{buffId:x8} is not in the game's buff table: no buff type of the game and no buff clone registered in this world has that id (a typo, or a clone that is not registered yet)", nameof(buffId));
+
     // ---- reads ----
 
     internal void AssertTickThread() => _game.AssertTickThread();
@@ -180,6 +188,9 @@ internal sealed class BuffGrants
     {
         if (Refusal(target, buffId, duration) is { } bad) throw bad;
         Sync();
+        // an id the game's buff table lacks: the game would log "Unknown Buff", apply nothing, and the grant would end at the
+        // next look (Living Legends, PR #47 review). A table that cannot say refuses nothing.
+        if (_game.KnownBuff(buffId) == false) throw UnknownBuff(buffId);
         if (!_game.InWorld(target)) throw new ArgumentException($"entity {target} is not in the world (no position)", nameof(target));
         var key = (target, buffId);
         _shares.TryGetValue(key, out var s);
@@ -404,6 +415,28 @@ internal sealed class BuffGrants
     }
 }
 
+/// <summary>The game's buff table as kiln.gamedata reads it (Content.Buffs: the game's BuffTypeCollectionResource records and the
+/// buff clones registered in the running world, by <c>0x</c> id). Tick thread. Since 0.2.0-dev.32.3.</summary>
+internal static class GameBuffTypes
+{
+    /// <summary>Whether the table has <paramref name="buffId"/>; null when it cannot say: kiln.gamedata is not loaded, its
+    /// world data is not ready (a buffs section that is not ready or off counts no entry), or this is not the tick thread.</summary>
+    internal static bool? Known(uint buffId)
+    {
+        if (buffId == 0) return null;
+        try
+        {
+            if (!Content.GameDataAvailable) return null;
+            if (Content.Buffs.Get(buffId) is not null) return true;
+            return Content.Buffs.Count > 0 ? false : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+}
+
 /// <summary>The game side of <see cref="BuffGrants"/>.</summary>
 internal sealed class GameBuffGrants : IBuffGrantGame
 {
@@ -440,6 +473,8 @@ internal sealed class GameBuffGrants : IBuffGrantGame
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Abilities: buff grants: " + text);
 
     public void AssertTickThread() => Game.AssertTickThread();
+
+    public bool? KnownBuff(uint buffId) => GameBuffTypes.Known(buffId);
 
     /// <summary>Kiln's own tick and stop handler (not the calling mod's, which would end with it), at the first grant.</summary>
     internal void Start(BuffGrants ledger)
@@ -481,8 +516,11 @@ public static partial class Abilities
     /// (a player who disconnects, a creature that despawns) and the world; they are never saved. A buff type the game saves
     /// with a character (45 of its 274) can come back with the player at the next join with the time it had left: Kiln does
     /// not take that one off. A plain <see cref="RemoveBuff(EntityId, uint)"/> of the id still takes the one buff off for
-    /// everyone. A bad argument faults the task: buff id 0, no target, a target not in the world, a duration of zero or
-    /// less or over 7 days. Tick thread, server: a dedicated server, and a game that hosts its world (a solo world too).
+    /// everyone. A bad argument faults the task with an <see cref="ArgumentException"/>: buff id 0, no target, a target not
+    /// in the world, a duration of zero or less or over 7 days, and (since 0.2.0-dev.32.3) a buff id the game's buff table
+    /// does not have (no buff type of the game and no buff clone registered in this world: the message names the id; while
+    /// kiln.gamedata cannot say, not loaded or not ready, the grant is made as before). Tick thread, server: a dedicated
+    /// server, and a game that hosts its world (a solo world too).
     /// If the last grant's <see cref="BuffGrant.Remove"/> is still running, the task faults with an
     /// <see cref="InvalidOperationException"/>. Retry after the game has finished that removal.
     /// Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>

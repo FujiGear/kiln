@@ -20,6 +20,8 @@ public sealed class BuffGrantTests
         public bool RefuseRenew;
         public TaskCompletionSource<BuffRemoveResult>? PendingRemoval;
         public bool Tick = true;  // on the tick thread
+        public readonly HashSet<uint> Unknown = [];  // ids the game's buff table does not have
+        public bool TableReadable = true;            // false: kiln.gamedata cannot say (not loaded, not ready)
 
         public long NowMs => Now;
         public long Session => World;
@@ -49,6 +51,7 @@ public sealed class BuffGrantTests
             if (!Tick) throw new InvalidOperationException("This must run on the tick thread; use Scheduler.Post.");
         }
         public long? EndOf(EntityId t, uint id) => Ends.TryGetValue((t, id), out var e) ? e : null;
+        public bool? KnownBuff(uint id) => TableReadable ? !Unknown.Contains(id) : null;
     }
 
     private static readonly EntityId Player = new(3), Other = new(4);
@@ -356,6 +359,38 @@ public sealed class BuffGrantTests
         var again = Done(ledger.Grant(Player, Aura, S(60), Player, b));
         Assert.True(again.Active);
         Assert.Equal(game.Now + 60_000, game.EndOf(Player, Aura));
+    }
+
+    // Living Legends' ask (PR #47 review): a typo in a chapter's buff id used to be granted, the game logged "Unknown Buff"
+    // and the sweep ended the grant about 3 s later, so the mod granted it again and again. The game's buff table says
+    // which ids exist: an id it does not have is a bad argument, refused before anything is written.
+    [Fact]
+    public void ABuffIdTheGameDoesNotKnowIsRefusedBeforeAnythingIsWritten()
+    {
+        var (g, l, a, _) = Setup();
+        const uint Typo = 0x12345678u;
+        g.Unknown.Add(Typo);
+        var t = l.Grant(Player, Typo, S(60), Player, a);
+        var e = Assert.IsType<ArgumentException>(t.Exception!.GetBaseException());
+        Assert.Equal("buffId", e.ParamName);
+        Assert.Contains("0x12345678", e.Message);
+        Assert.Contains("buff table", e.Message);
+        Assert.Empty(g.Calls);
+        Assert.Equal(0, l.Count);
+        Assert.Null(g.EndOf(Player, Typo));
+        // a known id on the same target is granted as before
+        Assert.True(Done(l.Grant(Player, Aura, S(60), Player, a)).Active);
+    }
+
+    // kiln.gamedata not loaded or not ready: the table says nothing, so nothing is refused (the game's own answer stays:
+    // it logs "Unknown Buff" and Kiln's look ends the grant)
+    [Fact]
+    public void ABuffTableKilnCannotReadRefusesNothing()
+    {
+        var (g, l, a, _) = Setup();
+        g.Unknown.Add(0x12345678u);
+        g.TableReadable = false;
+        Assert.True(Done(l.Grant(Player, 0x12345678u, S(60), Player, a)).Active);
     }
 
     [Fact]
