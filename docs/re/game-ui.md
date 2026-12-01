@@ -1001,6 +1001,22 @@ each build's own measured values (`ui_entity_check.cpp` `kBuilds`), never anothe
   InteractionLock, DynamicInteractionLock, BuffContainer, ServerToggleState, DynamicIsInWaterCheck,
   ClientInteractionOffer, OpenHudScreenEvent, HudScreenType; a type dump of both exes).
 
+### 7. Client 27054636 (`9dc2f50d…`, 2026-12-01; 0.2.0-dev.32.6): server 27054986's code, hosting **[dis]**
+Static only, both exes read as bytes, nothing run. C2 = 27054636's RVAs. The client's server-world copy of the check is
+server 27054986's code instruction for instruction, relocations aside: the query update (C2 `0x2ad020`, 609
+instructions, 0xbb6 bytes), the candidate test (C2 `0x2a81f0`, 578 instructions; its callees four calls deep: 112 of 116
+the same, the other 4 differ only in jump-table displacements or sit under GameLog's formatting, below the geometry or
+the collider test's log path), the press's lock check (C2 `0x2c8120`, 297 instructions, its slots as on 27054986:
+Daytime `[rsi+0x418]`), the event walk (C2 `0x219af0`) and the track (C2 `0xeab160`). So client 27054636 resolves
+server.d's `find[1]` strategies with 27054986's values (player `rbp+0xf98`, block `rbp-0x20`; hook C2 `0x2ad1dd`, geometry
+at the join C2 `0x2a8694`, refusal exit C2 `0x2a8b5a`); actor_client_play's OpenHudScreen case (C2 `0x267bb0`) keeps
+type `0x30f29e01` and the screen at payload `+0x60`; OpenHudScreenEvent, HudScreenType (22, 28, 12), InteractionOfferRuntime
+and InteractionLock reflect as on 26430625. sigport's automatic client port had written client.d strategies for the hook,
+the candidate call and the geometry; its geometry one matched 0x24 bytes past the rules' join (after 27054986's root call,
+inside the geometry) and disagreed with the join: those overrides are gone, the base's per-build strategies serve both
+clients. Since 0.2.0-dev.32.6 the measured builds are data (the qualification's `builds`, each with its values) checked by
+`sigdb::qualified`, no longer a table compiled into kiln-core.
+
 ### Open (needs a real game)
 That the knowledge evaluation and the collider layer test, called from the query's update for one more entity, behave
 as for the game's own candidates (static: same function, same block); round-trip time and the state changing between

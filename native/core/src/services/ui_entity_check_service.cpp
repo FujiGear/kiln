@@ -137,8 +137,7 @@ void KILN_CALL on_tick(const KilnTickInfo*, void*) {
 
 void wire() {
     CheckEnv& e = env();
-    e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };
-    e.client_side = [] { return image().side == KILN_SIDE_CLIENT; };
+    e.qualified = [](const char* f, std::string* why) { return sigdb::qualified(f, why); };
     e.feature_open = [](const char* n) { return sigdb::feature(n) && !gates::is_held(n); };
     e.symbol = [](const char* n, uintptr_t* out) { return sigdb::symbol(n, out) && *out != 0; };
     e.constant = [](const char* n, int64_t* out) { return sigdb::constant(n, out); };
