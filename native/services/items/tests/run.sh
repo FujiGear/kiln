@@ -93,6 +93,15 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
 else
   echo "SKIP lock sources signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
 fi
+echo "== gems_sigdb_test.py"
+# the forge's gem handler per build (gems.craft, gems.payers); KILN_SERVER_NEW_EXE adds server 27054986 (d6037fd6) and
+# KILN_SERVER_NEW_CATALOG its program catalog (tools/typegen/catalog.py dump) when sigdb/programs has none
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+  python3 -I "$here/gems_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" \
+    ${KILN_SERVER_NEW_EXE:+--server-new "$KILN_SERVER_NEW_EXE"} ${KILN_SERVER_NEW_CATALOG:+--catalog "$KILN_SERVER_NEW_CATALOG"} || fail=1
+else
+  echo "SKIP gem handler signatures: supply KILN_CLIENT_EXE and KILN_SERVER_EXE static copies"
+fi
 echo "== respec_sources_sigdb_test.py"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/respec_sources_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE" || fail=1
