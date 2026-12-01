@@ -42,16 +42,17 @@ std::string brief(const json& j) {
 
 // rel322: a whole-number field's fraction (scalar_of: "not_exact: <name> is a whole number; ...") named at the edit's place, as the
 // live binder names one: "not_exact: <registry>.<field> of <id> is a whole number; <value> was not written". A struct element's
-// leaf (a bare <name>, not the field's own) is named under its list ("costs[].mana", "costs[1].mana").
-void named_place(Refusal* r) {
+// leaf (a bare <name>, not the field's own) is named under its list ("costs[].mana", "costs[1].mana"). field: the edit's field as
+// edit_of read it (an alias already its field: "playerLevelMax" is "xpCurve.levelMax"; review of rel322), not the document's text.
+void named_place(Refusal* r, const std::string& field) {
     const size_t token = sizeof(kNotExact) - 1;
-    if (r->reason.compare(0, token, kNotExact) != 0 || r->registry.empty() || r->field.empty() || r->raw) return;
+    if (r->reason.compare(0, token, kNotExact) != 0 || r->registry.empty() || field.empty() || r->raw) return;
     const size_t is = r->reason.find(" is a whole number; ", token);
     if (is == std::string::npos) return;
     const std::string name = r->reason.substr(token, is - token);
     // the edit's own indexed place ("costs[0].mana", ir names it so), the field itself, or a struct element's bare leaf under its list
-    std::string place = name.find('[') != std::string::npos ? name : r->field;
-    if (name.find('[') == std::string::npos && name != generic_path(r->field)) place += (place.back() == ']' ? "." : "[].") + name;
+    std::string place = name.find('[') != std::string::npos ? name : field;
+    if (name.find('[') == std::string::npos && name != generic_path(field)) place += (place.back() == ']' ? "." : "[].") + name;
     r->reason = kNotExact + r->registry + "." + place + (r->id.empty() ? "" : " of " + r->id) + r->reason.substr(is);
 }
 
@@ -1145,7 +1146,7 @@ bool parse_batch(const json& doc, const Schema& schema, Batch* out, std::vector<
             if (r.id.find_first_of("*?") != std::string::npos) r.id.clear();  // a glob names no one entry
             if (e.value("entry", json()) == "add" && !r.registry.empty() && !r.id.empty()) r.entry = r.registry + "|" + r.id;  // a reference to it names this as its cause
         }
-        named_place(&r);
+        named_place(&r, x.field.empty() ? r.field : x.field);
         refused->push_back(std::move(r));
     }
     return true;

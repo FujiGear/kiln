@@ -504,6 +504,45 @@ int main() {
               "a schema without the alias refuses the other name, with why");
     }
 
+    // ---- rel322 review: every whole-number field refuses a fraction with not_exact, named at the edit's own place (the field's
+    // name, an alias's field too; an element's leaf under its list), never rounded; whole floats and relative ops still read ----
+    {
+        Schema m = s;
+        FieldSpec level = spec("xpCurve.levelMax", FieldType::Int, Applies::Restart);
+        level.min = 1, level.max = 100000;
+        m.registries["balance"].fields[level.name] = level;
+        m.registries["balance"].aliases = {{"playerLevelMax", "xpCurve.levelMax"}};
+        const std::string tail = " is a whole number; ";
+        const std::pair<std::string, std::string> cases[] = {
+            {R"({"registry": "balance", "select": "game:balance", "field": "xpCurve.levelMax", "op": 50.5})", "balance.xpCurve.levelMax of game:balance" + tail + "50.5"},
+            {R"({"registry": "balance", "select": "game:balance", "field": "playerLevelMax", "op": 50.5})", "balance.xpCurve.levelMax of game:balance" + tail + "50.5"},
+            {R"({"registry": "balance", "select": "game:balance", "field": "altarsPerFlameLevel", "op": [1, 2.5]})", "balance.altarsPerFlameLevel of game:balance" + tail + "2.5"},
+            {R"({"registry": "balance", "select": "game:balance", "field": "altarsPerFlameLevel[2]", "op": 2.5})", "balance.altarsPerFlameLevel[2] of game:balance" + tail + "2.5"},
+            {R"({"registry": "recipes", "select": "game:arrow", "field": "inputs", "op": [{"item": "game:wood", "count": 2.5}]})", "recipes.inputs[].count of game:arrow" + tail + "2.5"},
+            {R"({"registry": "recipes", "select": "game:arrow", "field": "inputs", "list": {"append": [{"item": "game:stone", "count": 4.5}]}})", "recipes.inputs[].count of game:arrow" + tail + "4.5"},
+            {R"({"registry": "recipes", "select": "game:arrow", "field": "inputs[1].count", "op": 3.5})", "recipes.inputs[1].count of game:arrow" + tail + "3.5"},
+            {R"({"registry": "recipes", "select": "game:arrow", "field": "inputs[1]", "op": {"set": {"item": "game:flint", "count": 3.5}}})", "recipes.inputs[1].count of game:arrow" + tail + "3.5"},
+            {R"({"registry": "drops", "select": "game:d", "field": "entries[0].count.min", "op": 1.5})", "drops.entries[0].count.min of game:d" + tail + "1.5"},
+        };
+        for (const auto& [edit, want] : cases) {
+            Batch x;
+            std::vector<Refusal> rf;
+            std::string err;
+            parse_batch(R"({"ir": 1, "mod": "a", "stage": "alter", "edits": [)" + edit + "]}", m, &x, &rf, &err);
+            const std::string got = rf.size() == 1 ? rf[0].reason : "(" + std::to_string(rf.size()) + " refusals) " + err;
+            CHECK(x.edits.empty() && got == "not_exact: " + want + " was not written", ("not_exact by its place: " + got + " | want " + want).c_str());
+        }
+        Batch ok;
+        std::vector<Refusal> rf;
+        std::string err;
+        parse_batch(std::string(R"({"ir": 1, "mod": "a", "stage": "alter", "edits": [
+            {"registry": "balance", "select": "game:balance", "field": "playerLevelMax", "op": 50.0},
+            {"registry": "recipes", "select": "game:arrow", "field": "inputs[0].count", "op": {"mul": 1.5}},
+            {"registry": "recipes", "select": "game:arrow", "field": "duration", "op": 2.5}]})"), m, &ok, &rf, &err);
+        CHECK(rf.empty() && ok.edits.size() == 3 && ok.edits[0].op.value == Value::integer(50),
+              "a whole float, a fractional relative op and a fractional float field all read");
+    }
+
     // ---- api-shape (dev.32): an appended element's struct leaves nested, as the C# types and the docs show them ----
     {
         std::vector<Refusal> rf;
