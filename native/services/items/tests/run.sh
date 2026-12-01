@@ -33,6 +33,9 @@ g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/inventory_kinds_
 echo "== item_info_test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/item_info_test.cpp" \
   -o "$KILN_OUT/item_info_test" && "$KILN_OUT/item_info_test" || fail=1
+# Production armour layout guard against per-build ItemInfo reflection (no Wine, no game).
+echo "== scale_runtime_test (host)"
+bash "$here/scale_runtime_test.sh" || fail=1
 # kiln.item_costs' pure part (costs_logic.h, 0.2.0-dev.32) on the host (no Wine, no game)
 echo "== costs_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/costs_test.cpp" -o "$KILN_OUT/costs_test" &&
