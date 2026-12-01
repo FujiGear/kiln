@@ -101,15 +101,25 @@ fn settings_ctx(kind: ModKind, id: &str, profile_id: &str, game_id: Option<&str>
 
 /// `EngineSettings::configs` (0.2.0-dev.32.3): the live config.txt / config.ini of an EML, XHL or ShroudForge entry
 /// (engine_mods::live_configs). Only while the profile is the one the selected game uses: the game folder then holds
-/// this profile's copies, not another profile's. Reads only.
+/// this profile's copies, not another profile's. Reads only. A config file Kiln cannot read (a link on the way, no
+/// access) never hides the engine's own settings (ShroudForge's form, or the value a set just wrote): launcher.log says
+/// why the cards are missing. Without settings of its own (EML, XHL) the window shows the error.
 fn with_configs(mut s: EngineSettings, kind: ModKind, id: &str, profile_id: &str, game_id: Option<&str>) -> Result<EngineSettings, Error> {
     if !engine_mods::has_live_configs(kind) { return Ok(s); }
-    let d = dirs()?;
-    let profile = kiln_manage::profile::get(&d, profile_id)?;
-    let game = game_id.map(crate::state::game).transpose()?;
-    let active = game.as_ref().map(|g| kiln_manage::profile::read_game_profile(&g.path)).transpose()?.flatten();
-    let game_dir = game.filter(|_| active.as_ref().is_some_and(|p| p.id == profile_id)).map(|g| g.path);
-    s.configs = engine_mods::live_configs(&d, &profile, kind, id, game_dir.as_deref())?;
+    let read = || -> Result<_, Error> {
+        let d = dirs()?;
+        let profile = kiln_manage::profile::get(&d, profile_id)?;
+        let game = game_id.map(crate::state::game).transpose()?;
+        let active = game.as_ref().map(|g| kiln_manage::profile::read_game_profile(&g.path)).transpose()?.flatten();
+        let game_dir = game.filter(|_| active.as_ref().is_some_and(|p| p.id == profile_id)).map(|g| g.path);
+        engine_mods::live_configs(&d, &profile, kind, id, game_dir.as_deref())
+    };
+    match read() {
+        Ok(configs) => s.configs = configs,
+        Err(e) if s.format != "none" => crate::commands::app::launcher_log("engines",
+            &format!("{}:{id}: its config.txt / config.ini are not shown: {}", kind.as_str(), e.message)),
+        Err(e) => return Err(e),
+    }
     Ok(s)
 }
 
