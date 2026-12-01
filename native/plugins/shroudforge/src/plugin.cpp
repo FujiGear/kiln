@@ -23,7 +23,11 @@
 //     1. step aside when ShroudForge's bootstrap already runs in this process (its dbghelp.dll loaded it);
 //     2. decide: the profile (no-mods/invalid: off; an active profile: on when it lists ShroudForge mods; no profile:
 //        on), KILN_SHROUDFORGE=0/1 overrides;
-//     3. pick the runtime (above), LoadLibrary its shroudforge-runtime.dll, copy missing bundled game profiles,
+//     3. pick the runtime (above): first the game build check (profile_gate.h): ShroudForge has a profile for exactly
+//        this exe in the catalogs that runtime reads, or it does not load at all and ShroudForge is "off" for this start
+//        with the reason (kiln.log, shroudforge.json, the kiln.caps row "shroudforge"; the profile's ShroudForge mods
+//        listed as skipped), and the game starts without it. Then LoadLibrary its shroudforge-runtime.dll, copy missing
+//        bundled game profiles,
 //        shroudforge_prepare_startup(<game>) (startup asset mods, DLL Manager), then kfc-runtime.dll:
 //        KfcRuntimeInitialize (native game access; a failure leaves metadata-only mode, as in ShroudForge);
 //   on a client, before the worker: the game window's key records from kiln.ui go to the runtime's host key feed, when
@@ -51,9 +55,11 @@
 #include <vector>
 
 #include "nlohmann/json.hpp"
+#include "services/kiln_caps.h"
 #include "services/kiln_profile.h"
 #include "log_level.h"
 #include "own_skip.h"
+#include "profile_gate.h"
 #include "sf_internal.h"
 #include "startup_pass.h"
 #include "contract.h"
@@ -825,6 +831,76 @@ void skip_profile_off(HMODULE runtime) {
     set_status("profileOff", std::move(rows));
 }
 
+// ---- the game build check (profile_gate.h, 0.2.0-dev.32.8 sf-guard) ----
+// The running exe as ShroudForge identifies it: its file name, the core's SHA-256 of the file (KilnBuildInfo) and the
+// loaded image's PE TimeDateStamp and SizeOfImage. No sha256 from the core (a test host without build_info): unknown.
+profile_gate::Image running_image() {
+    profile_gate::Image image;
+    wchar_t path[32768] = L"";
+    const DWORD n = GetModuleFileNameW(nullptr, path, 32768);
+    if (n && n < 32768) image.target = to_utf8(std::filesystem::path(std::wstring(path, n)).filename().wstring());
+    KilnBuildInfo info{};
+    info.size = sizeof info;
+    KilnResult result = KILN_ERR_INTERNAL;
+    if (g_api->build_info && invoke(g_api->build_info, &result, &info) && result == KILN_OK) {
+        info.exe_sha256[sizeof info.exe_sha256 - 1] = 0;
+        image.sha256 = info.exe_sha256;
+    }
+    const auto base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (base && dos->e_magic == IMAGE_DOS_SIGNATURE) {
+        const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+        if (nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+            image.timestamp = nt->FileHeader.TimeDateStamp;
+            image.size = nt->OptionalHeader.SizeOfImage;
+        }
+    }
+    return image;
+}
+
+// No ShroudForge profile for this exe: ShroudForge is off for this start, with the reason in kiln.log, shroudforge.json
+// (the launcher's ShroudForge card shows mode and reason) and the kiln.caps row "shroudforge"; the profile's entries that
+// need ShroudForge's runtime are listed as skipped. The plugin step runs on_ready again after the early pass: the log
+// lines once per process, the rest is the same both times.
+void profile_off(const profile_gate::Image& image, const std::vector<std::filesystem::path>& catalogs, size_t read) {
+    const std::string reason = profile_gate::off_reason(image);
+    nlohmann::json where = nlohmann::json::array();
+    for (const auto& c : catalogs) where.push_back(to_utf8(c.wstring()));
+    set_status("gameProfile", {{"exact", false}, {"target", image.target}, {"sha256", image.sha256},
+                               {"timestamp", image.timestamp}, {"size", image.size}, {"catalogs", std::move(where)},
+                               {"profilesRead", read}});
+    std::vector<std::string> skipped;
+    const auto* profile = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{KILN_PROFILE_SERVICE, sizeof(KILN_PROFILE_SERVICE) - 1}, 1));
+    if (profile && profile->header.version >= 1 && profile->header.size >= offsetof(KilnProfileApi, json) + sizeof profile->json &&
+        profile->json) {
+        try {
+            const KilnStr js = profile->json();
+            skipped = profile_gate::needs_runtime(nlohmann::json::parse(std::string(js.ptr, js.len)));
+        } catch (...) {
+        }
+    }
+    nlohmann::json rows = nlohmann::json::array();
+    std::string names;
+    for (const auto& id : skipped) {
+        rows.push_back({{"id", id}, {"state", "skipped"}, {"reason", "no ShroudForge profile for this game build"}});
+        names += (names.empty() ? "" : ", ") + id;
+    }
+    set_status("mods", std::move(rows));
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) {
+        logf(KILN_LOG_WARN, "ShroudForge mods are off for this start: %s (%zu profile file(s) read)", reason.c_str(), read);
+        if (!names.empty()) logf(KILN_LOG_WARN, "ShroudForge mods skipped this start (no ShroudForge profile for this game build): %s", names.c_str());
+    }
+    if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION));
+        caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof caps->report && caps->report) {
+        static constexpr char kRow[] = "shroudforge";
+        KilnResult r = KILN_ERR_INTERNAL;
+        invoke(caps->report, &r, g_owner, KilnStr{kRow, sizeof kRow - 1}, static_cast<uint32_t>(KILN_CAP_UNAVAILABLE),
+               static_cast<uint32_t>(KILN_CAP_REASON_POLICY), KilnStr{reason.data(), reason.size()});
+    }
+    finish("off", reason);
+}
+
 bool reserve_writer() {
     HMODULE eml = GetModuleHandleW(L"kiln-eml.dll");
     if (!eml) {
@@ -1006,8 +1082,41 @@ void KILN_CALL on_ready(void*) {
     PrepareStartup prepare = nullptr;
     Candidate* chosen = nullptr;
     std::string last_error;
+    // the game build check (profile_gate.h): each runtime reads ShroudForge's runtime folder, the bundled one Kiln's
+    // bundled profiles/ too (seed_profiles copies them there)
+    const profile_gate::Image image = running_image();
+    const auto runtime_profiles = sf_directory(g_game, "runtime", "shroudforge/runtime") / L"profiles";
+    std::vector<std::filesystem::path> gate_catalogs{runtime_profiles};
+    size_t gate_read = 0, gated = 0;
+    if (!profile_gate::known(image)) {
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true))
+            logf(KILN_LOG_INFO, "Kiln could not identify this game exe (no SHA-256 from the core): ShroudForge's game build "
+                                "check is skipped and ShroudForge starts as before");
+    }
     for (Candidate* c : order) {
         const auto dll = c->dir / L"shroudforge-runtime.dll";
+        if (profile_gate::known(image)) {
+            std::vector<std::filesystem::path> catalogs{runtime_profiles};
+            if (c == &bundled) {
+                catalogs.push_back(c->dir / L"profiles");
+                if (gate_catalogs.size() == 1) gate_catalogs.push_back(c->dir / L"profiles");
+            }
+            const auto verdict = profile_gate::find(catalogs, image);
+            gate_read = std::max(gate_read, verdict.profiles);
+            if (!verdict.exact) {
+                ++gated;
+                static std::atomic<bool> told[2]{};  // bundled, installed: once per process (the plugin step runs this again)
+                if (!told[c == &bundled ? 0 : 1].exchange(true))
+                    logf(KILN_LOG_INFO, "the %s ShroudForge runtime has no profile for this game build (%s %s, %zu profile "
+                                        "file(s) read): it is not loaded",
+                         c->name.c_str(), image.target.c_str(), image.sha256.substr(0, 8).c_str(), verdict.profiles);
+                continue;
+            }
+            set_status("gameProfile", {{"exact", true}, {"id", verdict.profile_id}, {"file", to_utf8(verdict.file.wstring())}});
+            logf(KILN_LOG_INFO, "ShroudForge profile for this game build: %s (%s)", verdict.profile_id.c_str(),
+                 to_utf8(verdict.file.wstring()).c_str());
+        }
         if (!supported_version(c->version) || !safe_path(c->dir / L"kfc-runtime.dll", c->dir)) {
             last_error = c->name + " runtime has an unsupported/missing version or unsafe DLL path";
             logf(KILN_LOG_WARN, "%s", last_error.c_str());
@@ -1051,6 +1160,7 @@ void KILN_CALL on_ready(void*) {
         chosen = c;
         break;
     }
+    if (!chosen && gated == order.size() && gated) return profile_off(image, gate_catalogs, gate_read);
     if (!chosen) {
         logf(KILN_LOG_ERROR, "no usable ShroudForge runtime (%s): ShroudForge mods do not run, Kiln runs on", last_error.c_str());
         return finish("failed", last_error);
