@@ -7,6 +7,7 @@ import { useEffect, useMemo } from "react";
 import * as api from "../api/commands";
 import type { GameInstall, ModSet, Profile, ProfileMod } from "../api/commands";
 import { qk, useActiveProfile, useGameStatus, useLaunchState, useLibrary, useProfiles } from "../api/hooks";
+import { onProfileSwitch } from "../api/oneActivation";
 import { engineStatusKey } from "../components/EngineStatus";
 import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
@@ -24,6 +25,8 @@ export const isDefaultProfile = (p: { id: string; name: string } | null | undefi
  *  them as they are. A copy the queue did not save itself (another window, a refetch with news) or a failed save ends
  *  the Undo; so does another profile being loaded, and the backend's copy is read before it writes. */
 export interface BulkUndo {
+  /** The game whose list made it (null: none). */
+  gameId: string | null;
   profileId: string;
   profileName: string;
   created: string;
@@ -31,7 +34,7 @@ export interface BulkUndo {
   /** The action's own edit (not a touch). */
   edit: Edit;
   touched: Set<string>;
-  /** Why the Undo cannot run any more (a failed save, a change from elsewhere, done already). */
+  /** Why the Undo cannot run any more (a failed save, a change from elsewhere, another profile loaded, done already). */
   over: string | null;
 }
 const undos = new Set<BulkUndo>();
@@ -40,8 +43,17 @@ watchProfileEdits({
     for (const rec of undos) if (!rec.over && rec.profileId === profileId && edit !== rec.edit) changed.forEach((k) => rec.touched.add(k));
   },
   onOutside: (profileId) => {
-    for (const rec of undos) if (!rec.over && rec.profileId === profileId) { rec.over = `${rec.profileName} changed elsewhere since`; undos.delete(rec); }
+    for (const rec of undos) if (!rec.over && rec.profileId === profileId) { rec.over = t("shell.useMods.changedElsewhere", { name: rec.profileName }); undos.delete(rec); }
   },
+});
+// Another profile loaded in the game ends its Undo, list open or not, also when the first profile is loaded again
+// before the Undo is pressed (and while the Undo waits for a save). The same profile's activation keeps it.
+onProfileSwitch((gameId, profileId) => {
+  for (const rec of undos) {
+    if (rec.over || rec.gameId !== gameId || (profileId !== undefined && rec.profileId === profileId)) continue;
+    rec.over = t("shell.useMods.notLoadedNow", { name: rec.profileName });
+    undos.delete(rec);
+  }
 });
 
 export type UndoResult = { ok: true; kept: number } | { ok: false; why: string };
@@ -106,7 +118,7 @@ export function useMods(game: GameInstall | null) {
     const at = new Date().toISOString();
     const change: Edit = (p) => { keepModSet(p, what, at); applyBulk(p, plan.change); };
     edit.update(change);
-    const rec: BulkUndo = { profileId: profile.id, profileName: profile.name, created: profile.created, changes: plan.change, edit: change, touched: new Set(), over: null };
+    const rec: BulkUndo = { gameId, profileId: profile.id, profileName: profile.name, created: profile.created, changes: plan.change, edit: change, touched: new Set(), over: null };
     undos.add(rec);
     return rec;
   };
@@ -131,7 +143,8 @@ export function useMods(game: GameInstall | null) {
     if (rec.over) return no(rec.over);
     if (pid !== rec.profileId || !profile) return no(t("shell.useMods.notLoadedNow", { name: rec.profileName }));
     if (!profileQueueState(rec.profileId).idle || edit.saving) {
-      if (!(await edit.flush())) return no(rec.over ?? t("shell.useMods.saveFailed"));
+      // a failed save also ends the record as "changed elsewhere" (the queue's onOutside): say what happened
+      if (!(await edit.flush())) return no(t("shell.useMods.saveFailed"));
     }
     if (rec.over) return no(rec.over);
     let disk: Profile;

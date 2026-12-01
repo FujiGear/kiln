@@ -158,18 +158,19 @@ text is about Kiln's own kind it says "Kiln mods".
   list) are only in the More menu, never a single click beside another action (HadToRegister 12-01: "All off (35)"
   wrapped right above "Add mods" and one misclick switched every mod off). They switch every row shown whose own switch
   would change, N of them, as one profile save; game-folder rows have no switch and are left out (the item's title and
-  the toast say how many and why). The Undo shows at once, right under the bar ("Switched 35 mods off · Undo ·
-  Dismiss") and in a toast, for 20 s or until the next bulk switch; it puts back what the switch changed, leaving every
+  the strip below say how many and why). The Undo shows at once, right under the bar and only there, no toast
+  (HadToRegister 12-01: "Switched 35 mods off · Undo · OK", with what it left out), for 20 s or until the next bulk switch; it puts back what the switch changed, leaving every
   mod changed since on any page (`bulkPlan`, `applyBulk`, `revertBulk` in `shell/mods.ts`; the record in
   `shell/useMods.ts`, fed by the shared save queue's watchers in `pages/profiles/useProfileEdit.ts`). The Undo runs on
   the list as it is when pressed; it waits for a save still running (the switch's own), then says it cannot when
   another profile is loaded, that save failed, or the profile changed elsewhere (the backend's generation is read first).
+  Another profile loaded in the game ends the Undo (`onProfileSwitch`), even when the first one is loaded again in time.
   Every bulk switch (All on, All off, the selection's Switch on / off, a restore) also keeps the profile's on/off set
   from right before it in the profile (`modSets` in `meta.json`, the newest five, `keepModSet`), in the same save; the
   More menu offers the newest three as "Restore the mod set from before “All off (35)” at 4:47 pm", after another bulk
   switch and after a restart. A restore switches every listed mod as the set had it (on when it was on, off otherwise:
   a mod listed only since stays listed, off, with its version and settings); a mod that was on and is no longer listed
-  cannot come back, and the toast counts it (`restorePlan`). A restore is a bulk switch too, with its own Undo and set.
+  cannot come back, and the strip counts it (`restorePlan`). A restore is a bulk switch too, with its own Undo and set.
   With no mod at all the list says how to add one. The list scrolls inside the page.
 - **Several mods at once** (`shell/selection.ts`): a box at the start of every row (seen on hover and focus, always
   once a row is selected); Shift+click selects the run from the last clicked row, Ctrl+A every row shown (the filter and

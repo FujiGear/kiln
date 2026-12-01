@@ -6,17 +6,18 @@
 // All on and All off live only in that menu (HadToRegister 12-01: "All off (35)" wrapped right above "Add mods" and one
 // misclick switched every mod off), with "Restore the mod set from before …" for the profile's last bulk switches
 // (shell/mods.ts keepModSet). The links never wrap one by one: what does not fit goes into the menu, Add mods never.
-// A bulk switch's Undo shows at once under the bar (and in a toast). It scrolls inside the page.
+// A bulk switch's Undo shows at once under the bar, and only there (HadToRegister 12-01). It scrolls inside the page.
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MoreHorizontal } from "lucide-react";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { AddReport, GameInstall, ModKind, ModSet } from "../../api/commands";
 import { qk, useNexusEnabled } from "../../api/hooks";
+import { onProfileSwitch } from "../../api/oneActivation";
 import { KIND_NAME, KIND_SHORT, KIND_TONE, SETTINGS_KINDS } from "../../api/kinds";
 import { EngineSettingsModal } from "../../components/EngineSettings";
 import { FolderNotesButton } from "../../components/FolderNotes";
@@ -43,8 +44,8 @@ import { formatLocale, useT } from "../../i18n";
 const FILTER_FROM = 6;
 
 type Mods = ReturnType<typeof useMods>;
-/** How long the toast with a bulk action's Undo stays: longer than a plain toast's 8 s, since a player may first look
- *  at what changed (another page, the game folder notes) before deciding to undo many switches. */
+/** How long a bulk action's Undo stays under the bar: longer than a plain toast's 8 s, since a player may first look at
+ *  what changed (another page, the game folder notes) before deciding to undo many switches. */
 const BULK_UNDO_MS = 20_000;
 /** The mounted list (one at a time): what a bulk action's Undo acts through. */
 let liveList: { mods: Mods } | null = null;
@@ -52,8 +53,9 @@ let liveList: { mods: Mods } | null = null;
 const RESTORE_SHOWN = 3;
 
 /** The last bulk switch, for the Undo under the bar: kept outside the list (like the selection), so the list shown
- *  again within its time (back from another page, a start's bar) has it too. Its toast has the same Undo. */
-interface LastBulk { rec: BulkUndo; text: string; toast: number }
+ *  again within its time (back from another page, a start's bar) has it too. No toast: the strip is the one place it
+ *  says what the switch did (and what it left out) and offers its Undo (HadToRegister 12-01). */
+interface LastBulk { rec: BulkUndo; text: string; detail?: string }
 let lastBulk: LastBulk | null = null;
 const lastBulkSubs = new Set<() => void>();
 function setLastBulk(next: LastBulk | null) {
@@ -61,9 +63,14 @@ function setLastBulk(next: LastBulk | null) {
   lastBulkSubs.forEach((f) => f());
 }
 const subscribeLastBulk = (f: () => void) => { lastBulkSubs.add(f); return () => { lastBulkSubs.delete(f); }; };
-/** Undo of a bulk switch, from the toast or from under the bar: both go, and the list as it is now undoes it. */
+// another profile loaded in its game: the Undo under the bar goes (shell/useMods.ts ends the record too), also when the
+// first profile is loaded again within its time
+onProfileSwitch((gameId, profileId) => {
+  if (lastBulk && lastBulk.rec.gameId === gameId && (profileId === undefined || lastBulk.rec.profileId !== profileId)) setLastBulk(null);
+});
+/** Undo of a bulk switch, from under the bar: the strip goes, and the list as it is now undoes it. */
 async function undoBulk(rec: BulkUndo, t: ReturnType<typeof useT>) {
-  if (lastBulk?.rec === rec) { toast.dismiss(lastBulk.toast); setLastBulk(null); }
+  if (lastBulk?.rec === rec) setLastBulk(null);
   const res = liveList ? await liveList.mods.undoAll(rec) : { ok: false as const, why: t("mods.list.listNotOpen") };
   if (!res.ok) toast.info(t("mods.list.cantUndo"), t("mods.list.cantUndoDetail", { why: `${res.why[0].toUpperCase()}${res.why.slice(1)}` }));
   else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
@@ -77,19 +84,13 @@ const BAR_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
 /** How many of `links` (KEEP_ORDER) fit beside the bar's other actions: the actions group shows them on its line, never
  *  wrapped one by one, and the rest go into the More menu. `acts`: the group (its children are what it shows); `measure`:
  *  every link, hidden, by name (data-link), for the width of the next one to come back. Checked after every render and
- *  when the bar's width changes. */
+ *  when the bar's width changes; a resize that changes nothing renders nothing (only a changed count does). */
 function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[]): number {
   const [fit, setFit] = useState(links.length);
-  const [, redo] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    const el = bar.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => redo());
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [bar]);
   const n = Math.min(fit, links.length);
-  useLayoutEffect(() => {
+  // one step (a link fewer or one more) from the count this render shows; the next render takes the next step
+  const step = useRef(() => {});
+  step.current = () => {
     const b = bar.current, a = acts.current, m = measure.current;
     if (!b || !a || !m) return;
     const style = getComputedStyle(a);
@@ -104,7 +105,22 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
       // the group on a line of its own when it has to: the whole bar's width is its room
       if (next && used + gap + next.getBoundingClientRect().width <= line - 0.5) setFit(n + 1);
     }
-  });
+  };
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // the width only: the bar's own height changes when its groups wrap, which a step just did
+    let width = -1;
+    const watch = new ResizeObserver((seen) => {
+      const w = seen[seen.length - 1]?.contentRect.width ?? -1;
+      if (w === width) return;
+      width = w;
+      step.current();
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [bar]);
+  useLayoutEffect(() => step.current());
   return n;
 }
 
@@ -165,7 +181,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const check = useRemoveCheck(rm, pid);
 
   useEffect(() => { setText(params.get("filter") ?? ""); }, [params]);
-  // All on / All off: the rows shown now (the filter narrows them), one save, Undo in the toast
+  // All on / All off: the rows shown now (the filter narrows them), one save, Undo under the bar
   const filtered = shown.length !== mods.rows.length;
   const planOn = bulkPlan(shown, true);
   const planOff = bulkPlan(shown, false);
@@ -189,11 +205,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     liveList = me;
     return () => { if (liveList === me) liveList = null; };
   }, []);
-  /** A bulk switch done: its Undo at once, under the bar and in a toast, for BULK_UNDO_MS or until the next one. */
+  /** A bulk switch done: what it did and its Undo at once, under the bar, for BULK_UNDO_MS or until the next one. */
   const offerUndo = (undo: BulkUndo, text: string, detail?: string) => {
-    if (lastBulk) toast.dismiss(lastBulk.toast);
-    const id = toast.ok(text, detail, { actions: [{ label: t("common.undo"), onClick: () => void undoBulk(undo, t) }], ms: BULK_UNDO_MS });
-    const mine: LastBulk = { rec: undo, text, toast: id };
+    const mine: LastBulk = { rec: undo, text, detail };
     setLastBulk(mine);
     setTimeout(() => { if (lastBulk === mine) setLastBulk(null); }, BULK_UNDO_MS);
   };
@@ -215,7 +229,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     offerUndo(r.undo, t("mods.list.restored", { count: r.plan.change.length }), gone);
   };
   const bulk = useSyncExternalStore(subscribeLastBulk, () => lastBulk);
-  const undoHere = bulk && pid && bulk.rec.profileId === pid && !bulk.rec.over ? bulk : null;
+  const undoHere = bulk && pid && bulk.rec.gameId === game.id && bulk.rec.profileId === pid && !bulk.rec.over ? bulk : null;
 
   // ---- the selection (shell/selection.ts): one loaded profile's in one game, kept outside the list, so a hidden list
   // (a start's bar) gets it back; another profile loaded meanwhile (or one made again under the same id) has none ----
@@ -419,8 +433,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       {undoHere && (
         <div className="k-mods-undo" role="status">
           <span className="k-mods-undo-text">{undoHere.text}</span>
+          {undoHere.detail && <span className="k-hint">{undoHere.detail}</span>}
           <button type="button" className="k-link" onClick={() => void undoBulk(undoHere.rec, t)}>{t("common.undo")}</button>
-          <button type="button" className="k-link k-mods-undo-close" onClick={() => { toast.dismiss(undoHere.toast); setLastBulk(null); }}>{t("common.dismiss")}</button>
+          <button type="button" className="k-link k-mods-undo-close" onClick={() => setLastBulk(null)}>{t("common.ok")}</button>
         </div>
       )}
       <Modal open={!!replaceConfirm} title={t("mods.list.replaceDllConfirm")} onClose={() => setReplaceConfirm(null)}
