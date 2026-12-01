@@ -74,7 +74,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.item_use` @312 `0.2.13` — since 0.2.0-dev.30.3 (mod API 0.2.13): an item used from a player's slot, check header.size (a table...
 
 ## services/kiln_action_speed.h — service `kiln.combat.speed`
-### KilnActionSpeedApi — 64 bytes
+### KilnActionSpeedApi — 72 bytes
 - kiln_action_speed.h `KilnActionSpeedApi.set_rates` @8 `0.2.28` — Replaces the whole table: defaults (KILN_ACTION_KINDS rates for every player) and 'count' per-player sets...
 - kiln_action_speed.h `KilnActionSpeedApi.status` @16 `0.2.28`
 - kiln_action_speed.h `KilnActionSpeedApi.item_kinds` @24 `0.2.28` — The classified items of this process (kiln.items' catalog; KILN_ERR_UNAVAILABLE until it is read, as on a...
@@ -82,6 +82,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_action_speed.h `KilnActionSpeedApi.set_class_rates` @40 `upcoming` — weapon classes: appended since 0.2.0-dev.32.9 (version stays 1).
 - kiln_action_speed.h `KilnActionSpeedApi.weapon_classes` @48 `upcoming` — The game's weapon classes known here (read from the game's data, or a guest's from the server): *count =...
 - kiln_action_speed.h `KilnActionSpeedApi.set_weapon_classes` @56 `upcoming` — A guest: the server's classes (count \<= KILN_ACTION_CLASSES; ids 1..32, each once).
+- kiln_action_speed.h `KilnActionSpeedApi.combo_speed` @64 `upcoming` — the game's own combo speed: appended since 0.2.0-dev.32.9 (version stays 1).
 
 ## services/kiln_assets.h — service `kiln.assets`
 ### KilnAssetsApi — 296 bytes

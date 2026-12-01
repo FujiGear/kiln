@@ -48,6 +48,8 @@ internal static partial class KilnApis
         "M:Kiln.ActionSpeed.ClearCategory(Kiln.EntityId,Kiln.WeaponCategory)", // ActionSpeed.ClearCategory(EntityId, WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
         "M:Kiln.ActionSpeed.ClearCategoryDefault(Kiln.WeaponCategory)", // ActionSpeed.ClearCategoryDefault(WeaponCategory): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
         "M:Kiln.ActionSpeed.ClearDefault(Kiln.ActionKind)", // ActionSpeed.ClearDefault(ActionKind): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
+        "M:Kiln.ActionSpeed.GameComboSpeedOf(Kiln.EntityId,Kiln.ItemId)", // ActionSpeed.GameComboSpeedOf(EntityId, ItemId): via ActionSpeedCombo.Of(EntityId, ItemId)
+        "M:Kiln.ActionSpeed.GameComboSpeedWith(Kiln.ItemId,System.Collections.Generic.IEnumerable{System.UInt32})", // ActionSpeed.GameComboSpeedWith(ItemId, IEnumerable<uint>): via ActionSpeedCombo.With(ItemId, IEnumerable<uint>)
         "M:Kiln.ActionSpeed.Set(Kiln.EntityId,Kiln.ActionKind,System.Double)", // ActionSpeed.Set(EntityId, ActionKind, double): via ActionSpeedState.Write(string, ActionKind, EntityId?, double?)
         "M:Kiln.ActionSpeed.SetCategory(Kiln.EntityId,Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategory(EntityId, WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)
         "M:Kiln.ActionSpeed.SetCategoryDefault(Kiln.WeaponCategory,System.Double)", // ActionSpeed.SetCategoryDefault(WeaponCategory, double): via ActionSpeedState.WriteClass(string, WeaponCategory, EntityId?, double?)

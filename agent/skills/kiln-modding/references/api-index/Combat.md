@@ -8,6 +8,8 @@
 - `static ClearCategory(EntityId player, WeaponCategory category) -> void` `upcoming` — Removes this mod's value for one player and weapon class (its default of that class applies again).
 - `static ClearCategoryDefault(WeaponCategory category) -> void` `upcoming` — Removes this mod's default for one weapon class.
 - `static ClearDefault(ActionKind kind) -> void` — Removes this mod's default for `kind`.
+- `static GameComboSpeedOf(EntityId player, ItemId weapon) -> GameComboSpeed?` `upcoming` — How much the player's unlocked skill nodes speed up `weapon`'s light-attack combo in the game's own data (Heavy...
+- `static GameComboSpeedWith(ItemId weapon, IEnumerable<uint> skillNodes) -> GameComboSpeed?` `upcoming` — The same for any set of skill nodes (skill node ids, unlocked or not): what those nodes would do to the weapon's combo.
 - `static Get(EntityId player, ActionKind kind) -> double` — The effective multiplier: every mod's value multiplied, clamped to [`ActionSpeed.Min`, `ActionSpeed.Max`].
 - `static GetCategory(EntityId player, WeaponCategory category) -> double` `upcoming` — The effective multiplier of one weapon class for a player: every mod's value multiplied, clamped.
 - `static GetEffective(EntityId player, ActionKind kind, WeaponCategory category) -> double` `upcoming` — The multiplier an action of `kind` with an item of `category` runs at: the kind's effective multiplier times the...
@@ -237,6 +239,16 @@ enum: Game, Kiln, Other
 
 ## GameAttribute — The attribute pairs `Attributes` handles: a current value with a minimum and a maximum that the game computes (level, gear, buffs).
 enum: Health, Stamina, Mana, BodyHeat, Oxygen
+
+## GameComboSpeed `upcoming` — How much skill nodes speed up a weapon's light-attack combo in the game's own data (`ActionSpeed.GameComboSpeedOf`, `ActionSpeed.GameComboSpeedWith`).
+- `GameComboSpeed(double Factor, int Links, int DefaultLinks, TimeSpan DefaultCombo, TimeSpan Combo, IReadOnlyList<uint> SkillNodes)`
+- `Combo { get; init; } -> TimeSpan` — The same with the nodes.
+- `DefaultCombo { get; init; } -> TimeSpan` — The default combo's hand-over times added up (the game's sequence time).
+- `DefaultLinks { get; init; } -> int` — The combo's swings without any node.
+- `Factor { get; init; } -> double` — The default time per attack over the time per attack with the nodes: 1 when none of them shortens the combo.
+- `Links { get; init; } -> int` — The combo's swings with the nodes (until a swing repeats).
+- `SkillNames { get; } -> IReadOnlyList<string>` — The names players see for `GameComboSpeed.SkillNodes`, in the same order (never null).
+- `SkillNodes { get; init; } -> IReadOnlyList<uint>` — The nodes whose earlier hand-over the combo took, each once (skill node ids).
 
 ## HealCause — What healed an entity (`EntityHealEvent.Cause`).
 enum: Hit, Kiln, Regeneration, Attribute
