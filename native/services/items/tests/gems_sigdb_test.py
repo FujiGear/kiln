@@ -104,7 +104,7 @@ def build(name, image, side, expect, catalog):
               f'{name}: the three payments are three calls of gems/PayMaterial ({pay_fn:#x})')
     else:
         helper = found['gems/PayLines']['rva']
-        pay = found['rules/InventoryPay']['rva']
+        pay = expect['inventory_pay']  # rules.json's rules/InventoryPay (this file does not capture it)
         check(len(set(pays)) == 1 and call_target(image, pays[0]) == pay and helper < pays[0] < helper + 0xC4,
               f'{name}: the three payments are the helper ({helper:#x})\'s one call of rules/InventoryPay ({pay:#x})')
         for cost in ('gems/SlotCostCall', 'gems/UnslotCostCall'):
@@ -158,10 +158,10 @@ def main():
         catalog = args.catalog or programs / 'server' / f'{SERVER_NEW}.json'
         build('server 27054986', Image(new), 'server', {
             'symbols': {'gems/GemAction': 0x1474a0, 'gems/PaySlot': 0x1493ec, 'gems/PayUnslot': 0x1493ec,
-                        'gems/PayUpgrade': 0x1493ec, 'gems/PayLines': 0x149360, 'rules/InventoryPay': 0x19d000,
+                        'gems/PayUpgrade': 0x1493ec, 'gems/PayLines': 0x149360,
                         'gems/SlotCostCall': 0x147d22, 'gems/UnslotCostCall': 0x147c29, 'gems/UpgradeCostCall': 0x147ad3,
                         'gems/RecycleYieldCall': 0x1479a0, 'gems/RecycleGive': 0x147a12, 'gems/UnslotMoveCall': 0x147c96},
-            'iter': 0x100, 'forge': 0xa8, 'kind': 'lines'}, catalog)
+            'iter': 0x100, 'forge': 0xa8, 'kind': 'lines', 'inventory_pay': 0x19d000}, catalog)
     else:
         print('SKIP server 27054986: supply --server-new with a static copy of d6037fd6')
     print(f'PASSED: {checks} checks')

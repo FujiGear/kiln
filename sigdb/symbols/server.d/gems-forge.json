@@ -59,7 +59,7 @@
       ]
     },
     "gems/PaySlot": {
-      "comment": "gems.payers (0.2.0-dev.29.15): the Slot branch's payment call, the game's removeItems wrapper (out = rcx, tx = rdx, owner = r8d: the player, item = r9d: the material, count = [rsp+0x20]); followed by the 'must leave 0 missing' test and the load of the request's source slot. Server 26430253 0x14544b, client 26430625 0x386142. Kiln's mid hook there moves the payment to other payers while a code action with a route runs. Server 27054986 (the second strategy): every branch pays through one helper (gems/PayLines 0x149360: out, iterator, tx, item, count), which pays a one-line list through rules/InventoryPay(tx = rcx, {lines, 1} = rdx, owner = r8d: the player, 1 = r9d, no item override = [rsp+0x20]); the line is the 24-byte {.., item +0x10, count +0x14} at rsp+0x40, which the literal stores pin. gems/PaySlot, PayUnslot and PayUpgrade all name that one call there (0x1493ec); kiln-items tells the two shapes apart by the call's target",
+      "comment": "gems.payers (0.2.0-dev.29.15): the Slot branch's payment call, the game's removeItems wrapper (out = rcx, tx = rdx, owner = r8d: the player, item = r9d: the material, count = [rsp+0x20]); followed by the 'must leave 0 missing' test and the load of the request's source slot. Server 26430253 0x14544b, client 26430625 0x386142. Kiln's mid hook there moves the payment to other payers while a code action with a route runs. Server 27054986 (the second strategy): every branch pays through one helper (gems/PayLines 0x149360: out, iterator, tx, item, count), which pays a one-line list through rules/InventoryPay(tx = rcx, {lines, 1} = rdx, owner = r8d: the player, 1 = r9d, no item override = [rsp+0x20]); the line is the 24-byte {.., item +0x10, count +0x14} at rsp+0x40, which the literal stores pin. gems/PaySlot, PayUnslot and PayUpgrade all name that one call there (0x1493ec); kiln-items tells the two shapes apart by the call's target (rules/InventoryPay, rules.json's: not captured here, so the name stays rules')",
       "find": [
         {
           "scope": {
@@ -70,7 +70,7 @@
           "offset": 19
         },
         {
-          "pattern": "44 89 4C 24 50 89 44 24 54 E8 ?? ?? ?? ?? 48 8D 4C 24 40 48 C7 44 24 38 01 00 00 00 48 89 4C 24 30 48 8D 54 24 30 48 8B CE 48 89 7C 24 20 44 8B 00 41 B9 01 00 00 00 E8 {rules/InventoryPay:rel32} 89 7B 04 85 C0 74 ?? C6 03 16",
+          "pattern": "44 89 4C 24 50 89 44 24 54 E8 ?? ?? ?? ?? 48 8D 4C 24 40 48 C7 44 24 38 01 00 00 00 48 89 4C 24 30 48 8D 54 24 30 48 8B CE 48 89 7C 24 20 44 8B 00 41 B9 01 00 00 00 E8 ?? ?? ?? ?? 89 7B 04 85 C0 74 ?? C6 03 16",
           "offset": 55
         }
       ]
@@ -87,7 +87,7 @@
           "offset": 19
         },
         {
-          "pattern": "44 89 4C 24 50 89 44 24 54 E8 ?? ?? ?? ?? 48 8D 4C 24 40 48 C7 44 24 38 01 00 00 00 48 89 4C 24 30 48 8D 54 24 30 48 8B CE 48 89 7C 24 20 44 8B 00 41 B9 01 00 00 00 E8 {rules/InventoryPay:rel32} 89 7B 04 85 C0 74 ?? C6 03 16",
+          "pattern": "44 89 4C 24 50 89 44 24 54 E8 ?? ?? ?? ?? 48 8D 4C 24 40 48 C7 44 24 38 01 00 00 00 48 89 4C 24 30 48 8D 54 24 30 48 8B CE 48 89 7C 24 20 44 8B 00 41 B9 01 00 00 00 E8 ?? ?? ?? ?? 89 7B 04 85 C0 74 ?? C6 03 16",
           "offset": 55
         }
       ]
@@ -104,7 +104,7 @@
           "offset": 20
         },
         {
-          "pattern": "44 89 4C 24 50 89 44 24 54 E8 ?? ?? ?? ?? 48 8D 4C 24 40 48 C7 44 24 38 01 00 00 00 48 89 4C 24 30 48 8D 54 24 30 48 8B CE 48 89 7C 24 20 44 8B 00 41 B9 01 00 00 00 E8 {rules/InventoryPay:rel32} 89 7B 04 85 C0 74 ?? C6 03 16",
+          "pattern": "44 89 4C 24 50 89 44 24 54 E8 ?? ?? ?? ?? 48 8D 4C 24 40 48 C7 44 24 38 01 00 00 00 48 89 4C 24 30 48 8D 54 24 30 48 8B CE 48 89 7C 24 20 44 8B 00 41 B9 01 00 00 00 E8 ?? ?? ?? ?? 89 7B 04 85 C0 74 ?? C6 03 16",
           "offset": 55
         }
       ]
