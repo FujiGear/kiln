@@ -97,6 +97,24 @@ public sealed class BaseStockListsTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_send_retries_at_the_refresh_interval_not_every_tick()
+    {
+        BaseStockNet.ListsHook = () => (StationsNative.Ok, new[] { Chest }, Array.Empty<Guid>());
+        BaseStockNet.PeersHook = () => new[] { new EntityId(5) };
+        var attempts = 0;
+        BaseStockNet.SendHook = (_, _) => { attempts++; return false; };
+        BaseStockNet.Pump(100);
+        Assert.Equal(1, attempts);
+        for (ulong step = 101; step < 130; step++) BaseStockNet.Pump(step);
+        Assert.Equal(1, attempts);
+        BaseStockNet.Pump(130);
+        Assert.Equal(2, attempts);
+        BaseStockNet.Joined(new EntityId(5));  // a new login is not held behind the old client's retry
+        BaseStockNet.Pump(131);
+        Assert.Equal(3, attempts);
+    }
+
+    [Fact]
     public void The_client_hands_the_lists_to_kiln_items_only_from_a_Kiln_server_and_never_when_hosting()
     {
         var applied = new List<(Guid[] Add, Guid[] Remove)>();

@@ -62,6 +62,7 @@ internal static class BaseStockNet
 
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, string?> Sent = [];  // player -> the key of the last lists that went out
+    private static readonly Dictionary<uint, (string Key, ulong Step)> Tried = [];  // throttle retries of the same lists
     private static NetChannel? _channel;
     private static IDisposable? _tick;
     private static bool _attached, _playersWatched;
@@ -137,13 +138,21 @@ internal static class BaseStockNet
     /// <summary>A player left: the next login in the slot is another client.</summary>
     internal static void Gone(EntityId player)
     {
-        lock (Gate) Sent.Remove(player.Value);
+        lock (Gate)
+        {
+            Sent.Remove(player.Value);
+            Tried.Remove(player.Value);
+        }
     }
 
     /// <summary>Someone joined into the slot: sent the lists as they are at the next tick.</summary>
     internal static void Joined(EntityId player)
     {
-        lock (Gate) Sent.Remove(player.Value);
+        lock (Gate)
+        {
+            Sent.Remove(player.Value);
+            Tried.Remove(player.Value);
+        }
     }
 
     internal static string Key(BaseStockLists m)
@@ -197,6 +206,9 @@ internal static class BaseStockNet
             {
                 // a client never sent anything holds the game's own lists: empty lists need no message
                 if (Sent.TryGetValue(player.Value, out var last) ? last == key : key == Key(None)) continue;
+                if (Tried.TryGetValue(player.Value, out var tried) && tried.Key == key && step >= tried.Step &&
+                    step - tried.Step < RefreshSteps) continue;
+                Tried[player.Value] = (key, step);
             }
             var ok = Deliver(player, m);
             lock (Gate) Sent[player.Value] = ok ? key : null;
@@ -263,6 +275,7 @@ internal static class BaseStockNet
         lock (Gate)
         {
             Sent.Clear();
+            Tried.Clear();
             _tick?.Dispose();
             _tick = null;
             _lastStep = 0;
