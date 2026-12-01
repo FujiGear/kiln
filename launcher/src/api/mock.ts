@@ -1034,7 +1034,7 @@ const kilnJson: Record<string, MockFile> = {};
 function kilnFile(gameId: string): MockFile {
   gameOf(gameId);
   return (kilnJson[gameId] ??= {
-    text: '{\n  "policy": "verified-only",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n',
+    text: '{\n  "policy": "ask",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n',
     values: { policy: "ask", clr: true, plugins: true, log_level: "info" }, schema: kilnJsonSnapshot as unknown as SchemaSnapshot,
     mod: "kiln", kind: "other", modified: "2026-11-03T23:00:00Z",
   });
@@ -1183,7 +1183,7 @@ const nativeStates = new Map<string, NativeUserState>();
 
 const KILN_LOG = [
   "[I] [kiln] Kiln 0.2.0-dev starting (client, proxy abi 2)",
-  "[I] [kiln] config: policy=verified-only clr=1 plugins=1 native.policy=always",
+  "[I] [kiln] config: policy=ask clr=1 plugins=1 native.policy=always",
   "[I] [kiln] build ce6fdba6…: verified (svn 1285611)",
   "[I] [kiln.profile] profile ember-run gen 7: 4 kiln, 3 native, 1 emf",
   "[I] [native] early: creative-mode 1.3.0 loaded (3.1 ms)",
