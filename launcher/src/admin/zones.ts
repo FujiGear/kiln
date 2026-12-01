@@ -5,7 +5,9 @@ import type { Json } from "../api/shared";
 import { t } from "../i18n";
 import type { ZoneExtra, ZoneShown } from "./api/protect-admin";
 import { steamIdError } from "./common";
-import type { Zone } from "./types";
+import { boxText, okSize, type BoxSize } from "./map/zonebox";
+import type { MapBox } from "./map/altars";
+import type { GameplayStatus, Zone } from "./types";
 
 export const ACTIONS = ["build", "break", "terraform", "interact", "loot", "craft", "spawn"] as const;
 /** Since 0.2.0-dev.31.33 (Kilnwarden only): item moves into and out of containers, and Flame Altar actions. */
@@ -63,11 +65,42 @@ export interface ZoneForm {
   heal?: number | null;
   /** Kilnwarden only, where the server lists the "calm" zone effect: enemies leave the players inside alone */
   calm?: boolean;
+  /** the zone's shape (0.2.0-dev.32.3): a sphere (centre and radius) or an axis-aligned box (centre and `size`). Only
+   *  Kilnwarden's form changes it, where the server lists "box" in gameplay_status.zoneShapes; a box opened in the Kiln
+   *  Launcher's form keeps its shape and size (no radius is sent for it). Absent: a sphere */
+  shape?: "sphere" | "box";
+  /** a box's sides (full lengths in metres, 1 to 4000 each: x east-west, y the height, z north-south). Kept while the
+   *  form switches to a sphere and back, as the radius is kept while it is a box */
+  size?: BoxSize | null;
 }
 export const blankZone = (): ZoneForm => ({ name: "", x: "", y: "", z: "", radius: "30", deny: [...DEFAULT_DENY], owners: [], allowAdmins: true, editing: false });
 
 /** A zone as zones_list shows it on Kilnwarden (Kiln.Admin's zone with its 0.2.0-dev.31.33 and dev.32 fields). */
 export type ZoneRow = Zone & ZoneExtra & ZoneShown;
+
+/** The zone shapes the server takes (gameplay_status.zoneShapes, 0.2.0-dev.32.3): ["sphere", "box"], or none on an
+ *  older Kiln.Admin (its zones are spheres, and a box tile is not offered). */
+export function zoneShapesOf(g: GameplayStatus | null | undefined): string[] {
+  return (g?.zoneShapes ?? []).filter((s) => s === "sphere" || s === "box");
+}
+
+/** A zone's box on the map's floor: a box of its own around its centre by its size (Kiln.Admin's rule: centre and Size
+ *  win over the corners), a base's box (zones_list's min and max); null for a sphere. */
+export function zoneBoxOf(z: Pick<ZoneRow, "pos" | "shape" | "size" | "min" | "max" | "base">): MapBox | null {
+  if (z.shape !== "box") return null;
+  if (!z.base && okSize(z.size) && z.pos) return { min: { x: z.pos.x - z.size.x / 2, z: z.pos.z - z.size.z / 2 }, max: { x: z.pos.x + z.size.x / 2, z: z.pos.z + z.size.z / 2 } };
+  if (z.min && z.max) return { min: { x: Math.min(z.min.x, z.max.x), z: Math.min(z.min.z, z.max.z) }, max: { x: Math.max(z.min.x, z.max.x), z: Math.max(z.min.z, z.max.z) } };
+  if (okSize(z.size) && z.pos) return { min: { x: z.pos.x - z.size.x / 2, z: z.pos.z - z.size.z / 2 }, max: { x: z.pos.x + z.size.x / 2, z: z.pos.z + z.size.z / 2 } };
+  return null;
+}
+
+/** A zone's size in words: a box per side ("24 × 40 m, 30 m high"), a sphere its radius ("30 m"), a base zone that it
+ *  follows its base. */
+export function zoneSizeText(z: Pick<ZoneRow, "radius" | "base" | "shape" | "size">): string {
+  if (z.base) return t("admin.zones.fx.followsBase");
+  if (z.shape === "box" && okSize(z.size)) return boxText(z.size);
+  return t("admin.map.metres", { n: Math.round(z.radius) });
+}
 
 /** What the safe zone preset heals: percent of a player's maximum health every 2 s. */
 export const SAFE_HEAL = 4;
@@ -114,15 +147,18 @@ export function zoneSummary(z: ZoneRow): string {
   if (z.pvp) parts.push(t(`admin.zones.pvp.${z.pvp}`));
   if (z.heal != null) parts.push(t("admin.zones.fx.heals"));
   if (z.calm) parts.push(z.calmActive === false ? t("admin.zones.fx.calmIdle") : t("admin.zones.fx.calms"));
-  parts.push(z.base ? t("admin.zones.fx.followsBase") : t("admin.map.metres", { n: Math.round(z.radius) }));
+  parts.push(zoneSizeText(z));
   if (z.deny.length) parts.push(t("admin.zones.fx.refuses", { deny: z.deny.map((a) => actionLabel(a)).join(", ") }));
   return parts.join(" · ");
 }
 
 /** zones_add args, or the first problem. `extended`: Kilnwarden's fields (transfer and altar, kinds, safe and
  *  PvP zones, base zones); the launcher's Zones page never sends them. `effects`: the zone effects the server lists
- *  (gameplay_status.zoneEffects): heal and calm are sent only when listed, and only then count as something a zone does. */
-export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string[] = []): { args?: Record<string, Json>; error?: string } {
+ *  (gameplay_status.zoneEffects): heal and calm are sent only when listed, and only then count as something a zone does.
+ *  `shapes`: the zone shapes the server takes (gameplay_status.zoneShapes): with "box" listed Kilnwarden's form sends
+ *  `shape` (and a box's `size`, never its radius: Kiln.Admin refuses a radius on a box); a box saved by a form that
+ *  cannot shape it (the Kiln Launcher's) sends no radius, so Kiln.Admin keeps its shape and size. */
+export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string[] = [], shapes: readonly string[] = []): { args?: Record<string, Json>; error?: string } {
   const name = f.name.trim();
   if (!name || name.length > 64) return { error: t("admin.zones.nameRange") };
   const actions: readonly string[] = extended ? [...ACTIONS, ...MORE_ACTIONS] : ACTIONS;
@@ -138,9 +174,19 @@ export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string
     const pos = { x: num(f.x), y: num(f.y), z: num(f.z) };
     if (![pos.x, pos.y, pos.z].every(Number.isFinite)) return { error: t("admin.zones.needCentre") };
     if (![pos.x, pos.y, pos.z].every((v) => v >= -1e6 && v <= 1e6)) return { error: t("admin.zones.centreRange") };
-    const radius = num(f.radius);
-    if (!Number.isFinite(radius) || radius < 1 || radius > 2000) return { error: t("admin.zones.radiusRange") };
-    where = { x: pos.x, y: pos.y, z: pos.z, radius };
+    const boxes = extended && shapes.includes("box");
+    if (f.shape === "box") {
+      if (boxes) {
+        if (!okSize(f.size)) return { error: t("admin.zones.shape.sizeRange") };
+        where = { x: pos.x, y: pos.y, z: pos.z, shape: "box", size: { x: f.size.x, y: f.size.y, z: f.size.z } };
+      } else if (f.editing) where = { x: pos.x, y: pos.y, z: pos.z };
+      else return { error: t("admin.zones.shape.needsKiln") };
+    } else {
+      const radius = num(f.radius);
+      if (!Number.isFinite(radius) || radius < 1 || radius > 2000) return { error: t("admin.zones.radiusRange") };
+      // a zone opened as a box (it has sides) and saved as a sphere says so; any other sphere sends what it always sent
+      where = { x: pos.x, y: pos.y, z: pos.z, radius, ...(boxes && f.editing && f.size ? { shape: "sphere" } : {}) };
+    }
   }
   // a zone must do something: refuse an action, be a PvP or a safe zone, heal, or be calm
   if ((!f.deny.length && !pvp && heal === null && !calm) || f.deny.some((a) => !actions.includes(a))) return { error: t("admin.zones.pickDeny", { actions: (extended ? actions.map((a) => actionLabel(a)) : actions).join(", ") }) };
@@ -163,6 +209,9 @@ export function zoneArgs(f: ZoneForm, extended = false, effects: readonly string
   }
   return { args: { name, ...where, deny, owners: [...new Set(f.owners)].sort(), allowAdmins: f.allowAdmins, ...extra } };
 }
+
+/** A zone the Zones page sends to the map to be shaped there ("Shape it on the map": its box with handles). */
+export const useMapZoneEdit = create<{ name: string | null; set: (name: string | null) => void }>((set) => ({ name: null, set: (name) => set({ name }) }));
 
 /** A centre picked on the map for the Zones form ("Protect an area here…"). */
 export const useZoneDraft = create<{ draft: AdminPos | null; set: (p: AdminPos | null) => void }>((set) => ({ draft: null, set: (draft) => set({ draft }) }));

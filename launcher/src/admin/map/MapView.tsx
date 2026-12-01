@@ -1,7 +1,8 @@
 // MapView: the admin map: a Leaflet map built on the Enshrouded Interactive Map (MIT, Nicolas Ferreira;
 // licenses/Enshrouded-Interactive-Map-LICENSE.txt) with the side panel (markers, find & filter, live), the search box, the context menus and the live overlays: players
 // from the state pushes, waypoints and graves (launcher history), protection zones (zones_list, editable from the map
-// with zones_add / zones_remove: "New zone here…" with a radius handle to drag), Flame Altars and their build zones
+// with zones_add / zones_remove: "New zone here…" with a radius handle to drag; on Kilnwarden a box too, with a handle
+// on each side and corner, 0.2.0-dev.32.3), Flame Altars and their build zones
 // (altars_list, 0.2.0-dev.31.32), enemies near players, routes; teleports to any spot, the signed-in user's own player
 // first where the host says who that is (AdminHost.useSelfSteamId). Assets: assetsRoot() + "map/" (../catalog.ts).
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,13 +16,15 @@ import { playerName, useServerId } from "../common";
 import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
-import { ACTIONS, actionLabel, DEFAULT_DENY, presetFields, useMapFocus, useZoneDraft, zoneArgs, zoneLook, zoneSummary, type ZoneForm, type ZoneKind, type ZoneLook, type ZoneRow } from "../zones";
+import { ACTIONS, actionLabel, DEFAULT_DENY, presetFields, useMapFocus, useMapZoneEdit, useZoneDraft, zoneArgs, zoneBoxOf, zoneLook, zoneSizeText, zoneSummary, type ZoneForm, type ZoneKind, type ZoneLook, type ZoneRow } from "../zones";
 import { Choice } from "../pick/controls";
 import type { PickedSpot } from "../pick/spot";
 import type { Place } from "../api/creatures-admin";
 import { useProtectFeatures, type Base, type Team } from "../api/protect-admin";
 import { hostHasFeature, useHostOp } from "../catalog";
 import { SAFE_FX_NEW, ZoneKindTiles, useZoneEffects } from "../pages/zones/ZoneKinds";
+import { BoxEditor, ZoneShapeTiles, useZoneShapes, type ZoneShapeName } from "../pages/zones/ZoneShape";
+import { boxFromRadius, boxText, okSize, type BoxSize, type Plan } from "./zonebox";
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import "./map.css";
@@ -32,10 +35,26 @@ const STORE = "kiln.admin.map.v1";
 
 /** The zone being made or resized on the map: the circle the engine draws (with its radius handle) and the radius the
  *  open form shows, kept in step whichever of the two changes it; `look`: the colour of the kind picked for it
- *  (Kilnwarden's presets: a PvP zone's ember, a safe zone's green; none: the draft's own yellow). */
-interface ZoneDraft { pos: Spot; radius: number; look?: ZoneLook | null }
+ *  (Kilnwarden's presets: a PvP zone's ember, a safe zone's green; none: the draft's own yellow). Kilnwarden's box
+ *  (`shape: "box"`, 0.2.0-dev.32.3): its `size` and centre `pos`, which its handles and the form's chips both change
+ *  (the radius is kept for a switch back to a sphere). */
+interface ZoneDraft { pos: Spot; radius: number; look?: ZoneLook | null; shape?: ZoneShapeName; size?: BoxSize | null }
 const useZoneDraftShape = create<{ d: ZoneDraft | null; set: (d: ZoneDraft | null) => void }>((set) => ({ d: null, set: (d) => set({ d }) }));
 const setDraftRadius = (radius: number) => { const d = useZoneDraftShape.getState().d; if (d && d.radius !== radius) useZoneDraftShape.getState().set({ ...d, radius }); };
+/** A box's handle dragged on the map: the box's new centre and floor sides (its height stays). */
+const setDraftBox = (p: Plan) => {
+  const d = useZoneDraftShape.getState().d;
+  if (!d?.size) return;
+  useZoneDraftShape.getState().set({ ...d, pos: { ...d.pos, x: p.cx, z: p.cz }, size: { ...d.size, x: p.sx, z: p.sz } });
+};
+/** The form's chips or height changed the box (its centre stays). */
+const setDraftSize = (size: BoxSize) => { const d = useZoneDraftShape.getState().d; if (d) useZoneDraftShape.getState().set({ ...d, size }); };
+/** Sphere or box: a box starts around the sphere (2r each way) or as it was before the switch; the radius is kept. */
+const setDraftShape = (shape: ZoneShapeName) => {
+  const d = useZoneDraftShape.getState().d;
+  if (!d || (d.shape ?? "sphere") === shape) return;
+  useZoneDraftShape.getState().set({ ...d, shape, size: d.size ?? boxFromRadius(d.radius) });
+};
 const setDraftLook = (look: ZoneLook | null) => { const d = useZoneDraftShape.getState().d; if (d && (d.look ?? null) !== look) useZoneDraftShape.getState().set({ ...d, look }); };
 const noSelf = (): string | null => null;
 
@@ -248,6 +267,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       menu: (mt, p) => menuRef.current(mt, p),
       closeMenu: () => { setMenu(null); useZoneDraftShape.getState().set(null); },
       draftRadius: setDraftRadius,
+      draftBox: setDraftBox,
       coords: setCoords,
       loading: setLoading,
       view: (v) => setUi({ view: v }),
@@ -292,7 +312,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
   useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
   useEffect(() => { eng.current?.setWorld(hist.waypoints, hist.graves); }, [hist.waypoints, hist.graves, assets]);
-  useEffect(() => { eng.current?.setZones(zoneKinds ? (zones.data ?? []).map((z) => ({ ...z, look: zoneLook(z as ZoneRow) })) : zones.data ?? []); }, [zones.data, zoneKinds, assets]);
+  // a box zone (its own or a base's) is drawn as its box, in the Kiln Launcher too
+  useEffect(() => { eng.current?.setZones((zones.data ?? []).map((z) => ({ ...z, box: zoneBoxOf(z as ZoneRow), ...(zoneKinds ? { look: zoneLook(z as ZoneRow) } : {}) }))); }, [zones.data, zoneKinds, assets]);
   useEffect(() => { eng.current?.setDraft(zoneDraft); }, [zoneDraft, assets]);
   useEffect(() => () => useZoneDraftShape.getState().set(null), []);
   useEffect(() => { eng.current?.setAltars(ui.altars && hasAltars ? altars : []); }, [altars, ui.altars, hasAltars, assets]);
@@ -394,17 +415,21 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   };
   const zoneForm = (pos: Spot, point: { x: number; y: number }, name0 = "") => {
     setZoneDraft({ pos, radius: 30 });
-    // `preset`: one of Kilnwarden's presets, sent with its fields (it refuses nothing, has no owners) and the zone
-    // effects the server lists; else the form's own checkboxes, sent as the map always sent them
-    const save = async (f: Pick<ZoneForm, "name" | "radius" | "deny"> & Partial<ZoneForm>, preset?: { effects: readonly string[] }) => {
-      const y = await heightAt(pos, 0);
-      const r = zoneArgs({ owners: [], allowAdmins: true, ...f, x: String(pos.x), y: String(y ?? 0), z: String(pos.z), editing: false }, !!preset, preset?.effects ?? []);
+    // `kw`: Kilnwarden's form, sent with its fields and the zone effects and shapes the server lists (`preset`: one of
+    // its presets, which refuses nothing and has no owners); without it the form's own checkboxes, sent as the map
+    // always sent them. A box is where its handles left it: its centre may have moved from the spot
+    const save = async (f: Pick<ZoneForm, "name" | "radius" | "deny"> & Partial<ZoneForm>, kw?: { preset: boolean; effects: readonly string[]; shapes: readonly string[] }) => {
+      const d = useZoneDraftShape.getState().d;
+      const box = !!kw && d?.shape === "box" && d.size ? d : null;
+      const at = box ? box.pos : pos;
+      const y = await heightAt(at, 0);
+      const r = zoneArgs({ owners: [], allowAdmins: true, ...f, x: String(at.x), y: String(y ?? 0), z: String(at.z), editing: false, ...(box ? { shape: "box" as const, size: box.size } : {}) }, !!kw, kw?.effects ?? [], kw?.shapes ?? []);
       if (r.error) return toastError({ message: r.error });
-      zoneAdd.mutate(r.args!, { onSuccess: () => { toastOk(t("admin.zones.added", { name: f.name }), preset ? undefined : t("admin.map.zoneAddedDetail")); closeMenu(); } });
+      zoneAdd.mutate(r.args!, { onSuccess: () => { toastOk(t("admin.zones.added", { name: f.name }), kw?.preset ? undefined : t("admin.map.zoneAddedDetail")); closeMenu(); } });
     };
     const more = async () => { const y = await heightAt(pos, 0); useZoneDraft.getState().set({ x: pos.x, y: y ?? 0, z: pos.z }); nav("../zones"); };
     setMenu({ title: t("admin.map.protectHere"), sub: posTxt(pos), point, items: [], form: zoneKinds
-      ? <ZonePresetForm initial={name0} onRadius={(r) => setZoneDraft({ pos, radius: r, look: useZoneDraftShape.getState().d?.look })} onCancel={closeMenu} onSave={save} onMore={more} />
+      ? <ZonePresetForm initial={name0} onRadius={setDraftRadius} onCancel={closeMenu} onSave={save} onMore={more} />
       : <ZoneMapForm initial={name0} onRadius={(r) => setZoneDraft({ pos, radius: r })} onCancel={closeMenu} onSave={(f) => save(f)} onMore={more} /> });
   };
 
@@ -488,11 +513,13 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       const z = (zones.data ?? []).find((x) => x.name === mt.name) as ZoneRow | undefined;
       if (!z) return;
       // Kilnwarden: what the zone is ("PvP zone", "Safe zone · heals · calm"), in its kind's colour while its radius is
-      // changed; a zone that follows a base has no radius of its own to change
+      // changed; a zone that follows a base has no radius of its own to change. A box has a size per side instead
+      // (Kilnwarden where the server takes boxes: "Change the size…"; nowhere else: Kiln.Admin refuses a radius on a box)
       const look = zoneKinds ? zoneLook(z) : null;
-      setMenu({ title: `⛉ ${z.name}`, sub: zoneKinds ? zoneSummary(z) : t("admin.map.zoneSub", { radius: Math.round(z.radius), deny: z.deny.map((a) => actionLabel(a)).join(", ") }), point, items: [
+      const isBox = z.shape === "box" && !z.base;
+      setMenu({ title: `⛉ ${z.name}`, sub: zoneKinds ? zoneSummary(z) : (isBox ? t("admin.map.zoneSubSize", { size: zoneSizeText(z), deny: z.deny.map((a) => actionLabel(a)).join(", ") }) : t("admin.map.zoneSub", { radius: Math.round(z.radius), deny: z.deny.map((a) => actionLabel(a)).join(", ") })), point, items: [
         ...pickItems(z.pos),
-        ...(zoneKinds && z.base ? [] : [{ t: t("admin.map.changeRadius"), keep: true, fn: () => {
+        ...(isBox ? (zoneKinds ? [{ t: t("admin.map.changeSize"), keep: true, fn: () => sizeEdit(z, point) }] : []) : zoneKinds && z.base ? [] : [{ t: t("admin.map.changeRadius"), keep: true, fn: () => {
           setZoneDraft({ pos: z.pos, radius: z.radius, look });
           setMenu({ title: t("admin.map.radiusOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <RadiusForm initial={z.radius} onRadius={(r) => setZoneDraft({ pos: z.pos, radius: r, look })} onCancel={closeMenu}
             onSave={(r) => zoneAdd.mutate({ name: z.name, x: z.pos.x, y: z.pos.y, z: z.pos.z, radius: r, deny: z.deny, owners: z.owners, allowAdmins: z.allowAdmins }, { onSuccess: () => { toastOk(t("admin.map.zoneRadiusSet", { name: z.name, radius: r })); closeMenu(); } })} /> });
@@ -504,6 +531,31 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       ] });
     }
   };
+
+  /** A box zone's size changed on the map (Kilnwarden): its box with a handle on each side and corner, and the form's
+   *  chips and height; Save sends the centre and the size only (Kiln.Admin keeps the rest). */
+  const sizeEdit = (z: ZoneRow, point: { x: number; y: number }) => {
+    const look = zoneLook(z);
+    setZoneDraft({ pos: z.pos, radius: z.radius, look, shape: "box", size: okSize(z.size) ? { x: z.size.x, y: z.size.y, z: z.size.z } : boxFromRadius(z.radius) });
+    setMenu({ title: t("admin.map.sizeOf", { name: z.name }), sub: posTxt(z.pos), point, items: [], form: <BoxSizeForm onCancel={closeMenu} onSave={() => {
+      const d = useZoneDraftShape.getState().d;
+      if (!d?.size) return;
+      const size = { x: d.size.x, y: d.size.y, z: d.size.z };
+      zoneAdd.mutate({ name: z.name, x: d.pos.x, y: z.pos.y, z: d.pos.z, shape: "box", size }, { onSuccess: () => { toastOk(t("admin.map.zoneSizeSet", { name: z.name, size: boxText(size) })); closeMenu(); } });
+    }} /> });
+  };
+  // the Zones page's "Shape it on the map": that zone's box opens here once the zones are read
+  const zoneEdit = useMapZoneEdit();
+  useEffect(() => {
+    if (!zoneEdit.name || !zones.data || !eng.current) return;
+    const z = (zones.data as ZoneRow[]).find((x) => x.name === zoneEdit.name);
+    zoneEdit.set(null);
+    if (!z || !zoneKinds || z.shape !== "box" || z.base) return;
+    eng.current.flyTo(z.pos.x, z.pos.z, 5);
+    const el = box.current;
+    sizeEdit(z, { x: Math.round((el?.clientWidth ?? 600) / 2), y: Math.round((el?.clientHeight ?? 400) / 3) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoneEdit.name, zones.data, assets, zoneKinds]);
 
   // ---------------------------------------------------------------- search
   const findEntry = (kind: FinderKind, slug: string) => (F?.[kind]?.[slug] ? { ...F[kind][slug], kind, slug } : null);
@@ -531,7 +583,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     const live: (typeof out)[number]["items"] = [];
     for (const p of players) if (fmatch(s, p.name)) live.push({ t: playerName(p), s: t("admin.map.playerSub", { pos: posTxt(p.pos!) }), color: "#7dff9b", act: () => eng.current?.flyTo(p.pos!.x, p.pos!.z, 5) });
     for (const w of hist.waypoints) if (fmatch(s, w.name)) live.push({ t: w.name, s: t("admin.map.waypointSub", { pos: posTxt(w.pos) }), img: "g-mapmarker_waypoint.webp", act: () => eng.current?.flyTo(w.pos.x, w.pos.z, 5) });
-    for (const z of zones.data ?? []) if (fmatch(s, z.name)) live.push({ t: z.name, s: zoneKinds ? zoneSummary(z as ZoneRow) : t("admin.map.zoneSearchSub", { radius: Math.round(z.radius) }), color: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540", act: () => eng.current?.flyTo(z.pos.x, z.pos.z, 5) });
+    for (const z of zones.data ?? []) if (fmatch(s, z.name)) live.push({ t: z.name, s: zoneKinds ? zoneSummary(z as ZoneRow) : ((z as ZoneRow).shape === "box" && !(z as ZoneRow).base ? t("admin.map.zoneSearchSubSize", { size: zoneSizeText(z as ZoneRow) }) : t("admin.map.zoneSearchSub", { radius: Math.round(z.radius) })), color: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540", act: () => eng.current?.flyTo(z.pos.x, z.pos.z, 5) });
     if (ui.altars) for (const a of altars) if (fmatch(s, a.title)) live.push({ t: a.title, s: t("admin.map.altarSearchSub", { pos: posTxt(a) }), color: "#7cc6ff", act: () => eng.current?.flyTo(a.x, a.z, 5) });
     push(t("admin.map.secLive"), live.slice(0, 8));
     if (D) {
@@ -694,11 +746,12 @@ function ZoneMapForm({ initial, onSave, onCancel, onRadius, onMore }: { initial:
   );
 }
 
-/** Kilnwarden's zone form on the map: the name and the radius (the map's handle), then the kinds (pages/zones/
- *  ZoneKinds.tsx): the two presets, each sent as it is, and "Advanced…", the form's own checkboxes with "Owners…".
- *  The circle being drawn takes the picked preset's colour. */
+/** Kilnwarden's zone form on the map: the name, the shape (a sphere with its radius, or a box with its size: the map's
+ *  handles, the chips and the height; 0.2.0-dev.32.3), then the kinds (pages/zones/ZoneKinds.tsx): the two presets,
+ *  each sent as it is, and "Advanced…", the form's own checkboxes with "Owners…". The zone being drawn takes the picked
+ *  preset's colour. */
 function ZonePresetForm({ initial, onSave, onCancel, onRadius, onMore }: {
-  initial: string; onSave: (f: Pick<ZoneForm, "name" | "radius" | "deny"> & Partial<ZoneForm>, preset?: { effects: readonly string[] }) => void; onCancel: () => void; onRadius: (r: number) => void; onMore: () => void;
+  initial: string; onSave: (f: Pick<ZoneForm, "name" | "radius" | "deny"> & Partial<ZoneForm>, kw?: { preset: boolean; effects: readonly string[]; shapes: readonly string[] }) => void; onCancel: () => void; onRadius: (r: number) => void; onMore: () => void;
 }) {
   const t = useT();
   const [name, setName] = useState(initial);
@@ -708,17 +761,26 @@ function ZonePresetForm({ initial, onSave, onCancel, onRadius, onMore }: {
   const [fx, setFx] = useState(SAFE_FX_NEW);
   const [deny, setDeny] = useState<string[]>(DEFAULT_DENY);
   const effects = useZoneEffects();
+  const shapes = useZoneShapes();
+  const shape = useZoneDraftShape((s) => s.d?.shape ?? "sphere");
+  const size = useZoneDraftShape((s) => s.d?.size ?? null);
+  const box = shape === "box" && size ? size : null;
   useEffect(() => { setDraftLook(kind === "pvp" || kind === "safe" ? kind : null); }, [kind]);
+  const kw = (preset: boolean) => ({ preset, effects: effects.list, shapes });
   const submit = () => {
-    if (kind === "pvp" || kind === "safe") onSave({ name, radius, ...presetFields(kind, fx) }, { effects: effects.list });
-    else if (kind === "custom") onSave({ name, radius, deny });
+    if (kind === "pvp" || kind === "safe") onSave({ name, radius, ...presetFields(kind, fx) }, kw(true));
+    // (a sphere from the full form is sent as the map always sent it; a box needs the shape fields)
+    else if (kind === "custom") onSave({ name, radius, deny }, box ? kw(false) : undefined);
   };
   return (
     <form className="ka-map-form ka-map-zoneform" onSubmit={(e) => { e.preventDefault(); submit(); }} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); e.stopPropagation(); }}>
       <TextInput autoFocus maxLength={64} placeholder={t("admin.map.zoneNamePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} />
-      <div className="ka-inline"><span className="k-hint">{t("admin.zones.colRadius")}</span><TextInput inputMode="numeric" value={radius} onChange={(e) => { setRadius(e.target.value); const n = Number(e.target.value); if (n >= 1 && n <= 2000) onRadius(n); }} style={{ width: 80 }} /><span className="k-hint">{t("admin.map.metreUnit")}</span></div>
+      <ZoneShapeTiles value={shape} onChange={setDraftShape} boxes={shapes.includes("box")} />
+      {box ? <BoxEditor size={box} onSize={setDraftSize} plan={false} /> : (
+        <div className="ka-inline"><span className="k-hint">{t("admin.zones.colRadius")}</span><TextInput inputMode="numeric" value={radius} onChange={(e) => { setRadius(e.target.value); const n = Number(e.target.value); if (n >= 1 && n <= 2000) onRadius(n); }} style={{ width: 80 }} /><span className="k-hint">{t("admin.map.metreUnit")}</span></div>
+      )}
       {/* (the handle takes the picked kind's colour: not "the yellow handle" here) */}
-      <p className="k-hint ka-map-draghint">{t("admin.map.dragHandle")}</p>
+      <p className="k-hint ka-map-draghint">{box ? t("admin.map.dragBox") : t("admin.map.dragHandle")}</p>
       <ZoneKindTiles value={kind} onChange={setKind} fx={fx} onFx={setFx} effects={effects} last="link" />
       {kind === "custom" ? <div className="ka-flags ka-map-advanced">{ACTIONS.map((a) => <label key={a}><input type="checkbox" checked={deny.includes(a)} onChange={(e) => setDeny(e.target.checked ? [...deny, a] : deny.filter((x) => x !== a))} /> {actionLabel(a)}</label>)}</div> : null}
       {kind ? (
@@ -727,6 +789,23 @@ function ZonePresetForm({ initial, onSave, onCancel, onRadius, onMore }: {
           {kind === "custom" ? <Button size="s" variant="ghost" onClick={onMore}>{t("admin.map.ownersMore")}</Button> : null}
         </div>
       ) : null}
+    </form>
+  );
+}
+
+/** A box zone's size on the map (Kilnwarden): the chips and the height for the box the map's handles also change. */
+function BoxSizeForm({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
+  const t = useT();
+  const size = useZoneDraftShape((s) => s.d?.size ?? null);
+  if (!size) return null;
+  return (
+    <form className="ka-map-form ka-map-zoneform" onSubmit={(e) => { e.preventDefault(); onSave(); }} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); e.stopPropagation(); }}>
+      <BoxEditor size={size} onSize={setDraftSize} plan={false} />
+      <p className="k-hint ka-map-draghint">{t("admin.map.dragBox")}</p>
+      <div className="ka-inline ka-map-zonego">
+        <Button size="s" variant="primary" type="submit">{t("common.save")}</Button>
+        <Button size="s" variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
+      </div>
     </form>
   );
 }
@@ -909,7 +988,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, zoneK
       <section className="ka-map-group">
         <h3><span>{t("admin.zones.title")}</span><small>{zones.length}</small></h3>
         {zones.length ? zones.map((z) => (
-          <div key={z.name} className="ka-map-lrow"><i className="ka-dot" style={{ background: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540" }} /><b>{z.name}</b><small>{zoneKinds ? zoneSummary({ ...(z as ZoneRow), deny: [] }) : t("admin.map.metres", { n: Math.round(z.radius) })}</small>
+          <div key={z.name} className="ka-map-lrow"><i className="ka-dot" style={{ background: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540" }} /><b>{z.name}</b><small>{zoneKinds ? zoneSummary({ ...(z as ZoneRow), deny: [] }) : zoneSizeText(z as ZoneRow)}</small>
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(z.pos.x, z.pos.z)}>{t("common.show")}</Button></span></div>
         )) : <p className="ka-map-muted">{t("admin.map.zonesEmpty")}</p>}
       </section>

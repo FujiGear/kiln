@@ -69,6 +69,9 @@ export class MockWorld {
   zoneEffects: string[] | null = ["heal", "calm"];
   /** why calm zones do nothing here (no combat.shelter); null: they work */
   calmOff: string | null = null;
+  /** the zone shapes this Kiln.Admin takes (gameplay_status.zoneShapes, 0.2.0-dev.32.3); null: an older Kiln.Admin,
+   *  which lists none, reads neither shape nor size and lists no size */
+  zoneShapes: string[] | null = ["sphere", "box"];
 
   constructor(fx: Fixture) {
     this.fx = fx;
@@ -453,7 +456,9 @@ export class MockWorld {
     return clone({
       name: z.name, id: z.id, active: z.active, pos: z.pos, radius: z.radius, deny: z.deny, owners: z.owners, allowAdmins: z.allowAdmins,
       kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, baseFound: z.base ? !!this.baseBox(z.base) : null,
-      shape: z.min ? "box" : "sphere", min: z.min ?? null, max: z.max ?? null,
+      shape: z.size || z.min ? "box" : "sphere", min: z.min ?? null, max: z.max ?? null,
+      // a box's sides (a base zone's: its box's); null for a sphere (0.2.0-dev.32.3)
+      ...(this.zoneShapes ? { size: z.size ?? (z.min && z.max ? { x: z.max.x - z.min.x, y: z.max.y - z.min.y, z: z.max.z - z.min.z } : null) } : {}),
       ...(this.zoneEffects ? { heal: z.heal ?? null, calm, calmActive: calm && !this.calmOff, calmReason: calm && this.calmOff ? this.calmOff : null } : {}),
     });
   }
@@ -470,6 +475,7 @@ export class MockWorld {
     return {
       ...(this.r.gameplay_status ?? { available: true }), zones: this.zones.filter((z) => z.deny.length).length,
       ...(this.zoneEffects ? { zoneEffects: [...this.zoneEffects], calmActive: !this.calmOff, calmReason: this.calmOff } : {}),
+      ...(this.zoneShapes ? { zoneShapes: [...this.zoneShapes] } : {}),
     };
   }
   // As Kiln.Admin's zones_add (docs/kiln/launcher/admin-protocol.md): on a zone that is there already (by name), every
@@ -501,17 +507,46 @@ export class MockWorld {
       if (!kept("calm") && req.calm != null && typeof req.calm !== "boolean") throw new OpError("calm must be true or false");
       calm = kept("calm") ? !!had.calm : req.calm === true;
     }
+    // the zone shapes (0.2.0-dev.32.3): shape left out or null keeps the zone's (a new zone is a sphere); an older
+    // Kiln.Admin (zoneShapes null) reads neither key
+    const shapes = !!this.zoneShapes;
+    if (shapes && req.shape != null && req.shape !== "sphere" && req.shape !== "box") throw new OpError('shape must be "sphere", "box" or null');
+    const shape = shapes ? ((req.shape ?? null) as string | null) : null;
+    const sizeSent = shapes && req.size != null;
     const keptBase = !("base" in req) && !!had?.base;
     const altar: string | null = keptBase ? had.base : req.base == null || req.base === "" ? null : String(req.base);
     if (altar !== null && !GUID.test(altar)) throw new OpError("base must be a Flame Altar's id (a GUID)");
     let where: Any;
-    if (altar !== null) {
+    if (altar !== null && (shape === "sphere" || sizeSent)) throw new OpError(`zone '${name}' follows a base: its shape and size are the base's box (send base: null to give it a shape of its own)`);
+    if (altar === null && shapes && (shape ?? (had?.size ? "box" : "sphere")) === "box") {
+      // a box of its own: a radius passes only as zones_list shows it for the box (an older client saving it untouched)
+      const own = had?.size ? had : null;
+      const sides = (s: Any) => [s.x, s.y, s.z].map((v: number) => String(Math.round(v * 100) / 100)).join(" x ");
+      if (req.radius != null) {
+        if (!own) throw new OpError("a box has a size per side, not a radius: send size {x, y, z} and leave radius out");
+        // exactly the listed radius (no tolerance): anything else is refused and nothing in the request applies
+        if (!(typeof req.radius === "number" && req.radius === own.radius)) throw new OpError(`zone '${name}' is a box (${sides(own.size)} m): its size is set per side (size {x, y, z}, in a newer Kilnwarden), not with radius`);
+      }
+      const side = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 4000;
+      const sz = req.size as Any;
+      if (sizeSent && !(typeof sz === "object" && side(sz.x) && side(sz.y) && side(sz.z))) throw new OpError("size must be {x, y, z}, each 1 to 4000 metres (the full length of each side)");
+      // a base zone leaving its base keeps its box only when every side is 1 to 4000 m
+      const fromBox = had?.min && had?.max ? { x: had.max.x - had.min.x, y: had.max.y - had.min.y, z: had.max.z - had.min.z } : null;
+      const size = sizeSent ? { x: sz.x, y: sz.y, z: sz.z } : own ? clone(own.size) : fromBox && side(fromBox.x) && side(fromBox.y) && side(fromBox.z) ? fromBox : null;
+      if (!size) throw new OpError("a box zone needs size {x, y, z} (the full length of each side, 1 to 4000 metres)");
+      const pos = { x: kept("x") ? had.pos.x : num(req, "x"), y: kept("y") ? had.pos.y : num(req, "y"), z: kept("z") ? had.pos.z : num(req, "z") };
+      where = {
+        pos, size, radius: Math.max(1, Math.hypot(size.x, size.z) / 2),
+        min: { x: pos.x - size.x / 2, y: pos.y - size.y / 2, z: pos.z - size.z / 2 }, max: { x: pos.x + size.x / 2, y: pos.y + size.y / 2, z: pos.z + size.z / 2 },
+      };
+    } else if (altar !== null) {
       // a kept base that is not there now: the zone stays on its last box
       const box = this.baseBox(altar) ?? (keptBase && had.min && had.max ? { min: had.min, max: had.max } : null);
       if (!box) throw new OpError(`no base has the Flame Altar ${altar} now`);
       const { min, max } = box;
       where = { pos: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 }, radius: Math.max(1, Math.hypot(max.x - min.x, max.z - min.z) / 2), min: clone(min), max: clone(max) };
     } else {
+      if (sizeSent) throw new OpError('size is for a box zone (shape "box")');
       const radius = kept("radius") ? had.radius : num(req, "radius");
       if (radius < 1 || radius > 2000) throw new OpError("radius must be 1 to 2000 metres");
       where = { pos: { x: kept("x") ? had.pos.x : num(req, "x"), y: kept("y") ? had.pos.y : num(req, "y"), z: kept("z") ? had.pos.z : num(req, "z") }, radius };
@@ -521,7 +556,7 @@ export class MockWorld {
     const id = deny.length ? (had?.id || 100 + this.zones.length + 1) : 0;
     const z = { name, id, active: true, ...where, deny, owners, allowAdmins, kinds, pvp, base: altar, heal, calm };
     this.zones = had ? this.zones.map((x) => (x === had ? z : x)) : [...this.zones, z];
-    this.say(`zone '${name}' set: ${altar ? `on the base of altar ${altar}` : `radius ${z.radius} m`}${pvp ? `, pvp ${pvp}` : ""}${heal !== null ? `, heals ${heal}% every 2 s` : ""}${calm ? ", calm" : ""}`);
+    this.say(`zone '${name}' set: ${altar ? `on the base of altar ${altar}` : where.size ? `box ${where.size.x} x ${where.size.y} x ${where.size.z} m` : `radius ${z.radius} m`}${pvp ? `, pvp ${pvp}` : ""}${heal !== null ? `, heals ${heal}% every 2 s` : ""}${calm ? ", calm" : ""}`);
     return this.op_zones_list();
   }
   op_zones_remove(req: Obj) {

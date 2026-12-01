@@ -5,7 +5,10 @@
 // safe zone or a PvP zone, cover only some kinds of hosts, refuse item moves and Flame Altar actions, and follow a
 // base's box; "Add a zone" starts with the presets' tiles (PvP zone, Safe zone, Custom: pages/zones/ZoneKinds.tsx), a
 // zone may heal the players inside and keep enemies off them where the server lists those effects, and the table says
-// each zone's kind. The Kiln Launcher's page shows none of that (owner 2026-11-29).
+// each zone's kind. Since 0.2.0-dev.32.3 a zone there is a sphere or a box with a size per side (pages/zones/
+// ZoneShape.tsx: the box seen from above with a handle on each side and corner, a chip per side, the height; "Shape it on
+// the map" for the map's handles). The Kiln Launcher's page shows none of that (owner 2026-11-29); a box opened there
+// says its size and keeps it.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -19,11 +22,19 @@ import { OfflineNote } from "../ConnectionBar";
 import { knownPlayers, useHistory } from "../history";
 import type { GameplayStatus, PermissionsModel, Zone } from "../types";
 import { zoneHookNotices } from "../zoneHookState";
-import { ACTIONS, HEAL_MAX, HEAL_MIN, MORE_ACTIONS, SAFE_HEAL, actionHint, actionLabel, blankZone, presetFields, useMapFocus, useZoneDraft, zoneArgs, zoneCalmNote, zoneKind, type ZoneForm, type ZoneKind, type ZoneRow } from "../zones";
+import { ACTIONS, HEAL_MAX, HEAL_MIN, MORE_ACTIONS, SAFE_HEAL, actionHint, actionLabel, blankZone, presetFields, useMapFocus, useMapZoneEdit, useZoneDraft, zoneArgs, zoneCalmNote, zoneKind, zoneShapesOf, type ZoneForm, type ZoneKind, type ZoneRow } from "../zones";
 import { KINDS, useProtectFeatures, type Base } from "../api/protect-admin";
-import { MoreHorizontal } from "lucide-react";
+import { Box, Circle, MoreHorizontal } from "lucide-react";
 import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Slider, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
 import { SAFE_FX_NEW, ZoneKindTiles, zoneEffectsOf, type ZoneEffects, type ZoneFx } from "./zones/ZoneKinds";
+import { BoxEditor, ZoneShapeTiles } from "./zones/ZoneShape";
+import { SIDE_MAX, SIDE_MIN, boxFromRadius, boxShort, boxText, okSize } from "../map/zonebox";
+
+/** A side brought into zones_add's 1 to 4000 m (a base's box may be outside it), otherwise as it is. */
+const sideIn = (v: number) => (Number.isFinite(v) ? Math.max(SIDE_MIN, Math.min(SIDE_MAX, v)) : SIDE_MIN);
+
+/** A zone row is a box of its own (not a base's). */
+const ownBox = (z: Zone) => (z as ZoneRow).shape === "box" && !(z as ZoneRow).base && okSize((z as ZoneRow).size);
 
 function ZonesPage() {
   const t = useT();
@@ -76,8 +87,11 @@ function ZonesPage() {
   for (const p of players) if (p.steamId && p.name) names.set(p.steamId, p.name);
   const g = gp.data;
   const effects = zoneEffectsOf(extended ? g : null);
+  const shapes = zoneShapesOf(extended ? g : null);
+  // the zone being changed is a box of its own as saved (its "Shape it on the map")
+  const savedBox = form.editing && (zones.data ?? []).some((z) => z.name === form.name && ownBox(z));
   const save = async () => {
-    const r = zoneArgs(form, extended, effects.list);
+    const r = zoneArgs(form, extended, effects.list, shapes);
     if (r.error) return toastError({ message: r.error });
     const kept = keptRadius.current;
     if (form.editing && kept !== null && typeof r.args!.radius === "number" && form.radius === String(Math.round(kept))) r.args!.radius = kept;
@@ -88,7 +102,11 @@ function ZonesPage() {
   const edit = (zone: Zone) => {
     const z = zone as ZoneRow;
     keptRadius.current = z.radius;
-    setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(Math.round(z.radius)), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, heal: z.heal ?? null, calm: !!z.calm });
+    setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(Math.round(z.radius)), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null, heal: z.heal ?? null, calm: !!z.calm,
+      // a box (its own, or a base's: the box it keeps when it leaves its base) and its sides
+      // (a base's box may be outside 1 to 4000 m a side: Kiln.Admin keeps it on detaching only when it is not, so the form
+      // starts from the nearest valid sides and always sends them)
+      shape: z.shape === "box" ? "box" : "sphere", size: z.size ? { x: sideIn(z.size.x), y: sideIn(z.size.y), z: sideIn(z.size.z) } : null });
     const k = zoneKind(z);
     setKind(k);
     setTiles(k !== "custom");
@@ -106,13 +124,16 @@ function ZonesPage() {
   if (calmNote) notices.push(calmNote);
   return (
     <Page fill>
-      <PageHeader title={t("admin.zones.title")} sub={g?.available ? t("admin.zones.subDenied", { count: g.denied ?? 0 }) : t("admin.zones.sub")} />
+      <PageHeader title={t("admin.zones.title")} sub={shapes.includes("box")
+        ? (g?.available ? t("admin.zones.subDeniedShapes", { count: g.denied ?? 0 }) : t("admin.zones.subShapes"))
+        : (g?.available ? t("admin.zones.subDenied", { count: g.denied ?? 0 }) : t("admin.zones.sub"))} />
       <OfflineNote />
       <NeedsOp ops={["zones_list", "zones_add", "zones_remove"]} what={t("admin.zones.title")}>
         {g && !g.available ? <Banner tone="warn" title={t("admin.zones.notAvailable")}>{t("admin.zones.noGameplay")}</Banner> : null}
         {notices.length ? <Banner tone="warn" title={t("admin.zones.status")}>{notices.join(" ")}</Banner> : null}
         <SplitPage form aside={<ZoneFormCard form={form} setForm={setForm} players={players} names={names} onSave={save} saving={add.isPending} extended={extended} bases={bases.data ?? []}
-          kind={extended ? kind : "custom"} tiles={extended && tiles} onKind={pickKind} effects={effects} healRate={healRate} safeFx={safeStart()} onCancel={blank} />}>
+          kind={extended ? kind : "custom"} tiles={extended && tiles} onKind={pickKind} effects={effects} healRate={healRate} safeFx={safeStart()} onCancel={blank}
+          shapes={shapes} savedBox={savedBox} onShapeOnMap={() => { useMapZoneEdit.getState().set(form.name); nav("../map"); }} />}>
           <Table
             aria-label={t("admin.zones.tableLabel")}
             fill
@@ -147,7 +168,20 @@ function ZonesPage() {
                 const list = z.owners.map((o) => names.get(o) ?? o).join(", ");
                 return <span title={z.owners.join(", ")} style={{ fontSize: 15.5 }}>{list || <span className="k-muted">{t("admin.zones.nobody")}</span>}{z.allowAdmins ? <span className="k-muted">{t("admin.zones.andAdmins")}</span> : null}</span>;
               } },
-              { key: "r", header: t("admin.zones.colRadius"), width: "70px", align: "right", render: (z) => <span className="k-mono">{t("admin.zones.metres", { n: Math.round(z.radius) })}</span>, sort: (a, b) => a.radius - b.radius },
+              // Kilnwarden: each zone's shape and size (a box per side, a sphere its radius, a base zone its base's box); the
+              // Kiln Launcher: the radius, and a box's sides where there is a box
+              extended
+                ? { key: "r", header: t("admin.zones.shape.colSize"), width: "minmax(118px, auto)", align: "right", render: (zone) => {
+                  const z = zone as ZoneRow;
+                  const box = z.shape === "box" && okSize(z.size);
+                  return (
+                    <span className="ka-zone-size k-mono" title={z.base ? t("admin.zones.fx.followsBase") : box ? boxText(z.size!) : undefined} data-shape={box ? "box" : "sphere"}>
+                      {box ? <Box aria-label={t("admin.zones.shape.box")} /> : <Circle aria-label={t("admin.zones.shape.sphere")} />}
+                      {box ? boxShort(z.size!) : t("admin.zones.metres", { n: Math.round(z.radius) })}
+                    </span>
+                  );
+                }, sort: (a, b) => a.radius - b.radius }
+                : { key: "r", header: t("admin.zones.colRadius"), width: (zones.data ?? []).some(ownBox) ? "minmax(70px, auto)" : "70px", align: "right", render: (z) => <span className="k-mono" title={ownBox(z) ? boxText((z as ZoneRow).size!) : undefined}>{ownBox(z) ? boxShort((z as ZoneRow).size!) : t("admin.zones.metres", { n: Math.round(z.radius) })}</span>, sort: (a, b) => a.radius - b.radius },
               { key: "a", header: <span className="k-sr-only">{t("admin.zones.colActions")}</span>, width: "32px", align: "right", render: (z) => (
                 <span onClick={(e) => e.stopPropagation()}>
                   <Menu label={t("admin.zones.moreFor", { name: z.name })} icon={<MoreHorizontal />} size="s" items={[
@@ -168,9 +202,11 @@ function ZonesPage() {
 
 /** The form beside the table. `kind`: what it is for ("custom": the full form, always so in the Kiln Launcher; a preset:
  *  name, radius and centre only; null: no kind picked yet, the tiles alone). `tiles`: Kilnwarden's kind tiles lead it. */
-function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases, kind, tiles, onKind, effects, healRate, safeFx, onCancel }: {
+function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases, kind, tiles, onKind, effects, healRate, safeFx, onCancel, shapes, savedBox, onShapeOnMap }: {
   form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[];
   kind: ZoneKind | null; tiles: boolean; onKind: (k: ZoneKind) => void; effects: ZoneEffects; healRate: { current: number }; safeFx: ZoneFx; onCancel: () => void;
+  /** the zone shapes the server takes (Kilnwarden); `savedBox`: the zone being changed is a box as saved */
+  shapes: string[]; savedBox: boolean; onShapeOnMap: () => void;
 }) {
   const t = useT();
   const set = (p: Partial<ZoneForm>) => setForm({ ...f, ...p });
@@ -205,9 +241,34 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
         </>
       ) : null}
       {f.base && extended && full ? null : <>
+      {extended ? (
+        <Field label={t("admin.zones.shape.label")}>
+          {/* switching keeps the other shape's values: the radius while it is a box, the sides while it is a sphere */}
+          <ZoneShapeTiles value={f.shape ?? "sphere"} boxes={shapes.includes("box")} onChange={(shape) => set({ shape, size: f.size ?? boxFromRadius(Number(f.radius)) })} />
+        </Field>
+      ) : null}
+      {extended && f.shape === "box" && f.size ? (
+        <div className="k-stack" style={{ gap: 8 }}>
+          <BoxEditor size={f.size} onSize={(size, shift) => {
+            // a side dragged on the plan moves the centre with it (the opposite side stays)
+            const x = Number(f.x), z = Number(f.z);
+            set({ size, ...(shift && f.x.trim() !== "" && f.z.trim() !== "" && Number.isFinite(x) && Number.isFinite(z) ? { x: String(round1(x + shift.dx)), z: String(round1(z + shift.dz)) } : {}) });
+          }} />
+          {savedBox ? (
+            <div className="ka-inline" style={{ flexWrap: "wrap", gap: 8 }}>
+              <Button size="s" variant="secondary" onClick={onShapeOnMap} data-testid="zone-shape-on-map">{t("admin.zones.shape.onMap")}</Button>
+              <span className="k-hint">{t("admin.zones.shape.onMapHint")}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : !extended && f.editing && f.shape === "box" && okSize(f.size) ? (
+        // the Kiln Launcher has no box editor: a box keeps its shape and size when saved (no radius is sent for it)
+        <p className="k-hint" data-testid="zone-kept-box">{t("admin.zones.shape.keptBox", { size: boxText(f.size) })}</p>
+      ) : (
       <Field label={t("admin.zones.radiusLabel")} htmlFor="zone-r">
         <Slider id="zone-r" aria-label={t("admin.zones.radiusLabel")} value={Number(f.radius) >= 1 ? Number(f.radius) : 30} min={1} max={2000} step={5} integer onCommit={(r) => set({ radius: String(r) })} />
       </Field>
+      )}
       <Field label={t("admin.zones.centre")}>
         <CoordInputs value={{ x: f.x, y: f.y, z: f.z }} onChange={(c) => set(c)} what={t("admin.zones.centre")} />
         {/* where somebody stands: one click on the player (it was a native select and a Use button) */}
