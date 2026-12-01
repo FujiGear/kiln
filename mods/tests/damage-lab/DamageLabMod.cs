@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+// Lab only (kiln#174). Inert without kiln/data/damage-lab/enable. With that control file, the command dmg, typed by a lab
+// bot (tools/labbot, never a game client), checks Combat.OnDamageCalculated on the running build:
+//   dmg run   a Training Doll next to the bot; then kiln#174's three cases, each hit made by the bot through the game's
+//             own applyDamage (impact/hit.kimp; the bonuses, crit damage and crit chance set on the bot with the game's
+//             setAttribute, impact/setattr.kimp), chosen so that the game's formula gives cykel-far's normal hits:
+//               blizzard  ice 86, Magic+AoE, ice +30 % and +14 % magic, crit damage x1.64: normal 124, crit 179
+//               sword     cut 52.564 + ice 52.564, Melee, +20 % (DamageMod) and ice +30 %, x1.78: normal 142, crit 224
+//               cut       cut 69.2308, Melee, +17 % (DamageMod), x1.78: normal 81, crit 135
+//             each normal (canCrit off), critical with the game's formula, then critical with a handler that makes
+//             crit = hit x crit damage (his 203, 253 and 144); then a real Blizzard zone (Zone_Spell_Blizzard_2) on the
+//             doll for 6 s: its ticks must reach the handler. "damage-lab: summary: N PASS, M FAIL" at the end.
+using System.Collections.Concurrent;
+using Kiln;
+
+namespace DamageLab;
+
+public sealed class DamageLabMod : Mod
+{
+    private const string Doll = "Prop_Castle_TargetDummy_TrainingDoll_01";
+    private const string Blizzard = "Zone_Spell_Blizzard_2";
+    private const uint BlizzardProgram = 0x396274c4;  // FNV-1a of 62b4d50e-cebd-4e06-902f-b9321fa1bc0d
+    private static readonly Guid HitProgram = Guid.Parse("8335754f-d159-4fa5-9df1-c48da0ee399a");
+    private const uint HitProgramId = 0xdd2d6e2f;
+    private static readonly Guid SetAttrProgram = Guid.Parse("de73a0df-6174-4760-8cbe-ad05ab4104d5");
+
+    // attribute references (GUIDs whose FNV-1a of the bytes is the attribute id; read from the game's resources)
+    private static readonly Guid MagicDamageMod = Guid.Parse("92f40832-6ae3-4bc2-b514-6dcc904eb25c");         // 0x222b02e3
+    private static readonly Guid MagicIce = Guid.Parse("11cce559-2ebb-44a5-9584-7384a881cacd");               // 0x58522414
+    private static readonly Guid MeleeIce = Guid.Parse("b6d2a1ed-294a-4898-8da2-2b3ded039306");               // 0x49feb860
+    private static readonly Guid DamageModMultiplier = Guid.Parse("ee7181db-bb23-441d-b54e-a5351245f8fa");    // 0x91e2fbbf
+    private static readonly Guid CritDamageAdder = Guid.Parse("5cb226d7-1e6a-4247-8913-3fc2e88a4b60");        // 0x2ac05b6b
+    private static readonly Guid CritChanceMelee = Guid.Parse("1b61182f-9392-4e20-be07-91ee1914158e");        // 0xaca624c1
+    private static readonly Guid CritChanceMagic = Guid.Parse("633c6a47-afaf-48c8-a0ba-f078c776de07");        // 0x18f5e41f
+
+    private int _pass, _fail;
+    private IDisposable? _cmd, _calc, _hurt;
+    private volatile bool _formula;
+    private readonly ConcurrentQueue<Seen> _seen = new();
+    private readonly List<(uint Impact, int Amount, bool Crit)> _hurts = [];
+    private EntityId _doll;
+    private bool _running;
+
+    private sealed record Seen(uint Impact, uint Program, EntityId Target, int Raw, int Hit, int Game, int Applied, bool GameCrit,
+        bool Crit, float Factor, float Chance, float BaseSum, float HitSum, float PreSum, float FinalSum, float TargetIce,
+        float TargetCut, string Line);
+
+    private bool Enabled => File.Exists(Path.Combine(Context.DataDirectory, "enable"));
+
+    public override void OnLoad()
+    {
+        if (!Enabled) { Info("control file is absent; inert (data/damage-lab/enable)"); return; }
+        _cmd = Commands.Register("dmg", Run, CommandPermission.Admin, usage: "run", description: "damage-lab (lab)");
+        Info($"loaded; combat.damage_calc: {Capabilities.Get("combat.damage_calc").ReasonText}");
+    }
+
+    public override void OnUnload()
+    {
+        _cmd?.Dispose();
+        _calc?.Dispose();
+        _hurt?.Dispose();
+        if (!_doll.IsNone) try { Spawn.Destroy(_doll); } catch (Exception) { }
+    }
+
+    private void Info(string s) => Log.Info("damage-lab: INFO " + s);
+    private void Check(bool ok, string what)
+    {
+        if (ok) _pass++; else _fail++;
+        Log.Info($"damage-lab: {(ok ? "PASS" : "FAIL")} {what}");
+    }
+
+    private void Run(CommandContext c)
+    {
+        if (!Enabled) { c.Reply("damage-lab: control file is absent; inert"); return; }
+        if (c.Args.FirstOrDefault() != "run" || _running) { c.Reply(_running ? "running" : "dmg run"); return; }
+        _running = true;
+        _ = Scenario(c.Source.Player);
+        c.Reply("started");
+    }
+
+    private async Task Steps(int n)
+    {
+        for (var i = 0; i < n; i++) await Context.Scheduler.NextTick();
+    }
+
+    // Combat.OnDamageCalculated: every hit on the doll is recorded; with _formula, crit = hit x crit damage (the sample's)
+    private void OnCalc(ref DamageCalculation hit)
+    {
+        if (hit.Target != _doll && hit.ProgramId != BlizzardProgram) return;
+        if (_formula && hit.GameCrit && !hit.IsHealing)
+        {
+            var total = 0f;
+            foreach (var t in DamageTypes.All) total += hit.Hit[t] * hit.CritFactor * hit.TargetFactor(t);
+            hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
+        }
+        _seen.Enqueue(new Seen(hit.ImpactId, hit.ProgramId, hit.Target, hit.RawAmount, hit.HitAmount, hit.GameAmount, hit.Amount,
+            hit.GameCrit, hit.Crit, hit.CritFactor, hit.CritChance, hit.Base.Damage, hit.Hit.Damage, hit.PreTarget.Damage,
+            hit.Final.Damage, hit.TargetFactor(DamageType.Ice), hit.TargetFactor(DamageType.Cut),
+            $"{hit} | raw [{hit.Raw}] base [{hit.Base}] hit [{hit.Hit}] pre [{hit.PreTarget}] susc [{hit.Susceptible}] final [{hit.Final}] " +
+            $"stat {hit.StatScale:0.###} weapon {hit.WeaponScale:0.###} mod {hit.AttackMod:0.###} chance {hit.CritChance:0.###} cat 0x{hit.AttackCategoryMask:x} prog 0x{hit.ProgramId:x8}"));
+    }
+
+    private async Task SetAttr(EntityId bot, Guid attr, float value)
+    {
+        var at = World.Position(bot) ?? default;
+        var e = await Abilities.RunProgram(SetAttrProgram, at, new ImpactOptions
+        {
+            Root = bot,
+            Configs = new ImpactConfigs { [Cfg("dmglab.Attr")] = attr, [Cfg("dmglab.Value")] = value },
+            Tag = "damage-lab",
+        });
+        await Steps(2);
+        try { Spawn.Destroy(e); } catch (Exception) { }
+    }
+
+    private async Task<(Seen? Hit, int Delta)> HitDoll(EntityId bot, DamageSetup damage, int category, bool canCrit)
+    {
+        Combat.SetHealth(_doll, Combat.GetHealth(_doll)?.Max ?? 10000);
+        await Steps(2);
+        var h0 = Combat.GetHealth(_doll)?.Current ?? 0;
+        while (_seen.TryDequeue(out _)) { }
+        var at = World.Position(_doll)!.Value;
+        var e = await Abilities.RunProgram(HitProgram, at, new ImpactOptions
+        {
+            Root = bot,
+            Configs = new ImpactConfigs
+            {
+                [Cfg("dmglab.Target")] = _doll, [Cfg("dmglab.Damage")] = damage, [Cfg("dmglab.Category")] = category,
+                [Cfg("dmglab.CanCrit")] = canCrit, [Cfg("dmglab.AttackMod")] = 1f,
+                [Cfg("dmglab.At")] = new[] { (float)at.X, (float)at.Y, (float)at.Z }.SelectMany(BitConverter.GetBytes).ToArray(),
+            },
+            Tag = "damage-lab",
+        });
+        await Steps(8);
+        try { Spawn.Destroy(e); } catch (Exception) { }
+        var h1 = Combat.GetHealth(_doll)?.Current ?? 0;
+        Seen? mine = null;
+        while (_seen.TryDequeue(out var s)) if (s.Program == HitProgramId && s.Target == _doll) mine = s;
+        return (mine, h0 - h1);
+    }
+
+    private async Task Case(EntityId bot, string name, DamageSetup damage, int category, (Guid Attr, float Value)[] bonuses,
+        Guid critChance, float critAdder, int normal, int crit, int wanted)
+    {
+        foreach (var (a, v) in bonuses) await SetAttr(bot, a, v);
+        await SetAttr(bot, CritDamageAdder, critAdder);
+        await SetAttr(bot, critChance, 1f);  // every crit roll lands (the adder is added after the clamp)
+        _formula = false;
+        var (n, nd) = await HitDoll(bot, damage, category, canCrit: false);
+        Info($"{name} normal: {n?.Line ?? "no hook call"}; doll -{nd}");
+        Check(n is { GameCrit: false } && n.Game == normal && nd == normal,
+            $"{name}: the game's normal hit is {normal}: hook {n?.Game} (hit {n?.Hit}, target factor ice {n?.TargetIce:0.###} cut {n?.TargetCut:0.###}), doll -{nd}");
+        var (g, gd) = await HitDoll(bot, damage, category, canCrit: true);
+        Info($"{name} crit (game): {g?.Line ?? "no hook call"}; doll -{gd}");
+        var gameRule = g is null ? -1 : (int)MathF.Round(g.HitSum + (g.Factor - 1) * g.BaseSum, MidpointRounding.AwayFromZero);
+        Check(g is { GameCrit: true } && g.Game == crit && gd == crit && gameRule == crit,
+            $"{name}: the game's crit is {crit} = hit + (x{g?.Factor:0.###} - 1) x base ({g?.HitSum:0.##} + {(g?.Factor - 1) * g?.BaseSum:0.##} = {gameRule}): hook {g?.Game}, doll -{gd}");
+        _formula = true;
+        var (f, fd) = await HitDoll(bot, damage, category, canCrit: true);
+        _formula = false;
+        Info($"{name} crit (handler): {f?.Line ?? "no hook call"}; doll -{fd}");
+        var hurt = _hurts.LastOrDefault(h => f is not null && h.Impact == f.Impact);
+        Check(f is { GameCrit: true } && f.Game == crit && f.Applied == wanted && fd == wanted,
+            $"{name}: with crit = hit x crit damage the hit is {wanted} (game {f?.Game}): handler set {f?.Applied}, doll -{fd}, EntityHurtEvent {hurt.Amount}{(hurt.Crit ? " crit" : "")}");
+        foreach (var (a, _) in bonuses) await SetAttr(bot, a, 1f);
+        await SetAttr(bot, CritDamageAdder, 0f);
+        await SetAttr(bot, critChance, 0f);
+    }
+
+    private async Task Scenario(EntityId bot)
+    {
+        try
+        {
+            var row = Capabilities.Get("combat.damage_calc");
+            Check(Capabilities.Is("combat.damage_calc"), $"combat.damage_calc is available: {row.ReasonText}");
+            if (!Capabilities.Is("combat.damage_calc")) return;
+            _calc = Combat.OnDamageCalculated(OnCalc);
+            _hurt = Events.On<EntityHurtEvent>(e =>
+            {
+                if (e.Target == _doll) _hurts.Add((e.ImpactId, e.Amount, e.Flags.HasFlag(HitFlags.Crit)));
+            });
+            var p = Players.PositionOf(bot) ?? throw new InvalidOperationException("the bot's position is unknown");
+            _doll = Build.PlaceProp(Doll, new WorldPosition(p.X + 3, p.Y + 0.5, p.Z), options: new BuildOptions { Flags = BuildFlags.InBases });
+            await Steps(4);
+            Check(!_doll.IsNone && Combat.GetHealth(_doll) is not null, $"a Training Doll with health next to the bot: {_doll} {Combat.GetHealth(_doll)}");
+            if (_doll.IsNone) return;
+
+            await Case(bot, "blizzard", DamageSetup.IceOnly(86f), 0x24, [(MagicIce, 1.30f), (MagicDamageMod, 1.14f)],
+                CritChanceMagic, 0.14f, normal: 124, crit: 179, wanted: 203);
+            await Case(bot, "sword", new DamageSetup { Cut = 52.564f, Ice = 52.564f }, 0x1, [(DamageModMultiplier, 1.2f), (MeleeIce, 1.30f)],
+                CritChanceMelee, 0.28f, normal: 142, crit: 224, wanted: 253);
+            await Case(bot, "cut", new DamageSetup { Cut = 69.2308f }, 0x1, [(DamageModMultiplier, 1.17f)],
+                CritChanceMelee, 0.28f, normal: 81, crit: 135, wanted: 144);
+
+            // a real Blizzard zone on the doll: its ticks are applyDamage calls of the zone's program
+            while (_seen.TryDequeue(out _)) { }
+            var hurts0 = _hurts.Count;
+            Combat.SetHealth(_doll, Combat.GetHealth(_doll)?.Max ?? 10000);
+            var zone = await Abilities.RunImpact(Blizzard, World.Position(_doll)!.Value, new ImpactOptions { Root = bot, Tag = "damage-lab" });
+            var ticks = new List<Seen>();
+            for (var i = 0; i < 150; i++)
+            {
+                await Steps(1);
+                while (_seen.TryDequeue(out var s)) if (s.Program == BlizzardProgram) ticks.Add(s);
+                if (i % 25 == 24) Combat.SetHealth(_doll, Combat.GetHealth(_doll)?.Max ?? 10000);
+            }
+            try { Spawn.Destroy(zone); } catch (Exception) { }
+            foreach (var t in ticks.Take(4)) Info($"blizzard tick: {t.Line}");
+            var onDoll = ticks.Count(t => t.Target == _doll);
+            Check(onDoll > 0, $"a Blizzard zone's ticks reach Combat.OnDamageCalculated: {ticks.Count} calls of its program 0x{BlizzardProgram:x8}, {onDoll} on the doll (zone {zone})");
+            Info($"EntityHurtEvent for the doll during the zone: {_hurts.Count - hurts0} (kiln#174: zone ticks raised none in 0.2.0-dev.32.3)");
+        }
+        catch (Exception e)
+        {
+            Check(false, $"scenario threw: {e.GetType().Name}: {e.Message}");
+        }
+        finally
+        {
+            _calc?.Dispose();
+            _calc = null;
+            _hurt?.Dispose();
+            _hurt = null;
+            Log.Info($"damage-lab: summary: {_pass} PASS, {_fail} FAIL");
+            _running = false;
+        }
+    }
+
+    private static uint Fnv(string s)
+    {
+        var h = 0x811c9dc5u;
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(s)) h = (h ^ b) * 0x01000193u;
+        return h;
+    }
+
+    private static string Cfg(string name) => $"0x{Fnv(name):x8}";
+}

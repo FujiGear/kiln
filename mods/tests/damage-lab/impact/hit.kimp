@@ -1,0 +1,39 @@
+.kimp 1
+; damage-lab (kiln#174, lab servers only): one hit through the game's applyDamage from the root (the attacker: the lab's
+; bot player) to a target, with the damage setup, attack category, AttackMod and canCrit the lab chooses. No weapon
+; category and no damage-scale attribute: StatScale and WeaponScale stay 1, so Base is the Damage config itself.
+; Assemble: python3 tools/impact/impact.py asm mods/tests/damage-lab/impact/hit.kimp -o mods/tests/damage-lab/assets/hit.bin
+program 8335754f-d159-4fa5-9df1-c48da0ee399a
+stack 256
+streams none
+
+var $damage    impact.DamageSetup config "dmglab.Damage" = {physicalCutDamage: 5.0}
+var $attacker  ecs.EntityId
+var $target    ecs.EntityId config "dmglab.Target"
+var $weapon    WeaponCategoryReference
+var $blocked   bool
+var $at        float3 config "dmglab.At"
+var $normal    float3
+var $direction impact.MajorDirection
+var $attackMod float32 config "dmglab.AttackMod" = 1.0
+var $stamina   float32 = 1.0
+var $noise     float32 = 0.0
+var $push      impact.PushBackForce = None
+var $reaction  impact.HitReactionType = None
+var $category  impact.AttackCategoryMask config "dmglab.Category" = [Melee]
+var $material  MaterialFeedbackId
+var $canBlock  bool = false
+var $canCrit   bool config "dmglab.CanCrit" = true
+var $gain      sint32 = 0
+var $scale     AttributeReference
+var $repeat    bool = false
+
+code:
+        ecall getRoot($attacker)
+        pop
+        ecall applyDamage($blocked, $attacker, $target, $at, $normal, $direction, $attackMod, $stamina, $noise, _, $gain, $scale, $push, $reaction, $damage, $category, $weapon, $material, _, $canBlock, $canCrit, _, _, $repeat, _)
+        pop
+        halt
+
+shutdown:
+        halt

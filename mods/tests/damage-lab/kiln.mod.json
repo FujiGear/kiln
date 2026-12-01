@@ -1,0 +1,10 @@
+{
+  "id": "damage-lab",
+  "name": "Damage calculation: lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "DamageLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (kiln#174): the command dmg run, typed by a lab bot, hits a Training Doll through the game's applyDamage in kiln#174's three cases (an ice spell's zone tick, a one-handed sword with cut and ice, cut only), normal and critical, with the game's formula and then with a Combat.OnDamageCalculated handler that makes crit = hit x crit damage; then a real Blizzard zone on the doll. Logs 'damage-lab: ...' lines. Inert without kiln/data/damage-lab/enable."
+}
