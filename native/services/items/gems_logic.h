@@ -215,7 +215,7 @@ inline std::vector<ListWant> expected_lists() {
         {10, {kOtherWrite[0], kOtherWrite[1], kOtherWrite[2], kOtherWrite[3], kOtherWrite[4], kOtherWrite[5], kOtherWrite[6],
               kOtherWrite[7]}, true},
         {14, {}, true},
-        {15, {"GemCraftingEvent", "InventoryFull"}, true},
+        {15, {"GemCraftingEvent", "InventoryFull"}, false},
     };
 }
 

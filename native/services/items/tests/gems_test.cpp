@@ -215,6 +215,14 @@ void layout() {
     std::swap(q[6][1], q[6][2]);
     check(!lists_match(q, why, sizeof why), "layout: singleton order matters to the measured layout (descriptor order)");
     q = l;
+    std::swap(q[15][0], q[15][1]);
+    check(!lists_match(q, why, sizeof why), "layout: event sender order matters to the measured layout (descriptor order)");
+    FakeEngine reordered_events(q);
+    Layout event_layout;
+    check(make_layout(q, reordered_events.bytes, reordered_events, &event_layout, why, sizeof why) &&
+              event_layout.slot[R_EV_GEM] == m.slot[R_EV_FULL] && event_layout.slot[R_EV_FULL] == m.slot[R_EV_GEM],
+          "layout: reordered event senders are mapped by name instead of using the old table");
+    q = l;
     q[10].push_back("Fuel");
     check(!lists_match(q, why, sizeof why) && std::strstr(why, "list 10"), "layout: one more other-write accessor is not the measured layout");
     q = game_lists_27054986();
