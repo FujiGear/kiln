@@ -37,16 +37,9 @@ struct SpawnSlice {
     const SpawnComponent* data;
     uint64_t count;
 };
-struct PickupItem {      // keen::ecs::PickupItem, 28 bytes (spawnPickupItem RVA 0x166760)
-    uint32_t item_id;
-    uint8_t item_ref[16];  // ItemReference: the game's drop code leaves it zero
-    uint32_t level;
-    uint8_t rarity;
-    uint8_t pad;
-    uint16_t amount;
-};
 #pragma pack(pop)
-static_assert(sizeof(WorldTransform) == 56 && sizeof(SpawnComponent) == 0x18 && sizeof(PickupItem) == 28);
+static_assert(sizeof(WorldTransform) == 56 && sizeof(SpawnComponent) == 0x18);
+// The item pickup component is the build's own, from its reflection: pickup.h.
 
 constexpr uint32_t fnv1a(const char* s) {
     uint32_t h = 0x811c9dc5u;
@@ -54,11 +47,10 @@ constexpr uint32_t fnv1a(const char* s) {
     return h;
 }
 constexpr uint32_t kCurrentTransform = fnv1a("keen::ecs::CurrentTransform");  // 0x027ac564
-constexpr uint32_t kPickupItem = fnv1a("keen::ecs::PickupItem");              // 0x08775a90
 constexpr uint32_t kSpawnTime = fnv1a("keen::ecs::SpawnTime");                // 0x583963a3
 constexpr uint32_t kDoNotSave = fnv1a("keen::ecs::DoNotSave");                // 0x41e678ea
 constexpr uint32_t kOverrideLevel = fnv1a("keen::ecs::OverrideLevel");        // 0xa21e7ee7
-static_assert(kCurrentTransform == 0x027ac564u && kPickupItem == 0x08775a90u && kSpawnTime == 0x583963a3u);
+static_assert(kCurrentTransform == 0x027ac564u && kSpawnTime == 0x583963a3u);
 
 struct TemplateRow {
     Guid guid;
