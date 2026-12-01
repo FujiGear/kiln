@@ -200,6 +200,30 @@ personal mode a player's queries read the player twins of world objects (`hasOpt
 the shared world objects **[hyp]** (from the data layout and the converter strings; the evaluator branch was not
 followed).
 
+### 2.7 The crafting menu's new mark **[dis] [data]** (client 5d9ef2f1 RVAs, static only; 0.2.0-dev.32.3, lane 33-newdot)
+The yellow mark on a recipe row ("new"), on its tab, and in the journal's recipe book comes from the recipe's own **player
+knowledge**, `{recipeId, Flags, flag 0}`:
+- `unlocked_recipes_ui` [`0x31b730`] fills G38UiPlayData `+0x21e0`, a `HashMap<RecipeId, u8>` of recipe UI states, and
+  rebuilds it when the knowledge versions change. Bit 0: unlocked. Bit 1: `0x12184a0(op, recipeId, 0)` builds
+  `{recipeId, Flags, 0}`, and `0xf09470` → `0x121bab0` reads it from the client's player block map: `(state >> 0) & 1`, and
+  **a missing entry reads 0**. Bit 3: the completion query (recipe `+0x5c`, when `+0xa2`) holds, i.e. crafted once.
+- `0xd66570(recipe)` = `!(state & 2)` is "new". The row loop [`0xc7944a`] puts it at row `+0x1c` (and `0xd8e5b0`, "not
+  crafted", behind a UI option, at `+0x1d`). The row widget [`0xc07d20`] draws the not-crafted mark (bundle texture
+  `+0xba98`) when `+0x1d` is set, else the new mark (texture `+0xba88`) when `+0x1c` is set (`0xc08942`). The tab's
+  mark [`0xc76589`] and the journal's book [`0xbb5d28`] read `0xd66570` too.
+- **The click:** the focused row (focus test `0xa4d2d0` at `0xc79830`), while it still reads as new, queues
+  `{recipeId, Flags, 0}` as UI command `0x52` (`0xd74e90`, at `0xc79a80`). It does that on every frame the row stays
+  focused and new. It reaches the server as the player's `TriggerKnowledgeAction` (§4 table, progression.md 4). The
+  apply keeps it only for ids in the static player map (§2.5). A craft sets flag 1 on the same id (`0x2c5339`,
+  `0x32dbb6`).
+- **[data]** All 2,542 recipes of the game have that player object: Flags, expectedFlags 3, no knowledge per flag, no
+  XP, no world object (2,460 also have a completion query on their own id). A recipe id with no object (a mod's) never
+  keeps the flag, so its mark never clears. Item knowledge plays no part in this mark.
+- The client stores replicated knowledge without a static-map check (§4), so only the server's table matters. Kiln gives
+  every recipe a mod registered that object from the next start: kiln.content records them
+  (`kiln/data/kiln-quests/native/<mod>.recipes.json`), and the boot build adds them as its last layer
+  (native/services/quests/questpack.cpp `auto_recipe_knowledge`). docs/kiln/services/content.md "New marks".
+
 ## 3. Quest flow, end to end
 1. **Start**: a dialogue option's `knowledgeUnlockOperations` (or a world/item/kill trigger) sets the first step's
    visibility knowledge. 29 of 163 SimpleBool visibility ids are set in the lab's world (§9) **[data] [rt]**.

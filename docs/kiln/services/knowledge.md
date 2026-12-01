@@ -198,6 +198,15 @@ Built: a mod declares them in `quests/*.json` (`"knowledge"`) and the boot build
 and a kiln.assets override registered right after the service starts reaches it. Names: `<mod>:<name>` (`Knowledge.Resolve`), ids:
 `NativeIds.Knowledge(mod, name)`. A server-only mod can use them with vanilla clients, which store ids they do not know and use none of them (Q§4).
 
+**Mods' recipes (since 0.2.0-dev.32.3).** Every recipe a mod registers gets the player object the game's own recipes have
+(flag 0 seen, flag 1 crafted) from the next start, so the crafting menu's "new" mark clears on it and a `TrackCrafted`
+recipe's "crafted once" works, with nothing in the mod. kiln.content records the ids
+(`kiln/data/kiln-quests/native/<mod>.recipes.json`), and the boot build adds them as its last layer
+(`bootpack:kiln-auto-knowledge`), after every mod's own knowledge. An id already there is skipped, and a failure of that
+layer is a warning. The objects have no names (`Knowledge.Resolve` does not list them). They show as
+`KnowledgeChangedEvent`s / `KnowledgeRequestEvent`s for the recipe's id when a player hovers or crafts it.
+[content.md](content.md) "New marks", Q§2.7.
+
 ## Kiln.Admin
 | Op | Args | Answer |
 |---|---|---|

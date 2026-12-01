@@ -11,8 +11,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <set>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -212,7 +215,8 @@ StoreMutex& store_mutex() { return g_store; }
 PhaseTimer::PhaseTimer(Phase) {}
 PhaseTimer::~PhaseTimer() {}
 std::string owner_label(KilnOwner o) { return o == 1 ? "kiln" : "mod test-items"; }
-std::string data_dir() { return "D:\\kiln\\data"; }
+std::string g_data_dir = "D:\\kiln\\data";  // recipe_record() points it at a scratch folder
+std::string data_dir() { return g_data_dir; }
 bool path_exists(const std::string& p) {
     return (fake::early_test && p == "D:\\kiln\\data\\content\\early-test") ||
            (fake::no_unknown && p == "D:\\kiln\\data\\content\\no-unknown-items");
@@ -313,11 +317,190 @@ void crafted() {
     check(!kc::crafted_query(q, 8, 1, &why) && !why.empty(), "a smaller KnowledgeQueryData than the reflection says is refused");
 }
 
+// Since 0.2.0-dev.32.3: the recipes a mod registered are written down for kiln.knowledge's boot build (recipe_knowledge.h), so
+// that the crafting menu's "new" mark clears on them as on the game's own. A definition Kiln.Blocks made under its own
+// owner ("blocks:<mod>") is that mod's (def_mod, also the model exception of a dedicated server, refs.cpp).
+void recipe_record() {
+    std::printf("== recipe record\n");
+    namespace fs = std::filesystem;
+    char tmpl[] = "/tmp/kiln-recipe-record-XXXXXX";
+    const char* root = mkdtemp(tmpl);
+    check(root != nullptr, "a scratch data folder");
+    if (!root) return;
+    kc::g_data_dir = root;
+    const auto def = [](const char* mod, const char* label, uint32_t id) {
+        kc::Def d;
+        d.kind = KILN_CONTENT_RECIPES, d.id = id, d.mod = mod, d.owner_label = label;
+        return d;
+    };
+    check(kc::def_mod(def("", "blocks:kiln-storage-terminal", 1)) == "kiln-storage-terminal", "a blocks: owner's definition is that mod's");
+    check(kc::def_mod(def("lumen", "mod lumen", 1)) == "lumen", "a mod's own definition: its mod");
+    check(kc::def_mod(def("", "server sync", 1)).empty() && kc::def_mod(def("", "kiln", 1)).empty(), "no mod: a server's sync, Kiln's own");
+    check(kc::def_mod(def("", "blocks:lumen:kind:plate", 1)) == "lumen", "a kind plan's owner (blocks:<mod>:kind:<plan>): that mod's");
+    const fs::path dir = fs::path(root) / "kiln-quests" / "native";
+    const fs::path ledger = dir / "kiln-storage-terminal.recipes.json";
+    // an earlier start's record stays: the file only grows
+    fs::create_directories(dir);
+    { std::ofstream(ledger) << kiln::recipe_knowledge::serialize({0x777u}); }
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee01));
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee02));
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee01));  // once
+    kc::record_recipe(def("pack-mod", "pack pack-mod", 0x0badf00d));
+    {
+        kc::Def ph = def("gone", "content-missing", 0x1111);
+        ph.placeholder = true;
+        kc::record_recipe(ph);
+        kc::Def orphan = def("gone", "mod gone", 0x2222);
+        orphan.orphan = true;
+        kc::record_recipe(orphan);
+        kc::Def item = def("items", "mod items", 0x3333);
+        item.kind = KILN_CONTENT_ITEMS;
+        kc::record_recipe(item);
+        kc::record_recipe(def("", "server sync", 0x4444));
+    }
+    kc::flush_recipe_record();
+    const auto ids = [](const fs::path& f) {
+        std::set<uint32_t> out;
+        std::ifstream in(f, std::ios::binary);
+        if (!in || !kiln::recipe_knowledge::parse(std::string(std::istreambuf_iterator<char>(in), {}), &out)) out.insert(0xFFFFFFFF);
+        return out;
+    };
+    check(ids(ledger) == (std::set<uint32_t>{0x777u, 0xc0ffee01u, 0xc0ffee02u}), "the Blocks mod's recipes, and what the file had");
+    check(ids(dir / "pack-mod.recipes.json") == (std::set<uint32_t>{0x0badf00du}), "a data pack's recipe");
+    check(!fs::exists(dir / "gone.recipes.json") && !fs::exists(dir / "items.recipes.json"), "no placeholder, orphan or item is written down");
+    size_t files = 0;
+    for (const auto& e : fs::directory_iterator(dir)) files += e.path().extension() == ".json";
+    check(files == 2, "only the two mods' files (no temporary file left)");
+    const auto stamp = fs::last_write_time(ledger);
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee02));  // nothing new
+    kc::flush_recipe_record();
+    check(fs::last_write_time(ledger) == stamp, "nothing new: the file is not written again");
+    // the format both DLLs share
+    std::set<uint32_t> got;
+    check(kiln::recipe_knowledge::parse(R"({"format":1,"recipes":["0x00000001","0XAB","0x","0x123456789","12",7,"0x00000000","0xzz"]})", &got) &&
+              got == (std::set<uint32_t>{1u, 0xabu}), "parse: well-formed ids only, never 0");
+    got.clear();
+    check(!kiln::recipe_knowledge::parse(R"({"format":2,"recipes":["0x1"]})", &got) && got.empty(), "parse: another format is not read");
+    check(!kiln::recipe_knowledge::parse("not json", &got), "parse: not JSON");
+    check(kiln::recipe_knowledge::file_name("lumen") == "lumen.recipes.json", "the file's name");
+    fs::remove_all(root);
+    kc::g_data_dir = "D:\\kiln\\data";
+}
+
+// Review of 33-newdot: a damaged, oversized or hostile record is bounded and repaired; a write that fails is tried again a few
+// times, then left alone; from a world's Pre the files are written on a thread of their own.
+void recipe_record_robust() {
+    std::printf("== recipe record: damaged files, failed writes, the writer thread\n");
+    namespace fs = std::filesystem;
+    namespace rk = ::kiln::recipe_knowledge;
+    char tmpl[] = "/tmp/kiln-recipe-record-XXXXXX";
+    const char* root = mkdtemp(tmpl);
+    check(root != nullptr, "a scratch data folder");
+    if (!root) return;
+    kc::g_data_dir = root;
+    const auto def = [](const char* label, uint32_t id) {  // as a definition's owner sets it (nc_define)
+        kc::Def d;
+        d.kind = KILN_CONTENT_RECIPES, d.id = id, d.owner_label = label, d.mod = kc::mod_of_label(label);
+        return d;
+    };
+    const auto ids = [](const fs::path& f) {
+        std::set<uint32_t> out;
+        std::string text;
+        if (!rk::read(f, &text) || !rk::parse(text, &out)) out.insert(0xFFFFFFFF);
+        return out;
+    };
+    const fs::path dir = fs::path(root) / "kiln-quests" / "native";
+    fs::create_directories(dir);
+    // a damaged file is repaired by the next write (what this process registered)
+    { std::ofstream(dir / "dmg.recipes.json") << "{\"format\": 1, \"recipes\": [\"0x1\""; }
+    kc::record_recipe(def("mod dmg", 0x51));
+    kc::flush_recipe_record();
+    check(ids(dir / "dmg.recipes.json") == (std::set<uint32_t>{0x51u}), "a damaged record: written again with this start's recipes");
+    // an oversized file is not read (bounded), and repaired the same way
+    {
+        std::ofstream big(dir / "big.recipes.json", std::ios::binary);
+        big << "{\"format\":1,\"recipes\":[\"0x2\"";
+        const std::string pad(64 * 1024, ' ');
+        for (size_t n = 0; n <= rk::kMaxFileBytes / pad.size(); ++n) big << pad;
+        big << "]}";
+    }
+    std::string text;
+    check(!rk::read(dir / "big.recipes.json", &text) && text.empty(), "read: a file over kMaxFileBytes is refused, nothing kept");
+    kc::record_recipe(def("mod big", 0x61));
+    kc::flush_recipe_record();
+    check(ids(dir / "big.recipes.json") == (std::set<uint32_t>{0x61u}), "an oversized record: written again with this start's recipes");
+    // parse: the shape only, bounded nesting, never a throw
+    std::set<uint32_t> got;
+    check(!rk::parse(R"(["0x1"])", &got) && !rk::parse(R"("x")", &got) && !rk::parse("", &got), "parse: no object at the top");
+    check(!rk::parse(R"({"format":"1","recipes":["0x1"]})", &got) && !rk::parse(R"({"format":1.0,"recipes":["0x1"]})", &got) &&
+              !rk::parse(R"({"recipes":["0x1"]})", &got) && !rk::parse(R"({"format":1,"recipes":{"a":"0x1"}})", &got) &&
+              !rk::parse(R"({"format":1})", &got) && got.empty(),
+          "parse: format 1 (an integer) and a recipes array, or nothing");
+    check(rk::parse(R"({"recipes":["0x5",["0x6"],{"k":"0x7"}],"format":1,"comment":"x"})", &got) && got == (std::set<uint32_t>{5u}),
+          "parse: format after the list; only the list's own strings are ids");
+    got.clear();
+    check(rk::parse(R"({"format":1,"recipes":["0x8"],"recipes":["0x9"]})", &got) && got == (std::set<uint32_t>{9u}), "parse: a repeated key, the last");
+    got.clear();
+    std::string deep = R"({"format":1,"recipes":[)";
+    for (int i = 0; i < 40; ++i) deep += "[";
+    for (int i = 0; i < 40; ++i) deep += "]";
+    deep += "]}";
+    check(!rk::parse(deep, &got) && got.empty(), "parse: nested deeper than 16 is refused");
+    {
+        std::string many = R"({"format":1,"recipes":[)";
+        char b[16];
+        for (uint32_t i = 1; i <= rk::kMaxPerMod + 10; ++i) {
+            std::snprintf(b, sizeof b, "\"0x%x\",", i);
+            many += b;
+        }
+        many.back() = ']';
+        many += "}";
+        got.clear();
+        check(rk::parse(many, &got) && got.size() == rk::kMaxPerMod, "parse: at most kMaxPerMod ids");
+        got.clear();
+    }
+    // a write that fails is tried again, kRecipeRecordTries times in all, then left alone until the next start
+    {
+        const fs::path blocked = fs::path(root) / "blocked";
+        { std::ofstream(blocked) << "a file where the data folder should be"; }
+        kc::g_data_dir = blocked.string();
+        kc::record_recipe(def("mod stuck", 0x71));
+        int tries = 0;
+        for (; tries < 10; ++tries) {
+            {
+                std::lock_guard lock(kc::g_recipe_record_mu);
+                if (!kc::g_recipe_record_dirty.count("stuck")) break;
+            }
+            kc::flush_recipe_record();
+        }
+        check(tries == kc::kRecipeRecordTries, "a failed write: tried again, then left alone");
+        kc::g_data_dir = root;
+        kc::record_recipe(def("mod stuck", 0x72));  // a new id this start: written when the folder works again
+        kc::flush_recipe_record();
+        check(ids(dir / "stuck.recipes.json") == (std::set<uint32_t>{0x71u, 0x72u}), "a working folder again: both ids written");
+        std::lock_guard lock(kc::g_recipe_record_mu);
+        check(!kc::g_recipe_record_failures.count("stuck"), "a write that worked forgets the failures");
+    }
+    // from a world's Pre: the writer runs on a thread of its own
+    kc::record_recipe(def("blocks:threaded", 0x81));
+    kc::flush_recipe_record_soon();
+    for (int i = 0; i < 500 && (kc::g_recipe_record_writing.load() || !fs::exists(dir / "threaded.recipes.json")); ++i) usleep(10000);
+    check(!kc::g_recipe_record_writing.load() && ids(dir / "threaded.recipes.json") == (std::set<uint32_t>{0x81u}),
+          "flush_recipe_record_soon: written by its own thread");
+    size_t leftovers = 0;
+    for (const auto& e : fs::directory_iterator(dir)) leftovers += e.path().extension() == ".tmp";
+    check(leftovers == 0, "no temporary file left");
+    fs::remove_all(root);
+    kc::g_data_dir = "D:\\kiln\\data";
+}
+
 }  // namespace
 
 int main() {
     menu_groups();
     crafted();
+    recipe_record();
+    recipe_record_robust();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }
