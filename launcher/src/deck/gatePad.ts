@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import * as api from "../api/commands";
 import type { AppInfo } from "../api/commands";
 import { candidates, focusEl, focusable, move } from "./focus";
-import { isDir, useDeckInput, usePads, type Press } from "./input";
+import { isDir, nativeReaderOff, nativeReaderOn, useDeckInput, usePads, type Press } from "./input";
 
 /** The start would show the Deck UI (deck/mode.tsx chooseUi, before settings can be read). */
 export function deckStart(info: AppInfo | null | undefined): boolean {
@@ -60,22 +60,23 @@ export function useGatePad(back?: () => void) {
   const backRef = useRef(back);
   backRef.current = back;
   useDeckInput({ press: (p) => gatePress(p, backRef.current) });
-  // the native reader (Linux evdev), only for a start that would show the Deck UI; the Deck UI starts its own later
+  // the native reader (Linux evdev), only for a start that would show the Deck UI; the Deck UI takes it over later
+  // (input.ts nativeReaderOn: the hand-over never leaves it off)
   useEffect(() => {
     if (!api.isTauri()) return;
     let live = true, started = false;
     api.appInfo().then((info) => {
       if (!live || !deckStart(info)) return;
       started = true;
-      return api.deckGamepad(true).then((st) => {
-        if (live) usePads.setState({ native: Object.fromEntries(st.devices.map((d) => [d.device, { name: d.name, vendor: d.vendor, product: d.product }])) });
+      return nativeReaderOn().then((st) => {
+        if (live && st) usePads.setState({ native: Object.fromEntries(st.devices.map((d) => [d.device, { name: d.name, vendor: d.vendor, product: d.product }])) });
       });
     }).catch(() => {});
     return () => {
       live = false;
       if (!started) return;
       usePads.setState({ native: {}, nativeSeen: false });
-      api.deckGamepad(false).catch(() => {});
+      nativeReaderOff().catch(() => {});
     };
   }, []);
 }

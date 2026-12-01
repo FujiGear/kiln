@@ -7,6 +7,8 @@ import type { LauncherHolder } from "../src/api/commands";
 import { t } from "../src/i18n";
 import { AlreadyRunningBody, AlreadyRunningFooter, HOLD_GONE_MS, peerChoices, peerErrorKey, peerTitle, steadyHolders, type AlreadyRunningActions, type PeerStep } from "../src/shell/AlreadyRunning";
 import { deckStart } from "../src/deck/gatePad";
+import { readerSwitch } from "../src/deck/input";
+import type { GamepadStatus } from "../src/api/commands";
 import en from "../src/i18n/en.json";
 import { flatten } from "../src/i18n/format";
 import { readdirSync, readFileSync } from "node:fs";
@@ -179,4 +181,51 @@ test("the controller's native reader runs on the start's screens only for a Deck
   expect(deckStart({ deck: { forced: "desktop", detected: true } } as never)).toBe(false);
   expect(deckStart({ deck: { forced: null, detected: false } } as never)).toBe(false);
   expect(deckStart(null)).toBe(false);
+});
+
+test("the native reader's hand-over from the start's screens to the Deck UI never leaves it off", async () => {
+  let running = false, inFlight = 0, most = 0;
+  const sent: boolean[] = [];
+  // a call answers after a while; the stop takes longer than the start (it joins the reader thread)
+  const send = (on: boolean) => {
+    most = Math.max(most, ++inFlight);
+    return new Promise<GamepadStatus>((r) => setTimeout(() => {
+      inFlight--; sent.push(on); running = on;
+      r({ native: true, running, devices: [], denied: 0 });
+    }, on ? 2 : 15));
+  };
+  const reader = readerSwitch(send);
+  expect(await reader.on()).not.toBeNull();
+  expect(running).toBe(true);
+  // the start's screen goes, its stop is under way; the Deck UI's start comes while it runs
+  const stop = reader.off();
+  await Promise.resolve();
+  await Promise.resolve();
+  const deck = reader.on();
+  await Promise.all([stop, deck]);
+  expect(running).toBe(true);
+  // both in one go (one render): the stop is not sent at all
+  sent.length = 0;
+  reader.off();
+  await reader.on();
+  expect(sent).toEqual([true]);
+  expect(running).toBe(true);
+  // the last user goes: off
+  expect(await reader.off()).not.toBeNull();
+  expect(running).toBe(false);
+  // React's development mode mounts the Deck UI twice: on, off, on
+  reader.on(); reader.off();
+  await reader.on();
+  expect(running).toBe(true);
+  await reader.off();
+  expect(running).toBe(false);
+  // a start whose user left before it ran is not sent
+  sent.length = 0;
+  const late = reader.on();
+  await reader.off();
+  expect(await late).toBeNull();
+  expect(running).toBe(false);
+  expect(sent).toEqual([false]);
+  // never two calls at once
+  expect(most).toBe(1);
 });
