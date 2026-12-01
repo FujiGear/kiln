@@ -215,6 +215,9 @@ exactly these; hand-placed folders stay; kinds without a server folder are liste
 order); `server.settings` into enshrouded_server.json (a running server is refused before any mod moves). With `modpackOut` the server modpack for players (format 1, [modpacks.md](modpacks.md)) is built right
 after, so players joining get the same version through the existing join offer.
 
+A pack dropped on a server's Mods page (0.2.0-dev.32.3) is not this: it adds the pack's server mods only, through the
+Add mods plan, and applies no layer, overrides or settings ([servers.md](servers.md), Add mods).
+
 ## Checks and the pack analysis
 `kiln_manage::modpack::check::check(Input, &CheckOptions) -> CheckReport` (`kilnctl pack check`) is the analysis Crucible
 runs on every upload (DESIGN.md section 6) and the launcher can show before an install; one code path for both. It reads
