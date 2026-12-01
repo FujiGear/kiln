@@ -4,15 +4,46 @@
   "comment": "kiln.gameplay.protect (mod API 0.2.30): the player actions that need no interaction, read in Pre from PlayerInput against ServerConsumedPlayerInput like the discards (gameplay.discard), and refused by writing the new version into the consumed field. The offsets are captured from the game's own version compares and field reads in inventory_actions (S 0x1a5af0), its transfer handler (S 0x19e860), its sort handler (S 0x19f360) and base_player_action (S 0xc0950); static RE in docs/re/admin-protect.md section 3. Server 26430253 (f0d824be...), shared with the client (26430625).",
   "symbols": {
     "@gameplay/InventoryTransfer.ends": {
-      "comment": "the transfer handler's reads of InventoryTransferAction (PlayerInput +0x08): source and target owner entities, the target slot, the custom amount",
+      "comment": "the transfer handler's reads of InventoryTransferAction (PlayerInput +0x08): the flags, the custom amount, the target and the slot; the source, target and target slot reads whose code differs per build are gameplay/TransferEndsRead and gameplay/TransferSlotRead",
       "find": [
         {
           "scope": {
             "symbol": "gameplay/InventoryTransfer",
             "size": 2048
           },
-          "pattern": "0F B6 7E {gameplay/pi.transfer.flags:d8} 40 F6 C7 02 0F 84 ?? ?? ?? ?? 8B 7E {gameplay/pi.transfer.target:d8} 33 C0 8B 5E {gameplay/pi.transfer.source:d8}"
+          "pattern": "0F B6 7E {gameplay/pi.transfer.flags:d8} 40 F6 C7 02 0F 84"
         },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryTransfer",
+            "size": 2048
+          },
+          "pattern": "0F B7 46 {gameplay/pi.transfer.amount:d8} 48 8D 55 70 44 8B 4E {gameplay/pi.transfer.target:d8} 48 8D 4C 24 40 4C 8B 46 {gameplay/pi.transfer.slot:d8}"
+        }
+      ]
+    },
+    "gameplay/TransferEndsRead": {
+      "comment": "the transfer handler's reads of the target and source owner entities after the flags test; one strategy per build shape: server 26430253 and client 26430625, then server 27054986",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryTransfer",
+            "size": 2048
+          },
+          "pattern": "40 F6 C7 02 0F 84 ?? ?? ?? ?? 8B 7E {gameplay/pi.transfer.target:d8} 33 C0 8B 5E {gameplay/pi.transfer.source:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryTransfer",
+            "size": 2048
+          },
+          "pattern": "40 F6 C7 02 0F 84 ?? ?? ?? ?? 49 8B 87 D8 00 00 00 45 33 F6 8B 7E {gameplay/pi.transfer.target:d8} 0F 57 C0 8B 5E {gameplay/pi.transfer.source:d8}"
+        }
+      ]
+    },
+    "gameplay/TransferSlotRead": {
+      "comment": "the transfer handler's target slot read for a move into an inventory with no target owner; one strategy per build shape: server 26430253 and client 26430625, then server 27054986 (which reads the source slot the same way just before)",
+      "find": [
         {
           "scope": {
             "symbol": "gameplay/InventoryTransfer",
@@ -25,7 +56,7 @@
             "symbol": "gameplay/InventoryTransfer",
             "size": 2048
           },
-          "pattern": "0F B7 46 {gameplay/pi.transfer.amount:d8} 48 8D 55 70 44 8B 4E {gameplay/pi.transfer.target:d8} 48 8D 4C 24 40 4C 8B 46 {gameplay/pi.transfer.slot:d8}"
+          "pattern": "44 8B 46 {gameplay/pi.transfer.target:d8} 45 85 C0 75 ?? 4D 8B 87 78 01 00 00 48 8D 4C 24 40 48 8B 56 {gameplay/pi.transfer.to_slot:d8}"
         }
       ]
     },
@@ -37,7 +68,7 @@
             "symbol": "gameplay/InventoryActions",
             "size": 8192
           },
-          "pattern": "48 8B 45 ?? 8B 4B {gameplay/pi.sort.version:d8} 39 48 {gameplay/scpi.sort:d8} 74 ?? 48 8D 55 ?? 49 8B CD E8 {gameplay/InventorySort:rel32}"
+          "pattern": "48 8B 45 E8 8B ?? {gameplay/pi.sort.version:d8} 39 48 {gameplay/scpi.sort:d8} 74 ?? 48 8D 55 A0 49 8B CD E8 {gameplay/InventorySort:rel32}"
         },
         {
           "scope": {
@@ -58,7 +89,14 @@
             "symbol": "gameplay/InventoryActions",
             "size": 8192
           },
-          "pattern": "49 8D BC 24 {gameplay/pi.upgrade.storage:d32} 48 85 C9 74 ?? 0F B6 45 ?? 4C 8B 4D ?? 4C 8B 45 ?? 48 8B 55 ?? 88 44 24 28 0F B7 45 ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 45 ?? 41 8B 8C 24 {gameplay/pi.upgrade.version:d32} 39 48 {gameplay/scpi.upgrade:d8} 0F 84"
+          "pattern": "49 8D BC 24 {gameplay/pi.upgrade.storage:d32} ?? 85 ?? 74 ?? 0F B6 45 ??"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 8192
+          },
+          "pattern": "48 8B 45 ?? 41 8B 8C 24 {gameplay/pi.upgrade.version:d32} 39 48 {gameplay/scpi.upgrade:d8} 0F 84 ?? ?? ?? ?? 48 8D 95 DC 01 00 00"
         }
       ]
     },
