@@ -461,6 +461,23 @@ def test_catalog_the_committed_catalogs_pass_their_check():
     files = sorted(f for _, _, fs in os.walk(CATALOGS) for f in fs)
     assert so.count(": ok") == len(files) >= 2, so
     assert "817 programs, 197 with flag 0x1, 197 with no update" in so, so
+    # server 27054986 (d6037fd6...): the lab's directory row on that build, "816 of the game's, 197 of them with no update"
+    assert "server/d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605.json: 816 programs, 197 with flag 0x1, " \
+           "197 with no update: ok" in so, so
+
+
+def test_catalog_a_known_build_with_other_counts_than_its_lab_is_refused():
+    # the lab's counts of a known build are part of its check: one program fewer than its lab counted is refused
+    sha = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"
+    with open(os.path.join(CATALOGS, "server", sha + ".json"), encoding="utf-8") as f:
+        d = json.load(f)
+    d["programs"] = [p for p in d["programs"] if p["name"] != "durability_loss"]
+    path = os.path.join(work("catalog-27054986-counts"), "server", sha + ".json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(d, indent=1) + "\n")
+    rc, so, se = catalog_run("check", path)
+    assert rc == 1 and "815 programs, 197 with no update; the lab's directory counted 816 and 197" in so, so + se
 
 
 def test_catalog_a_made_up_catalog_passes():
