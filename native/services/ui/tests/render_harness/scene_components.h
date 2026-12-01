@@ -388,6 +388,53 @@ void widgets_check(Req&& req) {
     });
     req(slider_in_box, "slider: a NaN value, a reversed range, a negative step and a bad format draw finite geometry");
 
+    // a place()d slider's track gives way to its value text (0.2.0-dev.32.3), never below two knobs' width (a narrow
+    // SetNextItemWidth's own floor, which stays as it was): the mouse drags along the track the slider draws. A drag from the
+    // track's start to `to` units past it answers the value (0..500, the value text "500 kilograms").
+    {
+        namespace geo = kui::wstate::geo;
+        const float u = S();
+        auto drag = [&](const char* id, float place_w, float next_w, float to) {
+            float v = 0, x0 = 0, cy = 0;
+            auto draw = [&] {
+                check_window("slider.track", 0, 0);
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                if (place_w > 0) w->place(p.x, p.y, p.x + place_w, p.y + 40 * u);
+                if (next_w > 0) ImGui::SetNextItemWidth(next_w);
+                w->slider(ks(id), KilnStr{}, &v, 0, 500, 0, ks("%.0f kilograms"), 0, KilnStr{});
+                st = KilnUiWidgetState{};
+                st.size = sizeof st;
+                if (w->state(&st) == KILN_OK) x0 = st.x0, cy = (st.y0 + st.y1) * 0.5f;
+                ImGui::End();
+            };
+            frame(draw);
+            const float tx0 = x0 + geo::kSliderPad * u;
+            io.AddMousePosEvent(tx0 + 1, cy);
+            frame(draw);
+            io.AddMouseButtonEvent(0, true);
+            frame(draw);
+            io.AddMousePosEvent(tx0 + to * u, cy);
+            frame(draw);
+            io.AddMouseButtonEvent(0, false);
+            frame(draw);
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            frame(draw);
+            return v;
+        };
+        // a settings row's 218 units: the default 142-unit track would reach 95 % of the range at 135 units, the narrower one
+        // has ended there
+        const float row = drag("track.row", 218 * u, 0, 135);
+        std::snprintf(what, sizeof what, "slider: placed 218 units wide, its track ends before the value text (%.1f at 135 units)", row);
+        req(row == 500, what);
+        // too narrow for the value text: two knobs' track, a drag to its middle is the range's middle
+        const float knobs = geo::kKnobW * 2;
+        const float tiny = drag("track.tiny", 40 * u, 0, knobs / 2), narrow = drag("track.narrow", 0, 60 * u, knobs / 2);
+        std::snprintf(what, sizeof what, "slider: placed 40 units wide, a two-knob track still drags (%.1f at its middle)", tiny);
+        req(std::fabs(tiny - 250) < 5, what);
+        std::snprintf(what, sizeof what, "slider: SetNextItemWidth(60 units) keeps its two-knob track (%.1f at its middle)", narrow);
+        req(std::fabs(narrow - 250) < 5, what);
+    }
+
     // the drop-down's list stays on the screen: under the box when there is room, above it near the bottom, cut (and
     // scrolling) when it is longer than the room
     static const char* const kNames[] = {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"};

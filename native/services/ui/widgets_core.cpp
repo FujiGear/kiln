@@ -457,11 +457,13 @@ uint32_t KILN_CALL t_slider(KilnStr id, KilnStr label, float* value, float lo, f
     zstr(id, idz);
     // while its value is typed the number field has the item (ImGui's button behaviour would end the edit)
     const bool typing = ImGui::TempInputIsActive(ImGui::GetID(idz.c_str()));
+    const bool placed = g_place.on;  // (begin() takes it)
     w::Item it;
     if (!w::begin(it, e, id, total, hpx, flags, error, typing ? w::kNoBehaviour : ImGuiButtonFlags_PressedOnClick)) return 0;
     ws::Anim& a = *it.anim;
-    // a place() narrower than the default width: the track gives way, so the value text keeps its gap (never runs into it)
-    track_w = std::max(0.0f, std::min(track_w, (it.x1 - it.x0) - 2 * pad - gap - vw));
+    // a place() narrower than the default width: the track gives way, so the value text keeps its gap (never runs into it),
+    // down to two knobs' width as a narrow SetNextItemWidth's; a slider not placed keeps its track as it was
+    if (placed) track_w = std::min(track_w, std::max(geo::kKnobW * s * 2, (it.x1 - it.x0) - 2 * pad - gap - vw));
     const float tx0 = it.x0 + pad, tx1 = tx0 + track_w, vx0 = tx1 + gap, vx1 = it.x1 - pad;
     const float cy = (it.y0 + it.y1) * 0.5f;
     float v = ws::snap(*value, lo, hi, 0);

@@ -127,18 +127,18 @@ internal sealed class SettingsInspector
             End(ui, x0, y, s);
             return;
         }
-        var caption = KilnText.T("settingspage.inspector.caption");
+        var caption = SettingsDraw.Fit(ui, KilnText.T("settingspage.inspector.caption"), GameTextStyle.UiCaption, w);  // a long translation: cut with "…"
         Centred(ui, t, x0, top + 155 * s, caption, GameTextStyle.UiCaption, null, s);
         // the raw id on demand (DESIGN.md: ids only in a raw "#" view), at the caption line's end
         // (as wide as its words need with the player's text scale, a little more than 40 units for its box); where the
-        // caption leaves no room for it (a large Kiln size or text scale), on a line of its own under the caption, the rest
-        // of the panel moved down by that line
+        // caption leaves no room for it or its words would be cut there (a large Kiln size or text scale, a long
+        // translation), on a line of its own under the caption, the rest of the panel moved down by that line
         var raw = KilnText.T("settingspage.inspector.raw");
         var rawNeed = ui.MeasureStyledText(raw, GameTextStyle.UiControl).Width + 40 * s;
         var rawW = Math.Max(Math.Min(w * 0.45f, 190 * s), Math.Min(w * 0.6f, rawNeed));
         var g = PageSettings.Grow(t);
         float rawY = top + 155 * s, below = 0;
-        if (x0 + ui.MeasureStyledText(caption, GameTextStyle.UiCaption).Width + 16 * s > x1 - rawW)
+        if (rawNeed > rawW || x0 + ui.MeasureStyledText(caption, GameTextStyle.UiCaption).Width + 16 * s > x1 - rawW)
         {
             rawW = Math.Min(w, rawNeed);
             below = 36 * s * g;
