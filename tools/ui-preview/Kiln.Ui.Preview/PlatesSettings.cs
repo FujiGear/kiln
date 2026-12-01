@@ -178,14 +178,15 @@ internal static unsafe class PlatesSettings
         public TweaksWorld WorldAndHud { get; set; } = new();
     }
 
-    /// <summary>A Settings form of 13 fields in two sections (Unified EML Tweaks' size), the second field inspected.</summary>
-    internal static void ManyScene(PlateRun r)
+    /// <summary>A Settings form of 13 fields in two sections (Unified EML Tweaks' size), the second field inspected (or
+    /// <paramref name="inspected"/>, a field of the form, which the form then scrolls to).</summary>
+    internal static void ManyScene(PlateRun r, string inspected = "inventoryAndCrafting.carryWeight")
     {
         Fixture(r);
         var root = Path.Combine(r.Work, "session");
         var tweaks = Register<TweaksConfig>("unified-tweaks", "Unified Tweaks", root);
-        tweaks.TrySet("inventoryAndCrafting.chestRange", 40, out _);  // one value saved for the next launch: its note line
-        Scene(r, "unified-tweaks", "unified-tweaks/inventoryAndCrafting.carryWeight", fixture: false);
+        tweaks.TrySet("inventoryAndCrafting.chestRange", 40, out _);  // one value saved for the next launch: its Needs restart badge
+        Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
 
     private static readonly Dictionary<string, ModContext> Contexts = [];

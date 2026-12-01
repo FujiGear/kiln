@@ -117,6 +117,23 @@ public sealed class TilesAndUnitsTests
     }
 
     [Fact]
+    public void The_needs_restart_badge_sits_beside_the_name_only_where_both_fit_left_of_the_picker()
+    {
+        // 1080p at 100 %: "Chest range" (127) and the badge (152) beside a slider, 624 units of room
+        Assert.True(PageSettings.BadgeBeside(127, 152, 624, 12));
+        // a long name keeps 40 % of the room or more, cut, the badge beside it
+        Assert.True(PageSettings.BadgeBeside(560, 152, 624, 12));
+        // the smallest canvas (Kiln size 150 % at 1080p, 203 units of room): the name would be cut to "Ches..." and the badge
+        // run into the slider, so it goes under the name
+        Assert.False(PageSettings.BadgeBeside(127, 152, 203, 12));
+        // a short name still fits whole beside it there
+        Assert.True(PageSettings.BadgeBeside(30, 152, 203, 12));
+        // beside: what is left for the name never goes below 0, the badge never past the room
+        foreach (var (label, badge, room) in new[] { (127f, 152f, 624f), (560f, 152f, 624f), (30f, 152f, 203f), (0f, 152f, 164f) })
+            if (PageSettings.BadgeBeside(label, badge, room, 12)) Assert.True(room - badge - 12 >= 0);
+    }
+
+    [Fact]
     public void A_unit_follows_its_number_after_a_no_break_space()
     {
         Assert.Equal(" m", SettingsText.UnitSuffix("m"));

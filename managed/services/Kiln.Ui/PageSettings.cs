@@ -486,7 +486,8 @@ internal sealed partial class PageSettings : IKilnPage
             }
             first = false;
             var tiles = SettingTiles.Of(f, (x1 - x0) / s);
-            var contentH = FieldRowUnits(NoteOf(f, _editor.Shown(owner.Id, f), tiles) is not null, false, tiles?.Height ?? 0, g) * s;
+            var second = NoteOf(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, x0, x1, s) is { Beside: false };
+            var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
             var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
             var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _lastFocus || f.Key == _focusField || defaultFocus && f.Key == firstEditable ||
                        wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
@@ -533,7 +534,8 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     /// <summary>A field's row height in UI units (pixels at 1 px per unit): one compact line (<see cref="FieldRow"/>), or
-    /// <see cref="NoteRow"/> with a note under the name, at least its tiles' block (<paramref name="tileUnits"/>, 0 for none)
+    /// <see cref="NoteRow"/> with a second line under the name (<paramref name="note"/>: a note, or the Needs restart badge
+    /// when it does not fit beside the name), at least its tiles' block (<paramref name="tileUnits"/>, 0 for none)
     /// and a margin over and under it, plus an error's line under it. The text's lines grow with the player's text scale
     /// (<paramref name="grow"/>, <see cref="Grow"/>); the tiles keep their size.</summary>
     internal static float FieldRowUnits(bool note, bool error, float tileUnits, float grow = 1) =>
@@ -541,7 +543,7 @@ internal sealed partial class PageSettings : IKilnPage
 
     /// <summary>The smaller second line under a field's name, or null for a one-line row: why it is locked, that a change
     /// applies at the next launch, and for swatches or item slots (lane C6, plate 16) the chosen option's name first. Needs
-    /// restart (a change waiting for the next launch) is a badge beside the name, never a line of its own.</summary>
+    /// restart (a change waiting for the next launch) is a badge beside the name (<see cref="RestartBadge"/>), not a note.</summary>
     internal static string? NoteOf(SettingField f, object? shown, SettingTileLayout? tiles)
     {
         string? note = f.Locked ?? (f.Error is null && f.RequiresRestart && !f.RestartPending ? KilnText.T("settingspage.applies_next") : null);
@@ -550,9 +552,27 @@ internal sealed partial class PageSettings : IKilnPage
         return note;
     }
 
+    /// <summary>Whether a Needs restart badge <paramref name="badge"/> wide goes beside a name <paramref name="label"/> wide in
+    /// the <paramref name="room"/> left of the picker (pixels, <paramref name="gap"/> between them): when the whole name fits
+    /// beside it, or a cut name keeps at least 40 % of the room. Else it goes under the name (the smallest canvas, 1280 x 720
+    /// units, with a slider): never into the picker.</summary>
+    internal static bool BadgeBeside(float label, float badge, float room, float gap) => room - badge - gap >= Math.Min(label, room * 0.4f);
+
+    // A field's Needs restart badge (a change saved for the next launch): its text, its width in pixels and whether it sits
+    // beside the name (BadgeBeside) in a row from x0 to x1; null without one
+    private static (string Text, float Width, bool Beside)? RestartBadge(UiDraw ui, SettingField f, float x0, float x1, float s)
+    {
+        if (!f.RestartPending) return null;
+        var text = KilnText.T("settingspage.marker.restart");
+        var w = ui.MeasureStyledText(text, GameTextStyle.UiMark).Width + 36 * s;
+        var room = x1 - x0 - ControlWidth(ui, f, x1 - x0, s) - 24 * s;
+        return (text, w, BadgeBeside(ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Width, w, room, 12 * s));
+    }
+
     // One field's row, `h` pixels tall over its error's line: its name (with its Needs restart badge beside it, and under it in
-    // smaller type its note: why it is locked, when a change applies, the chosen tile's name), its picker on the right, a
-    // refusal under the row. Answers whether its picker has the focus and whether the pointer is on it.
+    // smaller type its note: why it is locked, when a change applies, the chosen tile's name; the badge first on that line when
+    // the row is too narrow for it beside the name), its picker on the right, a refusal under the row. Answers whether its
+    // picker has the focus and whether the pointer is on it.
     private (bool Focused, bool Hovered) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
         float x0, float y, float x1, float h, bool defaultFocus)
     {
@@ -563,30 +583,36 @@ internal sealed partial class PageSettings : IKilnPage
         var g = Grow(t);
         var cw = ControlWidth(ui, f, x1 - x0, s);
         var labelH = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Height;
-        // the name and its note as one block centred on the row (the note 2 units under the name)
+        var badge = RestartBadge(ui, f, x0, x1, s);
+        var below = badge is { Beside: false };
+        var bh = 24 * s * g;
+        // the name and its second line (the note, the badge when it is not beside the name) as one block centred on the row,
+        // the second line 2 units under the name
         var noteH = note is null ? 0 : ui.MeasureStyledText(note, GameTextStyle.UiSecondary).Height;
-        var ly = MathF.Round(y + (h - labelH - (note is null ? 0 : noteH + 2 * s * g)) / 2);
+        var secondH = Math.Max(noteH, below ? bh : 0);
+        var ly = MathF.Round(y + (h - labelH - (secondH > 0 ? secondH + 2 * s * g : 0)) / 2);
+        var secondY = ly + labelH + 2 * s * g;
         var room = x1 - x0 - cw - 24 * s;
-        string? badge = null;
-        float badgeW = 0;
-        if (f.RestartPending)
-        {
-            badge = KilnText.T("settingspage.marker.restart");
-            badgeW = ui.MeasureStyledText(badge, GameTextStyle.UiMark).Width + 36 * s;
-        }
-        var label = SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, badge is null ? room : Math.Max(room * 0.4f, room - badgeW - 12 * s));
+        var label = SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, badge is { Beside: true } b ? room - b.Width - 12 * s : room);
         SettingsDraw.Text(ui, t, x0, ly, label, GameTextStyle.UiBody);
-        if (badge is not null)
+        var noteX = x0;
+        if (badge is { } badgeAt)
         {
-            // the badge beside the name, on its line (plate 16 had it on a line of its own under the name)
-            var bx = x0 + ui.MeasureStyledText(label, GameTextStyle.UiBody).Width + 12 * s;
-            var bh = 24 * s * g;
-            var by = MathF.Round(ly + (labelH - bh) / 2);
-            ui.PlaceNextWidget(bx, by, bx + badgeW, by + bh);
-            ui.StateBadge(badge, UiTone.Warn, new UiWidgetOptions { Compact = true });
+            // the badge beside the name, on its line (plate 16 had it on a line of its own under the name); on a row too narrow
+            // for that, first on the second line, the note after it
+            float bx = x0, by = MathF.Round(secondY + (secondH - bh) / 2);
+            if (badgeAt.Beside)
+            {
+                bx = x0 + ui.MeasureStyledText(label, GameTextStyle.UiBody).Width + 12 * s;
+                by = MathF.Round(ly + (labelH - bh) / 2);
+            }
+            else noteX = x0 + badgeAt.Width + 12 * s;
+            ui.PlaceNextWidget(bx, by, bx + badgeAt.Width, by + bh);
+            ui.StateBadge(badgeAt.Text, UiTone.Warn, new UiWidgetOptions { Compact = true });
         }
         if (note is not null)
-            SettingsDraw.Text(ui, t, x0, ly + labelH + 2 * s * g, SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, room), GameTextStyle.UiSecondary, UiToken.Sub);
+            SettingsDraw.Text(ui, t, noteX, MathF.Round(secondY + (secondH - noteH) / 2),
+                SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, Math.Max(0, room - (noteX - x0))), GameTextStyle.UiSecondary, UiToken.Sub);
         if (f.Error is { } err)
             SettingsDraw.Text(ui, t, x0, y + h - 4 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
