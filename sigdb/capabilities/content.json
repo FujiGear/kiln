@@ -8,26 +8,66 @@
         "server"
       ],
       "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "mods.boot.resource_patches"
+        ]
+      },
+      "writes": [
+        {
+          "what": "every mod's base rules composed into one raise-only change of the game's balancing table (Flame Altar count, build zone size)",
+          "at": "native/services/content/gamedata_bootpatch.cpp:84"
+        }
+      ],
+      "api": [
+        "Build.BaseRules"
+      ],
       "evidence": [
-        "native/services/content/gamedata_bootpatch.cpp:84",
-        "managed/services/Kiln.Build/Build.cs:46"
-      ]
+        "native/services/content/gamedata_bootpatch.cpp:83-86",
+        "native/core/abi/services/kiln_base_rules.h:1-12"
+      ],
+      "confidence": "guess",
+      "note": "written as resource patches of the BalancingTable (fields by name); not walked into baserules.hpp"
     },
     "content.drops": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/DefaultInventoryAcquire",
+          "mode": "observe",
+          "at": "native/services/content/content.cpp:1317"
+        }
+      ],
+      "writes": [
+        {
+          "what": "drop tables noted at acquire are patched by the store (old packs' drop rules, new items' stacks, the registry's layers)",
+          "via": [
+            "content/DefaultInventoryAcquire"
+          ],
+          "at": "native/services/content/content.cpp:560-571"
+        }
+      ],
+      "api": [
+        "Content.Drops"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:384"
-      ]
+        "native/services/content/content.cpp:573-581",
+        "native/services/content/content.cpp:1297",
+        "native/services/content/content.cpp:1316-1322"
+      ],
+      "confidence": "checked",
+      "note": "the detour itself only records the table the game acquired (calls on unchanged); the drop-table writes happen in store_flush after it"
     },
     "content.gear": {
       "kind": "managed-row",
@@ -35,118 +75,377 @@
         "client",
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "typed gear values (Content.Gear, the data packs' gear section) written as kiln.content field edits; gearRules as boot resource patches",
+          "at": "managed/services/Kiln.Content/GearStats.cs:120"
+        }
+      ],
+      "api": [
+        "Content.Gear"
+      ],
       "evidence": [
-        "managed/services/Kiln.Content/GearStats.cs:120",
-        "managed/services/Kiln.Content/GearStats.cs:137"
-      ]
+        "managed/services/Kiln.Content/ContentCapabilities.cs:23-26",
+        "managed/services/Kiln.Content/GearStats.cs:110-165"
+      ],
+      "confidence": "guess",
+      "note": "off only without kiln.content; writes are kiln.content's set_field (by reflected name)"
     },
     "content.items": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a data pack's or mod's item field edits written into the game's ItemInfo records found through the item map (store layers over the resident bytes)",
+          "via": [],
+          "constants": [
+            "content/items.map",
+            "content/hmap.keys",
+            "content/hmap.values"
+          ],
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/services/content/store.cpp:1233-1245"
+        }
+      ],
+      "api": [
+        "Content.Items",
+        "ContentEntry.Set"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:336"
-      ]
+        "native/services/content/content.cpp:1275-1279",
+        "native/services/content/store.cpp:1233-1245"
+      ],
+      "confidence": "checked",
+      "note": "the item hash map is read through the hmap.* layout; every field written is found by name in the game's reflection (content.reflection), so a port proves the layout by name; the map itself is located by sigdb constants"
     },
     "content.level_guard": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "layouts": [
+          "keen::ItemInfo.itemLevelRange"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the item-level clamp's cmova ecx,eax patched to cmova ecx,ecx so existing item levels above the item's max are kept",
+          "via": [
+            "content/LevelClamp"
+          ],
+          "constants": [
+            "content/clamp.min_level",
+            "content/clamp.max_level"
+          ],
+          "layouts": [
+            "keen::ItemInfo.itemLevelRange"
+          ],
+          "literals": [
+            "native/services/content/store.cpp:1407 opcode bytes 0xC8 / 0xC9"
+          ],
+          "at": "native/services/content/store.cpp:1407"
+        }
+      ],
+      "api": [
+        "Content.LevelGuard"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:397"
-      ]
+        "native/services/content/content.cpp:1305-1315",
+        "native/services/content/store.cpp:1400-1415"
+      ],
+      "confidence": "checked",
+      "note": "the captured clamp offsets must equal ItemInfo.itemLevelRange read by name (reflected_level_range)"
     },
     "content.loca": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/LocaLookup",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5767"
+        },
+        {
+          "symbol": "content/LocaRecord",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5768"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the game's text lookup answers Kiln's texts for new content ids (the result record filled by Kiln)",
+          "via": [
+            "content/LocaLookup",
+            "content/LocaRecord"
+          ],
+          "constants": [
+            "content/loca.special"
+          ],
+          "at": "native/services/content/newcontent.cpp:4295"
+        }
+      ],
+      "api": [
+        "Content.Text"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/content.json:133"
-      ]
+        "native/services/content/newcontent.cpp:5744-5748",
+        "native/services/content/newcontent.cpp:5765-5769",
+        "native/services/content/newcontent.cpp:4274",
+        "native/services/content/newcontent.cpp:4295"
+      ],
+      "confidence": "checked"
     },
     "content.loca_language": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "content.loca"
+        ]
+      },
+      "api": [
+        "Content.Text"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/content.json:184"
-      ]
+        "native/services/content/newcontent.cpp:5749-5751"
+      ],
+      "confidence": "checked",
+      "note": "reads the LocaPool's current language id (bounded 0x20..0x400) so the loca hooks pick a definition's text; the hooks themselves are content.loca's"
     },
     "content.loot": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "random-loot table edits written into the loot registry's records through the generic store",
+          "constants": [
+            "content/lootgen.lootreg",
+            "content/lootreg.values",
+            "content/lootreg.keys"
+          ],
+          "at": "native/services/content/store.cpp:1233-1245"
+        }
+      ],
+      "api": [
+        "Content.Loot"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:369"
-      ]
+        "native/services/content/content.cpp:1288-1296",
+        "native/services/content/store.cpp:1233-1245"
+      ],
+      "confidence": "guess",
+      "note": "the write path is the shared store (set_field); which loot fields packs reach was not walked entry by entry"
     },
     "content.loot_new": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "features": [
+          "content.loot"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/LootItems",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5797"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the random-loot candidate getter's result: new items added to the span the game rolls from",
+          "via": [
+            "content/LootItems"
+          ],
+          "constants": [
+            "content/lootreg.data",
+            "content/loot.items"
+          ],
+          "literals": [
+            "native/services/content/newcontent.cpp:5792 loot.items must be 0x14"
+          ],
+          "at": "native/services/content/newcontent.cpp:2294"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:427"
-      ]
+        "native/services/content/newcontent.cpp:5789-5798",
+        "native/services/content/newcontent.cpp:2294"
+      ],
+      "confidence": "checked"
     },
     "content.loot_roll": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.loot",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "items/JobStorage"
+        ],
+        "constants": [
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/LootContextBuilt",
+          "mode": "steer",
+          "at": "native/services/content/loot_roll.cpp:168"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a new random-loot context's level/offset/range edited by kiln.loot listeners inside the interaction program",
+          "via": [
+            "content/LootContextBuilt"
+          ],
+          "constants": [
+            "content/loot.context.rbp_disp8",
+            "content/loot.accepted_host.rsp",
+            "content/loot.level.base",
+            "content/loot.level.offset",
+            "content/loot.level.range_min",
+            "content/loot.level.range_max"
+          ],
+          "at": "native/services/content/loot_roll.cpp:69-71"
+        }
+      ],
+      "api": [
+        "LootRoll"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/loot.json:47"
-      ]
+        "native/services/content/loot_roll.cpp:57-71",
+        "native/services/content/loot_roll.cpp:126-172"
+      ],
+      "confidence": "checked"
     },
     "content.new": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.items",
+          "content.reflection"
+        ],
+        "symbols": [
+          "RegisterSingleton"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "RegisterSingleton",
+          "mode": "observe",
+          "at": "native/services/content/newcontent.cpp:5641"
+        },
+        {
+          "symbol": "content/ItemRegistryUpdate",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5642"
+        },
+        {
+          "symbol": "content/ItemRegistryFind",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:3960"
+        }
+      ],
+      "writes": [
+        {
+          "what": "new item and recipe definitions registered into the game's registries (items map, recipe workshop lists) at registry load; unknown item ids answered with a placeholder record",
+          "via": [
+            "content/ItemRegistryUpdate",
+            "content/ItemRegistryFind",
+            "content/RecipeFind"
+          ],
+          "constants": [
+            "content/items.map2",
+            "content/recipes.workshops",
+            "content/recipes.ws_stride",
+            "content/recipes.ws_count",
+            "content/recipes.ws_max"
+          ],
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/services/content/newcontent.cpp:4203"
+        }
+      ],
+      "api": [
+        "NewContent.Define",
+        "Content.Define"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:406"
-      ]
+        "native/services/content/newcontent.cpp:5634-5645",
+        "native/services/content/newcontent.cpp:5734-5738",
+        "native/services/content/newcontent.cpp:3960-3968",
+        "native/services/content/newcontent.cpp:4203"
+      ],
+      "confidence": "checked"
     },
     "content.ready": {
       "kind": "managed-row",
@@ -154,65 +453,188 @@
         "client",
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "api": [
+        "Content.Ready"
+      ],
       "evidence": [
-        "managed/services/Kiln.Content/ContentCapabilities.cs:30"
-      ]
+        "managed/services/Kiln.Content/ContentCapabilities.cs:28-30",
+        "managed/services/Kiln.Content/Content.cs:64"
+      ],
+      "confidence": "checked",
+      "note": "session row: the registries are loaded and the data packs applied (a status read)"
     },
     "content.recipe_menu": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ],
+        "symbols": [
+          "content/UiApp"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/CraftMenuCategories",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5781"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the crafting menu's tab/set lists returned with Kiln's station-menu layouts (recipes moved, tabs added)",
+          "via": [
+            "content/CraftMenuCategories"
+          ],
+          "constants": [
+            "content/ui.app_config",
+            "content/ui.menu_workshops",
+            "content/ui.menu_category_stride",
+            "content/ui.menu_category_subs",
+            "content/ui.menu_sub_stride",
+            "content/ui.menu_sub_recipes"
+          ],
+          "literals": [
+            "native/services/content/menulayout.h:133-134 FbUiCraftingRecipeGroup 0x38 / FbUiCraftingRecipeSet 0x28 strides and BlobArray headers +0x30 / +0x20, checked against the reflection before drawing"
+          ],
+          "at": "native/services/content/newcontent.cpp:3758"
+        }
+      ],
+      "api": [
+        "CraftMenu",
+        "StationMenus"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/content.json:170"
-      ]
+        "native/services/content/newcontent.cpp:5754-5758",
+        "native/services/content/newcontent.cpp:5780-5784",
+        "native/services/content/newcontent.cpp:3758",
+        "native/services/content/newcontent.cpp:5684-5720"
+      ],
+      "confidence": "checked",
+      "note": "nc_menu_render compares the reflected tab and set sizes with what Kiln knows before stationmenus.render says available"
     },
     "content.recipe_ui": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/RecipeAll",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5786"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the crafting UI's all-recipes span answered with new recipes included",
+          "via": [
+            "content/RecipeAll"
+          ],
+          "constants": [
+            "content/recipes.all_array",
+            "content/recipes.resource"
+          ],
+          "at": "native/services/content/newcontent.cpp:4525"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/content.json:152"
-      ]
+        "native/services/content/newcontent.cpp:5762-5764",
+        "native/services/content/newcontent.cpp:5785-5787",
+        "native/services/content/newcontent.cpp:4525"
+      ],
+      "confidence": "checked"
     },
     "content.recipe_ui_refresh": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "writes": [
+        {
+          "what": "the UI play data's two recipe version words set to 0xFFFFFFFF so the crafting UI rebuilds its lists",
+          "constants": [
+            "content/ui.version_a",
+            "content/ui.version_b"
+          ],
+          "literals": [
+            "native/services/content/newcontent.cpp:2135 singleton name G38UiPlayData"
+          ],
+          "at": "native/services/content/newcontent.cpp:2135"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/content.json:161"
-      ]
+        "native/services/content/newcontent.cpp:5760-5761",
+        "native/services/content/newcontent.cpp:2135",
+        "native/services/content/newcontent.cpp:3835-3836"
+      ],
+      "confidence": "checked"
     },
     "content.recipes": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "recipe field and ingredient-list edits written into the game's recipe records (set_recipe_stacks builds new list headers)",
+          "constants": [
+            "content/recipes.map",
+            "content/recipes.resource",
+            "content/recipes.values"
+          ],
+          "layouts": [
+            "keen::RecipeData@size"
+          ],
+          "at": "native/services/content/store.cpp:1247-1320"
+        }
+      ],
+      "api": [
+        "Content.Recipes"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:352"
-      ]
+        "native/services/content/content.cpp:1280-1287",
+        "native/services/content/store.cpp:1247-1320"
+      ],
+      "confidence": "guess",
+      "note": "the recipe map members must sit at the item map's distances (checked); the recipe record type name (keen::RecipeData) is not confirmed against the reflection catalog here"
     },
     "content.references": {
       "kind": "managed-row",
@@ -220,40 +642,80 @@
         "client",
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "writes": [
+        {
+          "what": "reference fields (GUIDs, perk slots) of items set through kiln.content table v4 (SetRef)",
+          "layouts": [
+            "keen::ItemInfo.perkReferences"
+          ],
+          "at": "managed/services/Kiln.Content/Content.cs:807-822"
+        }
+      ],
+      "api": [
+        "ContentEntry.SetRef",
+        "ContentEntry.SetPerks",
+        "ContentEntry.SetRefJson"
+      ],
       "evidence": [
-        "managed/services/Kiln.Content/Content.cs:807",
-        "managed/services/Kiln.Content/Content.cs:814"
-      ]
+        "managed/services/Kiln.Content/ContentCapabilities.cs:20-21",
+        "managed/services/Kiln.Content/Content.cs:800-822"
+      ],
+      "confidence": "checked"
     },
     "content.reflection": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 1,
+      "api": [
+        "Content.Reflection"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:315"
-      ]
+        "native/services/content/content.cpp:1267-1274"
+      ],
+      "confidence": "checked",
+      "note": "the game's own type reflection (TypeByHash and the type/field/enum records) read to name fields; every kiln.content write uses offsets found by name through it"
     },
     "content.stack_guard": {
       "kind": "sigdb-feature",
       "sides": [
         "server"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "writes": [
+        {
+          "what": "the game's stack clamp code byte patched (jbe 0x76 -> jmp 0xEB) so stacks above an item's max stack size are no longer cut",
+          "via": [
+            "content/StackClamp"
+          ],
+          "constants": [
+            "content/clamp.max_stack"
+          ],
+          "literals": [
+            "native/services/content/content.cpp:1301 clamp.max_stack must be 0x14",
+            "native/services/content/store.cpp:1387 opcode bytes 0x76 / 0xEB"
+          ],
+          "at": "native/services/content/store.cpp:1387"
+        }
+      ],
+      "api": [
+        "Content.StackGuard"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/content.json:389"
-      ]
+        "native/services/content/content.cpp:1298-1304",
+        "native/services/content/store.cpp:1381-1396"
+      ],
+      "confidence": "checked"
     },
     "content.text": {
       "kind": "service-row",
@@ -262,26 +724,59 @@
         "server"
       ],
       "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "content.loca"
+        ]
+      },
+      "api": [
+        "Content.Text"
+      ],
       "evidence": [
-        "native/services/content/newcontent.cpp:4331",
-        "managed/services/Kiln.Content/ContentText.cs:102"
-      ]
+        "native/services/content/newcontent.cpp:4316-4335",
+        "native/services/content/newcontent.cpp:5770-5774"
+      ],
+      "confidence": "checked",
+      "note": "text(): the game's own text of a loca id, read through the loca lookup; on only when content.loca's hooks went in"
     },
     "content.ui_texture": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
       ],
-      "producer": "core",
+      "producer": "kiln.content",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "inputs": {
+        "capabilities": [
+          "content.new"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/UiTextureGet",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5777"
+        }
+      ],
+      "writes": [
+        {
+          "what": "item icon lookups for new items answered with Kiln's textures",
+          "via": [
+            "content/UiTextureGet"
+          ],
+          "at": "native/services/content/newcontent.cpp:4487"
+        }
+      ],
+      "api": [
+        "NewContent"
+      ],
       "evidence": [
-        "sigdb/symbols/client.d/content.json:143"
-      ]
+        "native/services/content/newcontent.cpp:5752",
+        "native/services/content/newcontent.cpp:5776-5778",
+        "native/services/content/newcontent.cpp:4487"
+      ],
+      "confidence": "checked"
     },
     "gamedata.balance_resident": {
       "kind": "sigdb-feature",
@@ -289,14 +784,16 @@
         "client",
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "api": [
+        "GameData.Balance"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:69",
-        "sigdb/symbols/client.d/gamedata.json:69"
-      ]
+        "native/services/content/gamedata_res.cpp:313-325"
+      ],
+      "confidence": "checked",
+      "note": "reads the BalancingRegistry singleton's resident table pointer; writes to the balancing table go through registry.balance.* and mods.boot.resource_patches"
     },
     "gamedata.buff_budget": {
       "kind": "service-row",
@@ -304,14 +801,21 @@
         "client",
         "server"
       ],
-      "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata"
+        ]
+      },
+      "api": [
+        "GameDataRegistry.GetBudget"
+      ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:488",
-        "managed/services/Kiln.Content/BuffBudget.cs:3"
-      ]
+        "native/services/content/gamedata_api.cpp:484-489"
+      ],
+      "confidence": "checked",
+      "note": "reported available with the table; answers how many buff clones fit (a read)"
     },
     "gamedata.buff_lookup": {
       "kind": "sigdb-feature",
@@ -319,14 +823,16 @@
         "client",
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "api": [
+        "GameDataRegistry.GetBuff"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:88",
-        "sigdb/symbols/client.d/gamedata.json:88"
-      ]
+        "native/services/content/gamedata_clones.cpp:1937-1940"
+      ],
+      "confidence": "guess",
+      "note": "GetBuffType is called to look a buff up (a read); its callers in gamedata_clones.cpp:1938 and playerstate.cpp:1428 were not traced past the lookup"
     },
     "gamedata.buff_registration": {
       "kind": "service-row",
@@ -334,14 +840,37 @@
         "client",
         "server"
       ],
-      "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.gamedata",
+          "gamedata.template_clones"
+        ]
+      },
+      "writes": [
+        {
+          "what": "result-bearing buff definitions registered as template clones (see gamedata.template_clones)",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "gamedata/tmpl.array",
+            "gamedata/tarr.cap",
+            "gamedata/tarr.count"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1929-1935"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone, DefinitionRegistrationOptions)",
+        "GameDataRegistry.GetRegistration"
+      ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:488",
-        "native/services/content/gamedata_clones.cpp:1222"
-      ]
+        "native/services/content/gamedata_api.cpp:484-489",
+        "native/services/content/gamedata_clones.cpp:1214-1222"
+      ],
+      "confidence": "checked"
     },
     "gamedata.expanded_buff_room": {
       "kind": "service-row",
@@ -349,14 +878,30 @@
         "client",
         "server"
       ],
-      "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "gamedata.template_clones"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the 4,096-clone buff room reserved in the game's buff collection",
+          "via": [
+            "gamedata/GetBuffType"
+          ],
+          "constants": [
+            "gamedata/buffreg.collection"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1218"
+        }
+      ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:1222",
-        "managed/services/Kiln.Content/ContentCapabilities.cs:40"
-      ]
+        "native/services/content/gamedata_clones.cpp:1214-1225"
+      ],
+      "confidence": "guess",
+      "note": "the reservation code was not walked line by line; class 4 because it grows a game collection through a captured slot"
     },
     "gamedata.template_clones": {
       "kind": "sigdb-feature",
@@ -364,27 +909,52 @@
         "client",
         "server"
       ],
-      "producer": "core",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "writes": [
+        {
+          "what": "cloned templates registered with the game's RegisterTemplateInfo into the template array (grown in place within its capacity)",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "world.storage",
+            "gamedata/tmpl.array",
+            "gamedata/tarr.cap",
+            "gamedata/tarr.count"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1929-1935"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone)"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:77",
-        "sigdb/symbols/client.d/gamedata.json:77"
-      ]
+        "native/services/content/gamedata_clones.cpp:1925-1935"
+      ],
+      "confidence": "checked"
     },
     "kiln.base_rules": {
       "kind": "service",
       "sides": [
         "server"
       ],
-      "producer": "kiln.base_rules",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "build.base_rules"
+        ]
+      },
+      "api": [
+        "BaseLimits"
+      ],
       "evidence": [
+        "native/core/abi/services/kiln_base_rules.h:1-12",
         "native/core/abi/services/kiln_base_rules.h:44"
-      ]
+      ],
+      "confidence": "checked",
+      "note": "the read side of the base rules; the balancing-table write is build.base_rules (mods.boot.resource_patches)"
     },
     "kiln.content": {
       "kind": "service",
@@ -393,12 +963,39 @@
         "server"
       ],
       "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: field edits of items/recipes/loot/drops through the store (offsets by name from the game's reflection), the stack and level guards' code bytes (see the feature rows)",
+          "via": [
+            "content/StackClamp",
+            "content/LevelClamp"
+          ],
+          "constants": [
+            "content/items.map",
+            "content/recipes.map"
+          ],
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/services/content/store.cpp:1233-1245"
+        }
+      ],
+      "api": [
+        "Content"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_content.h:68"
-      ]
+        "native/core/abi/services/kiln_content.h:68",
+        "native/services/content/content.cpp:1266-1330",
+        "native/services/content/store.cpp:1233-1245"
+      ],
+      "confidence": "checked",
+      "note": "highest class of its table: content.items/recipes/loot field writes"
     },
     "kiln.gamedata": {
       "kind": "service",
@@ -407,12 +1004,33 @@
         "server"
       ],
       "producer": "kiln.gamedata",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.template_clones"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the table's write members: template clones and buff registrations (see gamedata.template_clones, gamedata.buff_registration)",
+          "via": [
+            "gamedata/RegisterTemplateInfo"
+          ],
+          "constants": [
+            "gamedata/tmpl.array"
+          ],
+          "at": "native/services/content/gamedata_clones.cpp:1929-1935"
+        }
+      ],
+      "api": [
+        "GameData",
+        "GameDataRegistry"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_gamedata.h:50"
-      ]
+        "native/core/abi/services/kiln_gamedata.h:50",
+        "native/services/content/gamedata_api.cpp:480"
+      ],
+      "confidence": "checked"
     },
     "kiln.internal.registry": {
       "kind": "service",
@@ -420,13 +1038,28 @@
         "server",
         "client"
       ],
-      "producer": "kiln.internal.registry",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "kiln.content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the host side of the registry stage (set_mode, run at resources-ready over the live bytes)",
+          "at": "native/services/content/include/kiln_registry_host.h:30-35"
+        }
+      ],
+      "api": [
+        "RegistryHost"
+      ],
       "evidence": [
-        "native/services/content/include/kiln_registry_host.h:30"
-      ]
+        "native/services/content/include/kiln_registry_host.h:30-35",
+        "native/core/src/api.cpp:347"
+      ],
+      "confidence": "guess",
+      "note": "internal table the managed host drives; its writes are kiln.registry's"
     },
     "kiln.loot": {
       "kind": "service",
@@ -434,12 +1067,32 @@
         "server"
       ],
       "producer": "kiln.loot",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "content.loot_roll"
+        ]
+      },
+      "writes": [
+        {
+          "what": "listeners' edits of a new random-loot context (see content.loot_roll)",
+          "via": [
+            "content/LootContextBuilt"
+          ],
+          "constants": [
+            "content/loot.level.base"
+          ],
+          "at": "native/services/content/loot_roll.cpp:69-71"
+        }
+      ],
+      "api": [
+        "LootRoll"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_loot.h:27"
-      ]
+        "native/core/abi/services/kiln_loot.h:1-12",
+        "native/services/content/loot_roll.cpp:96-122"
+      ],
+      "confidence": "checked"
     },
     "kiln.registry": {
       "kind": "service",
@@ -447,12 +1100,34 @@
         "server"
       ],
       "producer": "kiln.registry",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ],
+        "regmap": [
+          "items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "mods' registry edits (one data stage per start) written by the registry families' backends into the game's records, each field per the build's regmap record",
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/core/abi/services/kiln_registry.h:1-12"
+        }
+      ],
+      "api": [
+        "Registry",
+        "RegistryNative"
+      ],
       "evidence": [
+        "native/core/abi/services/kiln_registry.h:1-12",
         "native/core/abi/services/kiln_registry.h:75"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "the per-field detail is in the registry.<registry>.* families; regmap gates every field (a build without a verified regmap record refuses every field)"
     },
     "kiln.registry.declared": {
       "kind": "service",
@@ -460,12 +1135,17 @@
         "server"
       ],
       "producer": "kiln.registry.declared",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "game": false,
+      "api": [
+        "RegistryDeclared"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_registry_declared.h:38"
-      ]
+        "native/core/abi/services/kiln_registry_declared.h:1-12",
+        "native/services/content/registry/declared_table.cpp:33"
+      ],
+      "confidence": "guess",
+      "note": "registries mods declare themselves (Kiln data); a declared registry's binder may still touch the game (e.g. stationMenus feeds the crafting-menu hook), which is that binder's row"
     },
     "kiln.registry.live": {
       "kind": "service",
@@ -473,12 +1153,33 @@
         "server"
       ],
       "producer": "kiln.registry.live",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ],
+        "regmap": [
+          "items"
+        ]
+      },
+      "writes": [
+        {
+          "what": "owner-scoped live registry changes written and reverted against Kiln's last bytes",
+          "layouts": [
+            "keen::ItemInfo@size"
+          ],
+          "at": "native/core/abi/services/kiln_registry_live.h:1-12"
+        }
+      ],
+      "api": [
+        "RegistryLive"
+      ],
       "evidence": [
+        "native/core/abi/services/kiln_registry_live.h:1-12",
         "native/core/abi/services/kiln_registry_live.h:63"
-      ]
+      ],
+      "confidence": "guess",
+      "note": "same backends as kiln.registry; not walked past the header"
     },
     "kiln.registry.view": {
       "kind": "service",
@@ -486,12 +1187,21 @@
         "server"
       ],
       "producer": "kiln.registry.view",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.registry"
+        ]
+      },
+      "api": [
+        "RegistryReads",
+        "RegistryViews"
+      ],
       "evidence": [
-        "native/core/abi/services/kiln_registry_view.h:67"
-      ]
+        "native/core/abi/services/kiln_registry_view.h:1-12"
+      ],
+      "confidence": "checked",
+      "note": "read-only views; writes go through kiln.registry / kiln.registry.live only (the header says so)"
     },
     "mods.boot": {
       "kind": "sigdb-feature",
@@ -500,11 +1210,45 @@
       ],
       "producer": "core",
       "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "hooks": [
+        {
+          "symbol": "RegisterSingleton",
+          "mode": "observe",
+          "at": "native/services/content/newcontent.cpp:5641"
+        },
+        {
+          "symbol": "content/ItemRegistryUpdate",
+          "mode": "steer",
+          "at": "native/services/content/newcontent.cpp:5642"
+        },
+        {
+          "symbol": "assets/ResourceInit",
+          "mode": "steer",
+          "at": "native/services/quests/native_pack.cpp:1320"
+        }
+      ],
+      "writes": [
+        {
+          "what": "mods' OnBoot stage runs inside the game's registry and resource init (definitions and resource patches applied before the game reads them)",
+          "via": [
+            "content/ItemRegistryUpdate",
+            "assets/ResourceInit"
+          ],
+          "at": "native/core/src/services/boot_service.cpp:1275-1276"
+        }
+      ],
+      "api": [
+        "Mod.OnBoot",
+        "BootPhase"
+      ],
       "evidence": [
-        "sigdb/symbols/server.d/dev28-08-onboot.json:7"
-      ]
+        "native/core/src/services/boot_service.cpp:1275-1276",
+        "native/core/src/services/boot_service.cpp:1402",
+        "native/services/content/newcontent.cpp:5636-5645",
+        "native/services/quests/native_pack.cpp:1308-1320"
+      ],
+      "confidence": "guess",
+      "note": "the boot row of the onboot feature; the writes are those of content.new and mods.boot.resource_patches run at this point"
     },
     "mods.boot.resource_patches": {
       "kind": "service-row",
@@ -513,12 +1257,33 @@
         "server"
       ],
       "producer": "kiln.content",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "content.reflection"
+        ],
+        "capabilities": [
+          "kiln.assets"
+        ]
+      },
+      "writes": [
+        {
+          "what": "data packs' boot resource patches: field writes, list appends, components added or removed in loaded resources (up to 4096 changes per generation, 64 MiB per resource)",
+          "literals": [
+            "native/services/content/gamedata_bootpatch.cpp:87-88 4096 changes / 64 MiB caps (Kiln's, not game values)"
+          ],
+          "at": "native/services/content/gamedata_bootpatch.cpp:83"
+        }
+      ],
+      "api": [
+        "Mod.OnBoot",
+        "GearRules"
+      ],
       "evidence": [
-        "native/services/content/gamedata_bootpatch.cpp:83"
-      ]
+        "native/services/content/gamedata_bootpatch.cpp:75-90"
+      ],
+      "confidence": "guess",
+      "note": "fields are found by name in the reflection; the caps literals are Kiln limits, kept only so the write is listed"
     },
     "registry.abilities.*": {
       "kind": "family",
@@ -1555,42 +2320,76 @@
     "stationmenus.render": {
       "kind": "managed-row",
       "sides": [
-        "server"
+        "client"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Content",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "content.recipe_menu"
+        ]
+      },
+      "writes": [
+        {
+          "what": "station menu layouts drawn by the crafting-menu hook (see content.recipe_menu)",
+          "via": [
+            "content/CraftMenuCategories"
+          ],
+          "constants": [
+            "content/ui.menu_category_stride",
+            "content/ui.menu_sub_stride"
+          ],
+          "at": "native/services/content/newcontent.cpp:3758"
+        }
+      ],
+      "api": [
+        "StationMenus"
+      ],
       "evidence": [
-        "managed/services/Kiln.Content/StationMenuStore.cs:36"
-      ]
+        "managed/services/Kiln.Content/StationMenuCaps.cs:16-26",
+        "native/services/content/newcontent.cpp:5684-5720"
+      ],
+      "confidence": "checked",
+      "note": "game client only (a dedicated server reports WrongSide); the client side only"
     },
     "stationmenus.store": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Content",
+      "class": 1,
+      "game": false,
+      "api": [
+        "StationMenus"
+      ],
       "evidence": [
-        "managed/services/Kiln.Content/StationMenuStore.cs:36",
-        "managed/services/Kiln.Blocks/World/PropModel.cs:215"
-      ]
+        "managed/services/Kiln.Content/StationMenuCaps.cs:13-15",
+        "native/services/content/stationmenus_registry.cpp:1-3"
+      ],
+      "confidence": "checked",
+      "note": "kiln.stationmenus' store of menu layouts: Kiln data, no game memory (the declared registry kiln:stationMenus)"
     },
     "stationmenus.sync.v1": {
       "kind": "managed-row",
       "sides": [
         "server"
       ],
-      "producer": "managed",
-      "class": 3,
-      "confidence": "guess",
-      "note": "not traced yet: class 3 (write) is the default",
+      "producer": "Kiln.Content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.net"
+        ]
+      },
+      "api": [
+        "StationMenus"
+      ],
       "evidence": [
-        "managed/services/Kiln.Content/StationMenuStore.cs:36"
-      ]
+        "managed/services/Kiln.Content/StationMenuCaps.cs:27-33"
+      ],
+      "confidence": "checked",
+      "note": "the kiln:station-menu channel is open (and on a server kiln.net can hold joining Kiln clients); moves Kiln data only"
     }
   }
 }
