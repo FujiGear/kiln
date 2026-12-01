@@ -103,7 +103,8 @@ shapes"):
   (east-west, north-south) and one for the height that scroll or drag sideways (Shift: 10 m steps, Alt: tenths; the
   arrows, Page Up/Down, Home and End; never a text box), the height on a vertical slider (log scale, 1 to 4000 m) with
   presets (Low 10 m, House 30 m, Tower 100 m, Ground to sky 4000 m; a box stands around its centre). The Zones page adds
-  the box seen from above, with a handle on each side and corner and the box itself to move it.
+  the box seen from above, with a handle on each side and corner and the box itself to move it (a drag moves a side by
+  as much as the pointer moved; a thin box, a wall, keeps its side handles 14 px from its centre and hides its corners).
 - **On the map** a box draft has a handle on each side (that side moves, the opposite one stays, the centre follows), on
   each corner (Shift keeps it square) and in the middle (moves it), sides in whole metres (Alt: tenths), 1 to 4000 m. A
   drag moves an edge by as much as the pointer moved; a box only a few pixels wide on screen hides its corners and keeps

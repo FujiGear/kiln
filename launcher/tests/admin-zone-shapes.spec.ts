@@ -124,6 +124,24 @@ test.describe("the Zones page", () => {
     await expect(menu.getByTestId("zone-size-readout")).toContainText("120 × 20 m, 40 m high");
   });
 
+  test("a thin wall in the plan: its corners hide, its side handles stay apart, and a side moves by as much as the pointer", async ({ page }) => {
+    await kilnwarden(page, "zones", (w) => { w.run("zones_add", { name: "Thin wall", x: 100, y: 10, z: 100, shape: "box", size: { x: 100, y: 10, z: 2 }, deny: ["build"] }); });
+    await page.getByRole("row", { name: /Thin wall/ }).click(LOAD);
+    const plan = page.getByTestId("zone-plan");
+    // 2 m north-south is ~3 px in the plan: the corners hide and the north and south handles keep apart
+    await expect(plan.locator(".ka-zplan-grip.corner")).toHaveCount(0);
+    await expect(plan.locator(".ka-zplan-grip.side")).toHaveCount(4);
+    const n = (await plan.locator('[data-grip="n"]').boundingBox())!, s = (await plan.locator('[data-grip="s"]').boundingBox())!;
+    expect(s.y - n.y).toBeGreaterThanOrEqual(22);
+    // the north handle (held clear of the edge) dragged 20 px north: the side moves by 20 px' worth, never jumps to the
+    // pointer (the plan's scale: the box fills 62% of its 280 x 176 frame)
+    const r = (await plan.locator("svg").boundingBox())!;
+    const metresPerPx = 280 / r.width / Math.min((280 * 0.62) / 100, (176 * 0.62) / 2);
+    await dragBy(page, plan.locator('[data-grip="n"]'), 0, -20);
+    const ns = Number(await page.getByRole("spinbutton", { name: "North–south" }).getAttribute("aria-valuenow"));
+    expect(Math.abs(ns - (2 + 20 * metresPerPx))).toBeLessThanOrEqual(1.5);
+  });
+
   test("an older server (no zoneShapes): the Box tile is off and says which Kiln it needs", async ({ page }) => {
     await kilnwarden(page, "zones", (w) => { w.zoneShapes = null; });
     const form = page.locator("form", { has: page.getByText("Add a zone", { exact: true }) });

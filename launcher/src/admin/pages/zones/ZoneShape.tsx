@@ -135,6 +135,8 @@ export function HeightControl({ value, onChange }: { value: number; onChange: (h
 }
 
 const W = 280, H = 176;
+/** How far (px) a thin box's side handles stay from its centre in the plan view: their hit circles (r 11) never meet. */
+const PLAN_MIN = 14;
 const CURSOR: Record<Grip, string> = { e: "ew-resize", w: "ew-resize", n: "ns-resize", s: "ns-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize", move: "move" };
 
 /** The box seen from above (north up): drag a side or a corner (Shift keeps it square, Alt leaves the 1 m steps), or
@@ -165,7 +167,11 @@ export function BoxPlan({ size, onChange }: { size: Pick<BoxSize, "x" | "z">; on
   const move = (e: ReactPointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     if (!d) return;
-    const next = dragGrip(d.start, d.grip, metres(e, d.scale), { square: e.shiftKey, free: e.altKey, from: d.from });
+    // a side or corner moves by as much as the pointer moved since it was taken (as on the map): taken off its centre,
+    // or held clear of a thin box's edge, it never jumps to the pointer
+    const p = metres(e, d.scale), g0 = gripAt(d.start, d.grip);
+    const at = d.grip === "move" ? p : { x: g0.x + p.x - d.from.x, z: g0.z + p.z - d.from.z };
+    const next = dragGrip(d.start, d.grip, at, { square: e.shiftKey, free: e.altKey, from: d.from });
     const { last } = d;
     if (next.cx === last.cx && next.cz === last.cz && next.sx === last.sx && next.sz === last.sz) return;
     d.last = next;
@@ -176,6 +182,10 @@ export function BoxPlan({ size, onChange }: { size: Pick<BoxSize, "x" | "z">; on
   const x0 = px(plan.cx - plan.sx / 2), x1 = px(plan.cx + plan.sx / 2), z0 = py(plan.cz + plan.sz / 2), z1 = py(plan.cz - plan.sz / 2);
   // a faint 10 m grid (100 m when the box is large) under the box
   const cell = scale * (Math.max(plan.sx, plan.sz) > 300 ? 100 : 10);
+  // a thin box (a wall: one side only a few pixels here) keeps its side handles PLAN_MIN px from its centre and hides
+  // its corners, so no two handles sit on each other (as the map does for a box a few pixels wide)
+  const cxp = px(plan.cx), czp = py(plan.cz);
+  const thin = x1 - x0 < 2 * PLAN_MIN || z1 - z0 < 2 * PLAN_MIN;
   return (
     <figure className="ka-zplan" data-testid="zone-plan">
       <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className={cx(cur && "drag")} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="img" aria-label={t("admin.zones.shape.plan")}>
@@ -191,10 +201,16 @@ export function BoxPlan({ size, onChange }: { size: Pick<BoxSize, "x" | "z">; on
         <text className="ka-zplan-dim" x={(x0 + x1) / 2} y={Math.min(H - 4, z1 + 15)} textAnchor="middle">{t("admin.zones.metres", { n: fmt(plan.sx) })}</text>
         <text className="ka-zplan-dim" x={Math.min(W - 4, x1 + 8)} y={(z0 + z1) / 2 + 5} textAnchor="start">{t("admin.zones.metres", { n: fmt(plan.sz) })}</text>
         {GRIPS.map((g) => {
-          const at = gripAt(plan, g);
           const side = g.length === 1;
+          if (thin && !side) return null;
+          const at = gripAt(plan, g);
+          let gx = px(at.x), gy = py(at.z);
+          if (g === "e") gx = Math.max(gx, cxp + PLAN_MIN);
+          else if (g === "w") gx = Math.min(gx, cxp - PLAN_MIN);
+          else if (g === "n") gy = Math.min(gy, czp - PLAN_MIN);
+          else if (g === "s") gy = Math.max(gy, czp + PLAN_MIN);
           return (
-            <g key={g} className={cx("ka-zplan-grip", side ? "side" : "corner")} style={{ transform: `translate(${px(at.x)}px, ${py(at.z)}px)`, cursor: CURSOR[g] }} onPointerDown={down(g)} data-grip={g}>
+            <g key={g} className={cx("ka-zplan-grip", side ? "side" : "corner")} style={{ transform: `translate(${gx}px, ${gy}px)`, cursor: CURSOR[g] }} onPointerDown={down(g)} data-grip={g}>
               <title>{t(`admin.zones.shape.grip.${g}`)}</title>
               <circle r={11} className="ka-zplan-hit" />
               {side ? <rect x={g === "n" || g === "s" ? -8 : -3.5} y={g === "n" || g === "s" ? -3.5 : -8} width={g === "n" || g === "s" ? 16 : 7} height={g === "n" || g === "s" ? 7 : 16} rx={3.5} /> : <circle r={5} />}
