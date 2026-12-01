@@ -2429,6 +2429,8 @@
       "moreFor": "More for {name}",
       "switchOff": "Switch off",
       "switchOn": "Switch on",
+      "iconTurnOff": "Turn off {name}",
+      "iconTurnOn": "Turn on {name}",
       "windowsDll": "Windows DLL",
       "replaceDllTitle": "Replace DLL",
       "replacedDll": "Replaced DLL of {name}",

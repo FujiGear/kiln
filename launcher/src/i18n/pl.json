@@ -1884,6 +1884,8 @@
       "moreFor": "Więcej dla {name}",
       "switchOff": "Wyłącz",
       "switchOn": "Włącz",
+      "iconTurnOff": "Wyłącz {name}",
+      "iconTurnOn": "Włącz {name}",
       "windowsDll": "DLL dla Windows",
       "replaceDllTitle": "Podmień DLL",
       "replacedDll": "Podmieniono DLL moda {name}",

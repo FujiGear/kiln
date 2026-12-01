@@ -1836,6 +1836,8 @@
       "moreFor": "Mehr für {name}",
       "switchOff": "Ausschalten",
       "switchOn": "Einschalten",
+      "iconTurnOff": "{name} ausschalten",
+      "iconTurnOn": "{name} einschalten",
       "windowsDll": "Windows-DLL",
       "replaceDllTitle": "DLL ersetzen",
       "replacedDll": "DLL von {name} ersetzt",

@@ -117,6 +117,78 @@ internal static unsafe class PlatesSettings
         public LanternWaylights Waylights { get; set; } = new();
     }
 
+    // ---- a mod with many settings (the shell scenes settings-many and settings-many-large: the row density, 0.2.0-dev.32.3,
+    // HadToRegister's "imagine scrolling through all the settings of Unified EML Tweaks") ----
+
+    public enum StackRule { Vanilla, Doubled, Unlimited }
+
+    public sealed class TweaksInventory
+    {
+        [Comment("Multiply how many items fit in one stack.")]
+        [Range(1, 10, 0.5)]
+        public double StackSize { get; set; } = 2;
+
+        [Comment("Raise the weight you can carry before you slow down.")]
+        [Range(0, 500, 10, Unit = "kg")]
+        public int CarryWeight { get; set; } = 150;
+
+        [Comment("Keep your backpack when you die.")]
+        public bool KeepInventory { get; set; }
+
+        [Comment("Choose how ammunition stacks.")]
+        public StackRule AmmoStacks { get; set; } = StackRule.Doubled;
+
+        [Comment("Take items out of nearby chests when you craft.")]
+        public bool CraftFromChests { get; set; } = true;
+
+        [Comment("How far crafting reaches for chests.")]
+        [Range(5, 60, 5, Unit = "m"), RequiresRestart]
+        public int ChestRange { get; set; } = 25;
+    }
+
+    public sealed class TweaksWorld
+    {
+        [Comment("No fall damage while gliding.")]
+        public bool SafeLanding { get; set; } = true;
+
+        [Comment("Multiply how fast the day passes.")]
+        [Range(0.25, 4, 0.25)]
+        public double DayLength { get; set; } = 1;
+
+        [Comment("Keep torches lit forever.")]
+        public bool EternalTorches { get; set; }
+
+        [Comment("Multiply how much stamina sprinting costs.")]
+        [Range(0, 2, 0.1)]
+        public double SprintCost { get; set; } = 0.5;
+
+        [Comment("Show the shroud timer on the HUD.")]
+        public bool ShroudTimer { get; set; } = true;
+
+        [Comment("Choose the colour of the build grid.")]
+        public CompassColour GridColour { get; set; } = CompassColour.Frost;
+
+        [Comment("The name shown over your base on the map.")]
+        public string BaseName { get; set; } = "Hollow Pine";
+    }
+
+    public sealed class TweaksConfig
+    {
+        public TweaksInventory InventoryAndCrafting { get; set; } = new();
+        public TweaksWorld WorldAndHud { get; set; } = new();
+    }
+
+    /// <summary>A Settings form of 13 fields in two sections (Unified EML Tweaks' size), the second field inspected (or
+    /// <paramref name="inspected"/>, a field of the form, which the form then scrolls to).</summary>
+    internal static void ManyScene(PlateRun r, string inspected = "inventoryAndCrafting.carryWeight")
+    {
+        Fixture(r);
+        var root = Path.Combine(r.Work, "session");
+        var tweaks = Register<TweaksConfig>("unified-tweaks", "Unified Tweaks", root);
+        tweaks.TrySet("inventoryAndCrafting.chestRange", 40, out _);  // one value saved for the next launch: its Needs restart badge
+        Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
+    }
+
     private static readonly Dictionary<string, ModContext> Contexts = [];
     private static IDisposable? _actions;
     private static string _relit = "Moon white";
@@ -195,9 +267,9 @@ internal static unsafe class PlatesSettings
         if (r.MockDir.Length == 0) r.Notes.Add("the mock's folder is not here: the offerings' item slots are empty");
     }
 
-    internal static void Scene(PlateRun r, string? owner, string? inspected)
+    internal static void Scene(PlateRun r, string? owner, string? inspected, bool fixture = true)
     {
-        Fixture(r);
+        if (fixture) Fixture(r);
         var page = KilnShell.Provided(ShellSection.Settings) as PageSettings;
         if (page is null)
         {

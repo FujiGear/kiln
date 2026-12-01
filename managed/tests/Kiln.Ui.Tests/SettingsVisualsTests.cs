@@ -81,6 +81,59 @@ public sealed class TilesAndUnitsTests
     }
 
     [Fact]
+    public void A_settings_row_is_one_compact_line_and_grows_only_for_a_note_tiles_or_an_error()
+    {
+        // 0.2.0-dev.32.3 (HadToRegister): 48 units for a name and its picker (was 78 for every row), 62 with a note under the
+        // name, a tile block's height and its margins when taller, an error's line under the row; the text scale grows the
+        // text's lines, not the tiles
+        Assert.Equal(48, PageSettings.FieldRowUnits(false, false, 0));
+        Assert.True(PageSettings.FieldRowUnits(false, false, 0) <= 78 * 0.62f);   // at least 38 % lower than before
+        Assert.Equal(62, PageSettings.FieldRowUnits(true, false, 0));
+        Assert.Equal(48, PageSettings.FieldRowUnits(false, false, SettingTiles.Swatch));       // one line of swatches fits
+        Assert.Equal(62, PageSettings.FieldRowUnits(true, false, SettingTiles.Slot));          // and one of item slots
+        Assert.Equal(72 + 14, PageSettings.FieldRowUnits(true, false, 72));                    // two lines of swatches
+        Assert.Equal(48 + 22, PageSettings.FieldRowUnits(false, true, 0));
+        Assert.Equal(48 * 1.5f, PageSettings.FieldRowUnits(false, false, 0, 1.5f));
+        Assert.Equal(72 + 14, PageSettings.FieldRowUnits(false, false, 72, 1.1f));
+        // the pickers fit a one-line row with a margin over and under them
+        Assert.True(PageSettings.ControlRow + 2 * 6 <= PageSettings.FieldRow);
+    }
+
+    [Fact]
+    public void A_row_has_a_second_line_only_for_a_lock_a_next_launch_change_or_a_chosen_tile()
+    {
+        var toggle = new SettingField { Key = "t", Label = "Looting", Kind = SettingControl.Toggle, Value = true, Default = true };
+        Assert.Null(PageSettings.NoteOf(toggle, true, null));
+        Assert.Equal("Server-locked", PageSettings.NoteOf(toggle with { Locked = "Server-locked" }, true, null));
+        Assert.NotNull(PageSettings.NoteOf(toggle with { RequiresRestart = true }, true, null));
+        // a change waiting for the next launch: its Needs restart badge sits beside the name, no line of its own
+        Assert.Null(PageSettings.NoteOf(toggle with { RequiresRestart = true, Value = false, Active = true }, false, null));
+        var swatches = new SettingField
+        {
+            Key = "c", Label = "Compass colour", Kind = SettingControl.Choice, Visual = SettingVisual.Swatches, Value = "Frost", Default = "Gold",
+            Choices = [new("Gold", "Gold") { Swatch = new Color(1, 1, 1) }, new("Frost", "Frost") { Swatch = new Color(2, 2, 2) }],
+        };
+        Assert.Equal("Frost", PageSettings.NoteOf(swatches, "Frost", SettingTiles.Of(swatches, 845)));
+    }
+
+    [Fact]
+    public void The_needs_restart_badge_sits_beside_the_name_only_where_both_fit_left_of_the_picker()
+    {
+        // 1080p at 100 %: "Chest range" (127) and the badge (152) beside a slider, 624 units of room
+        Assert.True(PageSettings.BadgeBeside(127, 152, 624, 12));
+        // a long name keeps 40 % of the room or more, cut, the badge beside it
+        Assert.True(PageSettings.BadgeBeside(560, 152, 624, 12));
+        // the smallest canvas (Kiln size 150 % at 1080p, 203 units of room): the name would be cut to "Ches..." and the badge
+        // run into the slider, so it goes under the name
+        Assert.False(PageSettings.BadgeBeside(127, 152, 203, 12));
+        // a short name still fits whole beside it there
+        Assert.True(PageSettings.BadgeBeside(30, 152, 203, 12));
+        // beside: what is left for the name never goes below 0, the badge never past the room
+        foreach (var (label, badge, room) in new[] { (127f, 152f, 624f), (560f, 152f, 624f), (30f, 152f, 203f), (0f, 152f, 164f) })
+            if (PageSettings.BadgeBeside(label, badge, room, 12)) Assert.True(room - badge - 12 >= 0);
+    }
+
+    [Fact]
     public void A_unit_follows_its_number_after_a_no_break_space()
     {
         Assert.Equal(" m", SettingsText.UnitSuffix("m"));

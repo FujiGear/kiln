@@ -26,6 +26,12 @@ internal static unsafe class ShellScenes
         // the player's Kiln size at 150 %: the canvas is 720 units tall, the rows give way and then the rail scrolls
         ["menu-sections-large"] = new(1920, 1080, r => Sections(r, 3, "flame-altars", "altars")) { UiScale = 1.5f },
         ["menu-sections-none"] = new(1920, 1080, r => Sections(r, 0, null, null)),
+        // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
+        ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
+        ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },
+        // the smallest canvas (1280 x 720 units) with the Needs restart badge's row in view: the badge beside the name never
+        // runs into the slider
+        ["settings-restart-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "inventoryAndCrafting.chestRange")) { UiScale = 1.5f },
     };
 
     /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into

@@ -257,14 +257,19 @@ test("drawing without the GPU: no fire loop, no flicker, no torch, and lit flame
   await page.locator("#st-keep").fill("12");
   expect(await writes(page)).toEqual([]);
   // a lit flame stands still: its flicker repainted it and its glow every frame on the CPU
-  await page.evaluate(() => { location.hash = "#/mods/order"; });
+  await page.evaluate(() => { location.hash = "#/mods/native"; });
   const flame = page.locator(".k-flame.on svg").first();
   await expect(flame).toBeVisible();
   await expect(flame).toHaveCSS("animation-name", "none");
+  // a lit mod icon (the load order's switch) keeps its backlight but drops the blurred rim light
+  await page.evaluate(() => { location.hash = "#/mods/order"; });
+  const icon = page.locator(".k-mod-switch.on .k-mod-icon").first();
+  await expect(icon).toBeVisible();
+  await expect(icon).toHaveCSS("filter", "none");
 });
 
 test("with the GPU a lit flame still flickers", async ({ page }) => {
-  await open(page, "/mods/order");
+  await open(page, "/mods/native");  // the native mods' list keeps its flames (the main list and the load order: the icon)
   const flame = page.locator(".k-flame.on svg").first();
   await expect(flame).toBeVisible();
   await expect(flame).toHaveCSS("animation-name", "k-lick");
@@ -341,7 +346,7 @@ test("WebKit drawing without compositing: lit flames and the torch stand still, 
   await flatWebKit(page);
   await countWrites(page);
   await countDraws(page);
-  await open(page, "/mods/order");
+  await open(page, "/mods/native");
   await expect(page.locator(".k-app")).toHaveAttribute("data-render", "flat");
   const flame = page.locator(".k-flame.on svg").first();
   await expect(flame).toBeVisible();
