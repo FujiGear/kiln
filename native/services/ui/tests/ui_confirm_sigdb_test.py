@@ -35,7 +35,8 @@ SERVER_SHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"
 # renderer twice from caller 4 (the sigdb name ui/ConfirmCall4 is the first; every direct call is listed in CALLERS);
 # its renderer reads the same five arguments and answers the same way (its back/close test consumes the press through
 # 0xdbff50); its GameUiFrame is the same code but for the UI data's field offsets (the insertion point and the UiApp
-# bracket at the same offsets).
+# bracket at the same offsets). Client 27063612 (hotfix, 0.2.0-dev.32.6) is 27054636's code moved: every offset, text,
+# answer and literal guard decodes the same; only addresses and rip/call displacements differ.
 BUILDS = {
     "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": dict(  # client 26430625
         renderer=0xB8E960, frame=0xBD0F90, renderer_size=0x741, ui_app=0x283F4A8, window_name=0x1D8CA38,
@@ -91,6 +92,32 @@ BUILDS = {
         still_open=0x745,
         literal_guards=(0x28, 0x2F, 0x41, 0x48, 0x53, 0x529, 0x61C, 0x622, 0x659, 0x740, 0x742, 0x746, 0x769),
         publish="qword ptr [rip + 0x1c9e46b], rax", clear="qword ptr [rip + 0x1c9df48], r12", scope_end="0xa466c0"),
+    "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": dict(  # client 27063612 (27054636's code)
+        renderer=0xB98B40, frame=0xBDBE70, renderer_size=0x789, ui_app=0x287C4C8, window_name=0x1DC9980,
+        callers=[(0xB40290, 0xB4047D), (0xB5BF40, 0xB5DDFF), (0xC2A040, 0xC2B01C), (0xC6E4B0, 0xC700A2),
+                 (0xC6E4B0, 0xC702FA), (0xC8F3D0, 0xC90951), (0xC90A30, 0xC918BF)],
+        offsets={"Renderer": 0, "Window": 0x30, "Zero": 0x142, "Title": 0x216, "Body": 0x29C,
+                 "YesText": 0x42D, "Yes": 0x51F, "NoText": 0x52F, "No": 0x612,
+                 "Answer": 0x621, "SelectedReturn": 0x658, "Return": 0x724},
+        frame_rbp=-0x788, fifth=(0x52F, 0x7B0),
+        texts=((0x216, "movups", "xmm0, xmmword ptr [r14]"), (0x224, "movsd", "xmm1, qword ptr [r14 + 0x10]"),
+               (0x29C, "movsd", "xmm1, qword ptr [rsi + 0x10]"), (0x2D0, "movups", "xmm0, xmmword ptr [rsi]"),
+               (0x42D, "movsd", "xmm1, qword ptr [rdi + 0x10]"), (0x461, "movups", "xmm0, xmmword ptr [rdi]"),
+               (0x557, "movsd", "xmm1, qword ptr [rax + 0x10]"), (0x55C, "movups", "xmm0, xmmword ptr [rax]")),
+        text_calls=((0x243, 0xB23C60), (0x2E6, 0xB23C60), (0x51F, 0xB753C0), (0x612, 0xB753C0)),
+        window_lea="rax, [rip + 0x1230e09]", window_len=(0x49, "qword ptr [rbp - 0x18], 0xb"), window_call="0xa45af0",
+        answers=((0x142, "xor", "r15d, r15d"), (0x524, "test", "al, al"),
+                 (0x526, "je", 0x52F), (0x528, "mov", "al, 1"),
+                 (0x52A, "jmp", 0x61D), (0x617, "test", "al, al"),
+                 (0x619, "je", 0x65F), (0x61B, "xor", "al, al"),
+                 (0x621, "mov", "byte ptr [rbx], al"),
+                 (0x658, "xor", "bl, bl"), (0x65A, "jmp", 0x747),
+                 (0x724, "call", "0xdbfe40"), (0x734, "je", 0x73E), (0x73E, "mov", "byte ptr [rbx], r15b"),
+                 (0x741, "xor", "bl, bl"), (0x743, "jmp", 0x747), (0x745, "mov", "bl, 1"),
+                 (0x767, "movzx", "eax, bl"), (0x788, "ret", "")),
+        still_open=0x745,
+        literal_guards=(0x28, 0x2F, 0x41, 0x48, 0x53, 0x529, 0x61C, 0x622, 0x659, 0x740, 0x742, 0x746, 0x769),
+        publish="qword ptr [rip + 0x1ca04cb], rax", clear="qword ptr [rip + 0x1c9ffa8], r12", scope_end="0xa46630"),
 }
 SHA = RENDERER = FRAME = None
 CALLERS, OFFSETS, NAMES, X = [], {}, {}, {}
