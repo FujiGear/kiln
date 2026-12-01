@@ -117,11 +117,12 @@ def _sanitized(src, entry):
 
 
 def _key(e):
-    """An entry's key in an id table: its GUID (lower case), else "#<32-bit id>" (kiln.content's key of a loot entry)."""
+    """An entry's key in an id table: its GUID (lower case), else "#<32-bit id>" (kiln.content's key of a loot entry; also
+    "#0", a materials entry's index 0: model.cpp id_table_json keys every entry without a GUID by its number)."""
     g = e.get("guid", "")
     if g:
         return g.lower()
-    return f"#{e['id']}" if isinstance(e.get("id"), int) and e.get("id") else ""
+    return f"#{e['id']}" if isinstance(e.get("id"), int) and not isinstance(e.get("id"), bool) else ""
 
 
 def record_aliases(registry, src, previous, previous_table, entries, build, by_item_id=None, by_key_guid=None):

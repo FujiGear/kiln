@@ -157,6 +157,19 @@ class AcrossBuilds(unittest.TestCase):
         self.assertEqual(ids2, ["game:skill_8efcc472"])
         self.assertEqual(al2["removed"], {"game:skill_4475e8dd": "2"})
 
+    def test_an_entry_numbered_0_without_a_guid_keeps_its_id_across_builds(self):
+        # a materials entry is its index in the game's array, the first one 0: kiln.content's id table keys it "#0" like any
+        # other (model.cpp id_table_json). Server 27054986 (one material added) retired building_00000000 and the proof
+        # refused the build: "removed ... and is never given again; the new build gives it to GUID #0"
+        mat = {"unnamed": "building_%08x"}
+        b1 = [E("", "", 0), E("", "", 1)]
+        al1, ids1, t1 = ri.record_aliases("materials", mat, {}, {}, b1, "1")
+        self.assertEqual(ids1, ["game:building_00000000", "game:building_00000001"])
+        self.assertEqual(t1, {"#0": "game:building_00000000", "#1": "game:building_00000001"})
+        al2, ids2, t2 = ri.record_aliases("materials", mat, al1, t1, b1 + [E("", "", 2)], "2")
+        self.assertEqual(al2["removed"], {})
+        self.assertEqual(t2, {"#0": "game:building_00000000", "#1": "game:building_00000001", "#2": "game:building_00000002"})
+
     def test_record_shape(self):
         al, _, _ = self.record("items", ITEMS, [E(G[0], "Sword", 1), E(G[1], "Sword", 2)], build="1")
         rec = ri.aliases_json({"items": al})
