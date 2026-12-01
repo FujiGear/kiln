@@ -41,6 +41,21 @@ public sealed class VillagerFollowNoPathTests
         Assert.Equal(1, Teleports(w));
     }
 
+    [Theory]
+    [InlineData(1.0, 0)]
+    [InlineData(0.999, 1)]
+    public void One_metre_is_headway_and_only_less_than_one_metre_is_a_stall(double progress, int catches)
+    {
+        var (w, f, v) = Setup();
+        w.Of(v).NoPath = true;
+        f.Follow(v, Player, 4, 40, owner: null);
+        f.Pump();
+        w.Of(v).Position = Home with { X = Home.X + progress };
+        w.NowMs = VillagerFollows.NoPathCatchUpMs;
+        f.Pump();
+        Assert.Equal(catches, Teleports(w));
+    }
+
     [Fact]
     public void A_follower_who_walks_is_never_caught_up_before_his_catch_up_distance()
     {

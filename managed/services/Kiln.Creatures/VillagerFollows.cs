@@ -464,7 +464,7 @@ internal sealed class VillagerFollows
             f.StandFrom = null;
             return false;
         }
-        if (f.StandFrom is not { } from || me.DistanceTo(from) > HeadwayMetres)
+        if (f.StandFrom is not { } from || me.DistanceTo(from) >= HeadwayMetres)
         {
             f.StandFrom = me;
             f.StandMs = now;
