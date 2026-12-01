@@ -285,11 +285,21 @@ class Repo(unittest.TestCase):
         rc, out = self.run_check()
         self.assertEqual(rc, 0, out)
         self.assertIn('2 pending', out)
-        # one more use of the same literal is a new value
-        self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104] + p[0x104] + p[0x104]; }\n')
+        # one more use of the same literal is a new value, wherever it was added (here above the others): the finding
+        # names every line of the literal; a line move alone changes nothing
+        self.put('native/services/x/a.cpp', 'int z(const uint8_t* p) { return p[0x104]; }\n\n'
+                                            'int a(const uint8_t* p) { return p[0x104] + p[0x104]; }\n')
         rc, out = self.run_check()
         self.assertEqual(rc, 1, out)
-        self.assertIn('a.cpp:1: offset [0x104]', out)
+        self.assertIn('a.cpp:3: offset [0x104] outside sigdb and kiln.types (the allowlist has 2 use(s) of it, the file 3: '
+                      'lines 1, 3, 3)', out)
+        self.put('native/services/x/a.cpp', '\n\n// moved\nint a(const uint8_t* p) { return p[0x104] + p[0x104]; }\n')
+        self.assertEqual(self.run_check()[0], 0)
+        # a changed value is a new literal
+        self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104] + p[0x10c]; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('a.cpp:1: offset [0x10c] outside sigdb and kiln.types: source it', out)
 
     def test_stale_rows(self):
         self.put('native/services/x/a.cpp', 'int a(const uint8_t* p) { return p[0x104]; }\n')
@@ -299,6 +309,7 @@ class Repo(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn('stale allowlist row: native/services/x/a.cpp offset [0x104] (1 of 3 found now)', out)
         self.assertIn('stale allowlist row: native/services/x/gone.cpp (gone)', out)
+        self.assertIn('0 new; 2 stale allowlist row(s) to lower or delete', out.strip().split('\n')[-1])
 
     def test_whole_file_row(self):
         self.put('native/services/ui/logo.h', 'const uint8_t kLogo[] = {0x89, 0x50, 0x4e, 0x47, 0x0d};\n')

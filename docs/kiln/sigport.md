@@ -527,7 +527,9 @@ Only when it is not a game value, or a reviewed one that stays. Two ways, both r
   game value: ...` exempts a whole file (an embedded image). The file was seeded with the 12-01 inventory, so the stage
   passed on the 0.2.0-dev.32.7 head; its `pending` rows are the values still to move, each with its proposed source and
   its item in the inventory (`GV-NNNN`).
-  When a value moves, delete its row (a row found fewer times than its count is listed as stale).
+  When a value moves, delete its row or lower its count: a row found fewer times than its count is listed as stale (the
+  stage shows it without failing), and its spare count would let a new use of the same literal in that file pass. Rows
+  are keyed by file, not line, so moving code inside a file changes nothing; renaming a file means renaming its rows.
 
 ## Limits
 - Static evidence only. The gate's tests are the runtime check, and they cover what they cover.

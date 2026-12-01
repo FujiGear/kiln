@@ -478,6 +478,9 @@ def main(argv=None):
                 f, line, text, ', '.join(x.strip() for x in ANNOTATION_FORMS)))
         whole = allow.get((f, '*', '*'))
         seen = collections.Counter()
+        at = collections.defaultdict(list)  # (kind, literal): its lines in this file
+        for line, kind, lit, _ in hits:
+            at[(kind, lit)].append(str(line))
         for line, kind, lit, text in hits:
             seen[(kind, lit)] += 1
             row = allow.get((f, kind, lit))
@@ -491,9 +494,13 @@ def main(argv=None):
             else:
                 standing = 'NEW'
                 counts['NEW'] += 1
-                findings.append('%s:%d: %s %s outside sigdb and kiln.types: source it per build (docs/kiln/sigport.md, '
+                more = ''
+                if row:  # one use more than the row allows: the new one may be any of them, not only the last
+                    more = ' (the allowlist has %d use(s) of it, the file %d: lines %s)' % (
+                        row['count'], len(at[(kind, lit)]), ', '.join(at[(kind, lit)]))
+                findings.append('%s:%d: %s %s outside sigdb and kiln.types%s: source it per build (docs/kiln/sigport.md, '
                                 '"Game values come from the build"), or say why with "// kiln-game-value: <source or reason>"'
-                                % (f, line, kind, lit))
+                                % (f, line, kind, lit, more))
             records.append({'path': f, 'line': line, 'kind': kind, 'literal': lit, 'standing': standing, 'text': text[:240]})
             if whole:
                 used[(f, '*', '*')] += 1
@@ -524,6 +531,8 @@ def main(argv=None):
     summary = '%d files scanned, %d game-value literals (%s): %d pending, %d kept, %d not game values, %d new' % (
         len(files), len(records), ', '.join('%s %d' % (k, by[k]) for k in KINDS if by[k]),
         counts['pending'], counts['kept'], counts['not a game value'], counts['NEW'])
+    if stale:  # a row above its count would let a new use of its literal in unseen: lower or delete it
+        summary += '; %d stale allowlist row(s) to lower or delete' % len(stale)
     if findings and not a.warn:
         print('game-values: FAILED: %d finding(s); %s' % (len(findings), summary))
         return 1

@@ -248,6 +248,8 @@ case $rc in
      tail -10 "$work/values.log"
      failed+=(values) ;;
 esac
+# a row allowing more uses than the code has would let a new one in unseen: shown, not blocking
+((rc <= 1)) && grep -E '^game-values: stale allowlist row' "$work/values.log" | head -20
 
 # build
 t=$SECONDS
