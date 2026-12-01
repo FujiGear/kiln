@@ -112,8 +112,12 @@ bool exact_build(const KilnApi* api) {
     // Layout qualification is exact-build, not merely a coincidentally matching function prologue.
     constexpr char client[] = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
     constexpr char server[] = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";
+    // Server 27054986: the kernel and the dispatch are the same code but for addresses, RemoveBuildingVoxels differs only
+    // in its operation's own offsets (the hook forwards or returns 1, never reads them), the report constants are equal.
+    constexpr char server_27054986[] = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";
     return (build.side == KILN_SIDE_CLIENT && std::memcmp(build.exe_sha256, client, sizeof client) == 0) ||
-           (build.side == KILN_SIDE_SERVER && std::memcmp(build.exe_sha256, server, sizeof server) == 0);
+           (build.side == KILN_SIDE_SERVER && (std::memcmp(build.exe_sha256, server, sizeof server) == 0 ||
+                                               std::memcmp(build.exe_sha256, server_27054986, sizeof server_27054986) == 0));
 }
 } // namespace
 
