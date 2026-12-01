@@ -225,6 +225,24 @@ class Names(Fixture):
         self.assertEqual(self.run_check(), 0, self.out)
         self.assertTrue(any("has no member Walk" in w for w in self.warns()), self.out)
 
+    def test_a_structs_base_classes_lend_their_members(self):
+        write(self.root, "sigdb/types/server/b.json", {"types": [
+            {"qualifiedName": "keen::ecs::Actor", "kind": 18, "inner": "keen::ecs::BaseActor", "fields": [{"name": "deathSequence"}]},
+            {"qualifiedName": "keen::ecs::BaseActor", "kind": 18, "inner": "keen::ecs::Component", "fields": [{"name": "currentState"}]},
+            {"qualifiedName": "keen::ecs::Component", "kind": 18, "fields": []},
+            {"qualifiedName": "keen::ecs::Partial", "kind": 18, "inner": "keen::ecs::NotDumped", "fields": [{"name": "a"}]},
+            {"qualifiedName": "keen::Alias", "kind": 17, "inner": "keen::ItemInfo", "fields": []}]})
+        self.manifest["items.read"]["inputs"] = {"layouts": ["keen::ecs::Actor.currentState", "keen::ecs::Actor.deathSequence",
+                                                             "keen::ecs::Partial.fromTheUndumpedBase"]}
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.assertEqual(self.warns(), [])
+        self.manifest["items.read"]["inputs"] = {"layouts": ["keen::ecs::Actor.nowhere"]}
+        self.run_check()
+        self.assertTrue(any("keen::ecs::Actor has no member nowhere" in w for w in self.warns()), self.out)
+        self.manifest["items.read"]["inputs"] = {"layouts": ["keen::Alias.maxStackSize"]}  # a typedef's inner is no base
+        self.run_check()
+        self.assertTrue(any("keen::Alias has no member maxStackSize" in w for w in self.warns()), self.out)
+
 
 class Classes(Fixture):
     def test_class_must_be_1_to_4(self):

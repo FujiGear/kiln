@@ -47,6 +47,7 @@ EVIDENCE = re.compile(r"^(?P<file>[^:\s]+):(?P<line>\d+)(-(?P<end>\d+))?$")
 LITERAL = re.compile(r'"([^"\\\n]{2,96})"')
 REPORTS = re.compile(r"->report\(|Capabilities\.Report|ReportService\(|ServiceCaps|Capability\s*=\s*\"|"
                      r"const string \w*(Cap|Capability|Row)\w* = \"")
+STRUCT_KIND = 18  # KilnTypeKind of a struct in the dumps (sigdb/types); its "inner" is its base class
 SRC_DIRS = ("native/core/src", "native/core/abi", "native/services", "native/plugins", "managed", "crates/sfi/kiln-sfi/src")
 SRC_EXT = (".cpp", ".h", ".hpp", ".inc", ".c", ".cs", ".rs")
 SKIP_DIRS = {"tests", "third_party", "bin", "obj", "spikes", "Generated", "examples", "node_modules", "Kiln.TestKit",
@@ -129,16 +130,33 @@ def load_engine_sections(root):
 
 
 def load_types(root):
-    """qualified type name -> set of field and enum value names, from the committed type dumps (partial)."""
-    types = {}
+    """qualified type name -> set of field and enum value names, from the committed type dumps (partial). A struct's
+    members include its base classes' (the dump's "inner" of a struct is its base): keen::ecs::Actor.currentState is
+    keen::ecs::BaseActor's. A base chain that leaves the dumps makes the type's members unknown (None: no warning)."""
+    own, base = {}, {}
     for f in glob.glob(os.path.join(root, "sigdb/types/*/*.json")):
         with open(f, encoding="utf-8") as fh:
             d = json.load(fh)
         for t in d.get("types", []):
             q = t.get("qualifiedName") or t.get("name")
-            m = types.setdefault(q, set())
+            m = own.setdefault(q, set())
             m.update(x.get("name") for x in t.get("fields", []) or [] if isinstance(x, dict))
             m.update(x.get("name") for x in t.get("values", []) or [] if isinstance(x, dict))
+            if t.get("kind") == STRUCT_KIND and isinstance(t.get("inner"), str) and t["inner"]:
+                base[q] = t["inner"]
+    types = {}
+    for q in own:
+        members, seen, cur = set(own[q]), {q}, q
+        while cur in base:
+            cur = base[cur]
+            if cur in seen:
+                break
+            seen.add(cur)
+            if cur not in own:
+                members = None
+                break
+            members |= own[cur]
+        types[q] = members
     return types
 
 
@@ -385,7 +403,7 @@ def check_type(w, t, pat, what, ctx, rep):
         return
     typ, _, member = t.rpartition("@" if t.endswith("@size") else ".")
     known = ctx["types"].get(typ)
-    if known is not None and member != "size" and member not in known:
+    if known is not None and member != "size" and member not in known:  # None: not dumped, or a base outside the dumps
         rep.warn(w, f"kiln.types {what} {t}: the committed type dump of {typ} has no member {member}")
 
 
