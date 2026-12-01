@@ -1022,6 +1022,60 @@ branch `kiln-dev31-exports-reuse` at `1672d8af`, which 0.2.0-dev.31.12 pins (wit
 runtime without the export (an installed ShroudForge, or a bundled build before 0.2.0-dev.31.12) reports such folders as
 running, as above.
 
+### 5.9 A game build ShroudForge has no profile for (0.2.0-dev.32.8, sf-guard)
+
+**What went wrong.** 0.2.0-dev.32.6 shipped without a ShroudForge profile for client build 27063612, and every client
+of that build hung at start (the game drew 3 frames in 20 s and never left `InitializeApplication_Step2`; its log had
+ShroudForge's profile discovery every 2 s). The native runtime's `KfcRuntimeTick` ran `ResourceRuntime::Initialize`
+every 2 s for as long as no profile was loaded (upstream `84e965fc`, 1.7.8), and each run was a full catalog read plus
+game-profile discovery: read and SHA-256 the 35 MB exe, look for a cached baseline, write the diagnostics report, about
+25 log lines, all under the resource runtime's lock, for the whole session. The retry exists for one case only: a new
+build's static rebase left fields unresolved, and the read-only live layout proof that could complete them needs engine
+registries that exist only after the game's entry point. Every other result (`exact-baseline-executable-not-cached`, no
+or an ambiguous normal baseline, no exact profile, discovery off, a profile error) cannot change without new catalog
+data. The start itself ran discovery twice for the same exe (execution profile, then resource profile).
+
+**The fork** (branch `kiln-dev32.8-sf-guard` at `c5bee3b0`: two runtime commits and their docs; `kiln/README.md`
+"Profile selection without a loop", evidence `docs/evidence/runtime/2026-12-01-sf-guard-profile-retry.en.md`):
+- `profiles/installed_profiles_memo.h`: `ReadInstalledProfiles` keeps its last read for the same process, target and
+  image identity while the catalog is unchanged (the loader configuration and every profile file a read would parse,
+  by path, size and time; discovery's own `beta_` output does not count), so discovery runs once per start.
+- `loaded-resources/resource_profile_retry.h`, `ResourceRuntime::Tick`: a failed selection is `final` for the session
+  unless its discovery result is `unresolved` + `image-equivalence-not-established` (`live-proof`). A final result only
+  looks at the catalog's identity every 2 s (stat, no parse) and selects again when it changed, at most 3 times; the
+  live proof is retried with a fresh discovery after 2, 4, 8 ... 60 s, at most 10 times, then `exhausted`. The resource
+  runtime's status (`KfcRuntimeStatus` `resource_service=`, `shroudforge.json` `native`) then carries `reason`, `final`
+  and `retry` (`state`, `liveProofAttempts`, `catalogSelections`). A selection that throws is recorded as final too.
+- Other per-tick and per-start paths checked: `EcsRuntime::Tick` (memory reads, the component registry at most once a
+  second, the ECS owners only with a loaded resource profile), `NativeMainMenu` (image sections read once in
+  `Initialize`; `Tick` reads the game flow state), the voxel writer's preparation (at most once a second, on its own
+  thread, 30 s after a failure; Kiln's host writer skips it), the glider patch (once, only with a loaded profile) and
+  `EnshroudedClient::Load` (one exe hash per `KfcRuntimeInitialize`). None repeats discovery or reads the exe per tick.
+- Test: `kiln/native/tests/test-profile-retry.sh` (portable, host compiler, ASan/UBSan; also the clang-cl target
+  `kfc-runtime-test-profile-retry`). Red with both headers stubbed to upstream's behaviour: "no profile, 10 minutes of
+  ticks: 300 selection(s) after the start, 302 discovery run(s) in all". Green: 0 selections and 1 discovery run, 10
+  live proof retries in an hour, 54 checks.
+
+**Kiln** (`src/profile_gate.h`, `plugin.cpp` `running_image`, `profile_off`): before it loads a ShroudForge runtime,
+kiln-shroudforge asks whether ShroudForge has a profile for exactly this exe in the catalogs that runtime reads
+(ShroudForge's runtime folder, `<paths.runtime>/profiles`; for the bundled runtime also `kiln/plugins/shroudforge/profiles`,
+which it copies there), by ShroudForge's own rule: a non-`beta_` `*.json` outside `mod-profiles`, target = the exe's
+file name, `image` sha256/timestamp/size = the exe's (the core's `KilnBuildInfo.exe_sha256`, the loaded image's PE
+header), and a `read-validated` resource profile (schemaVersion 1 or 2, kfcFormat 4, `resourceReadValidated`) or an
+`approved` execution profile. Files without the sha256 in their text are not parsed. No exact profile for a runtime:
+that runtime is not loaded (one info line); none left: ShroudForge is `off` for this start with the reason
+`ShroudForge has no profile for this game build yet (enshrouded.exe <sha8>), so its mods are off this start and the game
+starts without them; a Kiln update with this build's ShroudForge profile turns them back on` in kiln.log,
+`shroudforge.json` (`mode`, `reason`, `gameProfile` with the exe identity, the catalogs and the files read, `mods` with
+the profile's ShroudForge mods and `emlRuntime` packages as `skipped`; the launcher's engine card shows them) and the
+kiln.caps row `shroudforge` (unavailable, `policy`, same words; reported only in this case). Nothing of ShroudForge
+runs: no startup asset pass, no kiln-eml stand-aside, no helper, no worker. With a profile, `gameProfile` names it
+and kiln.log says `ShroudForge profile for this game build: <id> (<file>)`. Without an exe SHA-256 from the core (the
+Wine test host has no `build_info`) the check is skipped with one info line and the start goes on as before. The
+unverified-build prompt is unchanged. Test: `native/plugins/shroudforge/tests/test-profile-gate.sh` (host, ASan/UBSan;
+red with the check stubbed to "always load": 27 of 35 checks failed). The Wine suites (`run.py`, `launch.py`) were
+not run for this change; their fake host has no `build_info`, so they take the "check skipped" path.
+
 ## 6. What other agents need to do (detect, launcher)
 
 - **Installer** (agent `detect`, `install.rs`): when ShroudForge is installed, install "next to ShroudForge" by default.
