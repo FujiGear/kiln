@@ -23,7 +23,7 @@ import { ACTIONS, HEAL_MAX, HEAL_MIN, MORE_ACTIONS, SAFE_HEAL, actionHint, actio
 import { KINDS, useProtectFeatures, type Base } from "../api/protect-admin";
 import { MoreHorizontal } from "lucide-react";
 import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Slider, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
-import { ZoneKindTiles, zoneEffectsOf, type ZoneEffects } from "./zones/ZoneKinds";
+import { SAFE_FX_NEW, ZoneKindTiles, zoneEffectsOf, type ZoneEffects, type ZoneFx } from "./zones/ZoneKinds";
 
 function ZonesPage() {
   const t = useT();
@@ -51,12 +51,18 @@ function ZonesPage() {
   // a changed zone's radius as zones_list gave it: the form shows whole metres (its slider and box take integers), and a
   // save that leaves them as shown sends the zone's own radius back (a zone made on the map may be 25.5 m)
   const keptRadius = useRef<number | null>(null);
-  const blank = () => { setForm(blankZone()); setKind(null); setTiles(true); healRate.current = SAFE_HEAL; keptRadius.current = null; };
+  // a changed Safe zone's own switches (null: a new zone, or a changed zone of another kind). Picking "Safe zone" starts
+  // its switches there: a new zone starts with healing off and enemies kept off (SAFE_FX_NEW), a changed Safe zone with
+  // its own heal and calm, also after another kind was picked in between
+  const editedFx = useRef<ZoneFx | null>(null);
+  const safeStart = (): ZoneFx => editedFx.current ?? SAFE_FX_NEW;
+  const blank = () => { setForm(blankZone()); setKind(null); setTiles(true); healRate.current = SAFE_HEAL; keptRadius.current = null; editedFx.current = null; };
   useEffect(() => {
     if (!draft.draft) return;
     setForm((f) => ({ ...(f.editing ? blankZone() : f), x: String(round1(draft.draft!.x)), y: String(round1(draft.draft!.y)), z: String(round1(draft.draft!.z)) }));
     // the map's "Owners…" comes here for the full form
     if (form.editing || kind === null) { setKind("custom"); setTiles(true); }
+    if (form.editing) editedFx.current = null;
     draft.set(null);
     toastOk(t("admin.zones.centreFromMap"), t("admin.zones.centreFromMapDetail"));
   }, [draft]);
@@ -87,11 +93,12 @@ function ZonesPage() {
     setKind(k);
     setTiles(k !== "custom");
     healRate.current = z.heal ?? SAFE_HEAL;
+    editedFx.current = k === "safe" ? { heal: z.heal != null, calm: !!z.calm } : null;
   };
   // picking a preset makes the form that preset (it refuses nothing and has no owners); the full form keeps what is there
   const pickKind = (k: ZoneKind) => {
     setKind(k);
-    if (k !== "custom") setForm((f) => ({ ...f, ...presetFields(k, k === "safe" && kind === "safe" ? { heal: f.heal != null, calm: !!f.calm } : { heal: true, calm: true }, healRate.current) }));
+    if (k !== "custom") setForm((f) => ({ ...f, ...presetFields(k, k === "safe" && kind === "safe" ? { heal: f.heal != null, calm: !!f.calm } : safeStart(), healRate.current) }));
   };
   const notices = zoneHookNotices(g);
   // a calm zone that keeps no enemy off now says so, once, with the server's reason
@@ -105,7 +112,7 @@ function ZonesPage() {
         {g && !g.available ? <Banner tone="warn" title={t("admin.zones.notAvailable")}>{t("admin.zones.noGameplay")}</Banner> : null}
         {notices.length ? <Banner tone="warn" title={t("admin.zones.status")}>{notices.join(" ")}</Banner> : null}
         <SplitPage form aside={<ZoneFormCard form={form} setForm={setForm} players={players} names={names} onSave={save} saving={add.isPending} extended={extended} bases={bases.data ?? []}
-          kind={extended ? kind : "custom"} tiles={extended && tiles} onKind={pickKind} effects={effects} healRate={healRate} onCancel={blank} />}>
+          kind={extended ? kind : "custom"} tiles={extended && tiles} onKind={pickKind} effects={effects} healRate={healRate} safeFx={safeStart()} onCancel={blank} />}>
           <Table
             aria-label={t("admin.zones.tableLabel")}
             fill
@@ -161,9 +168,9 @@ function ZonesPage() {
 
 /** The form beside the table. `kind`: what it is for ("custom": the full form, always so in the Kiln Launcher; a preset:
  *  name, radius and centre only; null: no kind picked yet, the tiles alone). `tiles`: Kilnwarden's kind tiles lead it. */
-function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases, kind, tiles, onKind, effects, healRate, onCancel }: {
+function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases, kind, tiles, onKind, effects, healRate, safeFx, onCancel }: {
   form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[];
-  kind: ZoneKind | null; tiles: boolean; onKind: (k: ZoneKind) => void; effects: ZoneEffects; healRate: { current: number }; onCancel: () => void;
+  kind: ZoneKind | null; tiles: boolean; onKind: (k: ZoneKind) => void; effects: ZoneEffects; healRate: { current: number }; safeFx: ZoneFx; onCancel: () => void;
 }) {
   const t = useT();
   const set = (p: Partial<ZoneForm>) => setForm({ ...f, ...p });
@@ -177,7 +184,7 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
       </div>
       {tiles ? (
         <ZoneKindTiles value={kind} onChange={onKind} last="tile" effects={effects} healRate={f.heal ?? healRate.current}
-          fx={{ heal: f.heal != null, calm: !!f.calm }} onFx={(fx) => set({ heal: fx.heal ? f.heal ?? healRate.current : null, calm: fx.calm })} />
+          fx={kind === "safe" ? { heal: f.heal != null, calm: !!f.calm } : safeFx} onFx={(fx) => set({ heal: fx.heal ? f.heal ?? healRate.current : null, calm: fx.calm })} />
       ) : null}
       {/* (one more box around the fields than before: Kilnwarden's rise in when a kind is picked; the launcher's look is the same) */}
       {kind ? <div className={extended ? "k-stack ka-zone-fields" : "k-stack"} key={full ? "full" : "preset"} style={{ gap: 12 }}>

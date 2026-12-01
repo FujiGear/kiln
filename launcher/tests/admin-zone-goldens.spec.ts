@@ -1,7 +1,8 @@
 // Golden screenshots of Kilnwarden's zone presets and of a base's Flame Altars (0.2.0-dev.32.1,
 // AlphaNovaLight; owner: "modern, sleek, animated, clean", visual pickers, display names), each at 1440 px and at a
-// 390 px phone: the Zones page's "Add a zone" with the safe tile picked and the zones' badges, the map's zone form with
-// the PvP tile picked and its PvP-mode note, the Bases page's rows opened to their altars, and the Live tab's altars
+// 390 px phone: the Zones page's "Add a zone" with the safe tile picked (a new safe zone: healing off, enemies kept off;
+// 0.2.0-dev.32.2), a safe zone that heals opened to change it, and the zones' badges, the map's zone form with the PvP
+// tile picked and its PvP-mode note, the Bases page's rows opened to their altars, and the Live tab's altars
 // by base. The flows are tested in admin-zone-presets.spec.ts and admin-base-altars.spec.ts.
 //
 // As admin-picker-goldens.spec.ts: NO game art (the mocks' invented content; the map has no art here and is not drawn),
@@ -66,6 +67,14 @@ for (const [size, viewport] of SIZES) {
       await form.locator("#zone-name").blur();
       await still(page);
       await expect(form).toHaveScreenshot(`zones-safe-picked-${size}.png`, LOOK);
+      // a zone that heals, opened to change it: its heal switch on at its own rate, the tile saying it heals
+      await page.getByRole("table", { name: "Zones" }).getByRole("row", { name: /Haven/ }).click();
+      const change = page.locator("form", { has: page.getByText("Change Haven", { exact: true }) });
+      await expect(change.getByTestId("zone-safe-heal").getByRole("switch")).toBeChecked();
+      await change.locator("#zone-name").blur();
+      await still(page);
+      await expect(change).toHaveScreenshot(`zones-safe-heals-change-${size}.png`, LOOK);
+      await change.getByRole("button", { name: "Cancel" }).click();
       const table = page.getByRole("table", { name: "Zones" });
       await expect(table.getByRole("row", { name: /Haven/ })).toContainText("Calm");
       // the rows alone (the table fills the page: mostly empty, and a small change would pass the tolerance)

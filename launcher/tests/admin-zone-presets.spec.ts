@@ -48,7 +48,9 @@ test.describe("the map's New zone here", () => {
     await expect(pvp).toContainText("PvP zone");
     await expect(pvp).toContainText("Players may fight each other here. Nothing else changes.");
     await expect(safe).toContainText("Safe zone");
-    await expect(safe).toContainText("No PvP. Heals players inside; enemies leave them alone.");
+    // a new safe zone starts with healing off (opt-in) and enemies kept off: the tile says only what it will do
+    await expect(safe).toContainText("No PvP. Enemies leave players inside alone.");
+    await expect(safe).not.toContainText("Heals");
     await expect(advanced).toHaveText("Advanced…");
     // nothing is picked yet: no checkboxes, nothing to add
     await expect(menu.getByRole("checkbox")).toHaveCount(0);
@@ -76,7 +78,7 @@ test.describe("the map's New zone here", () => {
     await expect(menu).toHaveCount(0);
   });
 
-  test("a safe zone: the heal and calm switches sit on its tile and are sent as they stand", async ({ page }) => {
+  test("a safe zone: the heal and calm switches sit on its tile (heal off, calm on for a new zone) and are sent as they stand", async ({ page }) => {
     const kap = await kilnwarden(page, "map");
     const menu = await newZoneHere(page);
     // the switches come with the tile
@@ -87,20 +89,30 @@ test.describe("the map's New zone here", () => {
     await expect(heal).toContainText("4 % of their health every 2 s");
     await expect(calm).toContainText("Enemies leave players alone");
     await expect(calm).toContainText("Bosses too.");
-    await expect(heal.getByRole("switch")).toBeChecked();
-    await expect(calm.getByRole("switch")).toBeChecked();
-    await heal.click();
+    // healing is opt-in: a new safe zone starts with it off, enemies kept off; the tile does not claim healing
+    const safe = page.getByTestId("zone-kind-safe");
     await expect(heal.getByRole("switch")).not.toBeChecked();
+    await expect(calm.getByRole("switch")).toBeChecked();
+    await expect(safe).toContainText("No PvP. Enemies leave players inside alone.");
+    // switched on, the tile says it heals; both off, it says only that there is no PvP
+    await heal.click();
+    await expect(heal.getByRole("switch")).toBeChecked();
+    await expect(safe).toContainText("No PvP. Heals players inside; enemies leave them alone.");
+    await calm.click();
+    await expect(safe).toContainText("No PvP. Heals players inside.");
+    await heal.click();
+    await expect(safe).toContainText("No PvP: players cannot hurt each other here.");
+    await heal.click();
     await menu.getByPlaceholder("Zone name").fill("Haven");
     await menu.getByRole("button", { name: "Add zone" }).click();
-    await expect.poll(() => sent(kap.frames, "zones_add")[0]).toMatchObject({ name: "Haven", deny: [], owners: [], allowAdmins: true, kinds: null, base: null, pvp: "safe", heal: null, calm: true });
+    await expect.poll(() => sent(kap.frames, "zones_add")[0]).toMatchObject({ name: "Haven", deny: [], owners: [], allowAdmins: true, kinds: null, base: null, pvp: "safe", heal: 4, calm: false });
     await expect(page.locator(".ka-zone.ka-zone-safe span", { hasText: "Haven" })).toBeVisible();
-    // the next one, both switches as they come: heal 4 % and calm
+    // the next one, both switches as they come: no healing, calm
     const again = await newZoneHere(page, 0.7, 0.3);
     await page.getByTestId("zone-kind-safe").click();
     await again.getByPlaceholder("Zone name").fill("Haven two");
     await again.getByRole("button", { name: "Add zone" }).click();
-    await expect.poll(() => sent(kap.frames, "zones_add")[1]).toMatchObject({ name: "Haven two", pvp: "safe", heal: 4, calm: true });
+    await expect.poll(() => sent(kap.frames, "zones_add")[1]).toMatchObject({ name: "Haven two", pvp: "safe", heal: null, calm: true });
   });
 
   test("a server that lists no zone effects: the safe tile has no switches and says only what it does; neither key is sent", async ({ page }) => {
@@ -253,7 +265,10 @@ test.describe("the Zones page", () => {
     await expect(form.getByRole("button", { name: "Add zone" })).toHaveCount(0);
     await safe.click();
     await expect(form.locator("#zone-name")).toBeVisible();
-    await expect(form.getByTestId("zone-safe-heal").getByRole("switch")).toBeChecked();
+    // a new safe zone: healing off (opt-in), enemies kept off; the tile does not claim healing
+    await expect(form.getByTestId("zone-safe-heal").getByRole("switch")).not.toBeChecked();
+    await expect(form.getByTestId("zone-safe-calm").getByRole("switch")).toBeChecked();
+    await expect(safe).toContainText("No PvP. Enemies leave players inside alone.");
     await expect(form.getByRole("slider", { name: "Radius in metres, 1 to 2000" })).toBeVisible();
     // a preset has no refusals, kinds, base or owners to set
     await expect(form.getByRole("checkbox")).toHaveCount(0);
@@ -264,11 +279,11 @@ test.describe("the Zones page", () => {
     await form.getByRole("button", { name: "Add zone" }).click();
     await expect(page.getByText("Added Haven")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);  // no "A zone without owners?"
-    expect(sent(kap.frames, "zones_add")[0]).toEqual({ name: "Haven", x: 3600, y: 50, z: 3600, radius: 30, deny: [], owners: [], allowAdmins: true, kinds: null, pvp: "safe", base: null, heal: 4, calm: true });
+    expect(sent(kap.frames, "zones_add")[0]).toEqual({ name: "Haven", x: 3600, y: 50, z: 3600, radius: 30, deny: [], owners: [], allowAdmins: true, kinds: null, pvp: "safe", base: null, heal: null, calm: true });
     // the table says what the zone is
     const row = page.getByRole("row", { name: /Haven/ });
     await expect(row).toContainText("Safe zone");
-    await expect(row).toContainText("Heals 4 %");
+    await expect(row).not.toContainText("Heals");
     await expect(row).toContainText("Calm");
     await expect(row).toContainText("Nothing");
     // the form is the tiles again
@@ -344,6 +359,62 @@ test.describe("the Zones page", () => {
     await expect(page.getByRole("row", { name: /Hall grounds/ })).toContainText("Follows a base");
     await full.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByTestId("zone-kind-pvp")).toBeVisible();
+  });
+
+  test("healing is opt-in only for a NEW safe zone: a changed safe zone keeps its own switches, through another kind and back; the tile never claims healing while it is off", async ({ page }) => {
+    const kap = await kilnwarden(page, "zones", (w) => {
+      kindsOfZones(w);
+      w.run("zones_add", { name: "Spring", ...AT, radius: 30, deny: [], pvp: "safe", heal: 10, calm: true });
+      w.run("zones_add", { name: "Quiet", x: 3200, y: 50, z: 2200, radius: 30, deny: [], pvp: "safe" });
+    });
+    // an existing zone that heals opens with its heal switch on, at its own rate, and the tile says it heals
+    await page.getByRole("row", { name: /Spring/ }).click(LOAD);
+    const form = page.locator("form", { has: page.getByText("Change Spring", { exact: true }) });
+    const safe = form.getByTestId("zone-kind-safe"), heal = form.getByTestId("zone-safe-heal");
+    await expect(safe).toHaveAttribute("aria-checked", "true");
+    await expect(heal.getByRole("switch")).toBeChecked();
+    await expect(heal).toContainText("10 % of their health every 2 s");
+    await expect(safe).toContainText("No PvP. Heals players inside; enemies leave them alone.");
+    // another kind, then Safe zone again: its own switches, not the new zone's start
+    await form.getByTestId("zone-kind-pvp").click();
+    await safe.click();
+    await expect(heal.getByRole("switch")).toBeChecked();
+    await expect(heal).toContainText("10 % of their health every 2 s");
+    await expect(form.getByTestId("zone-safe-calm").getByRole("switch")).toBeChecked();
+    // its heal switch off: the tile no longer says it heals
+    await heal.click();
+    await expect(heal.getByRole("switch")).not.toBeChecked();
+    await expect(safe).toContainText("No PvP. Enemies leave players inside alone.");
+    await expect(safe).not.toContainText("Heals");
+    await heal.click();
+    await form.getByRole("button", { name: "Save zone" }).click();
+    await expect(page.getByText("Saved Spring")).toBeVisible();
+    expect(sent(kap.frames, "zones_add")[0]).toMatchObject({ name: "Spring", pvp: "safe", heal: 10, calm: true });
+
+    // an existing safe zone that neither heals nor keeps enemies off stays so, through another kind and back
+    await page.getByRole("row", { name: /Quiet/ }).click();
+    const quiet = page.locator("form", { has: page.getByText("Change Quiet", { exact: true }) });
+    await expect(quiet.getByTestId("zone-safe-heal").getByRole("switch")).not.toBeChecked();
+    await expect(quiet.getByTestId("zone-safe-calm").getByRole("switch")).not.toBeChecked();
+    await expect(quiet.getByTestId("zone-kind-safe")).toContainText("No PvP: players cannot hurt each other here.");
+    await quiet.getByTestId("zone-kind-pvp").click();
+    await quiet.getByTestId("zone-kind-safe").click();
+    await expect(quiet.getByTestId("zone-safe-heal").getByRole("switch")).not.toBeChecked();
+    await expect(quiet.getByTestId("zone-safe-calm").getByRole("switch")).not.toBeChecked();
+    await quiet.getByRole("button", { name: "Save zone" }).click();
+    await expect(page.getByText("Saved Quiet")).toBeVisible();
+    expect(sent(kap.frames, "zones_add")[1]).toMatchObject({ name: "Quiet", pvp: "safe", heal: null, calm: false });
+
+    // after a zone that heals, a new one starts without healing again
+    await page.getByRole("row", { name: /Spring/ }).click();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    const add = page.locator("form", { has: page.getByText("Add a zone", { exact: true }) });
+    await expect(add.getByTestId("zone-kind-safe")).toContainText("No PvP. Enemies leave players inside alone.");
+    await add.getByTestId("zone-kind-safe").click();
+    await expect(add.getByTestId("zone-safe-heal").getByRole("switch")).not.toBeChecked();
+    await expect(add.getByTestId("zone-safe-calm").getByRole("switch")).toBeChecked();
+    // and the zone that heals still heals in the table
+    await expect(page.getByRole("row", { name: /Spring/ })).toContainText("Heals 10 %");
   });
 
   test("a calm zone on a server where calm cannot work says so: its badge, the page's status line and the tile", async ({ page }) => {

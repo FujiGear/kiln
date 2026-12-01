@@ -42,6 +42,9 @@ export function useZoneEffects(): ZoneEffects {
 
 /** The safe zone's two switches. */
 export interface ZoneFx { heal: boolean; calm: boolean }
+/** How a NEW safe zone's switches start: enemies kept off, healing off until it is switched on (AlphaNovaLight asked for
+ *  healing to be opt-in). A zone being changed starts from its own values instead. */
+export const SAFE_FX_NEW: ZoneFx = { heal: false, calm: true };
 
 const ORDER: ZoneKind[] = ["pvp", "safe", "custom"];
 
@@ -74,7 +77,9 @@ export function ZoneKindTiles({ value, onChange, fx, onFx, healRate = SAFE_HEAL,
     type: "button" as const, role: "radio", "aria-checked": value === kind, "data-kind": kind, tabIndex: (at < 0 ? i === 0 : value === kind) ? 0 : -1,
     "data-testid": `zone-kind-${kind === "custom" ? "advanced" : kind}`, onClick: () => onChange(kind),
   });
-  const safeText = effects.heal && effects.calm ? t("admin.zones.kind.safeBoth") : effects.heal ? t("admin.zones.kind.safeHeal") : effects.calm ? t("admin.zones.kind.safeCalm") : t("admin.zones.kind.safePlain");
+  // the tile says what the zone will do: an effect counts only where the server lists it and its switch is on
+  const heals = effects.heal && fx.heal, calms = effects.calm && fx.calm;
+  const safeText = heals && calms ? t("admin.zones.kind.safeBoth") : heals ? t("admin.zones.kind.safeHeal") : calms ? t("admin.zones.kind.safeCalm") : t("admin.zones.kind.safePlain");
   const tile = (kind: ZoneKind, i: number, icon: ReactNode, title: string, text: string, more?: ReactNode) => (
     <div className={cx("ka-zkind", `ka-zkind-${kind}`, value === kind && "on")} style={{ animationDelay: `${i * 45}ms` }}>
       <button className="ka-zkind-head" {...radio(kind, i)}>
