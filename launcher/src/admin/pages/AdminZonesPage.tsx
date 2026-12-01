@@ -10,7 +10,7 @@
 // the map" for the map's handles). The Kiln Launcher's page shows none of that (owner 2026-11-29); a box opened there
 // says its size and keeps it.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useAdminState, type AdminPlayer } from "../../api/admin";
 import { useT } from "../../i18n";
@@ -198,7 +198,7 @@ function ZonesPage() {
 /** The form beside the table. `kind`: what it is for ("custom": the full form, always so in the Kiln Launcher; a preset:
  *  name, radius and centre only; null: no kind picked yet, the tiles alone). `tiles`: Kilnwarden's kind tiles lead it. */
 function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases, kind, tiles, onKind, effects, healRate, safeFx, onCancel, shapes, savedBox, onShapeOnMap }: {
-  form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[];
+  form: ZoneForm; setForm: Dispatch<SetStateAction<ZoneForm>>; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[];
   kind: ZoneKind | null; tiles: boolean; onKind: (k: ZoneKind) => void; effects: ZoneEffects; healRate: { current: number }; safeFx: ZoneFx; onCancel: () => void;
   /** the zone shapes the server takes (Kilnwarden); `savedBox`: the zone being changed is a box as saved */
   shapes: string[]; savedBox: boolean; onShapeOnMap: () => void;
@@ -248,9 +248,12 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
       {extended && boxes && f.shape === "box" && f.size ? (
         <div className="k-stack" style={{ gap: 8 }}>
           <BoxEditor size={f.size} onSize={(size, shift) => {
-            // a side dragged on the plan moves the centre with it (the opposite side stays)
-            const x = Number(f.x), z = Number(f.z);
-            set({ size, ...(shift && f.x.trim() !== "" && f.z.trim() !== "" && Number.isFinite(x) && Number.isFinite(z) ? { x: String(round1(x + shift.dx)), z: String(round1(z + shift.dz)) } : {}) });
+            // a side dragged on the plan moves the centre with it (the opposite side stays). Each step is added to the
+            // form as it is now (not as this render saw it), so steps that come before a render are never lost
+            setForm((cur) => {
+              const x = Number(cur.x), z = Number(cur.z);
+              return { ...cur, size, ...(shift && cur.x.trim() !== "" && cur.z.trim() !== "" && Number.isFinite(x) && Number.isFinite(z) ? { x: String(round1(x + shift.dx)), z: String(round1(z + shift.dz)) } : {}) };
+            });
           }} />
           {savedBox ? (
             <div className="ka-inline" style={{ flexWrap: "wrap", gap: 8 }}>
