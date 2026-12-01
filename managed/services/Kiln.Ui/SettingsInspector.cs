@@ -69,6 +69,15 @@ internal sealed class SettingsInspector
     /// value's field): Back then returns the focus to the form's field before it leaves the form.</summary>
     internal bool HasFocus { get; set; }
 
+    /// <summary>The page was left (PageSettings.Hidden): the focus and the exact-value box's text go; the next visit reads the
+    /// field's value again (that box applies on Enter only).</summary>
+    internal void Forget()
+    {
+        HasFocus = false;
+        _exactKey = "";
+        _exactError = null;
+    }
+
     /// <summary>Draws the panel at the cursor, <paramref name="widthUnits"/> x <paramref name="heightUnits"/>, about
     /// <paramref name="f"/> (null: the owner has no fields; the panel says so). <paramref name="apply"/> applies a value
     /// typed in the exact-value field; <paramref name="typed"/> reads such a text (null: not a value the field takes).</summary>
