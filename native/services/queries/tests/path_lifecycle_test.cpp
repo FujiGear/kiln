@@ -31,6 +31,10 @@ KilnProgramEachFn program_each = nullptr;
 KilnTickFn pre = nullptr;
 bool tick = true, inside = false, exists = true, stamped = true, revoked = false, feature = true, layout = true;
 bool readable = false, destroy_queued = true, retire_in_create = false;
+// GetPathQueryResult's out record of the build (its sigdb captures): server 26430253 / client 26430625 (counter u32 +0x20,
+// result +0x24) or server 27054986 (counter u16 +0x20, result +0x22); "bad" captures no record a strategy stores.
+enum class Build { Old, New, Bad } build = Build::Old;
+bool result_constants = true;
 uint32_t program_state = KILN_PROGRAM_ACTIVE, create_id = 100, result = 1;
 uint64_t result_count = 2;
 std::vector<RawPoint> raw{{0, 0, 0, 0, {}}, {3, 0, 0, 0, {}}};
@@ -98,6 +102,11 @@ void setup() {
         for (size_t i = 0; i < 10; ++i) if (std::string(name.ptr, name.len) == names[i]) {
             *out = values[i] + (!layout && i == 6 ? 4 : 0); return KILN_OK;
         }
+        const std::string n(name.ptr, name.len);
+        if (!result_constants) return KILN_ERR_NOT_FOUND;
+        if (n == "queries/pathresult.count") return *out = 8, KILN_OK;
+        if (n == "queries/pathresult.counter") return *out = 0x20, KILN_OK;
+        if (n == "queries/pathresult.result") return *out = build == Build::Old ? 0x24 : build == Build::New ? 0x22 : 0x23, KILN_OK;
         return KILN_ERR_NOT_FOUND;
     };
     api.subscribe_tick = [](KilnOwner, int32_t phase, KilnTickFn fn, void*, KilnHandle* h) -> KilnResult {
@@ -172,8 +181,19 @@ bool seh_path_result(uintptr_t fn, void*, void* out, uint32_t id, bool* ready) {
     *ready = readable;
     if (readable) {
         const uintptr_t points = reinterpret_cast<uintptr_t>(raw.data());
-        std::memcpy(out, &points, 8); std::memcpy(static_cast<unsigned char*>(out) + 8, &result_count, 8);
-        static_cast<unsigned char*>(out)[0x24] = static_cast<uint8_t>(result);
+        // as the build's own function stores it: points, count, aux pair, counter (u32 or u16), result after it
+        auto* o = static_cast<unsigned char*>(out);
+        std::memcpy(o, &points, 8); std::memcpy(o + 8, &result_count, 8);
+        std::memset(o + 0x10, 0, 0x10);
+        if (build == Build::New) {
+            const uint16_t counter = 0x0101;  // +0x23.. stay as the caller left them (+0x24 is no result here)
+            std::memcpy(o + 0x20, &counter, 2);
+            o[0x22] = static_cast<uint8_t>(result);
+        } else {
+            const uint32_t counter = 0x0101;
+            std::memcpy(o + 0x20, &counter, 4);
+            o[0x24] = static_cast<uint8_t>(result);
+        }
     }
     return fault != "result";
 }
@@ -185,11 +205,17 @@ bool seh_path_destroy(uintptr_t fn, void* cb, uint32_t anchor, uint32_t id, bool
 
 int main(int argc, char** argv) {
     using namespace kq;
-    CHECK(argc == 2); const std::string scenario = argv[1];
+    CHECK(argc == 2); std::string scenario = argv[1];
+    if (scenario.size() > 4 && scenario.compare(scenario.size() - 4, 4, "-new") == 0) {
+        build = Build::New;  // the same scenario on server 27054986's out record
+        scenario.resize(scenario.size() - 4);
+    }
     if (scenario == "layout") layout = false;
     if (scenario == "feature") feature = false;
+    if (scenario == "result-layout") build = Build::Bad;
+    if (scenario == "result-missing") result_constants = false;
     setup();
-    if (scenario == "layout" || scenario == "feature") {
+    if (scenario == "layout" || scenario == "feature" || scenario == "result-layout" || scenario == "result-missing") {
         CHECK(!program_each && !g_path_on); KilnQueryPathAdmission a{};
         CHECK(submit(&a) == KILN_ERR_UNAVAILABLE && !a.ok && !a.request && !calls());
     } else if (scenario == "gates") {
@@ -278,5 +304,5 @@ int main(int argc, char** argv) {
             }
         }
     }
-    std::printf("queries path lifecycle %s: PASS (%d checks)\n", scenario.c_str(), checks);
+    std::printf("queries path lifecycle %s: PASS (%d checks)\n", argv[1], checks);
 }

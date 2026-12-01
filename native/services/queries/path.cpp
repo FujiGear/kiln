@@ -34,6 +34,10 @@ int64_t c_start = 0, c_target = 0, c_iterations = 0, c_moves = 0, c_job_realm = 
 // The fields Kiln sets beside those (sigdb captures too; docs/re/queries.md): the target type, the vertical start and
 // target search distances and the free space, in half metres.
 int64_t c_target_type = 0, c_start_search_v = 0, c_target_search_v = 0, c_space_h = 0, c_space_v = 0;
+// GetPathQueryResult's out record (path_core.h PathResultLayout): count, counter and result offsets captured from the
+// function's own stores, per build (server 27054986 moved the result byte from +0x24 to +0x22 behind a u16 counter).
+int64_t c_out_count = 0, c_out_counter = 0, c_out_result = 0;
+PathResultLayout g_out;
 KilnHandle g_program = 0;
 int32_t s_transform = -1, s_stamp = -1, s_grid = -1;
 uint32_t h_transform = 0, h_stamp = 0;
@@ -160,8 +164,8 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
                 uintptr_t points = 0;
                 uint64_t count = 0;
                 std::memcpy(&points, out, sizeof points);
-                std::memcpy(&count, out + 8, sizeof count);
-                const uint8_t result = out[0x24];
+                std::memcpy(&count, out + g_out.count, sizeof count);
+                const uint8_t result = out[g_out.result];
                 // copied and checked now, before the destroy: the array is the game's and goes with its query
                 std::vector<RawPoint> copy;
                 bool copied = false;
@@ -233,15 +237,22 @@ void path_resolve() {
              !constant("queries/query.target_search_v", &c_target_search_v) || !constant("queries/query.space_h", &c_space_h) ||
              !constant("queries/query.space_v", &c_space_v))
         why = "a path query layout constant is missing";
+    else if (!constant("queries/pathresult.count", &c_out_count) || !constant("queries/pathresult.counter", &c_out_counter) ||
+             !constant("queries/pathresult.result", &c_out_result))
+        why = "a path result layout constant is missing";
     else {
         if (!path_layout_supported({c_start, c_target, c_iterations, c_moves, c_job_realm, c_target_type, c_start_search_v, c_target_search_v, c_space_h, c_space_v}))
             why = "the captured path query layout is not a layout";
+        else if (!path_result_layout(c_out_count, c_out_counter, c_out_result, kResultSize, &g_out))
+            why = "the captured path result layout is not a layout";
     }
     if (why) {
         g_path_start_failure = why;
         logf(KILN_LOG_WARN, "queries: %s: paths are unavailable", why);
         return;
     }
+    logf(KILN_LOG_INFO, "queries: path result record: count +0x%zx, counter u%zu +0x%zx, result +0x%zx", g_out.count, g_out.counter_size * 8, g_out.counter,
+         g_out.result);
     g_path_on.store(true, std::memory_order_release);
 }
 

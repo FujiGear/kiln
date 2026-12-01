@@ -551,13 +551,16 @@ public sealed class DecisionsApiTestMod : Mod
         }
     }
 
+    // mov rax,[rsp+slot]; mov eax,[rax+4]; test eax,eax; je; dec eax; cmp eax,0x3fe; ja: the slot is the iterator's
+    // DynamicIsPlayerInRange (0x48 on server 26430253 / client 26430625, 0x60 on server 27054986, where the program reads a
+    // template component first), read from the code itself
     private static readonly byte?[] GuardBytes =
-        [0x48, 0x8B, 0x44, 0x24, 0x48, 0x8B, 0x40, 0x04, 0x85, 0xC0, 0x0F, 0x84, null, null, null, null, 0xFF, 0xC8, 0x3D, 0xFE, 0x03, 0x00, 0x00, 0x0F, 0x87];
+        [0x48, 0x8B, 0x44, 0x24, null, 0x8B, 0x40, 0x04, 0x85, 0xC0, 0x0F, 0x84, null, null, null, null, 0xFF, 0xC8, 0x3D, 0xFE, 0x03, 0x00, 0x00, 0x0F, 0x87];
 
     private unsafe bool InstallFixture()
     {
         var program = Symbols.Get("events/LootRangeProgram");
-        var at = program + 0x70;  // the reserved-player-id check of the build the research read (bytes checked below)
+        var at = program + 0x70;  // the reserved-player-id check (server 26430253, client 26430625, server 27054986; bytes checked below)
         var code = (byte*)at;
         for (var i = 0; i < GuardBytes.Length; i++)
             if (GuardBytes[i] is { } b && code[i] != b)
@@ -565,7 +568,11 @@ public sealed class DecisionsApiTestMod : Mod
                 Log.Warn($"decisions-api-test: the walk-over program's receiver check is not where the fixture expects it (byte {i}); the pickup suite cannot run on this build");
                 return false;
             }
-        _guardJump = at + 0x1d;  // past the check: mov rcx,[rbp-0x50]
+        var rangeSlot = (nuint)code[4];
+        // both helpers take the receiver in the same stack slot: the caller's store (sigdb) plus the return address
+        var receiverAt = Constants.TryGet("events/pickup.receiver_arg", out var arg) ? (nuint)(arg + 8) : 0x38;
+        Log.Info($"decisions-api-test: range fixture on this build: DynamicIsPlayerInRange at [rsp+0x{rangeSlot:x}] in the program, receiver at the helpers' [rsp+0x{receiverAt:x}]");
+        _guardJump = at + 0x1d;  // past the check: mov rcx,[rbp-...]
         _currentEntity = (delegate* unmanaged<void*, uint*, uint*>)Symbols.Get("world/CurrentEntityId");
         _guard = Hooks.Mid(at, (ref Registers r) =>
         {
@@ -574,17 +581,17 @@ public sealed class DecisionsApiTestMod : Mod
             uint receiver;
             lock (_fixtureLock)
                 if (!_inject.TryGetValue(drop, out receiver)) return;
-            var range = *(byte**)(r.Rsp + 0x48);
+            var range = *(byte**)(r.Rsp + rangeSlot);
             *(uint*)(range + 4) = receiver;
             if (receiver != 0) r.Rip = _guardJump;
         }, priority: 300);
         _rangeTag = Hooks.Mid("events/PickupInRange", (ref Registers r) =>
         {
-            if (Watched(*(uint*)(r.Rsp + 0x38))) Interlocked.Increment(ref _rangeHits);
+            if (Watched(*(uint*)(r.Rsp + receiverAt))) Interlocked.Increment(ref _rangeHits);
         }, priority: 300);
         _interactionTag = Hooks.Mid("events/PickupToInventory", (ref Registers r) =>
         {
-            if (Watched(*(uint*)(r.Rsp + 0x38))) Interlocked.Increment(ref _interactionHits);
+            if (Watched(*(uint*)(r.Rsp + receiverAt))) Interlocked.Increment(ref _interactionHits);
         }, priority: 300);
         return true;
     }

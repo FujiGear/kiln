@@ -18,9 +18,13 @@
       ]
     },
     "queries/GetPathQueryResult": {
+      "comment": "bool f(ProgramContext*, void* out, u32 id, bool acceptDirty): the record's fields and the caller's out record (points +0, count +queries/pathresult.count, auxiliary pair +0x10/+0x18, update counter +queries/pathresult.counter, result byte +queries/pathresult.result) captured from its own stores, one strategy per build shape: server 26430253 and client 26430625 (record stride 0x1a0, counter u32: result +0x24), then server 27054986 (stride 0x178, counter u16 `movzx`/`66 89`: result +0x22). Each strategy stores the result byte right after the counter, so the counter's width is the distance between the two captures (kiln.queries path_core.h PathResultLayout)",
       "find": [
         {
-          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 01 41 0F B6 F1 48 8B FA 44 89 44 24 40 48 8B 58 {queries/job.pathgrid:d8} 48 85 DB 0F 84 ?? ?? ?? ?? 48 8D 54 24 40 48 8D 8B {queries/pathgrid.map:d32} E8 ?? ?? ?? ?? 48 3B 83 {queries/pathgrid.hash_capacity:d32} 0F 83 ?? ?? ?? ?? 48 8B 93 {queries/pathgrid.records:d32} 48 69 C8 {queries/pathrecord.stride:d32} 48 03 D1 74 ?? 0F B6 82 {queries/pathrecord.state:d32} 3C 03 74 ?? 40 84 F6 74 ?? 3C 04 75 ?? 48 83 BA 30 01 00 00 00 74 ?? 48 8B 82 {queries/pathrecord.points:d32} 48 89 07 48 8B 82 {queries/pathrecord.point_count:d32} 48 89 47 08 48 8B 82 {queries/pathrecord.aux:d32} 48 89 47 10 48 8B 82 {queries/pathrecord.aux_count:d32} 48 89 47 18 8B 82 {queries/pathrecord.counter:d32} 89 47 20 0F B6 82 {queries/pathrecord.result:d32} 88 47 24 B0 01"
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 01 41 0F B6 F1 48 8B FA 44 89 44 24 40 48 8B 58 {queries/job.pathgrid:d8} 48 85 DB 0F 84 ?? ?? ?? ?? 48 8D 54 24 40 48 8D 8B {queries/pathgrid.map:d32} E8 ?? ?? ?? ?? 48 3B 83 {queries/pathgrid.hash_capacity:d32} 0F 83 ?? ?? ?? ?? 48 8B 93 {queries/pathgrid.records:d32} 48 69 C8 {queries/pathrecord.stride:d32} 48 03 D1 74 ?? 0F B6 82 {queries/pathrecord.state:d32} 3C 03 74 ?? 40 84 F6 74 ?? 3C 04 75 ?? 48 83 BA {queries/pathrecord.point_count:d32} 00 74 ?? 48 8B 82 {queries/pathrecord.points:d32} 48 89 07 48 8B 82 {queries/pathrecord.point_count:d32} 48 89 47 {queries/pathresult.count:d8} 48 8B 82 {queries/pathrecord.aux:d32} 48 89 47 10 48 8B 82 {queries/pathrecord.aux_count:d32} 48 89 47 18 8B 82 {queries/pathrecord.counter:d32} 89 47 {queries/pathresult.counter:d8} 0F B6 82 {queries/pathrecord.result:d32} 88 47 {queries/pathresult.result:d8} B0 01"
+        },
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 01 41 0F B6 F1 48 8B FA 44 89 44 24 40 48 8B 58 {queries/job.pathgrid:d8} 48 85 DB 0F 84 ?? ?? ?? ?? 48 8D 54 24 40 48 8D 8B {queries/pathgrid.map:d32} E8 ?? ?? ?? ?? 48 3B 83 {queries/pathgrid.hash_capacity:d32} 0F 83 ?? ?? ?? ?? 48 8B 93 {queries/pathgrid.records:d32} 48 69 C8 {queries/pathrecord.stride:d32} 48 03 D1 74 ?? 0F B6 82 {queries/pathrecord.state:d32} 3C 03 74 ?? 40 84 F6 74 ?? 3C 04 75 ?? 48 83 BA {queries/pathrecord.point_count:d32} 00 74 ?? 48 8B 82 {queries/pathrecord.points:d32} 48 89 07 48 8B 82 {queries/pathrecord.point_count:d32} 48 89 47 {queries/pathresult.count:d8} 48 8B 82 {queries/pathrecord.aux:d32} 48 89 47 10 48 8B 82 {queries/pathrecord.aux_count:d32} 48 89 47 18 0F B7 82 {queries/pathrecord.counter:d32} 66 89 47 {queries/pathresult.counter:d8} 0F B6 82 {queries/pathrecord.result:d32} 88 47 {queries/pathresult.result:d8} B0 01"
         }
       ]
     },
@@ -49,10 +53,14 @@
         }
       ]
     },
-    "@queries/query_normalize.layout": {
+    "queries/QueryNormalizeBlocks": {
+      "comment": "The function that copies a path query for one path grid (docs/re/queries.md): its search-distance and free-space blocks, one per u32 field of the query, read from the query Kiln fills (rdx, r10) and halved unless the grid's cell size says otherwise. The second, fourth, fifth and sixth blocks' sources give the four fields; the pattern starts at the instruction before the first block. One strategy per build shape: server 26430253 and client 26430625 (u32 stores to the per-grid copy), then server 27054986 (the per-grid copy holds bytes now: movzx + byte stores, the later blocks read through r10). Replaces the probe @queries/query_normalize.layout (a probe needs every strategy to match)",
       "find": [
         {
           "pattern": "F3 0F 11 81 ?? ?? ?? ?? 0F 57 C9 8B 8A ?? ?? ?? ?? 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F 45 C8 41 89 8B ?? ?? ?? ?? 8B 8A {queries/query.start_search_v:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F 45 C8 41 89 8B ?? ?? ?? ?? 8B 8A ?? ?? ?? ?? 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F 45 C8 41 89 8B ?? ?? ?? ?? 8B 8A {queries/query.target_search_v:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F 45 C8 41 89 8B ?? ?? ?? ?? 8B 8A {queries/query.space_h:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F 45 C8 41 89 8B ?? ?? ?? ?? 8B 8A {queries/query.space_v:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F 45 C8 41 89 8B ?? ?? ?? ??"
+        },
+        {
+          "pattern": "F3 0F 11 81 ?? ?? ?? ?? 0F 57 C9 8B 8A ?? ?? ?? ?? 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F B6 C0 0F B6 C9 0F 45 C8 41 88 8B ?? ?? ?? ?? 8B 8A {queries/query.start_search_v:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F B6 C0 0F B6 C9 0F 45 C8 41 88 8B ?? ?? ?? ?? 8B 8A ?? ?? ?? ?? 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F B6 C0 0F B6 D1 0F 45 D0 41 88 93 ?? ?? ?? ?? 41 8B 8A {queries/query.target_search_v:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F B6 C0 0F B6 D1 0F 45 D0 41 88 93 ?? ?? ?? ?? 41 8B 8A {queries/query.space_h:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F B6 C0 0F B6 C9 0F 45 C8 41 88 8B ?? ?? ?? ?? 41 8B 8A {queries/query.space_v:d32} 8B C1 D1 E8 41 80 B8 ?? ?? ?? ?? 02 0F B6 C0 0F B6 C9 0F 45 C8 41 88 8B ?? ?? ?? ??"
         }
       ]
     },
@@ -95,6 +103,9 @@
     "queries/pathrecord.aux_count": {},
     "queries/pathrecord.counter": {},
     "queries/pathrecord.result": {},
+    "queries/pathresult.count": {},
+    "queries/pathresult.counter": {},
+    "queries/pathresult.result": {},
     "queries/query.start": {},
     "queries/query.target": {},
     "queries/query.max_iterations": {},
@@ -120,7 +131,7 @@
         "@queries/realm_count.layout",
         "@queries/ray.minimum",
         "queries/RayMinLength",
-        "@queries/query_normalize.layout",
+        "queries/QueryNormalizeBlocks",
         "@queries/query_target_type.layout",
         "@queries/job_realm.call",
         "@queries/job_realm.layout",
@@ -141,6 +152,9 @@
         "queries/pathrecord.aux_count",
         "queries/pathrecord.counter",
         "queries/pathrecord.result",
+        "queries/pathresult.count",
+        "queries/pathresult.counter",
+        "queries/pathresult.result",
         "queries/query.start",
         "queries/query.target",
         "queries/query.max_iterations",

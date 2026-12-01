@@ -613,6 +613,18 @@ static void test_path_params() {
         ++moved[i];
         CHECK(!path_layout_supported(moved));
     }
+    // GetPathQueryResult's out record per build (sigdb captures of its stores): 26430253 / 26430625 and 27054986
+    PathResultLayout out;
+    CHECK(path_result_layout(8, 0x20, 0x24, 0x28, &out) && out.count == 8 && out.counter == 0x20 && out.counter_size == 4 && out.result == 0x24);
+    CHECK(path_result_layout(8, 0x20, 0x22, 0x28, &out) && out.count == 8 && out.counter == 0x20 && out.counter_size == 2 && out.result == 0x22);
+    CHECK(!path_result_layout(8, 0x20, 0x23, 0x28, &out));  // no counter width a strategy stores
+    CHECK(!path_result_layout(8, 0x20, 0x21, 0x28, &out));
+    CHECK(!path_result_layout(8, 0x20, 0x20, 0x28, &out));
+    CHECK(!path_result_layout(8, 0x1e, 0x22, 0x28, &out));  // inside the auxiliary count
+    CHECK(!path_result_layout(8, 0x22, 0x26, 0x28, &out));  // a u32 counter at an odd half
+    CHECK(!path_result_layout(0x10, 0x20, 0x24, 0x28, &out));
+    CHECK(!path_result_layout(8, 0x24, 0x28, 0x28, &out));  // past Kiln's buffer
+    CHECK(path_result_layout(8, 0x24, 0x28, 0x30, &out));
     PathParams p;
     CHECK(path_params(request(), &p) && p.hspace == 1 && p.vspace == 4 && p.max_iterations == 2000 && !p.fallback && p.anchor == 2000 && p.target[0] == 3);
     CHECK(path_params(request(0), &p));      // the same point is a request (the game answers a same-start route)
@@ -654,7 +666,8 @@ static void test_path_layout_refusal() {
     path_constants = {{"queries/query.start", 0x10}, {"queries/query.target", 0x1c}, {"queries/query.max_iterations", 0x48},
                       {"queries/query.moves", 0x54}, {"queries/job.realm", 0xbb}, {"queries/query.target_type", 0x36},
                       {"queries/query.start_search_v", 0xf4}, {"queries/query.target_search_v", 0xfc},
-                      {"queries/query.space_h", 0x104}, {"queries/query.space_v", 0x100}}; // reordered, still in bounds
+                      {"queries/query.space_h", 0x104}, {"queries/query.space_v", 0x100},  // reordered, still in bounds
+                      {"queries/pathresult.count", 8}, {"queries/pathresult.counter", 0x20}, {"queries/pathresult.result", 0x24}};
     path_resolve();
     path_ready();
     CHECK(reported_rows.at("queries.path") == KILN_CAP_UNAVAILABLE);

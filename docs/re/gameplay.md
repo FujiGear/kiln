@@ -228,6 +228,18 @@ PickupItem 28 B: itemId `+0`, item GUID `+4`, level `+0x14`, rarity `+0x18`, amo
 DestroyOnLoot 104 B: active `+0x40`, shouldDestroy `+0x41`. PickupItemZone 8 B (lastAttempt Time).
 DynamicIsPlayerInRange size 16 B is [lab] readback, receiver `+4` [static], not a reflected 8-byte contract.
 
+**Server 27054986 [static] [refl].** `loot_pickup_in_range` `0x1ac3a0` declares tpl RuntimePickupItem, read
+DynamicIsPlayerInRange + DynamicRuntimePickupItem, write DestroyOnLoot + PickupItemZone (its iterator is 0xe0 B, was
+0xd8). PickupItem is 20 B there (item GUID `+0`, level u8 `+0x10`, rarity `+0x11`, amount u16 `+0x12`, no itemId);
+the runtime item is PickupItemData 8 B (itemId `+0`, level u8 `+4`, rarity `+5`, amount u16 `+6`), held by the
+template's RuntimePickupItem and the drop's DynamicRuntimePickupItem (`{ data }` both). The range helper `0x19ff40` (and
+the interaction helper `0x1a0350`) take one argument more, the template slot, 4th:
+`Result8*(out,ctx,source,tplSlot,other,singletons,senders,u32 receiver,u8 feedback)`, receiver/feedback at entry RSP
+`+0x40/+0x48`. The helper reads `*(source+8)` (DynamicRuntimePickupItem) and, when its itemId is 0, `*tplSlot` (the
+template's RuntimePickupItem) instead: `mov r15,[r8+8]; cmp dword [r15],0; jne; mov r15,[r9]`; item id `[r15]`, raw
+amount `word [r15+6]`. Result codes as before (0x12, 0x1f, 0x15). kiln.decisions takes all of this per build from
+sigdb captures (`events/pickup.*`) and the reflection (`pickup_core.h` `drop_layout`).
+
 [lab] Refusal preserved receiver slots and source; allowed controls granted items. The final **tagged** range-only
 run saw range calls 0→10 while interaction calls stayed 2→2, settling VERIFY's earlier attribution concern.
 Fixture injected proximity and bypassed reserved-id guard for a synthetic player; no physical walk-in, client rollback
