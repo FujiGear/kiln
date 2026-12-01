@@ -220,8 +220,9 @@ example `enemy01's Before stage: no slot view: the engine's iterator counts diff
 descriptor: Pre writes only`. Until 0.2.0-dev.32.3 kiln.world had no slot view of `enemy01` at all: the game's `enemy01`
 declares `other_write_unser` (`DynamicEnemyMarker, Velocity`) on both builds (server 26430253, client 26430625), a list
 kiln.world's layout did not model, so the gate was off on every dedicated server and hosted world (Living Legends #52).
-kiln.world models it since ([docs/re/world.md](../../re/world.md), "other_write_unser, all_read and all_write"), and the
-gate reaches every villager's switch on these builds.
+kiln.world models it since ([docs/re/world.md](../../re/world.md), "other_write_unser, all_read and all_write"). Static
+checks of both builds establish the slot layout, and host tests show the gate reaching the switch on an `enemy01` fixture;
+this fix has not been verified in a real game.
 
 While it is off, `Fight` and `Order` answer `Unavailable` and every villager with a body keeps his enemy brain off.
 

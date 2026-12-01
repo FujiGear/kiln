@@ -130,20 +130,36 @@ any_of `+0x600` (bitsets of type indices). all_read and all_write resolve throug
   the update's call only; after the program's slices the serial path applies the queue (`0x6c1400` at S `0x64a452`:
   `Only ChangeEntityComponent commands allowed in entity queue`, the change tracker `0x66f170` per change). So the
   program's writes to other entities' unserialized components are queued ChangeEntityComponent commands applied after
-  all its slices ran, not writes in place while they run. In parallel mode StepPrograms schedules a task (callback S
-  `0x602570`) for it instead; that task's body was not read.
+  all its slices ran, not writes in place while they run.
+- **Parallel queue application, independently re-read for review.** StepPrograms constructs the apply task at S
+  `0x64a261` / C `0x9ae3d1` (callback S `0x602570` / C `0x966960`) with one initial prerequisite, and puts it in the
+  slice task descriptor's parent field at S `0x64a2e0` / C `0x9ae450`. Task creation S `0x5d4d90` / C `0x8ea050` copies
+  that parent to task `+0x40` and its prerequisite count to `+0x4c`. The slice task callback S `0x68ad50` / C `0x9eebb0`
+  returns from ProgramRunner before releasing dependents; task completion S `0x5d6f20` / C `0x8ec1e0` releases the parent
+  only after all slice invocations finish (`lock xadd [task+0x54]`, old value 1). Readying the parent S `0x5d5fd0` / C
+  `0x8eb290` queues it only when `lock xadd [task+0x4c]` sees its last prerequisite. The apply callback calls S
+  `0x6c1400` / C `0xa24b50`, then releases program dependents itself (S `0x671c90` / C `0x9d5da0`). StepPrograms counts
+  the apply task as one more prerequisite of dependent programs, beside the slice count (S `0x64a32d` / C `0x9ae49d`).
+  Thus neither a Before nor an After stage in a slice overlaps application of that program's queued writes, and a later
+  conflicting program waits for application too. These task bodies and the complete scheduler bodies (including chained
+  unwind ranges) were decoded from each exe and matched after masking external branch targets and RIP-relative addresses.
 
 **What kiln.world models since 0.2.0-dev.32.3.** The layout (`native/services/world/layout.h`) adds the three lists
 after the public `KILN_GAME_LIST_*` ones (no public id): other_write_unser takes O slots after other_write, by type
 index; all_read and all_write take none (their names are still looked up, as the engine does). The engine's own job
 counts check every view at its first slice, as before (a disagreement turns the view's slots off and `game_wrap_info`
 says so). A stage reaches only the public lists, the program's own components in its own slice, on the program's thread
-before or after its update: what the program itself declared and what the scheduler already orders for it. The queued
-other_write_unser writes are applied after the program's last slice, so a stage never touches them. No new access, so no
-new data race. Host tests: `native/services/world/tests/wraps_test.cpp`: `unserialized_and_whole_world_lists` (the
-layout, the slots, the engine's counts as the proof) and `brain_gate_on_enemy01` (kiln.creatures' villager brain gate over
+before or after its update: what the program itself declared and what the scheduler already orders for it. No public
+list id exposes an other_write_unser accessor or either whole-world list. A type can also appear in a public list
+(`enemy01` reads `DynamicEnemyMarker` and `Velocity` through other_read), but the queue applies only after all stages and
+updates of that program finish. The wrap adds no access outside the existing declaration or concurrent queue application.
+Host tests: `native/services/world/tests/wraps_test.cpp`: `unserialized_and_whole_world_lists` (the layout, the slots,
+the engine's counts as the proof) and `brain_gate_on_enemy01` (kiln.creatures' villager brain gate over
 the real wraps, on `enemy01` with the game's 21 lists and the job counts the engine builds for it: active, the switch
-written off and on through its write slot, on the server world of a self-hosted client).
+written off and on through its write slot, on a fixture of the server world of a self-hosted client). This is host-test
+evidence, not a real hosted-game run. Static inspection of the stock exes cannot establish whether the third-party
+ShroudRunner proxy in Living Legends #52 changes a descriptor or update at runtime; its presence is not needed to
+explain the stock `enemy01` layout refusal on either build.
 
 ## Command buffer
 
