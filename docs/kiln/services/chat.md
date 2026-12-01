@@ -183,9 +183,11 @@ Lab: `tools/lab/lab.sh start chat` (port 25720, text chat on), join with the Adm
 
 ## Command browser (kiln:commands)
 
-The Kiln menu's Commands section asks for an index on the separate, optional internal
+The Kiln menu's Commands section (PR #169, by bisdat; on the menu's rail while the game is in a world:
+[ui.md](../ui.md#commands-the-command-browser-since-020-dev324)) asks for an index on the separate, optional internal
 `kiln:commands` version `1` channel, with `maxMessageBytes: 64 * 1024`. It leaves `kiln:chat`
-unchanged. No index is sent at join, polled in the background or stored on disk.
+unchanged. No index is sent at join, polled in the background or stored on disk. It asks only while the section is on
+screen: the menu shows Commands, or on an older kiln.ui the old page's Commands tab.
 
 Message bodies use the normal little-endian Kiln network codec; strings have a varint UTF-8 byte
 length. The message id is the channel message type, outside the body:

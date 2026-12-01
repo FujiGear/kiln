@@ -1565,7 +1565,9 @@ itself through `Kiln.Hooks` ([hooks.md](hooks.md)).
 ## The Kiln menu (the mod manager)
 **Since 0.2.0-dev.32.2** the Kiln menu is one full-screen page in the game's look for every way in (Insert, the main and
 pause menus' **Mods** entry, `Ui.MenuOpen`): a header, a rail of sections (**Mods**, **Settings**, **Keys**, **Server**,
-**Conflicts**; **Tools** under Developer), the section's page, and a hint bar for the device used last. Q / E or LB / RB
+**Conflicts**; **Tools** under Developer; since 0.2.0-dev.32.4 **Commands** after Server while the game is in a world:
+[the command browser](#commands-the-command-browser-since-020-dev324)), the section's page, and a hint bar for the device
+used last. Q / E or LB / RB
 switch sections, Esc or B goes back one step at a time and closes the menu last, the world behind is blurred (the
 player's **Blur behind menus**). The player's guide: [kiln-menu.md](kiln-menu.md); how a mod shows there (its icon, its
 settings form, its keys, its menu entry as the Mods page's main action):
@@ -1621,6 +1623,9 @@ of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad mo
 - **Overlay**: resolution, scale, frame cost, error, a test toast.
 - **Graphics** (0.2.0-dev.29.18): Kiln's own frame cap, DLSS render preset and render scale, and a readout of frame rates
   and the upscaler in use, with what they do now and what they step aside for: [graphics.md](graphics.md).
+- **Commands** (0.2.0-dev.32.4, after Server): the command browser of
+  [the section below](#commands-the-command-browser-since-020-dev324) as three columns (mods and counts, search and
+  rows, details); the old page shows it on every kiln.ui without the shell.
 - **Server** (Kiln 0.2.0-dev.31.33): the windows the server this game is on offers to this player ([server windows](services/server-ui.md)):
   pick one to open it; its page is drawn here with Kiln's own widgets. A server can never open one by itself. Switches at
   the top: **Server windows** (all servers, on by default) and **On this server** (kept in
@@ -1733,6 +1738,47 @@ details) and its developer tools do. The player's setting `blurBehindMenus` (Kil
 **Settings > Kiln > Blur behind menus**): `On` (blurred and dimmed), `DimOnly` (Kiln's plain dark layer as before, no GPU pass: the world stays sharp), `Off`
 (nothing behind Kiln's screens and windows; the stand-alone menu keeps its plain layer, which its text needs). Where kiln.screen cannot
 draw it (switched off, failed, too slow on this GPU, an older Kiln), `On` falls back to the plain dark layer (`UiBackdrop.FlatDim`).
+
+### Commands: the command browser (since 0.2.0-dev.32.4)
+By bisdat (PR #169, kiln#44). The commands of Kiln and Kiln mods (Kiln.Commands; other loaders' chat commands are not
+listed) that the server lets this player use, from kiln:commands ([services/chat.md](services/chat.md#command-browser-kilncommands)),
+in the Kiln menu's **Commands** section (`ShellSection.Commands`, Kiln's own, after Server under the rail's Game menu
+caption, the game's chat-text icon). It is on the rail only while the game is in a world (hosting or joined): the main
+menu's rail stays the six, and leaving the world while it shows shows Mods. No public API, no setting.
+
+The page (`PageCommands.cs`) has the Mods page's two panes:
+- the list: COMMANDS and the count, the search (names, aliases, descriptions and mod names; Ctrl+F and Y focus it, Esc
+  clears a term), the mod picker (All, then each mod by its display name, with counts), a line in the warning colour
+  when the server shortened its list, library rows (the owning mod's icon where this game has that Kiln mod, else
+  Kiln's emblem; `/name`; the one-line description), the range counter and **Refresh** (greyed for 2 s after each
+  request; **Retry** after no answer);
+- the framed detail: the mod's name over `/name`, the description, the aliases, each usage line with **Copy** and
+  **Use**, and the arguments as facts (`<amount> whole number 1..1000 · Optional · Default: 10`), a choice's values as
+  chips.
+
+No permission node, mod id or level appears anywhere (the mod id only groups). Server text is drawn as sent, as plain
+text, never as a widget label. Empty states: no world, a server that does not share its list ("This server doesn't
+share its command list; /help still works"), waiting, no answer (with Retry), no match. The texts are Kiln's
+(`commands.*`, in every language Kiln ships).
+
+The section asks the server only while it is on screen (the shell shows it, or the old page's tab on a kiln.ui without
+the shell). `kiln.commands` (Kiln's **Commands** under Keys, unbound by default) opens the menu on it; outside a world
+the menu opens where it was.
+
+**Copy** copies the usage line as shown through Kiln.Client's clipboard. **Use** holds only the literal words before the
+first argument (for example `/zone create `), closes the menu and says "Open chat to use it"; Kiln never opens the chat
+or runs the command. Use is greyed unless chat completion is on and the server's prefix is `/`. For up to 30 seconds the
+held line keeps managed drawing active. The chat completion panel stays the only caller of the chat line replace (op 3):
+it takes the held line once, only into an empty, validated, focused chat editor outside Ctrl+R search; a draft drops
+the held line and is kept. Op 3's text and revision guard, the UI-thread edit and its read-back remain the final
+authority. A disconnect, a world change and the 30 s expiry drop the held line. No native hook or ABI is added.
+
+Where the shell cannot draw its page (no kiln.ui.widgets, or the page faulted), today's three-column browser shows in the
+section instead.
+
+Not yet tried in a real game (host tests and the UI preview's shell scenes `commands`, `commands-controller`,
+`commands-shortened` and `commands-unsupported` only): the section with a real server's list, admin and non-admin
+players, an older server, Use into the game's chat, Copy, the controller.
 
 ## C (native plugins)
 Key callbacks: `subscribe_key` gets keyboard keys only, as it always did, so a plugin built against an older `kiln_ui.h`
@@ -2313,30 +2359,6 @@ and captions use its bounded permanent text store. A budget/duplicate refusal th
 missing capability/layout/hooks throw `KilnUnavailableException`. Unload or five consecutive callback faults
 removes a button. Commerce and factory screens, an unknown chest target, or a missing client session draw no
 mod button. Actual row sizing, visual placement and controller navigation remain unverified in-game.
-
-### Commands section
-
-Commands follows Server in the Kiln menu (`ModManagerSection.Commands = 6`). Like Mods, it uses
-three columns: mod names and command counts; search and results; selected command details.
-Search matches command names, aliases, descriptions and mod display names. Ctrl+F focuses search;
-Tab stays with a focused search field. Rows show the command and its plain-text description;
-mod ids are only grouping keys. Details show aliases, usage lines and permitted argument facts,
-with choice/enum values as chips. All labels are English `KilnText` keys, using the player's
-existing theme and menu scale. No world, unsupported server, waiting, no answer and no matches
-have distinct messages, and a shortened index has explicit feedback.
-
-`kiln.commands` opens this section and defaults to None (unbound); players can assign it under Keys.
-Each usage has Copy through the existing `ClipboardText.Set`. Use holds only the literal prefix
-before the first argument (for example `/zone create `), closes the menu and prompts the player
-to open chat. Kiln never opens chat or executes the command. Use is disabled unless native chat
-completion is enabled and the server prefix is `/`.
-
-For up to 30 seconds the pending action keeps managed rendering active. `ChatCompletionPanel`
-remains the only caller of `UiNative.ChatReplace`: it consumes the pending action once, only for
-an empty validated focused editor outside Ctrl+R search. A draft consumes the action without a
-replacement. The existing op 3 text/revision guard, UI-thread EditSetText and readback remain the
-final authority. Disconnect/world changes and expiry clear the action. No native hooks, ABI,
-public mod API or configuration settings are added.
 
 ## Questions in the game's confirmation dialog (since 0.2.0-dev.32.2)
 `await Ui.Confirm(title, body, yes, no, cancellationToken)` asks the player a yes/no question in the game's own

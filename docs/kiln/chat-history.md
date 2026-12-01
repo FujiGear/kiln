@@ -108,10 +108,12 @@ completion: [services/chat.md](services/chat.md#tab-completion-in-the-games-chat
 
 ## Command browser
 
-Open the Kiln menu and choose **Commands**, after Server. Pick a mod on the left, search in the
-middle, and select a command to see its aliases, usage and arguments on the right. Search accepts
-command names, aliases, descriptions and mod names; Ctrl+F focuses it. You can assign an optional
-shortcut to `kiln.commands` under Keys; it starts unbound.
+By bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44), since 0.2.0-dev.32.4 (beta).
+In a world, open the Kiln menu and choose **Commands**, after Server ([the Kiln menu](kiln-menu.md#commands-in-a-world)).
+Search at the top of the list, or pick a mod in the selector beside it, and select a command to see its aliases, usage
+and arguments on the right. Search accepts command names, aliases, descriptions and mod names; Ctrl+F (or Y on a
+controller) focuses it. You can assign an optional key to `kiln.commands` (Kiln's **Commands** under Keys); it starts
+unbound.
 
 The server shares only commands and branches your player may use. This includes Kiln and Kiln
 mods, not commands from other loaders. If the server doesn't support the browser, `/help` still
