@@ -2594,19 +2594,35 @@
         "client"
       ],
       "producer": "kiln.ui.entityscreens",
-      "class": 1,
+      "class": 3,
       "inputs": {
         "capabilities": [
           "ui.entity_screens.view"
         ]
       },
+      "writes": [
+        {
+          "what": "a lock's replicated item-used byte (ClientInteractionLock.itemUsed) decides whether a chest, factory or altar whose lock needs an item opens: on yes, ui.entity_screens' play-data write and the game's HUD setter run; off, such a lock always refuses (a read that steers)",
+          "via": [
+            "ui/EntityScreenSetter"
+          ],
+          "literals": [
+            "native/core/src/services/ui_native_entity_screens.cpp:120 0xf4158d17 (keen::ecs::ClientInteractionLock type hash)",
+            "native/core/src/services/ui_native_entity_screens.cpp:122 0x0 (ClientInteractionLock.itemUsed offset)"
+          ],
+          "at": "native/core/src/services/ui_native_entity_screens.cpp:372-377"
+        }
+      ],
       "evidence": [
         "native/core/src/services/ui_native_entity_screens.cpp:113-123",
-        "native/core/src/services/ui_native_entity_screens.cpp:683-686",
-        "native/core/src/services/ui_native_entity_screens.cpp:373"
+        "native/core/src/services/ui_native_entity_screens.cpp:345-376",
+        "native/core/src/services/ui_native_entity_screens.cpp:404-414",
+        "native/core/src/services/ui_native_entity_screens.cpp:458-464",
+        "native/core/src/services/ui_native_entity_screens.cpp:681-687",
+        "sigdb/symbols/client.d/ui-entity-screens.json:737-749"
       ],
       "confidence": "checked",
-      "note": "ClientInteractionLock.itemUsed read for a lock's item rule; also needs the feature's measured-build qualification; without it a lock that needs an item refuses (stricter than the game). kViewLockState and the field offsets are compiled in (ui_native_entity_screens.cpp:120-122)"
+      "note": "Its only use is client_view's lock rule: with the row on, a lock that needs an item lets the screen open when the read item-used byte is nonzero, so a misread opens a screen the game refuses. That is a read choosing a write path (class 3), and the type hash and offset are compiled in. The code also asks the feature's measured-build qualification (sigdb::qualified; client 26430625 only), so it stays off on an unmeasured build."
     },
     "ui.gemforge.inspect": {
       "kind": "sigdb-feature",
