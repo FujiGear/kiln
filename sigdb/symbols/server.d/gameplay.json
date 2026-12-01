@@ -31,7 +31,7 @@
             "symbol": "gameplay/DeliverEvents",
             "size": 384
           },
-          "pattern": "48 03 93 ?? ?? ?? ?? 8B 42 10 FF C0 89 42 10 3B 42 14 76 03 89 42 14 8B 42 18 FF C0 89 42 18 3B 42 1C 76 03 89 42 1C 49 8B 96 {gameplay/storage.queues:d32} 4B 8D 04 C0"
+          "pattern": "8B 42 10 FF C0 89 42 10 3B 42 14 76 ?? 89 42 14 8B 42 18 FF C0 89 42 18 3B 42 1C 76 ?? 89 42 1C 49 8B 96 {gameplay/storage.queues:d32} 4B 8D 04 C0"
         },
         {
           "scope": {
@@ -77,7 +77,7 @@
     "gameplay/CraftRecipe": {
       "find": [
         {
-          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8D AC 24 A0 8B FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 33 C0 48 C7 85 ?? ?? 00 00 00 02 00 00"
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8D AC 24 A0"
         }
       ]
     },
@@ -99,6 +99,10 @@
       "find": [
         {
           "pattern": "48 89 74 24 18 48 89 7C 24 20 55 41 55 41 57 48 8D 6C 24 F0 48 81 EC"
+        },
+        {
+          "comment": "server 27054986: the same body (rcx, rdx, r8d read as before); the prologue pushes rsi and rdi instead of spilling them",
+          "pattern": "40 55 56 57 41 55 41 57 48 8D 6C 24 F0 48 81 EC 10 01 00 00 48 8B 42 08 41 8B F8 48 0B 02 4C 8B EA"
         }
       ]
     },
@@ -126,6 +130,9 @@
       "find": [
         {
           "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 53 56 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 12 48 8B F1"
+        },
+        {
+          "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 53 56 41"
         }
       ]
     },
@@ -158,7 +165,7 @@
     "gameplay/InventoryActions": {
       "find": [
         {
-          "pattern": "40 55 41 55 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B E9 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? 00 00 41 B8 ?? 01 00 00"
+          "pattern": "40 55 41 55 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 4C"
         }
       ]
     },
@@ -169,21 +176,59 @@
             "symbol": "gameplay/InventoryActions",
             "size": 4096
           },
-          "pattern": "8B 8B {gameplay/pi.item.version:d32} 39 88 {gameplay/scpi.item:d32} 0F 84 ?? ?? ?? ?? 4C 8B 55 ?? 41 0F B6 8A {gameplay/pi.item.type:d32} 85 C9 0F 84"
+          "pattern": "0F B6 ?? {gameplay/pi.item.type:d32} 85 C9 0F 84 ?? ?? ?? ?? 83 E9 02 0F 84"
         },
         {
           "scope": {
             "symbol": "gameplay/InventoryActions",
             "size": 4096
           },
-          "pattern": "48 8B 4D ?? 48 8D 55 ?? 48 81 C1 {gameplay/pi.item.slot:d32} E8 ?? ?? ?? ?? EB ?? 48 8B 4D ?? 48 8D 55 ?? 48 81 C1 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 8B 45 ?? 48 8D 4D ?? 8B 98"
+          "pattern": "4C 8B 85 ?? ?? ?? ?? ?? 8B ?? {gameplay/pi.item.slot:d32} 48 89 44 24 20 E8"
         },
         {
           "scope": {
             "symbol": "gameplay/InventoryActions",
             "size": 4096
           },
-          "pattern": "48 8B 45 ?? 8B 4B {gameplay/pi.transfer.version:d8} 39 48 {gameplay/scpi.transfer:d8} 0F 84 ?? ?? ?? ?? 48 8D 55 ?? 49 8B CD E8 {gameplay/InventoryTransfer:rel32}"
+          "pattern": "39 48 {gameplay/scpi.transfer:d8} 0F 84 ?? ?? ?? ?? 48 8D 55 ?? 49 8B CD E8 {gameplay/InventoryTransfer:rel32}"
+        }
+      ]
+    },
+    "gameplay/ItemActionVersionRead": {
+      "comment": "the item action's version check (PlayerInput item version against ServerConsumedPlayerInput's); one strategy per build shape: server 26430253 and client 26430625, then server 27054986 (the action reads PlayerInput from rdi there)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 4096
+          },
+          "pattern": "8B 8B {gameplay/pi.item.version:d32} 39 88 {gameplay/scpi.item:d32} 0F 84 ?? ?? ?? ?? 4C 8B 55 ?? 41 0F B6 8A"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 4096
+          },
+          "pattern": "8B 8F {gameplay/pi.item.version:d32} 39 88 {gameplay/scpi.item:d32} 0F 84 ?? ?? ?? ?? 0F B6 8B"
+        }
+      ]
+    },
+    "gameplay/TransferVersionRead": {
+      "comment": "the transfer action's version read before its compare with ServerConsumedPlayerInput's; one strategy per build shape: server 26430253 and client 26430625 (mov ecx,[rbx+8]), then server 27054986 (lea rdi,[rbx+8] ... mov ecx,[rdi])",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 4096
+          },
+          "pattern": "48 8B 45 ?? 8B 4B {gameplay/pi.transfer.version:d8} 39 48 ?? 0F 84 ?? ?? ?? ?? 48 8D 55 ?? 49 8B CD E8"
+        },
+        {
+          "scope": {
+            "symbol": "gameplay/InventoryActions",
+            "size": 4096
+          },
+          "pattern": "48 8D 7B {gameplay/pi.transfer.version:d8} 4D 85 D2 74 ?? 0F B6 45 ?? 49 8B CA 4C 8B 4D ?? 4C 8B 45 ?? 48 8B 55 ?? 88 44 24 28 0F B7 45 ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 4C 8B 55 ?? 48 8B 5D ?? 48 8B 45 ?? 8B 0F 39 48 ?? 0F 84"
         }
       ]
     },
