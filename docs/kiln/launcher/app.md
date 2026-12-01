@@ -562,8 +562,9 @@ command in a Nexus build (or if `app_info` cannot be read); `useUpdateFeed` itse
 ## What the launcher sends
 Two requests let frostdev.io count how much Kiln is used. Neither carries anything about you: each is an HTTP `GET`
 to frostdev.io with `Accept: application/json`, the channel (stable, dev or beta) in the path, and a user agent that
-names the program; no query, no body, no cookie, no install or player id, no mod list, no game or server name. Like
-any web request, it reaches frostdev.io (through Cloudflare) from your network address.
+names the program, plus the HTTP library's standard `Host` and `Accept-Encoding` lines; no query, no body, no cookie,
+no install or player id, no mod list, no game or server name. Like any web request, it reaches frostdev.io (through
+Cloudflare) from your network address.
 
 - **The update check** (direct builds only; the Nexus Mods build has none): `GET
   https://frostdev.io/kiln/updates/<channel>/latest.json` with the updater's agent `tauri-plugin-updater/<version>`,
@@ -583,11 +584,14 @@ any web request, it reaches frostdev.io (through Cloudflare) from your network a
   `/kiln/updates/` and its agent is not the updater's, so the Nexus Mods build still holds nothing the release check
   `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
 
-frostdev.io answers both without an access log (nginx keeps none for `/kiln/updates/` and `/kiln/game-start/`).
-Cloudflare, which delivers frostdev.io, keeps its own request records for 31 days; from them frostdev.io stores daily
-totals per channel, country, system and kind of program, numbers only, with no address, id or user-agent text, and
-keeps those totals. They count requests, not people. The privacy page says the same for players:
-https://frostdev.io/kiln/privacy ("What the launcher sends").
+frostdev.io answers both without an access log: nginx keeps none for `/kiln/updates/`, and none for
+`/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to
+happen before a launcher that sends the count ships (until then the path falls to `location ^~ /kiln/`, which logs).
+Cloudflare, which delivers frostdev.io, sees the requests like any other under its own privacy policy; frostdev.io
+reads Cloudflare's request statistics (31 days back on the zone's plan) and from them stores daily totals per channel,
+country, system and kind of program, numbers only, with no address, id or user-agent text, and keeps those totals.
+They count requests, not people. The privacy page says the same for players: https://frostdev.io/kiln/privacy ("What
+the launcher sends").
 
 ## The data folder
 Where the launcher keeps its data (the library, runtimes, modpacks, backups, profiles: one folder, moved as one;
