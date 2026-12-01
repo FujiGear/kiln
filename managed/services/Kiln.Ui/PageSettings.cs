@@ -260,6 +260,8 @@ internal sealed partial class PageSettings : IKilnPage
                 return;
             }
             var g = Grow(t);
+            _measure ??= (text, style, size) => _measureUi?.MeasureStyledText(text, style, size).Width ?? 0;
+            _measureUi = ui;
             if (kiln.Count > 0)
             {
                 // Kiln's owners as tiles on one line (two columns at least, so one left by a search keeps its size)
@@ -273,7 +275,7 @@ internal sealed partial class PageSettings : IKilnPage
                 {
                     var tx = MathF.Round(x0 + i * (tw + gap));
                     ui.PlaceNextWidget(tx, y, MathF.Round(tx + tw), y + th);
-                    OwnerRow(ui, ctx, kiln[i], false, defaultFocus && kiln[i].Id == first, tile: true);
+                    OwnerRow(ui, ctx, kiln[i], false, defaultFocus && kiln[i].Id == first, MathF.Round(tx + tw) - tx, tile: true);
                 }
                 y += th + KilnToMods * s;
             }
@@ -302,10 +304,13 @@ internal sealed partial class PageSettings : IKilnPage
             {
                 if (_list.Begin(ui, "kiln.settings.mods", mods.Count, rowUnits))
                 {
+                    // a row's width: as the list drew the last one (every row is as wide), before any the list's less its rail
+                    // and padding (kiln.ui.widgets: the rail, 5 units to it, 5 at each end of a row)
+                    var rowW = _modRowW > 0 ? _modRowW : x1 - x0 - (t.Metric(UiMetric.ScrollbarWidth) + 15) * s;
                     // the rows' icon slot at ModIcon units (kiln.ui.widgets' library row draws it at the theme's list-icon size)
                     using (ui.TokenOverride(OwnerIcons))
                         foreach (var i in _list.Visible)
-                            OwnerRow(ui, ctx, mods[i], i == _list.Selected, defaultFocus && mods[i].Id == first, index: i);
+                            OwnerRow(ui, ctx, mods[i], i == _list.Selected, defaultFocus && mods[i].Id == first, rowW, index: i);
                     _list.End();
                 }
             }
@@ -323,40 +328,82 @@ internal sealed partial class PageSettings : IKilnPage
 
     private static readonly UiTokenOverride OwnerIcons = new UiTokenOverride().SetMetric(UiMetric.ListIcon, ModIcon);
 
+    // a text's width in pixels in a style at a size (0: the style's), as the directory's UiDraw measures it this frame
+    private Func<string, GameTextStyle, float, float>? _measure;
+    private UiDraw? _measureUi;
+    private float _modRowW;  // a mod row's width as the list drew it last (pixels; 0: none drawn yet)
+
     /// <summary>What an owner's row says on its right: its setting count, or that it has a page or actions of its own.</summary>
     internal static string CountOf(SettingsOwner o) => o.Fields.Count > 0 ? KilnText.Plural("settingspage.count", o.Fields.Count)
         : KilnText.T(o.HasActions && !o.HasPage ? "settingspage.count_actions" : "settingspage.count_page");
 
+    // kiln.ui.widgets' list row (widgets_list.cpp, widgets_state.h), UI units: the padding at each end, a tile's text-high icon
+    // and the gap after it, a row's gap after its icon slot (ModIcon in a 2-unit frame), the chevron's column, the gap between
+    // the columns on the right, a row's least badge and count columns, a badge's padding, glyph and gap around its words, the
+    // size of a badge's words and of a tile's name
+    internal const float LinePad = 13, TileIcon = 22, TileIconGap = 12, RowIconGap = 15, ChevronColumn = 24, ColumnGap = 12,
+        BadgeColumn = 147, CountColumn = 54, BadgeChrome = 2 * 9 + 11 + 7, BadgeText = 17, TileText = 21;
+
+    /// <summary>What an owner's one line shows in <paramref name="width"/> pixels at <paramref name="s"/> pixels per unit and the
+    /// player's <paramref name="textScale"/> (kiln.ui.widgets' row cuts its name off where the columns on its right begin): the
+    /// name whole with its setting count when both fit; else the count goes (the form shows it) and a name still too long ends
+    /// in "…". <paramref name="icon"/>: a tile has its picture (a tile without one has no icon space); <paramref
+    /// name="measure"/>: a text's width in pixels in a style at a size (0: the style's at the text scale; a size given is
+    /// measured as given, while the widget draws its sizes at the text scale).</summary>
+    internal static (string Title, string? Count) FitLine(string name, string count, string? badge, bool tile, bool icon, float width,
+        float s, float textScale, Func<string, GameTextStyle, float, float> measure)
+    {
+        var ts = textScale > 0 ? textScale : 1;
+        var left = LinePad + (tile ? icon ? TileIcon + TileIconGap : 0 : ModIcon + 4 + RowIconGap);
+        // the right end, and two units for the row's rounding of its places
+        var room = width - (left + LinePad + ChevronColumn + ColumnGap + 2) * s;
+        if (badge is { Length: > 0 })
+            room -= Math.Max(MathF.Round(BadgeChrome * s + measure(badge, GameTextStyle.UiControl, BadgeText * ts)), tile ? 0 : BadgeColumn * s) +
+                    ColumnGap * s;
+        var style = tile ? GameTextStyle.UiControl : GameTextStyle.UiListName;
+        var size = tile ? TileText * ts : 0;
+        float Name(string text) => measure(text, style, size);
+        var countW = Math.Max(measure(count, GameTextStyle.UiSecondary, 0), tile ? 0 : CountColumn * s) + ColumnGap * s;
+        if (Name(name) <= room - countW) return (name, count);
+        return (TextFit.Ellipsize(name, Math.Max(0, room), Name), null);
+    }
+
     // An owner's one-line row in the mod list (index: its place there), or a Kiln owner's tile (a compact boxed row with its
-    // icon at text height): the name, the setting count on the right, its Modified / Needs restart badge, the chevron.
-    private void OwnerRow(UiDraw ui, ShellPageContext ctx, SettingsOwner o, bool selected, bool defaultFocus, int index = -1, bool tile = false)
+    // icon at text height), width pixels wide: the name, the setting count on the right, its Modified / Needs restart badge, the
+    // chevron.
+    private void OwnerRow(UiDraw ui, ShellPageContext ctx, SettingsOwner o, bool selected, bool defaultFocus, float width, int index = -1,
+        bool tile = false)
     {
         var key = RowKey(o.Id);
         if (ctx.WantsFocus(key) || defaultFocus) ui.FocusKeyboardHere();
         var marker = o.Marker;
+        var badge = marker switch
+        {
+            SettingsMarker.NeedsRestart => KilnText.T("settingspage.marker.restart"),
+            SettingsMarker.Modified => KilnText.T("settingspage.marker.modified"),
+            _ => null,
+        };
+        var icon = SettingsIcons.Of(o);
+        var s = ctx.Scale;
+        var t = UiGameLook.Tokens;
+        var (title, count) = _measure is { } m ? FitLine(o.Name, CountOf(o), badge, tile, icon is not null, width, s, t.TextScale, m) : (o.Name, CountOf(o));
         var row = new UiRowContent
         {
-            Title = o.Name,
-            Trailing = CountOf(o),
+            Title = title,
+            Trailing = count,
             SmallIcon = tile,
-            Badge = marker switch
-            {
-                SettingsMarker.NeedsRestart => KilnText.T("settingspage.marker.restart"),
-                SettingsMarker.Modified => KilnText.T("settingspage.marker.modified"),
-                _ => null,
-            },
+            Badge = badge,
             Tone = marker == SettingsMarker.NeedsRestart ? UiTone.Warn : UiTone.Info,
-            Icon = SettingsIcons.Of(o),
+            Icon = icon,
             Chevron = true,
         };
         var clicked = ui.ListRow("##" + key, row, new UiWidgetOptions { Selected = selected });
         var st = ui.LastWidget;
+        if (index >= 0 && st.MaxX > st.MinX) _modRowW = st.MaxX - st.MinX;
         if (row.Icon is null && st.MaxY > st.MinY)
         {
             // no picture (this game build lacks the art, it did not load): Kiln's glyph in the row's icon slot (kiln.ui.widgets'
             // list row: 13 units in, the ModIcon slot in a 2-unit frame centred on the row; a tile's icon is 22 units)
-            var t = UiGameLook.Tokens;
-            var s = ctx.Scale;
             float box = (tile ? 22 : ModIcon + 4) * s, inset = (tile ? 0 : 5) * s, bx = st.MinX + 13 * s, by = (st.MinY + st.MaxY - box) / 2;
             SettingsIcons.Fallback(ui, o, bx + inset, by + inset, bx + box - inset, by + box - inset, t[UiToken.CaptionGold]);
         }
