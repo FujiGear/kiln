@@ -149,6 +149,56 @@ default) or `warn`. `load()` refuses an entry without `why`, with an unknown sec
 `tools/sigport/tests/test_must_port.py` (a fixture sigdb with a listed name dropped, one that does not resolve, ports
 that lose one, warn-level names in each tool, and the repository's own records).
 
+## Holds
+Since 0.2.0-dev.32.5 a build record (`sigdb/builds/<side>/<sha256>.json`) may say what Kiln keeps **off** on that exe
+although its names resolve: a half-ported write, a write that depends on a layout nobody re-measured, a read that picks
+a write path. The core enforces it; no per-feature code guard is needed.
+
+```json
+"holds": [
+  {"feature": "tools.build_area", "reason": "the game changed how terraforming tools apply; Kiln has not re-checked it"},
+  {"capability": "ai.target", "reason": "the game changed enemy aggro; mods cannot set targets until Kiln re-checks it"}
+]
+```
+
+- Each entry names exactly one of `feature` (a sigdb feature of that side, `sig/<symbol>` included) or `capability` (a
+  kiln.caps row that is no sigdb feature: a service's own row, a managed row), and a `reason` players read. Sorted by
+  name, each name once, right after `note`. Absent or empty: nothing held.
+- The core reads it at boot under every policy (verified-only and `any`, verified record or not) and never lifts it
+  (`kiln.json "preview"` does not). A hold only turns things off:
+  - a feature hold: `sigdb::feature()` and `KilnApi.feature()` say off whatever the names resolved to, the feature is
+    in the unavailable list, and `sigdb-report.json` keeps the resolve under `features` and the hold under `held`
+    (so `build_record.py collect` still compares what resolved);
+  - both kinds join the gate's held rows (native/core/src/gates.h): the kiln.caps row is `unavailable`, reason
+    `policy`, text `game test pending: <reason> (held on this game build)`, over whatever a service reports;
+    `kiln_caps_held()` and `Capability.IsHeld` are true, so a service that follows the gate contract (check it before
+    installing a slice's hooks) keeps its hooks out. A capability hold switches off only what reads the row: a service
+    that decides from its own checks alone needs that one check added;
+  - kiln.log: one `hold: <kind> <name> is off on this game build: <reason>` line per hold, and those features are left
+    out of the `feature ... unavailable on this build` lines.
+- Where the list is not as written the core takes the safe side and warns (a line naming the entry's index): an entry
+  without a reason holds with a default one, a bare string is a feature, an entry with both keys holds both. A feature
+  name the definitions do not have is ignored with a warning; a capability hold that names a sigdb feature holds the
+  feature. An unreadable record, or one for another exe or side, holds nothing (a warning).
+- **Older cores** (0.2.0-dev.32.4 and before) read only `verified` and `note`: they accept a record with `holds` and
+  apply none of them. Records ship in the same runtime as the core; only a newer sigdb copied by hand into an older
+  install meets that. **Older `build_record.py`** rebuilds a record on `--refresh` and drops the key: refresh a record
+  that has holds with this version only.
+
+```sh
+python3 tools/sigport/build_record.py server <exe> --refresh --hold feature:tools.build_area="why" \
+    --hold capability:ai.target="why"          # a bare NAME=REASON is a feature; repeat --hold
+python3 tools/sigport/build_record.py server <exe> --refresh --unhold capability:ai.target
+python3 tools/sigport/build_record.py check                 # validates the holds of every record
+```
+
+`--hold` and `--unhold` work on `--refresh` (`--hold` also on a new record); a refresh keeps the holds as they are and
+warns about one that no longer fits; a plain write over a record with holds is refused. `check` refuses, on every record
+of a side (the core applies the holds of whichever record matches the running exe): a list that is not one, an entry
+with neither or both keys, an unknown key, no reason, a name held twice, a feature that is no feature of the side, a
+capability that is no capability name, is a sigdb feature of the side (hold it as `feature:`), or is named nowhere in
+Kiln's code outside tests (`"<name>"`) or docs (`` `<name>` ``), which is how a misspelt row is caught.
+
 ## How it works
 ### 1. Function features (`exeinfo.py`, cached per exe sha in `~/.cache/kiln/sigport/`)
 Functions from `.pdata` with chained unwind entries folded into their primary function, plus leaf functions found as

@@ -93,7 +93,21 @@ void apply_side(uint32_t) {}
 const char* side_name(uint32_t) { return "client"; }
 bool build_verified(uint32_t, const std::string&, std::string* note) {
     *note = "not in the build records";
+    calls.push_back("verified");
     return g_verified;
+}
+// The build record's holds (config.h, docs/kiln/sigport.md "Holds"): read under every policy, handed to the gate
+// (boot.cpp's gate_holds) before any native mod or early plugin can read a held capability row.
+struct BuildHold {
+    std::string name, reason;
+    bool capability = false;
+};
+std::vector<BuildHold> build_holds(uint32_t, const std::string&) {
+    calls.push_back("holds");
+    return {{"ai.target", "r", true}};
+}
+void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold>& features) {
+    calls.push_back("gate holds " + std::to_string(holds.size()) + "/" + std::to_string(features.size()));
 }
 namespace log { void start() { calls.push_back("kiln.log"); } }
 namespace profile {
@@ -192,6 +206,13 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
     const std::string backend = std::string(runs ? (kiln ? "kiln" : "hosted") : "none") + ", verified " +
                                 (runs && verified ? "1" : "0");
     check(at("gates") < at("freeze"), std::string(name) + ": the gate list is configured first (the held row): " + seen);
+    check(at("verified") < at("holds") && at("holds") < at("gate holds 1/0") && at("gates") < at("gate holds 1/0") &&
+              at("gate holds 1/0") < at("discover") && at("gate holds 1/0") < at("scanners"),
+          std::string(name) + ": the record's holds are read after its verified answer and in the gate (capability "
+          "holds; feature holds wait for the resolve) before native mods are discovered: " + seen);
+    check(at("gate holds 1/0") < at("native early mod: frozen " + backend) &&
+              at("gate holds 1/0") < at("early plugin: frozen " + backend),
+          std::string(name) + ": and before a native mod of phase early or an early plugin runs: " + seen);
     // compat "disable" rules switch profile entries off in apply_early: the selection is computed from the profile
     // as it is after them, and still before any native mod is discovered or runs
     check(at("compat early") < at("freeze"), std::string(name) + ": frozen after compat's early rules: " + seen);

@@ -24,3 +24,32 @@ python3 -I "$here/../gates/gen.py" "$here/../gates" "$out/kiln_gates.g.h"
 # a subscriber that deadlocks the registry hangs the test: the time limit turns that into a failure (it is above the
 # test's own 300 s bound on a wait that must end, so a slow wait still names its check)
 timeout 600 "$out/caps_test" "$out"
+# The build record's holds reach the boot (boot.cpp has no host test of its own; caps_test's record_holds runs the same
+# steps): read once after the build's verified answer and handed to the gate before native mods, early plugins and the
+# resolve (capability holds); after the resolve sigdb applies the feature holds, before the report, the rows and every
+# service, under both policies; the "unavailable on this build" lines leave out a held feature (named once already).
+python3 -I - "$here/../src/boot.cpp" <<'PY'
+import re, sys
+code = open(sys.argv[1]).read()
+def need(ok, what):
+    if not ok:
+        sys.exit("FAIL boot.cpp: " + what)
+    print("PASS boot.cpp: " + what)
+body = code[code.find("\nvoid boot() {"):]
+at = lambda s: body.find(s)
+v, b = at("build_verified(side, image().sha256, &note)"), at("const std::vector<BuildHold> holds = build_holds(side, image().sha256);")
+g1, g2 = at("gate_holds(holds, {});"), at("gate_holds(holds, sigdb::set_holds(holds));")
+need(0 <= v < b < g1 and body.count("build_holds(") == 1 and body.count("gate_holds(") == 2,
+     "the record's holds are read once, right after its verified answer, and handed to the gate")
+need(g1 < at("native_mods::discover(verified)") and g1 < at("native_mods::run_early()") and g1 < at("early_plugins::run()"),
+     "capability holds are in the gate before any native mod or early plugin runs")
+r, w = at("sigdb::load_and_resolve(definitions)"), at("sigdb::write_report(")
+need(0 <= r < g2 < w and g2 < at("caps::core_rows(hooks, verified, f.safe_idle)") and g2 < at("svc::init_all()"),
+     "feature holds go to sigdb after the resolve, before the report, the rows and the services")
+need(re.search(r"if \(resolved\) \{\s*gate_holds\(holds, sigdb::set_holds\(holds\)\);", body) is not None,
+     "whenever definitions resolved (both policies, verified or not)")
+need(re.search(r"for \(const auto& feature : sigdb::failed_features\(\)\)\s*if \(!sigdb::held\(feature, nullptr\)\)", body)
+     is not None, "the 'unavailable on this build' lines leave out held features (named once by the gate)")
+need(re.search(r"gates::set_build_holds\(rows\);\s*caps::holds_changed\(\);", code) is not None,
+     "gate_holds hands the set to the gate and has kiln.caps rebuild the gate rows")
+PY

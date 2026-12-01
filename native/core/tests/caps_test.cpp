@@ -1697,6 +1697,244 @@ void fragment_rows(const std::filesystem::path& dir) {
     std::filesystem::remove(file);
 }
 
+// The build record's holds (docs/kiln/sigport.md "Holds"): a feature the running exe's record holds is off although its
+// names resolved, under every policy; its row is unavailable for policy with the record's reason; kiln.log names each
+// hold once; a name that is no feature is ignored with a warning; a hold never turns anything on; and the reader of
+// "verified" (what an older core reads of a record) is not disturbed by the field.
+bool logged(const std::string& part, size_t* count = nullptr) {
+    std::lock_guard l(t_mutex);
+    size_t n = 0;
+    for (const std::string& i : t_infos)
+        if (i.find(part) != std::string::npos) ++n;
+    if (count) *count = n;
+    return n != 0;
+}
+void clear_log() {
+    std::lock_guard l(t_mutex);
+    t_infos.clear();
+    t_errors.clear();
+}
+// What boot.cpp's gate_holds does (boot.cpp has no host test; test-caps.sh checks its wiring).
+void gate_holds(const std::vector<kiln::BuildHold>& holds, const std::vector<kiln::BuildHold>& features) {
+    std::vector<kiln::gates::BuildHeld> rows;
+    for (const auto& h : features) rows.push_back({h.name, h.reason, "feature"});
+    for (const auto& h : holds)
+        if (h.capability) rows.push_back({h.name, h.reason, "capability"});
+    kiln::gates::set_build_holds(rows);
+    caps::holds_changed();
+}
+std::string held_text(const std::string& reason) { return "game test pending: " + reason + " (held on this game build)"; }
+
+void record_holds(const std::filesystem::path& dir) {
+    namespace gates = kiln::gates;
+    Loaded x;
+    sigdb::init_code();  // a second test image in this process; code()'s once_flag has already run
+    t_tick = t_lifecycle = true;
+    static const gates::Gate empty[] = {{nullptr, nullptr, 0}};
+    const std::string sha(64, 'a');
+    const std::string fuel_why = "the game changed how fuel burns on this build; Kiln has not re-checked it yet";
+    const std::string aggro_why = "enemy aggro moved in this game build; mods cannot set targets until Kiln re-checks it";
+    t_paths.sigdb = dir / "holds-sigdb";
+    std::filesystem::create_directories(t_paths.sigdb / "builds" / "server");
+    std::filesystem::create_directories(t_paths.sigdb / "builds" / "client");
+    const auto record = t_paths.sigdb / "builds" / "server" / (sha + ".json");
+    const auto put = [&](const std::filesystem::path& file, const std::string& side, const std::string& holds) {
+        const std::string text = R"({"sha256":")" + sha + R"(","side":")" + side +
+                                 R"(","record":2,"verified":true,"note":"lab-verified on this exe")" +
+                                 (holds.empty() ? std::string() : ",\"holds\":" + holds) + "}";
+        write(file, text.c_str());
+    };
+    put(record, "server",
+        R"([{"feature":"items.fuel","reason":")" + fuel_why + R"("},)"
+        R"({"feature":"no.such.feature","reason":"a name the definitions do not have"},)"
+        R"({"capability":"ai.target","reason":")" + aggro_why + R"("},)"
+        R"({"capability":"tick.wait_jobs","reason":"a capability hold that names a sigdb feature"}])");
+
+    // an older core reads "verified" and "note" only: the record with holds is still a verified record
+    std::string note;
+    CHECK(kiln::build_verified(KILN_SIDE_SERVER, sha, &note) && note == "lab-verified on this exe",
+          "holds: the verified reader (all an older core reads) still says verified, with the note (%s)", note.c_str());
+
+    // boot's order: the gate configured, the record read, capability holds, the resolve, feature holds, the rows
+    reset();
+    gates::use_list_for_tests(empty);
+    gates::configure(KILN_SIDE_SERVER, false, {});
+    clear_log();
+    const std::vector<kiln::BuildHold> holds = kiln::build_holds(KILN_SIDE_SERVER, sha);
+    CHECK(holds.size() == 4 && holds[0].name == "items.fuel" && !holds[0].capability && holds[0].reason == fuel_why &&
+              holds[1].name == "no.such.feature" && holds[2].name == "ai.target" && holds[2].capability &&
+              holds[3].name == "tick.wait_jobs" && holds[3].capability && !logged("hold"),
+          "holds: the record's list is read in its order, each with its kind (%zu)", holds.size());
+    gate_holds(holds, {});
+    CHECK(gates::is_held("ai.target") && kiln_caps_held(T, ks("ai.target")) == 1 && !gates::is_held("items.fuel"),
+          "holds: a capability hold is held before the resolve (early plugins, service init see it)");
+    resolve_with(dir, "48 B8 ?? ?? ?? ?? ?? ?? ?? ?? E8 {helper:rel32}");
+    CHECK(sigdb::feature("items.fuel") && sigdb::feature("net.kick") && sigdb::feature("tick.wait_jobs"),
+          "holds: every feature resolved");
+    const std::vector<kiln::BuildHold> applied = sigdb::set_holds(holds);
+    gate_holds(holds, applied);
+    caps::core_rows(true, true, "");
+    CHECK(applied.size() == 2 && applied[0].name == "items.fuel" && applied[1].name == "tick.wait_jobs" &&
+              !applied[1].capability,
+          "holds: sigdb applies the feature hold and the capability hold that names a feature (%zu)", applied.size());
+
+    std::string why;
+    CHECK(!sigdb::feature("items.fuel") && !sigdb::any_feature("items.fuel") && sigdb::held("items.fuel", &why) &&
+              why == fuel_why && gates::is_held("items.fuel"),
+          "holds: a held feature whose names resolved is off (sigdb, KilnApi.feature), with the record's reason (%s)",
+          why.c_str());
+    CHECK(!sigdb::feature("tick.wait_jobs") && sigdb::held("tick.wait_jobs", nullptr),
+          "holds: a capability hold naming a sigdb feature holds the feature too (the safe side)");
+    CHECK(sigdb::feature("net.kick") && sigdb::feature("tick") && !sigdb::held("net.kick", nullptr) &&
+              !gates::is_held("net.kick"),
+          "holds: a feature the record does not hold is unchanged");
+    const auto failed = sigdb::failed_features();
+    CHECK(std::count(failed.begin(), failed.end(), "items.fuel") == 1 &&
+              std::count(failed.begin(), failed.end(), "net.kick") == 0,
+          "holds: the held feature is in failed_features once, an unheld one is not");
+    std::string piece, text;
+    CHECK(!sigdb::feature_problem("items.fuel", &piece, &text, nullptr),
+          "holds: feature_problem still says only what did not resolve (nothing here)");
+    CHECK(!sigdb::held("no.such.feature", nullptr) && !gates::is_held("no.such.feature") && !sigdb::feature("no.such.feature"),
+          "holds: a feature hold whose name is no feature of the definitions holds nothing");
+    size_t n = 0;
+    CHECK(logged("no.such.feature", &n) && n == 1 && logged("ignored"),
+          "holds: that name is one kiln.log warning");
+    CHECK(logged("hold: feature items.fuel is off on this game build: " + fuel_why, &n) && n == 1,
+          "holds: kiln.log names the feature hold once, with its reason (%zu)", n);
+    CHECK(logged("hold: capability ai.target is off on this game build: " + aggro_why, &n) && n == 1,
+          "holds: and the capability hold once, although boot handed the set twice (%zu)", n);
+    CHECK(logged("tick.wait_jobs is off on this game build", &n) && n == 1 && logged("held as a feature"),
+          "holds: a capability hold that names a feature is named once, and the warning says it is held as a feature");
+
+    const Got fuel = get("items.fuel");
+    CHECK(fuel.rc == KILN_OK && fuel.state == U && fuel.reason == KILN_CAP_REASON_POLICY &&
+              fuel.text == held_text(fuel_why),
+          "holds: the feature's row is unavailable, policy, with the record's reason (%u %u '%s')", fuel.state,
+          fuel.reason, fuel.text.c_str());
+    const Got aggro = get("ai.target");
+    CHECK(aggro.rc == KILN_OK && aggro.state == U && aggro.reason == KILN_CAP_REASON_POLICY &&
+              aggro.text == held_text(aggro_why),
+          "holds: a held capability row nobody reports yet has its row, unavailable, policy, the reason ('%s')",
+          aggro.text.c_str());
+    CHECK(kiln_caps_held(T, ks("items.fuel")) == 1 && kiln_caps_held(T, ks("ai.target")) == 1 &&
+              kiln_caps_held(T, ks("net.kick")) == 0,
+          "holds: kiln_caps_held (the gate contract a service checks before its hooks) is true for both kinds");
+    CHECK(is("net.kick", A, 0) && is("tick", A, 0) && is("world.lifecycle", A, 0),
+          "holds: the rows of features it does not hold stay available");
+    CHECK(get("no.such.feature").rc == KILN_ERR_NOT_FOUND, "holds: an ignored name gets no row");
+    // whatever a service reports for the name, the held row is what a reader sees
+    const KilnOwner svc = owner("service:kiln-world.dll");
+    CHECK(rep(svc, "items.fuel", A, KILN_CAP_REASON_NONE, "v5") == KILN_OK && rep(svc, "ai.target", A, 0, "v3") == KILN_OK &&
+              is("items.fuel", U, KILN_CAP_REASON_POLICY) && get("items.fuel").text == held_text(fuel_why) &&
+              is("ai.target", U, KILN_CAP_REASON_POLICY) && get("ai.target").text == held_text(aggro_why),
+          "holds: a service's 'available' for a held feature or row does not show");
+    CHECK(rep(svc, "ai.target", U, KILN_CAP_REASON_SYMBOL_MISSING, "its own words") == KILN_OK &&
+              get("ai.target").text == held_text(aggro_why),
+          "holds: nor does a service's own 'unavailable' text: the core's report shows first");
+    revoke(svc);
+    CHECK(is("ai.target", U, KILN_CAP_REASON_POLICY), "holds: the held row stays when the reporting service goes");
+    // a refresh of the tick rows rebuilds every feature row: the held one stays held
+    t_tick = false;
+    CHECK(is("tick", U, KILN_CAP_REASON_FAULTED) && get("items.fuel").text == held_text(fuel_why) &&
+              is("tick.wait_jobs", U, KILN_CAP_REASON_POLICY),
+          "holds: a tick refresh keeps the held rows");
+    t_tick = true;
+    // kiln.json "preview" lifts the list's rows, never a build hold
+    gates::configure(KILN_SIDE_SERVER, true, {});
+    CHECK(gates::is_held("items.fuel") && gates::is_held("ai.target"), "holds: \"preview\": true does not lift them");
+    gates::configure(KILN_SIDE_SERVER, false, {"ai.target", "items.fuel"});
+    CHECK(gates::is_held("items.fuel") && gates::is_held("ai.target"), "holds: nor does naming them");
+    gates::configure(KILN_SIDE_SERVER, false, {});
+    // policy any on a record that is not verified: the same rows
+    caps::core_rows(true, false, "");
+    CHECK(get("items.fuel").text == held_text(fuel_why) && is("net.kick", A, 0) && is("ai.target", U, KILN_CAP_REASON_POLICY),
+          "holds: policy any (an unverified record) holds them too");
+
+    // the report: "features" stays what resolved, "held" says what the record holds
+    const auto report = dir / "holds-report.json";
+    sigdb::write_report(report);
+    {
+        std::ifstream in(report);
+        const auto doc = nlohmann::json::parse(in);
+        CHECK(doc["features"]["items.fuel"] == true && doc.contains("held") && doc["held"].size() == 2 &&
+                  doc["held"]["items.fuel"] == fuel_why,
+              "holds: sigdb-report.json keeps the resolve in \"features\" and lists the feature holds under \"held\"");
+    }
+    std::filesystem::remove(report);
+
+    // a hold never turns anything on: a feature that does not resolve stays off, held or not
+    reset();
+    resolve_with(dir, "0F 0B 0F 0B 0F 0B");  // root does not match: items.fuel unresolved
+    gate_holds(holds, sigdb::set_holds(holds));
+    caps::core_rows(true, true, "");
+    CHECK(!sigdb::feature("items.fuel") && is("items.fuel", U, KILN_CAP_REASON_POLICY) &&
+              get("items.fuel").text == held_text(fuel_why),
+          "holds: an unresolved held feature is off, with the record's reason");
+    reset();
+    gate_holds({}, sigdb::set_holds({}));
+    caps::core_rows(true, true, "");
+    CHECK(!sigdb::feature("items.fuel") && is("items.fuel", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+              !sigdb::held("items.fuel", nullptr) && !gates::is_held("items.fuel") && get("ai.target").rc == KILN_ERR_NOT_FOUND,
+          "holds: without them it is off for its missing symbol, never on, and the row the hold made is gone");
+    const auto off = sigdb::failed_features();
+    CHECK(std::count(off.begin(), off.end(), "items.fuel") == 1, "holds: listed once as failed either way");
+
+    // a malformed list holds what it can name (a bare name too); a missing reason still holds (the safe side)
+    put(record, "server",
+        R"([{"feature":"items.fuel"},{"reason":"no name"},"net.kick",{"feature":"","reason":"empty"},)"
+        R"({"feature":7,"reason":"a number"},{"feature":"tick","reason":"first reason"},)"
+        R"({"feature":"tick","reason":"second reason"},)"
+        R"({"feature":"world.lifecycle","capability":"camera.fov","reason":"both keys"}])");
+    clear_log();
+    auto partial = kiln::build_holds(KILN_SIDE_SERVER, sha);
+    CHECK(partial.size() == 5 && partial[0].name == "items.fuel" && !partial[0].reason.empty() &&
+              partial[1].name == "net.kick" && !partial[1].capability && !partial[1].reason.empty() &&
+              partial[2].name == "tick" && partial[2].reason == "first reason" && partial[3].name == "world.lifecycle" &&
+              !partial[3].capability && partial[4].name == "camera.fov" && partial[4].capability,
+          "holds: every name an entry gives is held once, the first entry of a name stays, a missing reason gets the "
+          "default (%zu)", partial.size());
+    CHECK(logged("holds[0]") && logged("holds[1]") && logged("holds[2]") && logged("holds[3]") && logged("holds[4]") &&
+              !logged("holds[5]") && logged("holds[6]") && logged("holds[7]"),
+          "holds: each entry it cannot read as written is a warning naming its index");
+    put(record, "server", R"({"feature":"items.fuel","reason":"an object, not a list"})");
+    clear_log();
+    CHECK(kiln::build_holds(KILN_SIDE_SERVER, sha).empty() && logged("not a list"),
+          "holds: a \"holds\" that is not a list holds nothing, with a warning");
+    put(record, "server", "");
+    clear_log();
+    CHECK(kiln::build_holds(KILN_SIDE_SERVER, sha).empty() && !logged("hold"),
+          "holds: a record without holds holds nothing, silently");
+    CHECK(kiln::build_holds(KILN_SIDE_SERVER, std::string(64, 'b')).empty() && !logged("hold"),
+          "holds: no record for the exe, no holds, silently");
+    put(record, "client", R"([{"feature":"items.fuel","reason":"r"}])");
+    clear_log();
+    CHECK(kiln::build_holds(KILN_SIDE_SERVER, sha).empty() && logged("other side"),
+          "holds: a record for the other side holds nothing, with a warning");
+    write(record, "{ not json");
+    clear_log();
+    CHECK(kiln::build_holds(KILN_SIDE_SERVER, sha).empty() && logged("unreadable"),
+          "holds: an unreadable record holds nothing, with a warning (under policy any the boot line would not say it)");
+    // the client side reads builds/client
+    put(t_paths.sigdb / "builds" / "client" / (sha + ".json"), "client", R"([{"capability":"camera.fov","reason":"c"}])");
+    const auto client = kiln::build_holds(KILN_SIDE_CLIENT, sha);
+    CHECK(client.size() == 1 && client[0].name == "camera.fov" && client[0].capability && client[0].reason == "c",
+          "holds: a client reads its own record's holds");
+    // a name that is no capability name is skipped by the gate
+    clear_log();
+    gates::set_build_holds({{"bad name!", "r", "capability"}, {"ok.name", "r", "capability"}});
+    CHECK(!gates::is_held("bad name!") && gates::is_held("ok.name") && logged("no capability name"),
+          "holds: the gate skips a name kiln.caps could not show, with a warning");
+
+    gates::set_build_holds({});
+    sigdb::set_holds({});
+    gates::use_list_for_tests(nullptr);  // as client_gate left it
+    gates::configure(KILN_SIDE_SERVER, false, {});
+    reset();
+    std::filesystem::remove_all(t_paths.sigdb);
+    t_paths.sigdb.clear();
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const std::filesystem::path dir = argv[1];
@@ -1708,6 +1946,7 @@ int main(int argc, char** argv) {
     core_rows(dir);
     fragment_rows(dir);
     client_gate(dir);
+    record_holds(dir);
     client_gate_threads();
     client_preview(dir);
     tasks_config(dir);

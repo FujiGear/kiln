@@ -198,4 +198,74 @@ bool build_verified(uint32_t side, const std::string& sha256, std::string* note)
     }
 }
 
+std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256) {
+    static constexpr const char* kNoReason = "Kiln keeps it off on this game build (its build record gives no reason)";
+    std::vector<BuildHold> out;
+    const char* side_text = side == KILN_SIDE_CLIENT ? "client" : "server";
+    const auto file = paths().sigdb / L"builds" / to_wide(side_text) / to_wide(sha256 + ".json");
+    std::ifstream in(file);
+    if (!in) return out;
+    nlohmann::json doc;
+    try {
+        doc = nlohmann::json::parse(in, nullptr, true, true);
+    } catch (const std::exception& e) {
+        KLOG_W("build record %s is unreadable (%s): its holds are not applied", sha256.c_str(), e.what());
+        return out;
+    }
+    if (!doc.is_object() || !doc.contains("holds")) return out;
+    const auto text_of = [](const nlohmann::json& o, const char* key) {
+        const auto it = o.find(key);
+        return it != o.end() && it->is_string() ? it->get<std::string>() : std::string();
+    };
+    if (text_of(doc, "sha256") != sha256) {
+        KLOG_W("build record %s names another exe (sha256 %s): its holds are not applied", sha256.c_str(),
+               text_of(doc, "sha256").c_str());
+        return out;
+    }
+    if (doc.contains("side") && text_of(doc, "side") != side_text) {
+        KLOG_W("build record %s is for the other side: its holds are not applied", sha256.c_str());
+        return out;
+    }
+    const auto& holds = doc["holds"];
+    if (!holds.is_array()) {
+        KLOG_W("build record %s: \"holds\" is not a list; no feature is held", sha256.c_str());
+        return out;
+    }
+    const char* const sha = sha256.c_str();
+    const auto add = [&](size_t i, std::string name, std::string reason, bool capability) {
+        for (const BuildHold& o : out)
+            if (o.name == name) {
+                KLOG_W("build record %s: holds[%zu] holds %s again; its first entry stays", sha, i, name.c_str());
+                return;
+            }
+        out.push_back({std::move(name), std::move(reason), capability});
+    };
+    for (size_t i = 0; i < holds.size(); ++i) {
+        const auto& h = holds[i];
+        if (h.is_string() && !h.get<std::string>().empty()) {
+            KLOG_W("build record %s: holds[%zu] is a bare name, not {\"feature\", \"reason\"}; feature %s is held all "
+                   "the same", sha, i, h.get<std::string>().c_str());
+            add(i, h.get<std::string>(), kNoReason, false);
+            continue;
+        }
+        const std::string feature = h.is_object() ? text_of(h, "feature") : std::string();
+        const std::string capability = h.is_object() ? text_of(h, "capability") : std::string();
+        if (feature.empty() && capability.empty()) {
+            KLOG_W("build record %s: holds[%zu] names no feature or capability; skipped", sha, i);
+            continue;
+        }
+        std::string reason = text_of(h, "reason");
+        if (reason.find_first_not_of(" \t\r\n") == std::string::npos) {
+            KLOG_W("build record %s: holds[%zu] (%s) gives no reason; held with a default one", sha, i,
+                   (feature.empty() ? capability : feature).c_str());
+            reason = kNoReason;
+        }
+        if (!feature.empty() && !capability.empty())
+            KLOG_W("build record %s: holds[%zu] names a feature and a capability; both are held", sha, i);
+        if (!feature.empty()) add(i, feature, reason, false);
+        if (!capability.empty()) add(i, capability, reason, true);
+    }
+    return out;
+}
+
 }  // namespace kiln

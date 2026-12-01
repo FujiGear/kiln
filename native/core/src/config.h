@@ -67,4 +67,22 @@ void load_config();
 void apply_side(uint32_t side);  // KILN_SIDE_*: applies the side's section of kiln.json
 bool build_verified(uint32_t side, const std::string& sha256, std::string* note);
 
+// One entry of a build record's "holds" (docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.5): something Kiln keeps off
+// on that exe although its names resolve, and the player-facing reason. A feature hold names a sigdb feature
+// ({"feature": ...}), a capability hold a kiln.caps row that is no sigdb feature ({"capability": ...}: a service's own
+// row, a managed row).
+struct BuildHold {
+    std::string name;
+    std::string reason;
+    bool capability = false;
+};
+// The holds of kiln/sigdb/builds/<side>/<sha256>.json, in the record's order, each name once. Read whatever "verified"
+// says (policy any applies them too). Where the list is not as written the safe side wins: an entry that names
+// something holds it (a bare name is a feature; one with both keys holds both names), without a reason it gets a
+// default one; an entry that names nothing is skipped; a name held twice keeps its first entry. Each such entry is one
+// kiln.log warning naming its index. No record, or no "holds": none, silently. A "holds" that is not a list, or a
+// record that is unreadable or for another exe or side: none, with a warning (under policy any no other line would say
+// the holds were not applied). Whether a feature hold names a sigdb feature is sigdb's to say (set_holds).
+std::vector<BuildHold> build_holds(uint32_t side, const std::string& sha256);
+
 }  // namespace kiln

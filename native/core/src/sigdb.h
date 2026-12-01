@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "common.h"
+#include "config.h"  // BuildHold
 #include "services/hooks_fingerprint.h"
 #include "sigdb_pattern.h"  // Hole, Pattern, parse_pattern, scan, hole_value
 
@@ -41,6 +42,16 @@ std::vector<std::string> failed_features();
 // order, else its first constant that did not, with sigdb's own error text ("not defined" for a name no definition
 // has). False when the feature resolved or is not defined. Read-only; call after load_and_resolve.
 bool feature_problem(std::string_view feature, std::string* name, std::string* text, bool* is_constant);
+// The build record's holds (config.h build_holds; docs/kiln/sigport.md "Holds", since 0.2.0-dev.32.5), after
+// load_and_resolve, before any service or row reads a feature. A held feature answers false in feature() and
+// any_feature() whatever its names resolved to (as if one were missing), is listed once by failed_features() and keeps
+// the record's reason (held()). feature_problem() still says only what did not resolve, and write_report's "features"
+// stay what resolved; its "held" section lists the holds. A hold never turns a feature on. Of `holds`, a feature hold
+// whose name is no feature of the core definitions (their features and "sig/<symbol>") is one kiln.log warning and
+// ignored; a capability hold that names a feature is held as one (the safe side). Returns the feature holds it applied,
+// each name once. Replaces earlier holds (none: set_holds({})). Not for fragments: a mod's own features are not held.
+std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds);
+bool held(std::string_view feature, std::string* reason);
 void write_report(const std::filesystem::path& file);
 double resolve_ms();
 
