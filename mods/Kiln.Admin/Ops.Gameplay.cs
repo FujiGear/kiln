@@ -222,7 +222,9 @@ internal static partial class Ops
         if (req["radius"] is { } r)
         {
             if (own is null) throw new AdminError("a box has a size per side, not a radius: send size {x, y, z} and leave radius out");
-            if (!(r is JsonValue rv && rv.TryGetValue<double>(out var rd) && Math.Abs(rd - own.Radius) <= 0.01))
+            // zones_list and the JSON request both carry doubles: an untouched value round-trips exactly. A tolerance
+            // would accept a real radius edit and silently ignore it while applying the request's other changes.
+            if (!(r is JsonValue rv && rv.TryGetValue<double>(out var rd) && rd == own.Radius))
                 throw new AdminError($"zone '{name}' is a box ({Sides(own.Size!)} m): its size is set per side (size {{x, y, z}}, in a newer Kilnwarden), not with radius");
         }
         var size = req["size"] is { } n ? ZoneSizeArg(n)

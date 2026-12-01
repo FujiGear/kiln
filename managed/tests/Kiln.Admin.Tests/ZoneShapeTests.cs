@@ -142,6 +142,26 @@ public sealed class ZoneShapeTests : AdminTest
         Assert.Equal(radius, Row("Gate")["radius"]!.GetValue<double>());
     }
 
+    [Theory]
+    [InlineData(0.005)]
+    [InlineData(-0.005)]
+    public void An_older_client_must_send_the_listed_box_radius_exactly(double change)
+    {
+        Ops.ZonesAdd(J.O(Gate), Log);
+        var radius = Row("Gate")["radius"]!.GetValue<double>();
+        var before = File.ReadAllBytes(File_);
+        // JSON numbers carry doubles: the listed radius survives a client's JSON round-trip unchanged.
+        var untouched = J.O(JsonSerializer.Serialize(new { name = "Gate", radius }));
+        Ops.ZonesAdd(untouched, Log);
+        Assert.Equal(before, File.ReadAllBytes(File_));
+        // A small intentional change is still a radius edit, not an untouched older form submission.
+        var edit = J.O(JsonSerializer.Serialize(new { name = "Gate", radius = radius + change, x = 200, deny = new[] { "loot" } }));
+        Assert.Contains("not with radius", Assert.Throws<AdminError>(() => Ops.ZonesAdd(edit, Log)).Message);
+        Assert.Equal(before, File.ReadAllBytes(File_));
+        Assert.Equal(new WorldPosition(80, 30, -55), Live("Gate").Min);
+        Assert.Equal(GameplayActions.Build, Live("Gate").Deny);
+    }
+
     [Fact]
     public void A_zone_changes_shape_only_when_told_and_keeps_what_the_request_leaves_out()
     {
