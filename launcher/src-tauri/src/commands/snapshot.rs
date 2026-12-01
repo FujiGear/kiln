@@ -15,9 +15,19 @@ pub fn snapshot_continue(app: AppHandle) -> Result<(), Error> {
     Ok(())
 }
 
+/// Show it and Close it are for the "Kiln Launcher is already running" screen only: no page can ask another launcher
+/// to close, or end it, at any other time.
+fn waiting_for_another_launcher() -> Result<(), Error> {
+    if crate::snapshot::startup::status().phase != "elsewhere" {
+        return Err(Error::new(kiln_manage::ErrorCode::Conflict, "This start does not wait for another launcher."));
+    }
+    Ok(())
+}
+
 /// "Kiln Launcher is already running" > Show it (crate::peers::show): true when the other launcher answered.
 #[tauri::command]
 pub async fn launcher_peer_show(pid: u32) -> Result<bool, Error> {
+    waiting_for_another_launcher()?;
     tauri::async_runtime::spawn_blocking(move || crate::peers::show(pid)).await
         .map_err(|e| Error::new(kiln_manage::ErrorCode::Internal, e.to_string()))?
 }
@@ -25,6 +35,7 @@ pub async fn launcher_peer_show(pid: u32) -> Result<bool, Error> {
 /// "Kiln Launcher is already running" > Close it and continue (crate::peers::close); `end`: the player confirmed ending it.
 #[tauri::command]
 pub async fn launcher_peer_close(pid: u32, end: bool) -> Result<crate::peers::Closed, Error> {
+    waiting_for_another_launcher()?;
     tauri::async_runtime::spawn_blocking(move || crate::peers::close(pid, end)).await
         .map_err(|e| Error::new(kiln_manage::ErrorCode::Internal, e.to_string()))?
 }
