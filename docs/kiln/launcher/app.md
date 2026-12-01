@@ -559,6 +559,36 @@ row, each opening the Kiln page on Nexus Mods in the browser (`app_open_url`). B
 (`tests/nexus.spec.ts`). The update command wrappers also check `app_info` and reject before invoking any `update_*`
 command in a Nexus build (or if `app_info` cannot be read); `useUpdateFeed` itself is distribution-gated.
 
+## What the launcher sends
+Two requests let frostdev.io count how much Kiln is used. Neither carries anything about you: each is an HTTP `GET`
+to frostdev.io with `Accept: application/json`, the channel (stable, dev or beta) in the path, and a user agent that
+names the program; no query, no body, no cookie, no install or player id, no mod list, no game or server name. Like
+any web request, it reaches frostdev.io (through Cloudflare) from your network address.
+
+- **The update check** (direct builds only; the Nexus Mods build has none): `GET
+  https://frostdev.io/kiln/updates/<channel>/latest.json` with the updater's agent `tauri-plugin-updater/<version>`,
+  about 8 s after the launcher starts, every 6 hours while it stays open, and on Check now. It is how the launcher
+  finds a new version; GitHub Releases is asked the same when frostdev.io does not answer. Settings > Updates turns the
+  automatic checks off.
+- **The game-start count** (0.2.0-dev.32.3, every build: direct, Nexus Mods, any channel): `GET
+  https://frostdev.io/kiln/game-start/<channel>` with the agent `kiln-launcher` (no version), once per game start made
+  through the launcher, right after Steam was asked to start the game or the launcher started it directly (Play, Play
+  without mods, the start after the warnings dialog, Deck mode's Play, a server modpack's start). Nothing is sent for a
+  start that was refused or stopped at its warnings, a start under `KILN_LAUNCH_DRY_RUN`, or a dedicated server; a
+  game started from Steam without the launcher sends nothing either. The update check alone cannot count use: the
+  launcher can stay open for days, and the Nexus Mods build makes no update check. The request goes out in the
+  background with a 5 s limit and no retry; it never delays, changes or stops the start. There is no switch for it.
+  launcher.log gets one line per start ("game start counted", or the answer it got), without the address. Code:
+  `src-tauri/src/game_start.rs`, called from `commands/launch.rs` `start_game`. Its address is not under
+  `/kiln/updates/` and its agent is not the updater's, so the Nexus Mods build still holds nothing the release check
+  `release.py updater --absent` looks for (a test in `game_start.rs` reads that check's list).
+
+frostdev.io answers both without an access log (nginx keeps none for `/kiln/updates/` and `/kiln/game-start/`).
+Cloudflare, which delivers frostdev.io, keeps its own request records for 31 days; from them frostdev.io stores daily
+totals per channel, country, system and kind of program, numbers only, with no address, id or user-agent text, and
+keeps those totals. They count requests, not people. The privacy page says the same for players:
+https://frostdev.io/kiln/privacy ("What the launcher sends").
+
 ## The data folder
 Where the launcher keeps its data (the library, runtimes, modpacks, backups, profiles: one folder, moved as one;
 contracts.md section 3 for the pointer, the journal, the markers and the lock).
