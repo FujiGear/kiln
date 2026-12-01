@@ -1,0 +1,412 @@
+// SPDX-License-Identifier: MIT
+// A mod's own sections in the Kiln menu's rail (UiMenuSections.cs, 0.2.0-dev.32.3): adding, the per-mod and total caps and the
+// refusal's reason, the rail order (after Conflicts, before Tools), Dispose and the mod unloading (the shell back on Mods, the
+// page told Hidden), a throwing Draw removing only its section (logged once), Back / Badge / Hints / Open through the page,
+// Ui.OpenMenuSection's request, section stepping through the mods' sections. With no section the rail is the six.
+using Kiln.FakeUi;
+using Xunit;
+
+#pragma warning disable KILNX033 // the experimental surface under test
+
+namespace Kiln.UiMenuSectionsTests;
+
+// The test assembly's namespace Kiln.Ui hides the class Kiln.Ui here: its public methods through reflection.
+internal static class UiApi
+{
+    private static readonly Type UiType = typeof(UiMenuSection).Assembly.GetType("Kiln.Ui")!;
+
+    private static object? Call(string name, object?[] args)
+    {
+        try { return UiType.GetMethod(name)!.Invoke(null, args); }
+        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is { } inner)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            throw;
+        }
+    }
+
+    public static UiMenuSectionHandle AddMenuSection(string modId, UiMenuSection section) =>
+        (UiMenuSectionHandle)Call("AddMenuSection", [modId, section])!;
+
+    public static bool OpenMenuSection(string modId, string? sectionId = null, string? target = null) =>
+        (bool)Call("OpenMenuSection", [modId, sectionId, target])!;
+}
+
+[Collection(UiSerial.Name)]
+public sealed class MenuSectionTests : IDisposable
+{
+    private readonly IKilnBackend _previous = Backend.Current;
+    private readonly FakeUiTable.Backend _backend = new();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "kiln-menusections-" + Guid.NewGuid().ToString("N"));
+    private readonly ModContext _mod;
+    private readonly UiDraw _ui = new();
+
+    public MenuSectionTests()
+    {
+        FakeUiTable.Install();
+        Backend.Current = _backend;
+        UiNative.ResetForTests();
+        Directory.CreateDirectory(_root);
+        KilnShell.ResetForTests();
+        _mod = HostAccess.CreateContext(new ModInfo("lantern-keeper", "Lantern Keeper", "1.0.0", _root), 0, _root);
+    }
+
+    public void Dispose()
+    {
+        KilnShell.ResetForTests();
+        _mod.Retire();
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        FakeUiTable.Free();
+        try { Directory.Delete(_root, true); }
+        catch (IOException) { }
+    }
+
+    private static UiMenuSection Section(string title, string? id = null, int order = 0, Action<UiDraw, UiMenuPageContext>? draw = null) =>
+        new() { Id = id, Title = title, Order = order, Draw = draw ?? ((_, _) => { }) };
+
+    // Added as the mod (the tick thread's caller).
+    private UiMenuSectionHandle AddAsMod(string modId, UiMenuSection section)
+    {
+        var previous = HostAccess.Current;
+        HostAccess.Current = _mod;
+        try { return UiApi.AddMenuSection(modId, section); }
+        finally { HostAccess.Current = previous; }
+    }
+
+    private int Logged(string what)
+    {
+        lock (_backend.Logs) return _backend.Logs.Count(l => l.Contains(what, StringComparison.Ordinal));
+    }
+
+    private static ShellSection SlotOf(string modId, string? id = null) => MenuSections.Find(modId, id) ?? throw new InvalidOperationException("no section");
+
+    [Fact]
+    public void WithNoSectionTheRailIsTheSix()
+    {
+        KilnShell.SyncMenuSections();
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Conflicts, ShellSection.Tools],
+            KilnShell.Nav.Order);
+        for (var i = ShellNav.Count; i < ShellNav.Capacity; i++) Assert.False(KilnShell.Nav.IsListed((ShellSection)i));
+    }
+
+    [Fact]
+    public void AModsTwoSectionsGoBetweenConflictsAndToolsAndAThirdIsRefusedWithItsReason()
+    {
+        using var overview = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns", "overview"));
+        using var map = UiApi.AddMenuSection("lantern-keeper", Section("Lantern map", "map"));
+        var third = UiApi.AddMenuSection("lantern-keeper", Section("Lantern log", "log"));
+        Assert.True(overview.Added && map.Added);
+        Assert.Null(overview.RefusedReason);
+        Assert.False(third.Added);
+        Assert.Contains("already has 2 sections", third.RefusedReason);
+        Assert.Contains("'Lantern log' was not added", third.RefusedReason);
+        Assert.Equal(1, Logged("'Lantern log' was not added"));  // kiln.log says it too
+        third.Dispose();                                           // a refused section's handle does nothing
+        Assert.Equal(2, MenuSections.Of("lantern-keeper").Count);
+        KilnShell.SyncMenuSections();
+        Assert.Equal([ShellSection.Mods, ShellSection.Settings, ShellSection.Keys, ShellSection.Server, ShellSection.Conflicts,
+            SlotOf("lantern-keeper", "overview"), SlotOf("lantern-keeper", "map"), ShellSection.Tools], KilnShell.Nav.Order);
+        Assert.Equal("Lantern map", KilnShell.SectionName(SlotOf("lantern-keeper", "map")));
+    }
+
+    [Fact]
+    public void TheRefusalGoesToTheModsOwnLog()
+    {
+        using var a = AddAsMod("lantern-keeper", Section("One", "a"));
+        using var b = AddAsMod("lantern-keeper", Section("Two", "b"));
+        var c = AddAsMod("lantern-keeper", Section("Three", "c"));
+        Assert.False(c.Added);
+        Assert.Equal(1, Logged("'Three' was not added"));
+    }
+
+    [Fact]
+    public void OneIdTwiceIsRefusedAndASectionWithoutIdIsMain()
+    {
+        using var first = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns"));
+        var again = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns again"));
+        Assert.False(again.Added);
+        Assert.Contains("id 'main'", again.RefusedReason);
+        Assert.Equal("main", Assert.Single(MenuSections.Of("lantern-keeper")).Id);
+        Assert.Throws<ArgumentException>(() => UiApi.AddMenuSection("lantern-keeper", Section(" ", "x")));
+        Assert.Throws<ArgumentException>(() => UiApi.AddMenuSection("lantern-keeper", new UiMenuSection { Id = "x", Title = "No page" }));
+        Assert.Throws<ArgumentException>(() => UiApi.AddMenuSection(" ", Section("Blank mod")));
+    }
+
+    [Fact]
+    public void TheRailHoldsSixteenSectionsOfModsAtMost()
+    {
+        var handles = new List<UiMenuSectionHandle>();
+        for (var m = 0; m < MenuSections.Total / MenuSections.PerMod; m++)
+            for (var k = 0; k < MenuSections.PerMod; k++)
+                handles.Add(UiApi.AddMenuSection($"mod-{m}", Section($"Page {k}", $"p{k}")));
+        Assert.All(handles, h => Assert.True(h.Added));
+        var full = UiApi.AddMenuSection("one-more", Section("Late"));
+        Assert.False(full.Added);
+        Assert.Contains("already holds 16 sections", full.RefusedReason);
+        handles[3].Dispose();
+        Assert.True(UiApi.AddMenuSection("one-more", Section("Late")).Added);  // a freed slot is taken again
+        KilnShell.SyncMenuSections();
+        Assert.Equal(ShellNav.Count + MenuSections.Total, KilnShell.Nav.Order.Count);
+    }
+
+    [Fact]
+    public void OrderComesFirstThenTheOrderAdded()
+    {
+        using var a = UiApi.AddMenuSection("mod-a", Section("A"));
+        using var b = UiApi.AddMenuSection("mod-b", Section("B", order: -5));
+        using var c = UiApi.AddMenuSection("mod-c", Section("C"));
+        Assert.Equal(["B", "A", "C"], MenuSections.All.Select(e => e.Title));
+        KilnShell.SyncMenuSections();
+        Assert.Equal(SlotOf("mod-b"), KilnShell.Nav.Order[5]);
+    }
+
+    [Fact]
+    public void LbRbAndQeStepThroughTheModsSections()
+    {
+        using var a = UiApi.AddMenuSection("mod-a", Section("A"));
+        using var b = UiApi.AddMenuSection("mod-b", Section("B"));
+        KilnShell.SyncMenuSections();
+        var nav = KilnShell.Nav;
+        nav.Open(ShellSection.Conflicts);
+        Assert.True(nav.Step(1));
+        Assert.Equal(SlotOf("mod-a"), nav.Section);
+        Assert.True(nav.Step(1));
+        Assert.Equal(SlotOf("mod-b"), nav.Section);
+        Assert.True(nav.Step(1));
+        Assert.Equal(ShellSection.Tools, nav.Section);
+        Assert.True(nav.Step(1));
+        Assert.Equal(ShellSection.Mods, nav.Section);
+        Assert.True(nav.Step(-2));
+        Assert.Equal(SlotOf("mod-b"), nav.Section);
+        // Q / E reach the model through the window thread's queue as before
+        KilnShell.SetForTests(open: true);
+        Assert.True(KilnShell.Key(0x45, KeyMods.None, true, false, false));
+        Assert.Equal(1, KilnShell.TakeQueuedForTests().Steps);
+    }
+
+    [Fact]
+    public void DisposeAndUnloadTakeTheSectionAwayAndTheShellShowsModsTellingThePageHidden()
+    {
+        var hidden = 0;
+        var h = AddAsMod("lantern-keeper", new UiMenuSection { Title = "Lanterns", Draw = (_, _) => { }, Hidden = () => hidden++ });
+        KilnShell.SyncMenuSections();
+        var slot = SlotOf("lantern-keeper");
+        KilnShell.Nav.Open(slot);
+        KilnShell.Nav.Push("lantern/3");
+        var page = KilnShell.PageFor(slot);
+        Assert.IsType<ModMenuPage>(page);
+        KilnShell.Showing(page);
+        h.Dispose();
+        KilnShell.SyncMenuSections();
+        Assert.Equal(ShellSection.Mods, KilnShell.Nav.Section);
+        Assert.False(KilnShell.Nav.IsListed(slot));
+        KilnShell.Showing(KilnShell.PageFor(ShellSection.Mods));  // the next frame draws Mods: the section's page is told
+        Assert.Equal(1, hidden);
+        // the slot taken again starts at its root, with nothing remembered
+        using var again = AddAsMod("lantern-keeper", Section("Lanterns"));
+        KilnShell.SyncMenuSections();
+        Assert.Equal(slot, SlotOf("lantern-keeper"));
+        Assert.Equal("", KilnShell.Nav.RouteOf(slot));
+        // the mod unloading takes its sections
+        _mod.Retire();
+        Assert.Empty(MenuSections.Of("lantern-keeper"));
+        KilnShell.SyncMenuSections();
+        Assert.False(KilnShell.Nav.IsListed(slot));
+        // a mod that is already gone is refused
+        Assert.Throws<InvalidOperationException>(() => MenuSections.Add("lantern-keeper", Section("Late"), _mod));
+    }
+
+    [Fact]
+    public void ASectionAddedOffTheTickThreadStillGoesWithItsMod()
+    {
+        // the test's lambdas are no mod's code: the owner is not known, the section stays until disposed
+        var section = Section("Lanterns");
+        Assert.Null(MenuSections.OwnerOf(section));
+        using (UiApi.AddMenuSection("lantern-keeper", section)) Assert.Null(Assert.Single(MenuSections.Of("lantern-keeper")).Owner);
+        Assert.Empty(MenuSections.Of("lantern-keeper"));
+    }
+
+    [Fact]
+    public void AThrowingDrawRemovesOnlyItsSectionAndIsLoggedOnce()
+    {
+        var calls = 0;
+        using var bad = AddAsMod("lantern-keeper", Section("Broken", "bad", draw: (_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("lantern page broke");
+        }));
+        var good = 0;
+        using var ok = AddAsMod("lantern-keeper", Section("Fine", "ok", draw: (_, _) => good++));
+        KilnShell.SyncMenuSections();
+        var badPage = KilnShell.PageFor(SlotOf("lantern-keeper", "bad"));
+        var okPage = KilnShell.PageFor(SlotOf("lantern-keeper", "ok"));
+        var nav = new ShellNav();
+        var ctx = new ShellPageContext(nav);
+        for (var frame = 0; frame < 5; frame++)
+        {
+            badPage.Draw(_ui, ctx);
+            okPage.Draw(_ui, ctx);
+        }
+        Assert.Equal(1, calls);                                      // removed after the first throw: never called again
+        Assert.Equal(5, good);
+        Assert.Equal(1, Logged("lantern page broke"));
+        Assert.Equal(["ok"], MenuSections.Of("lantern-keeper").Select(e => e.Id));
+    }
+
+    [Fact]
+    public void TheModsBackIsAskedBeforeTheShellsOwnSteps()
+    {
+        var take = true;
+        UiMenuPageContext? seen = null;
+        using var h = UiApi.AddMenuSection("lantern-keeper", new UiMenuSection
+        {
+            Title = "Lanterns", Draw = (_, _) => { }, Back = p => { seen = p; return take; },
+        });
+        KilnShell.SyncMenuSections();
+        var slot = SlotOf("lantern-keeper");
+        var nav = KilnShell.Nav;
+        nav.Open(slot);
+        nav.Push("lantern/3");
+        var ctx = new ShellPageContext(nav);
+        var page = KilnShell.PageFor(slot);
+        Assert.True(page.Back(ctx));
+        Assert.Equal(ShellBackStep.Page, nav.Back(false, page.Back(ctx), true));
+        Assert.Equal("lantern/3", seen!.Route);
+        take = false;                                                  // the page lets it pass: the shell pops its route
+        Assert.Equal(ShellBackStep.Popped, nav.Back(false, page.Back(ctx), true));
+        Assert.Equal("", seen.Route);
+        Assert.Equal(ShellBackStep.ToRail, nav.Back(false, page.Back(ctx), true));
+    }
+
+    [Fact]
+    public void TheBadgeShowsAndAThrowingOneIsAskedOnce()
+    {
+        var n = 3;
+        using var a = UiApi.AddMenuSection("mod-a", new UiMenuSection { Title = "A", Draw = (_, _) => { }, Badge = () => n });
+        var asked = 0;
+        using var b = UiApi.AddMenuSection("mod-b", new UiMenuSection
+        {
+            Title = "B", Draw = (_, _) => { }, Badge = () => { asked++; throw new InvalidOperationException("badge broke"); },
+        });
+        KilnShell.SyncMenuSections();
+        Assert.Equal(3, KilnShell.PageFor(SlotOf("mod-a")).Badge);
+        n = -2;
+        Assert.Equal(0, KilnShell.PageFor(SlotOf("mod-a")).Badge);
+        for (var i = 0; i < 4; i++) Assert.Equal(0, KilnShell.PageFor(SlotOf("mod-b")).Badge);
+        Assert.Equal(1, asked);
+        Assert.Equal(1, Logged("badge broke"));
+        Assert.Equal(2, MenuSections.All.Count);                      // a throwing Badge does not remove the section
+    }
+
+    [Fact]
+    public void TheModsHintsJoinTheBarWithoutTheSectionKeys()
+    {
+        using var h = UiApi.AddMenuSection("lantern-keeper", new UiMenuSection
+        {
+            Title = "Lanterns", Draw = (_, _) => { },
+            Hints = () => [new(UiHintAction.Search, "Find"), new(UiHintAction.Next, "Next lantern"), new(UiHintAction.Alt, "Relight", "R")],
+        });
+        KilnShell.SyncMenuSections();
+        var list = new ShellHintList();
+        KilnShell.PageFor(SlotOf("lantern-keeper")).Hints(list, new ShellPageContext(KilnShell.Nav));
+        var bar = ShellHints.Compose(ShellDevice.Keyboard, list, new ShellHintWords("Sections", "Move", "Choose", "Back"));
+        Assert.Equal(["Sections", "Find", "Relight", "Choose", "Back"], bar.Select(x => x.Label));
+        Assert.Equal("R", bar[2].Key);
+    }
+
+    [Fact]
+    public void OpenMenuSectionRequestsTheSectionAndHandsTheTargetToItsPage()
+    {
+        string? opened = null;
+        using var a = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns", "overview"));
+        using var b = UiApi.AddMenuSection("lantern-keeper", new UiMenuSection
+        {
+            Id = "map", Title = "Lantern map", Draw = (_, _) => { }, Open = t => { opened = t; return true; },
+        });
+        Assert.False(UiApi.OpenMenuSection("lantern-keeper", "nothing"));
+        Assert.False(UiApi.OpenMenuSection("unknown-mod"));
+        Assert.Null(KilnShell.PendingForTests);
+        Assert.True(UiApi.OpenMenuSection("lantern-keeper", "map", "lantern:12"));
+        Assert.Equal((SlotOf("lantern-keeper", "map"), "lantern:12"), KilnShell.PendingForTests);
+        KilnShell.Nav.Open(ShellSection.Mods);
+        KilnShell.TakeRequestsForTests();
+        Assert.Equal(SlotOf("lantern-keeper", "map"), KilnShell.Nav.Section);
+        Assert.Equal("lantern:12", opened);
+        // no section named: the mod's first on the rail
+        Assert.True(UiApi.OpenMenuSection("lantern-keeper"));
+        Assert.Equal((SlotOf("lantern-keeper", "overview"), (string?)null), KilnShell.PendingForTests);
+        KilnShell.TakeRequestsForTests();
+        Assert.Equal(SlotOf("lantern-keeper", "overview"), KilnShell.Nav.Section);
+    }
+
+    [Fact]
+    public void ThePageContextActsOnlyWhileItsSectionShows()
+    {
+        UiMenuPageContext? page = null;
+        using var a = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns", draw: (_, p) => page = p));
+        KilnShell.SyncMenuSections();
+        var slot = SlotOf("lantern-keeper");
+        var nav = KilnShell.Nav;
+        nav.Open(slot);
+        var ctx = new ShellPageContext(nav) { Scale = 1.5f };
+        ctx.BeginFrame(nav.TakeEntry());
+        KilnShell.PageFor(slot).Draw(_ui, ctx);
+        Assert.NotNull(page);
+        Assert.True(page!.FirstShown);
+        Assert.Equal(("lantern-keeper", "main"), (page.ModId, page.SectionId));
+        Assert.Equal(15f, page.U(10), 3);
+        page.Push("lantern/1");
+        Assert.Equal("lantern/1", page.Route);
+        page.Focused("row:1");
+        nav.Go(ShellSection.Settings);
+        page.Push("lantern/2");                                        // not shown: nothing
+        page.HoldKeys();
+        Assert.False(ctx.HoldsKeys);
+        Assert.Equal("lantern/1", page.Route);
+        nav.Go(slot);                                                  // back: the remembered focus is asked for
+        Assert.True(page.WantsFocus("row:1"));
+    }
+
+    [Fact]
+    public void ChoosingTheSectionAgainGoesBackToItsRoot()
+    {
+        using var a = UiApi.AddMenuSection("lantern-keeper", Section("Lanterns"));
+        KilnShell.SyncMenuSections();
+        var slot = SlotOf("lantern-keeper");
+        var nav = KilnShell.Nav;
+        nav.Open(slot);
+        nav.Push("lantern/1");
+        Assert.False(nav.Go(slot));                                    // the rail's row chosen again
+        var ctx = new ShellPageContext(nav);
+        ctx.BeginFrame(nav.TakeEntry());
+        KilnShell.PageFor(slot).Draw(_ui, ctx);
+        Assert.Equal("", nav.Route);
+    }
+}
+
+public sealed class RailFitTests
+{
+    [Fact]
+    public void WithoutModsSectionsTheRailFitsAsBefore()
+    {
+        Assert.Equal(ShellLayout.RailFit(804, ShellNav.Count, true), ShellLayout.RailFit(804, ShellNav.Count, true, mods: false));
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, ShellNav.Count, true));
+        Assert.False(ShellLayout.RailScrolls(444, ShellNav.Count, true, mods: false));  // the six squeeze, never scroll
+    }
+
+    [Fact]
+    public void TheModsCaptionAndRowsFitThenSqueezeThenScroll()
+    {
+        // 1080p: the six + the Mods caption + two rows fit at full height (the profile gives way)
+        Assert.Equal((1f, false), ShellLayout.RailFit(804, ShellNav.Count + 2, true, mods: true));
+        Assert.Equal((1f, true), ShellLayout.RailFit(804, ShellNav.Count + 1, true, mods: true));
+        // five rows: squeezed a little
+        var (k, _) = ShellLayout.RailFit(804, ShellNav.Count + 5, true, mods: true);
+        Assert.InRange(k, ShellLayout.RailMinFit, 0.99f);
+        Assert.False(ShellLayout.RailScrolls(804, ShellNav.Count + 5, true, mods: true));
+        // sixteen: the rows stop at RailMinFit and the rail scrolls
+        Assert.Equal(ShellLayout.RailMinFit, ShellLayout.RailFit(804, ShellNav.Count + 16, true, mods: true).Rows);
+        Assert.True(ShellLayout.RailScrolls(804, ShellNav.Count + 16, true, mods: true));
+    }
+}
