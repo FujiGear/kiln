@@ -803,6 +803,18 @@ struct Def {
 };
 using DefPtr = std::shared_ptr<Def>;
 
+// The mod a definition is of: its owner's ("mod <id>", "pack <id>", a boot pack's: mod_of_label), or, for a definition Kiln.Blocks
+// made under its own owner for a mod's data files ("blocks:<id>", Kiln.Blocks BlockJson.cs / BootLowering.cs), that mod. Its
+// `mod` stays as it is (the registry's front-end list reads it); this is for what follows the mod's own folder: a model its
+// assets.json declares (a dedicated server that did not cook) and the record of its recipes. Empty: no mod (a placeholder's
+// and an orphan's are left out by their callers).
+std::string def_mod(const Def& d) {
+    if (!d.mod.empty()) return d.mod;
+    static constexpr const char kBlocks[] = "blocks:";
+    if (d.owner_label.rfind(kBlocks, 0) == 0) return d.owner_label.substr(sizeof kBlocks - 1);
+    return {};
+}
+
 bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, std::string* why) {
     if (d.registry_id.empty()) return true;
     Entry entry; entry.id = d.id; entry.name = d.name; entry.addr = address;
@@ -1294,7 +1306,8 @@ uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, std::
         };
         KitbashOut ko;
         {
-            const KitbashModScope mod(d.placeholder || d.orphan ? nullptr : &d.mod, d.guid);  // a model this mod declares (a server that did not cook)
+            const std::string own = d.placeholder || d.orphan ? std::string() : def_mod(d);
+            const KitbashModScope mod(own.empty() ? nullptr : &own, d.guid);  // a model this mod declares (a server that did not cook)
             for (auto& [key, val] : d.kitbash.items()) kitbash(L.item, key, val, find, all, &ko, reinterpret_cast<uintptr_t>(p));
         }
         // inert: a program only its gone mod served (a gem's trigger program) is none, not the base's (gem wave)
@@ -2669,7 +2682,8 @@ void retry_kitbash(uint32_t kind, WorldState& ws) {
             };
             KitbashOut ko;
             {
-                const KitbashModScope mod(d.placeholder || d.orphan ? nullptr : &d.mod, d.guid);
+                const std::string own = d.placeholder || d.orphan ? std::string() : def_mod(d);
+                const KitbashModScope mod(own.empty() ? nullptr : &own, d.guid);
                 for (auto& [key, val] : d.kitbash.items()) kitbash(L.item, key, val, find, all, &ko, clone);
             }
             if (ko.problems.size() >= c.problems) continue;
