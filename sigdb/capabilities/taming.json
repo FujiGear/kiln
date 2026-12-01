@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "area": "taming",
+  "capabilities": {
+    "kiln.taming": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingStartup.cs:88",
+        "managed/services/Kiln.Taming/Taming.cs:71"
+      ]
+    },
+    "pets.records": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingStartup.cs:37",
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:45"
+      ]
+    },
+    "taming.native_bait": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Taming/NativeTaming.cs:236",
+        "managed/services/Kiln.Taming/NativeTaming.cs:284"
+      ]
+    },
+    "taming.native_observe": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Taming/NativeTaming.cs:241"
+      ]
+    },
+    "taming.progress.client": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingView.cs:430"
+      ]
+    },
+    "taming.progress.server": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Taming/TamingView.cs:432",
+        "managed/services/Kiln.Taming/TamingView.cs:434"
+      ]
+    }
+  }
+}

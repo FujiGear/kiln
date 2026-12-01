@@ -1,0 +1,318 @@
+{
+  "format": 1,
+  "area": "combat",
+  "capabilities": {
+    "combat.action_speed": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat-speed.json:292",
+        "sigdb/symbols/client.d/combat-speed.json:319"
+      ]
+    },
+    "combat.action_speed.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/combat-speed.json:395"
+      ]
+    },
+    "combat.action_speed.prediction": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Combat/ActionSpeedCaps.cs:14"
+      ]
+    },
+    "combat.actor_states": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat.json:294"
+      ]
+    },
+    "combat.attr_heals": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat.json:325"
+      ]
+    },
+    "combat.attributes": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Combat/CombatCapabilities.cs:17",
+        "managed/Kiln.TestKit/Fakes/CombatTable.cs:317"
+      ]
+    },
+    "combat.bow_timing": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat-speed.json:313",
+        "sigdb/symbols/client.d/combat-speed.json:340"
+      ]
+    },
+    "combat.deaths": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat.json:284"
+      ]
+    },
+    "combat.falls": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat.json:305"
+      ]
+    },
+    "combat.hits": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat.json:268"
+      ]
+    },
+    "combat.hold_filter": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Combat/CombatCapabilities.cs:13",
+        "managed/Kiln.TestKit/Fakes/CombatTable.cs:317"
+      ]
+    },
+    "combat.melee_sampling": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat-speed.json:324",
+        "sigdb/symbols/client.d/combat-speed.json:351"
+      ]
+    },
+    "combat.pvp": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat-pvp.json:139"
+      ]
+    },
+    "combat.pvp.masks": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat-pvp.json:162"
+      ]
+    },
+    "combat.regen": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat.json:318"
+      ]
+    },
+    "combat.shelter": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/combat/shelter.cpp:162",
+        "managed/services/Kiln.Combat/Shelter.cs:56"
+      ]
+    },
+    "combat.shelter.buffs": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/combat-shelter.json:71"
+      ]
+    },
+    "combat.villager_guard": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/content/villagercombat.hpp:38",
+        "native/services/combat/combat.cpp:2567"
+      ]
+    },
+    "kiln.combat": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.combat",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_combat.h:29"
+      ]
+    },
+    "kiln.combat.hostility": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat.hostility",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_combat_hostility.h:35"
+      ]
+    },
+    "kiln.combat.shelter": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat.shelter",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_combat_shelter.h:59"
+      ]
+    },
+    "kiln.combat.speed": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat.speed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_action_speed.h:42"
+      ]
+    },
+    "kiln.combat.villagers": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.combat.villagers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_villager_guard.h:42"
+      ]
+    }
+  }
+}

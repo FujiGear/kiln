@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "area": "sigs",
+  "capabilities": {
+    "items.volume": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/dev28-06b-typed-hooks.json:83"
+      ]
+    }
+  }
+}

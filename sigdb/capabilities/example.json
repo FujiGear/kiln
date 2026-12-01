@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "area": "example",
+  "capabilities": {
+    "kiln.example": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.example",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_example.h:10"
+      ]
+    }
+  }
+}

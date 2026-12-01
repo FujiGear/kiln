@@ -1,0 +1,195 @@
+{
+  "format": 1,
+  "area": "worldtables",
+  "capabilities": {
+    "kiln.worldtables": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.assets"
+        ],
+        "literals": [
+          "native/services/worldtables/reflect.cpp:11 the game's reflection record format read straight from the exe: qualified name +0x20, size +0x40, field count +0x48, kind +0x4C, hash +0x50, layout hash +0x54, fields +0x58, enum values +0x60, record 0x68",
+          "native/services/worldtables/reflect.cpp:14 reflection field record 0x30 bytes (name +0, type +0x10, offset +0x18), enum value record 0x28 (value +0x10); typedef kind 0x11"
+        ]
+      },
+      "writes": [
+        {
+          "what": "replaces the game's shared building-material resources at boot with merged copies served through kiln.assets (TerraformingEfficiencyRegistry building/terrain configs, VoxelWorld materialGuids, material pools, blueprint items, crafting props, item voxel fields, client terrain tables)",
+          "layouts": [
+            "keen::TerraformingEfficiencyRegistryResource.terrainConfigs",
+            "keen::TerraformingEfficiencyRegistryResource.buildingConfigs",
+            "keen::TerraformingEfficiencyRegistryResource@size",
+            "keen::BuildingTerraformingConfig@size",
+            "keen::BuildingTerraformingConfig.buildingMaterial",
+            "keen::BuildingTerraformingConfig.materialItem",
+            "keen::BuildingTerraformingConfig.hardness",
+            "keen::BuildingTerraformingConfig.blocksPerLootItemExchangeRate",
+            "keen::BuildingTerraformingConfig.healthPoints",
+            "keen::BuildingTerraformingConfig.damageSusceptibility",
+            "keen::BuildingTerraformingConfig.conditionalBuffTypes",
+            "keen::BuildingTerraformingConfig.isRoofBlock",
+            "keen::TerrainTerraformingConfig@size",
+            "keen::TerrainTerraformingConfig.terrainMaterial",
+            "keen::TerrainTerraformingConfig.terrainItem",
+            "keen::TerrainTerraformingConfig.hardness",
+            "keen::TerrainTerraformingConfig.terrainPerLootItemExchangeRate",
+            "keen::TerrainTerraformingConfig.healthPoints",
+            "keen::TerrainTerraformingConfig.damageSusceptibility",
+            "keen::TerrainTerraformingConfig.conditionalBuffTypes",
+            "keen::TerrainTerraformingConfig.canBeFlattened",
+            "keen::TerrainTerraformingConfig.isSlidingMaterial",
+            "keen::VoxelWorldResource.materialGuids",
+            "keen::VoxelWorldResource@size",
+            "keen::VoxelBlueprintMaterialPoolRegistryResource.materialPools",
+            "keen::VoxelBlueprintMaterialPool@size",
+            "keen::VoxelBlueprintMaterialPool.materials",
+            "keen::VoxelBlueprintMaterialPool.debugName",
+            "keen::VoxelBlueprintItemRegistryResource.blueprintItems",
+            "keen::VoxelBlueprintItem@size",
+            "keen::VoxelBlueprintItem.itemId",
+            "keen::VoxelBlueprintItem.data",
+            "keen::VoxelBlueprintItem.size",
+            "keen::VoxelBlueprintItem.isDataCompressed",
+            "keen::ItemInfo@size",
+            "keen::ItemInfo.objectId",
+            "keen::ItemInfo.debugName",
+            "keen::ItemInfo.equipment",
+            "keen::VoxelModelResource@size",
+            "keen::VoxelModelResource.size",
+            "keen::VoxelModelResource.data",
+            "keen::VoxelModelResource.isTerrain",
+            "keen::WorkshopRegistryResource.craftingProps",
+            "keen::CraftingPropResource@size",
+            "keen::CraftingPropResource.craftingPropGuid",
+            "keen::CraftingPropResource.craftingPropId",
+            "keen::CraftingPropResource.craftingPropIndex",
+            "keen::CraftingPropResource.name",
+            "keen::CraftingPropResource.item",
+            "keen::CraftingPropResource.itemRef",
+            "keen::VoxelMaterialVfxDataResource.materialType",
+            "keen::RenderDataBlock.data",
+            "keen::RenderDataBlock.typeSignatureHash",
+            "keen::WorldMaterialBlending2Resource.bakingVoxelMaterialDataBlock",
+            "keen::SimpleWorldMaterialResource.layerInfosDataBlock",
+            "keen::WorldMaterialBlending2BakingVoxelMaterialShaderData@size",
+            "keen::SimpleVoxelLayerInfo@size"
+          ],
+          "enums": [
+            "keen::HardnessCategory.Soft",
+            "keen::HardnessCategory.SlightlyHard",
+            "keen::HardnessCategory.ModeratelyHard",
+            "keen::HardnessCategory.Hard",
+            "keen::HardnessCategory.VeryHard",
+            "keen::HardnessCategory.Unbreakable",
+            "keen::PropDamageSusceptibility.None",
+            "keen::PropDamageSusceptibility.Wood",
+            "keen::PropDamageSusceptibility.Stone",
+            "keen::PropDamageSusceptibility.Metal"
+          ],
+          "literals": [
+            "native/services/worldtables/reflect.cpp:311 terrain table entries 4 bytes",
+            "native/services/worldtables/merge.cpp:1208 vanilla terrain material pool id 851579436",
+            "native/core/abi/services/kiln_worldtables.h:10 building material ids are cell bytes 128..255 (terrain below 128)"
+          ],
+          "at": "native/services/worldtables/worldtables.cpp:1110-1160"
+        }
+      ],
+      "api": [
+        "Blocks.Define(BuildingMaterialBlock)",
+        "kiln.worldtables.material_at",
+        "kiln.worldtables.tweak_at",
+        "kiln.worldtables.add_writer"
+      ],
+      "evidence": [
+        "native/services/worldtables/worldtables.cpp:2044-2083",
+        "native/services/worldtables/reflect.cpp:151-243",
+        "native/services/worldtables/reflect.cpp:250-312",
+        "native/services/worldtables/worldtables.cpp:1110-1160"
+      ],
+      "confidence": "guess",
+      "note": "Every field offset comes from the exe's own reflection, by name, through Kiln's reader of the reflection records (whose format is compiled in). Enum checks are by value name (reflect.cpp:213-223: value i must carry the expected name). Open: merge.cpp (1926 lines) was only scanned for numeric literals, not read through; a compiled-in offset there would be missed. No detours: the writes go through kiln.assets' resource overrides before the game reads the resources."
+    },
+    "worldtables.budgets": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.worldtables"
+        ],
+        "literals": [
+          "native/services/worldtables/reflect.cpp:11 the game's reflection record format read straight from the exe"
+        ]
+      },
+      "api": [
+        "MaterialPoolCapacity.GetMaterialBudget",
+        "MaterialPoolCapacity.GetPoolBudget"
+      ],
+      "evidence": [
+        "native/services/worldtables/worldtables.cpp:2073-2077",
+        "native/services/worldtables/worldtables.cpp:1786-1817",
+        "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs:19-30"
+      ],
+      "confidence": "checked",
+      "note": "On when the reflected layouts read; answers counts of used/free material ids and pool entries from the boot tables. Writes nothing."
+    },
+    "worldtables.material_pools": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.worldtables",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.worldtables"
+        ]
+      },
+      "writes": [
+        {
+          "what": "adds mods' custom material pools as new rows of the served VoxelBlueprintMaterialPoolRegistryResource (slot, pool id, item list) at boot, registered at run time for the next start",
+          "layouts": [
+            "keen::VoxelBlueprintMaterialPoolRegistryResource.materialPools",
+            "keen::VoxelBlueprintMaterialPool@size",
+            "keen::VoxelBlueprintMaterialPool.poolId",
+            "keen::VoxelBlueprintMaterialPool.equipmentSlot",
+            "keen::VoxelBlueprintMaterialPool.materials",
+            "keen::VoxelBlueprintMaterialPool.debugName",
+            "keen::ItemInfo.equipment"
+          ],
+          "literals": [
+            "native/services/worldtables/reflect.cpp:142 pool row pinned: stride 24, poolId +4, equipmentSlot +0, materials +8, debugName +16; item's voxelBlueprintMaterialPool reference 16 bytes",
+            "native/services/worldtables/merge.cpp:1565 pool rows copied as 24 bytes",
+            "native/services/worldtables/merge.cpp:1208 vanilla terrain material pool id 851579436"
+          ],
+          "at": "native/services/worldtables/merge.cpp:1560-1582"
+        }
+      ],
+      "api": [
+        "Blocks.Define(BuildingMaterialPoolBlock)",
+        "MaterialPoolCapacity.GetMaterialPoolRegistration",
+        "MaterialPoolCapacity.RemoveStoredMaterialPool"
+      ],
+      "evidence": [
+        "native/services/worldtables/reflect.cpp:131-149",
+        "native/services/worldtables/worldtables.cpp:2074-2078",
+        "native/services/worldtables/merge.cpp:1410-1440",
+        "native/services/worldtables/merge.cpp:1560-1582",
+        "managed/services/Kiln.Blocks/Blocks.cs:79"
+      ],
+      "confidence": "checked"
+    }
+  }
+}

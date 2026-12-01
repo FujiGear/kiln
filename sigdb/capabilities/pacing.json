@@ -1,0 +1,190 @@
+{
+  "format": 1,
+  "area": "pacing",
+  "capabilities": {
+    "kiln.pacing": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.pacing",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "pacing/LoopWait",
+          "mode": "observe",
+          "at": "native/services/pacing/pacing.cpp:250"
+        },
+        {
+          "symbol": "pacing/MessageWait",
+          "mode": "observe",
+          "at": "native/services/pacing/pacing.cpp:250"
+        },
+        {
+          "symbol": "pacing/ServerWait",
+          "mode": "steer",
+          "at": "native/services/pacing/pacing.cpp:250"
+        },
+        {
+          "symbol": "pacing/DefaultWorkers",
+          "mode": "steer",
+          "at": "native/services/pacing/pacing.cpp:250"
+        },
+        {
+          "symbol": "pacing/BackgroundWorkers",
+          "mode": "steer",
+          "at": "native/services/pacing/pacing.cpp:250"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the server loop's wait (r9, ns) rewritten by the managed receiver, clamped to [100 us, 1 s]",
+          "via": [
+            "pacing/ServerWait"
+          ],
+          "at": "native/services/pacing/pacing.cpp:152-169"
+        },
+        {
+          "what": "the task system's worker limits (rax) lowered to the cap at construction (dedicated server only)",
+          "via": [
+            "pacing/DefaultWorkers",
+            "pacing/BackgroundWorkers"
+          ],
+          "at": "native/services/pacing/pacing.cpp:181-189"
+        }
+      ],
+      "api": [
+        "Pacing.OnLoopWait",
+        "Pacing.OnServerWait",
+        "Pacing.CapTaskWorkers",
+        "Pacing.Sites"
+      ],
+      "evidence": [
+        "native/services/pacing/pacing.cpp:427-459",
+        "native/services/pacing/pacing.cpp:129-189",
+        "native/services/pacing/pacing.cpp:261-271"
+      ],
+      "confidence": "checked",
+      "note": "mid-function hooks (kiln::MidHook2) go in only when a mod or kiln-pacing.json asks, and stay in. The registers each site uses (r9/rbx, r8/rbx, r9, rax) are part of the site's code shape."
+    },
+    "pacing.loop_wait": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.pacing",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "pacing/LoopWait",
+          "mode": "observe",
+          "at": "native/services/pacing/pacing.cpp:250"
+        }
+      ],
+      "api": [
+        "Pacing.OnLoopWait"
+      ],
+      "evidence": [
+        "native/services/pacing/pacing.cpp:119-131",
+        "native/services/pacing/pacing.cpp:244-256"
+      ],
+      "confidence": "checked",
+      "note": "the mid-hook reads r9d (ms) and rbx (ns left) and hands them to the receiver; nothing is written back."
+    },
+    "pacing.message_wait": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.pacing",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "pacing/MessageWait",
+          "mode": "observe",
+          "at": "native/services/pacing/pacing.cpp:250"
+        }
+      ],
+      "api": [
+        "Pacing.OnLoopWait"
+      ],
+      "evidence": [
+        "native/services/pacing/pacing.cpp:119-135",
+        "native/services/pacing/pacing.cpp:244-256"
+      ],
+      "confidence": "checked",
+      "note": "reads r8d (ms) and rbx (ns left); nothing is written back."
+    },
+    "pacing.server_wait": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.pacing",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "pacing/ServerWait",
+          "mode": "steer",
+          "at": "native/services/pacing/pacing.cpp:250"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the server loop's wait argument (r9, ns) replaced by the receiver's value, clamped",
+          "via": [
+            "pacing/ServerWait"
+          ],
+          "at": "native/services/pacing/pacing.cpp:161"
+        }
+      ],
+      "api": [
+        "Pacing.OnServerWait"
+      ],
+      "evidence": [
+        "native/services/pacing/pacing.cpp:152-169"
+      ],
+      "confidence": "checked"
+    },
+    "pacing.task_workers": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.pacing",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "pacing/DefaultWorkers",
+          "mode": "steer",
+          "at": "native/services/pacing/pacing.cpp:250"
+        },
+        {
+          "symbol": "pacing/BackgroundWorkers",
+          "mode": "steer",
+          "at": "native/services/pacing/pacing.cpp:250"
+        }
+      ],
+      "writes": [
+        {
+          "what": "each task group's worker limit (rax) lowered to the cap",
+          "via": [
+            "pacing/DefaultWorkers",
+            "pacing/BackgroundWorkers"
+          ],
+          "at": "native/services/pacing/pacing.cpp:181-189"
+        }
+      ],
+      "api": [
+        "Pacing.CapTaskWorkers",
+        "Pacing.EffectiveTaskWorkerCaps"
+      ],
+      "evidence": [
+        "native/services/pacing/pacing.cpp:177-189",
+        "native/services/pacing/pacing.cpp:334-339"
+      ],
+      "confidence": "checked"
+    }
+  }
+}

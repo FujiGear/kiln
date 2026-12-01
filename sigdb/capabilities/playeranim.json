@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "area": "playeranim",
+  "capabilities": {
+    "anim.player_states": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_caps.h:17",
+        "native/services/playeranim/playeranim.cpp:351"
+      ]
+    },
+    "anim.villager_states": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/playeranim/playeranim.cpp:97",
+        "managed/services/Kiln.PlayerAnim/PlayerAnimStates.cs:176"
+      ]
+    },
+    "kiln.playeranim": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_playeranim.h:39"
+      ]
+    }
+  }
+}

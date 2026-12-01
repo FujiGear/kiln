@@ -1,0 +1,144 @@
+{
+  "format": 1,
+  "area": "emf",
+  "capabilities": {
+    "abilities.attributes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/abilities.json:131"
+      ]
+    },
+    "creatures.commands": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/creatures.json:422"
+      ]
+    },
+    "events.component_net": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/dev28-07-cancelable-events.json:200",
+        "sigdb/symbols/client.d/dev28-07-cancelable-events.json:200"
+      ]
+    },
+    "gameplay.emit": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/gameplay.json:379"
+      ]
+    },
+    "log.mirror": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.json:226",
+        "sigdb/symbols/client.json:238"
+      ]
+    },
+    "log.write": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.json:231",
+        "sigdb/symbols/client.json:243"
+      ]
+    },
+    "spawn.create": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/spawn.json:125"
+      ]
+    },
+    "tick.wait_jobs": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.json:218",
+        "sigdb/symbols/client.json:230"
+      ]
+    },
+    "tools.brush_families": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.tools",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/tools-presentation.json:174"
+      ]
+    },
+    "world.entities": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:498"
+      ]
+    }
+  }
+}

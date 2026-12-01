@@ -1,0 +1,168 @@
+{
+  "format": 1,
+  "area": "camera",
+  "capabilities": {
+    "camera.local": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Camera/Camera.cs:90",
+        "managed/services/Kiln.Camera/CameraCapabilities.cs:15"
+      ]
+    },
+    "camera.local_fov": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-03-camera.json:108"
+      ]
+    },
+    "camera.local_pose": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-03-camera.json:135"
+      ]
+    },
+    "camera.local_profile": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-03-camera.json:162"
+      ]
+    },
+    "camera.local_shake": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-03-camera.json:189"
+      ]
+    },
+    "camera.remote": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/camera/camera.cpp:361",
+        "native/services/camera/camera.cpp:362"
+      ]
+    },
+    "camera.rendered_snapshot": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-03-camera.json:82"
+      ]
+    },
+    "camera.resource_profile": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/camera/camera.cpp:367",
+        "managed/services/Kiln.Camera/CameraCapabilities.cs:23"
+      ]
+    },
+    "camera.server": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Camera/Camera.cs:74",
+        "managed/services/Kiln.Camera/CameraCapabilities.cs:13"
+      ]
+    },
+    "camera.server_mode": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/camera/camera.cpp:344",
+        "native/services/camera/camera.cpp:347"
+      ]
+    },
+    "camera.service": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/camera/camera.cpp:333",
+        "managed/services/Kiln.Camera/Camera.cs:113"
+      ]
+    },
+    "kiln.camera": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_camera.h:39"
+      ]
+    }
+  }
+}

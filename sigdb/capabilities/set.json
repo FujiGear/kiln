@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "area": "set",
+  "capabilities": {
+    "kiln.set.ui": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/plugins/set/src/plugin.cpp:435",
+        "managed/services/Kiln.Ui/SetTools.cs:24"
+      ]
+    }
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "format": 1,
+  "area": "replication",
+  "capabilities": {
+    "repl.itemremap": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Replication",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "repl.filter",
+          "kiln.types",
+          "net.admission"
+        ]
+      },
+      "writes": [
+        {
+          "what": "every keen::ItemId at a component's item-id sites in a vanilla (or lacking) peer's snapshot becomes its look-alike or 0; a fault zeroes every site of the component",
+          "via": [
+            "repl/Snapshot",
+            "repl/StateIndex"
+          ],
+          "layouts": [
+            "keen::ItemId@size"
+          ],
+          "literals": [
+            "native/services/repl/layout.h:147 kIndexBytes 0x7d0 (StateIndex result buffer)",
+            "native/services/repl/layout.h:148 kIndexOffsets 0x280 (u16 per component index)",
+            "native/services/repl/layout.h:146 kStateHeader 8 (component data at state + 8 + offset)"
+          ],
+          "at": "native/services/repl/remap.cpp:46"
+        }
+      ],
+      "api": [
+        "Replication.RemapItems",
+        "ReplRemapStats"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Replication/ReplicationCapabilities.cs:90-92",
+        "managed/services/Kiln.Replication/Remap.cs:385-430",
+        "managed/services/Kiln.Replication/Remap.cs:211-222",
+        "native/services/repl/remap.cpp:1-14"
+      ],
+      "confidence": "checked",
+      "note": "the sites are every reflected component field of type keen::ItemId (Remap.BuildSites walks GameTypes.Components at run time), so every replicated component layout with an item id is an input; also registers an admission rule (refuses vanilla clients while the remap does not work)"
+    },
+    "repl.messages": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Replication",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.repl.net",
+          "repl.messages.server",
+          "repl.messages.client"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "net/SessionAlloc",
+          "mode": "steer",
+          "at": "native/services/repl/messages.cpp:347"
+        },
+        {
+          "symbol": "net/SessionCommit",
+          "mode": "steer",
+          "at": "native/services/repl/messages.cpp:348"
+        }
+      ],
+      "writes": [
+        {
+          "what": "game messages dropped or rewritten on receive and send, and injected on a machine socket",
+          "via": [
+            "net/SessionAlloc",
+            "net/SessionCommit",
+            "@net.abort_call"
+          ],
+          "literals": [
+            "native/services/repl/messages.cpp:429 dispatch read-result stack offsets -0x68/-0x60",
+            "native/services/repl/messages.cpp:399 AllocRes.size written before SessionCommit"
+          ],
+          "at": "native/services/repl/messages.cpp:384-406"
+        }
+      ],
+      "api": [
+        "Replication.OnMessage",
+        "Replication.Inject"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Replication/ReplicationCapabilities.cs:93-95",
+        "native/services/repl/messages.cpp:1-17"
+      ],
+      "confidence": "checked"
+    },
+    "repl.sidecar": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Replication",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.repl.net",
+          "repl.observe",
+          "kiln.net"
+        ],
+        "literals": [
+          "native/services/repl/layout.h:100 kCtxStateMap 0x858",
+          "native/services/repl/layout.h:136 engine map kMapBits 0x08 kMapCap 0x10 kMapKeys 0x28 kMapValues 0x40 kMapCount 0x54",
+          "native/services/repl/layout.h:140 engine map hash 0x45d9f3b",
+          "native/services/repl/track.cpp:15 PerPlayerState byte +0 = acked"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a mod's values on entities sent to Kiln clients as Kiln frames on Kiln's channel (kiln.net's send)",
+          "via": [
+            "net/SessionAlloc",
+            "net/SessionCommit"
+          ],
+          "at": "managed/services/Kiln.Replication/SidecarServer.cs:57"
+        }
+      ],
+      "api": [
+        "Replication.Extension",
+        "ReplicatedExtension"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Replication/ReplicationCapabilities.cs:86-88",
+        "native/services/repl/track.cpp:1-22"
+      ],
+      "confidence": "guess",
+      "note": "tracking itself is observe (stats.cpp's SendCallback hook, ClientStore on clients) with literal reads of the context state map; the only game write is kiln.net's frame send, whose AllocRes literals are kiln.net's; the managed send site was not traced line by line"
+    }
+  }
+}

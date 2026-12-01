@@ -1,0 +1,168 @@
+{
+  "format": 1,
+  "area": "creature_control",
+  "capabilities": {
+    "creature_control": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.creature-control",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": []
+    },
+    "kiln.creature_control": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.creature_control",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_creature_control.h:38"
+      ]
+    },
+    "kiln.pets": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.pets",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_pets.h:32"
+      ]
+    },
+    "pets.commands": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:55"
+      ]
+    },
+    "pets.control": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:47",
+        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
+      ]
+    },
+    "pets.definitions": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/Pets.cs:85",
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:44"
+      ]
+    },
+    "pets.downed": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:50",
+        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
+      ]
+    },
+    "pets.fight": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:49",
+        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
+      ]
+    },
+    "pets.follow": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:48",
+        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
+      ]
+    },
+    "pets.hud.client": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:52"
+      ]
+    },
+    "pets.hud.server": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:51"
+      ]
+    },
+    "pets.summon": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Pets/PetsCapabilities.cs:46",
+        "managed/Kiln.TestKit/Fakes/Pets/PetsFake.cs:22"
+      ]
+    }
+  }
+}

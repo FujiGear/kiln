@@ -1,0 +1,283 @@
+{
+  "format": 1,
+  "area": "quests",
+  "capabilities": {
+    "kiln.knowledge": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/kiln_knowledge.h:48"
+      ]
+    },
+    "kiln.survivors": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.survivors",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_survivors.h:55"
+      ]
+    },
+    "npcs.client_roster_read": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/roster.cpp:558",
+        "native/services/quests/roster.cpp:560"
+      ]
+    },
+    "npcs.expanded_roster": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/roster.cpp:285",
+        "native/services/quests/roster.cpp:288"
+      ]
+    },
+    "npcs.roster_budget": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/roster.cpp:552",
+        "native/services/quests/roster.cpp:555"
+      ]
+    },
+    "npcs.roster_read": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/roster.cpp:551",
+        "native/services/quests/roster.cpp:554"
+      ]
+    },
+    "quests.boot_pack": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/native_pack.cpp:901",
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:89"
+      ]
+    },
+    "quests.changes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/quests.json:241"
+      ]
+    },
+    "quests.client_input": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/quests.json:288"
+      ]
+    },
+    "quests.dialogue": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/quests.json:278"
+      ]
+    },
+    "quests.journal": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/quests.json:257"
+      ]
+    },
+    "quests.knowledge": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/quests.json:206"
+      ]
+    },
+    "quests.npc": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/quests.json:266"
+      ]
+    },
+    "quests.npc_body": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/native_pack.cpp:908",
+        "native/services/quests/native_pack.cpp:1003"
+      ]
+    },
+    "quests.npc_pages": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/dev29-17c-roster-cap.json:74"
+      ]
+    },
+    "survivors.assign": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/survivors.cpp:347",
+        "managed/services/Kiln.Quests/Survivors.cs:24"
+      ]
+    },
+    "survivors.assignment.layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/dev31-18-survivors.json:63",
+        "sigdb/symbols/client.d/dev31-18-survivors.json:63"
+      ]
+    },
+    "survivors.read": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/survivors.cpp:340",
+        "managed/services/Kiln.Quests/Survivors.cs:18"
+      ]
+    },
+    "survivors.recruit": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/survivors.cpp:341",
+        "managed/services/Kiln.Quests/Survivors.cs:20"
+      ]
+    },
+    "survivors.summon": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.quests",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/quests/survivors.cpp:342",
+        "managed/services/Kiln.Quests/Survivors.cs:22"
+      ]
+    }
+  }
+}

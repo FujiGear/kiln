@@ -1,0 +1,550 @@
+{
+  "format": 1,
+  "area": "ui",
+  "capabilities": {
+    "chat.ui.completion": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/chatui.json:209"
+      ]
+    },
+    "chat.ui.input": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/chatui.json:191"
+      ]
+    },
+    "kiln.craftmenu": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.craftmenu",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui.h:1487"
+      ]
+    },
+    "kiln.ui": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui.h:49"
+      ]
+    },
+    "kiln.ui.ammo": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.ammo",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_ammo.h:12"
+      ]
+    },
+    "kiln.ui.blocks": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.blocks",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_blocks.h:32"
+      ]
+    },
+    "kiln.ui.chest": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.chest",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_chest.h:15"
+      ]
+    },
+    "kiln.ui.chrome": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.chrome",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_chrome.h:31"
+      ]
+    },
+    "kiln.ui.confirm": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.confirm",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_confirm.h:32"
+      ]
+    },
+    "kiln.ui.entitycheck": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.entitycheck",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_entity_check.h:36"
+      ]
+    },
+    "kiln.ui.entityscreens": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.entityscreens",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_entity_screens.h:52"
+      ]
+    },
+    "kiln.ui.hudline": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.hudline",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_hudline.h:29"
+      ]
+    },
+    "kiln.ui.input": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.input",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_input.h:55"
+      ]
+    },
+    "kiln.ui.inventory": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui.inventory",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_inventory.h:62"
+      ]
+    },
+    "kiln.ui.item_detail": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.item_detail",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_item_detail.h:17"
+      ]
+    },
+    "kiln.ui.slots": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.slots",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_slots.h:9"
+      ]
+    },
+    "kiln.ui.snapshot": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.snapshot",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_snapshot.h:75"
+      ]
+    },
+    "kiln.ui.theme": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.theme",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_theme.h:36"
+      ]
+    },
+    "kiln.ui.tick": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.tick",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui.h:1456"
+      ]
+    },
+    "kiln.ui.tints": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.ui.tints",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_tints.h:16"
+      ]
+    },
+    "kiln.ui.values": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui.values",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_values.h:73"
+      ]
+    },
+    "kiln.ui.widgets": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.ui.widgets",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_ui_widgets.h:33"
+      ]
+    },
+    "render.camera": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/render.json:46"
+      ]
+    },
+    "ui.ammo.cursor": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/tools-presentation.json:213"
+      ]
+    },
+    "ui.ammo.reveal": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/tools-presentation.json:223"
+      ]
+    },
+    "ui.ammo.trace": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/tools-presentation.json:218"
+      ]
+    },
+    "ui.character_preview": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/ui/character_preview.cpp:615",
+        "managed/services/Kiln.Ui/UiCharacterPreview.cs:136"
+      ]
+    },
+    "ui.character_preview_backend": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/character-preview.json:1289"
+      ]
+    },
+    "ui.crafting": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:444"
+      ]
+    },
+    "ui.error_popup": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:494"
+      ]
+    },
+    "ui.language": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:455"
+      ]
+    },
+    "ui.main_menu": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:427"
+      ]
+    },
+    "ui.menu_footer": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:535"
+      ]
+    },
+    "ui.menu_page": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:462"
+      ]
+    },
+    "ui.menu_page_sound": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:484"
+      ]
+    },
+    "ui.menu_scroll": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui.json:503"
+      ]
+    },
+    "ui.popups": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/ui-popups.json:59"
+      ]
+    },
+    "ui.text_styles": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/services/Kiln.Ui/UiCapabilities.cs:97",
+        "managed/services/Kiln.Ui/UiCapabilities.cs:99"
+      ]
+    },
+    "ui.world_outline": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/outline.json:105"
+      ]
+    },
+    "ui.world_outline.through_walls": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs:1078",
+        "managed/services/Kiln.Ui/UiWorldOutline.cs:235"
+      ]
+    },
+    "upscale.swap": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/upscale.json:323"
+      ]
+    }
+  }
+}

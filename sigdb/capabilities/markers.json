@@ -1,0 +1,293 @@
+{
+  "format": 1,
+  "area": "markers",
+  "capabilities": {
+    "kiln.markers": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:63"
+      ]
+    },
+    "kiln.markers.bridge": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers.bridge",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:64"
+      ]
+    },
+    "kiln.markers.lab": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.markers.lab",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers_lab.h:17"
+      ]
+    },
+    "kiln.markers.map": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.markers.map",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers_map.h:21"
+      ]
+    },
+    "kiln.pins": {
+      "kind": "service",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.pins",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_pins.h:55"
+      ]
+    },
+    "markers.anchors.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-04-markers.json:126"
+      ]
+    },
+    "markers.catalog": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:43",
+        "native/services/markers/markers.cpp:96"
+      ]
+    },
+    "markers.client_map": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev28-04-markers.json:90"
+      ]
+    },
+    "markers.compass": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:19",
+        "native/core/abi/services/kiln_markers.h:44"
+      ]
+    },
+    "markers.local": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:42",
+        "native/services/markers/store.cpp:215"
+      ]
+    },
+    "markers.map": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:44",
+        "native/services/markers/surfaces.cpp:45"
+      ]
+    },
+    "markers.map_color": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:48",
+        "native/services/markers/surfaces.cpp:51"
+      ]
+    },
+    "markers.map_pin_color": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev31-markers-map-color.json:53"
+      ]
+    },
+    "markers.map_text": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:46",
+        "native/services/markers/surfaces.cpp:50"
+      ]
+    },
+    "markers.map_tooltip_text": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/dev31-markers-map-text.json:82"
+      ]
+    },
+    "markers.nameplates": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:45",
+        "native/services/markers/surfaces.cpp:49"
+      ]
+    },
+    "markers.personal_pins": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/client.d/personal-map-pins.json:161"
+      ]
+    },
+    "markers.send": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:46",
+        "native/services/markers/server.cpp:324"
+      ]
+    },
+    "markers.text_styles": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/services/markers/surfaces.cpp:48",
+        "managed/services/Kiln.Markers/Capabilities.cs:25"
+      ]
+    },
+    "markers.world": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.markers",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "native/core/abi/services/kiln_markers.h:44",
+        "native/services/markers/surfaces.cpp:47"
+      ]
+    },
+    "net.client_guard": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 3,
+      "confidence": "guess",
+      "note": "not traced yet: class 3 (write) is the default",
+      "evidence": [
+        "sigdb/symbols/server.d/net.json:143",
+        "sigdb/symbols/client.d/net.json:259"
+      ]
+    }
+  }
+}

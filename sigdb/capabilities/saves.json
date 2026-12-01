@@ -1,0 +1,273 @@
+{
+  "format": 1,
+  "area": "saves",
+  "capabilities": {
+    "kiln.saves": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.saves",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "saves.load",
+          "saves.reasons",
+          "saves.request",
+          "saves.write"
+        ],
+        "symbols": [
+          "WaitWorldJobs"
+        ],
+        "literals": [
+          "native/services/saves/saves.cpp:176 world file header: magic SV2C, GUID +0x0C, revision +0x1C, UTC seconds +0x20 (read from disk)",
+          "native/services/saves/saves.cpp:590 save slot read at saves/inst.slot_valid - 2"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "saves/RequestServerSave",
+          "mode": "steer",
+          "at": "native/services/saves/saves.cpp:1081"
+        },
+        {
+          "symbol": "saves/Save2WriteWorld",
+          "mode": "steer",
+          "at": "native/services/saves/saves.cpp:1078"
+        },
+        {
+          "symbol": "saves/LoadSavegameStep",
+          "mode": "observe",
+          "at": "native/services/saves/saves.cpp:1079"
+        }
+      ],
+      "writes": [
+        {
+          "what": "asks the game to save the world now (Saves.Request / backup): calls RequestServerSave on the tick thread when the save system reads idle and running",
+          "via": [
+            "saves/RequestServerSave"
+          ],
+          "constants": [
+            "saves/inst.save_sys",
+            "saves/ss.state",
+            "saves/ss.flags"
+          ],
+          "literals": [
+            "native/services/saves/saves.cpp:785 save system state 0 = idle, flags bit 4 = world running, bit 1 = save pending"
+          ],
+          "at": "native/services/saves/saves.cpp:792"
+        },
+        {
+          "what": "inside the game's own save request: runs WaitWorldJobs and the managed save handlers synchronously before the game takes its snapshot",
+          "via": [
+            "saves/RequestServerSave",
+            "WaitWorldJobs"
+          ],
+          "constants": [
+            "saves/inst.save_sys",
+            "saves/ss.state"
+          ],
+          "literals": [
+            "native/services/saves/saves.cpp:441 request accepted = ss.state 0 before and 1 after the original"
+          ],
+          "at": "native/services/saves/saves.cpp:488"
+        },
+        {
+          "what": "holds the game's Save2Thread (up to 6 s) before the world file write until Kiln.Saves' staging is on disk",
+          "via": [
+            "saves/Save2WriteWorld"
+          ],
+          "at": "native/services/saves/saves.cpp:495"
+        },
+        {
+          "what": "a staged restore replaces the dedicated server's world files on disk before the game's entry point (refused on a client)",
+          "at": "native/services/saves/saves.cpp:664"
+        }
+      ],
+      "api": [
+        "Saves.Request",
+        "Saves.Backup",
+        "Saves.RestoreOnNextStart",
+        "Saves.Status",
+        "Saves.SnapshotStagingAvailable"
+      ],
+      "evidence": [
+        "native/services/saves/saves.cpp:1056-1095",
+        "native/services/saves/saves.cpp:430-490",
+        "native/services/saves/saves.cpp:492-499",
+        "native/services/saves/saves.cpp:780-800",
+        "native/services/saves/saves.cpp:664-700"
+      ],
+      "confidence": "checked",
+      "note": "The RequestServerSave and Save2WriteWorld detours keep their arguments and results but change timing/control flow (an added WaitWorldJobs call and mod handlers inside the request; a bounded wait before the world write), so they are counted as steer."
+    },
+    "saves.instance_data.carried": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Saves",
+      "class": 1,
+      "game": false,
+      "evidence": [
+        "managed/services/Kiln.Saves/InstanceCapabilities.cs:103-112",
+        "managed/services/Kiln.Saves/InstanceData.cs:118-121"
+      ],
+      "confidence": "checked",
+      "note": "Always unavailable by policy (CapabilityReason.Policy); it reads and writes nothing of the game."
+    },
+    "saves.load": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.saves",
+      "class": 2,
+      "inputs": {
+        "literals": [
+          "native/services/saves/saves.cpp:590 save slot read at saves/inst.slot_valid - 2"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "saves/LoadSavegameStep",
+          "mode": "observe",
+          "at": "native/services/saves/saves.cpp:1079"
+        }
+      ],
+      "api": [
+        "Saves.WorldId",
+        "Saves.WorldDataReady"
+      ],
+      "evidence": [
+        "native/services/saves/saves.cpp:1060-1061",
+        "native/services/saves/saves.cpp:582-634"
+      ],
+      "confidence": "checked"
+    },
+    "saves.player_storage": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Saves",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.saves",
+          "kiln.items.storage",
+          "items.storage.persist"
+        ]
+      },
+      "writes": [
+        {
+          "what": "gives a joining player's saved storage pairs back into the game through kiln.items.storage's Restore (the native side writes the inventories)",
+          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:311"
+        }
+      ],
+      "api": [
+        "Saves.PlayerStoragePersistenceFailure"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Saves/PlayerStorageStore.cs:55-66",
+        "managed/services/Kiln.Saves/PlayerStorageNative.cs:23-41",
+        "managed/services/Kiln.Saves/PlayerStorageNative.cs:311"
+      ],
+      "confidence": "checked",
+      "note": "Its own code has no layouts; the write's layouts are kiln.items.storage's (items.storage.persist)."
+    },
+    "saves.reasons": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.saves",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "saves.request"
+        ]
+      },
+      "api": [
+        "SaveReason",
+        "Saves.Status"
+      ],
+      "evidence": [
+        "native/services/saves/saves.cpp:1066-1070",
+        "native/services/saves/saves.cpp:419-428"
+      ],
+      "confidence": "checked",
+      "note": "Compares the request hook's return address with RetAutosave/RetShutdown/RetPlayerLeave; a shutdown reason only shortens Kiln's own waits."
+    },
+    "saves.request": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.saves",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "saves/RequestServerSave",
+          "mode": "steer",
+          "at": "native/services/saves/saves.cpp:1081"
+        }
+      ],
+      "writes": [
+        {
+          "what": "calls the game's RequestServerSave (Saves.Request, backups) once the save system reads idle and the world running",
+          "via": [
+            "saves/RequestServerSave"
+          ],
+          "constants": [
+            "saves/inst.save_sys",
+            "saves/ss.state",
+            "saves/ss.flags"
+          ],
+          "literals": [
+            "native/services/saves/saves.cpp:785 save system state 0 = idle, flags bit 4 = world running, bit 1 = save pending"
+          ],
+          "at": "native/services/saves/saves.cpp:792"
+        }
+      ],
+      "api": [
+        "Saves.Request",
+        "Saves.Backup"
+      ],
+      "evidence": [
+        "native/services/saves/saves.cpp:1062-1065",
+        "native/services/saves/saves.cpp:430-490",
+        "native/services/saves/saves.cpp:780-800"
+      ],
+      "confidence": "checked",
+      "note": "saves/inst.save_block and saves/inst.last_request are required by the binder but never read."
+    },
+    "saves.write": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.saves",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "saves/Save2WriteWorld",
+          "mode": "steer",
+          "at": "native/services/saves/saves.cpp:1078"
+        }
+      ],
+      "api": [
+        "Saves.Status",
+        "Saves.SnapshotStagingAvailable"
+      ],
+      "evidence": [
+        "native/services/saves/saves.cpp:1057-1059",
+        "native/services/saves/saves.cpp:492-575"
+      ],
+      "confidence": "checked",
+      "note": "The detour writes nothing of the game; it is steer because it holds the game's Save2Thread (stage barrier, up to 6 s) before the original runs. The s2 fields are only read."
+    }
+  }
+}
