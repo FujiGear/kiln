@@ -4860,7 +4860,7 @@
       "admin": "Kiln.Admin's token and address",
       "mods": "What's inside your mods (only file and folder names, sizes and dates are listed, plus ShroudForge manifest IDs and versions in findings)",
       "steam": "Steam's own files",
-      "mod-data": "Mods' saved data and settings (only each mod's own log files are collected)"
+      "mod-data": "Mods' saved data and settings, Kiln's server keys and ban list, and the web panels' sign-in files (only the log files of the mods that are on are collected)"
     }
   },
   "supportReport": {

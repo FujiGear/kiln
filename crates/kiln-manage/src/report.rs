@@ -1625,15 +1625,14 @@ pub fn build(input: &ReportInput) -> Report {
             }
         }
     }
-    // (0.2.0-dev.32.3) the enabled mods' own logs in their data folders: planned now, so that the players they name are
+    // (0.2.0-dev.32.3) the enabled mods' own logs in their data folders: read now, so that the players they name are
     // known before any file is redacted (kiln/profile.json is read again, with its errors, in the profile section)
     let mod_logs = game_dir.as_deref().map(|g| {
-        mod_data_logs(g, install.as_ref(), crate::profile::read_game_profile(g).ok().flatten().as_ref())
+        let launcher = dirs.as_ref().map(|d| d.root.as_path());
+        mod_data_logs(g, install.as_ref(), launcher, crate::profile::read_game_profile(g).ok().flatten().as_ref())
     }).unwrap_or_default();
-    for (_, p, max) in &mod_logs.files {
-        if let Ok(Some((t, _))) = tail(p, *max) {
-            red.add_players_from(&t);
-        }
+    for (_, text, _, _) in &mod_logs.files {
+        red.add_players_from(text);
     }
     let mut cx = Ctx { game: game_dir.as_deref(), red: &red, exclude: &input.exclude, files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(),
         findings: Vec::new() };
@@ -2351,8 +2350,9 @@ pub fn build(input: &ReportInput) -> Report {
     for (name, why) in &mod_logs.skipped {
         cx.err(name, why);
     }
-    for (name, p, max) in &mod_logs.files {
-        cx.add_tail_at(name, p, *max);
+    for (name, text, cut, max) in &mod_logs.files {
+        let note = cut.then(|| format!("... (older lines left out: the last {} only)", crate::util::human_size(*max)));
+        cx.add_text(name, text, note.as_deref());
     }
     // listings: names, sizes and times only
     let skip_none = |_: &str| false;
@@ -2551,17 +2551,129 @@ fn greeneye_logs(cx: &mut Ctx, game: &Path, install: Option<&GameInstall>, dirs:
     }
 }
 
-/// [`mod_data_logs`]' plan: (name in the zip, file, bytes of its tail) and (name in the zip, why it is left out).
+/// [`mod_data_logs`]' result, read once: (name in the zip, the tail's text, older lines cut, bytes asked) and (name in the
+/// zip, why it is left out).
 #[derive(Debug, Default)]
 struct ModDataLogs {
-    files: Vec<(String, PathBuf, u64)>,
+    files: Vec<(String, String, bool, u64)>,
     skipped: Vec<(String, String)>,
 }
 
-/// Folders of the data root that are never a mod's, whatever a profile says: world data, Kiln.Admin's token and endpoint,
-/// Kiln.Network's server keys, Kiln's player bans, and the web panels' accounts and sign-in files (Kilnwarden, Kiln Web
-/// Admin): their logs may hold sign-in codes, so they are left out whole.
-const MOD_DATA_NEVER: [&str; 6] = ["worlds", "kiln-admin", "kiln-network", "kiln-players", "kilnwarden", "kiln-webadmin"];
+/// Folders of the data root that are never a mod's, whatever a profile says: world data, Kiln's characters, Kiln.Admin's
+/// token and endpoint, Kiln.Network's server keys, Kiln's player bans, and the web panels' accounts and sign-in files
+/// (Kilnwarden, Kiln Web Admin): their logs may hold sign-in codes, so they are left out whole. Kiln's own `kiln.*`
+/// folders too ([`mod_data_never`]).
+const MOD_DATA_NEVER: [&str; 7] = ["worlds", "characters", "kiln-admin", "kiln-network", "kiln-players", "kilnwarden", "kiln-webadmin"];
+
+/// True for a folder name of [`MOD_DATA_NEVER`] (or a `kiln.*` one) as Windows and Wine open it: case ignored, trailing dots
+/// and spaces dropped (the id `kiln-admin.` opens kiln-admin/ there).
+fn mod_data_never(name: &str) -> bool {
+    let n = name.trim_end_matches(['.', ' ']);
+    MOD_DATA_NEVER.iter().any(|x| x.eq_ignore_ascii_case(n)) || n.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("kiln."))
+}
+
+/// `root` resolved, when it is a data root Kiln itself makes: `<game>/kiln/data`, Copy mode's
+/// `<game>/kiln/profiles/<pid>/data`, or the launcher's `<launcher data>/profiles/<pid>/data`, by the path the profile
+/// gives or once resolved (a link the player put in its place is followed); Ok(None): such a path, not there (yet). Any
+/// other folder, a path with `..` or a network path (never opened: Windows would sign in to its server): Err.
+fn kiln_data_root(root: &Path, game: &Path, launcher: Option<&Path>) -> std::result::Result<Option<PathBuf>, ()> {
+    use std::path::Component;
+    let text = root.to_string_lossy();
+    if text.starts_with("\\\\") || text.starts_with("//") || root.components().any(|c| c == Component::ParentDir) {
+        return Err(());
+    }
+    // `p` below `base` as `data` (only under kiln/) or `profiles/<pid>/data`
+    let shaped = |p: &Path, base: &Path, kiln: bool| -> bool {
+        let Ok(rest) = p.strip_prefix(base) else { return false };
+        let parts: Vec<String> = rest.components().map(|c| match c {
+            Component::Normal(n) => n.to_string_lossy().to_ascii_lowercase(),
+            _ => String::from(".."),
+        }).collect();
+        match parts.as_slice() {
+            [d] => kiln && d == "data",
+            [profiles, pid, d] => profiles == "profiles" && pid != ".." && d == "data",
+            _ => false,
+        }
+    };
+    let kiln = game.join(crate::paths::game::KILN);
+    let by_name = shaped(root, &kiln, true) || launcher.is_some_and(|l| shaped(root, l, false));
+    let Ok(real) = root.canonicalize() else {
+        return if by_name { Ok(None) } else { Err(()) };
+    };
+    let resolved = kiln.canonicalize().is_ok_and(|k| shaped(&real, &k, true))
+        || launcher.and_then(|l| l.canonicalize().ok()).is_some_and(|l| shaped(&real, &l, false));
+    if by_name || resolved { Ok(Some(real)) } else { Err(()) }
+}
+
+/// How many names a file has (hard links), from its open handle.
+#[cfg(unix)]
+fn link_count(_: &std::fs::File, m: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(m.nlink())
+}
+
+#[cfg(windows)]
+fn link_count(f: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    // SAFETY: a valid open handle and a zeroed out-struct of the right type.
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        (GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) != 0).then_some(u64::from(info.nNumberOfLinks))
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn link_count(_: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
+/// The last `max` bytes of a mod's own log (from a line start), CR removed: (text, older lines cut). One handle, opened
+/// without following a link (Unix O_NOFOLLOW; Windows: the reparse point itself, which is then refused), and read only
+/// when it is a plain file with one name: a hard link to a file elsewhere (a token in kiln-admin/) is refused as a link
+/// is. At most `max` bytes are read however large the file is or grows meanwhile.
+fn mod_log_tail(path: &Path, max: u64) -> std::result::Result<(String, bool), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const LINK: &str = "a link, not followed";
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let mut f = o.open(path).map_err(|e| {
+        #[cfg(unix)]
+        {
+            if e.raw_os_error() == Some(libc::ELOOP) {
+                return LINK.to_string();
+            }
+        }
+        e.to_string()
+    })?;
+    let m = f.metadata().map_err(|e| e.to_string())?;
+    if crate::quick::import_is_link(&m) {
+        return Err(LINK.into());
+    }
+    if !m.is_file() {
+        return Err("not a file".into());
+    }
+    if link_count(&f, &m) != Some(1) {
+        return Err("the file has more than one name (a hard link), not read".into());
+    }
+    let start = m.len().saturating_sub(max);
+    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.take(max).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    // begin at the first full line (unless the tail has no line break at all)
+    let from = if start > 0 { buf.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1) } else { 0 };
+    Ok((String::from_utf8_lossy(&buf[from..]).replace('\r', ""), start > 0))
+}
 
 /// The data root mods write to (`Context.DataDirectory` = `<root>/<id>`): the profile's `dataDir` (a game-side path,
 /// relative to `<game>/kiln/` or absolute: Copy mode's `profiles/<pid>/data`, or the launcher's `<data>/profiles/<pid>/data`),
@@ -2584,33 +2696,49 @@ fn mod_data_root(game: &Path, install: Option<&GameInstall>, profile: &ProfileFi
 /// (0.2.0-dev.32.3) Each enabled Kiln and native mod's own logs in its data folder (Kiln Auto Loot's kiln-auto-loot.log, HTR's
 /// barrel case of 11-30): the `*.log` files directly in `<data root>/<id>/` ([`mod_data_root`]), newest first, then each
 /// one's rotated `*.log.old` while [`MOD_DATA_TOTAL`] has room; at most [`MOD_DATA_FILES_PER_MOD`] files of
-/// [`MOD_DATA_FOLDERS`] mods, each a tail of [`MOD_DATA_LOG_MAX`] (`.log.old`: [`MOD_DATA_OLD_MAX`]). Never a subfolder
-/// (worlds/, a mod's own data), never another file (settings, saved data), never [`MOD_DATA_NEVER`]'s folders, never
-/// through a link (neither the mod's folder nor the file; a link is named in the report's errors), and the folder must lie
-/// directly inside the root once resolved. Zip names `mod-data/<id>/<file>` ([`file_kind`] `mod-data-log`: the player may
-/// leave them out). Planned before the redactor is made, so the players these logs name are replaced in every file.
-fn mod_data_logs(game: &Path, install: Option<&GameInstall>, profile: Option<&ProfileFile>) -> ModDataLogs {
+/// [`MOD_DATA_FOLDERS`] mods, each a tail of [`MOD_DATA_LOG_MAX`] (`.log.old`: [`MOD_DATA_OLD_MAX`]), the budget counted in
+/// bytes read. Never a subfolder (worlds/, a mod's own data), never another file (settings, saved data), never
+/// [`MOD_DATA_NEVER`]'s folders (as Windows opens names: [`mod_data_never`]), never a data root Kiln does not make
+/// ([`kiln_data_root`]), never through a link or a hard link (neither the mod's folder nor the file, [`mod_log_tail`]; named in
+/// the report's errors), and the folder must lie directly inside the resolved root under the id's own name. Zip names
+/// `mod-data/<id>/<file>` ([`file_kind`] `mod-data-log`: the player may leave them out). Read once, before the redactor is
+/// made, so the players these logs name are replaced in every file.
+fn mod_data_logs(game: &Path, install: Option<&GameInstall>, launcher: Option<&Path>, profile: Option<&ProfileFile>) -> ModDataLogs {
     let mut out = ModDataLogs::default();
     let Some(p) = profile else { return out };
     let Some(root) = mod_data_root(game, install, p) else { return out };
-    let Ok(real_root) = root.canonicalize() else { return out };
-    let is_link = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| crate::quick::import_is_link(&m));
+    let real_root = match kiln_data_root(&root, game, launcher) {
+        Ok(Some(r)) => r,
+        Ok(None) => return out, // not made yet: no mod wrote anything there
+        Err(()) => {
+            out.skipped.push(("mod-data".into(), "the profile's data folder (dataDir) is none of Kiln's data folders: its mods' logs are not read".into()));
+            return out;
+        }
+    };
     let mut ids: Vec<&str> = Vec::new();
     for m in p.mods.kiln.iter().chain(&p.mods.native).filter(|m| m.enabled) {
         let id = m.id.as_str();
-        if crate::manifest::is_mod_id(id) && !id.ends_with('\n') && !MOD_DATA_NEVER.contains(&id) && !id.starts_with("kiln.") && !ids.contains(&id) {
+        if crate::manifest::is_mod_id(id) && !id.ends_with('\n') && !mod_data_never(id) && !ids.contains(&id) {
             ids.push(id);
         }
     }
     let ends = |n: &str, s: &str| n.len() > s.len() && n.is_char_boundary(n.len() - s.len()) && n[n.len() - s.len()..].eq_ignore_ascii_case(s);
-    type Row = (SystemTime, String, PathBuf, u64);
+    type Row = (SystemTime, String, PathBuf);
     // per mod folder: current logs and rotated logs, each newest first
     let mut found: Vec<(Vec<Row>, Vec<Row>)> = Vec::new();
     for id in ids {
-        let dir = root.join(id);
-        if !dir.is_dir() { continue; }
-        if is_link(&dir) || !dir.canonicalize().is_ok_and(|d| d.parent() == Some(real_root.as_path())) {
-            out.skipped.push((format!("mod-data/{id}"), "its data folder is a link or lies outside the data folder: not followed".into()));
+        let dir = real_root.join(id);
+        let link = match std::fs::symlink_metadata(&dir) {
+            Ok(m) if crate::quick::import_is_link(&m) => true,
+            Ok(m) if m.is_dir() => false,
+            _ => continue,
+        };
+        // itself (not a link), directly in the root, under its own name once resolved (Windows opens `x.` as `x`, any case)
+        let own = !link
+            && dir.canonicalize().is_ok_and(|d| d.parent() == Some(real_root.as_path())
+                && d.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(id) && !mod_data_never(&n.to_string_lossy())));
+        if !own {
+            out.skipped.push((format!("mod-data/{id}"), "its data folder is a link or not the mod's own folder in the data folder: not followed".into()));
             continue;
         }
         let (mut logs, mut old): (Vec<Row>, Vec<Row>) = (Vec::new(), Vec::new());
@@ -2626,7 +2754,7 @@ fn mod_data_logs(game: &Path, install: Option<&GameInstall>, profile: Option<&Pr
                 continue;
             }
             if !m.is_file() { continue; }
-            let row = (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), zip, e.path(), m.len());
+            let row = (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), zip, e.path());
             if rotated { old.push(row) } else { logs.push(row) }
         }
         if logs.is_empty() && old.is_empty() { continue; }
@@ -2639,18 +2767,25 @@ fn mod_data_logs(game: &Path, install: Option<&GameInstall>, profile: Option<&Pr
         }
         found.push((logs, old));
     }
-    // every mod's current logs first, then the rotated ones while the budget lasts
+    // every mod's current logs first, then the rotated ones while the budget lasts (bytes as read, not as listed: a log
+    // may grow between the two)
     let mut budget = MOD_DATA_TOTAL;
     let mut taken: Vec<usize> = vec![0; found.len()];
     for rotated in [false, true] {
         for (i, (logs, old)) in found.iter().enumerate() {
             let (list, cap) = if rotated { (old, MOD_DATA_OLD_MAX) } else { (logs, MOD_DATA_LOG_MAX) };
-            for (_, zip, path, len) in list {
+            for (_, zip, path) in list {
                 if taken[i] == MOD_DATA_FILES_PER_MOD || budget == 0 { break; }
+                if out.files.iter().any(|f| f.0 == *zip) { continue; } // two names that read the same once made safe
                 let max = cap.min(budget);
-                budget -= (*len).min(max);
-                taken[i] += 1;
-                out.files.push((zip.clone(), path.clone(), max));
+                match mod_log_tail(path, max) {
+                    Ok((text, cut)) => {
+                        budget = budget.saturating_sub(text.len() as u64);
+                        taken[i] += 1;
+                        out.files.push((zip.clone(), text, cut, max));
+                    }
+                    Err(why) => out.skipped.push((zip.clone(), format!("could not read: {why}"))),
+                }
             }
         }
     }
@@ -3252,8 +3387,8 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
 
 /// What a report never holds, one by one (id, the words in [`LEFT_OUT`]): "What's in this report" lists them.
 pub const NEVER_COLLECTED: [(&str, &str); 6] = [
-    ("saves", "your saves and world data (the game's savegame folder, kiln/data/worlds/)"),
-    ("mod-data", "mods' saved data and settings in kiln/data/ (only their own log files, *.log in kiln/data/<mod>/, are collected)"),
+    ("saves", "your saves and world data (the game's savegame folder, kiln/data/worlds/, kiln/data/characters/)"),
+    ("mod-data", "mods' saved data and settings in kiln/data/ or the profile's own data folder (only enabled Kiln and native mods' own log files are collected: *.log and *.log.old directly in kiln/data/<mod>/), and every file of Kiln's own folders and the web panels' folders there (server keys, tokens, bans, sign-in files)"),
     ("settings", "mod settings and Kiln's config folder (kiln/config/, the profile's config folder): they may hold server passwords and tokens"),
     ("admin", "Kiln.Admin's files (kiln/data/kiln-admin/: the admin token and endpoint)"),
     ("mods", "the contents of your mods (only folder and file names, sizes and times are listed, plus ShroudForge manifest ids and versions in findings)"),
@@ -3262,8 +3397,8 @@ pub const NEVER_COLLECTED: [(&str, &str); 6] = [
 
 /// What a report never holds (summary.txt's last section).
 pub const LEFT_OUT: &str = "Never collected:
-- your saves and world data (the game's savegame folder, kiln/data/worlds/);
-- mods' saved data and settings in kiln/data/ (only their own log files, *.log in kiln/data/<mod>/, are collected);
+- your saves and world data (the game's savegame folder, kiln/data/worlds/, kiln/data/characters/);
+- mods' saved data and settings in kiln/data/ or the profile's own data folder (only enabled Kiln and native mods' own log files are collected: *.log and *.log.old directly in kiln/data/<mod>/), and every file of Kiln's own folders and the web panels' folders there (server keys, tokens, bans, sign-in files);
 - mod settings and Kiln's config folder (kiln/config/, the profile's config folder): they may hold server passwords and tokens;
 - Kiln.Admin's files (kiln/data/kiln-admin/: the admin token and endpoint);
 - the contents of your mods (only folder and file names, sizes and times are listed, plus ShroudForge manifest ids and versions in findings);
