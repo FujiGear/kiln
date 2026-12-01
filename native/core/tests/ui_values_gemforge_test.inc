@@ -9,10 +9,17 @@ GemFixture* gem_fixture = nullptr;
 int gem_catalog_mode = 1;
 uint8_t gem_weapon_category = 2;
 std::set<uint32_t> gem_unknown, gem_no_catalog; // per item: not in the catalog / the lookup fails
+// The play data, model and selection offsets the forge copy reads: client 26430625's by default. All of them are the
+// build's sigdb constants (captures, or pins of a pattern the feature needs), none is compiled into the copy.
+struct GemLayout {
+    int64_t local = 0x18, models = 0x3060, models_count = 0x3068, stride = 0x8f70, sockets = 0x6b40,
+            socket_count = 0x6b48, selected = 0x10, weapon = 0x18;
+};
 struct GemFixture {
-    std::vector<uint8_t> play = std::vector<uint8_t>(0x3100), models = std::vector<uint8_t>(0x8f70 * 2);
+    GemLayout L;
+    std::vector<uint8_t> play, models;
     std::vector<uint8_t> rows = std::vector<uint8_t>(0x48 * 2), sockets = std::vector<uint8_t>(0x48);
-    uint8_t selector[0x60]{};
+    uint8_t selector[0x80]{};
     GemHeader header{};
     GemGrid grid = nullptr;
     KilnMidFn end = nullptr;
@@ -24,7 +31,9 @@ struct GemFixture {
     KilnResult during_result = KILN_ERR_INTERNAL;
     uint8_t role = 0;
     int original_calls = 0;
-    GemFixture() {
+    explicit GemFixture(GemLayout layout = {})
+        : L(layout), play(static_cast<size_t>(layout.models_count + 0x100)),
+          models(static_cast<size_t>(layout.stride * 2)) {
         prime_slots();
         gem_fixture = this;
         fake::rows.insert("ui.gemforge.inspect");
@@ -35,26 +44,29 @@ struct GemFixture {
              "ui/GemForgeWeaponsCall", "ui/GemForgeSwitch", "ui/GemForgeLowerBoundary",
              "ui/GemForgeEnd", "ui/PlayStateUi"}) fake::symbols[n] = 0x140000001ull;
         const std::map<std::string, int64_t> fields = {
-            {"ui/state.ui_state", 0xc}, {"ui/play.hud_screen", 0x1cd8}, {"ui/play.localEntity", 0x18},
-            {"ui/gemforge.mode", 0}, {"ui/gemforge.selected", 0x10}, {"ui/gemforge.weapon", 0x18},
-            {"ui/gemforge.sockets", 0x6b40}, {"ui/gemforge.socketCount", 0x6b48},
+            {"ui/state.ui_state", 0xc}, {"ui/play.hud_screen", 0x1cd8}, {"ui/play.localEntity", L.local},
+            {"ui/play.models", L.models}, {"ui/play.modelsCount", L.models_count}, {"ui/model.stride", L.stride},
+            {"ui/gemforge.mode", 0}, {"ui/gemforge.selected", L.selected}, {"ui/gemforge.weapon", L.weapon},
+            {"ui/gemforge.sockets", L.sockets}, {"ui/gemforge.socketCount", L.socket_count},
             {"ui/gemforge.arrayData", 0}, {"ui/gemforge.arrayCount", 8}, {"ui/gemforge.arrayCapacity", 16}};
         for (auto& [n, v] : fields) fake::constants[n] = v;
+        const auto at = [](int64_t v) { return static_cast<size_t>(v); };
         put(g_mem.state, 0xc, uint8_t{7});
         put(g_mem.state, 0x38, addr(play.data()));
-        put(play.data(), 0x18, uint32_t{77});
+        if (L.local != 0x18) put(play.data(), 0x18, uint32_t{12345});  // 26430625's place holds something else now
+        put(play.data(), at(L.local), uint32_t{77});
         put(play.data(), 0x1cd8, uint8_t{45});
-        put(play.data(), 0x3060, addr(models.data()));
-        put(play.data(), 0x3068, uint64_t{2});
+        put(play.data(), at(L.models), addr(models.data()));
+        put(play.data(), at(L.models_count), uint64_t{2});
         put(models.data(), 0, uint32_t{99}); // other owners never supply socket views
-        put(models.data(), 0x8f70, uint32_t{77});
-        put(models.data(), 0x8f70 + 0x6b40, addr(sockets.data()));
-        put(models.data(), 0x8f70 + 0x6b48, uint64_t{1});
+        put(models.data(), at(L.stride), uint32_t{77});
+        put(models.data(), at(L.stride + L.sockets), addr(sockets.data()));
+        put(models.data(), at(L.stride + L.socket_count), uint64_t{1});
         fill_view_bytes(rows.data(), 0x5000, 2, 220, 1, 700, 0, 0);
         fill_view_bytes(rows.data() + 0x48, 0x5001, 3, 110, 5, 901, 0, 0);
         fill_view_bytes(sockets.data(), 700, 0, 111, 1, 800, 0, 0);
-        put(selector, 0x10, uint32_t{0x5000}); selector[0x14] = 2;
-        std::memcpy(selector + 0x18, rows.data(), 0x48);
+        put(selector, at(L.selected), uint32_t{0x5000}); selector[L.selected + 4] = 2;
+        std::memcpy(selector + L.weapon, rows.data(), 0x48);
         header = {addr(rows.data()), 2, 2, 0};
         fake::screen.hud_screen = 45; fake::screen.available = 1;
         env().gemforge_abi = +[] { return true; };
@@ -79,8 +91,8 @@ struct GemFixture {
                     ++gem_fixture->original_calls;
                     if (gem_fixture->change) ++gem_fixture->selector[0];
                     if (weapons && gem_fixture->change_weapons) {
-                        put(gem_fixture->selector, 0x10, uint32_t{0x5001});
-                        gem_fixture->selector[0x14] = 3;
+                        put(gem_fixture->selector, static_cast<size_t>(gem_fixture->L.selected), uint32_t{0x5001});
+                        gem_fixture->selector[gem_fixture->L.selected + 4] = 3;
                     }
                 });
             }
@@ -120,6 +132,20 @@ void gemforge_tests() {
     static_assert(offsetof(KilnUiValuesApi, copy_gemforge_candidates) == 88);
     static_assert(sizeof(KilnUiGemForgeCandidate) == 376);
     static_assert(sizeof(KilnUiGemForgeFrame) == 200);
+    // Client 27054636 keeps the iterated entity at play + 0x20 (0x18 on 26430625), and a later build may move any of
+    // these: the copy follows the build's constants (here also every other place moved), never a compiled table.
+    for (const GemLayout& moved : {GemLayout{0x20}, GemLayout{0x20, 0x3070, 0x3078, 0x8f80, 0x6b50, 0x6b58, 0x20, 0x28}}) {
+        GemFixture f(moved); KilnUiGemForgeFrame m{}; KilnUiGemForgeCandidate rows[2]{};
+        f.read(m); f.arm();
+        CHECK(f.grid && f.frame, "gemforge: installs on a build whose layout moved (local +0x%llx, selected +0x%llx)",
+              static_cast<unsigned long long>(moved.local), static_cast<unsigned long long>(moved.selected));
+        if (!f.grid || !f.frame) continue;
+        f.frame(nullptr, nullptr);
+        CHECK(f.read(m, rows, 2) == KILN_OK && m.ok && m.count == 2 && m.local_player == 77 && rows[0].has_weapon_carrier &&
+              rows[0].displayed_gem.item == 111 && rows[1].displayed_gem.item == 110 && m.has_selected_row &&
+              m.selected_page == 0x5000 && m.selected_index == 2 && m.selected_weapon.item == 220 && fake::rows_off.empty(),
+              "gemforge: the moved layout's rows, local model and selection are read where the build has them");
+    }
     {
         GemFixture f; KilnUiGemForgeFrame m{}; KilnUiGemForgeCandidate rows[2]{};
         CHECK(f.read(m) == KILN_OK && !m.ok, "gemforge: first read installs and returns no frame");
@@ -231,7 +257,7 @@ void gemforge_tests() {
         GemFixture f; KilnUiGemForgeFrame m{};
         if (gate == 0) fake::layout_supported = false;
         if (gate == 1) fake::symbols.erase("ui/GemForgeSourceRet");
-        if (gate == 2) fake::constants["ui/gemforge.weapon"] = 0x20;
+        if (gate == 2) fake::constants["ui/gemforge.weapon"] = 0x14;  // overlapping the selected InventorySlotId: no layout
         if (gate == 3) env().gemforge_abi = +[] { return false; };
         if (gate == 4) fake::rows.erase("ui.screens");
         CHECK(f.read(m) == KILN_ERR_UNAVAILABLE && fake::raws.empty(),

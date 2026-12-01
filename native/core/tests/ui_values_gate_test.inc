@@ -11,6 +11,8 @@ static void gate_noted_tests() {
     fake::reset(); prime_bars();
     fake::rows.insert("ui.slots.tint");
     fake::symbols["ui/SlotAppearance"] = 0x140d1a430;
+    fake::constants["ui/slot.tint"] = 0x48;
+    fake::constants["ui/slot.appearanceEnd"] = 0x8c;
     set_installer(kListTints, &install_tints);
     g_gate_calls.clear();
     env().gate_noted = &gate_recorder;

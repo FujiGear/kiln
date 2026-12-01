@@ -6,7 +6,8 @@ the service), or held in the build's record with the reason players read; these 
 
 A fixed sigdb value is one number for every build: it stays only where a capture of the build checks it (the resolver
 fails the constant when the capture differs) or where the code holds it with nothing to capture (an offset 0, a stride
-that exists only as an addressing mode's scale) and a probe the feature needs pins that very code (PINNED).
+that exists only as an addressing mode's scale) and a probe the feature needs pins that very code (PINNED: any one of
+the listed probes, each holding that code in its pattern on every build it matches).
 
     python3 -I -m unittest tools/sigport/tests/test_client_checked_values.py
     KILN_CHECKED_CLIENT_EXE=<read-only copy of enshrouded.exe 27054636> python3 -I -m unittest ...   (also resolves it)
@@ -35,30 +36,58 @@ FEATURES = (
     "npcspeech.close", "npcspeech.topics", "npcspeech.voice", "audio.narration", "content.recipe_menu",
     "markers.client_map", "models.chain2.readers", "models.cloth.readers", "net.host", "settings.world_save",
     "stations.client_view",
+    # 0.2.0-dev.32.7 (gc6-uivalues): the rest of the kiln.ui.values family, whose code gate (ui_values_service.cpp
+    # layout_supported) qualified client 26430625 alone until then
+    "ui.values.hud", "ui.chest.buttons", "ui.hud.lines", "ui.hud.banner", "map.view", "map.view.clip",
+    "ui.values.detail", "ui.values.held",
 )
 # Fixed in parallel work on the same files, not by this test's change set: npcspeech.bubble / npcspeech.voice (their
 # constants are npcspeech.json's, whose NpcBubble entry the 0.2.0-dev.32.6 hotfix re-ports), npcspeech.close (its talk
 # close is also refused in code on an unmeasured build) and settings.world_save (settings.json's loaded-state range, the
 # same hotfix). Their values were checked statically on 27054636 (out/game-update-27054636/gc-sweep FINDINGS D).
 ELSEWHERE = {"npcspeech.bubble", "npcspeech.voice", "npcspeech.close", "settings.world_save"}
-# constant -> the probe whose pattern holds the code that fixes it (no displacement or immediate to capture)
+# constant -> the probes whose patterns hold the code that fixes it (the feature must need one of them)
 PINNED = {
     # 40: lea rax, [rdx + rdx*4]; lea r12, [rax*8], the only place the game's menu reader holds a subcategory's size
-    "content/ui.menu_sub_stride": "@content/CraftMenu.layout",
+    "content/ui.menu_sub_stride": ("@content/CraftMenu.layout",),
     # 0xa0: the append's index*5 << 5 (lea rcx, [rax + rax*4]; shl rcx, 5)
-    "markers/entry.size": "@markers/EntryStride",
+    "markers/entry.size": ("@markers/EntryStride",),
     # 12: the channel whose mode byte the channel table sets at +0x19 (2 * 12 + 1); the mode itself is captured there
-    "net/channel": "@net.channel_modes",
+    "net/channel": ("@net.channel_modes",),
     # 15: r15 holds the GameServer across the SyncSockets call (mov r15, rcx before it)
-    "net/after_sync.gs_register": "net/SyncReturn",
+    "net/after_sync.gs_register": ("net/SyncReturn",),
     # 32: the machine table index scaling (and r8d, 0x7f; shl r8, 5)
-    "net/machine.stride": "@net.machine_lookup",
+    "net/machine.stride": ("@net.machine_lookup",),
     # 0: mov ebx, [rsi], SayLine's read of the shown entry's line id
-    "npcdialog/entry.line": "@npcdialog/SayLine.fields",
+    "npcdialog/entry.line": ("@npcdialog/SayLine.fields",),
     # 0x28c: lea rdx, [rsi + 0x8c]; movzx edi, byte [rdx + 0x200], BuildTopics' copy of an option's voice-over count
-    "npcdialog/entry.vo_n": "@npcdialog/BuildTopics.fields",
+    "npcdialog/entry.vo_n": ("@npcdialog/BuildTopics.fields",),
     # 0: mov r8, [rdi], the station HUD's read of G38UiPlayData's clock (the screen's: mov r8, [rsi])
-    "stations/play.clock": "@stations/client.HudRemaining",
+    "stations/play.clock": ("@stations/client.HudRemaining",),
+    # 0: the InventorySlotId stored as one qword (page in its low dword) and compared as such (cmp eax, [rdx])
+    "ui/view.inventoryPage": ("@ui/ViewFill.fields",),
+    # 4: the slot byte of that qword (shr rcx, 0x20; cmp cl, [rdx + 4])
+    "ui/view.slotIndex": ("@ui/ViewFill.fields",),
+    # 0x48: the appended view's address, index*9 scaled by 8 (lea rcx, [rax + rax*8]; lea r, [rax + rcx*8])
+    "ui/view.stride": ("@ui/ViewFill.fields",),
+    # the slot bar: lea rcx, [rbp + 0x20] (the Bar), movss [rbp + 0x20] (+0 fraction), the fuel pair widened to
+    # [rbp + 0x24] (+4 current) and [rbp + 0x28] (+8 max), the label block at [rbp + 0x58] (+0x38); the detail bar:
+    # the Bar at rbp + 0x50 (ui/DetailBarDraw: lea rcx, [rbp + 0x50]; its label block at [rbp + 0x88]), the
+    # durability branch's movss [rbp + 0x50] and pair at [rbp + 0x54] / [rbp + 0x58] (@ui/DetailBar.fields)
+    "ui/bar.fraction": ("ui/SlotBarDraw", "@ui/DetailBar.fields"),
+    "ui/bar.current": ("ui/SlotBarDraw", "@ui/DetailBar.fields"),
+    "ui/bar.max": ("ui/SlotBarDraw", "@ui/DetailBar.fields"),
+    "ui/bar.label": ("ui/SlotBarDraw", "ui/DetailBarDraw"),
+    # 0x20: two 16-byte stores into the hidden result, the second at +ui/slot.hoverCandidate
+    "ui/slot.resultBytes": ("ui/ItemSlotResult",),
+    # 0: cmp [rbx], eax, the candidates' test of a model's owner against the play data's entity
+    "ui/model.owner": ("@ui/gemforge.modelFields",),
+    # 0: movzx eax, byte [rdi], the GEMS grid's read of its selection state's mode
+    "ui/gemforge.mode": ("@ui/GemForgeGrid.state",),
+    # 0 / 0x10: the GEMS list header built as data, count, capacity (mov [rbp+0x4eb0], rax; mov [rbp+0x4eb8], r14;
+    # mov qword [rbp+0x4ec0], 0x100); the grid reads data at +0 (mov rax, [r12])
+    "ui/gemforge.arrayData": ("@ui/GemForgeGrid.state", "ui/GemForgeSourceRet"),
+    "ui/gemforge.arrayCapacity": ("ui/GemForgeSourceRet",),
 }
 
 
@@ -101,9 +130,9 @@ class Definitions(unittest.TestCase):
                     captured |= holes_of(self.doc, s)
                 unchecked = []
                 for c in f.get("constants", []):
-                    if "value" not in self.doc["constants"][c] or c in captured:
+                    if "value" not in self.doc["constants"].get(c, {}) or c in captured:  # declared or capture-only
                         continue
-                    if PINNED.get(c) in f.get("symbols", []):
+                    if set(PINNED.get(c, ())) & set(f.get("symbols", [])):
                         continue
                     unchecked.append(c)
                 self.assertEqual(unchecked, [], f"{feat}: fixed values no capture of the build checks")
@@ -112,9 +141,11 @@ class Definitions(unittest.TestCase):
         self.assertLessEqual(ELSEWHERE, set(FEATURES))
 
     def test_pinned_probes_exist(self):
-        for c, probe in PINNED.items():
+        for c, probes in PINNED.items():
             with self.subTest(constant=c):
-                self.assertIn(probe, self.doc["symbols"])
+                self.assertIsInstance(probes, tuple)
+                for probe in probes:
+                    self.assertIn(probe, self.doc["symbols"])
                 self.assertIn("value", self.doc["constants"][c])
 
 
@@ -141,8 +172,9 @@ class Build27054636(unittest.TestCase):
                     self.assertTrue(r["ok"], f"{feat}: {c}")
                     if "captures" in r["source"]:
                         continue
-                    probe = PINNED.get(c)
-                    self.assertTrue(probe and self.syms[probe]["ok"], f"{feat}: {c} = {r['source']}, nothing checks it here")
+                    probes = set(PINNED.get(c, ())) & set(f.get("symbols", []))
+                    self.assertTrue(any(self.syms[p]["ok"] for p in probes),
+                                    f"{feat}: {c} = {r['source']}, nothing checks it here")
 
 
 if __name__ == "__main__":

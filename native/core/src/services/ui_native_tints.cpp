@@ -2,9 +2,11 @@
 // gate: binder localUi (the game's own UI memory kiln.ui.values and its siblings read and draw into on this client:
 // the client-owned kind localUi, schema/registry/localUi.json (mods' providers recorded with their owner, nothing of
 // it reaches another player); DESIGN 8.1 G15)
-// The game's SlotAppearance copies descriptor+0x48's {ABGR, strength} to generated options+0x30.
-// Change only a private descriptor copy before calling on: no borrowed memory, persistent game writes or overlay.
-// Static contract: docs/re/game-ui.md, client 5d9ef2f1; ensure_installed refuses every unmeasured layout.
+// The game's SlotAppearance copies the slot descriptor's {ABGR, strength} pair at +ui/slot.tint to generated options
+// +0x30. Change only a private descriptor copy before calling on: no borrowed memory, persistent game writes or overlay.
+// The copy holds every byte SlotAppearance reads (through its furthest field, a u32 at +ui/slot.appearanceEnd). Both
+// are sigdb captures in SlotAppearance itself (@ui/SlotAppearance.fields), per build: 0x48 / 0x8c on client 26430625,
+// 0x50 / 0x94 on 27054636 (its descriptor has a field more). docs/re/game-ui.md "Native slot backgrounds".
 #include <array>
 #include <cstring>
 #include "ui_values_internal.h"
@@ -14,6 +16,11 @@ namespace {
 using TintOptionsFn = void (*)(void*, void*, void*, void*);
 TintOptionsFn g_tint_next = nullptr;
 ViewLayout g_tint_layout{};
+constexpr size_t kTintCopyMax = 0x100;  // Kiln's copy of the descriptor: the build's extent must fit
+struct TintLayout {
+    size_t colour = 0;  // the {ABGR u32, strength f32} pair
+    size_t bytes = 0;   // what SlotAppearance reads of the descriptor: its furthest u32 + 4
+} g_tint;
 thread_local bool t_tint = false;
 
 uint32_t tint_swap(uint32_t n) {
@@ -21,11 +28,12 @@ uint32_t tint_swap(uint32_t n) {
 }
 
 void hk_tint_options(void* out, void* descriptor, void* state, void* context) {
-    alignas(16) std::array<uint8_t, 0x90> copy{};
+    alignas(16) std::array<uint8_t, kTintCopyMax> copy{};
     uint8_t raw[kViewBytes]{};
     uintptr_t view = 0;
-    if (t_tint || !any(kListTints) || !env().call_tint ||
-        !env().read(copy.data(), reinterpret_cast<uintptr_t>(descriptor), copy.size()) ||
+    const TintLayout l = g_tint;
+    if (t_tint || !any(kListTints) || !env().call_tint || !l.bytes ||
+        !env().read(copy.data(), reinterpret_cast<uintptr_t>(descriptor), l.bytes) ||
         !game_read(reinterpret_cast<uintptr_t>(descriptor), &view) || !env().read(raw, view, sizeof raw)) {
         g_tint_next(out, descriptor, state, context);
         return;
@@ -36,7 +44,7 @@ void hk_tint_options(void* out, void* descriptor, void* state, void* context) {
         complete_slot_view(&v);
         fill_view(raw, g_tint_layout, 0, &v);
         uint32_t game = 0;
-        std::memcpy(&game, copy.data() + 0x48, 4);
+        std::memcpy(&game, copy.data() + l.colour, 4);
         uint32_t rgba = tint_swap(game);
         const auto snapshot = providers(kListTints);
         for (const auto& p : *snapshot) {
@@ -52,7 +60,7 @@ void hk_tint_options(void* out, void* descriptor, void* state, void* context) {
             succeeded(*p);
         }
         game = tint_swap(rgba);
-        std::memcpy(copy.data() + 0x48, &game, 4);
+        std::memcpy(copy.data() + l.colour, &game, 4);
     } catch (...) {
         g_tint_next(out, descriptor, state, context);
         return;
@@ -60,9 +68,28 @@ void hk_tint_options(void* out, void* descriptor, void* state, void* context) {
     g_tint_next(out, copy.data(), state, context);
 }
 
+// The descriptor starts with the view pointer; the colour pair (8 bytes) lies after it and inside what SlotAppearance
+// reads, and all of that fits Kiln's copy. Anything else is refused before the hook goes in.
+bool load_tint_layout(TintLayout* out) {
+    int64_t colour = 0, last = 0;
+    if (!sig_constant("ui/slot.tint", &colour) || !sig_constant("ui/slot.appearanceEnd", &last)) return false;
+    const int64_t bytes = last + 4;
+    if (colour < static_cast<int64_t>(sizeof(uintptr_t)) || last < 0 || colour + 8 > bytes ||
+        bytes > static_cast<int64_t>(kTintCopyMax))
+        return false;
+    out->colour = static_cast<size_t>(colour);
+    out->bytes = static_cast<size_t>(bytes);
+    return true;
+}
+
 bool install_tints(uint32_t) {
     uintptr_t site = 0;
-    if (!load_view_layout(&g_tint_layout) || !sig_symbol("ui/SlotAppearance", &site)) return false;
+    TintLayout l;
+    if (!load_view_layout(&g_tint_layout) || !load_tint_layout(&l) || !sig_symbol("ui/SlotAppearance", &site)) {
+        logf(KILN_LOG_ERROR, "ui.slots.tint: the slot descriptor's colour or extent did not resolve on this build");
+        return false;
+    }
+    g_tint = l;
     load_charge_layout();
     return env().hook_raw(site, "ui.native/SlotAppearance", 0, reinterpret_cast<void*>(&hk_tint_options),
                           reinterpret_cast<void**>(&g_tint_next)) == KILN_OK && g_tint_next;
