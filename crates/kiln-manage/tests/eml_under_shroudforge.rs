@@ -1491,3 +1491,92 @@ fn runtime_eml_environment_note() {
         assert!(rep.warnings.is_empty(), "{rep:?}");
     }
 }
+
+/// HadToRegister's Workshop Speed (support, 2026-11-30): the game read `mods/<id>/config.txt` with speed 2 while the
+/// Library's said 20, and nothing in the launcher told the two apart. The Live settings file (0.2.0-dev.32.3) names the
+/// game-folder copy as the live file, lists the key that differs, and "Use the package's default" puts the Library's
+/// file there after keeping the player's, with an undo that puts theirs back.
+#[test]
+fn the_live_config_of_an_eml_copy_is_the_game_folders_and_resets_to_the_package_with_undo() {
+    let s = setup("live-config");
+    let src = legacy(&s.t.0, "xhl-workshop-speed-20x", "1.1.0");
+    put(&src, "config.txt", b"# Workshop speed\nmultiplier = 20\n");
+    let ws = import(&s.dirs, &src, ModKind::Eml, "xhl-workshop-speed-20x");
+    let p = s.profile(vec![pm(&ws, true)]);
+    engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    let copy = s.game.join("mods/xhl-workshop-speed-20x");
+    // the player's own value from before Kiln (an older config the copy carries)
+    put(&copy, "config.txt", b"multiplier=2\n");
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.kept.contains(&"eml:xhl-workshop-speed-20x".to_string()), "{rep:?}");
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), b"multiplier=2\n", "placement never replaces the player's file");
+
+    let live = |game: Option<&Path>| engine_mods::live_configs(&s.dirs, &p, ModKind::Eml, &ws.id, game).unwrap();
+    let c = live(Some(&s.game));
+    assert_eq!(c.len(), 1, "{c:?}");
+    let c = &c[0];
+    assert_eq!((c.file.as_str(), c.live.as_str(), c.owner), ("config.txt", copy.join("config.txt").to_str().unwrap(), engine_mods::ConfigOwner::Kiln));
+    let library = library::path_of(&s.dirs, &ws).unwrap().join("config.txt");
+    assert_eq!(c.library.as_deref(), library.to_str());
+    assert!(c.present && c.differs && c.keyed && c.mtime.is_some() && c.kept.is_none(), "{c:?}");
+    assert_eq!(c.changed_keys, vec![engine_mods::ChangedKey { section: None, key: "multiplier".into(), live: Some("2".into()), default: Some("20".into()) }]);
+    assert!(live(None).is_empty(), "no game folder: nothing to say");
+
+    // refused while the game runs: nothing written, nothing kept
+    let err = engine_mods::config_default(&s.dirs, &p, ModKind::Eml, &ws.id, &s.game, "config.txt", false, &|| Ok(true)).unwrap_err();
+    assert_eq!(err.code, kiln_manage::ErrorCode::GameRunning);
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), b"multiplier=2\n");
+    assert!(!s.game.join("kiln/kept-mod-files").exists());
+
+    // "Use the package's default": the player's file is kept first, then the package's goes over it
+    let done = engine_mods::config_default(&s.dirs, &p, ModKind::Eml, &ws.id, &s.game, "config.txt", false, &|| Ok(false)).unwrap();
+    assert!(done.changed && done.note.contains("package's config.txt"), "{done:?}");
+    assert_eq!(done.kept.as_deref(), Some("config.txt.kept-1"));
+    let kept = s.game.join("kiln/kept-mod-files/eml/xhl-workshop-speed-20x/config.txt.kept-1");
+    assert_eq!(done.kept_path.as_deref(), kept.to_str());
+    assert_eq!(std::fs::read(&kept).unwrap(), b"multiplier=2\n");
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), std::fs::read(&library).unwrap());
+    let c = live(Some(&s.game)).remove(0);
+    assert!(!c.differs && c.changed_keys.is_empty() && c.kept.as_deref() == Some("config.txt.kept-1") && c.kept_at.is_some(), "{c:?}");
+    // a second reset changes nothing and keeps nothing more
+    let again = engine_mods::config_default(&s.dirs, &p, ModKind::Eml, &ws.id, &s.game, "config.txt", false, &|| Ok(false)).unwrap();
+    assert!(!again.changed && again.kept.is_none(), "{again:?}");
+    // the next activation keeps the copy as it is and never carries the kept copy back into it
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.kept.contains(&"eml:xhl-workshop-speed-20x".to_string()) && rep.retained.is_empty(), "{rep:?}");
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), std::fs::read(&library).unwrap());
+    assert!(kept.is_file());
+
+    // undo: the player's file is back, the kept copy gone (the package's file it held is not kept again)
+    let err = engine_mods::config_restore(&s.dirs, &p, ModKind::Eml, &ws.id, &s.game, "config.txt", "../config.txt.kept-1", &|| Ok(false)).unwrap_err();
+    assert_eq!(err.code, kiln_manage::ErrorCode::InvalidArgument);
+    let back = engine_mods::config_restore(&s.dirs, &p, ModKind::Eml, &ws.id, &s.game, "config.txt", "config.txt.kept-1", &|| Ok(false)).unwrap();
+    assert!(back.changed && back.kept.is_none(), "{back:?}");
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), b"multiplier=2\n");
+    assert!(!kept.exists() && !s.game.join("kiln/kept-mod-files").exists());
+    let c = live(Some(&s.game)).remove(0);
+    assert!(c.differs && c.kept.is_none(), "{c:?}");
+    let err = engine_mods::config_restore(&s.dirs, &p, ModKind::Eml, &ws.id, &s.game, "config.txt", "config.txt.kept-1", &|| Ok(false)).unwrap_err();
+    assert_eq!(err.code, kiln_manage::ErrorCode::NotFound);
+}
+
+/// An undo after the player changed the file again keeps that newer file too: no value of theirs is lost.
+#[test]
+fn restoring_a_kept_config_keeps_what_the_live_file_held_when_it_is_the_players() {
+    let s = setup("live-config-restore");
+    let src = legacy(&s.t.0, "speedy", "1.0.0");
+    put(&src, "config.txt", b"speed=20\n");
+    let m = import(&s.dirs, &src, ModKind::Eml, "speedy");
+    let p = s.profile(vec![pm(&m, true)]);
+    engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    let copy = s.game.join("mods/speedy");
+    put(&copy, "config.txt", b"speed=2\n");
+    let done = engine_mods::config_default(&s.dirs, &p, ModKind::Eml, "speedy", &s.game, "config.txt", false, &|| Ok(false)).unwrap();
+    put(&copy, "config.txt", b"speed=7\n");
+    let back = engine_mods::config_restore(&s.dirs, &p, ModKind::Eml, "speedy", &s.game, "config.txt", done.kept.as_deref().unwrap(), &|| Ok(false)).unwrap();
+    assert_eq!(back.kept.as_deref(), Some("config.txt.kept-2"), "{back:?}");
+    assert_eq!(std::fs::read(copy.join("config.txt")).unwrap(), b"speed=2\n");
+    assert_eq!(std::fs::read(s.game.join("kiln/kept-mod-files/eml/speedy/config.txt.kept-2")).unwrap(), b"speed=7\n");
+    let c = engine_mods::live_configs(&s.dirs, &p, ModKind::Eml, "speedy", Some(&s.game)).unwrap().remove(0);
+    assert_eq!(c.kept.as_deref(), Some("config.txt.kept-2"));
+}

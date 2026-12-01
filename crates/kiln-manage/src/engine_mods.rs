@@ -4326,6 +4326,10 @@ pub struct EngineSettings {
     /// folder ShroudForge runs (Kiln's or the player's own), never the Library's defaults. None: nothing to open yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_file: Option<String>,
+    /// EML, XHL and ShroudForge mods: their `config.txt` / `config.ini` as the game reads it ([`live_configs`],
+    /// 0.2.0-dev.32.3). [`settings`] leaves it empty; the launcher's command fills it from the profile entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub configs: Vec<LiveConfig>,
 }
 
 /// `<configDir>/shroudtopia/shroudtopia.json`, as kiln-shroudtopia reads it.
@@ -4413,7 +4417,7 @@ pub fn settings(kind: ModKind, id: &str, game_dir: Option<&Path>, config_dir: &P
     let none = |note: &str| EngineSettings {
         kind, id: id.to_string(), format: "none".into(), file: None,
         schema: serde_json::json!({ "type": "object", "properties": {} }), values: serde_json::json!({}), note: Some(note.into()),
-        own_folder: false, open_file: None,
+        own_folder: false, open_file: None, configs: Vec::new(),
     };
     match kind {
         ModKind::ShroudForge => {
@@ -4439,6 +4443,7 @@ pub fn settings(kind: ModKind, id: &str, game_dir: Option<&Path>, config_dir: &P
                 note: (m.settings.is_empty()).then(|| "this mod declares no settings".into()),
                 own_folder,
                 open_file: (in_game && file.is_file()).then(|| file.display().to_string()),
+                configs: Vec::new(),
             })
         }
         ModKind::Shroudtopia => {
@@ -4459,6 +4464,7 @@ pub fn settings(kind: ModKind, id: &str, game_dir: Option<&Path>, config_dir: &P
                 kind, id: key, format: "shroudtopia.json".into(), file: Some(file.display().to_string()),
                 schema: schema_from_values(&values), values, note: None, own_folder: false,
                 open_file: file.is_file().then(|| file.display().to_string()),
+                configs: Vec::new(),
             })
         }
         ModKind::Emf => Ok(none("EMF settings: use the EMF ini editor")),
@@ -4578,6 +4584,441 @@ pub fn set_setting(kind: ModKind, id: &str, key: &str, value: &serde_json::Value
         _ => return Err(Error::new(ErrorCode::Unsupported, format!("{} mods have no settings Kiln can edit", kind.label()))),
     }
     settings(kind, id, game_dir, config_dir, folder)
+}
+
+// ---- the config file an EML, XHL or ShroudForge mod runs with (0.2.0-dev.32.3) ----
+
+/// The config files of EML, XHL and ShroudForge mods Kiln shows as the "Live settings file" ([`live_configs`]): files
+/// directly in the mod folder, their names in any case. Placement keeps a player's changed file of these names in the
+/// game folder (an EML mod's [`settings_files`], any settings file of a game-folder copy, a hand-installed folder that
+/// wins over Kiln's copy) and never puts the Library's over it, so the file the game reads can be another than the
+/// Library's: HadToRegister's Workshop Speed ran at 2 from a config.txt of 2026-11-13 while the Library's said 20.
+pub const CONFIG_FILES: [&str; 2] = ["config.txt", "config.ini"];
+
+/// The kinds whose mods get [`live_configs`].
+pub fn has_live_configs(kind: ModKind) -> bool {
+    matches!(kind, ModKind::Eml | ModKind::Xhl | ModKind::ShroudForge)
+}
+
+/// Whose folder the game reads a mod's config file from ([`LiveConfig::owner`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConfigOwner {
+    /// Kiln's copy in the game folder (its receipt and marker name it).
+    Kiln,
+    /// A folder in the game the player installed by hand (no receipt of Kiln's names it). It wins over a copy of Kiln's,
+    /// and Kiln writes into it only on the player's confirmed request ([`config_default`] with `own_ok`).
+    Own,
+    /// The Library entry itself: kiln-eml runs a plain EML mod from there. Read-only: it stays as imported.
+    Library,
+}
+
+/// One key whose value differs between the live config file and the package's ([`LiveConfig::changed_keys`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedKey {
+    /// The `[section]` the key is in, as the package's file (else the live file) spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    pub key: String,
+    /// The value in the live file; None: the live file has no such key.
+    pub live: Option<String>,
+    /// The package's value; None: the package's file has no such key.
+    pub default: Option<String>,
+}
+
+/// A config file of an EML, XHL or ShroudForge mod as the game reads it, against the package's own ([`live_configs`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveConfig {
+    /// Its name in the mod folder ("config.txt", as the folder spells it).
+    pub file: String,
+    /// The path the game reads (host path), there or not.
+    pub live: String,
+    /// The live file is there. Absent: the mod runs with its built-in values (and `differs` when the package ships one).
+    pub present: bool,
+    /// The package's file in the Library (of the version Kiln's copy is, else the profile's); None: it ships none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
+    /// The live file says something else than the package's: another value, a key more or less ([`config_keys`]: sections,
+    /// comments, spacing and order do not count), or for a file that is no `key = value` text, other bytes (line endings
+    /// aside). False when the package ships no file to compare with.
+    pub differs: bool,
+    /// The keys whose values differ, when both files are `key = value` text (`keyed`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_keys: Vec<ChangedKey>,
+    /// Both files read as `key = value` text, so `changed_keys` is the whole difference.
+    pub keyed: bool,
+    /// The live file's last change (seconds since 1970, UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtime: Option<i64>,
+    pub owner: ConfigOwner,
+    /// The newest copy of the player's file Kiln kept (`<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/`), which
+    /// [`config_restore`] puts back. None: none kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// When that copy was kept (seconds since 1970, UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_at: Option<i64>,
+}
+
+/// What [`config_default`] or [`config_restore`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigChange {
+    pub file: String,
+    /// The file written (the live one).
+    pub live: String,
+    /// The live file changed. False: it already held those bytes, nothing was written.
+    pub changed: bool,
+    /// The name of the copy of the player's file kept before it was written over (`config.txt.kept-1`): what the
+    /// launcher's undo hands to [`config_restore`]. None: nothing was kept (the file was not there, or a restore put back
+    /// the package's own file).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// The full path of that copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_path: Option<String>,
+    /// The sentence for launcher.log.
+    pub note: String,
+}
+
+/// Where the game reads the files of a profile entry ([`live_folder`]).
+struct LiveFolder {
+    dir: PathBuf,
+    owner: ConfigOwner,
+    /// The managed root links are refused from (the game folder, or the data dir for a Library entry).
+    root: PathBuf,
+    /// The Library folder the package's own files come from.
+    defaults: Option<PathBuf>,
+}
+
+/// The folder the game reads the profile entry `m` of `kind` from in `game`, and whose it is. In order:
+/// - Kiln's copy: a receipt of this kind and id whose folder holds its marker (the profile's version first). Its
+///   defaults are the Library entry of the copy's own version when the Library has it (a copy Kiln kept back because
+///   its files changed is of an older version), else the profile's.
+/// - ShroudForge: the player's folder that serves the entry ([`sf_folder`]; several: none, as [`settings`] says).
+/// - An EML mod a native DLL reads in `<game>/mods/` and XHL plugins: that folder, or the player's own folder of the
+///   same mod under another name ([`game_path_of`]), while it is there.
+/// - Any other EML mod: while an own loader reads a folder (ShroudForge, Kiln's interpreter, EML's own loader), the
+///   player's folder of the same mod there; with none, kiln-eml runs the Library entry, which is then the live file.
+///
+/// None: the game reads no copy of the mod yet (not placed: activation places it).
+fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, m: &crate::profile::ProfileMod, game: &Path)
+               -> Result<Option<LiveFolder>> {
+    let lib = |version: &str, hash: &str| crate::library::path_of(dirs, &crate::library::LibraryRef {
+        kind, id: m.id.clone(), version: version.into(), hash: hash.into() }).ok().filter(|p| p.is_dir());
+    let library = lib(&m.version, &m.hash);
+    let receipts = placements(game)?;
+    let mut ours: Vec<&Placement> = receipts.iter().filter(|r| r.marker.kind == kind && r.marker.id == m.id
+        && !r.path.is_symlink() && r.path.is_dir() && marker(&r.path).as_ref() == Some(&r.marker)).collect();
+    ours.sort_by_key(|r| !(r.marker.version == m.version && r.marker.hash == m.hash));
+    if let Some(r) = ours.first() {
+        return Ok(Some(LiveFolder { dir: r.path.clone(), owner: ConfigOwner::Kiln, root: game.to_path_buf(),
+            defaults: lib(&r.marker.version, &r.marker.hash).or(library) }));
+    }
+    let at = |dir: PathBuf, owner: ConfigOwner| Some(LiveFolder { dir, owner, root: game.to_path_buf(), defaults: library.clone() });
+    Ok(match kind {
+        ModKind::ShroudForge => match sf_folder(game, &m.id, library.as_deref(), false, &crate::sfi_routing::route_of(game))? {
+            SfFolder::At(dir, own) => at(dir, if own { ConfigOwner::Own } else { ConfigOwner::Kiln }),
+            SfFolder::Several(_) | SfFolder::Nowhere => None,
+        },
+        ModKind::Eml | ModKind::Xhl if game_folder_of(dirs, kind, m).is_some() => game_path_of(dirs, kind, m, game)
+            .filter(|p| !p.is_symlink() && p.is_dir()).and_then(|p| at(p, ConfigOwner::Own)),
+        ModKind::Eml => {
+            let route = crate::sfi_routing::route_of(game);
+            let view = crate::own_loaders::ProfileView::of_profile(profile).with_library(dirs, profile);
+            let loaders = crate::own_loaders::find_routed(game, Some(&view), &route);
+            let root = crate::own_loaders::of_kind(&loaders, ModKind::Eml)
+                .filter(|l| l.delivery == crate::own_loaders::Delivery::Placed).map(|l| l.root(game));
+            match (root, &library) {
+                // kiln-eml runs the Library entry
+                (None, Some(dir)) => Some(LiveFolder { dir: dir.clone(), owner: ConfigOwner::Library, root: library_root(dir).to_path_buf(),
+                    defaults: Some(dir.clone()) }),
+                (Some(root), Some(src)) => {
+                    let dst = root.join(&m.id);
+                    let id = manifest_id_raw(src);
+                    let holds = |p: &Path| !p.is_symlink() && p.is_dir() && marker(p).is_none()
+                        && id.as_deref().is_some_and(|id| manifest_id_raw(p).is_some_and(|o| o.eq_ignore_ascii_case(id)));
+                    if holds(&dst) { at(dst, ConfigOwner::Own) }
+                    else { same_mod_elsewhere(&root, kind, src, &dst).and_then(|p| at(p, ConfigOwner::Own)) }
+                }
+                (_, None) => None,
+            }
+        }
+        _ => None,
+    })
+}
+
+/// The live config files of the profile entry `id` of `kind` ([`LiveConfig`]), for [`EngineSettings::configs`]: each
+/// of [`CONFIG_FILES`] that the live folder ([`live_folder`]) or the package has. Empty for other kinds, without a game
+/// folder, or while the game reads no copy of the mod yet. Reads only.
+pub fn live_configs(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, id: &str, game: Option<&Path>) -> Result<Vec<LiveConfig>> {
+    let (true, Some(game)) = (has_live_configs(kind), game) else { return Ok(Vec::new()) };
+    let Some(m) = profile.mods.list(kind).iter().find(|m| m.id == id) else { return Ok(Vec::new()) };
+    let Some(at) = live_folder(dirs, profile, kind, m, game)? else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for name in CONFIG_FILES {
+        let live = file_ignoring_case(&at.dir, name);
+        let default = at.defaults.as_deref().and_then(|d| file_ignoring_case(d, name));
+        if live.is_none() && default.is_none() { continue; }
+        let path = live.clone().unwrap_or_else(|| at.dir.join(default.as_deref().and_then(Path::file_name).map(PathBuf::from).unwrap_or_else(|| name.into())));
+        refuse_symlink_path(&at.root, &path)?;
+        let live_bytes = read_config(&path)?;
+        let default_bytes = match (&default, &at.defaults) {
+            (Some(f), Some(d)) => { refuse_symlink_path(library_root(d), f)?; read_config(f)? }
+            _ => None,
+        };
+        let (differs, keyed, changed_keys) = config_diff(live_bytes.as_deref(), default_bytes.as_deref());
+        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(crate::util::unix);
+        let kept = if at.owner == ConfigOwner::Library { None } else { newest_kept(game, kind, &m.id, &file_name_of(&path))? };
+        out.push(LiveConfig {
+            file: file_name_of(&path), live: path.display().to_string(), present: live_bytes.is_some(),
+            library: default.map(|p| p.display().to_string()), differs, changed_keys, keyed, mtime, owner: at.owner,
+            kept_at: kept.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).map(crate::util::unix),
+            kept: kept.map(|p| file_name_of(&p)),
+        });
+    }
+    Ok(out)
+}
+
+fn file_name_of(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The largest config file Kiln reads as text; a larger one is compared by its bytes alone.
+const MAX_CONFIG: u64 = 4 * 1024 * 1024;
+
+/// The bytes of a config file (None: not there). A file over [`MAX_CONFIG`] reads as its SHA-256 alone, prefixed so it
+/// never reads as `key = value` text.
+fn read_config(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_at(path, "reading")(e)),
+        Ok(m) if !m.is_file() => return Err(Error::new(ErrorCode::Refused, format!("{}: not a regular file", path.display()))),
+        Ok(m) if m.len() > MAX_CONFIG => return Ok(Some(format!("\0sha256:{}", crate::hash::sha256_file(path)?.0).into_bytes())),
+        Ok(_) => {}
+    }
+    std::fs::read(path).map(Some).map_err(io_at(path, "reading"))
+}
+
+/// The text of a config file: UTF-8 (a BOM allowed) or UTF-16LE with its BOM. None: neither.
+fn config_text(bytes: &[u8]) -> Option<String> {
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => String::from_utf16(&rest.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()).ok(),
+        _ => std::str::from_utf8(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes)).ok().map(str::to_owned),
+    }
+}
+
+/// The values of a `key = value` config file (INI with `[sections]`, the plain `key=value` lines EML mods and XHL
+/// plugins read, `key: value`, or a Lua table `return { key = value, }`): by `section\0key` in lower case (Windows
+/// reads INI keys in any case) to (section as written, key as written, value). Blank lines and comments (`;`, `#`, `//`,
+/// `--`) do not count, nor does an inline ` ;` or ` --` comment after a value; surrounding quotes and a trailing comma
+/// of a value are dropped; a key given twice counts by its last value. None: a line of another shape (the file is no
+/// such text).
+pub(crate) fn config_keys(bytes: &[u8]) -> Option<std::collections::BTreeMap<String, (Option<String>, String, String)>> {
+    let text = config_text(bytes)?;
+    let mut out = std::collections::BTreeMap::new();
+    let mut section: Option<String> = None;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || [";", "#", "//", "--"].iter().any(|c| line.starts_with(c))
+            || matches!(line, "return {" | "return{" | "{" | "}" | "};" | "},") { continue; }
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = Some(name.trim().to_string()).filter(|s| !s.is_empty());
+            continue;
+        }
+        let at = line.find('=').or_else(|| line.find(':'))?;
+        let key = line[..at].trim();
+        if key.is_empty() { return None; }
+        let mut value = line[at + 1..].trim();
+        for c in [" ;", "\t;", " --", "\t--"] {
+            if let Some(i) = value.find(c) { value = value[..i].trim_end(); }
+        }
+        let value = value.strip_suffix(',').unwrap_or(value).trim();
+        let value = [('"', '"'), ('\'', '\'')].iter()
+            .find_map(|(a, b)| value.strip_prefix(*a).and_then(|v| v.strip_suffix(*b))).unwrap_or(value);
+        let id = format!("{}\0{}", section.as_deref().unwrap_or("").to_lowercase(), key.to_lowercase());
+        out.insert(id, (section.clone(), key.to_string(), value.to_string()));
+    }
+    Some(out)
+}
+
+/// (differs, keyed, changed keys) of a live config file against the package's ([`LiveConfig`]).
+fn config_diff(live: Option<&[u8]>, default: Option<&[u8]>) -> (bool, bool, Vec<ChangedKey>) {
+    let (Some(live), Some(default)) = (live, default) else {
+        // no live file: the mod's built-in values, not the package's file; nothing shipped: nothing to compare with
+        return (live.is_none() && default.is_some(), false, Vec::new());
+    };
+    let (Some(a), Some(b)) = (config_keys(live), config_keys(default)) else {
+        let plain = |b: &[u8]| config_text(b).map(|t| t.replace("\r\n", "\n").trim_end().to_string());
+        let same = match (plain(live), plain(default)) { (Some(x), Some(y)) => x == y, _ => live == default };
+        return (!same, false, Vec::new());
+    };
+    let mut changed = Vec::new();
+    for id in a.keys().chain(b.keys().filter(|k| !a.contains_key(*k))) {
+        let (l, d) = (a.get(id), b.get(id));
+        if l.map(|x| &x.2) == d.map(|x| &x.2) { continue; }
+        let (section, key) = d.or(l).map(|x| (x.0.clone(), x.1.clone())).expect("a key of either file");
+        changed.push(ChangedKey { section, key, live: l.map(|x| x.2.clone()), default: d.map(|x| x.2.clone()) });
+    }
+    (!changed.is_empty(), true, changed)
+}
+
+/// The copies of the player's `name` kept in `kiln/kept-mod-files/<kind>/<id>/` (`<name>.kept-N`, the name in any
+/// case), by N.
+fn kept_configs(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Vec<(u32, PathBuf)>> {
+    let dir = kept_dir(game, kind, id);
+    refuse_symlink_path(game, &dir)?;
+    let mut out: Vec<(u32, PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|e| {
+        let n = e.file_name().to_str()?.to_string();
+        let (base, num) = n.rsplit_once(".kept-")?;
+        (base.eq_ignore_ascii_case(name) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) && e.path().is_file())
+            .then(|| num.parse().ok().map(|k| (k, e.path())))?
+    }).collect();
+    out.sort();
+    Ok(out)
+}
+
+fn newest_kept(game: &Path, kind: ModKind, id: &str, name: &str) -> Result<Option<PathBuf>> {
+    Ok(kept_configs(game, kind, id, name)?.pop().map(|(_, p)| p))
+}
+
+/// Keeps `bytes` (the player's `name`) durably as the next `<name>.kept-N` in [`kept_dir`] (one more than the highest
+/// there, so the newest has the highest number). Such a file is a recovery copy: placement never carries it into a copy
+/// ([`kept_carry`]) and never removes it. Returns its path.
+fn keep_config(game: &Path, kind: ModKind, id: &str, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write;
+    let dir = kept_dir(game, kind, id);
+    refuse_symlink_path(game, &dir)?;
+    crate::durable::ensure_dir(&dir)?;
+    let next = kept_configs(game, kind, id, name)?.last().map_or(1, |(n, _)| n + 1);
+    for n in next..next + 1000 {
+        let path = dir.join(format!("{name}.kept-{n}"));
+        refuse_symlink_path(game, &path)?;
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(io_at(&path, "keeping")(e)),
+        };
+        f.write_all(bytes).and_then(|_| f.sync_all()).map_err(io_at(&path, "keeping"))?;
+        crate::durable::flush_dir(&dir)?;
+        return Ok(path);
+    }
+    Err(Error::new(ErrorCode::Refused, "too many kept copies of this file; nothing was changed"))
+}
+
+/// The name of a config file the launcher asks about, as [`CONFIG_FILES`] spells it.
+fn config_name(file: &str) -> Result<&'static str> {
+    CONFIG_FILES.iter().copied().find(|n| n.eq_ignore_ascii_case(file))
+        .ok_or_else(|| Error::invalid(format!("{file}: Kiln resets only {}", CONFIG_FILES.join(" and "))))
+}
+
+/// The profile entry, the live folder and the live file of a config change, under the engine lock with the game
+/// closed. `own_ok`: the player confirmed writing into a folder they installed by hand.
+struct ConfigTarget {
+    m: crate::profile::ProfileMod,
+    at: LiveFolder,
+    live: PathBuf,
+    _lock: std::fs::File,
+}
+
+fn config_target(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, id: &str, game: &Path, name: &str, own_ok: bool,
+                 running: &dyn Fn() -> Result<bool>) -> Result<ConfigTarget> {
+    validate_setting_id(id)?;
+    if !has_live_configs(kind) {
+        return Err(Error::new(ErrorCode::Unsupported, format!("{} mods have no config file Kiln resets", kind.label())));
+    }
+    let m = profile.mods.list(kind).iter().find(|m| m.id == id).cloned()
+        .ok_or_else(|| Error::not_found(format!("{} mod {id} is not in profile {}", kind.as_str(), profile.id)))?;
+    let lock = engine_lock(game, &game.join("kiln/state"))?;
+    if running()? {
+        return Err(Error::new(ErrorCode::GameRunning, "Close the game first: it reads this file while it runs."));
+    }
+    let at = live_folder(dirs, profile, kind, &m, game)?.ok_or_else(|| Error::not_found(format!(
+        "{} mod {id} is not in the game folder yet: activate the profile first", kind.label())))?;
+    match at.owner {
+        ConfigOwner::Library => return Err(Error::new(ErrorCode::Refused, format!(
+            "{id} runs from its Library entry, which stays as imported: its {name} is the package's own"))),
+        ConfigOwner::Own if !own_ok => return Err(Error::new(ErrorCode::Conflict, format!(
+            "{} was installed by hand, not placed by Kiln: confirm to replace its {name}", at.dir.display()))),
+        _ => {}
+    }
+    let live = file_ignoring_case(&at.dir, name).unwrap_or_else(|| at.dir.join(name));
+    refuse_symlink_path(game, &at.dir)?;
+    refuse_symlink_path(game, &live)?;
+    Ok(ConfigTarget { m, at, live, _lock: lock })
+}
+
+/// "Use the package's default": puts the package's `file` (config.txt or config.ini, from the Library entry the live
+/// folder's defaults come from, [`live_folder`]) over the one the game reads, after keeping the player's as the next
+/// `<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/` ([`keep_config`]; [`config_restore`] puts it back). Under the
+/// engine lock; `running` is asked under it, and a running game is `game_running`. Refuses: `unsupported` for another
+/// kind, `invalid_argument` for another file name, `not_found` (no such profile entry, no copy in the game yet, a package
+/// without that file), `refused` for a mod kiln-eml runs from its Library entry (the live file is the package's) and for
+/// a link on the way, `conflict` for a folder the player installed by hand unless `own_ok` (the launcher asks first).
+/// The next start reads the new values; ShroudForge's startup pass runs again once (its input changed).
+#[allow(clippy::too_many_arguments)]
+pub fn config_default(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, id: &str, game: &Path, file: &str, own_ok: bool,
+                      running: &dyn Fn() -> Result<bool>) -> Result<ConfigChange> {
+    let name = config_name(file)?;
+    let t = config_target(dirs, profile, kind, id, game, name, own_ok, running)?;
+    let defaults = t.at.defaults.as_deref().ok_or_else(|| Error::not_found(format!("the Library has no package for {id}")))?;
+    let default = file_ignoring_case(defaults, name).ok_or_else(|| Error::not_found(format!("{id}'s package ships no {name}")))?;
+    refuse_symlink_path(library_root(defaults), &default)?;
+    let bytes = read_config(&default)?.ok_or_else(|| Error::not_found(format!("{id}'s package ships no {name}")))?;
+    if std::fs::metadata(&default).is_ok_and(|m| m.len() > MAX_CONFIG) {
+        return Err(Error::new(ErrorCode::Refused, format!("{}: larger than Kiln resets", default.display())));
+    }
+    let live_name = file_name_of(&t.live);
+    let before = read_config(&t.live)?;
+    let show = t.live.display().to_string();
+    if before.as_deref() == Some(bytes.as_slice()) {
+        return Ok(ConfigChange { file: live_name, live: show.clone(), changed: false, kept: None, kept_path: None,
+            note: format!("{}:{id}: {show} already is the package's {name}", kind.as_str()) });
+    }
+    let kept = before.map(|b| keep_config(game, kind, &t.m.id, &live_name, &b)).transpose()?;
+    crate::util::write_atomic_exclusive(&t.live, &bytes)?;
+    let note = format!("{}:{id}: {show} now holds the package's {name} ({}){}", kind.as_str(), default.display(),
+        kept.as_ref().map(|k| format!("; the earlier file is kept as {}", k.display())).unwrap_or_default());
+    Ok(ConfigChange { file: live_name, live: show, changed: true, kept: kept.as_deref().map(file_name_of),
+        kept_path: kept.map(|k| k.display().to_string()), note })
+}
+
+/// Undo of [`config_default`]: puts the kept copy `kept` (`<file>.kept-N` in `kiln/kept-mod-files/<kind>/<id>/`, as
+/// [`LiveConfig::kept`] or [`ConfigChange::kept`] names it) back as the live `file`, and removes it from there. What the
+/// live file holds then is kept too (a next `.kept-N`) unless it is the package's own file or already those bytes, so
+/// no value of the player's is lost. Same lock, game check and refusals as [`config_default`]; a folder the player
+/// installed by hand needs no second confirmation (these are their own bytes going back). `not_found`: no such copy.
+#[allow(clippy::too_many_arguments)]
+pub fn config_restore(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind, id: &str, game: &Path, file: &str, kept: &str,
+                      running: &dyn Fn() -> Result<bool>) -> Result<ConfigChange> {
+    let name = config_name(file)?;
+    let numbered = kept.rsplit_once(".kept-").is_some_and(|(base, n)| base.eq_ignore_ascii_case(name) && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if !numbered || kept.contains(['/', '\\']) {
+        return Err(Error::invalid(format!("{kept}: not a kept copy of {name}")));
+    }
+    let t = config_target(dirs, profile, kind, id, game, name, true, running)?;
+    let dir = kept_dir(game, kind, &t.m.id);
+    let from = dir.join(kept);
+    refuse_symlink_path(game, &from)?;
+    let bytes = read_config(&from)?.filter(|_| from.is_file()).ok_or_else(|| Error::not_found(format!("{}: no such kept copy", from.display())))?;
+    if std::fs::metadata(&from).is_ok_and(|m| m.len() > MAX_CONFIG) {
+        return Err(Error::new(ErrorCode::Refused, format!("{}: larger than Kiln restores", from.display())));
+    }
+    let live_name = file_name_of(&t.live);
+    let before = read_config(&t.live)?;
+    let package = t.at.defaults.as_deref().and_then(|d| file_ignoring_case(d, name)).map(|f| read_config(&f)).transpose()?.flatten();
+    let parked = match &before {
+        Some(b) if *b != bytes && Some(b) != package.as_ref() => Some(keep_config(game, kind, &t.m.id, &live_name, b)?),
+        _ => None,
+    };
+    if before.as_deref() != Some(bytes.as_slice()) { crate::util::write_atomic_exclusive(&t.live, &bytes)?; }
+    prune_kept(game, &dir, &[kept.to_string()])?;
+    let show = t.live.display().to_string();
+    let note = format!("{}:{id}: {show} holds your earlier {name} again (from {}){}", kind.as_str(), from.display(),
+        parked.as_ref().map(|p| format!("; what it held is kept as {}", p.display())).unwrap_or_default());
+    Ok(ConfigChange { file: live_name, live: show, changed: before.as_deref() != Some(bytes.as_slice()),
+        kept: parked.as_deref().map(file_name_of), kept_path: parked.map(|p| p.display().to_string()), note })
 }
 
 // ---- XHL-Core under its own name ----
@@ -6204,6 +6645,54 @@ mod tests {
         // every engine kind but EMF (Kiln's own emf kind) has an importer
         for k in ModKind::ALL.into_iter().filter(|k| k.is_engine() && *k != ModKind::Emf) {
             assert!(IMPORTED.contains(&k), "{k:?}");
+        }
+    }
+
+    /// The Live settings card's key list (0.2.0-dev.32.3): INI sections, plain key=value lines, a Lua table; comments,
+    /// spacing, order and quotes do not count; a line of another shape makes the file "no key list".
+    #[test]
+    fn config_keys_read_ini_plain_and_lua_shapes() {
+        let ini = config_keys(b"; comment\n[Workshop]\r\nSpeed = 20 ; the multiplier\n\n[Other]\nname=\"Ann\"\n").unwrap();
+        assert_eq!(ini.get("workshop\0speed"), Some(&(Some("Workshop".into()), "Speed".into(), "20".into())));
+        assert_eq!(ini.get("other\0name").map(|v| v.2.as_str()), Some("Ann"));
+        let lua = config_keys(b"-- settings\nreturn {\n  speed = 2,\n  radius = 'far',\n}\n").unwrap();
+        assert_eq!(lua.get("\0speed").map(|v| v.2.as_str()), Some("2"));
+        assert_eq!(lua.get("\0radius").map(|v| v.2.as_str()), Some("far"));
+        assert_eq!(config_keys(b"\xEF\xBB\xBFa: 1\n").unwrap().get("\0a").map(|v| v.2.as_str()), Some("1"));
+        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("k=v\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        assert_eq!(config_keys(&utf16).unwrap().get("\0k").map(|v| v.2.as_str()), Some("v"));
+        assert!(config_keys(b"just words\n").is_none());
+        assert!(config_keys(b"= no key\n").is_none());
+        assert!(config_keys(&[0xC3, 0x28]).is_none(), "no text");
+    }
+
+    #[test]
+    fn config_diff_names_the_changed_keys_or_says_differs_without_a_list() {
+        // HadToRegister's Workshop Speed: 2 in the game folder, 20 in the package
+        let (differs, keyed, keys) = config_diff(Some(b"multiplier=2\nlog=1\n"), Some(b"# defaults\nmultiplier = 20\nnew=on\nlog=1\n"));
+        assert!(differs && keyed);
+        assert_eq!(keys, vec![
+            ChangedKey { section: None, key: "multiplier".into(), live: Some("2".into()), default: Some("20".into()) },
+            ChangedKey { section: None, key: "new".into(), live: None, default: Some("on".into()) },
+        ]);
+        // only comments, order and spacing differ: the same values
+        assert_eq!(config_diff(Some(b"b=2\na = 1\n"), Some(b"; x\na=1\r\nb = 2")), (false, true, vec![]));
+        // a key in another case is the same key (Windows reads INI keys so)
+        assert_eq!(config_diff(Some(b"Speed=3"), Some(b"speed=3")).0, false);
+        // no key = value text: other bytes differ, line endings aside
+        assert_eq!(config_diff(Some(b"free text\r\nmore"), Some(b"free text\nmore\n")), (false, false, vec![]));
+        assert_eq!(config_diff(Some(b"free text"), Some(b"other text")), (true, false, vec![]));
+        // no live file: the mod runs with its built-in values; nothing shipped: nothing to compare with
+        assert_eq!(config_diff(None, Some(b"a=1")), (true, false, vec![]));
+        assert_eq!(config_diff(Some(b"a=1"), None), (false, false, vec![]));
+    }
+
+    #[test]
+    fn only_config_txt_and_ini_can_be_reset_or_restored() {
+        assert_eq!(config_name("CONFIG.TXT").unwrap(), "config.txt");
+        assert_eq!(config_name("config.ini").unwrap(), "config.ini");
+        for bad in ["mod.json", "../config.txt", "native-plugin.ini", ""] {
+            assert_eq!(config_name(bad).unwrap_err().code, ErrorCode::InvalidArgument, "{bad}");
         }
     }
 }
