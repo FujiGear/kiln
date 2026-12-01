@@ -1426,8 +1426,10 @@ common records): `@routines/SavedRecord` captures it at ProcessCommands' Reset (
 before the getter `0x1ef500`, which marks through `[rcx+0x28]`); both resolve to `0x1e0` on the server and on the client
 (offline, `tools/sigport/sigdb_check.py`; static on both records). kiln.routines takes the home at the start of a held
 villager's worker call (the record must be the ActiveNpcStateSaved kiln.world names, 48 B with `spawnPosition` at 0 in the
-reflection), and when the adoption moved it in this update writes it back at the interrupt pass's SleepCheck (after
-`0x1f55f0`, before the state machine), else after the worker, through the tracker. A Reset taken in the update stays; a
+reflection), and when the adoption moved it in this update writes it back on return from `0x1f55f0` / `0x458e90`, before the interrupt pass and every state-machine path,
+through the tracker. The interrupt pass can return before SleepCheck (water, dialogue, the build cursor), but its caller
+still runs the FSM and leash, so SleepCheck or worker return would be too late. The adoption's post-write calls
+(`0x1f72a0` / `0x45b820`, `0x1f1120` / `0x454310`) do not read spawnPosition; all subsequent readers see the restored home. A Reset taken in the update stays; a
 home written between updates (Villager.SetHome) is the next update's and is kept. Follow, HoldAt and Stay ask for it by
 default (Stay with KILN_ROUTINES_HOLD_PASSIVE, a hold that decides nothing); after the hold a tail keeps the home until an
 update with a player near leaves it alone, so the game's way home (measured from the real home) takes him there instead of

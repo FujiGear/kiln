@@ -236,6 +236,7 @@ struct Villager {
     std::vector<std::thread::id> threads;
     int vanilla = 0, vanilla_phase2 = 0;
     bool sleep_allowed = false;
+    bool base_adopts = true;  // false: the adoption boundary runs but leaves his home alone
     bool vanilla_checks_sleep = false;  // the game's chooser asks its sleep check first (as the real one does)
     uint8_t common_moved[1688] = {};    // where a write tracker moves NpcCommon to (copy on write), when the test asks
     bool move_common_on_mark = false;
@@ -432,6 +433,8 @@ std::string marks_seen() {
     return s;
 }
 
+void game_adopt(void* ctx);
+
 struct World {
     Engine engine;
     std::vector<std::unique_ptr<Runtime>> runtimes;
@@ -442,7 +445,7 @@ struct World {
         engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10, 0x64, 0x1e0, 0x208};
         engine.game = Game{&game_worker,        &game_decide,       &game_set_state,   &game_finish_state, &game_set_decision,
                            &entry_set_state,    &entry_finish_state, &entry_sleep_check, &game_sleep_check,  &game_mark_written,
-                           &game_commands};
+                           &game_commands, &game_adopt};
         g_engine = &engine;
     }
     Runtime& bind(Villager& v, const std::string& plan, bool active = true, uintptr_t dynamic = 1) {
@@ -1442,12 +1445,15 @@ void test_no_roam_hold_stands_where_a_walk_dropped_its_target() {
 
 // The game's base adoption (S 0x1f55f0, C 0x458e90), in the worker's player-near branch before the interrupt pass: more
 // than 150 m from home inside a player base, his position becomes his home, through the tracked getter (S 0x1ef500).
-void adopt(Villager& x) {
+void game_adopt(void* ctx) {
+    Villager& x = Villager::of(ctx);
+    if (!x.base_adopts) return;
     uint8_t* t;
     std::memcpy(&t, x.ctx + 0x1e0 + 0x28, sizeof t);
     if (t) game_mark_written(t, 0, 0, 0, 0, 0);
     x.set_home(5071.25f, 863.0f, 4767.25f);  // the Flame Altar Cade stood beside
 }
+void adopt(Villager& x) { g_engine->on_adopt(x.ctx); }
 thread_local bool t_home_at_fsm = false;  // what the state machine (its way home, then npc_bed) read: the kept home
 void adoption_update(Villager& x) {
     adopt(x);
@@ -1478,6 +1484,25 @@ void test_keep_home_puts_the_home_back_in_the_same_update() {
     w.run(v, &adopt);
     CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
     CHECK_EQ(w.engine.stats.homes_kept.load(), 6u);
+}
+
+void test_keep_home_precedes_the_fsm_when_the_interrupt_pass_returns_early() {
+    World w;
+    Villager v(7);
+    w.hold(v, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME);
+    w.pre();
+    v.trackers(true);
+    v.set_home(3229.0f, 834.5f, 2062.4f);
+    t_home_at_fsm = false;
+    w.run(v, [](Villager& x) {
+        adopt(x);
+        // Water, a dialogue or the building cursor returns before SleepCheck. The worker nevertheless calls the FSM
+        // (S 0x1f797a / C 0x45ca1a), whose leash reads spawnPosition (S 0x1fe70a / C 0x465fa3).
+        g_engine->game.set_state(x.ctx, native::AvoidBuildingCursor);
+        t_home_at_fsm = x.home_is(3229.0f, 834.5f, 2062.4f);
+    });
+    CHECK(t_home_at_fsm);
+    CHECK(v.home_is(3229.0f, 834.5f, 2062.4f));
 }
 
 void test_keep_home_takes_a_reset_and_a_mods_home() {
@@ -1571,8 +1596,13 @@ void test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone() {
         interrupt_pass(y);
     });
     CHECK(v.home_is(3229.0f, 834.5f, 2062.4f) && !rt.tail_done);
+    // The game's chooser can ask SleepCheck again in the same update. Seeing our restored value is not evidence that
+    // adoption left it alone: only the adoption boundary may end the tail.
+    w.run(v, &interrupt_pass);
+    CHECK(!rt.tail_done);
     CHECK(count(v.calls, 'Z') >= 1);  // the sleep check is the game's
-    w.run(v, &interrupt_pass);       // home again: the rule left him alone
+    v.base_adopts = false;
+    w.run(v, [](Villager& x) { adopt(x); interrupt_pass(x); });  // home again: the rule left him alone
     CHECK(rt.tail_done);
 }
 
@@ -1695,6 +1725,7 @@ int main(int argc, char** argv) {
     test_no_roam_hold_stands_instead_of_the_games_own_roam();
     test_no_roam_hold_stands_where_a_walk_dropped_its_target();
     test_keep_home_puts_the_home_back_in_the_same_update();
+    test_keep_home_precedes_the_fsm_when_the_interrupt_pass_returns_early();
     test_keep_home_takes_a_reset_and_a_mods_home();
     test_keep_home_off_without_the_flag_the_layout_or_the_record();
     test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone();
@@ -2342,7 +2373,9 @@ void test_keep_home_holds_in_the_book() {
     v.state() = native::DecideTask;
     s.world.update(v);
     CHECK(v.vanilla == 1);  // the game's chooser in the tail
-    s.world.run(v, &interrupt_pass);  // taken home: the rule leaves him alone
+    v.base_adopts = false;
+    s.world.run(v, [](Villager& x) { adopt(x); interrupt_pass(x); });  // taken home: the rule leaves him alone
+    v.base_adopts = true;
     s.post();
     CHECK(!s.book.tailing(7));
     s.pre();

@@ -78,6 +78,8 @@ kiln::RawHook g_link[kSymbols];  // every function but SetDecision
 // that call passes, chapter 16g §4.1)
 constexpr const char* kMarkWritten = "routines/MarkWritten";
 uintptr_t g_mark_written = 0;
+uintptr_t g_adoption = 0;
+kiln::RawHook g_adoption_link;  // optional: only routines.keep_home needs this boundary
 
 // Why the service cannot serve, in words; empty: it can. Decided once at start, and again when a link or the layout
 // fails later.
@@ -117,6 +119,8 @@ void game_mark_written(void* tracker, uint64_t a, uint64_t b, uint64_t c, uint16
     reinterpret_cast<void (*)(void*, uint64_t, uint64_t, uint64_t, uint16_t, uint8_t)>(g_mark_written)(tracker, a, b, c, d, e);
 }
 
+void next_adopt(void* ctx) { g_adoption_link.original<void (*)(void*)>()(ctx); }
+
 // ---- the links ----
 void hk_worker(void* ctx) { g_engine.on_worker(ctx); }
 void hk_decide(void* ctx, uint8_t phase) { g_engine.on_decide(ctx, phase); }
@@ -124,10 +128,13 @@ void hk_set_state(void* ctx, uint8_t state) { g_engine.on_set_state(ctx, state);
 bool hk_finish_state(void* ctx, uint8_t condition) { return g_engine.on_finish_state(ctx, condition); }
 bool hk_sleep_check(void* ctx) { return g_engine.on_sleep_check(ctx); }
 void hk_commands(void* ctx) { g_engine.on_commands(ctx); }
+void hk_adopt(void* ctx) { g_engine.on_adopt(ctx); }
+void ensure_keep_link();
 
 // Tick thread. The links of the six hooked functions, once; a failure is final.
 bool ensure_links() {
     if (g_linked) return true;
+    ensure_keep_link();  // failure lowers only KEEP_HOME/PASSIVE, never the other holds
     void* fns[kSymbols] = {};
     fns[kWorker] = reinterpret_cast<void*>(&hk_worker);
     fns[kDecide] = reinterpret_cast<void*>(&hk_decide);
@@ -263,6 +270,9 @@ bool decide_keep_home(std::string* why, uint32_t* reason) {
     if (kiln_caps_held(g_caps, feature)) return *why = "held until its game test", false;
     if (!g_api->feature || !g_api->feature(feature)) return *why = "the villager's home is not found in the worker's context on this game build", false;
     *reason = KILN_CAP_REASON_FAULTED;
+    if (g_api->symbol(ks("routines/BaseAdoption"), &g_adoption) != KILN_OK || !g_adoption ||
+        !g_api->feature(ks("sig/routines/BaseAdoption")))
+        return *why = "the base-adoption boundary or its ABI is not resolved", false;
     Layout& l = g_engine.layout;
     uint32_t saved = 0, tracker = 0;
     if (!constant("routines/ctx.saved", &saved) || !constant("routines/ctx.savedTracker", &tracker))
@@ -281,6 +291,17 @@ bool decide_keep_home(std::string* why, uint32_t* reason) {
     l.ctx_saved = saved;
     l.ctx_saved_tracker = tracker;
     return true;
+}
+
+// Install independently of routines.decisions: a changed adoption function drops only the home flags.
+void ensure_keep_link() {
+    if (!g_keep_off.empty() || g_adoption_link) return;
+    if (g_adoption_link.install(g_api, g_owner, g_adoption, reinterpret_cast<void*>(&hk_adopt), "routines/BaseAdoption")) return;
+    g_keep_off = "the hook on routines/BaseAdoption did not install";
+    g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
+    g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    RT_W("%s: routines.keep_home is off", g_keep_off.c_str());
+    report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
 }
 
 // Post (no worker runs): a context record that was not the ActiveNpcStateSaved Pre saw means the offset is wrong on this
@@ -646,7 +667,7 @@ void KILN_CALL on_ready(void*) {
         RT_I("keeping a held villager's home is off: %s", g_keep_off.c_str());
     }
     g_engine.game = Game{&next_worker,       &next_decide,     &next_set_state,   &next_finish_state, &game_set_decision,
-                         &game_set_state,    &game_finish_state, &game_sleep_check, &next_sleep_check,  &game_mark_written, &next_commands};
+                         &game_set_state,    &game_finish_state, &game_sleep_check, &next_sleep_check,  &game_mark_written, &next_commands, &next_adopt};
     KilnHandle h = 0;
     if (g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h) != KILN_OK ||
         g_api->subscribe_tick(g_owner, KILN_TICK_POST, &on_post, nullptr, &h) != KILN_OK ||

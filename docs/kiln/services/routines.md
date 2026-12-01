@@ -179,8 +179,8 @@ the start of the next step and the task completes on that step's Post. What the 
 - **A hold that keeps the home** (since 0.2.0-dev.32.3, Living Legends #51): Follow's, HoldAt's and Stay's holds carry
   `KILN_ROUTINES_HOLD_KEEP_HOME` (unless the mod's `KeepHome` option says no) when `hold_flags()` lists it. The game's
   base adoption (more than 150 m from home inside a player base: his position becomes his home, at every update with a
-  player near) is undone in the same update: the home the worker's update began with goes back at the interrupt pass
-  (else right after the worker), through the record's write tracker. A Reset in that update, and a home written between
+  player near) is undone in the same update: the home the worker's update began with goes back on return from base adoption,
+  before the interrupt pass (including paths that skip SleepCheck) and the state machine, through the record's write tracker. A Reset in that update, and a home written between
   updates (`Villager.SetHome`), are kept from then on. `KILN_ROUTINES_HOLD_PASSIVE` (with `KEEP_HOME` only) is a hold
   that decides nothing and suspends no routine: a Stay's. Releasing such a hold leaves a tail that keeps the home while
   the game decides, until an update with a player near leaves the home alone (its way home took him there). Both need

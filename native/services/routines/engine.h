@@ -153,6 +153,7 @@ struct Game {
     bool (*sleep_check_next)(void* ctx) = nullptr;
     void (*mark_written)(void* tracker, uint64_t a, uint64_t b, uint64_t c, uint16_t d, uint8_t e) = nullptr;
     void (*commands_next)(void* ctx) = nullptr;  // S5: the rest of the chain on ProcessCommands
+    void (*adopt_next)(void* ctx) = nullptr;  // since 0.2.0-dev.32.3: the base adoption, before every interrupt/FSM path
 };
 
 struct Stats {
@@ -227,6 +228,7 @@ public:
     bool on_finish_state(void* ctx, uint8_t condition);
     bool on_sleep_check(void* ctx);
     void on_commands(void* ctx);
+    void on_adopt(void* ctx);
 
     // The invocation serial given last (tick thread reads it for tests).
     uint64_t invocations() const noexcept { return invocations_.load(std::memory_order_relaxed); }

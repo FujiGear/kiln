@@ -109,8 +109,8 @@
  * adoption (S 0x1f55f0, C 0x458e90; every update with a player near, before the interrupt pass and the state machine)
  * writes a villager's position into his home (ActiveNpcStateSaved.spawnPosition) when he stands more than 150 m from it
  * inside a player base; a vanilla villager never gets that far, one Kiln holds with a wider leash does. With
- * KILN_ROUTINES_HOLD_KEEP_HOME the home he had when the worker's update began is put back at the interrupt pass's
- * SleepCheck (else right after the worker), through the record's write tracker, so his state machine (its way home) and
+ * KILN_ROUTINES_HOLD_KEEP_HOME the home he had when the worker's update began is put back on return from base
+ * adoption, before every interrupt/state-machine path, through the record's write tracker, so his state machine (its way home) and
  * the bed upkeep never see the moved home. A Reset taken in that update (the summon tool, Villager.Teleport) stays; a home
  * written between updates (Villager.SetHome through kiln.world) is the home of the next update and is kept from then on.
  * A zero home (the game's "none") is not kept. KILN_ROUTINES_HOLD_PASSIVE (with KEEP_HOME only) makes a hold that decides
@@ -118,7 +118,7 @@
  * KEEP_HOME hold leaves a tail: the home is kept, the game decides, until an update with a player near leaves the home
  * alone (the game's way home has taken him home, or he left the base); a new hold, the owner's revocation or the world's
  * stop ends it. Both flags need the sigdb feature KILN_ROUTINES_KEEP_HOME_FEATURE (the worker context's
- * ActiveNpcStateSaved record and tracker, routines/ctx.saved and ctx.savedTracker, checked against the game's reflection
+ * base-adoption boundary and ActiveNpcStateSaved record/tracker, routines/ctx.saved and ctx.savedTracker, checked against the game's reflection
  * and, at each update, against the record kiln.world names): without it hold_flags leaves them out and its row says why;
  * an update whose context record is not that one turns them off for the session (row reason "faulted").
  *

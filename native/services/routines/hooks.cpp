@@ -31,7 +31,7 @@
 //                           around his home).
 //   Keeping the home (since 0.2.0-dev.32.3, KILN_ROUTINES_HOLD_KEEP_HOME: Kiln.Creatures' Follow, HoldAt and Stay; also the
 //                           tail after such a hold and a PASSIVE hold): the home at the worker's start is put back at the
-//                           interrupt pass's SleepCheck (else after the worker) when the game's base adoption moved it
+//                           return from base adoption (before every interrupt/FSM path) when the game's base adoption moved it
 //                           in this update; a Reset taken in the update stays. Whoever decides for him.
 //   A hold that skips the worker (since 0.2.0-dev.31.33, KILN_ROUTINES_HOLD_SKIP_WORKER: a fighting villager whose enemy
 //                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
@@ -209,7 +209,7 @@ void Engine::snapshot_home(void* ctx, const Bind& slot) {
 // The game's base adoption (S 0x1f55f0, C 0x458e90: more than 150 m from home inside a player base, his position becomes
 // his home, every update while it holds) moved his home in this update: it goes back, through the record's write tracker
 // as the game's own write went (S 0x1ef500), before the state machine and npc_bed read it. A Reset taken in this update
-// stays. `pass`: the interrupt pass (a player is near, the adoption has run): a tail that sees his home left alone there
+// stays. `pass`: return from adoption (a player is near, the adoption has run): a tail that sees his home left alone there
 // is done.
 void Engine::keep_home(void* ctx, bool pass) {
     const Bind* slot = t_auth.slot;
@@ -267,7 +267,7 @@ void Engine::on_worker(void* ctx) {
     t_auth = Auth{ctx, slot, false};
     if (slot->keep_home) snapshot_home(ctx, *slot);
     game.worker_next(ctx);
-    if (t_auth.keep) keep_home(ctx, false);  // an update whose interrupt pass did not reach SleepCheck
+    if (t_auth.keep) keep_home(ctx, false);  // defensive: any other home write in the worker
     t_auth = Auth{};
 }
 
@@ -424,9 +424,6 @@ bool Engine::on_finish_state(void* ctx, uint8_t condition) {
 bool Engine::on_sleep_check(void* ctx) {
     stats.sleep_checks.fetch_add(1, std::memory_order_relaxed);
     const Auth a = t_auth;
-    // Since 0.2.0-dev.32.3 (Living Legends #51): the interrupt pass runs after the game's base adoption (S 0x1f55f0) and
-    // before the state machine (its way home) in this update: his home goes back here, whoever decides for him
-    if (a.slot && a.ctx == ctx && a.slot->keep_home && !a.choosing) keep_home(ctx, true);
     if (!deciding(a, ctx)) return game.sleep_check_next(ctx);
     if (a.choosing) {
         // Inside the plan's decision: the Sleep task asks first; a vanilla fallback's chooser asks again. The game's
@@ -474,6 +471,14 @@ bool Engine::on_sleep_check(void* ctx) {
     stats.kept_awake.fetch_add(1, std::memory_order_relaxed);
     keep_awake(ctx);
     return false;
+}
+
+void Engine::on_adopt(void* ctx) {
+    game.adopt_next(ctx);
+    // The adoption's remaining calls do not read spawnPosition. Restore before returning to the worker: its interrupt
+    // pass may return before SleepCheck (water, a dialogue, the build cursor), but the FSM and its leash still run.
+    // This boundary occurs once per player-near update; nested SleepChecks must not finish a tail after we restored it.
+    if (t_auth.slot && t_auth.ctx == ctx && t_auth.slot->keep_home) keep_home(ctx, true);
 }
 
 void Engine::on_commands(void* ctx) {
