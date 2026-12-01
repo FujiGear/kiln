@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.ui.input pad_state (0.2.0-dev.31.13): a controller as the game's last XInputGetState poll read it, normalized for
+// kiln.ui.input pad_state (0.2.0-dev.31.13): a controller as the game's last XInput poll read it, normalized for
 // mods (Free Climb reads the triggers and sticks). Plain logic: input.cpp keeps one View per controller under its pad
 // mutex; tests/input_own_test.cpp checks it on the host.
 //  - Sticks: XInput's radial dead zone taken out (left 7849, right 8689 of 32767): 0 inside, then 0..1 along the

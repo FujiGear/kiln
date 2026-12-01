@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Host test of pad_keys.h: a game controller's buttons as key presses (codes, modifiers, order, what the game keeps
-// seeing). input.cpp applies it in its XInputGetState hook.
+// seeing; the buttons held as Kiln lets go of the input). input.cpp applies it in its XInput hooks.
 #include "../pad_keys.h"
 
 #include <cstdio>
@@ -102,6 +102,26 @@ int main() {
         return down;
     });
     check(callbacks == 1, "reentrant poll: no deadlock or duplicate edge when a raw subscriber polls again");
+
+    // B closes Kiln's menu while held: the game never sees that B go down after the menu closed
+    CaptureTail tail;
+    check(tail.step(false, held(0x2000, 0, 0)) == 0, "capture tail: in play nothing is hidden (B held before any menu)");
+    check(tail.step(false, 0) == 0, "capture tail: let go in play");
+    check(tail.step(true, held(0x2000, 0, 0)) == 0x2000, "capture tail: B goes down while Kiln has the input");
+    check(tail.step(false, held(0x2000, 0, 0)) == 0x2000, "capture tail: Kiln let go (menu closed by B), B still held: hidden");
+    check(tail.step(false, held(0x3000, 0, 0)) == 0x2000, "capture tail: A pressed after the close is the game's, B stays hidden");
+    check(tail.step(false, held(0x1000, 0, 0)) == 0 && tail.step(false, held(0x3000, 0, 0)) == 0,
+          "capture tail: once B is let go, the next B is the game's");
+    check(tail.step(true, held(0, 200, 0)) == kBitLT && tail.step(false, held(0, 200, 0)) == kBitLT &&
+              tail.step(false, held(0, 10, 0)) == 0,
+          "capture tail: a trigger pulled in Kiln's menu stays hidden until under its threshold");
+    check(tail.step(true, held(0x0C00, 0, 0)) == 0, "capture tail: XInput's unused bits (and Guide) are not counted");
+    // the other way round (input.cpp g_pad_head): A that opened Kiln's menu from the pause menu is not Kiln's
+    CaptureTail head;
+    check(head.step(true, held(0x1000, 0, 0)) == 0x1000, "capture head: A held in play (it chose the Mods entry)");
+    check(head.step(false, held(0x1000, 0, 0)) == 0x1000, "capture head: Kiln took the input, A still held: hidden from Kiln");
+    check(head.step(false, held(0x1001, 0, 0)) == 0x1000, "capture head: the D-pad pressed in the menu is Kiln's, A stays hidden");
+    check(head.step(false, 0) == 0 && head.step(false, held(0x1000, 0, 0)) == 0, "capture head: let go, the next A is Kiln's");
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

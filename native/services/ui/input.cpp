@@ -1152,20 +1152,29 @@ void* patch_iat(HMODULE mod, const char* dll, const char* name, void* hook) {
 
 
 // ---- gamepad (XInput) while Kiln has the input ----
-// The game loads XInput at run time (XInput1_4/1_3/9_1_0, XInputGetState by name) and polls it. While a Kiln screen or
-// the Kiln menu has the input, the game gets an idle pad (no buttons, sticks centred: whatever it held is released),
-// and Kiln feeds the pad to ImGui's gamepad navigation (d-pad / left stick move, A activates, LB/RB switch tabs);
-// B closes the top Kiln screen like Escape.
+// The game loads XInput at run time (XInput1_4, else 1_3, else 9_1_0) and polls XInputGetStateEx, ordinal 100 (the
+// state with the Guide button); only where that is missing it takes XInputGetState by name (enshrouded.exe
+// 0x140fd47c9..0x140fd483f; Windows' and Wine's xinput1_4 and 1_3 both have ordinal 100, so that is what the game polls).
+// Kiln hooks both exports in every one of the three libraries that loads. While a Kiln screen or the Kiln menu has the
+// input, the game gets an idle pad (no buttons, sticks centred: whatever it held is released), and Kiln feeds the pad to
+// ImGui's gamepad navigation (d-pad / left stick move, A activates, LB/RB switch tabs); B goes back like Escape (one
+// level, then closes Kiln's menu; from the pause menu's Mods entry the game's pause menu is back, as with Escape).
+// A button still held when Kiln lets go of the input stays hidden from the game until let go (pad_keys.h CaptureTail).
 // Each user's state, a stick back at centre included, and the pad that last moved (pad_slots.h, kiln#123).
 using kiln::ui::PadState;
 struct XState {
     DWORD packet;
     PadState pad;
 };
-SafetyHookInline g_xinput_hook;
+constexpr size_t kXinputDlls = 3;  // xinput1_4, xinput1_3, xinput9_1_0 (input_hook_xinput)
+constexpr size_t kXinputExports = 2;  // XInputGetState by name, XInputGetStateEx at ordinal 100
+SafetyHookInline g_xinput_hooks[kXinputDlls][kXinputExports];  // made once each (input_hook_xinput), never replaced
+thread_local int t_xinput_depth = 0;  // inside a hooked poll on this thread: one export that calls the other is one poll
 std::mutex g_pad_mu;
 kiln::ui::PadSlots g_pads;
 WORD g_pad_prev[4] = {}; // protected by g_pad_mu
+kui::pad::CaptureTail g_pad_tail[4];  // protected by g_pad_mu: held as Kiln let go of the input, hidden from the game
+kui::pad::CaptureTail g_pad_head[4];  // protected by g_pad_mu: held as Kiln took the input, hidden from Kiln's screens
 kui::pad::Controllers g_pad_buttons;
 kui::pad::View g_pad_views[4];          // kiln.ui.input pad_state: the game's last poll of each (protected by g_pad_mu)
 std::atomic<bool> g_xinput_hooked{false};
@@ -1277,8 +1286,14 @@ uint32_t pad_presses(DWORD user, const PadState& pad, bool captured, bool* b_kep
     return kept;
 }
 
-DWORD WINAPI hk_xinput_get_state(DWORD user, XState* st) {
-    const DWORD r = g_xinput_hook.call<DWORD>(user, st);
+// One poll of the pad the game made through a hooked export (`hook`: its trampoline). XInputGetStateEx's state starts as
+// XInputGetState's (packet, then the 12-byte XINPUT_GAMEPAD with the Guide button as bit 0x0400, which the key presses
+// and ImGui leave alone); nothing past those 16 bytes is read or written.
+DWORD xinput_poll(SafetyHookInline& hook, DWORD user, XState* st) {
+    if (t_xinput_depth > 0) return hook.call<DWORD>(user, st);  // an export calling the other: the outer call counts
+    ++t_xinput_depth;
+    const DWORD r = hook.call<DWORD>(user, st);
+    --t_xinput_depth;
     if (user >= 4) return r;
     if (r != ERROR_SUCCESS || !st) {
         device_pad(user, nullptr);
@@ -1286,6 +1301,8 @@ DWORD WINAPI hk_xinput_get_state(DWORD user, XState* st) {
         pad_presses(user, {}, false, &ignored, false); // disconnect is a release, not a permanently held binding
         std::lock_guard<std::mutex> lk(g_pad_mu);
         g_pad_prev[user] = 0;
+        g_pad_tail[user] = {};
+        g_pad_head[user] = {};
         // unplugged (or no pad there): nothing of it may stay held in Kiln's screens (only this pad's slot goes idle)
         g_pads.clear(user);
         g_pad_views[user].lost(now_ms());
@@ -1296,31 +1313,48 @@ DWORD WINAPI hk_xinput_get_state(DWORD user, XState* st) {
     const bool cap = capturing();
     bool b_kept = false;
     const uint32_t kept = pad_presses(user, st->pad, cap, &b_kept);
+    const uint32_t held = kui::pad::held(polled.buttons, polled.lt, polled.rt);
     if (!cap) {
+        uint32_t tail = 0;
         {
             std::lock_guard<std::mutex> lk(g_pad_mu);
             g_pad_prev[user] = st->pad.buttons;
-            g_pad_views[user].poll(polled, st->packet, kept, now_ms());
+            // a button held since Kiln had the input (B that closed Kiln's menu) is still not the game's
+            tail = g_pad_tail[user].step(false, held);
+            g_pad_head[user].step(true, held);  // (all of it, should Kiln take the input at the next poll)
+            g_pad_views[user].poll(polled, st->packet, kept | tail, now_ms());
         }
-        kui::pad::hide(kept, &st->pad.buttons, &st->pad.lt, &st->pad.rt);  // a kept press never reaches the game
+        kui::pad::hide(kept | tail, &st->pad.buttons, &st->pad.lt, &st->pad.rt);  // a kept press never reaches the game
         return r;
     }
     const WORD b = st->pad.buttons;
     bool b_edge = false;
     {
         PadState fed = st->pad;
-        kui::pad::hide(kept, &fed.buttons, &fed.lt, &fed.rt);  // nor Kiln's screens' navigation (the Keys page took it)
         std::lock_guard<std::mutex> lk(g_pad_mu);
+        // nor Kiln's screens' navigation: a kept press (the Keys page took it), nor a button already held when Kiln took
+        // the input (A that chose the pause menu's Mods entry must not choose a row of Kiln's menu as it opens)
+        const uint32_t head = g_pad_head[user].step(false, held);
+        kui::pad::hide(kept | head, &fed.buttons, &fed.lt, &fed.rt);
         b_edge = (b & 0x2000) && !(g_pad_prev[user] & 0x2000) && !b_kept; // a kept B is not Escape
         g_pad_prev[user] = b;
+        g_pad_tail[user].step(true, held);
         g_pads.update(user, fed);
         // the game reads an idle pad while Kiln has the input: everything held is hidden from it
-        g_pad_views[user].poll(polled, st->packet, kept | kui::pad::held(polled.buttons, polled.lt, polled.rt), now_ms());
+        g_pad_views[user].poll(polled, st->packet, kept | held, now_ms());
     }
     std::memset(&st->pad, 0, sizeof st->pad);  // the game sees an idle pad while Kiln has the input
     if (b_edge) input_synth_escape();
     return r;
 }
+
+template <size_t Dll, size_t Export>
+DWORD WINAPI hk_xinput(DWORD user, XState* st) {
+    return xinput_poll(g_xinput_hooks[Dll][Export], user, st);
+}
+using XinputHookFn = DWORD(WINAPI*)(DWORD, XState*);
+constexpr XinputHookFn kXinputHooks[kXinputDlls][kXinputExports] = {
+    {&hk_xinput<0, 0>, &hk_xinput<0, 1>}, {&hk_xinput<1, 0>, &hk_xinput<1, 1>}, {&hk_xinput<2, 0>, &hk_xinput<2, 1>}};
 
 void feed_pad(ImGuiIO& io) {
     PadState p{};
@@ -1407,33 +1441,60 @@ void input_hook_xinput() {
     // load may follow. Flags, not a mutex: a load made by the working thread itself comes back here and must pass
     // too, and nothing here may wait (the thread can hold the loader lock). The flags keep the default, strictest
     // order: "look again" is written before `busy` is tried and read after `busy` is let go, so one of the two sees it.
-    static std::atomic<bool> hooked{false}, again{false};
+    //
+    // Every one of the three libraries is looked at, not only the first found: another module may have loaded xinput1_3
+    // before the game loads xinput1_4. In each, both exports the game may poll (see the gamepad section above). A
+    // library is done once seen loaded; an export that resolves to one already hooked (a forwarder) is not hooked twice.
+    static std::atomic<bool> all_done{false}, again{false};
     static std::atomic_flag busy;
-    if (hooked.load()) return;
+    static bool done[kXinputDlls] = {};             // only under `busy`
+    static void* targets[kXinputDlls][kXinputExports] = {};  // only under `busy`
+    if (all_done.load()) return;
     again.store(true);
-    while (again.load() && !hooked.load()) {
+    while (again.load() && !all_done.load()) {
         if (busy.test_and_set()) return;
-        if (hooked.load()) {  // made by another thread between this loop's look and the flag: never made twice
+        if (all_done.load()) {  // finished by another thread between this loop's look and the flag: never made twice
             busy.clear();
             return;
         }
         again.store(false);
-        for (const wchar_t* dll : {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"}) {
-            HMODULE m = GetModuleHandleW(dll);
-            if (!m) continue;
-            void* fn = reinterpret_cast<void*>(GetProcAddress(m, "XInputGetState"));
-            if (!fn) continue;
-            g_xinput_hook = safetyhook::create_inline(fn, reinterpret_cast<void*>(&hk_xinput_get_state));
+        static const wchar_t* const dlls[kXinputDlls] = {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
+        bool all = true;
+        for (size_t d = 0; d < kXinputDlls; ++d) {
+            if (done[d]) continue;
+            HMODULE m = GetModuleHandleW(dlls[d]);
+            if (!m) {
+                all = false;
+                continue;
+            }
+            bool failed = false;
             char name[32];
-            std::snprintf(name, sizeof name, "%ls", dll);
-            logf(g_xinput_hook ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: gamepad: %s XInputGetState %s", name,
-                 g_xinput_hook ? "hooked (idle for the game while Kiln has the input)" : "could not be hooked");
-            if (g_xinput_hook) {
-                hooked.store(true);  // not hooked: the next load tries again
+            std::snprintf(name, sizeof name, "%ls", dlls[d]);
+            for (size_t e = 0; e < kXinputExports; ++e) {
+                const char* what = e == 0 ? "XInputGetState" : "XInputGetStateEx (ordinal 100)";
+                void* fn = reinterpret_cast<void*>(e == 0 ? GetProcAddress(m, "XInputGetState") : GetProcAddress(m, MAKEINTRESOURCEA(100)));
+                if (!fn || g_xinput_hooks[d][e].enabled()) continue;  // xinput9_1_0 has no ordinal 100: its XInputGetState is polled
+                bool seen = false;
+                for (const auto& row : targets)
+                    for (void* t : row) seen = seen || t == fn;
+                if (seen) continue;
+                // made disabled and switched on once in place: a poll from another thread never finds its slot empty
+                g_xinput_hooks[d][e] =
+                    safetyhook::create_inline(fn, reinterpret_cast<void*>(kXinputHooks[d][e]), SafetyHookInline::StartDisabled);
+                const bool ok = g_xinput_hooks[d][e] && g_xinput_hooks[d][e].enable().has_value();
+                logf(ok ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: gamepad: %s %s %s", name, what,
+                     ok ? "hooked (idle for the game while Kiln has the input)" : "could not be hooked");
+                if (!ok) {
+                    failed = true;  // the next load tries again
+                    continue;
+                }
+                targets[d][e] = fn;
                 g_xinput_hooked.store(true, std::memory_order_release);
             }
-            break;
+            done[d] = !failed;
+            all = all && !failed;
         }
+        if (all) all_done.store(true);
         busy.clear();
     }
 }

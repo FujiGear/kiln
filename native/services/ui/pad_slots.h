@@ -1,5 +1,5 @@
-// kiln.ui: the pad Kiln's screens follow while they have the input (input.cpp hk_xinput_get_state, feed_pad;
-// tests/pad_slots_test.cpp). The game polls XInputGetState for each user (0..3). Every poll's state is kept per user,
+// kiln.ui: the pad Kiln's screens follow while they have the input (input.cpp xinput_poll, feed_pad;
+// tests/pad_slots_test.cpp). The game polls XInputGetStateEx for each user (0..3). Every poll's state is kept per user,
 // a stick back at its centre included (kiln#123: only states with a button held or a stick past the dead zone were
 // kept, so ImGui went on reading the last tilt and scrolled the focused window), with the sticks inside their dead zone
 // and the triggers under their threshold set to 0. Kiln follows the pad that last changed to something other than

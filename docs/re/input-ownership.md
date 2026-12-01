@@ -8,10 +8,11 @@ owned press's release and held state from the game, and checks the addresses XHL
 overlay's controller release", "Observe normalized controller input") gives for the same jobs.
 
 `native/services/ui/tests/input_own_re_test.py` (in `tests/run.sh`) checks every address and claim below on the installed
-exe (read only; it skips without the exe or on another build). kiln.ui.input adds **no new game hook**. It uses three hooks kiln.ui already has, found by name, not by pattern: the
-game window's procedure (a subclass), the game's `user32!GetRawInputData` import slot, and `XInputGetState` in whichever
-XInput DLL the game loads. So there is no new sigdb entry; this note is the evidence that those three cover the release
-and the held state.
+exe (read only; it skips without the exe or on another build). kiln.ui.input adds **no new game hook**. It uses three hooks kiln.ui already has, found by name (or export ordinal), not by pattern: the
+game window's procedure (a subclass), the game's `user32!GetRawInputData` import slot, and the XInput hooks
+(`XInputGetStateEx` at ordinal 100, the export the game polls, and `XInputGetState`, in each XInput DLL that loads;
+before 0.2.0-dev.32.9 only `XInputGetState`, which the game never polls). So there is no new sigdb entry; this note is
+the evidence that those three cover the release and the held state.
 
 ## Keyboard and mouse: what the game reads
 
@@ -43,7 +44,7 @@ button (the stuck-press guard). XHL's Blueprint reference does the same three th
 
 | Evidence | Value | Meaning |
 | --- | --- | --- |
-| Strings `XInput1_4.dll`, `XInput1_3.dll`, `XInput9_1_0.dll`, `XInputGetState`, `XInputSetState`, `XInputGetCapabilities` | one each | XInput loaded at run time (`LoadLibrary*` + `GetProcAddress` imports): kiln.ui's inline hook on `XInputGetState` sees every poll (`input_hook_xinput`) |
+| Strings `XInput1_4.dll`, `XInput1_3.dll`, `XInput9_1_0.dll`, `XInputGetState`, `XInputSetState`, `XInputGetCapabilities` | one each | XInput loaded at run time (`LoadLibrary*` + `GetProcAddress` imports). The game polls `XInputGetStateEx` (ordinal 100, asked for first) and `XInputGetState` only without it; since 0.2.0-dev.32.9 kiln.ui's inline hooks on both, in each XInput DLL that loads, see every poll (`input_hook_xinput`; before, only `XInputGetState` was hooked and the game's polls went past it) |
 | Import `DINPUT8.dll!DirectInput8Create` | IAT `0x13CF148` | a DirectInput backend |
 | Strings `SetupDiGetClassDevsW`, `SetupDiEnumDeviceInfo`, `SetupDiGetDeviceRegistryPropertyW`, `SetupDiGetDevicePropertyW`, `SetupDiGetDeviceInterfaceDetailW` | | device enumeration next to DirectInput (likely the usual filter that keeps XInput pads out of DirectInput; not traced) |
 | Raw input `dwType == RIM_TYPEHID` handled at `0xFA3941` | | HID game controllers also through raw input |

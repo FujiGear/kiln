@@ -185,9 +185,12 @@ KeyBindings.Register("mymod.waypoints", "F6", screen.Toggle);       // a key ope
 - Where it opens: centred by default; `Position`, `MoveTo` / `Resize` and `RememberPlacement` since 0.2.0-dev.31.11
   ([Placing screens and windows](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)).
 - Screens are Kiln overlay windows (ImGui), not game widgets. Gamepad: while Kiln has the input the game sees an idle
-  pad (XInputGetState hooked) and the pad drives ImGui's navigation (d-pad / left stick move, A activates, LB/RB
-  switch tabs, B closes the top screen like Escape). Native menu entries use the game's own pad navigation. Under Proton the mouse works wherever the game leaves the pointer free (main menu, pause menu, crafting
-  and inventory menus); see "Windows" below for in-game pointer lock.
+  pad (XInputGetStateEx and XInputGetState hooked) and the pad drives ImGui's navigation (d-pad / left stick move, A
+  activates, LB/RB switch tabs, B goes back like Escape: from the pause menu's Mods entry the pause menu is back). A
+  button held as Kiln lets go of the input (its menu, a screen or the wheel closes) reaches the game only after it is
+  let go; one held as Kiln takes the input (the A that chose the Mods entry) does nothing in Kiln's screens until it is
+  let go. Native menu entries use the game's own pad navigation. Under Proton the mouse works wherever the game leaves
+  the pointer free (main menu, pause menu, crafting and inventory menus); see "Windows" below for in-game pointer lock.
 
 ### Placing screens and windows (since 0.2.0-dev.31.11, mod API 0.2.20)
 A mod can say where its screen or window opens, move and resize it while it is open, and have Kiln remember where the

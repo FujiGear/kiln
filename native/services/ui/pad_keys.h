@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: a game controller's buttons as key presses (key bindings "Pad:LS", "Pad:LB+A", the Keys page's "press a key",
 // KeyInput listeners with KeyListenFlags.Pad; 0.2.0-dev.30.5, GitHub issue 119). The rules without XInput or a window:
-// input.cpp applies them in its XInputGetState hook for the key subscribers that ask for pad presses (subscribe_key_ex
+// input.cpp applies them in its XInput hooks for the key subscribers that ask for pad presses (subscribe_key_ex
 // with KILN_UI_KEYS_PAD, keys.cpp); tests/pad_keys_test.cpp checks them on the host.
 //  - Codes (kiln_ui.h KILN_UI_VK_PAD_*): 0x200 + the button's bit in XINPUT_GAMEPAD.wButtons, and 0x210 / 0x211 for the
 //    left and right trigger, pressed from a pull of kTrigger (XINPUT_GAMEPAD_TRIGGER_THRESHOLD). All above the wheel.
@@ -79,6 +79,23 @@ public:
         auto& state = states_[user];
         std::lock_guard lock(state.mu);
         state.tracker = {};
+    }
+};
+
+// One controller's buttons held while Kiln had the input (its menu, a screen, the wheel), at its last poll. The game
+// reads an idle pad then; when Kiln lets go of the input with such a button still held (B closed Kiln's menu and is
+// still down), the game would see it go down at its next poll as a new press: B would close the game's pause menu right
+// after Kiln's.
+// They stay hidden from the game until let go, as Escape's key release is the only part of that press the game gets.
+// step(capturing, held) returns the buttons to hide now (held()'s bits). Protected by input.cpp's g_pad_mu.
+// The same rule the other way round (step(!capturing, held)): the buttons already held when Kiln takes the input stay
+// out of Kiln's screens until let go (A that chose the pause menu's Mods entry chooses nothing in Kiln's menu).
+struct CaptureTail {
+    uint32_t mask = 0;
+    uint32_t step(bool capturing, uint32_t held_now) {
+        held_now &= kButtons;
+        mask = capturing ? held_now : (mask & held_now);
+        return mask;
     }
 };
 
