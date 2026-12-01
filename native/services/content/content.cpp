@@ -1298,9 +1298,11 @@ void resolve() {
         E.guard = rdv(E.stack_clamp, b) && b == 0x76;
     }
     int64_t clamp_min_level = 0, clamp_max_level = 0;
+    // The clamp pattern captures its two u32 ItemInfo.itemLevelRange loads: their absolute offsets are per build
+    // (0x674/0x678 on 26430253, 0x678/0x67c on 27054986). The range's shape, not its old address, qualifies the patch.
     E.level_guard = feat("content.level_guard") && sym("content/LevelClamp", &E.level_clamp) &&
-                    cst("content/clamp.min_level", &clamp_min_level) && clamp_min_level == 0x674 &&
-                    cst("content/clamp.max_level", &clamp_max_level) && clamp_max_level == 0x678;
+                    cst("content/clamp.min_level", &clamp_min_level) && clamp_min_level > 0 && clamp_min_level <= 0x10000 &&
+                    cst("content/clamp.max_level", &clamp_max_level) && clamp_max_level == clamp_min_level + 4;
     if (E.level_guard) {
         uint8_t b = 0;
         E.level_guard = rdv(E.level_clamp, b) && b == 0xC8;
