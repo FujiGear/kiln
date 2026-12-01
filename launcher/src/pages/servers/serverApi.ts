@@ -48,6 +48,9 @@ export interface SettingsSchema {
 export interface ServerSettingsX extends ServerSettings {
   schema?: SettingsSchema;
   running?: boolean;
+  /** User group rights an older Kiln wrote under capitalised keys the game does not read (kiln_manage LegacyRights):
+   *  `both` groups have such a key beside the game's own, so the page asks the player to check the groups. */
+  legacyRights?: { groups: number; affected: number; only: number; both: number; rights: string[] };
 }
 
 export interface ServerModX extends ServerMod {

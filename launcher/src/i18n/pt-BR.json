@@ -2138,6 +2138,7 @@
       "notSaved": "Não salvo",
       "running": "O servidor está rodando",
       "runningText": "O jogo reescreve este arquivo enquanto roda: pare o servidor para mudar as configurações.",
+      "legacyRights": "Este arquivo tinha configurações salvas por uma versão antiga do Kiln que o jogo ignorava: confira as permissões de cada grupo.",
       "discard": "Descartar",
       "general": "Geral",
       "serverName": "Nome do servidor",

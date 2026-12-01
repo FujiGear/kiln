@@ -2214,6 +2214,7 @@
       "notSaved": "Nie zapisano",
       "running": "Serwer działa",
       "runningText": "Gra nadpisuje ten plik w trakcie działania: zatrzymaj ją, aby zmienić ustawienia.",
+      "legacyRights": "Ten plik zawierał ustawienia zapisane przez starszą wersję Kiln, które gra ignorowała: sprawdź uprawnienia każdej grupy.",
       "discard": "Odrzuć",
       "general": "Ogólne",
       "serverName": "Nazwa serwera",

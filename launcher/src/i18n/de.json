@@ -2138,6 +2138,7 @@
       "notSaved": "Nicht gespeichert",
       "running": "Der Server läuft",
       "runningText": "Das Spiel schreibt diese Datei neu, während es läuft: Stoppe es, um Einstellungen zu ändern.",
+      "legacyRights": "Diese Datei enthielt Einstellungen einer älteren Kiln-Version, die das Spiel ignoriert hat: Prüfe die Rechte jeder Gruppe.",
       "discard": "Verwerfen",
       "general": "Allgemein",
       "serverName": "Servername",

@@ -8,12 +8,12 @@ import { useParams } from "react-router-dom";
 import * as api from "../../api/commands";
 import { Banner, Button, Card, Field, IconButton, NumberInput, Page, Select, Skeleton, Slider, TextArea, TextInput, Toggle, errorText, toast } from "../../ui";
 import { sk, type GameSettingSpec, type ServerSettingsX } from "./serverApi";
+import { groupsToSave, withOriginalNames, type Group } from "./serverGroups";
 import { useT } from "../../i18n";
 import { useMarkUnsaved } from "../../shell/unsaved";
 import { useLeaveGuard } from "../../shell/leaveGuard";
 
 type Json = Record<string, unknown>;
-interface Group { name: string; originalName?: string; password: string; reservedSlots: number; [perm: string]: unknown }
 
 const NS_PER_MIN = 60e9;
 
@@ -55,17 +55,19 @@ export default function ServerSettingsPage() {
   const cur: Json = useMemo(() => ({ ...values, ...edit, gameSettings: { ...((values.gameSettings as Json) ?? {}), ...((edit.gameSettings as Json) ?? {}) } }), [values, edit]);
   const running = !!q.data?.running;
   const schema = q.data?.schema;
-  const groups = (cur.userGroups as Group[] | undefined) ?? [];
+  const groups = withOriginalNames((cur.userGroups as Group[] | undefined) ?? []);
   const dirty = Object.keys(edit).length > 0;
   useMarkUnsaved("editor", dirty);
   const set = (k: string, v: unknown) => setEdit((e) => ({ ...e, [k]: v }));
   const setGame = (k: string, v: unknown) => setEdit((e) => ({ ...e, gameSettings: { ...((e.gameSettings as Json) ?? {}), [k]: v }, gameSettingsPreset: "Custom" }));
-  const setGroups = (g: Group[]) => set("userGroups", g.map((x) => ({ ...x, originalName: x.originalName ?? x.name })));
+  const setGroups = (g: Group[]) => set("userGroups", g);
   /** True once saved (else the toast says why). */
   const save = async (): Promise<boolean> => {
     setSaving(true);
     try {
-      const next = await api.serverSettingsSet(id, edit as api.Json);
+      // of the groups only what changed on the page: the file keeps the rest (a hand edit made meanwhile included)
+      const sent = edit.userGroups ? { ...edit, userGroups: groupsToSave(edit.userGroups as Group[], (values.userGroups as Group[] | undefined) ?? []) } : edit;
+      const next = await api.serverSettingsSet(id, sent as api.Json);
       toast.ok(t("servers.settings.saved"));
       // the saved file at once (its new values clear the edits, and with them the leave guard), then read again
       qc.setQueryData(sk.settings(id), next);
@@ -87,6 +89,7 @@ export default function ServerSettingsPage() {
   return (
     <Page>
       {running && <Banner tone="warn" title={t("servers.settings.running")}>{t("servers.settings.runningText")}</Banner>}
+      {(q.data?.legacyRights?.both ?? 0) > 0 && <Banner tone="warn">{t("servers.settings.legacyRights")}</Banner>}
       <div className="k-row" style={{ justifyContent: "space-between" }}>
         <span className="k-hint k-mono">{q.data?.path}</span>
         <div className="k-row" style={{ gap: 8 }}>
@@ -118,7 +121,7 @@ export default function ServerSettingsPage() {
       ))}
       <Card title={t("servers.settings.groups")} sub={t("servers.settings.groupsSub")}
         actions={<Button size="s" icon={<Plus size={14} />} disabled={running || groups.length >= 16}
-          onClick={() => setGroups([...groups, { name: `Group ${groups.length + 1}`, password: "", reservedSlots: 0 }])}>{t("servers.settings.addGroup")}</Button>}>
+          onClick={() => setGroups([...groups, { name: `Group ${groups.length + 1}`, originalName: "", password: "", reservedSlots: 0 }])}>{t("servers.settings.addGroup")}</Button>}>
         <div className="k-stack">
           {groups.map((g, i) => (
             <div key={i} className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>

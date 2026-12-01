@@ -2101,6 +2101,7 @@
       "notSaved": "未保存",
       "running": "服务器正在运行",
       "runningText": "服务器运行时会重写此文件，请先停服再修改。",
+      "legacyRights": "此文件包含旧版 Kiln 保存、但被游戏忽略的设置：请检查每个组的权限。",
       "discard": "放弃更改",
       "general": "常规",
       "serverName": "服务器名称",

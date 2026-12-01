@@ -2138,6 +2138,7 @@
       "notSaved": "Non enregistré",
       "running": "Le serveur tourne",
       "runningText": "Le jeu réécrit ce fichier pendant qu'il tourne : arrêtez-le pour changer les paramètres.",
+      "legacyRights": "Ce fichier contenait des paramètres enregistrés par une ancienne version de Kiln, que le jeu ignorait : vérifiez les droits de chaque groupe.",
       "discard": "Abandonner",
       "general": "Général",
       "serverName": "Nom du serveur",

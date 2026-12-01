@@ -2682,6 +2682,7 @@
       "notSaved": "Not saved",
       "running": "The server is running",
       "runningText": "The game rewrites this file while it runs: stop it to change settings.",
+      "legacyRights": "This file had settings saved by an older Kiln that the game ignored: check each group's rights.",
       "discard": "Discard",
       "leaveWhat": "the server's settings",
       "general": "General",

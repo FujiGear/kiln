@@ -177,7 +177,19 @@ export const serverMockHandlers: Record<string, (args: Args) => unknown> = {
   server_console_open: (a) => ({ subscription: "console-mock", serverId: a.serverId, source: "capture", path: "/home/player/.local/state/kiln/lab.run.log", truncated: false, lines: consoleLines }),
   server_console_close: () => null,
   server_settings_get: () => ({ path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values: settings, schema, running: false }),
-  server_settings_set: (a) => ({ path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values: { ...settings, ...(a.values as object) }, schema, running: false }),
+  server_settings_set: (a) => {
+    // merged like kiln_manage::server::settings::validate: game settings by key, a group onto the one of its
+    // originalName (what the save leaves out stays), a new group ("" or unknown) with every right off
+    const v = (a.values ?? {}) as Record<string, unknown>;
+    const pool = [...settings.userGroups] as Record<string, unknown>[];
+    const off = { password: "", canKickBan: false, canAccessInventories: false, canEditWorld: false, canEditBase: false, canExtendBase: false, reservedSlots: 0 };
+    const userGroups = Array.isArray(v.userGroups) ? (v.userGroups as Record<string, unknown>[]).map(({ originalName, ...g }) => {
+      const i = originalName ? pool.findIndex((o) => o.name === originalName) : -1;
+      return { ...(i >= 0 ? pool.splice(i, 1)[0] : off), ...g };
+    }) : settings.userGroups;
+    const values = { ...settings, ...v, gameSettings: { ...settings.gameSettings, ...(v.gameSettings as object | undefined) }, userGroups };
+    return { path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values, schema, running: false };
+  },
   server_mods: () => serverModsMockHooks.list(),
   server_mod_enable: () => null,
   server_backups: () => backups,
