@@ -297,6 +297,29 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
     }
 
     [Fact]
+    public void Crit_sample_preserves_backstab_and_does_not_undo_blocks_or_visceral_kills()
+    {
+        var method = typeof(global::CritMultiplies.CritMultipliesMod).GetMethod("Crit",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var sample = method.CreateDelegate<DamageCalculationHandler>();
+        var h = Blizzard();
+        h.Flags |= DamageNative.FlagBackstab;
+        h.PreTarget[Ice] += 0.1f * h.Base[Ice];
+        h.Final[Ice] = h.PreTarget[Ice];
+        var calc = new DamageCalculation(&h);
+        sample(ref calc);
+        Assert.Equal(212, calc.Amount);  // 123.75 x 1.64 + 0.1 x 85.9375, backstab preserved
+        h.Flags |= DamageNative.FlagBlocked;
+        h.GameAmount = h.Amount = 0;
+        sample(ref calc);
+        Assert.Equal(0, calc.Amount);
+        h.Flags = DamageNative.FlagPlayerAttacker | DamageNative.FlagVisceral;
+        h.GameAmount = h.Amount = -1000;
+        sample(ref calc);
+        Assert.Equal(1000, calc.Amount);
+    }
+
+    [Fact]
     public void Healing_hits_keep_a_positive_amount()
     {
         var read = (false, 0);

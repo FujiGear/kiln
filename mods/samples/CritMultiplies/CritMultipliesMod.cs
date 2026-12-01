@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Crit multiplies every bonus: the game adds a critical hit's bonus on the base damage only (weapon or spell power times
-// the main stat), so the percent bonuses (elemental damage, weapon type, buffs) are not critted and builds with many of
+// the main stat and weapon-category attribute), so additive bonuses (elemental damage and category buffs) are not critted and builds with many of
 // them crit for less. This mod makes crit = hit x crit damage for every hit a player lands (kiln#174).
 //   Combat.OnDamageCalculated   the end of the game's damage computation: the hit's parts, and the amount it applies
 // What to take from it: Kiln gives the parts and takes the amount back; the formula is the mod's. Read the game's values
@@ -31,10 +31,12 @@ public sealed class CritMultipliesMod : Mod
     // Runs inside the game's step, on the thread of its hit conclusion, once per hit that lands: quick arithmetic only.
     private static void Crit(ref DamageCalculation hit)
     {
-        if (!hit.GameCrit || hit.IsHealing || !hit.IsPlayerAttacker) return;  // only a player's critical hits change
+        if (!hit.GameCrit || hit.IsHealing || !hit.IsPlayerAttacker || hit.IsBlocked || hit.TargetImmune || hit.IsVisceral) return;
         var total = 0f;
         foreach (var type in DamageTypes.All)
-            total += hit.Hit[type] * hit.CritFactor * hit.TargetFactor(type);  // the ordinary hit, critted, then the target
+            total += (hit.Hit[type] * hit.CritFactor + hit.Base[type] * hit.BackstabBonus(type)) * hit.TargetFactor(type);
+        // Keep backstab additive, and do not replace block or the game's visceral-kill override. TargetFactor keeps this
+        // hit's observed mitigation ratio; it is not a re-run of flat armour for a larger hypothetical hit.
         hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
     }
 }
