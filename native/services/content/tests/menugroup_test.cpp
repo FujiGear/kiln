@@ -11,8 +11,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <set>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -212,7 +215,8 @@ StoreMutex& store_mutex() { return g_store; }
 PhaseTimer::PhaseTimer(Phase) {}
 PhaseTimer::~PhaseTimer() {}
 std::string owner_label(KilnOwner o) { return o == 1 ? "kiln" : "mod test-items"; }
-std::string data_dir() { return "D:\\kiln\\data"; }
+std::string g_data_dir = "D:\\kiln\\data";  // recipe_record() points it at a scratch folder
+std::string data_dir() { return g_data_dir; }
 bool path_exists(const std::string& p) {
     return (fake::early_test && p == "D:\\kiln\\data\\content\\early-test") ||
            (fake::no_unknown && p == "D:\\kiln\\data\\content\\no-unknown-items");
@@ -313,11 +317,81 @@ void crafted() {
     check(!kc::crafted_query(q, 8, 1, &why) && !why.empty(), "a smaller KnowledgeQueryData than the reflection says is refused");
 }
 
+// Since 0.2.0-dev.32.3: the recipes a mod registered are written down for kiln.knowledge's boot build (recipe_knowledge.h), so
+// that the crafting menu's "new" mark clears on them as on the game's own. A definition Kiln.Blocks made under its own
+// owner ("blocks:<mod>") is that mod's (def_mod, also the model exception of a dedicated server, refs.cpp).
+void recipe_record() {
+    std::printf("== recipe record\n");
+    namespace fs = std::filesystem;
+    char tmpl[] = "/tmp/kiln-recipe-record-XXXXXX";
+    const char* root = mkdtemp(tmpl);
+    check(root != nullptr, "a scratch data folder");
+    if (!root) return;
+    kc::g_data_dir = root;
+    const auto def = [](const char* mod, const char* label, uint32_t id) {
+        kc::Def d;
+        d.kind = KILN_CONTENT_RECIPES, d.id = id, d.mod = mod, d.owner_label = label;
+        return d;
+    };
+    check(kc::def_mod(def("", "blocks:kiln-storage-terminal", 1)) == "kiln-storage-terminal", "a blocks: owner's definition is that mod's");
+    check(kc::def_mod(def("lumen", "mod lumen", 1)) == "lumen", "a mod's own definition: its mod");
+    check(kc::def_mod(def("", "server sync", 1)).empty() && kc::def_mod(def("", "kiln", 1)).empty(), "no mod: a server's sync, Kiln's own");
+    const fs::path dir = fs::path(root) / "kiln-quests" / "native";
+    const fs::path ledger = dir / "kiln-storage-terminal.recipes.json";
+    // an earlier start's record stays: the file only grows
+    fs::create_directories(dir);
+    { std::ofstream(ledger) << kiln::recipe_knowledge::serialize({0x777u}); }
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee01));
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee02));
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee01));  // once
+    kc::record_recipe(def("pack-mod", "pack pack-mod", 0x0badf00d));
+    {
+        kc::Def ph = def("gone", "content-missing", 0x1111);
+        ph.placeholder = true;
+        kc::record_recipe(ph);
+        kc::Def orphan = def("gone", "mod gone", 0x2222);
+        orphan.orphan = true;
+        kc::record_recipe(orphan);
+        kc::Def item = def("items", "mod items", 0x3333);
+        item.kind = KILN_CONTENT_ITEMS;
+        kc::record_recipe(item);
+        kc::record_recipe(def("", "server sync", 0x4444));
+    }
+    kc::flush_recipe_record();
+    const auto ids = [](const fs::path& f) {
+        std::set<uint32_t> out;
+        std::ifstream in(f, std::ios::binary);
+        if (!in || !kiln::recipe_knowledge::parse(std::string(std::istreambuf_iterator<char>(in), {}), &out)) out.insert(0xFFFFFFFF);
+        return out;
+    };
+    check(ids(ledger) == (std::set<uint32_t>{0x777u, 0xc0ffee01u, 0xc0ffee02u}), "the Blocks mod's recipes, and what the file had");
+    check(ids(dir / "pack-mod.recipes.json") == (std::set<uint32_t>{0x0badf00du}), "a data pack's recipe");
+    check(!fs::exists(dir / "gone.recipes.json") && !fs::exists(dir / "items.recipes.json"), "no placeholder, orphan or item is written down");
+    size_t files = 0;
+    for (const auto& e : fs::directory_iterator(dir)) files += e.path().extension() == ".json";
+    check(files == 2, "only the two mods' files (no temporary file left)");
+    const auto stamp = fs::last_write_time(ledger);
+    kc::record_recipe(def("", "blocks:kiln-storage-terminal", 0xc0ffee02));  // nothing new
+    kc::flush_recipe_record();
+    check(fs::last_write_time(ledger) == stamp, "nothing new: the file is not written again");
+    // the format both DLLs share
+    std::set<uint32_t> got;
+    check(kiln::recipe_knowledge::parse(R"({"format":1,"recipes":["0x00000001","0XAB","0x","0x123456789","12",7,"0x00000000","0xzz"]})", &got) &&
+              got == (std::set<uint32_t>{1u, 0xabu}), "parse: well-formed ids only, never 0");
+    got.clear();
+    check(!kiln::recipe_knowledge::parse(R"({"format":2,"recipes":["0x1"]})", &got) && got.empty(), "parse: another format is not read");
+    check(!kiln::recipe_knowledge::parse("not json", &got), "parse: not JSON");
+    check(kiln::recipe_knowledge::file_name("lumen") == "lumen.recipes.json", "the file's name");
+    fs::remove_all(root);
+    kc::g_data_dir = "D:\\kiln\\data";
+}
+
 }  // namespace
 
 int main() {
     menu_groups();
     crafted();
+    recipe_record();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -37,6 +37,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -50,6 +52,7 @@
 #include "content.h"
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "nlohmann/json.hpp"
+#include "recipe_knowledge.h"  // the recipes a mod registered, for kiln.knowledge's boot build
 #include "recipe_water.h"
 #include "registry_entries.h"
 #include "drop_walk.h"  // G6b: the lists this back-end extends, for the walk
@@ -1578,6 +1581,70 @@ uintptr_t build_recipe(Def& d, WorldState& ws, std::string* why) {
 }
 
 // ============================================================================================= sync ============
+// ---- the recipes a mod registered, for the game's knowledge table (since 0.2.0-dev.32.3; recipe_knowledge.h) ----
+// The game's crafting menus mark a recipe "new" until the player's knowledge has flag 0 on its id; the server keeps that
+// only for ids in the knowledge table it built at start (docs/re/quests.md "The crafting menu's new mark"). Every recipe a
+// mod registers in a world is written down here; kiln.knowledge's boot build gives it the game's recipe object from the
+// next start. The file only grows (what an earlier start wrote stays).
+bool valid_name(const std::string& s);  // below
+std::mutex g_recipe_record_mu;
+std::map<std::string, std::set<uint32_t>> g_recipe_record;  // mod -> ids registered in this process
+std::set<std::string> g_recipe_record_dirty;                 // mods with an id the file may not have yet
+
+void record_recipe(const Def& d) {
+    if (d.kind != KILN_CONTENT_RECIPES || d.placeholder || d.orphan || d.internal || !d.id) return;
+    const std::string mod = def_mod(d);
+    if (mod.empty() || !valid_name(mod)) return;
+    std::lock_guard lock(g_recipe_record_mu);
+    if (g_recipe_record[mod].insert(d.id).second) g_recipe_record_dirty.insert(mod);
+}
+
+// Writes the files of the mods with new ids (from a world's Pre, every few seconds; a few small files, rarely).
+void flush_recipe_record() {
+    std::map<std::string, std::set<uint32_t>> todo;
+    {
+        std::lock_guard lock(g_recipe_record_mu);
+        if (g_recipe_record_dirty.empty()) return;
+        for (const std::string& mod : g_recipe_record_dirty) todo[mod] = g_recipe_record[mod];
+        g_recipe_record_dirty.clear();
+    }
+    const std::string root = data_dir();
+    if (root.empty()) return;
+    namespace fs = std::filesystem;
+    const auto u8 = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
+    const fs::path dir = u8(root) / "kiln-quests" / "native";
+    for (auto& [mod, ids] : todo) {
+        const fs::path file = dir / u8(::kiln::recipe_knowledge::file_name(mod));
+        std::set<uint32_t> had;
+        {
+            std::ifstream in(file, std::ios::binary);
+            if (in) ::kiln::recipe_knowledge::parse(std::string(std::istreambuf_iterator<char>(in), {}), &had);
+        }
+        std::set<uint32_t> all = had;
+        all.insert(ids.begin(), ids.end());
+        if (all == had) continue;
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        const fs::path tmp = fs::path(file).concat(".tmp");
+        bool ok = false;
+        {
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            const std::string text = ::kiln::recipe_knowledge::serialize(all);
+            ok = static_cast<bool>(out.write(text.data(), static_cast<std::streamsize>(text.size())));
+        }
+        if (ok) fs::rename(tmp, file, ec);
+        if (!ok || ec) {
+            fs::remove(tmp, ec);
+            LOGW("new content: the recipes of %s cannot be written down for the game's knowledge table (%s): they keep the crafting menu's \"new\" mark",
+                 mod.c_str(), ::kiln::recipe_knowledge::file_name(mod).c_str());
+            continue;
+        }
+        LOGI("new content: %zu recipe(s) of %s written down for the game's knowledge table (%zu new): from the next start the crafting menu's \"new\" mark "
+             "clears on them as on the game's own (kiln-quests/native/%s)", all.size(), mod.c_str(), all.size() - had.size(),
+             ::kiln::recipe_knowledge::file_name(mod).c_str());
+    }
+}
+
 void add_kc_entry(uint32_t kind, const Def& d, uintptr_t addr) {
     PhaseTimer pt(PH_KC_ENTRY);
     std::lock_guard lock(store_mutex());
@@ -1930,6 +1997,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
                 ws.recipes[d.id] = info;
                 d.error.clear();
                 if (active) add_kc_entry(KILN_CONTENT_RECIPES, d, info);
+                record_recipe(d);
                 ++added_recipes;
             }
             // the workshop list: listed while the definition's owner is there
@@ -2726,7 +2794,10 @@ void world_tick(uint32_t kind, uintptr_t world, uint64_t step) {
     if ((fresh || step % 50 == 7) && g_ws[kind].world == world && g_ws[kind].ireg) retry_kitbash(kind, g_ws[kind]);
 }
 
-void KILN_CALL on_server_pre(const KilnTickInfo* t, void*) { world_tick(KILN_WORLD_SERVER, g_api->server_world(), t->step); }
+void KILN_CALL on_server_pre(const KilnTickInfo* t, void*) {
+    world_tick(KILN_WORLD_SERVER, g_api->server_world(), t->step);
+    if (t->step % 256 == 31) flush_recipe_record();
+}
 // Diagnostics on a client, only with <kiln>/data/content/debug-ui (every ~10 s while a client world runs): loca hook
 // traffic, the crafting UI's hand list (G38UiPlayData offsets of build 26404966: debugging aid only) and, with
 // <kiln>/data/content/loca-trace too, every distinct tag id the game looks up.
@@ -3724,6 +3795,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     if ((fresh || t->step % 50 == 7) && g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg)
         retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT]);
     if (t->step % 25 == 0 && !g_api->world(KILN_WORLD_SERVER)) probe_owners(KILN_WORLD_CLIENT);
+    if (t->step % 256 == 31 && !g_api->world(KILN_WORLD_SERVER)) flush_recipe_record();  // hosting: the server world's Pre writes it
 }
 
 // ============================================================================================= early registration
