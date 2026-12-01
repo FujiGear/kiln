@@ -19,7 +19,7 @@ python3 tools/sigport/port.py --old enshrouded_server.exe --new enshrouded.exe -
 
 # the same through kilnctl, plus the lab gate; --mark writes the verified record when everything is green
 kilnctl port <instance> [--old OLD.exe] [--new NEW.exe] [--defs TREE/server.json] [--mark]
-kilnctl gate <instance> --baseline           # once, on a verified build: the test results the gate compares with
+kilnctl gate <instance> --baseline           # once, on a verified build: the test results and capabilities the gate compares with
 kilnctl update <instance>                    # steamcmd; on a new unverified build: port -> gate -> mark
 kilnctl update <instance> --dry-run [--new-exe NEW.exe] [--old OLD.exe]   # rehearsal: no stop/steamcmd, no record
 ```
@@ -402,10 +402,10 @@ verified record: **port → gate → mark → registry proof** → summary → s
 1. the port is complete (nothing lost, nothing below confidence),
 2. the deployed definitions work as they are (`symbols.patch` is empty). Otherwise the instance would run definitions
    the gate did not test,
-3. the gate is green.
+3. the gate is green (its capability sweep included: every row that went off is explained by the record).
 
 Then kilnctl writes `kiln/sigdb/builds/server/<sha>.json` with `"verified": true` into the instance (never replacing a
-verified record), a copy for the repository into the port's folder, and the gate result as the new baseline. Without
+verified record), a copy for the repository into the port's folder, and the gate result (with its capability table) as the new baseline. Without
 all three, nothing is marked and `NEXT.txt` in the port's folder says what a human has to do (apply the patch and
 redeploy, review the low-confidence names, look at the gate's regressions). The server then starts in safe idle as
 before. `--no-port` keeps the old report-only behaviour, `--no-gate` ports without booting (nothing is marked), and
@@ -470,6 +470,65 @@ in the baseline. Registry-proof is an evidence producer rather than a self-test:
 reported but do not decide this verdict (the registry proof judges its evidence per row). FAIL lines are compared with digits masked. Some tests fail on a verified build too (the lab world:
 combat 1, items 2, spawn 1), so record a baseline once on a verified build: `kilnctl gate <name> --baseline`. Without a
 baseline every self-test FAIL counts. Results: `~/.local/state/kiln/gate/<name>/`.
+
+**The capability sweep.** Test counts do not show a feature that switched itself off: on 12-01 (server 27054986)
+the gate was green while the level guard, item options and sockets, and ai.target were off. So after each run the gate
+also compares the copy's `kiln/state/capabilities.json` ([caps.md](services/caps.md)) with the baseline's.
+- **Where the tables are kept.** The copy starts without the instance's table and writes its own. The gate keeps it as
+  `<sha12>-<time>.capabilities.json` next to the result. Whenever a run becomes the baseline (`--baseline`, or a mark
+  by `update`/`port`), its table is copied to `baseline.capabilities.json` beside `baseline.json`, which names it
+  (`capabilities_file`). The gate compares only with that table: one `baseline.json` does not name (left by an older
+  baseline, or with `baseline.json` gone) or that another exe wrote is not used. `--baseline` refuses a run whose copy
+  did not stop cleanly: the core writes the table a last time on its exit path, so a killed copy's table may be from
+  before the world stopped, and every later gate would show the rows the world's stop turns pending as lowered.
+- **What counts.** A row counts as a change when, compared with the baseline, it is:
+  - `off`: available or pending before, unavailable now;
+  - `lowered`: available before, pending now;
+  - `reason`: available on both builds, but its reason code or text changed or is gone. Digits and `0x` hex are
+    masked first, so a build name, a count or an offset in the text is not a change;
+  - `missing`: the row is gone from the new table.
+
+  Two cases are listed as info only: a row that was already off on the baseline and is now gone, and a row that only the
+  new build has and that is not available.
+- **What explains a change.** A change is explained when the new build's record (the copy's
+  `kiln/sigdb/builds/server/<sha>.json`, the candidate record in a port) says why. That is either a `holds` entry
+  (`{"feature": NAME, "reason": ...}` for a sigdb feature, `{"capability": NAME, "reason": ...}` for a capability row;
+  exactly one of the two) or a feature set to `false` in `features`. The entry must name one of:
+  - the row itself. Only that name: the core holds exact names, so a hold of `items.gear` does not explain
+    `items.gear.armor` (both sigdb features);
+  - a name the row's new reason says it needs (`needs gems.craft: ...`, the form kiln.caps' helpers write; a chain
+    `needs A: needs B: ...` needs each). A reason that only names it (`a server sends markers (markers.send)`) does
+    not count.
+
+  A hold also counts when the row's reason carries the core's held text for it, `game test pending: <its reason> (held
+  on this game build)`: a dependent that passes the held row's text on. A missing row is explained by its name only.
+  The record counts only when the core would apply it on this exe: its `sha256` is the exe and its `side`, if given,
+  is `server`; otherwise it explains nothing and the report says why. The gate reads the record no looser than the
+  core: a name outside kiln.caps' name rule (the core ignores it) explains nothing, a hold without a reason has the
+  core's default one, and the shapes the core takes only with a warning (a bare name, an entry with both keys) explain
+  nothing, as does an entry with neither, so the gate stays red until the record is written right.
+- **The verdict.** Any unexplained change, row or kiln.log `OFF` (below), turns the gate RED, and the reason lists each
+  one (rows with their kind). Explained
+  changes appear as info. The gate is also red when a baseline table exists but the copy wrote none, or wrote one for
+  another exe. If there is no baseline table (no baseline, or one recorded before this check), or `baseline.json` names
+  one that is gone, unreadable or another exe's, the report says so and nothing is compared (rows and kiln.log alike);
+  that alone does not turn the gate red. Record the baseline again on a verified build.
+- **The report.** `capabilities` in `<sha12>-<time>.json` is the comparison as JSON: per change its `name`, `kind`, old
+  and new state, `reason`, `reasonText`, `source` and `explainedBy` (null when unexplained). The `off`, `lowered` and
+  `missing` changes are the build's off list for the notes, and a hold's reason is the player-facing text.
+  `<sha12>-<time>.capabilities.txt` has the same comparison as text, unexplained rows first, and the gate prints it.
+- **kiln.log OFF lines.** The gate also compares the `OFF`s in kiln.log lines from Kiln and its services (not mods).
+  On 12-01 this is where the level guard and kiln.items' options showed: their capability rows still said available.
+  One line can hold several (kiln.content's resolve line, kiln.rules' hooks line), so each clause of a line (split at
+  `,` and `;` outside brackets) that says `OFF` is judged on its own. An `OFF` the baseline printed too (same source
+  tag, same words before it, digits masked) is not listed, also when the service has since started naming its
+  feature. A new one turns the gate RED unless the record explains it, matched as for rows by the name in brackets
+  right after it (`level guard OFF (content.level_guard)`, `OFF (items.pide_options)`): a hold of one name on a line
+  does not pass another `OFF` beside it. An `OFF` without such a name (`placement OFF (collider OFF, reported OFF)`)
+  is explained only by a clause that says it needs a held name, so in practice the service has to be fixed or name
+  its feature. JSON: `capabilities.logOff`, each `line`
+  (the whole line), `part` (its tag and clause) and `explainedBy`. This check stays until every row is decided by the
+  same check that gates its code.
 
 Verified in a lab: baseline on 1285601;
 `update --dry-run --old <1273043 exe>` (port 122/122 + 314/314, no definition change, gate GREEN in 1:42, "ready to

@@ -1,0 +1,7 @@
+{"_note": "12-01 server 27054986: the item-level guard as the row reports it once kiln.content reports from its own check (on 12-01 the row still said available while kiln.log said: level guard OFF)", "format": 1, "kiln": "0.2.0-dev", "side": "server", "exe": {"sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "verified": false}, "hooks": true, "generation": 1227, "capabilities": [
+  {"name": "content.level_guard", "state": "unavailable", "reason": "symbol-missing", "reasonText": "the item-level clamp's captures do not fit this build's reflected ItemInfo.itemLevelRange; the game cuts item levels to their max level", "source": "sigdb"},
+  {"name": "content.stack_guard", "state": "available", "reason": "none", "reasonText": "", "source": "sigdb"},
+  {"name": "engine.profile", "state": "available", "reason": "none", "reasonText": "enshrouded-server-27054986", "source": "service:kiln-engine.dll"},
+  {"name": "types.impact_names", "state": "available", "reason": "none", "reasonText": "11238 types, 7092 distinct Impact names, 4146 shared by several types", "source": "service:kiln-types.dll"},
+  {"name": "registry.mapZoom.levels", "state": "unavailable", "reason": "wrong-side", "reasonText": "wrong side; applies: restart; client only", "source": "service:kiln-content.dll"}
+]}
