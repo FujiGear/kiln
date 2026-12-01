@@ -190,10 +190,24 @@ def main():
                ni=("panel", "list", "sparse"), state="not implemented", contains=("NOTHING GATED", "NOT GATED"))
         expect("not implemented, --require its owner", over_regions(plate, {"panel"}, flat), 1, {"panel": "not implemented"},
                ni=("panel",), state="partial", extra=("--require", "T1"), contains=("NOT GATED",))
-        expect("--require an owner no region of these plates has requires nothing", plate, 0, ok3, extra=("--require", "T9"),
+        # a second plate, not run here (--only), with the only region of owner T9
+        other = {"id": "02-other", "file": "02-other.png", "scene": "other", "size": [W, H], "ui_scale": 1.0,
+                 "regions": [{"name": "other", "rect": [40, 30, 330, 330], "owner": "T9"}]}
+
+        def two_plates():
+            return {"plates": [{"id": "01-test", "file": "01-test.png", "scene": "test", "size": [W, H], "ui_scale": 1.0,
+                                "regions": [dict(r) for r in REGIONS]}, other]}
+
+        expect("--require an owner only plates not run here have requires nothing", plate, 0, ok3,
+               extra=("--only", "01-test", "--require", "T9"), cfg_extra=two_plates(),
                contains=("no region of these plates has this owner",))
-        expect("--require several owners, one of them on no plate here", over_regions(plate, {"panel"}, flat), 1,
-               {"panel": "not implemented"}, ni=("panel",), state="partial", extra=("--require", "T1,T9"))
+        expect("--require several owners, one of them on no plate run here", over_regions(plate, {"panel"}, flat), 1,
+               {"panel": "not implemented"}, ni=("panel",), state="partial", extra=("--only", "01-test", "--require", "T1,T9"),
+               cfg_extra=two_plates())
+        expect("--require an owner no region of plates.json has (a typo, a renamed owner)", plate, 1, ok3,
+               extra=("--require", "T7"), contains=("no region of plates.json has this owner",))
+        expect("--require an owner in lower case where plates.json has it in capitals", plate, 1, ok3, extra=("--require", "t1"),
+               contains=("no region of plates.json has this owner",))
         expect("--require an owner, all implemented", plate, 0, ok3, extra=("--require", "T1,T2"))
         # "accept": a decided difference is ACCEPTED (scored, the reason shown, counted apart), never a pass or a failure
         why = "the sheet pads its sample box"
