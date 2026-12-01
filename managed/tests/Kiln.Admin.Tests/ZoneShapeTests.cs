@@ -283,6 +283,56 @@ public sealed class ZoneShapeTests : AdminTest
     private static readonly JsonSerializerOptions Written = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     [Fact]
+    public void A_saved_box_s_centre_and_size_win_over_inconsistent_corners_and_radius()
+    {
+        File.WriteAllText(File_, """
+            [{"Name":"Gate","X":100,"Y":40,"Z":-50,"Radius":999,"Deny":["build"],"Owners":[],"AllowAdmins":true,
+              "Size":[40,20,10],"Min":[-999,-999,-999],"Max":[-998,-998,-998],"Pvp":"safe","Heal":5,"Calm":true}]
+            """);
+        Ops.ReloadZonesForTests(Log);
+        var z = Live("Gate");
+        Assert.Equal((ZoneShape.Box, new WorldPosition(80, 30, -55), new WorldPosition(120, 50, -45)), (z.Shape, z.Min, z.Max));
+        Assert.Equal(Math.Sqrt(1700) / 2, Row("Gate")["radius"]!.GetValue<double>());
+        Assert.True(Ops.PvpZonesAt(z.Max).Safe);
+        Assert.Equal((double?)5, Ops.HealAt(z.Max));
+        Assert.True(Ops.CalmAt(z.Max));
+        Assert.False(Ops.PvpZonesAt(new WorldPosition(-999, -999, -999)).Safe);
+        // A later save writes only corners and reach derived from the authoritative centre and size.
+        Ops.ZonesAdd(J.O("""{"name":"Gate","allowAdmins":false}"""), Log);
+        var saved = JsonNode.Parse(File.ReadAllText(File_))![0]!;
+        Assert.Equal([80.0, 30.0, -55.0], saved["Min"]!.AsArray().Select(n => n!.GetValue<double>()));
+        Assert.Equal([120.0, 50.0, -45.0], saved["Max"]!.AsArray().Select(n => n!.GetValue<double>()));
+        Assert.Equal([40.0, 20.0, 10.0], saved["Size"]!.AsArray().Select(n => n!.GetValue<double>()));
+        var bytes = File.ReadAllBytes(File_);
+        Ops.ReloadZonesForTests(Log);
+        Ops.ZonesAdd(J.O("""{"name":"Gate"}"""), Log);
+        Assert.Equal(bytes, File.ReadAllBytes(File_));
+    }
+
+    [Fact]
+    public void Null_shape_keeps_spheres_and_base_boxes()
+    {
+        Ops.ZonesAdd(J.O("""{"name":"Ball","x":0,"y":0,"z":0,"radius":5,"shape":null}"""), Log);
+        Assert.Equal(ZoneShape.Sphere, Live("Ball").Shape);
+        Ops.ZonesAdd(J.O("""{"name":"Ball","shape":null,"deny":["loot"]}"""), Log);
+        Assert.Equal((ZoneShape.Sphere, 5.0), (Live("Ball").Shape, Live("Ball").Radius));
+        _boxes[Altar] = (new WorldPosition(0, 10, 0), new WorldPosition(40, 50, 30));
+        Ops.ZonesAdd(J.O($$"""{"name":"Home","base":"{{Altar}}"}"""), Log);
+        Ops.ZonesAdd(J.O("""{"name":"Home","shape":null}"""), Log);
+        Assert.Equal((ZoneShape.Box, new WorldPosition(0, 10, 0), new WorldPosition(40, 50, 30)), (Live("Home").Shape, Live("Home").Min, Live("Home").Max));
+        Assert.Contains("send base: null", Refused("""{"name":"Home","shape":"sphere"}""", this));
+        Assert.Contains("send base: null", Refused("""{"name":"Home","size":{"x":2,"y":2,"z":2}}""", this));
+    }
+
+    [Fact]
+    public void A_tiny_box_lists_a_minimum_one_metre_reach_without_expanding_its_bounds()
+    {
+        Ops.ZonesAdd(J.O("""{"name":"Tiny","x":0,"y":0,"z":0,"shape":"box","size":{"x":1,"y":1,"z":1}}"""), Log);
+        Assert.Equal(1, Row("Tiny")["radius"]!.GetValue<double>());
+        Assert.Equal((new WorldPosition(-0.5, -0.5, -0.5), new WorldPosition(0.5, 0.5, 0.5)), (Live("Tiny").Min, Live("Tiny").Max));
+    }
+
+    [Fact]
     public void An_older_zones_file_is_rewritten_byte_for_byte_and_a_box_file_keeps_its_size()
     {
         SavedZone322[] older =
