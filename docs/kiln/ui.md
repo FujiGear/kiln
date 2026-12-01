@@ -2450,7 +2450,10 @@ catch (KilnUnavailableException e)
   `Ui.EntityScreenUnavailableReason(screen)` why not. The first read schedules Kiln's one hook (in the game's player-UI
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
-  `native/core/src/services/ui_native_entity_screens.cpp`), on the client build it was measured on (26430625) only.
+  `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
+  since 0.2.0-dev.32.6, 27054636; the builds and each one's values are the sigdb qualification, data checked by
+  `sigdb::qualified`) only. On 27054636 a chest, factory or altar whose lock needs an item stays closed (`Locked`): that
+  build has no client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
 - **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server

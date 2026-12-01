@@ -689,6 +689,7 @@ void wire() {
     // kiln.ui.confirm's and kiln.ui.entityscreens' own measured-build gates (ui_native_confirm.cpp and
     // ui_native_entity_screens.cpp hold the SHA each was measured on)
     e.image_is = [](const char* sha256) { return sha256 && image().sha256 == sha256; };
+    e.qualified = [](const char* f, std::string* why) { return sigdb::qualified(f, why); };
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
 }

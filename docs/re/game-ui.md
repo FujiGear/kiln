@@ -1017,6 +1017,25 @@ inside the geometry) and disagreed with the join: those overrides are gone, the 
 clients. Since 0.2.0-dev.32.6 the measured builds are data (the qualification's `builds`, each with its values) checked by
 `sigdb::qualified`, no longer a table compiled into kiln-core.
 
+### 8. The client's side on client 27054636 (0.2.0-dev.32.6) **[dis]**
+Static, both client exes read as bytes. kiln.ui.entityscreens' anchors are the same logic at other addresses (C2):
+the player-UI update `0x2bb1f0` (merge `+0x5f5`: `mov rdx,[rbp+0x1a8]; lea rcx,[rsi+0x1e60]`, two 7-byte
+position-independent instructions, one jump to it, from `+0x515`, none into it, rsi the play data since `+0x158`); the
+play data moved only `entity` (`+0x18` -> `+0x20`) and the player's base byte (`+0x83c` -> `+0x844`) and the altar
+level (`+0x2cac` -> `+0x2cb0`), all captured; target `+0x2c50`, workshop `+0x2e48`, HUD `+0x1cd8`, the models
+(`+0x3060`, count `+0x3068`, stride `0x8f70`) and the row `+0x2cc0` stay. The HUD screen setter (`0x1250be0`) first
+sends screens 29..37 and 48 through a new test (`[play+0xc] == [play+0x10]`, else no change); 1, 12, 22, 25, 27 and 28,
+the ones Kiln asks for, go straight to the old body. The NPC crafting case tests the workshop with a `cmp` and reads it
+again for the menu; the target maintenance clears on one path (`xor ebx,ebx`), ClosesTarget is the same byte map
+(29, 31, 32, 33, 36, 37). ChestWindow (`0xba7ca0`) restores r15 on its missing-row exit (`0xba996d`) before the
+epilogue: still a plain return, no `toggleHudScreen`. The altar UI's gate is the same. `player_ui` no longer reads
+`ClientInteractionLock` (the type is gone from the reflection; it reads `DynamicInteractionLock`): the client view keeps
+the offer and the permission, and refuses a lock that needs an item without looking (`ui.entity_screens.view_item`
+names only 26430625). sigport's port lost the setter, the NPC case, the chest models and the factory row; every anchor
+now has one strategy per code shape (26430625 `find[0]`, 27054636 `find[1]`), and the builds with their values are the
+features' qualification (data), as for the server's check. Qualified by `ui_entity_screens_sigdb_test.py` and
+`ui_entity_screens_v2_sigdb_test.py` with either client exe.
+
 ### Open (needs a real game)
 That the knowledge evaluation and the collider layer test, called from the query's update for one more entity, behave
 as for the game's own candidates (static: same function, same block); round-trip time and the state changing between

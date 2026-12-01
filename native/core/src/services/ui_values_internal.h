@@ -151,6 +151,9 @@ struct Env {
     bool (*subscribe_ui_tick)(void (*fn)(uint64_t frame, void* user), void* user) = nullptr;
     // The running executable's SHA-256 is this one (lowercase hex).
     bool (*image_is)(const char* sha256) = nullptr;
+    // sigdb::qualified (0.2.0-dev.32.6): the running build is one the feature was measured on and each of its measured
+    // values is that build's (the feature's sigdb qualification); else false and why.
+    bool (*qualified)(const char* feature, std::string* why) = nullptr;
     // ---- kiln.ui.entityscreens (ui_native_entity_screens.cpp, 0.2.0-dev.32.2) ----
     // The game's HUD screen setter fn(play, screen) under a structured-exception guard; false = it faulted.
     bool (*call_screen_setter)(uintptr_t fn, uintptr_t play, uint8_t screen) = nullptr;

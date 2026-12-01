@@ -34,8 +34,9 @@
  * frames. The screen stays the game's: the player's back, another screen or the entity leaving the client's world
  * closes it as usual.
  *
- * Availability (sigdb feature and capability row ui.entity_screens): the game client build Kiln measured this on
- * (client 26430625), every ui.entity_screens signature resolved, kiln.ui's UI tick, and the one hook kiln-core puts in
+ * Availability (sigdb feature and capability row ui.entity_screens): a game client build Kiln measured this on
+ * (clients 26430625 and 27054636; each with its own measured values, the sigdb qualification of ui.entity_screens and of
+ * each v2 kind), every ui.entity_screens signature resolved, kiln.ui's UI tick, and the one hook kiln-core puts in
  * at the first status() or request() (a point inside the game's player-UI update). Anything else: status() says
  * available 0 and why, request() answers UNAVAILABLE. A fault of the game's code that Kiln calls or writes turns it off
  * for the session: every open request finishes FAILED. done() is called once per request, on the game's main thread

@@ -49,8 +49,9 @@
 // No game pointer is kept: a request remembers the play data's address only to recognize the same play data in a later
 // update (compared, never read), and only within the client session it was asked in.
 //
-// Fail safe: a server, a client build this was not measured on (the SHA below, the sigdb qualification of
-// ui.entity_screens), a feature, symbol or constant that did not resolve (or a constant that is not the measured value),
+// Fail safe: a server, a client build this was not measured on (the sigdb qualification of ui.entity_screens and of
+// each v2 kind: the builds and every value measured on each, data checked by sigdb::qualified), a feature, symbol or
+// constant that did not resolve (or a constant that is not its build's measured value),
 // or a refused hook leave it off (status says why, the row ui.entity_screens is reported off, request answers
 // UNAVAILABLE, requests queued before a refused install end UNAVAILABLE). A fault of the setter or a write turns it off
 // for the session: every request ends FAILED, the game's update goes on, Kiln never calls or writes again.
@@ -71,9 +72,10 @@ namespace kiln::uivalues {
 namespace entscreens {
 
 constexpr const char* kRow = "ui.entity_screens";
-// The client build the open path (the merge point, the setter, the play data's fields, the dispatcher's needs) was
-// measured on: client 26430625. Matching signatures alone do not qualify another build, whatever the pattern policy.
-constexpr const char* kMeasuredClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+// The client builds the open path (the merge point, the setter, the play data's fields, the dispatcher's needs) was
+// measured on, with the values measured on each, are the sigdb qualification of ui.entity_screens (and of each v2 kind)
+// (clients 26430625 and, since 0.2.0-dev.32.6, 27054636). Matching signatures alone do not qualify another build,
+// whatever the pattern policy.
 constexpr const char* kMergeLabel = "ui.entity_screens/PlayerUiMerge";
 // keen::HudScreenType values (client 26430625; ui_entity_screens_sigdb_test.py decodes 25 and 27 from the HUD
 // dispatcher's switch and 51 from PlayStateUi's check): no HUD screen yet, NoUi (PlayStateUi draws nothing), the two
@@ -82,30 +84,19 @@ constexpr uint8_t kHudNone = 0, kHudNoUi = 51, kHudStationCrafting = 25, kHudNpc
 // v2 (ui_entity_screens_v2_sigdb_test.py decodes 22 and 28 from PlayStateUi's jump table and 12 from the altar UI's gate;
 // 1 is InGame: the setter's back, restoring the return screen)
 constexpr uint8_t kHudStorageChest = 22, kHudFactory = 28, kHudFlameAltar = 12, kHudInGame = 1;
-// The play data's fields, as sigdb captures them; another value refuses (a wrong but readable field cannot be told
-// apart at run time).
-struct Measured {
-    const char* name;
-    int64_t value;
-};
-constexpr Measured kFields[] = {{"ui/entity_screens.target", 0x2c50},
-                                {"ui/entity_screens.workshop", 0x2e48},
-                                {"ui/entity_screens.hud", 0x1cd8},
-                                {"ui/entity_screens.entity", 0x18}};
+// The play data's fields, as sigdb captures them; a value that is not the running build's measured one (the
+// qualification) refuses (a wrong but readable field cannot be told apart at run time).
+constexpr const char* kFields[] = {"ui/entity_screens.target", "ui/entity_screens.workshop", "ui/entity_screens.hud",
+                                   "ui/entity_screens.entity"};
 
 // v2: each kind's own fields (an independent sigdb feature each; a factory needs the chest's too)
 constexpr const char* kChestRow = "ui.entity_screens.chest";
 constexpr const char* kFactoryRow = "ui.entity_screens.factory";
 constexpr const char* kAltarRow = "ui.entity_screens.altar";
-constexpr Measured kChestFields[] = {{"ui/entity_chest.target", 0x2c50},
-                                     {"ui/entity_chest.models", 0x3060},
-                                     {"ui/entity_chest.count", 0x3068},
-                                     {"ui/entity_chest.stride", 0x8f70},
-                                     {"ui/entity_chest.entity", 0x18}};
-constexpr Measured kFactoryFields[] = {{"ui/entity_factory.row", 0x2cc0}, {"ui/entity_factory.base_valid", 0x83c}};
-constexpr Measured kAltarFields[] = {{"ui/entity_altar.hud", 0x1cd8},
-                                     {"ui/entity_altar.level", 0x2cac},
-                                     {"ui/entity_altar.base", 0x2c68}};
+constexpr const char* kChestFields[] = {"ui/entity_chest.target", "ui/entity_chest.models", "ui/entity_chest.count",
+                                        "ui/entity_chest.stride", "ui/entity_chest.entity"};
+constexpr const char* kFactoryFields[] = {"ui/entity_factory.row", "ui/entity_factory.base_valid"};
+constexpr const char* kAltarFields[] = {"ui/entity_altar.hud", "ui/entity_altar.level", "ui/entity_altar.base"};
 // A captured call or exit and its body-pinned twin must be one address (the sigdb fragment's comment).
 struct Twin {
     const char *body, *capture;
@@ -120,6 +111,10 @@ constexpr uint64_t kModelsMax = 256;  // models looked at (the game keeps the pl
 // ClientInteractionLock, the InteractionLock template and BasicPlayerInfos, and calls PlayerPermissions for the local
 // player); the layouts are the reflection catalog's (ui_entity_screens_v2_sigdb_test.py checks every value below).
 constexpr const char* kViewRow = "ui.entity_screens.view";
+// The client's replicated item-used state of a lock (ClientInteractionLock.itemUsed) exists only on the builds this
+// feature's qualification names (client 26430625; client 27054636 has no ClientInteractionLock): elsewhere a lock that
+// needs an item refuses without a lookup (stricter than the game alone, never weaker).
+constexpr const char* kViewItemRow = "ui.entity_screens.view_item";
 constexpr Twin kViewTwins[] = {{"ui/EntityViewPermissions", "ui/EntityViewPermissionsCall"}};
 constexpr uint32_t kViewOffer = 0x8598ad86u;  // keen::ecs::ClientInteractionOffer {verbId, lastAcceptionId, isOffered}
 constexpr uint32_t kViewLockState = 0xf4158d17u;  // keen::ecs::ClientInteractionLock {itemUsed}
@@ -131,6 +126,7 @@ struct Layout {
     uintptr_t merge = 0, setter = 0;
     int64_t models = 0, count = 0, stride = 0, row = 0, base_valid = 0, altar_level = 0, altar_base = 0;
     uintptr_t perms = 0;  // v2: the game's PlayerPermissions (the client view)
+    bool view_item = false;  // v2: ClientInteractionLock.itemUsed can be read on this build (kViewItemRow)
     uint32_t kinds = 0;  // bit (1u << kind) for each kind available
 };
 Layout g_layout;  // written before the hook is published (ensure, then install_on_tick)
@@ -374,6 +370,7 @@ bool client_view(uint32_t target, uint32_t local, uint32_t* why) {
         if ((perm & required) != required) return *why = KILN_UI_ENTITY_SCREEN_WHY_NO_PERMISSION, true;
     }
     if (item) {
+        if (!g_layout.view_item) return *why = KILN_UI_ENTITY_SCREEN_WHY_LOCKED, true;  // no client state of the item
         const uintptr_t state = e.component(w, kViewLockState, target);
         uint8_t used = 0;
         if (!state || !game_read(state + kViewItemUsed, &used) || !used)
@@ -609,10 +606,13 @@ bool ensure(std::string* why) {
     if (g_install_requested) return true;
     if (!env().client_side || !env().client_side())
         return *why = "a dedicated server has no game UI", refuse(*why, false);
-    if (!env().image_is || !env().image_is(kMeasuredClient))
-        return *why = "the game's screens about an entity are measured on client build 26430625 only; this game is "
-                      "another build",
-               refuse(*why, true);
+    {
+        std::string q;
+        if (!env().qualified || !env().qualified(kRow, &q))
+            return *why = "the game's screens about an entity are not measured on this game build: " +
+                          (q.empty() ? std::string("no measured-build qualification") : q),
+                   refuse(*why, true);
+    }
     // kiln.caps' row (the client gate may hold it): not a verdict for the session
     if (!env().row_available || !env().row_available(kRow))
         return *why = "kiln.caps shows ui.entity_screens unavailable (its sigdb feature, or the client gate holds it)",
@@ -624,26 +624,20 @@ bool ensure(std::string* why) {
                                     {"ui/EntityScreenSetter", &l.setter}})
         if (!sig_symbol(name, out)) return *why = std::string(name) + " did not resolve", refuse(*why, true);
     int64_t* fields[] = {&l.target, &l.workshop, &l.hud, &l.entity};
-    for (size_t i = 0; i < std::size(kFields); ++i) {
-        if (!sig_constant(kFields[i].name, fields[i]))
-            return *why = std::string(kFields[i].name) + " did not resolve", refuse(*why, true);
-        if (*fields[i] != kFields[i].value) {
-            char text[160];
-            std::snprintf(text, sizeof text, "%s is %#llx, not the measured %#llx", kFields[i].name,
-                          static_cast<unsigned long long>(*fields[i]), static_cast<unsigned long long>(kFields[i].value));
-            return *why = text, refuse(*why, true);
-        }
-    }
+    for (size_t i = 0; i < std::size(kFields); ++i)  // each its build's measured value (the qualification above)
+        if (!sig_constant(kFields[i], fields[i]))
+            return *why = std::string(kFields[i]) + " did not resolve", refuse(*why, true);
     l.kinds = (1u << KILN_UI_ENTITY_SCREEN_NPC_CRAFTING) | (1u << KILN_UI_ENTITY_SCREEN_STATION_CRAFTING);
     // v2: each kind on its own feature, fields at their measured values and twins agreeing; one that does not resolve
     // stays off (kiln.log says why once), the others and v1 go on
-    auto kind_on = [](const char* row, const Measured* f, size_t n, int64_t* const* out, const Twin* t, size_t tn,
+    auto kind_on = [](const char* row, const char* const* f, size_t n, int64_t* const* out, const Twin* t, size_t tn,
                       std::string* missing) {
         if (!env().feature_open || !env().feature_open(row)) return *missing = std::string(row) + " did not resolve", false;
+        std::string q;  // the kind's own measured builds and values (its sigdb qualification)
+        if (!env().qualified || !env().qualified(row, &q)) return *missing = q, false;
         for (size_t i = 0; i < n; ++i) {
             int64_t v = 0;
-            if (!sig_constant(f[i].name, &v) || v != f[i].value)
-                return *missing = std::string(f[i].name) + " is not the measured value", false;
+            if (!sig_constant(f[i], &v)) return *missing = std::string(f[i]) + " did not resolve", false;
             if (out[i]) *out[i] = v;
         }
         for (size_t i = 0; i < tn; ++i) {
@@ -684,6 +678,14 @@ bool ensure(std::string* why) {
     }
     if (!off2.empty())
         logf(KILN_LOG_WARN, "ui.entity_screens: a chest, factory or altar screen is not available: %s", off2.c_str());
+    if (l.perms) {
+        std::string q;
+        l.view_item = env().feature_open && env().feature_open(kViewItemRow) && env().qualified &&
+                      env().qualified(kViewItemRow, &q);
+        if (!l.view_item)
+            logf(KILN_LOG_INFO, "ui.entity_screens: this game build has no client state of a lock's item (%s): a chest, "
+                                "factory or altar whose lock needs an item stays closed", q.c_str());
+    }
     // kiln.ui publishes kiln.ui after the core started: not there yet is no verdict
     if (!g_tick) {
         if (!env().subscribe_ui_tick || !env().subscribe_ui_tick(&on_tick, nullptr))
@@ -856,9 +858,11 @@ const KilnUiEntityScreensApi* entity_screens_table() { return &entscreens::g_api
 
 void entity_screens_boot() {
     if (!env().client_side || !env().client_side()) return;
-    if (env().image_is && env().image_is(entscreens::kMeasuredClient)) return;
-    entscreens::refuse(
-        "the game's screens about an entity are measured on client build 26430625 only; this game is another build", true);
+    std::string q;
+    if (env().qualified && env().qualified(entscreens::kRow, &q)) return;
+    entscreens::refuse("the game's screens about an entity are not measured on this game build: " +
+                           (q.empty() ? std::string("no measured-build qualification") : q),
+                       true);
 }
 
 void entity_screens_owner_retired(KilnOwner owner) {
