@@ -142,6 +142,24 @@ public sealed class KeysModelTests
     }
 
     [Fact]
+    public void ABindingRowIsItsCellsAndASmallMargin()
+    {
+        // HadToRegister 12-01: a row was 76 units around 44-unit cells; now the Settings rows' sizes (0.2.0-dev.32.3): 48 for
+        // one line, 62 with "Shared binding" under the name, the text scale growing the rows and not the cells
+        Assert.Equal(48, PageKeys.RowHeightUnits(false));
+        Assert.True(PageKeys.RowHeightUnits(false) <= 76 * 0.65f);   // at least 35 % lower than before
+        Assert.Equal(62, PageKeys.RowHeightUnits(true));
+        Assert.Equal(48 * 1.4f, PageKeys.RowHeightUnits(false, 1.4f), 3);
+        Assert.Equal(PageSettings.FieldRow, PageKeys.RowUnits);
+        Assert.Equal(PageSettings.ControlRow, PageKeys.CellUnits);
+        // the cells keep a margin over and under them, a controller glyph fits its cell
+        Assert.True(PageKeys.CellUnits + 2 * 6 <= PageKeys.RowUnits);
+        Assert.True(PageKeys.GlyphUnits + 2 * 4 <= PageKeys.CellUnits);
+        // an owner's caption sits closer over its rows than before (26 over, 12 under)
+        Assert.True(PageKeys.CaptionOver < 26 && PageKeys.CaptionUnder < 12);
+    }
+
+    [Fact]
     public void TheKeyColumnsFitTheWidestKeyAndLeaveTheNameTheRest()
     {
         // the plate's widths when every key is short
