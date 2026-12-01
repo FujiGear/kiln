@@ -2,6 +2,7 @@
 //! kilnctl: installs, deploys Kiln into and runs Enshrouded dedicated servers under Wine on Linux, without the Steam
 //! client. One instance file per server: ~/.config/kiln/instances/<name>.toml. See docs/kiln/kilnctl.md.
 mod bundle;
+mod capsweep;
 mod client;
 mod config;
 mod console;

@@ -1,0 +1,10 @@
+{"_note": "12-01 server 27054986: kiln.items' gear options at creation and sockets on any gear off (kiln.log: OFF (items.pide_options), OFF (gems.sockets)); give_equip off with them", "format": 1, "kiln": "0.2.0-dev", "side": "server", "exe": {"sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "verified": false}, "hooks": true, "generation": 1227, "capabilities": [
+  {"name": "gems.sockets", "state": "unavailable", "reason": "symbol-missing", "reasonText": "needs items.pide_options: kiln.items refuses its v7 options on this build", "source": "sigdb"},
+  {"name": "items.give_equip", "state": "unavailable", "reason": "session", "reasonText": "give-and-equip needs a live server session and resolved equipment, move, transaction guards and creation support", "source": "capabilities"},
+  {"name": "items.instances", "state": "available", "reason": "none", "reasonText": "", "source": "sigdb"},
+  {"name": "items.pide_options", "state": "unavailable", "reason": "faulted", "reasonText": "gear options at creation are off: ItemInfo's flags moved on this build", "source": "sigdb"},
+  {"name": "content.stack_guard", "state": "available", "reason": "none", "reasonText": "", "source": "sigdb"},
+  {"name": "engine.profile", "state": "available", "reason": "none", "reasonText": "enshrouded-server-27054986", "source": "service:kiln-engine.dll"},
+  {"name": "types.impact_names", "state": "available", "reason": "none", "reasonText": "11238 types, 7092 distinct Impact names, 4146 shared by several types", "source": "service:kiln-types.dll"},
+  {"name": "registry.mapZoom.levels", "state": "unavailable", "reason": "wrong-side", "reasonText": "wrong side; applies: restart; client only", "source": "service:kiln-content.dll"}
+]}

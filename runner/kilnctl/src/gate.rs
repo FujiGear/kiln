@@ -8,7 +8,7 @@
 //! `<dir>.gate.pfx` (reflinked from the instance's prefix once). Its query port is the instance's + 1 unless given.
 //! The instance itself is only read.
 use crate::config::{self, InitSpec, Instance, Policy};
-use crate::{kiln, ops, procs, server, util};
+use crate::{capsweep, kiln, ops, procs, server, util};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,6 +59,16 @@ pub struct GateResult {
     pub green: bool,
     pub reasons: Vec<String>,
     pub baseline: Option<String>,
+    /// The copy's kiln/state/capabilities.json, kept next to this result (a file name in the results folder); the
+    /// baseline's copy is `baseline.capabilities.json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities_file: Option<String>,
+    /// The capability sweep against the baseline's table (capsweep.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<capsweep::Sweep>,
+    /// kiln.log lines of Kiln and its services saying OFF (masked), for the next gate's comparison.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_lines: Vec<String>,
 }
 
 pub fn gate_name(inst: &Instance) -> String {
@@ -75,6 +85,59 @@ pub fn baseline_path(inst: &Instance) -> PathBuf {
 
 pub fn load_baseline(inst: &Instance) -> Option<GateResult> {
     serde_json::from_str(&std::fs::read_to_string(baseline_path(inst)).ok()?).ok()
+}
+
+/// The baseline's capability table, kept beside baseline.json.
+pub fn baseline_caps_path(inst: &Instance) -> PathBuf {
+    results_dir(inst).join("baseline.capabilities.json")
+}
+
+/// Records `r` as the instance's baseline: baseline.json and the run's capability table as baseline.capabilities.json (a
+/// run without one removes an older table, so a later gate never compares with another build's).
+pub fn record_baseline(inst: &Instance, r: &GateResult) -> Result<()> {
+    std::fs::create_dir_all(results_dir(inst))?;
+    let caps = baseline_caps_path(inst);
+    match &r.capabilities_file {
+        Some(f) => {
+            std::fs::copy(results_dir(inst).join(f), &caps).with_context(|| format!("keeping {f} as the baseline's capabilities"))?;
+        }
+        None => {
+            let _ = std::fs::remove_file(&caps);
+        }
+    }
+    std::fs::write(baseline_path(inst), serde_json::to_string_pretty(r)? + "\n")?;
+    Ok(())
+}
+
+/// The capability sweep of a finished run: the copy's table (`new`, None when the copy wrote none) against the baseline's
+/// (`base`: None when no baseline table was kept, Err when it is unreadable), explained by the new build's record.
+pub fn capability_sweep(sha: &str, base: Option<Result<capsweep::Snapshot, String>>, new: Option<Result<capsweep::Snapshot, String>>,
+    record: &serde_json::Value, base_off: &[String], new_off: &[String]) -> (capsweep::Sweep, Option<String>) {
+    let base = match base {
+        None => return (capsweep::Sweep::not_compared("no baseline capabilities (a baseline recorded before kilnctl kept them): \
+            record one on a verified build with kilnctl gate <name> --baseline".into()), None),
+        Some(Err(e)) => return (capsweep::Sweep::not_compared(format!("the baseline's capabilities are unreadable ({e})")), None),
+        Some(Ok(b)) => b,
+    };
+    let new = match new {
+        None => {
+            let why = format!("capabilities: the gate copy wrote no {}, so nothing shows which features are on", capsweep::CAPS_REL);
+            return (capsweep::Sweep::not_compared(why.clone()), Some(why));
+        }
+        Some(Err(e)) => {
+            let why = format!("capabilities: the gate copy's {} is unreadable ({e})", capsweep::CAPS_REL);
+            return (capsweep::Sweep::not_compared(why.clone()), Some(why));
+        }
+        Some(Ok(n)) => n,
+    };
+    if !new.sha256.is_empty() && new.sha256 != sha {
+        let why = format!("capabilities: the gate copy's {} was written on another exe ({})", capsweep::CAPS_REL, &new.sha256[..12.min(new.sha256.len())]);
+        return (capsweep::Sweep::not_compared(why.clone()), Some(why));
+    }
+    let mut s = capsweep::sweep(&base, &new, record);
+    s.log_off = capsweep::new_log_off(base_off, new_off);
+    let why = s.reason();
+    (s, why)
 }
 
 // ---- log parsing ---------------------------------------------------------------------------------------------------
@@ -238,6 +301,9 @@ fn install_mod(built: &Path, dst: &Path) -> Result<()> {
 /// run of the instance's must never stand in for this one's).
 pub const COPY_CLEAN: &[&str] = &["kiln/logs", "kiln/control", "kiln/data/content/registry/proof"];
 
+/// Files of the copy removed before it boots: the instance's capability table (the sweep reads the copy's own).
+pub const COPY_REMOVE: &[&str] = &[capsweep::CAPS_REL];
+
 /// The registry proof's request file for the copy (lab only: kiln.content and registry-proof-test produce the proof's
 /// lab evidence only with it), when the producer is among the tests.
 pub fn proof_request(tests: &[String]) -> Option<(&'static str, String)> {
@@ -335,6 +401,9 @@ pub fn prepare(inst: &Instance, o: &GateOpts) -> Result<Instance> {
         let p = gdir.join(d);
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p)?;
+    }
+    for f in COPY_REMOVE {
+        let _ = std::fs::remove_file(gdir.join(f));
     }
     // the registry proof's lab evidence (kilnctl regproof): only with its producer among the tests
     if let Some((rel, text)) = proof_request(&o.tests) {
@@ -445,6 +514,7 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
         kiln_active: active,
         sigdb,
         tests,
+        off_lines: capsweep::log_off_lines(&text),
         ..Default::default()
     };
     let base = load_baseline(inst);
@@ -452,14 +522,30 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     if let Err(e) = &stopped {
         why.push(format!("the copy did not stop cleanly: {e:#}"));
     }
-    r.green = green && stopped.is_ok();
+    std::fs::create_dir_all(results_dir(inst))?;
+    let stem = format!("{}-{}", &sha[..12], util::stamp(SystemTime::now()));
+    // the capability sweep: the copy's table, kept with the results, against the baseline's
+    let new_caps = std::fs::read_to_string(g.dir.join(capsweep::CAPS_REL)).ok();
+    if let Some(t) = &new_caps {
+        let f = format!("{stem}.capabilities.json");
+        std::fs::write(results_dir(inst).join(&f), t)?;
+        r.capabilities_file = Some(f);
+    }
+    let base_caps = std::fs::read_to_string(baseline_caps_path(inst)).ok().map(|t| capsweep::parse(&t));
+    let record = std::fs::read_to_string(g.dir.join(format!("kiln/sigdb/builds/server/{sha}.json"))).ok()
+        .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(serde_json::Value::Null);
+    let base_off = base.as_ref().map(|b| b.off_lines.clone()).unwrap_or_default();
+    let (sweep, caps_why) = capability_sweep(&sha, base_caps, new_caps.map(|t| capsweep::parse(&t)), &record, &base_off, &r.off_lines);
+    why.extend(caps_why);
+    std::fs::write(results_dir(inst).join(format!("{stem}.capabilities.txt")), sweep.lines().join("\n") + "\n")?;
+    r.capabilities = Some(sweep);
+    r.green = green && stopped.is_ok() && why.is_empty();
     r.reasons = why;
     r.baseline = base.map(|b| format!("{} ({})", &b.sha256[..12.min(b.sha256.len())], b.date));
-    std::fs::create_dir_all(results_dir(inst))?;
-    let file = results_dir(inst).join(format!("{}-{}.json", &sha[..12], util::stamp(SystemTime::now())));
+    let file = results_dir(inst).join(format!("{stem}.json"));
     std::fs::write(&file, serde_json::to_string_pretty(&r)? + "\n")?;
     print(&r);
-    println!("gate: results {}", file.display());
+    println!("gate: results {} (capabilities: {})", file.display(), results_dir(inst).join(format!("{stem}.capabilities.txt")).display());
     Ok(r)
 }
 
@@ -478,7 +564,19 @@ pub fn print(r: &GateResult) {
     for w in &r.reasons {
         println!("gate:   {w}");
     }
+    if let Some(s) = &r.capabilities {
+        let lines = s.lines();
+        for l in lines.iter().take(SHOWN_CAPS) {
+            println!("gate: {l}");
+        }
+        if lines.len() > SHOWN_CAPS {
+            println!("gate:   ... and {} more lines (the .capabilities.txt beside the results has them all)", lines.len() - SHOWN_CAPS);
+        }
+    }
 }
+
+/// The capability lines `print` shows (the report file has every one).
+const SHOWN_CAPS: usize = 60;
 
 #[cfg(test)]
 mod tests {
@@ -515,6 +613,55 @@ mod tests {
     #[test]
     fn the_copy_starts_without_the_instances_registry_proof_files() {
         assert!(COPY_CLEAN.contains(&"kiln/data/content/registry/proof"), "{COPY_CLEAN:?}");
+    }
+
+    /// The sweep reads the copy's own table, never the instance's that the copy of kiln/ brought along.
+    #[test]
+    fn the_copy_starts_without_the_instances_capability_table() {
+        assert!(COPY_REMOVE.contains(&"kiln/state/capabilities.json"), "{COPY_REMOVE:?}");
+    }
+
+    /// A baseline.json written before the sweep (no capabilities members) still loads.
+    #[test]
+    fn an_older_baseline_still_loads() {
+        let old = r#"{"instance": "s", "sha256": "f0d824be7fcd", "date": "2026-11-11", "kiln_active": true, "sigdb": "", "tests": {},
+                      "green": true, "reasons": [], "baseline": null}"#;
+        let r: GateResult = serde_json::from_str(old).unwrap();
+        assert!(r.capabilities_file.is_none() && r.capabilities.is_none() && r.off_lines.is_empty());
+        let back: GateResult = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert!(back.capabilities.is_none());
+    }
+
+    fn caps(sha: &str, rows: &str) -> Option<Result<capsweep::Snapshot, String>> {
+        Some(capsweep::parse(&format!(r#"{{"exe": {{"sha256": "{sha}"}}, "capabilities": [{rows}]}}"#)))
+    }
+
+    /// Red only for an unexplained change or a new build that wrote no usable table; a missing baseline table is said, not red.
+    #[test]
+    fn the_capability_sweep_decides_with_the_gate() {
+        let sha = "d".repeat(64);
+        let on = r#"{"name": "content.level_guard", "state": "available", "reason": "none", "reasonText": "", "source": "sigdb"}"#;
+        let off = r#"{"name": "content.level_guard", "state": "unavailable", "reason": "symbol-missing", "reasonText": "clamp", "source": "sigdb"}"#;
+        let null = serde_json::Value::Null;
+        let (s, why) = capability_sweep(&sha, None, caps(&sha, off), &null, &[], &[]);
+        assert!(!s.compared && why.is_none() && s.note.contains("--baseline"), "{s:?}");
+        let (s, why) = capability_sweep(&sha, Some(Err("not JSON".into())), caps(&sha, off), &null, &[], &[]);
+        assert!(!s.compared && why.is_none() && s.note.contains("unreadable"));
+        let (_, why) = capability_sweep(&sha, caps("f", on), None, &null, &[], &[]);
+        assert!(why.unwrap().contains("wrote no kiln/state/capabilities.json"));
+        let (_, why) = capability_sweep(&sha, caps("f", on), caps(&"e".repeat(64), on), &null, &[], &[]);
+        assert!(why.unwrap().contains("another exe (eeeeeeeeeeee)"), "a stale table is no evidence");
+        let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &null, &[], &["[service:x] level guard OFF".into()]);
+        assert!(why.unwrap().contains("content.level_guard (off)"));
+        assert_eq!(s.log_off, vec!["[service:x] level guard OFF".to_string()]);
+        let rec = serde_json::json!({"holds": [{"feature": "content.level_guard", "reason": "waits for the ItemInfo port"}]});
+        let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &rec, &[], &[]);
+        assert!(why.is_none() && s.compared && s.changes.len() == 1, "{s:?}");
+        // the gate result carries the sweep as JSON (the notes' off list is generated from it)
+        let r = GateResult { capabilities: Some(s), ..Default::default() };
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["capabilities"]["changes"][0]["kind"], "off");
+        assert_eq!(v["capabilities"]["changes"][0]["explainedBy"], "held in the build record (content.level_guard: waits for the ItemInfo port)");
     }
 
     #[test]
