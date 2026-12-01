@@ -233,6 +233,115 @@ public sealed class VillagerCombatTests
         Assert.StartsWith("villagers.combat: off ", written[^1]);
     }
 
+    // The periodic refresh and Available/orders can report concurrently. Since 0.2.0-dev.32.3 an older status read must
+    // not publish after a newer one: that would make the always-present row revert to a stale refusal (review-vcf).
+    [Fact]
+    public unsafe void Concurrent_combat_row_reports_do_not_publish_an_older_status_last()
+    {
+        var previousBackend = Backend.Current;
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var guardField = typeof(VillagerGuard).GetField("_t", flags)!;
+        var previousGuard = guardField.GetValue(null);
+        var holds = typeof(Villagers).Assembly.GetType("Kiln.HoldsNative")!;
+        var tableType = holds.GetNestedType("Table", System.Reflection.BindingFlags.NonPublic)!;
+        var flagsType = holds.GetNestedType("Table34", System.Reflection.BindingFlags.NonPublic)!;
+        var routinesSize = System.Runtime.InteropServices.Marshal.SizeOf(flagsType);
+        var routines = System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)routinesSize);
+        ((ServiceHeader*)routines)->Size = (uint)routinesSize;
+        ((ServiceHeader*)routines)->Version = 1;
+        // Only HoldFlags is called; T requires non-null Hold and Release too.
+        *(nint*)((byte*)routines + (int)System.Runtime.InteropServices.Marshal.OffsetOf(tableType, "Hold")) = 1;
+        *(nint*)((byte*)routines + (int)System.Runtime.InteropServices.Marshal.OffsetOf(tableType, "Release")) = 1;
+        *(nint*)((byte*)routines + (int)System.Runtime.InteropServices.Marshal.OffsetOf(flagsType, "HoldFlags")) =
+            (nint)(delegate* unmanaged[Cdecl]<uint>)&CombatRowHoldFlags;
+        var guard = (VillagerGuard.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(VillagerGuard.Table));
+        guard->Header = new ServiceHeader { Size = (uint)sizeof(VillagerGuard.Table), Version = 1 };
+        guard->GetStatus = &CombatRowGuardStatus;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var newerStarted = new ManualResetEventSlim();
+        _combatRowEntered = entered;
+        _combatRowRelease = release;
+        _combatRowReads = 0;
+        _combatRowWhy = "older guard refusal";
+        var older = new Thread(() => VillagerCombatCaps.Report());
+        var newer = new Thread(() =>
+        {
+            newerStarted.Set();
+            VillagerCombatCaps.Report();
+        });
+        try
+        {
+            Backend.Current = new CombatRowBackend((nint)routines);
+            guardField.SetValue(null, System.Reflection.Pointer.Box(guard, guardField.FieldType));
+            older.Start();
+            try
+            {
+                Assert.True(entered.Wait(5000, TestContext.Current.CancellationToken));
+                // Older already read its guard refusal and is paused in the next check. A concurrent refresh sees the
+                // newer reason; without serialization it publishes first, then the older report overwrites its row.
+                Volatile.Write(ref _combatRowWhy, "newer guard refusal");
+                newer.Start();
+                Assert.True(newerStarted.Wait(5000, TestContext.Current.CancellationToken));
+                newer.Join(250);
+            }
+            finally
+            {
+                release.Set();
+                older.Join(5000);
+                if (newer.ThreadState != ThreadState.Unstarted) newer.Join(5000);
+            }
+            Assert.False(older.IsAlive);
+            Assert.False(newer.IsAlive);
+            var row = Capabilities.Get("villagers.combat");
+            Assert.Equal(CapabilityState.Unavailable, row.State);
+            Assert.Equal("the villager death guard is off: newer guard refusal", row.ReasonText);
+            VillagerCombatCaps.Report();
+            Assert.Equal(row.ReasonText, Capabilities.Get("villagers.combat").ReasonText);
+        }
+        finally
+        {
+            guardField.SetValue(null, previousGuard);
+            Backend.Current = previousBackend;
+            _combatRowEntered = _combatRowRelease = null;
+            System.Runtime.InteropServices.NativeMemory.Free(guard);
+            System.Runtime.InteropServices.NativeMemory.Free(routines);
+        }
+    }
+
+    private static ManualResetEventSlim? _combatRowEntered, _combatRowRelease;
+    private static int _combatRowReads;
+    private static string _combatRowWhy = "";
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint CombatRowHoldFlags()
+    {
+        if (Interlocked.Increment(ref _combatRowReads) == 1)
+        {
+            _combatRowEntered!.Set();
+            _combatRowRelease!.Wait(5000);
+        }
+        return VillagerHolds.SkipWorker;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static unsafe int CombatRowGuardStatus(VillagerGuard.Status* status)
+    {
+        *status = new VillagerGuard.Status { Size = (uint)sizeof(VillagerGuard.Status) }; // On = 0: its detail is the refusal
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Volatile.Read(ref _combatRowWhy));
+        for (var i = 0; i < bytes.Length; i++) status->Detail[i] = bytes[i];
+        return VillagerGuard.Ok;
+    }
+
+    private sealed class CombatRowBackend(nint routines) : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => name == "kiln.routines" ? routines : 0;
+    }
+
     [Fact]
     public unsafe void Combat_log_side_follows_the_current_world_not_the_session_counter()
     {

@@ -275,6 +275,10 @@ internal static unsafe class VillagerCombatCaps
         public bool Ok => Why.Length == 0;
     }
 
+    // Since 0.2.0-dev.32.3 (review-vcf): the periodic refresh and an order/Available read share this whole operation.
+    // Serializing only the log or registry writes lets an older status read publish after a newer one and revert the row.
+    private static readonly object ReportGate = new();
+
     // kiln.log's "villagers.combat:" lines, when a check's refusal or the row changes (any thread: Report is)
     private static readonly VillagerCombatLog Log = new(static (level, text) => Backend.Current.Log(0, level, text));
 
@@ -283,11 +287,14 @@ internal static unsafe class VillagerCombatCaps
     /// binding. Since 0.2.0-dev.32.3 kiln.log says why it is off whenever that changes (LL #52).</summary>
     public static string? Report()
     {
-        var checks = Checks(VillagerGuard.Why(), VillagerGuard.T != null, HoldsNative.Flags(), VillagerBrainsNative.Read(), Lifecycle.ServerSession);
-        var (state, reason, text) = Decide(checks);
-        ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
-        Log.Tell(checks, state, reason, text, Side());
-        return state == CapabilityState.Available ? null : text;
+        lock (ReportGate)
+        {
+            var checks = Checks(VillagerGuard.Why(), VillagerGuard.T != null, HoldsNative.Flags(), VillagerBrainsNative.Read(), Lifecycle.ServerSession);
+            var (state, reason, text) = Decide(checks);
+            ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
+            Log.Tell(checks, state, reason, text, Side());
+            return state == CapabilityState.Available ? null : text;
+        }
     }
 
     // The current world side, for kiln.log only: ServerSession counts past worlds (and the client's initial mod load).
