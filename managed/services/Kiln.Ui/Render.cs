@@ -535,8 +535,8 @@ public sealed unsafe class RenderDraw
     }
 
     /// <summary>A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before
-    /// a completed frame exists. Same UVs and tint as the UiImage overload. Since 0.2.0-dev.32.2.</summary>
-    public void Image(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null)
+    /// a completed frame exists. Same UVs and tint as <see cref="Image(UiImage, float, float, float, float, Color?)"/>. Since 0.2.0-dev.32.2.</summary>
+    public void CharacterPreview(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null)
     {
         ArgumentNullException.ThrowIfNull(preview);
         if (T == null) return;

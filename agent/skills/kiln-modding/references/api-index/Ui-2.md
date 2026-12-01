@@ -273,6 +273,7 @@ enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, Fr
 - `Button(string label, float width = 0, float height = 0) -> bool` — A button; true on the frame it is clicked.
 - `ButtonHeld(UiMouseButton button = UiMouseButton.Left) -> bool` `0.2.13` — `button` is held down now (pressed in an earlier frame or this one, not yet released), wherever the pointer is.
 - `Capturing { get; } -> bool` — Kiln captures mouse and keyboard right now.
+- `CharacterPreview(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `upcoming` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
 - `Checkbox(string label, ref bool value) -> bool` — A check box; true on the frame `value` was toggled.
 - `CloseScreen() -> void` — Closes the `UiScreen` being drawn (inside its draw callback).
 - `CollapsingHeader(string label, bool defaultOpen = false) -> bool` — A header that folds what follows it; true while it is open.
@@ -300,7 +301,6 @@ enum: Text, TextDisabled, WindowBg, ChildBg, Border, FrameBg, FrameBgHovered, Fr
 - `Height { get; } -> float` — Screen height in pixels (`UiDraw.Width` is the width).
 - `HeldMods { get; } -> KeyMods` — The modifier keys held now: Ctrl, Shift and Alt as Dear ImGui's io has them this frame (`KeyCtrl`, `KeyShift`...
 - `Id(string id) -> UiDraw.IdScope` — Scopes widget ids (needed when the same label appears twice).
-- `Image(UiCharacterPreview preview, float width = 0, float height = 0) -> void` `upcoming` — Draws a character preview through its kiln.ui image, or nothing before a frame exists.
 - `Image(UiImage image, float width = 0, float height = 0) -> void` — Draws an image (`Ui.LoadImage`, or an item's icon from `Ui.ItemImage`); 0 = its own size (scaled by `UiDraw.Scale`).
 - `ImageButton(string id, UiImage image, float width = 0, float height = 0) -> bool` — An image as a button; true when clicked.
 - `ImageButtonTrimmed(string id, UiImage image, float width, float height) -> bool` `0.2.8` — An image as a button, like `UiDraw.ImageButton`, showing only its art, fitted inside the image's box (see...

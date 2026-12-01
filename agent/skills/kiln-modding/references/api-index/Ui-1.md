@@ -392,13 +392,13 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 
 ## RenderDraw — Immediate-mode drawing in pixels (origin top left, y down) for a `RenderFrameEvent` handler.
 - `Arrow(Vector2 tip, float angle, float size, Color color) -> void` — A filled arrow head at `tip` pointing along `angle` (radians, 0 = right, pi/2 = down), `size` pixels long.
+- `CharacterPreview(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `upcoming` — A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before a completed...
 - `Circle(float x, float y, float radius, Color color, float thickness = 1, int segments = 0) -> void` — A circle outline; `segments` 0 = automatic.
 - `FillCircle(float x, float y, float radius, Color color, int segments = 0) -> void` — A filled circle; `segments` 0 = automatic.
 - `FillPolygon(ReadOnlySpan<Vector2> points, Color color) -> void` — A filled convex polygon (3..4096 points, clockwise on screen).
 - `FillRect(float x0, float y0, float x1, float y1, Color color, float rounding = 0) -> void` — A filled rectangle from (x0, y0) to (x1, y1).
 - `FillTriangle(Vector2 a, Vector2 b, Vector2 c, Color color) -> void` — A filled triangle through three points.
 - `GameText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left) -> void` `upcoming` — Text at (x, y) in a named game style.
-- `Image(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `upcoming` — A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before a completed...
 - `Image(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` — An image (`Ui.LoadImage`, a PNG in your mod, or an item's icon from `Ui.ItemImage`) stretched over the rectangle.
 - `ImageCentered(UiImage image, float x, float y, float width = 0, float height = 0, Color? tint = null) -> void` — An image centred on (x, y), `width` x `height` pixels (0 = its own size).
 - `ImagePart(UiImage image, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color? tint = null) -> void` `0.2.8` — Part of an image over the rectangle (since 0.2.0-dev.29.16): (`u0`, `v0`) to (`u1`, `v1`) in texture coordinates...

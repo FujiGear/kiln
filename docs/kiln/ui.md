@@ -1159,8 +1159,8 @@ A live picture of the local player's character, in their current gear and look, 
 UiCharacterPreview? preview = null;
 // in your window's callback:
 if (preview == null && Capabilities.Is(Ui.CharacterPreviewCapability)) preview = Ui.CreateCharacterPreview(256, 384);
-if (preview != null) ui.Image(preview);                  // its requested size times ui.Scale; nothing until its first frame
-// on the HUD layer: draw.Image(preview, x0, y0, x1, y1);
+if (preview != null) ui.CharacterPreview(preview);       // its requested size times ui.Scale; nothing until its first frame
+// on the HUD layer: draw.CharacterPreview(preview, x0, y0, x1, y1);
 // when the window closes:
 preview?.Dispose();
 preview = null;

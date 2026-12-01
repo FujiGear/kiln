@@ -172,9 +172,9 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
         _info.Reason = 0;
         Assert.Equal(state, p.State);
         var ui = new UiDraw { Frame = new UiNative.Frame { DpiScale = 2 } };
-        ui.Image(p);
+        ui.CharacterPreview(p);
         var render = new RenderDraw(); render.Begin();
-        render.Image(p, 0, 0, 64, 32);
+        render.CharacterPreview(p, 0, 0, 64, 32);
         render.End();
         Assert.Equal(91ul, _uiImage); Assert.Equal(91ul, _renderImage);
         Assert.Equal(1, _created);
@@ -186,13 +186,13 @@ public sealed unsafe class CharacterPreviewTests : IDisposable
     {
         using var p = Ui.CreateCharacterPreview(20, 30);
         var ui = new UiDraw { Frame = new UiNative.Frame { DpiScale = 1 } };
-        ui.Image(p, 40, 50);
+        ui.CharacterPreview(p, 40, 50);
         var render = new RenderDraw(); render.Begin();
-        render.Image(p, 1, 2, 41, 52);
+        render.CharacterPreview(p, 1, 2, 41, 52);
         Assert.Equal(91ul, _uiImage); Assert.Equal(91ul, _renderImage);
         (_uiImage, _renderImage) = (0, 0);
         p.Dispose();
-        ui.Image(p); render.Image(p, 1, 2, 3, 4); render.End();
+        ui.CharacterPreview(p); render.CharacterPreview(p, 1, 2, 3, 4); render.End();
         Assert.Equal(0ul, _uiImage); Assert.Equal(0ul, _renderImage);
     }
 

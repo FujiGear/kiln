@@ -43,7 +43,7 @@ Kiln.GameTextStyle.Title = 6 -> Kiln.GameTextStyle
 Kiln.HudLine.PlayHudOnly.get -> bool
 Kiln.HudLine.PlayHudOnly.set -> void
 Kiln.RenderDraw.GameText(float x, float y, string! text, Kiln.GameTextStyle style, float size = 0, Kiln.TextAlign align = Kiln.TextAlign.Left) -> void
-Kiln.RenderDraw.Image(Kiln.UiCharacterPreview! preview, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void
+Kiln.RenderDraw.CharacterPreview(Kiln.UiCharacterPreview! preview, float x0, float y0, float x1, float y1, Kiln.Color? tint = null) -> void
 Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!
 Kiln.RenderFrameEvent.PlayHudShown.get -> bool
 Kiln.UiCharacterPreview
@@ -62,7 +62,7 @@ Kiln.UiCharacterPreviewState.Failed = 3 -> Kiln.UiCharacterPreviewState
 Kiln.UiCharacterPreviewState.Ready = 1 -> Kiln.UiCharacterPreviewState
 Kiln.UiCharacterPreviewState.Unavailable = 4 -> Kiln.UiCharacterPreviewState
 Kiln.UiCharacterPreviewState.Waiting = 0 -> Kiln.UiCharacterPreviewState
-Kiln.UiDraw.Image(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void
+Kiln.UiDraw.CharacterPreview(Kiln.UiCharacterPreview! preview, float width = 0, float height = 0) -> void
 const Kiln.Ui.CharacterPreviewCapability = "ui.character_preview" -> string!
 const Kiln.Ui.ConfirmCapability = "ui.confirm" -> string!
 const Kiln.Ui.EntityScreensCapability = "ui.entity_screens" -> string!
