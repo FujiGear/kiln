@@ -207,22 +207,26 @@ def load(path, model, ref_model=None):
             bad(at, f"{qn} is in the dump already")
         if qn in a.storage:
             bad(at, f"{qn} appears twice")
-        if t["kind"] != typegen.K_STRUCT:
+        if not typegen.is_int(t["kind"]) or t["kind"] != typegen.K_STRUCT:
             bad(f"{at}.kind", "a storage type is a struct (18)")
         if not isinstance(t["hash"], str) or not typegen.HASH.match(t["hash"]) or int(t["hash"], 16) != typegen.fnv1a32(qn):
             bad(f"{at}.hash", f"is not FNV-1a-32 of the qualified name (0x{typegen.fnv1a32(qn):08X})")
         if typegen.fnv1a32("keen::ecs::" + t["name"]) != typegen.fnv1a32(qn):
             bad(at, f"kiln.world finds a component by the hash of keen::ecs::{t['name']}: {qn} cannot be reached by name")
-        if not typegen.is_int(t["size"]) or t["size"] < 1 or t["align"] not in (1, 2, 4, 8, 16):
+        if (not typegen.is_int(t["size"]) or t["size"] < 1 or not typegen.is_int(t["align"])
+                or t["align"] not in (1, 2, 4, 8, 16)):
             bad(at, "size or align out of range")
         if not isinstance(t["fields"], list) or not t["fields"]:
             bad(f"{at}.fields", "is not a non-empty list")
-        spans = []
+        spans, names = [], set()
         for j, f in enumerate(t["fields"]):
             if not isinstance(f, dict) or set(f) != typegen.FIELD_KEYS:
                 bad(f"{at}.fields[{j}]", "is not {name, offset, type}")
             if not typegen.IDENT.match(str(f["name"])) or not typegen.is_int(f["offset"]) or f["offset"] < 0:
                 bad(f"{at}.fields[{j}]", "bad name or offset")
+            if f["name"] in names:
+                bad(f"{at}.fields[{j}]", f"field {f['name']} appears twice")
+            names.add(f["name"])
             if f["type"] not in model.by:
                 bad(f"{at}.fields[{j}].type", f"{f['type']!r} is not a type of the build's dump")
             end = f["offset"] + model.by[f["type"]]["size"]

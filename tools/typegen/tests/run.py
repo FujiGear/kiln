@@ -680,6 +680,23 @@ def test_aliases_refuse_a_path_a_kind_or_a_storage_that_does_not_hold():
                   hash=f"0x{typegen.fnv1a32('keen::ecs::RuntimeDrop'):08X}"), "is in the dump already")
 
 
+def test_aliases_refuse_a_noninteger_storage_kind():
+    # Python considers 18.0 == 18, but types_text would emit "18.0", which GeneratedTypes.Parse cannot read.
+    alias_refused("storage-float-kind", lambda t: t["storage"][0].update(kind=18.0), "a storage type is a struct (18)")
+
+
+def test_aliases_refuse_a_boolean_storage_alignment():
+    alias_refused("storage-bool-align", lambda t: t["storage"][0].update(align=True), "size or align out of range")
+
+
+def test_aliases_refuse_duplicate_storage_field_names():
+    def duplicate(t):
+        s = t["storage"][0]
+        s["size"] = 16
+        s["fields"].append({"name": "data", "offset": 8, "type": "keen::ecs::DropData"})
+    alias_refused("storage-duplicate-field", duplicate, "field data appears twice")
+
+
 def test_aliases_a_fallback_reads_the_template_where_the_game_does():
     import aliases
     t = alias_table()
