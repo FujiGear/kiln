@@ -31,7 +31,7 @@ fn modes_write_play_once_backup_on_change_and_open_steam() {
         opened.borrow_mut().push(u.to_string());
         Ok(())
     };
-    let req = |mode| LaunchRequest { mode, profile_id: None, skip_backup: false };
+    let req = |mode| LaunchRequest { mode, profile_id: None, skip_backup: false, unverified_build: None };
     // the first launch backs up (no previous fingerprint), writes no flag in mode profile
     let r = launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&saves), &opener).unwrap();
     assert_eq!(r.uri, "steam://rungameid/1203620");
@@ -50,7 +50,7 @@ fn modes_write_play_once_backup_on_change_and_open_steam() {
     let n = launch::play_with(&dirs, &inst, &req(LaunchMode::NoMods), Some(&saves), &opener).unwrap();
     assert!(n.backup.is_none());
     // skip_backup and mode once without a profile
-    assert!(launch::play_with(&dirs, &inst, &LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true },
+    assert!(launch::play_with(&dirs, &inst, &LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None },
         Some(&saves), &opener).unwrap().backup.is_none());
     assert!(launch::play_with(&dirs, &inst, &req(LaunchMode::Once), Some(&saves), &opener).is_err());
     assert_eq!(opened.borrow().len(), 5);
@@ -85,7 +85,7 @@ fn a_start_with_mods_never_overlaps_a_cook_of_the_game() {
         opened.borrow_mut().push(u.to_string());
         Ok(())
     };
-    let req = |mode| LaunchRequest { mode, profile_id: None, skip_backup: true };
+    let req = |mode| LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: None };
     let cooking = kiln_manage::state::lock_game(&game, std::time::Duration::ZERO, &|| false).unwrap().expect("a game with Kiln");
     let t = std::time::Instant::now();
     let e = launch::play_with(&dirs, &inst, &req(LaunchMode::Profile), Some(&[]), &opener).unwrap_err();
@@ -106,5 +106,67 @@ fn a_start_with_mods_never_overlaps_a_cook_of_the_game() {
         let e = kiln_manage::cook::cook_due(&dirs, &inst, only, &kiln_manage::cooktools::Locate::default(), &mut |_, _, _, _| {}, &|| false).unwrap_err();
         assert_eq!(e.code, kiln_manage::ErrorCode::GameRunning, "{only:?}: {e}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The player's Continue on the launcher's unverified-build question (`LaunchRequest.unverified_build`, sent by
+/// launcher/src/shell/sfiWarnings.ts): the start writes `kiln/unverified-start.json` with that exe's sha256 and the time,
+/// which the core reads and deletes at that start instead of asking again (native/core/src/config.h
+/// `launcher_allowed_unverified`). A start without it removes one an earlier start left; a start without mods writes
+/// none; a start that fails at the opener takes it back; a value that is no sha256 refuses the start before anything.
+#[test]
+fn a_launcher_continue_reaches_the_core_for_that_start_only() {
+    let root = std::env::temp_dir().join(format!("km-launch-answer-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let game = root.join("game");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let inst = GameInstall {
+        id: "g-answer".into(), kind: GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let opened: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let opener = |u: &str| {
+        opened.borrow_mut().push(u.to_string());
+        Ok(())
+    };
+    let answer = game.join("kiln/unverified-start.json");
+    let sha = "0123456789ABCDEF".repeat(4);
+    let req = |mode, build: Option<&str>| LaunchRequest { mode, profile_id: None, skip_backup: true, unverified_build: build.map(str::to_string) };
+    // Continue pressed: the file names the build (lower case) and is written now
+    let before = kiln_manage::util::now_unix();
+    launch::play_with(&dirs, &inst, &req(LaunchMode::Profile, Some(&sha)), Some(&[]), &opener).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&answer).unwrap()).unwrap();
+    assert_eq!(v["build"], sha.to_ascii_lowercase());
+    let created = v["created"].as_i64().unwrap();
+    assert!(created >= before && created <= kiln_manage::util::now_unix() + 1, "{v}");
+    assert_eq!(opened.borrow().len(), 1);
+    // the next start without a Continue (a verified build, policy any, or the question not asked): no answer left over
+    launch::play_with(&dirs, &inst, &req(LaunchMode::Profile, None), Some(&[]), &opener).unwrap();
+    assert!(!answer.exists(), "a start without the player's Continue leaves no answer");
+    // a start without mods never carries one (the core loads no mod then anyway)
+    std::fs::write(&answer, b"{}").unwrap();
+    launch::play_with(&dirs, &inst, &req(LaunchMode::NoMods, Some(&sha)), Some(&[]), &opener).unwrap();
+    assert!(!answer.exists(), "no-mods: no answer");
+    // the opener failed: the game never started, the answer goes with the flag
+    let fail = |_: &str| Err(kiln_manage::Error::new(kiln_manage::ErrorCode::Unsupported, "no desktop"));
+    assert!(launch::play_with(&dirs, &inst, &req(LaunchMode::Profile, Some(&sha)), Some(&[]), &fail).is_err());
+    assert!(!answer.exists(), "a failed opener leaves no answer");
+    // no sha256: refused before anything (no file, Steam not asked)
+    let asked = opened.borrow().len();
+    for bad in ["01234567", "zz".repeat(32).as_str(), ""] {
+        let e = launch::play_with(&dirs, &inst, &req(LaunchMode::Profile, Some(bad)), Some(&[]), &opener).unwrap_err();
+        assert_eq!(e.code, kiln_manage::ErrorCode::InvalidArgument, "{bad:?}: {e}");
+        assert!(!answer.exists());
+    }
+    assert_eq!(opened.borrow().len(), asked, "Steam was not asked for a refused start");
+    // the field is camelCase on the wire and left out when empty (a request without it reads as before)
+    let wire = serde_json::to_value(req(LaunchMode::Profile, Some(&sha))).unwrap();
+    assert_eq!(wire["unverifiedBuild"], sha);
+    assert!(serde_json::to_value(req(LaunchMode::Profile, None)).unwrap().get("unverifiedBuild").is_none());
+    let old: LaunchRequest = serde_json::from_str(r#"{"mode":"profile"}"#).unwrap();
+    assert_eq!(old.unverified_build, None);
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -100,7 +100,8 @@ a modded start:
 > This game version is not verified by Kiln yet (build `<first 8 hex digits>`). Saves may not be safe and things may not work right. Continue with mods anyway?
 
 The runtime also checks the executable at startup. Its Yes button enables mods for that session. No launches
-the game with Kiln idle. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
+the game with Kiln idle. A start from the launcher where you already pressed Continue tells the game, so it does
+not ask again; a start from Steam's Play button asks in the game. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
 idle on unverified builds. Dedicated servers warn and continue under the default.
 
 The eight digits identify the SHA-256 of the executable. Kiln reads

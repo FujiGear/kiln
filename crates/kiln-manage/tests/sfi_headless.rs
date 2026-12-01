@@ -471,7 +471,7 @@ fn the_cli_warnings_of_a_client_follow_its_setting() {
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0.join("game"), true);
     let inst = install(&t.0, &g, kiln_manage::game::PathMode::Copy);
-    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true };
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None };
     select(&g, Some(KILN_HELD));
     let lines = sfi_launch::headless_warnings(&dirs, &inst, &req).lines();
     // held only while this build's gate list holds the interpreter

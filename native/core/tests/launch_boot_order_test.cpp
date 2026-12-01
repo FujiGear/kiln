@@ -6,9 +6,13 @@
 // LP1b: they also read build_verified, which is boot's own build_verified answer handed to the freeze (0 for backend
 // none), under each verified x policy combination, hosted and kiln. Staged mod updates (staged.h) are applied once
 // kiln.log is open and before kiln.json, the profile or any native mod is read, in safe idle too.
+// The launcher's Continue (kiln/unverified-start.json, config.cpp launcher_allowed_unverified) is read on every client
+// start, after the build check; on an unverified ask client it answers for the dialog, which then does not show.
+// Servers never read it, and play-once no-mods or a side opt-out (verified-only) still win.
 // The proxy chain: boot.cpp's start_proxy_chain and kiln_boot_with_chain (cut out as they are) ask the proxy for the
 // player's chained DLLs once per start; a boot that throws before that point still loads them after the error (as the
 // proxy did before the core decided them), and never a second time when boot() had already asked.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -33,6 +37,7 @@ std::vector<std::string> calls;
 bool g_image_ok = true, g_verified = true, g_policy_any = false, g_kiln = false;
 std::string g_safe_idle_seen;
 bool g_ask = false, g_yes = false, g_server = false, g_no_mods = false;
+bool g_launcher_yes = false;  // kiln/unverified-start.json names this build (the player pressed Continue in the launcher)
 bool g_verified_seen = false;  // the verified boot handed to the freeze
 int g_freezes = 0;
 std::string g_throw_at;       // the stub that throws (an exception in boot()), empty: none
@@ -144,6 +149,7 @@ void gate_holds(const std::vector<BuildHold>& holds, const std::vector<BuildHold
 }
 void allow_unverified_session() {}
 bool ask_unverified_build(const std::string&) { calls.push_back("prompt"); return g_yes; }
+bool launcher_allowed_unverified(const std::string&) { calls.push_back("launcher answer"); return g_launcher_yes; }
 void warn_unverified_build(uint32_t, const std::string&) { calls.push_back("warning"); }
 namespace log {
 void start() { calls.push_back("kiln.log"); }
@@ -232,13 +238,15 @@ void KILN_CALL record_chain(bool allow_mods, bool allow_profile) {
     calls.push_back(allow_mods ? "chain allowed" : "chain skipped");
     g_profile_seen = allow_profile;
 }
-void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, bool yes, bool server, bool no_mods) {
+void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, bool yes, bool server, bool no_mods,
+           bool launcher = false) {
     calls.clear();
     g_freezes = 0;
     g_safe_idle_seen.clear();
     g_verified_seen = !verified;
     g_image_ok = image_ok, g_verified = verified, g_policy_any = policy_any, g_kiln = kiln;
     g_ask = ask, g_yes = yes, g_server = server, g_no_mods = no_mods;
+    g_launcher_yes = launcher;
     g_throw_at.clear();
     g_throw_other = false;
     g_native_never = false;
@@ -249,8 +257,8 @@ void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, b
     kiln::launch::reset_for_tests();
 }
 void run_case(const char* name, bool image_ok, bool verified, bool policy_any, bool kiln = false,
-              bool ask = false, bool yes = false, bool server = false, bool no_mods = false) {
-    reset(image_ok, verified, policy_any, kiln, ask, yes, server, no_mods);
+              bool ask = false, bool yes = false, bool server = false, bool no_mods = false, bool launcher = false) {
+    reset(image_ok, verified, policy_any, kiln, ask, yes, server, no_mods, launcher);
     kiln::boot();
     check(g_freezes == 1, std::string(name) + ": frozen exactly once");
     std::string seen;
@@ -266,10 +274,17 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
         check(!g_verified_seen, std::string(name) + ": the build was never asked");
         return;
     }
-    const bool prompts = !verified && ask && !server && !no_mods;
-    const bool runs = verified || policy_any || (ask && (server || (yes && !no_mods)));
+    const bool prompts = !verified && ask && !server && !no_mods && !launcher;
+    const bool runs = verified || policy_any || (ask && (server || ((yes || launcher) && !no_mods)));
     check(g_verified_seen == verified, std::string(name) + ": the freeze gets the actual verification result");
-    check((at("prompt") < calls.size()) == prompts, std::string(name) + ": prompt only for unverified ask clients");
+    check((at("prompt") < calls.size()) == prompts,
+          std::string(name) + ": prompt only for unverified ask clients the launcher did not answer for: " + seen);
+    check((at("launcher answer") < calls.size()) == !server && count("launcher answer") <= 1,
+          std::string(name) + ": the launcher's answer is read once on every client start, never on a server: " + seen);
+    if (!server)
+        check(at("verified") < at("launcher answer") &&
+                  at("launcher answer") < std::min(at("prompt"), at(runs ? "chain allowed" : "chain skipped")),
+              std::string(name) + ": the launcher's answer is read after the build check, before the prompt and the chain: " + seen);
     if (prompts)
         check(at("verified") < at("prompt") && at("prompt") < at(runs ? "chain allowed" : "chain skipped"),
               std::string(name) + ": prompt before chained DLLs");
@@ -347,6 +362,14 @@ int main() {
     run_case("unverified verified-only server", true, false, false, false, false, false, true);
     run_case("unverified play-once no-mods", true, false, false, false, true, false, false, true);
     run_case("image cannot be parsed", false, true, false);
+    // the player pressed Continue in the launcher for this start (kiln/unverified-start.json names this build)
+    run_case("unverified ask client, the launcher's Continue", true, false, false, false, true, false, false, false, true);
+    run_case("kiln, unverified ask client, the launcher's Continue", true, false, false, true, true, false, false, false, true);
+    run_case("unverified ask client, the launcher's Continue, play-once no-mods", true, false, false, false, true, false,
+             false, true, true);
+    run_case("unverified client opt-out (verified-only), the launcher's Continue", true, false, false, false, false, false,
+             false, false, true);
+    run_case("verified ask client, a launcher answer", true, true, false, false, true, false, false, false, true);
     // a boot that throws before the chain still loads it after the error; one that throws after it never again
     for (const char* stage : {"staged", "kiln.json", "profile", "gates", "verified", "holds"}) {
         run_failure(stage, true);

@@ -1152,7 +1152,8 @@ function sfPreflight(gameId: string, request: LaunchRequest): Preflight {
 function sfPending(p: Preflight, message: string): never {
   reject("consent_required", message, { preflight: p });
 }
-const sfSame = (a: LaunchRequest, b: LaunchRequest) => a.mode === b.mode && (a.profileId ?? null) === (b.profileId ?? null) && !!a.skipBackup === !!b.skipBackup;
+const sfSame = (a: LaunchRequest, b: LaunchRequest) => a.mode === b.mode && (a.profileId ?? null) === (b.profileId ?? null) && !!a.skipBackup === !!b.skipBackup
+  && (a.unverifiedBuild ?? null) === (b.unverifiedBuild ?? null);
 function sfPrepare(gameId: string, req: LaunchRequest): Preflight {
   sfChecks.push(`prepare ${gameId} ${req.mode}`);
   gameOf(gameId);

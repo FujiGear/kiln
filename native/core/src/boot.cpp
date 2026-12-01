@@ -697,11 +697,15 @@ void boot() {
     std::string note;
     const bool verified = build_verified(side, image().sha256, &note);
     f.verified = verified;
+    // The player's Continue in the launcher for this start (kiln/unverified-start.json): read and deleted on every
+    // client start, so it never answers a later one; it stands in for the dialog below, nothing else.
+    const bool launcher_yes = side == KILN_SIDE_CLIENT && launcher_allowed_unverified(image().sha256);
     const bool ask = config().policy == BuildPolicy::Ask;
     const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
     bool allow_mods = verified || config().policy == BuildPolicy::Any;
     if (!allow_mods && ask) {
         if (side == KILN_SIDE_SERVER) allow_mods = true;
+        else if (!no_mods && launcher_yes) allow_mods = true;
         else if (!no_mods) {
             progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
             allow_mods = ask_unverified_build(image().sha256);
@@ -757,6 +761,7 @@ void boot() {
         if (!verified) {
             if (!ask) verdict = "UNVERIFIED (policy any)";
             else if (side == KILN_SIDE_SERVER) verdict = "UNVERIFIED (dedicated server, policy ask)";
+            else if (launcher_yes) verdict = "UNVERIFIED (the player chose to continue in the launcher)";
             else verdict = "UNVERIFIED (the player chose to continue)";
         }
         KLOG_I("build %s: %s%s", image().sha256.c_str(), verdict, side == KILN_SIDE_CLIENT ? " [client]" : "");

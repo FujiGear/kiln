@@ -933,6 +933,9 @@ export interface LaunchRequest {
   mode: LaunchMode;
   profileId?: ProfileId | null;
   skipBackup?: boolean;
+  /** (0.2.0-dev.32.7) The game exe's sha256 the player pressed Continue for on the unverified-build question (modes
+   *  profile and once): this start tells the game (kiln/unverified-start.json), so it does not ask again. */
+  unverifiedBuild?: string | null;
 }
 export interface LaunchResult {
   gameId: GameId;

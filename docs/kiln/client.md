@@ -86,8 +86,9 @@ tools/client/client.sh logs [n] | report [n] | check | backup-saves
 ```
 A `"server"` or `"client"` section overrides the top-level keys on that side (`config.cpp: apply_side`).
 
-On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. The dedicated
-server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
+On an unverified build, `ask` (the default) asks the player whether to load mods for this launch. A launcher start
+whose Continue the player already pressed does not ask again (`kiln/unverified-start.json`, that start only). The
+dedicated server always warns and continues under `ask`. Set `any` to skip the client prompt or `verified-only` to start
 unverified builds with Kiln idle. Top-level `"policy": "verified-only"` uses the new default, including files
 edited for other settings. Put the opt-out in the client or server section as above. The launcher saves the
 setting to the selected game's side. Verification and record holds still come from sigdb.

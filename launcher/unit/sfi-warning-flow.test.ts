@@ -214,3 +214,26 @@ test("a failed version lookup still allows Play", async () => {
   await launchWithPreflight("a", REQ, asker([]).ask, io, async () => false);
   expect(calls).toEqual(["play a profile"]);
 });
+
+test("Continue on an unverified build travels with that start (prepare and confirm), so the game does not ask again", async () => {
+  const p = pf([skipped("needy")]);
+  const seen: string[] = [];
+  const io: StartIo = {
+    gameBuild: async () => unverifiedBuild,
+    play: async (_g, r) => { seen.push(`play ${r.unverifiedBuild}`); throw pending(p); },
+    confirm: async (g, _t, r) => { seen.push(`confirm ${r.unverifiedBuild}`); return result(g); },
+    cancel: async () => true,
+  };
+  await launchWithPreflight("a", REQ, asker([true]).ask, io, async () => true);
+  expect(seen).toEqual([`play ${unverifiedBuild.sha256}`, `confirm ${unverifiedBuild.sha256}`]);
+  expect(REQ.unverifiedBuild).toBeUndefined(); // the caller's request stays as it was: the next Play asks again
+  // no question asked (a verified build, an explicit policy, a start without mods): the game decides by itself
+  seen.length = 0;
+  for (const build of [{ ...unverifiedBuild, known: true }, { ...unverifiedBuild, policy: "any" as const }]) {
+    io.gameBuild = async () => build;
+    await launchWithPreflight("a", REQ, asker([true]).ask, io, async () => true);
+  }
+  io.gameBuild = async () => unverifiedBuild;
+  await launchWithPreflight("a", { mode: "no-mods" }, asker([true]).ask, io, async () => true);
+  expect(seen).toEqual(["play undefined", "confirm undefined", "play undefined", "confirm undefined", "play undefined", "confirm undefined"]);
+});

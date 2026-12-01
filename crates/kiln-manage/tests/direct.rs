@@ -371,7 +371,7 @@ fn the_launch_flow_hands_a_direct_start_to_the_starter_not_to_steam() {
         ran.borrow_mut().push(c.program.clone());
         Ok(())
     };
-    let req = LaunchRequest { mode: LaunchMode::NoMods, profile_id: None, skip_backup: true };
+    let req = LaunchRequest { mode: LaunchMode::NoMods, profile_id: None, skip_backup: true, unverified_build: None };
     let r = launch::play_via(&dirs, &inst, &req, Some(&[]), Starter::Direct(&cmd, &go)).unwrap();
     assert_eq!(r.via, StartMode::Direct);
     assert!(r.uri.is_empty());
@@ -570,7 +570,7 @@ fn a_pc_without_steam_adds_installs_and_starts_a_game_folder() {
             ran.borrow_mut().push(c.clone());
             Ok(())
         };
-        let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: false };
+        let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: false, unverified_build: None };
         let r = launch::play_via(&dirs, &g2, &req, Some(&saves), Starter::Direct(&c, &go)).unwrap();
         assert_eq!((r.via, r.uri.as_str()), (StartMode::Direct, ""));
         assert_eq!(ran.borrow().len(), 1);

@@ -126,7 +126,7 @@ fn a_single_start_with_another_profile_decides_from_that_profile() {
     assert!(boot_snapshot::boot_mods_once(&dirs, &inst, "no-such-profile").is_err());
 
     // the start itself: kiln.boot reads kiln/profile.once.json, which names the same OnBoot mod, enabled
-    let req = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Once, profile_id: Some(once.id.clone()), skip_backup: true };
+    let req = kiln_manage::launch::LaunchRequest { mode: kiln_manage::launch::LaunchMode::Once, profile_id: Some(once.id.clone()), skip_backup: true, unverified_build: None };
     kiln_manage::launch::play_with(&dirs, &inst, &req, Some(&[]), &|_| Ok(())).unwrap();
     let text = std::fs::read_to_string(game.join("kiln/profile.once.json")).unwrap();
     let file: profile::ProfileFile = serde_json::from_str(&text).unwrap();
