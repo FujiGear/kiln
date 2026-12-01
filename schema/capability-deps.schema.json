@@ -155,7 +155,7 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "pattern": "^[^:\\s]+:[0-9]+ \\S"
+                "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
               },
               "description": "\"<file>:<line> <value>\": a game value compiled into Kiln that a read (or the row's decision) relies on, with no per-build source. Such a row reports wrong data on a build where the value moved."
             }
@@ -244,7 +244,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^[^:\\s]+:[0-9]+ \\S"
+                  "pattern": "^[^:\\s]+:[0-9]+(-[0-9]+)? \\S"
                 },
                 "description": "\"<file>:<line> <value>\": a game offset, size, enum number or build list compiled into Kiln, with no per-build source."
               },

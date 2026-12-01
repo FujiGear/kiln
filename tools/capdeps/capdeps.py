@@ -327,7 +327,7 @@ def check_entry(name, e, where, ctx, rep):
 
 
 def check_literal(w, lit, ctx, rep):
-    m = re.match(r"^(\S+:\d+) \S", lit)
+    m = re.match(r"^(\S+:\d+(-\d+)?) \S", lit)
     if not m:
         rep.error(w, f'literal "{lit}": "<file>:<line> <the game value compiled in>"')
     else:
