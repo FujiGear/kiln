@@ -7,6 +7,7 @@ Kiln.DamageCalculation.AttackCategoryMask.get -> uint
 Kiln.DamageCalculation.AttackMod.get -> float
 Kiln.DamageCalculation.Attacker.get -> Kiln.EntityId
 Kiln.DamageCalculation.Base.get -> Kiln.DamageVector
+Kiln.DamageCalculation.Bonus(Kiln.DamageType type) -> float
 Kiln.DamageCalculation.Crit.get -> bool
 Kiln.DamageCalculation.Crit.set -> void
 Kiln.DamageCalculation.CritChance.get -> float
@@ -22,6 +23,7 @@ Kiln.DamageCalculation.HealthChange.set -> void
 Kiln.DamageCalculation.Hit.get -> Kiln.DamageVector
 Kiln.DamageCalculation.HitAmount.get -> int
 Kiln.DamageCalculation.ImpactId.get -> uint
+Kiln.DamageCalculation.IsBlocked.get -> bool
 Kiln.DamageCalculation.IsHealing.get -> bool
 Kiln.DamageCalculation.IsPlayerAttacker.get -> bool
 Kiln.DamageCalculation.PreTarget.get -> Kiln.DamageVector

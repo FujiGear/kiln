@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The native kiln.combat.damage table (native/core/abi/services/kiln_combat_damage.h) and the dispatcher that runs
-// Combat.OnDamageCalculated's handlers on the game's Impact thread. Field order and types must match the header.
+// Combat.OnDamageCalculated's handlers on the game's conclusion thread, once per hit that lands. Field order and types must match the header.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -13,8 +13,10 @@ internal static unsafe class DamageNative
     /// <summary>The capability row (reported by kiln-combat.dll at its load).</summary>
     public const string Row = "combat.damage_calc";
     public const int Ok = 0, ErrInvalidArgument = 1, ErrUnavailable = 3, ErrWrongThread = 4;
-    public const uint FlagHealing = 0x1, FlagImmune = 0x2, FlagPlayerAttacker = 0x4, FlagRaw = 0x8, FlagTarget = 0x10;
-    public const int Types = 13, DetailSize = 184;
+    // KILN_DAMAGE_HIT_*: kiln.combat.damage's own flags (kiln_combat_damage.h), not the game's
+    public const uint FlagHealing = 1u << 0, FlagImmune = 1u << 1, FlagPlayerAttacker = 1u << 2, FlagRaw = 1u << 3, FlagTarget = 1u << 4,
+        FlagBlocked = 1u << 5;
+    public const int Types = 13, DetailSize = 168;
 
     /// <summary>KilnDamageHit (384 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -37,7 +39,7 @@ internal static unsafe class DamageNative
     public struct Status
     {
         public uint Size, Available, Installed, Dispatcher;
-        public ulong Calls, Dispatched, AmountChanged, CritChanged, Partial, Faults, Slow;
+        public ulong Computed, Dispatched, Repeats, Unmatched, AmountChanged, CritChanged, Partial, Faults, Slow;
         public fixed byte Detail[DetailSize];
     }
 
@@ -51,7 +53,9 @@ internal static unsafe class DamageNative
 
     static DamageNative()
     {
+        // kiln-game-value: not a game value: the sizes of Kiln's own ABI records (kiln_combat_damage.h static_asserts)
         if (sizeof(Hit) != 384) throw new InvalidOperationException($"Kiln.Combat: damage hit is {sizeof(Hit)} bytes, expected 384");
+        // kiln-game-value: not a game value: the sizes of Kiln's own ABI records (kiln_combat_damage.h static_asserts)
         if (sizeof(Status) != 256) throw new InvalidOperationException($"Kiln.Combat: damage status is {sizeof(Status)} bytes, expected 256");
     }
 

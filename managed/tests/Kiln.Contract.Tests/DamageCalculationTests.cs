@@ -132,6 +132,9 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
             Assert.Equal(-179, hit.HealthChange);
             Assert.Equal(1f, hit.TargetFactor(DamageType.Ice), 3);
             Assert.Equal(1f, hit.TargetFactor(DamageType.Cut));  // no damage there: unknown, 1
+            Assert.Equal(0.44f, hit.Bonus(DamageType.Ice), 4);    // ice +30 % and +14 %: added next to the crit
+            Assert.Equal(0f, hit.Bonus(DamageType.Cut));
+            Assert.False(hit.IsBlocked);
             seen = hit.ToString();  // last: a failed assert above throws into the dispatcher, which logs it
         });
         Assert.Equal(["set dispatcher"], Calls);
@@ -251,6 +254,23 @@ public sealed unsafe class DamageCalculationTests : FakeTableTest
         var h = Blizzard();
         Run(ref h);
         Assert.Equal((1, 0), (mine, theirs));
+    }
+
+    [Fact]
+    public void A_blocked_hit_reads_zero_and_a_handler_may_give_it_an_amount()
+    {
+        var read = (false, -1, -1);
+        using var sub = Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+        {
+            read = (hit.IsBlocked, hit.GameAmount, hit.HitAmount);
+            hit.Amount = 12;  // chip damage through the block: the mod's choice
+        });
+        var h = Blizzard(crit: false);
+        h.Flags |= DamageNative.FlagBlocked;
+        h.GameAmount = h.Amount = 0;
+        Run(ref h);
+        Assert.Equal((true, 0, 124), read);
+        Assert.Equal(-12, h.Amount);  // a damage hit: the native amount is negative
     }
 
     [Fact]

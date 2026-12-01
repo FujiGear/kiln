@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Combat.OnDamageCalculated (0.2.0-dev.32.9, kiln#174): the end of the game's damage computation. The native side is
-// kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h, native/services/combat/damage.cpp): four mid links
-// inside the game's applyDamage that hand the parts of each hit to the handlers below and take the final amount back.
+// Combat.OnDamageCalculated (0.2.0-dev.32.9, kiln#174): the parts of the game's damage computation, at the point a hit
+// lands. The native side is kiln.combat.damage (native/core/abi/services/kiln_combat_damage.h, native/services/combat/
+// damage.cpp): four mid links inside the game's applyDamage read each call's parts; kiln.combat's conclusion hook hands
+// the hits that land to the handlers below and writes the amount and crit flag they decide into the pending hits.
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -159,9 +160,10 @@ public delegate void DamageCalculationHandler(ref DamageCalculation hit);
 /// game's amount is its sum, rounded (<see cref="GameAmount"/>).</item>
 /// </list>
 /// <para>A handler that changes nothing leaves the game's result as it was, byte for byte. A target the game makes immune
-/// (<see cref="TargetImmune"/>) takes 0 whatever <see cref="Amount"/> says, and a hit the target blocks takes no health:
-/// the game decides the block after this point. <see cref="Crit"/> is the hit's critical flag: what clients show as a
-/// critical number.</para>
+/// (<see cref="TargetImmune"/>) takes 0 whatever <see cref="Amount"/> says. A hit the target blocked comes with
+/// <see cref="IsBlocked"/> and a <see cref="GameAmount"/> of 0 (the vectors still show what it would have done); a
+/// handler may give it an amount. <see cref="Crit"/> is the hit's critical flag: what clients show as a critical
+/// number.</para>
 /// </remarks>
 public readonly unsafe ref struct DamageCalculation
 {
@@ -188,6 +190,9 @@ public readonly unsafe ref struct DamageCalculation
     public bool IsHealing => (_h->Flags & DamageNative.FlagHealing) != 0;
     /// <summary>The game makes the target immune to this hit: it takes 0 whatever <see cref="Amount"/> says.</summary>
     public bool TargetImmune => (_h->Flags & DamageNative.FlagImmune) != 0;
+    /// <summary>The target blocked the hit: the game applies no health change (<see cref="GameAmount"/> 0); the target
+    /// pays stamina instead. A handler may still set an <see cref="Amount"/>.</summary>
+    public bool IsBlocked => (_h->Flags & DamageNative.FlagBlocked) != 0;
     /// <summary><see cref="Raw"/> and <see cref="AttackMod"/> were read (false only when Kiln's links went in during
     /// this very hit: then Raw is all 0 and AttackMod 1).</summary>
     public bool HasRaw => (_h->Flags & DamageNative.FlagRaw) != 0;
@@ -230,7 +235,8 @@ public readonly unsafe ref struct DamageCalculation
     public int RawAmount => Math.Abs(_h->RawAmount);
     /// <summary>The game's amount of <see cref="Hit"/>: the ordinary hit before crit and target (positive).</summary>
     public int HitAmount => Math.Abs(_h->HitAmount);
-    /// <summary>What the hit applies when no handler changes it (positive; 0 for an immune target).</summary>
+    /// <summary>What the hit applies when no handler changes it (positive): the sum of <see cref="Final"/>, 0 when the
+    /// target blocked it or is immune, the target's whole health for a visceral kill.</summary>
     public int GameAmount => Math.Abs(_h->GameAmount);
 
     /// <summary>The health points the hit changes, positive: damage, or health restored for a healing hit. Starts at
@@ -273,6 +279,16 @@ public readonly unsafe ref struct DamageCalculation
         return pre != 0f ? Final[type] / pre : 1f;
     }
 
+    /// <summary>The percent bonuses the game added on one type, together: (<see cref="Hit"/> - <see cref="Base"/>) /
+    /// Base for that type (0.3 for a +30 % such as Slasher's cut or Iceman's ice; DamageMod, the attack category's mods
+    /// and DamageModAgainst all count). 0 when the type has no base. They are added next to a crit, not multiplied by
+    /// it: the game's crit adds (<see cref="CritFactor"/> - 1) x Base.</summary>
+    public float Bonus(DamageType type)
+    {
+        var b = Base[type];
+        return b != 0f ? (Hit[type] - b) / b : 0f;
+    }
+
     /// <summary>The game's sum of a vector: |Healing| - <see cref="DamageVector.Damage"/>, rounded half away from zero
     /// (negative for damage), as it turns each stage into health points.</summary>
     public static int HealthChangeOf(DamageVector values) =>
@@ -285,8 +301,8 @@ public readonly unsafe ref struct DamageCalculation
 
 public static unsafe partial class Combat
 {
-    /// <summary>Runs <paramref name="handler"/> for every hit the game computes, at the end of its damage computation:
-    /// the handler reads the hit's parts (<see cref="DamageCalculation"/>) and may set the final
+    /// <summary>Runs <paramref name="handler"/> once for every hit that lands, with the parts the game's damage computation
+    /// built it from (<see cref="DamageCalculation"/>): the handler may set the final
     /// <see cref="DamageCalculation.Amount"/> and the <see cref="DamageCalculation.Crit"/> flag. Weapon swings,
     /// projectiles, explosions, creature attacks and the ticks of zone spells (Blizzard) alike. Dispose the handle to stop,
     /// or it ends when the mod unloads. Since 0.2.0-dev.32.9.</summary>
@@ -297,12 +313,16 @@ public static unsafe partial class Combat
     /// Each sees the <see cref="DamageCalculation.Amount"/> and <see cref="DamageCalculation.Crit"/> the previous one
     /// left; the <c>Game*</c> properties and the vectors stay the game's. A handler that throws is skipped for that hit
     /// (logged three times); the next one runs.</para>
-    /// <para>Threads: the handler runs synchronously on the thread that runs the game's Impact programs (the server
-    /// world's thread on a dedicated server), inside the simulation step. Keep it short; it must not block or call
+    /// <para>Once per hit that lands: a zone spell computes each target in it several times a step, and the game applies
+    /// only its ticks; the handler sees the ticks. Per target and impact the game applies one hit a step (the largest),
+    /// and the handler's decision goes to it.</para>
+    /// <para>Threads: the handler runs synchronously on the thread that runs the game's hit conclusion (a worker of the
+    /// server world's step), before the game applies the step's hits. Keep it short; it must not block or call
     /// tick-thread API (queue that work with <c>Context.Scheduler.Post</c>). A call over 0.2 ms is logged.</para>
     /// <para>Not seen here: <see cref="Damage"/> and <see cref="Kill"/> hits (Kiln's own, true damage), falls,
-    /// drowning and regeneration (no hit), and calls the game stops before computing (player against player off, a
-    /// repeat hit of the same swing). <see cref="EntityHurtEvent"/> comes after, with the amount this handler set.</para>
+    /// drowning and regeneration (no hit), and calls the game stops before computing (player against player off).
+    /// <see cref="EntityHurtEvent"/> comes after, with the amount this handler set; a hurt handler that cancels the hit
+    /// then still has the last word.</para>
     /// <para>Server worlds only: a dedicated server, or the host of a local game. On a joined client the handler is kept
     /// but never called. Capability <c>combat.damage_calc</c>: off when the game build's applyDamage does not match
     /// (sigdb), with the reason.</para>
