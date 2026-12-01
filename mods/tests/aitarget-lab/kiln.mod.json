@@ -1,0 +1,11 @@
+{
+  "id": "aitarget-lab",
+  "name": "ai.target through the Gate's binder: lab probe",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "gate": 1,
+  "entryAssembly": "AiTargetLab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (game update 27054986): the command ait drives a creature's combat target through kiln.world's ai.target binder, whose layout is the build's own: CreatureRef.PreferTarget, a Gate write and a Gate pin of frame[e:<id>].ai.target, and their journal. Logs 'aitarget-lab: ...' lines."
+}
