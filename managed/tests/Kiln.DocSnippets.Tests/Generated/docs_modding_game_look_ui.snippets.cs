@@ -508,7 +508,7 @@ namespace DocSnippets.docs_modding_game_look_ui_21
         public async Task Run()
         {
             IDisposable? _actions;
-#line 625 "docs/kiln/modding/game-look-ui.md"
+#line 626 "docs/kiln/modding/game-look-ui.md"
 _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 {
     Description = "Relight the nearby lanterns with your chosen light.",
@@ -522,4 +522,61 @@ _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 #line default
         }
     }
+}
+
+namespace DocSnippets.docs_modding_game_look_ui_22
+{
+    using Kiln;
+#line 680 "docs/kiln/modding/game-look-ui.md"
+
+
+public sealed class LanternKeeper : Mod
+{
+    private UiMenuSectionHandle? _lanterns;
+    private readonly UiScrollList _list = new();
+    private string[] _names = [];
+    private int _unlit;
+
+    public override void OnLoad()
+    {
+        _lanterns = Ui.AddMenuSection("lantern-keeper", new UiMenuSection
+        {
+            Title = "Lanterns",
+            Draw = DrawLanterns,
+            Badge = () => _unlit,
+            Hints = () => [new UiHint(UiHintAction.Alt, "Relight all", "R")],
+            Back = page =>
+            {
+                if (page.Route.Length == 0) return false;  // the root: the menu's own Back
+                page.PopToRoot();                          // a lantern's detail: back to the list
+                return true;
+            },
+            // Ui.OpenMenuSection("lantern-keeper", target: "lantern:3")
+            Open = target => target.StartsWith("lantern:", StringComparison.Ordinal),
+        });
+        if (!_lanterns.Added) Log.Warn(_lanterns.RefusedReason!);
+    }
+
+    private void DrawLanterns(UiDraw ui, UiMenuPageContext page)
+    {
+        ui.SectionDivider("Lanterns", $"{_names.Length}");
+        if (ui.ActionButton("Relight all", UiButtonKind.Primary)) Context.Scheduler.Post(RelightAll);
+        if (_list.Begin(ui, "##lanterns", _names.Length, 64))
+        {
+            foreach (var i in _list.Visible)
+            {
+                if (page.WantsFocus("lantern:" + i)) ui.FocusKeyboardHere();
+                if (ui.ListRow("##lantern" + i, new UiRowContent { Title = _names[i], Chevron = true }))
+                    page.Push("lantern/" + i);
+                if (ui.LastItem.Focused) page.Focused("lantern:" + i);
+            }
+            _list.End();
+        }
+    }
+
+    private void RelightAll() { /* tick thread: world changes */ }
+
+    public override void OnUnload() => _lanterns?.Dispose();  // also done for you when the mod unloads
+}
+#line default
 }

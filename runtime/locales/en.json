@@ -179,6 +179,7 @@
     },
     "rail": {
       "game_menu": "Game menu",
+      "mods": "Mods",
       "developer": "Developer",
       "profile": "Active profile"
     },

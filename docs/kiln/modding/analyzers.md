@@ -940,7 +940,9 @@ scale `UiGameLook.Scale`, the game's UI art, menu sounds and controller glyphs; 
 `UiFont.GameItalic` / `GameBoldItalic`), the widget set on `UiDraw` (`ActionButton`, `Toggle`, `ValueSlider`, `ListRow`
 and the rest, with `UiWidgetOptions`, `UiScrollList`, `UiHint` and `UiWidgets`), `UiLetterBoard` and the controller keys
 `UiKey.GamepadB`, `GamepadLT`, `GamepadRT`, a window's `UiWindowOptions.Backdrop`, mod icons (`ModIcons`, `ModIcon`,
-`ModInfo.Icon`), a mod's action buttons in Kiln's Settings (`Ui.AddSettingsActions`, `UiSettingsActions`) and the
+`ModInfo.Icon`), a mod's action buttons in Kiln's Settings (`Ui.AddSettingsActions`, `UiSettingsActions`), a mod's own
+sections in the Kiln menu's rail (`Ui.AddMenuSection`, `Ui.OpenMenuSection`, `UiMenuSection`, `UiMenuPageContext`,
+`UiMenuSectionHandle`; since 0.2.0-dev.32.3: [game-look-ui.md](game-look-ui.md#your-own-menu-section-since-020-dev323)) and the
 typed configs' display tags for the Settings form (`[Swatch]`, `[ItemIcon]`, `RangeAttribute.Unit`:
 [config.md](../config.md#swatches-item-slots-and-units-kilns-settings-form)). They are
 `[Experimental("KILNX033")]` while the rebuild settles: names, token sets and widget options can still change. What every

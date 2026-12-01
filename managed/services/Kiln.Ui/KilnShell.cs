@@ -6,8 +6,9 @@
 //
 // What it draws, in UI units at UiGameLook.Scale (the game's pixels per unit times the player's Kiln size):
 //  - the header (112, full width): Kiln's mark and KILN, a gold thread with diamonds, the connection on the right;
-//  - the section rail (254 wide, 30 before the work area): Game menu / Mods, Settings, Keys, Server, Conflicts; Developer /
-//    Tools; the active profile at its foot;
+//  - the section rail (254 wide, 30 before the work area): Game menu / Mods, Settings, Keys, Server, Conflicts; Mods / the
+//    sections mods added (Ui.AddMenuSection, UiMenuSections.cs; the caption only with one); Developer / Tools; the active
+//    profile at its foot;
 //  - the page's work area (IKilnPage; today's page for a section no page lane has replaced yet, ShellLegacyPages.cs);
 //  - the hint bar (84, full width): Kiln's ember mark and line, the hints of the device used last, right to left.
 // The bounded work area: 72-unit outer insets, centred at most 1992 units wide (ultrawide: the world shows at the sides).
@@ -68,18 +69,35 @@ internal readonly record struct ShellLayout(float Scale, float Inset, PageRect H
     }
 
     /// <summary>The rail's parts top to bottom, in units (KilnShell.Rail; style.css .nav): the caption block over the rows, a
-    /// row, the Developer caption's block before Tools, the active profile's block at the foot.</summary>
+    /// row, the Developer caption's block before Tools (the Mods caption's before the mods' sections is the same), the active
+    /// profile's block at the foot.</summary>
     internal const float RailTop = 80, RailRow = 66, RailDeveloper = 84, RailProfile = 90;
+
+    /// <summary>The smallest factor on the rows' heights while the rail lists mods' sections: below it the rail scrolls
+    /// (<see cref="RailScrolls"/>) instead of squeezing its rows further.</summary>
+    internal const float RailMinFit = 0.75f;
+
+    /// <summary>The rail's height in units for <paramref name="rows"/> rows, with the Developer caption's block and the Mods
+    /// caption's block (<paramref name="mods"/>: one or more mods' sections listed).</summary>
+    public static float RailNeed(int rows, bool developer, bool mods = false) =>
+        RailTop + Math.Max(0, rows) * RailRow + (developer ? RailDeveloper : 0) + (mods ? RailDeveloper : 0);
 
     /// <summary>How the rail's <paramref name="rows"/> fit a rail <paramref name="height"/> units tall: the factor on their
     /// heights (1; less on a canvas shorter than about 926 units, a large Kiln size, so the last row never runs into the
-    /// hint bar) and whether the active profile has room at its foot (else it is left out, never drawn over the rows).</summary>
-    public static (float Rows, bool Profile) RailFit(float height, int rows, bool developer)
+    /// hint bar) and whether the active profile has room at its foot (else it is left out, never drawn over the rows). With
+    /// mods' sections (<paramref name="mods"/>) the factor stays at <see cref="RailMinFit"/> or more and the rail scrolls
+    /// when that does not fit (<see cref="RailScrolls"/>); without, the rail is as it was before mods could add sections.</summary>
+    public static (float Rows, bool Profile) RailFit(float height, int rows, bool developer, bool mods = false)
     {
-        var need = RailTop + Math.Max(0, rows) * RailRow + (developer ? RailDeveloper : 0);
+        var need = RailNeed(rows, developer, mods);
         if (!(height > 0)) return (0, false);
-        return (Math.Min(1, height / need), height >= need + RailProfile);
+        var fit = Math.Min(1, height / need);
+        return (mods ? Math.Max(RailMinFit, fit) : fit, height >= need + RailProfile);
     }
+
+    /// <summary>The rail's rows do not fit even at <see cref="RailMinFit"/>: it scrolls (mods' sections listed only).</summary>
+    public static bool RailScrolls(float height, int rows, bool developer, bool mods) =>
+        mods && height > 0 && height < RailNeed(rows, developer, mods) * RailMinFit;
 }
 
 /// <summary>Who gets this frame's keys in the shell, without drawing (KilnShell's Body and Input; tests use it).</summary>
@@ -156,11 +174,17 @@ internal static partial class KilnShell
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
     private static IKilnPage?[]? _pages;
-    private static readonly bool[] Faulted = new bool[ShellNav.Count];
+    private static readonly bool[] Faulted = new bool[ShellNav.Count];  // Kiln's own pages (a mod's section goes when it throws)
+    // the mods' sections per slot (index: slot - ShellNav.Count) as the rail has them (SyncMenuSections): their numbers
+    // (MenuSections.Entry.Seq, 0 none), never their pages, so a removed section's code is not held between frames (kiln.ui
+    // draws none while nothing asks: an unloaded mod's load context could not be collected); replaced whole, any thread reads it
+    private static long[] _modSlots = new long[ShellNav.ModSlots];
+    private static long _sectionsVersion = -1;
     private static IShellModal? _modal;
     private static bool _modalAsked;
 
-    private sealed record Want(ShellSection Section, string? Target);
+    // a mod's section (Ui.OpenMenuSection) is named by its mod and id, found on the render thread when the request is taken
+    private sealed record Want(ShellSection Section, string? Target, string? ModId = null, string? SectionId = null);
     private static Want? _request;          // any thread -> render thread
     private static int _steps;              // Q / E from the window thread
     private static int _letters;            // A-Z pressed (bit per letter) for the pages, from the window thread
@@ -209,9 +233,30 @@ internal static partial class KilnShell
         if (!Ui.MenuOpen) Ui.MenuOpen = true;
     }
 
+    /// <summary>Opens the Kiln menu on <paramref name="modId"/>'s section <paramref name="sectionId"/> (null: its first on the
+    /// rail), with <paramref name="target"/> for its page (Ui.OpenMenuSection). The section is found when the render thread
+    /// takes the request: one added just before is on the rail by then, one removed meanwhile (its slot perhaps another
+    /// mod's now) opens nothing. Any thread.</summary>
+    internal static void RequestModSection(string modId, string? sectionId, string? target)
+    {
+        Volatile.Write(ref _request, new Want(ShellSection.Mods, target, modId, sectionId));
+        if (!Ui.MenuOpen) Ui.MenuOpen = true;
+    }
+
+    // The section a request names, on the rail now (the mods' sections synced first), or null (a mod's section that went).
+    private static ShellSection? Resolve(Want w)
+    {
+        if (w.ModId is null) return w.Section;
+        SyncMenuSections();
+        return MenuSections.Find(w.ModId, w.SectionId) is { } s && Nav.IsListed(s) ? s : null;
+    }
+
     /// <summary>The page lanes' pages, made once; null for a section none implements yet. Any thread (ShroudForge's key asks
-    /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array.</summary>
-    internal static IKilnPage? Provided(ShellSection s) => (Volatile.Read(ref _pages) ?? MakePages())[(int)s];
+    /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array. A
+    /// mod's slot: the page of the section the rail has there, while it is still added.</summary>
+    internal static IKilnPage? Provided(ShellSection s) =>
+        ShellNav.IsMod(s) ? MenuSections.PageOf(Volatile.Read(ref _modSlots)[(int)s - ShellNav.Count]) :
+        (int)s is >= 0 and < ShellNav.Count ? (Volatile.Read(ref _pages) ?? MakePages())[(int)s] : null;
 
     private static readonly Lock PagesLock = new();
 
@@ -234,8 +279,42 @@ internal static partial class KilnShell
     }
 
     /// <summary>The page that draws a section: the page lane's, or today's (until it lands or after it faulted).</summary>
-    internal static IKilnPage PageFor(ShellSection s) =>
-        !Faulted[(int)s] && Provided(s) is { } p ? p : ShellLegacyPages.For(s);
+    internal static IKilnPage PageFor(ShellSection s)
+    {
+        // a mod's section: its page; a slot whose section went during this frame (until the next frame shows Mods): nothing
+        if (ShellNav.IsMod(s)) return Provided(s) ?? VacatedMenuPage.Instance;
+        if ((int)s is < 0 or >= ShellNav.Count) return ShellLegacyPages.For(ShellSection.Mods);
+        return !Faulted[(int)s] && Provided(s) is { } p ? p : ShellLegacyPages.For(s);
+    }
+
+    /// <summary>Hands the mods' sections (Ui.AddMenuSection) to the rail when they changed: which section holds each slot, their
+    /// order (ShellNav.SetModSections), a slot that holds another section than before forgets its routes and focus, and the
+    /// shell shows Mods when the section shown went. The page that went is told Hidden when Mods takes its place (Showing).
+    /// Render thread, at each frame's start and before a request names a mod's section (tests call it).</summary>
+    internal static void SyncMenuSections()
+    {
+        var (version, entries) = MenuSections.Snapshot();
+        if (version == _sectionsVersion) return;
+        _sectionsVersion = version;
+        var slots = new long[ShellNav.ModSlots];
+        var order = new List<ShellSection>(entries.Length);
+        foreach (var e in entries)
+        {
+            slots[(int)e.Slot - ShellNav.Count] = e.Seq;
+            order.Add(e.Slot);
+        }
+        var old = Volatile.Read(ref _modSlots);
+        var reset = new List<ShellSection>();
+        for (var i = 0; i < slots.Length; i++)
+            if (old[i] != slots[i])
+            {
+                var slot = (ShellSection)(ShellNav.Count + i);
+                reset.Add(slot);
+                BadgeTexts[(int)slot] = null;
+            }
+        Volatile.Write(ref _modSlots, slots);
+        Nav.SetModSections(order, reset);
+    }
 
     /// <summary>The shell's modal layer (lane C5), or null.</summary>
     internal static IShellModal? Modal
@@ -282,10 +361,22 @@ internal static partial class KilnShell
     {
         _disabled = _leaving = _gameDialog = _backMuted = false;
         _shown = null;
+        MenuSections.ResetForTests();
+        SyncMenuSections();
         SetForTests(open: true, section: ShellSection.Mods);
         SetForTests(open: false);
         Motion.Stop();
     }
+
+    /// <summary>Tests: the request from code waiting for the render thread (<see cref="Request"/>), or null; a mod's section
+    /// as the slot its mod and id name now (null: none).</summary>
+    internal static (ShellSection? Section, string? Target)? PendingForTests => Volatile.Read(ref _request) is { } w
+        ? (w.ModId is null ? w.Section : MenuSections.Find(w.ModId, w.SectionId), w.Target)
+        : null;
+
+    /// <summary>Tests: the render thread's handling of a request from code, without drawing (it syncs the mods' sections itself
+    /// when the request names one).</summary>
+    internal static void TakeRequestsForTests() => TakeRequests(Clock.Elapsed.TotalMilliseconds);
 
     /// <summary>Tests: what the window thread queued (section steps, letters) since the last call.</summary>
     internal static (int Steps, int Letters) TakeQueuedForTests() =>
@@ -329,6 +420,7 @@ internal static partial class KilnShell
     {
         var now = Clock.Elapsed.TotalMilliseconds;
         _t = UiGameLook.Tokens;
+        SyncMenuSections();  // the mods' sections on the rail, before an open or a request names one
         if (!_started)
         {
             _started = true;
@@ -391,13 +483,13 @@ internal static partial class KilnShell
     private static void OpenNow(double now, MenuHost host)
     {
         var want = Volatile.Read(ref _request);
-        Nav.Open(want?.Section);
+        Nav.Open(want is null ? null : Resolve(want));
         Motion.Open(now, _t);
         _open = true;
         _closeAsked = _leaving = false;
         _holdKeys = _heldKeysBefore = false;  // what a page held when the shell last closed is gone
         _appearing = true;
-        _railHover = _railFocus = -1;
+        _railHover = _railFocus = _railRevealed = -1;
         if (host != MenuHost.GamePage) UiGameLook.PlaySound(UiSound.Open);  // the game plays its own for its page
         UiEngine.Recount();
     }
@@ -480,9 +572,16 @@ internal static partial class KilnShell
 
     // A page lane's page that throws (in any member): today's page takes its section over for the session, at its root
     // (the routes were the faulted page's), logged once. Today's own pages do not throw here (ShellLegacyPage).
+    // A mod's section whose page throws here (Kiln's code around the mod's: the mod's own throws are caught in ModMenuPage) goes
+    // for the session, as when its Draw throws.
     private static void PageFault(ShellSection section, IKilnPage page, string what, Exception e)
     {
-        if (page is ShellLegacyPage || Faulted[(int)section]) return;
+        if (page is ModMenuPage mod)
+        {
+            mod.KilnFault(what, e);
+            return;
+        }
+        if (page is ShellLegacyPage || (int)section is < 0 or >= ShellNav.Count || Faulted[(int)section]) return;
         Faulted[(int)section] = true;
         if (Nav.Section == section) Nav.PopToRoot();
         UiEngine.Log(LogLevel.Error, $"the Kiln menu's {section} page threw ({what}) and is replaced by the previous one for this session: {e}");
@@ -493,7 +592,8 @@ internal static partial class KilnShell
     {
         if (Interlocked.Exchange(ref _request, null) is { } w)
         {
-            Navigate(w.Section, w.Target, now);
+            if (Resolve(w) is { } section) Navigate(section, w.Target, now);
+            else UiEngine.Log(LogLevel.Debug, $"the Kiln menu section '{w.SectionId ?? "(first)"}' of {w.ModId} asked to open is gone");
             return;
         }
         if (ModManagerHost.Page.PendingRequest is null) return;
@@ -507,6 +607,7 @@ internal static partial class KilnShell
 
     private static void Navigate(ShellSection section, string? target, double now)
     {
+        if (ShellNav.IsMod(section) && !Nav.IsListed(section)) return;  // a mod's section no longer on the rail: never its slot's next one
         if (section != Nav.Section && Nav.Go(section, ShellEntry.Requested)) SectionChanged(now);
         if (target is null) return;
         var page = PageFor(section);
@@ -1074,6 +1175,7 @@ internal static partial class KilnShell
 
     internal static string SectionName(ShellSection s) => s switch
     {
+        _ when ShellNav.IsMod(s) => Provided(s) is ModMenuPage m ? m.Entry.Title : KilnText.T("shell.sections.mods"),
         ShellSection.Mods => KilnText.T("shell.sections.mods"),
         ShellSection.Settings => KilnText.T("shell.sections.settings"),
         ShellSection.Keys => KilnText.T("shell.sections.keys"),
@@ -1089,32 +1191,22 @@ internal static partial class KilnShell
         float x0 = r.X, y0 = r.Y + dy, x1 = r.Right, y1 = r.Bottom + dy;
         ui.DrawRect(UiLayer.Window, x0, y0, x1, y1, C(UiToken.Rail));
         ui.DrawRect(UiLayer.Window, x0, y0, x1, y0 + 1 * s, C(UiToken.Divider));
-        // the rows' heights give way on a short canvas (a large Kiln size), the profile only shows with room for it
-        var rows = 0;
-        for (var i = 0; i < ShellNav.Count; i++)
-            if (Nav.IsListed((ShellSection)i)) rows++;
-        var (fit, profile) = ShellLayout.RailFit((y1 - y0) / s, rows, Nav.IsListed(ShellSection.Tools));
-        var v = fit * s;  // pixels per unit down the rail
-        Text(ui, x0 + 24 * s, y0 + 31 * v, KilnText.T("shell.rail.game_menu"), GameTextStyle.UiCaption, 15);
-        var y = y0 + ShellLayout.RailTop * v;
-        var hover = -1;
-        var focus = -1;
-        for (var i = 0; i < ShellNav.Count; i++)
+        // the rows' heights give way on a short canvas (a large Kiln size), the profile only shows with room for it; with mods'
+        // sections listed the rows give way down to RailMinFit, then the rail scrolls
+        int rows = 0, mods = 0;
+        foreach (var sec in Nav.Order)
         {
-            var sec = (ShellSection)i;
-            if (!Nav.IsListed(sec)) continue;
-            if (sec == ShellSection.Tools)
-            {
-                var ly = y + 22 * v;
-                ui.DrawRect(UiLayer.Window, x0 + 24 * s, ly, x1 - 24 * s, ly + 1 * s, C(UiToken.Rule));
-                Text(ui, x0 + 24 * s, ly + 22 * v, KilnText.T("shell.rail.developer"), GameTextStyle.UiCaption, 15);
-                y = ly + (ShellLayout.RailDeveloper - 22) * v;
-            }
-            var (hovered, focused) = RailRow(ui, sec, x0, y, x1 - x0, ShellLayout.RailRow * v, s, interactive, now);
-            if (hovered) hover = i;
-            if (focused) focus = i;
-            y += ShellLayout.RailRow * v;
+            if (!OnRail(sec)) continue;
+            rows++;
+            if (ShellNav.IsMod(sec)) mods++;
         }
+        var developer = Nav.IsListed(ShellSection.Tools);
+        var height = (y1 - y0) / s;
+        var (fit, profile) = ShellLayout.RailFit(height, rows, developer, mods > 0);
+        var v = fit * s;  // pixels per unit down the rail
+        int hover, focus;
+        if (!ShellLayout.RailScrolls(height, rows, developer, mods > 0)) (hover, focus) = RailRows(ui, x0, x1, y0, v, s, interactive, now, false);
+        else (hover, focus) = RailScrolled(ui, x0, y0, x1, y1, v, s, interactive, now);
         if (interactive)
         {
             if (hover >= 0 && hover != _railHover) UiGameLook.PlaySound(UiSound.Hover);
@@ -1127,12 +1219,102 @@ internal static partial class KilnShell
         if (profile) Profile(ui, x0, x1, y1, s);
     }
 
-    private static (bool Hovered, bool Focused) RailRow(UiDraw ui, ShellSection sec, float x, float y, float w, float h, float s,
+    // the section the scrolled rail last brought into view (-1: none since the shell opened)
+    private static int _railRevealed = -1;
+
+    // The rail's rows in a scrolling region of the rail's size (mods' sections listed and the rows do not fit at RailMinFit):
+    // the mouse wheel scrolls it, keyboard and controller focus scroll to the row they reach, the section shown is brought
+    // into view when it changes, and a thin thumb at the rail's right edge shows where the view is.
+    private static (int Hover, int Focus) RailScrolled(UiDraw ui, float x0, float y0, float x1, float y1, float v, float s,
         bool interactive, double now)
     {
-        var selected = Nav.Section == sec;
         var c = ui.Cursor;
-        ui.SetCursor(x - c.WindowX, y - c.WindowY);
+        ui.SetCursor(x0 - c.WindowX, y0 - c.WindowY + c.ScrollY);
+        int hover = -1, focus = -1;
+        float scroll = 0, max = 0;
+        using (ui.PushColor(UiColorSlot.ChildBg, Color.Black.WithAlpha(0)))
+        using (ui.PushVar(UiStyleVar.WindowPadding, 0, 0))
+        {
+            try
+            {
+                if (ui.BeginChild("kiln.shell.rail", x1 - x0, y1 - y0, UiChildFlags.NavFlattened, UiWindowFlags.NoScrollbar))
+                {
+                    var cc = ui.Cursor;
+                    scroll = cc.ScrollY;
+                    max = cc.ScrollMaxY;
+                    (hover, focus) = RailRows(ui, x0, x1, y0 - scroll, v, s, interactive, now, true);
+                }
+            }
+            finally
+            {
+                ui.EndChild();
+            }
+        }
+        if (max > 0.5f)
+        {
+            float tx = x1 - 6 * s, ty0 = y0 + 8 * s, ty1 = y1 - 8 * s, view = ty1 - ty0;
+            if (view > 0)
+            {
+                ui.DrawRect(UiLayer.Window, tx, ty0, tx + 3 * s, ty1, C(UiToken.Field));
+                var thumb = Math.Max(36 * s, view * (y1 - y0) / (y1 - y0 + max));
+                var ty = ty0 + (view - thumb) * Math.Clamp(scroll / max, 0, 1);
+                ui.DrawRect(UiLayer.Window, tx, ty, tx + 3 * s, ty + thumb, C(UiToken.ScrollThumb));
+            }
+        }
+        return (hover, focus);
+    }
+
+    // The rail's captions and rows from `top` (screen pixels; inside the scrolling region its scroll is taken off already):
+    // Game menu, Kiln's own sections up to Conflicts, the Mods caption and the mods' sections (when any is listed), the
+    // Developer caption and Tools. Returns the hovered and the focused row's section (-1: none).
+    private static (int Hover, int Focus) RailRows(UiDraw ui, float x0, float x1, float top, float v, float s, bool interactive,
+        double now, bool scrolled)
+    {
+        Text(ui, x0 + 24 * s, top + 31 * v, KilnText.T("shell.rail.game_menu"), GameTextStyle.UiCaption, 15);
+        var y = top + ShellLayout.RailTop * v;
+        var hover = -1;
+        var focus = -1;
+        var modsSaid = false;
+        foreach (var sec in Nav.Order)
+        {
+            if (!OnRail(sec)) continue;
+            if (sec == ShellSection.Tools) y = RailCaption(ui, x0, x1, y, v, s, KilnText.T("shell.rail.developer"));
+            else if (ShellNav.IsMod(sec) && !modsSaid)
+            {
+                modsSaid = true;
+                y = RailCaption(ui, x0, x1, y, v, s, KilnText.T("shell.rail.mods"));
+            }
+            var reveal = scrolled && Nav.Section == sec && (int)sec != _railRevealed;
+            var (hovered, focused) = RailRow(ui, sec, x0, y, x1 - x0, ShellLayout.RailRow * v, s, interactive, now, reveal);
+            if (reveal) _railRevealed = (int)sec;
+            if (hovered) hover = (int)sec;
+            if (focused) focus = (int)sec;
+            y += ShellLayout.RailRow * v;
+        }
+        return (hover, focus);
+    }
+
+    // A row the rail draws: a listed section; a mod's only while its section is still added (one that went during this frame,
+    // Dispose or an unload on another thread, has no row until the next frame's sync takes it off the rail).
+    private static bool OnRail(ShellSection sec) => Nav.IsListed(sec) && (!ShellNav.IsMod(sec) || Provided(sec) is ModMenuPage);
+
+    // A caption's block on the rail (Developer before Tools, Mods before the mods' sections): a rule, the caption; returns where
+    // the next row starts.
+    private static float RailCaption(UiDraw ui, float x0, float x1, float y, float v, float s, string caption)
+    {
+        var ly = y + 22 * v;
+        ui.DrawRect(UiLayer.Window, x0 + 24 * s, ly, x1 - 24 * s, ly + 1 * s, C(UiToken.Rule));
+        Text(ui, x0 + 24 * s, ly + 22 * v, caption, GameTextStyle.UiCaption, 15);
+        return ly + (ShellLayout.RailDeveloper - 22) * v;
+    }
+
+    private static (bool Hovered, bool Focused) RailRow(UiDraw ui, ShellSection sec, float x, float y, float w, float h, float s,
+        bool interactive, double now, bool reveal = false)
+    {
+        var selected = Nav.Section == sec;
+        var mod = ShellNav.IsMod(sec) ? (Provided(sec) as ModMenuPage)?.Entry : null;
+        var c = ui.Cursor;
+        ui.SetCursor(x - c.WindowX, y - c.WindowY + c.ScrollY);  // the scroll: inside the rail's scrolling region
         var clear = Color.Black.WithAlpha(0);
         bool clicked;
         UiItem it;
@@ -1142,8 +1324,9 @@ internal static partial class KilnShell
         using (ui.PushColor(UiColorSlot.NavCursor, clear))  // the shell draws its own focus outline
         {
             if (selected && Nav.TakeRailFocus()) ui.FocusKeyboardHere();
-            clicked = ui.Selectable(RailIds[(int)sec], selected, w, h);
+            clicked = ui.Selectable(mod?.RailId ?? (ShellNav.IsMod(sec) ? "##kiln.shell.mod" : RailIds[(int)sec]), selected, w, h);
             it = ui.LastItem;
+            if (reveal) ui.ScrollHere(0.5f);  // the section shown, brought into the scrolled rail's view
         }
         var hovered = interactive && it.Hovered;
         var focused = interactive && it.Focused;
@@ -1168,20 +1351,25 @@ internal static partial class KilnShell
         }
         var ink = selected || hovered ? UiToken.Ink : UiToken.Sub;
         var cy = y + h / 2;
-        Icon(ui, (int)sec, x + 24 * s, cy - 13 * s, 26 * s, selected ? C(UiToken.Trim) : C(ink, 0.8f));
-        var name = SectionName(sec);
-        var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, 26);
-        Text(ui, x + 67 * s, cy - th / 2, name, GameTextStyle.UiBody, 26, ink);
+        if (mod is not null) ModIconOnRail(ui, mod, x + 24 * s, cy - 13 * s, 26 * s, selected || hovered ? 1f : 0.8f, selected ? C(UiToken.Trim) : C(ink, 0.8f));
+        else if (ShellNav.IsMod(sec)) Glyph(ui, (int)ShellSection.Tools, x + 24 * s, cy - 13 * s, 26 * s, C(ink, 0.8f));  // went this instant
+        else Icon(ui, (int)sec, x + 24 * s, cy - 13 * s, 26 * s, selected ? C(UiToken.Trim) : C(ink, 0.8f));
         var badge = 0;
         var page = PageFor(sec);
         try { badge = page.Badge; }
         catch (Exception e) { PageFault(sec, page, "Badge", e); }
+        var badgeW = 0f;
         if (badge > 0)
         {
             var t = BadgeText(sec, badge);
-            var (_, bh) = ui.MeasureStyledText(t, GameTextStyle.UiSecondary, 18);
+            var (bw, bh) = ui.MeasureStyledText(t, GameTextStyle.UiSecondary, 18);
+            badgeW = bw + 8 * s;
             Text(ui, x + w - 24 * s, cy - bh / 2, t, GameTextStyle.UiSecondary, 18, UiToken.Warn, TextAlign.Right);
         }
+        // a mod's title is the mod's words: cut with "…" where it would run into the badge or the rail's edge
+        var name = mod is null ? SectionName(sec) : RailTitle(ui, mod, x + w - 24 * s - badgeW - (x + 67 * s));
+        var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, 26);
+        Text(ui, x + 67 * s, cy - th / 2, name, GameTextStyle.UiBody, 26, ink);
         if (clicked && interactive)
         {
             if (sec == Nav.Section)
@@ -1194,8 +1382,8 @@ internal static partial class KilnShell
         return (hovered, focused);
     }
 
-    private static readonly int[] BadgeShown = new int[ShellNav.Count];
-    private static readonly string?[] BadgeTexts = new string?[ShellNav.Count];
+    private static readonly int[] BadgeShown = new int[ShellNav.Capacity];
+    private static readonly string?[] BadgeTexts = new string?[ShellNav.Capacity];
 
     // A rail entry's number as text, made again only when it changes (not a string a frame).
     private static string BadgeText(ShellSection sec, int n)
@@ -1207,6 +1395,39 @@ internal static partial class KilnShell
             BadgeTexts[i] = text = n > 99 ? "99+" : n.ToString(System.Globalization.CultureInfo.CurrentCulture);
         }
         return text;
+    }
+
+    // A mod's section's picture on its rail row (its own icon, else its mod's): the picture in its own colours, a little dimmed
+    // while the row is neither chosen nor hovered; Kiln's square glyph in the row's tint until it loads, or when it cannot.
+    private static void ModIconOnRail(UiDraw ui, MenuSections.Entry e, float x, float y, float size, float alpha, Color fallback)
+    {
+        if (MenuSections.PictureOf(e) is { } icon && ModIcons.Texture(icon) is { } img &&
+            ui.NineSliceImage(img, x, y, x + size, y + size, Stretched, Color.White.WithAlpha((byte)Math.Clamp(MathF.Round(255 * alpha * _alpha), 0, 255))))
+            return;
+        Glyph(ui, (int)ShellSection.Tools, x, y, size, fallback);
+    }
+
+    // A mod's section's title as the rail shows it in `width` pixels: whole, or cut with "…" (made again only when the width
+    // changes).
+    private static string RailTitle(UiDraw ui, MenuSections.Entry e, float width)
+    {
+        if (MathF.Abs(e.Fit.Width - width) < 0.5f) return e.Fit.Shown;
+        var title = e.Title;
+        if (ui.MeasureStyledText(title, GameTextStyle.UiBody, 26).Width > width)
+        {
+            var cut = title.Length;
+            string shown;
+            do
+            {
+                cut--;
+                if (cut > 1 && char.IsLowSurrogate(title[cut])) cut--;  // never half a character
+                shown = title[..cut].TrimEnd() + "\u2026";
+            }
+            while (cut > 1 && ui.MeasureStyledText(shown, GameTextStyle.UiBody, 26).Width > width);
+            title = shown;
+        }
+        e.Fit = (width, title);
+        return title;
     }
 
     private static string? _profileLine;
