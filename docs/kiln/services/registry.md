@@ -85,7 +85,8 @@ Since mod API **0.2.17**, this is a separate 56-byte table, not an extension of 
 
 1. `begin(owner, entry_point, &handle)` creates an owner-bound draft.
 2. `submit(owner, handle, ir, ...)` copies ordinary registry IR into it. A batch must name that owner's bound mod.
-   Parsing/mapping refusals are returned per edit; known live edits remain in the draft. This is preparation only:
+   Parsing/mapping refusals are returned per edit (the result's reason names the first, since 0.2.0-dev.32.2); known live
+   edits remain in the draft. This is preparation only:
    use its accepted/refused counts and report, not its outcome tag as an application verdict. `commit` supplies that verdict.
 3. `commit` composes the accepted edits after the preceding registry composition. It retains the handle and its IR,
    so later pack changes re-evaluate relative edits over the new pack values.
@@ -151,7 +152,10 @@ storage is refused, never rounded; float-config entries keep fractional values. 
 begins with the stable token **`not_exact: `**, followed by `items.<field> of <item> is a whole number on this build;
 <value> was not written`. Tools may match that token together with the refused outcome, rather than parsing human text;
 it is distinct from Unproven mapping refusals and transport errors. The native header exposes
-`KILN_REGISTRY_LIVE_REASON_NOT_EXACT` (`not_exact`). The token is also kept on start-time/world-load refusal rows.
+`KILN_REGISTRY_LIVE_REASON_NOT_EXACT` (`not_exact`). The token is also kept on start-time/world-load refusal rows. A field
+the schema itself types as a whole number (`abilities.costs[].mana`) refuses a fraction when the IR is read, with the same token
+(since 0.2.0-dev.32.2): `not_exact: <registry>.<field> of <entry> is a whole number; <value> was not written`, in the submit's
+reason and the commit's `Refused` result alike.
 
 Both writes and reverts compare with Kiln's last applied bytes. If another writer has changed a slot, Kiln leaves that
 slot to it for the rest of that world and names the skipped operation in the report; the change's other fields stay

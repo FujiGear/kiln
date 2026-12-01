@@ -4523,7 +4523,7 @@ KilnResult registry_live_submit(KilnOwner owner, uint64_t handle, const std::str
     }
     if (!s.over.empty()) {
         LOGW("registry (live): %s: %s", change->mod.c_str(), s.over.front().reason.c_str());
-        if (out) { *out = {}; out->accepted = 0; out->refused = static_cast<uint32_t>(s.over.size()); out->world = g.world; }
+        if (out) { *out = {}; out->accepted = 0; out->refused = static_cast<uint32_t>(s.over.size()); out->world = g.world; out->reason = s.over.front().reason; }
         if (report_text) {
             registry::json rows = registry::json::array();
             for (const auto& r : s.over) rows.push_back({{"n", r.n}, {"reason", r.reason}});
@@ -4538,6 +4538,12 @@ KilnResult registry_live_submit(KilnOwner owner, uint64_t handle, const std::str
     if (out) {
         *out = {}; out->accepted = static_cast<uint32_t>(s.batch.edits.size()); out->refused = static_cast<uint32_t>(errors);
         out->world = g.world;  // the ABI's skipped counter still means preserved foreign bytes, not informational no-ops
+        // rel322: a submit's refusal names itself in the result too (the first one's reason, as a commit's result does); the commit
+        // stays the verdict
+        if (errors) {
+            const auto first = std::find_if(s.refused.begin(), s.refused.end(), [](const auto& r) { return !registry::client_only_skip(r); });
+            if (first != s.refused.end()) out->reason = first->reason;
+        }
     }
     if (report_text) {
         registry::json report = {{"accepted", s.batch.edits.size()}, {"refused", registry::json::array()}};

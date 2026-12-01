@@ -18,6 +18,9 @@ namespace {
 
 constexpr int kMaxDepth = 32;              // nesting levels of an IR document (a real one has fewer than 8)
 constexpr size_t kMaxIrBytes = 16u << 20;  // KILN_REGISTRY_MAX_IR_BYTES
+// The stable token a whole-number field's fraction is refused with (kiln_registry_live.h KILN_REGISTRY_LIVE_REASON_NOT_EXACT ": ",
+// the live binder's): the reason never parsed as human text.
+constexpr char kNotExact[] = "not_exact: ";
 // The whole numbers an int64 holds, as doubles: [-2^63, 2^63).
 constexpr double kInt64Lo = -9223372036854775808.0, kInt64Hi = 9223372036854775808.0;
 
@@ -35,6 +38,21 @@ std::string brief(const json& j) {
     }
     if (j.is_number() || j.is_boolean() || j.is_null()) return j.dump();
     return j.is_array() ? "a list" : j.is_object() ? "an object" : "a value";
+}
+
+// rel322: a whole-number field's fraction (scalar_of: "not_exact: <name> is a whole number; ...") named at the edit's place, as the
+// live binder names one: "not_exact: <registry>.<field> of <id> is a whole number; <value> was not written". A struct element's
+// leaf (a bare <name>, not the field's own) is named under its list ("costs[].mana", "costs[1].mana").
+void named_place(Refusal* r) {
+    const size_t token = sizeof(kNotExact) - 1;
+    if (r->reason.compare(0, token, kNotExact) != 0 || r->registry.empty() || r->field.empty() || r->raw) return;
+    const size_t is = r->reason.find(" is a whole number; ", token);
+    if (is == std::string::npos) return;
+    const std::string name = r->reason.substr(token, is - token);
+    // the edit's own indexed place ("costs[0].mana", ir names it so), the field itself, or a struct element's bare leaf under its list
+    std::string place = name.find('[') != std::string::npos ? name : r->field;
+    if (name.find('[') == std::string::npos && name != generic_path(r->field)) place += (place.back() == ']' ? "." : "[].") + name;
+    r->reason = kNotExact + r->registry + "." + place + (r->id.empty() ? "" : " of " + r->id) + r->reason.substr(is);
 }
 
 bool too_deep(const json& doc) {  // the same limit for a document handed over as JSON; iterative
@@ -298,7 +316,10 @@ bool scalar_of(const json& j, FieldType type, const FieldSpec& f, Value* out, st
                 v = j.get<int64_t>();
             } else if (j.is_number_float()) {
                 const double d = j.get<double>();
-                if (!std::isfinite(d) || std::nearbyint(d) != d) return *err = f.name + ": a whole number is expected, not " + brief(j), false;
+                // rel322: a fraction is refused by name, as the live binder refuses one for whole-number storage (parse_batch puts the
+                // edit's place in front: "not_exact: abilities.costs[0].mana of game:x is a whole number; 100.5 was not written")
+                if (std::isfinite(d) && std::nearbyint(d) != d) return *err = kNotExact + f.name + " is a whole number; " + brief(j) + " was not written", false;
+                if (!std::isfinite(d)) return *err = f.name + ": a whole number is expected, not " + brief(j), false;
                 if (d < kInt64Lo || d >= kInt64Hi) return *err = f.name + ": " + brief(j) + " is too large for a whole-number field", false;
                 v = static_cast<int64_t>(d);
             } else {
@@ -1124,6 +1145,7 @@ bool parse_batch(const json& doc, const Schema& schema, Batch* out, std::vector<
             if (r.id.find_first_of("*?") != std::string::npos) r.id.clear();  // a glob names no one entry
             if (e.value("entry", json()) == "add" && !r.registry.empty() && !r.id.empty()) r.entry = r.registry + "|" + r.id;  // a reference to it names this as its cause
         }
+        named_place(&r);
         refused->push_back(std::move(r));
     }
     return true;

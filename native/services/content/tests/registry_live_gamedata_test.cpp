@@ -1593,6 +1593,30 @@ void ability_event_config_not_exact() {
           "a whole-number config refuses a fraction by the indexed Kiln name: " + reply.reason);
     check(at<int32_t>(BUFF_EVENT_DURATION) == 5, "not_exact leaves the whole value alone");
 }
+// rel322 (the 0.2.0-dev.32.2 regproof's abilities.costs[].mana): a whole-number cost (schema int) given a fraction is refused with the
+// stable not_exact token and a reason, by its leaf and by a whole list as the lab's producer writes it: the submit's result names it
+// (Refused, nothing accepted), the commit's verdict too, and nothing is written.
+void ability_cost_fraction_refused_by_name() {
+    const std::pair<std::string, const char*> edits[] = {
+        {ability_edit("costs[0].mana", "100.5"), "abilities.costs[0].mana"},
+        {"[{" + cast + R"("field":"costs","op":[{"time":0.65,"ignore":["stamina","fuel"],"mana":100.5},{"time":0.7,"ignore":["mana"]}]}])", "abilities.costs[].mana"},
+    };
+    for (const auto& [edit, name] : edits) {
+        gd_fresh();
+        uint64_t h = 0;
+        RegistryLiveReply sub, reply;
+        std::string report;
+        check(registry_live_begin(76, "a", 4, &h) == KILN_OK, "begin");
+        check(registry_live_submit(76, h, doc_of("a", edit), &sub, &report) == KILN_OK, "submit");
+        const std::string token = std::string(KILN_REGISTRY_LIVE_REASON_NOT_EXACT) + ": ";
+        check(sub.accepted == 0 && sub.refused == 1 && sub.outcome == RegistryLiveOutcome::Refused && sub.reason.rfind(token, 0) == 0 &&
+                  sub.reason.find(name) != std::string::npos && sub.reason.find("game:fire_cast") != std::string::npos && sub.reason.find("100.5") != std::string::npos,
+              std::string("the submit names the fraction's refusal (") + name + "): " + sub.reason + " | " + report);
+        registry_live_commit(76, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason == sub.reason, "the commit's verdict is the same refusal: " + reply.reason);
+        check(at<int32_t>(COST_MANA) == 100, "the cost is not written");
+    }
+}
 void ability_event_time_claim_excludes_only_that_event() {
     for (size_t index : {0u, 1u, 2u}) {
         gd_fresh();
@@ -1768,6 +1792,7 @@ int main() {
         {"ability_event_absent_config_edit_refused", ability_event_absent_config_edit_refused},
         {"ability_event_whole_element_leaves_absent_configs_out", ability_event_whole_element_leaves_absent_configs_out},
         {"ability_event_config_not_exact", ability_event_config_not_exact},
+        {"ability_cost_fraction_refused_by_name", ability_cost_fraction_refused_by_name},
         {"ability_event_time_claim_excludes_only_that_event", ability_event_time_claim_excludes_only_that_event},
         {"ability_event_time_all_claimed_moment_waits", ability_event_time_all_claimed_moment_waits},
         {"ability_fully_claimed_moment_waits_and_returns", ability_fully_claimed_moment_waits_and_returns},
