@@ -1928,6 +1928,9 @@ pub fn build(input: &ReportInput) -> Report {
             let _ = writeln!(ls, "boot.json:     Kiln {} ({}) at {}, pid {}, hooks {}, policy {}{}", b.kiln, format!("{:?}", b.side).to_lowercase(), b.written, b.pid,
                 if b.hooks { "on" } else { "off" }, b.policy.as_deref().unwrap_or("?"),
                 b.boot_ms.map(|m| format!(", boot {m:.0} ms")).unwrap_or_default());
+            if b.unverified_allowed == Some(true) {
+                let _ = writeln!(ls, "Build policy:  unverified mods allowed for this start");
+            }
             if let Some(e) = &b.exe {
                 let _ = writeln!(ls, "Exe:           {} verified {}", e.name.as_deref().unwrap_or("?"), e.verified.map(|v| if v { "yes" } else { "no" }).unwrap_or("?"));
             }

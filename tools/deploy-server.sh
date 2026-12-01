@@ -119,7 +119,7 @@ else:
     if not given and top == "verified-only":
         top = "ask"
     server = cfg.get("server")
-    if given == "verified-only":
+    if given:
         print(given)
     elif isinstance(server, dict) and isinstance(server.get("policy"), str):
         print(server["policy"])
@@ -209,8 +209,8 @@ if [[ -n $policy && -f $k/kiln.json ]]; then  # change only the policy key, keep
 import json, sys
 path, policy = sys.argv[1:]
 cfg = json.load(open(path))
-if policy == "verified-only":
-    server = cfg.get("server")
+server = cfg.get("server")
+if policy == "verified-only" or (isinstance(server, dict) and "policy" in server):
     if not isinstance(server, dict):
         server = cfg["server"] = {}
     server["policy"] = policy

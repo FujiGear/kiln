@@ -1118,7 +1118,10 @@ pub fn timeline(i: &Inputs) -> Option<Timeline> {
     let running = out.iter().position(|s| s.state == StepState::Running);
     let quiet_ms = p.and(i.written).map(|w| i.now.saturating_sub(w).max(0) as u64);
     let in_early = running.is_some_and(|r| out[r].id == "early-plugins");
-    let quiet = quiet_ms.is_some_and(|q| q >= if in_early { QUIET_EARLY_MS } else { QUIET_MS });
+    let awaiting_build_consent = running.is_some_and(|r| {
+        out[r].id == "native-early" && out[r].detail.as_deref() == Some("Waiting for your answer in Kiln's dialog")
+    });
+    let quiet = !awaiting_build_consent && quiet_ms.is_some_and(|q| q >= if in_early { QUIET_EARLY_MS } else { QUIET_MS });
     // a client in its world (progress.json's worldMs, written when the world began): the player is playing. A start that
     // still says something (mods that load at the first world) goes on; one that has said nothing since is over for the
     // window rather than "quiet" for the whole session (a Nexus report, 2026-11-14: 5,183 s)

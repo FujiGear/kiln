@@ -673,6 +673,7 @@ pub struct Kiln {
     /// Kiln build output (`KILN_OUT`).
     pub build: PathBuf,
     pub policy: Policy,
+    pub policy_explicit: bool,
     pub samples: bool,
 }
 
@@ -841,6 +842,7 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
                 Policy::VerifiedOnly if !raw.kiln.policy_explicit => Policy::Ask,
                 policy => policy,
             },
+            policy_explicit: raw.kiln.policy_explicit,
             samples: raw.kiln.samples,
         },
         env: raw.env,
@@ -954,7 +956,7 @@ samples = {samples}
             format!("build = {}", qp(s.build))
         },
         policy = s.policy.as_str(),
-        policy_marker = if s.policy == Policy::VerifiedOnly { "\npolicy_explicit = true" } else { "" },
+        policy_marker = if s.policy != Policy::Ask { "\npolicy_explicit = true" } else { "" },
         samples = s.samples,
         overrides = crate::wine::DLL_OVERRIDES,
     )

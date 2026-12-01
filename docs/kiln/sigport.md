@@ -1,8 +1,7 @@
 # sigport: carrying the symbol database across game updates
 
 When Enshrouded updates, functions move, structs grow, and register allocation changes. A pattern in
-`sigdb/symbols/*.json` that no longer matches turns a feature off, and an exe without a verified build record keeps
-Kiln idle (policy `verified-only`). `sigport port` finds every pattern site of the old exe in the new exe, re-derives
+`sigdb/symbols/*.json` that no longer matches turns a feature off, and the default policy asks on an unverified client build. Dedicated servers warn and continue. `sigport port` finds every pattern site of the old exe in the new exe, re-derives
 the typed holes, regenerates patterns, and writes a candidate build record. `kilnctl update` runs it automatically,
 boots a lab copy with the self tests, and marks the build verified only when everything is green.
 

@@ -16,8 +16,8 @@ Use a server nobody plays on. Ways to get one:
   ```
   `kiln run --server mytest` starts it too and follows the log until it's up.
 
-`policy any` lets Kiln run on a game build without a verified record. On `verified-only` (the default) an unknown
-build runs vanilla and your mod never loads: kiln.log says so at boot.
+The default `ask` policy warns and continues on an unverified dedicated server. Clients ask before loading mods.
+Set `server.policy` to `verified-only` to keep Kiln idle on an unverified server.
 
 No player is needed for most checks. Design player-free checks: entities you spawn, containers, NPCs in the world,
 log lines. Write down what only a joined player can confirm (UI, client visuals, real hits) instead of claiming it.

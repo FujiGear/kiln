@@ -225,7 +225,7 @@ pub fn deploy_bundle(inst: &Instance, bundle: &Path, samples: bool) -> Result<()
     }
     // the bundle's kiln.json is installed only when missing; the instance's policy goes in either way (in place)
     let kiln_json = kiln::kiln_dir(inst).join("kiln.json");
-    if let Some(new) = kiln::set_deploy_policy(&std::fs::read_to_string(&kiln_json)?, inst.kiln.policy)? {
+    if let Some(new) = kiln::set_deploy_policy(&std::fs::read_to_string(&kiln_json)?, inst.kiln.policy, inst.kiln.policy_explicit)? {
         std::fs::write(&kiln_json, new)?;
         println!("kiln/kiln.json: policy set to {}", inst.kiln.policy.as_str());
     }

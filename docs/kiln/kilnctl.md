@@ -50,7 +50,7 @@ required.
 | `stop_timeout` | `90` | Seconds `stop` (and `run` after its launcher exits) wait for the save; 10-900 |
 | `[kiln] source` | the tree kilnctl was built from | Kiln checkout: `tools/deploy-server.sh`, `sigdb/`, `tools/sigport/sigdb_check.py` |
 | `[kiln] build` | `<source>/native/build` | Kiln build output (`KILN_OUT`) that `deploy` lays out |
-| `[kiln] policy` | `"ask"` | Written to `kiln/kiln.json` on deploy. Servers warn and continue under `"ask"`. Use `"verified-only"` with `policy_explicit = true` to stay idle on an unverified build, or `"any"` for labs. New instances created with `--policy verified-only` set the marker. Older unmarked defaults use `"ask"`. |
+| `[kiln] policy` | `"ask"` | Written to `kiln/kiln.json` on deploy. Servers warn and continue under `"ask"`. Use `"verified-only"` with `policy_explicit = true` to stay idle on an unverified build, or `"any"` for labs. New instances created with `--policy verified-only` set the marker, and deploy writes `server.policy` in `kiln.json`. Older unmarked defaults use `"ask"`. Keep the marker when editing an instance's policy to explicitly replace its existing override. |
 | `[kiln] samples` | `false` | Also deploy the sample mod and native plugin |
 | `steamcmd` | none | (0.2.0-dev.31.31) The SteamCMD for `install`, `update` and the update before a restart: an absolute path (or `~/...`) to steamcmd.sh / steamcmd, or the folder that holds it; checked (never run) when kilnctl reads the file; none: `steamcmd` on PATH. Put it above `[kiln]` and `[env]` |
 | `[env]` | empty | Extra variables for every Wine call (`WINEDEBUG`, `KILN_DISABLE = "1"`, ...) |

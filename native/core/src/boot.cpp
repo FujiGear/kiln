@@ -687,6 +687,7 @@ void boot() {
         else if (!no_mods) {
             progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
             allow_mods = ask_unverified_build(image().sha256);
+            progress_state::step("native-early", "Checking build-record holds");
         }
     }
     f.unverified_allowed = !verified && allow_mods;
@@ -734,8 +735,13 @@ void boot() {
         KLOG_W("safe idle: no symbol definitions (%s)", to_utf8(definitions.wstring()).c_str());
         if (f.safe_idle.empty()) f.safe_idle = "no symbol definitions for this side (" + u8(definitions.filename()) + ")";
     } else if (hooks) {
-        KLOG_I("build %s: %s%s", image().sha256.c_str(), verified ? "verified" : "UNVERIFIED (policy any)",
-               side == KILN_SIDE_CLIENT ? " [client]" : "");
+        const char* verdict = "verified";
+        if (!verified) {
+            if (!ask) verdict = "UNVERIFIED (policy any)";
+            else if (side == KILN_SIDE_SERVER) verdict = "UNVERIFIED (dedicated server, policy ask)";
+            else verdict = "UNVERIFIED (the player chose to continue)";
+        }
+        KLOG_I("build %s: %s%s", image().sha256.c_str(), verdict, side == KILN_SIDE_CLIENT ? " [client]" : "");
     }
 
     progress_state::step("services");

@@ -100,7 +100,7 @@ a modded start:
 > This game version is not verified by Kiln yet (build `<first 8 hex digits>`). Saves may not be safe and things may not work right. Continue with mods anyway?
 
 The runtime also checks the executable at startup. Its Yes button enables mods for that session. No launches
-the game with Kiln idle. Set `"policy": "any"` to skip the prompts, or `"policy": "verified-only"` to keep Kiln
+the game with Kiln idle. Set `"policy": "any"` to skip the prompts, or `"client": { "policy": "verified-only" }` to keep Kiln
 idle on unverified builds. Dedicated servers warn and continue under the default.
 
 The eight digits identify the SHA-256 of the executable. Kiln reads
@@ -116,5 +116,5 @@ game's own version number is insufficient because two executables can report the
 - At your own risk: `"policy": "any"` in `<game folder>/kiln/kiln.json` (or only for the game client:
   `"client": { "policy": "any" }`, [client.md](../client.md#kilnjson-per-side)) makes Kiln resolve its signatures on the
   unknown exe and run anyway, as the test labs do. A signature can land on the wrong place there, which can crash the
-  game or damage a save: back up your saves first, and set `"policy": "verified-only"` if anything misbehaves. Kiln
+  game or damage a save: back up your saves first, and set `"client": { "policy": "verified-only" }` if anything misbehaves. Kiln
   never falls back to another build's record by itself.

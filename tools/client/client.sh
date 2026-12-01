@@ -3,7 +3,7 @@
 #
 #   tools/client/client.sh status        [--dir D]   what is installed, the exe's build record, game running?, launch
 #                                                     options (read-only from Steam), the last boot in kiln.log
-#   tools/client/client.sh deploy        [--dir D] [--real] [--policy any|verified-only] [--core-only] [--probe]
+#   tools/client/client.sh deploy        [--dir D] [--real] [--policy ask|any|verified-only] [--core-only] [--probe]
 #                                                     [--mod <built mod folder>]... [--no-build]
 #   tools/client/client.sh undeploy      [--dir D] [--real] [--purge]
 #   tools/client/client.sh logs          [--dir D] [lines]
@@ -174,7 +174,7 @@ status() {
   if [[ -f $rec ]]; then
     python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('  build record:', 'VERIFIED' if d.get('verified') else 'unverified', '-', d.get('steam_build',''), d.get('note',''))" "$rec"
   else
-    echo "  build record: none (unknown build: Kiln stays idle under verified-only)"
+    echo "  build record: none (unverified build: Kiln asks by default)"
   fi
   if [[ -f $dir/dinput8.dll ]]; then
     if kiln_proxy "$dir/dinput8.dll"; then echo "dinput8.dll: Kiln proxy"; else echo "dinput8.dll: NOT Kiln's (another mod loader?)"; fi
@@ -291,20 +291,35 @@ for f in [m.get('entryAssembly', '')] + list(m.get('exports', [])):
     grep -qx "$id" "$k/.extra-mods" 2>/dev/null || echo "$id" >> "$k/.extra-mods"
     echo "client: mod $id installed from $m"
   done
-  if [[ -n $policy && -f $k/kiln.json ]]; then
-    python3 - "$k/kiln.json" "$policy" <<'PY'
+  if [[ -n $policy || ! -f $k/kiln.json ]]; then
+    python3 - "$k/kiln.json" "$policy" <<'PYCFG'
 import json, sys
+from pathlib import Path
 path, policy = sys.argv[1:]
-cfg = json.load(open(path))
-cfg["policy"] = policy
-json.dump(cfg, open(path, "w"), indent=2)
-PY
-  elif [[ ! -f $k/kiln.json ]]; then
-    printf '{\n  "policy": "%s",\n  "clr": true,\n  "plugins": true,\n  "log_level": "info"\n}\n' "${policy:-verified-only}" > "$k/kiln.json"
+path = Path(path)
+cfg = json.loads(path.read_text()) if path.exists() else {
+    "policy": "ask", "clr": True, "plugins": True, "log_level": "info"
+}
+if policy:
+    client = cfg.get("client")
+    if not isinstance(client, dict):
+        client = cfg["client"] = {}
+    client["policy"] = policy
+path.write_text(json.dumps(cfg, indent=2) + "\n")
+PYCFG
   fi
   install -m 644 "$bin/dinput8.dll" "$dir/dinput8.dll"  # last: Kiln is live only once everything is in place
   echo "$stamp $(sha "$dir/dinput8.dll") core-only=$core_only probe=$probe" >> "$k/.deployed"
-  echo "Kiln deployed to $dir (policy: $(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('policy'))" "$k/kiln.json")$( ((core_only)) && echo ', core only'))"
+  local effective_policy
+  effective_policy=$(python3 - "$k/kiln.json" <<'PYCFG'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+client = cfg.get("client")
+print(client.get("policy") if isinstance(client, dict) and "policy" in client else
+      "any" if cfg.get("policy") == "any" else "ask")
+PYCFG
+)
+  echo "Kiln deployed to $dir (policy: $effective_policy$( ((core_only)) && echo ', core only'))"
 }
 
 dropins_on() {  # --mod installs into kiln/mods, a drop-in folder: make an active profile load it

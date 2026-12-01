@@ -376,7 +376,7 @@ First run (core + services + probe, policy any, saves backed up first):
 5. Quit: the game exits cleanly (enshrouded.log `Shutdown 'Steam'`, no crash dialog, process gone).
 6. `client.sh undeploy --real`.
 7. If all of this holds, re-run `build_record.py client … --verified --note "…"`, deploy the record, and test once more
-   with `policy verified-only`.
+   with `client.policy` set to `verified-only`.
 
 Session 2: join the client-core lab server (`tools/lab/lab.sh start client-core`, UDP 25870) to check `REMOTE`: no
 server world, the client world ticks, the local player id. This needs a way to reach the lab from the client: a LAN or

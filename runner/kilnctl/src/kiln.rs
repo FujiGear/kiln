@@ -64,7 +64,7 @@ pub fn deploy(inst: &Instance, from: Option<&Path>, samples: bool, build: bool) 
     util::run_status(Command::new(&script).args(&args).env("KILN_OUT", &out), "tools/deploy-server.sh")?;
     if !fresh {
         let text = std::fs::read_to_string(&kiln_json)?;
-        if let Some(new) = set_deploy_policy(&text, inst.kiln.policy)? {
+        if let Some(new) = set_deploy_policy(&text, inst.kiln.policy, inst.kiln.policy_explicit)? {
             std::fs::write(&kiln_json, new)?;
             println!("kiln/kiln.json: policy set to {}", inst.kiln.policy.as_str());
         }
@@ -73,8 +73,8 @@ pub fn deploy(inst: &Instance, from: Option<&Path>, samples: bool, build: bool) 
 }
 
 /// Set an instance policy without overwriting an opt-out explicitly set in the server's kiln.json.
-pub fn set_deploy_policy(text: &str, policy: Policy) -> Result<Option<String>> {
-    if policy == Policy::Ask && kiln_manage::config::build_policy(text, "server") == Policy::VerifiedOnly {
+pub fn set_deploy_policy(text: &str, policy: Policy, explicit: bool) -> Result<Option<String>> {
+    if policy == Policy::Ask && !explicit && kiln_manage::config::build_policy(text, "server") == Policy::VerifiedOnly {
         return Ok(None);
     }
     set_policy(text, policy.as_str())
@@ -83,7 +83,12 @@ pub fn set_deploy_policy(text: &str, policy: Policy) -> Result<Option<String>> {
 /// An explicit verified-only policy belongs in the server section.
 pub fn set_policy(text: &str, policy: &str) -> Result<Option<String>> {
     use kiln_manage::jsonc::{set_value, split_path};
-    let path = if policy == "verified-only" { "server.policy" } else { "policy" };
+    let doc = kiln_manage::jsonc::parse(text).km()?;
+    let path = if policy == "verified-only" || doc["server"].get("policy").is_some() {
+        "server.policy"
+    } else {
+        "policy"
+    };
     let next = set_value(text, &split_path(path), &serde_json::json!(policy)).km()?;
     Ok((next != text).then_some(next))
 }
@@ -325,8 +330,12 @@ mod tests {
         let opted_out = set_policy(t, "verified-only").unwrap().unwrap();
         assert_eq!(kiln_manage::config::build_policy(&opted_out, "server"), Policy::VerifiedOnly);
         assert_eq!(set_policy(&opted_out, "verified-only").unwrap(), None);
-        assert_eq!(set_deploy_policy(&opted_out, Policy::Ask).unwrap(), None);
-        let migrated = set_deploy_policy(t, Policy::Ask).unwrap().unwrap();
+        assert_eq!(set_deploy_policy(&opted_out, Policy::Ask, false).unwrap(), None);
+        let reset = set_deploy_policy(&opted_out, Policy::Ask, true).unwrap().unwrap();
+        assert_eq!(kiln_manage::config::build_policy(&reset, "server"), Policy::Ask);
+        let lab = set_deploy_policy(&opted_out, Policy::Any, false).unwrap().unwrap();
+        assert_eq!(kiln_manage::config::build_policy(&lab, "server"), Policy::Any);
+        let migrated = set_deploy_policy(t, Policy::Ask, false).unwrap().unwrap();
         assert_eq!(kiln_manage::config::build_policy(&migrated, "server"), Policy::Ask);
         let n = set_policy(t, "any").unwrap().unwrap();
         assert_eq!(n, t.replace("verified-only", "any"));
