@@ -3698,6 +3698,8 @@
     },
     "build": "build {build}",
     "buildVerified": "build {build}, verified",
+    "buildNotVerified": "build {build}, not verified yet",
+    "buildTip": "The game's exe (sha256): {sha}",
     "buildUnknown": "build unknown",
     "game": "Game",
     "profileTip": "The loaded profile: Settings, Profiles",
@@ -4007,6 +4009,7 @@
     "chain": {
       "build": "Build {build}",
       "buildVerified": "Build {build}, verified",
+      "buildNotVerified": "Build {build}, not verified yet",
       "game": "The game",
       "kilnProxy": "Kiln proxy {version}",
       "proxy": "{kind} proxy",

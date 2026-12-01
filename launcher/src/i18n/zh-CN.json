@@ -3023,6 +3023,8 @@
     },
     "build": "版本 {build}",
     "buildVerified": "构建版本 {build}，已验证",
+    "buildNotVerified": "构建版本 {build}，尚未验证",
+    "buildTip": "游戏 exe (sha256)：{sha}",
     "buildUnknown": "未知构建版本",
     "game": "游戏",
     "profileTip": "当前加载的配置方案（设置 → 配置方案）",
@@ -3296,6 +3298,7 @@
     "chain": {
       "build": "构建 {build}",
       "buildVerified": "构建 {build}，已验证",
+      "buildNotVerified": "构建 {build}，尚未验证",
       "game": "游戏",
       "kilnProxy": "Kiln 代理 {version}",
       "proxy": "{kind} 代理",

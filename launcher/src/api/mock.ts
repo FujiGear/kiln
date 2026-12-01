@@ -703,10 +703,18 @@ function startOf(g: GameInstall): StartMode {
   if (g.kind !== "client") return "steam";
   return startSettings[g.id]?.mode ?? (isCustom(g) ? "direct" : "steam");
 }
+/** `?mock=game-updated` (0.2.0-dev.32.7): Steam updated the game since the folder was added: the app manifest says a
+ *  newer build than the install record (`buildId`), and the updated exe is one Kiln has no record of yet. */
+const GAME_UPDATED = MODE === "game-updated";
+/** The app manifest's build id now (`GameStatus.steamBuild`): a Steam copy's; none for a folder added by hand. */
+function steamBuildOf(g: GameInstall): string | null {
+  if (g.source !== "steam" || !g.buildId) return null;
+  return GAME_UPDATED ? "27063612" : g.buildId;
+}
 /** The Steam copy's build is known; a folder added by hand holds another build (`?mock=known-custom`: a known one). */
 function buildOf(g: GameInstall): BuildCheck {
-  const sha = g.exeSha256 ?? hex(g.path).padEnd(64, "0").slice(0, 64);
-  const known = g.source === "steam" || MODE === "known-custom";
+  const sha = GAME_UPDATED && g.source === "steam" ? "20f1d447dffb".padEnd(64, "7") : g.exeSha256 ?? hex(g.path).padEnd(64, "0").slice(0, 64);
+  const known = (g.source === "steam" && !GAME_UPDATED) || MODE === "known-custom";
   return { sha256: sha, short: sha.slice(0, 12), known, from: runtime[g.id]?.installed ? "game" : "bundle" };
 }
 function startSetup(g: GameInstall): StartSetup {
@@ -772,6 +780,7 @@ function status(gameId: string): GameStatus {
     ...(g.kind === "client" && graphicsStepAside[gameId]?.length ? { graphicsStepAside: graphicsStepAside[gameId] } : {}),
     ...(g.kind === "client" && graphicsState[gameId] ? { graphicsState: { current: !!r, state: graphicsState[gameId] } } : {}),
     ...(g.kind === "client" ? { start: startOf(g), build: buildOf(g) } : {}),
+    ...(steamBuildOf(g) ? { steamBuild: steamBuildOf(g)! } : {}),
     ...(startOf(g) === "direct" ? { launchOptions: null } : {}),
   };
 }

@@ -2781,6 +2781,8 @@
     },
     "build": "build {build}",
     "buildVerified": "build {build}, verificada",
+    "buildNotVerified": "build {build}, ainda não verificada",
+    "buildTip": "O exe do jogo (sha256): {sha}",
     "buildUnknown": "build desconhecida",
     "game": "Jogo",
     "profileTip": "O perfil carregado: Configurações, Perfis",
@@ -3083,6 +3085,7 @@
     "chain": {
       "build": "Build {build}",
       "buildVerified": "Build {build}, verificada",
+      "buildNotVerified": "Build {build}, ainda não verificada",
       "game": "O jogo",
       "kilnProxy": "Proxy do Kiln {version}",
       "proxy": "Proxy {kind}",

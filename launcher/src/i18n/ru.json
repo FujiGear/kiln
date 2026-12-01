@@ -2867,6 +2867,8 @@
     },
     "build": "сборка {build}",
     "buildVerified": "сборка {build}, проверена",
+    "buildNotVerified": "сборка {build}, ещё не проверена",
+    "buildTip": "Exe игры (sha256): {sha}",
     "buildUnknown": "сборка неизвестна",
     "game": "Игра",
     "profileTip": "Загруженный профиль: «Настройки», «Профили»",
@@ -3197,6 +3199,7 @@
     "chain": {
       "build": "Сборка {build}",
       "buildVerified": "Сборка {build}, проверена",
+      "buildNotVerified": "Сборка {build}, ещё не проверена",
       "game": "Игра",
       "kilnProxy": "Прокси Kiln {version}",
       "proxy": "Прокси {kind}",

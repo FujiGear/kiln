@@ -107,6 +107,27 @@ test("a known build in a custom folder says nothing extra", async ({ page }) => 
   await expect(page.getByTestId("unknown-build")).toHaveCount(0);
 });
 
+test("Steam's copy says its build", async ({ page }) => {
+  await start(page);
+  await expect(page.getByTestId("game-build")).toHaveText("Enshrouded · build 26404966, verified");
+});
+
+// (0.2.0-dev.32.7) the owner's report: after two game updates the header said the old build "verified" (the install
+// record's build id, the last boot's word) while the banner under it said Kiln does not know the build
+test("a game updated since it was added: the header says the manifest's build, not verified yet, as the banner does", async ({ page }) => {
+  await start(page, "game-updated");
+  const header = page.getByTestId("game-build");
+  await expect(header).toHaveText("Enshrouded · build 27063612, not verified yet");
+  await expect(header).not.toContainText("26404966");
+  await expect(header).not.toContainText("20f1d447dffb");
+  // the exe's identity only in the hover
+  await expect(header).toHaveAttribute("title", /20f1d447dffb/);
+  await expect(page.getByTestId("unknown-build")).toContainText("Kiln doesn't know this game build");
+  // the Runtime page's chain says the same
+  await page.goto("/?mock=game-updated#/runtime");
+  await expect(page.getByText("Build 27063612, not verified yet")).toBeVisible();
+});
+
 test("on Windows a direct start runs the exe in the game folder: nothing to pick", async ({ page }) => {
   await start(page, "windows-start");
   await addFolder(page, "/games/Enshrouded-old");

@@ -2738,6 +2738,8 @@
     },
     "build": "ビルド {build}",
     "buildVerified": "ビルド {build}、検証済み",
+    "buildNotVerified": "ビルド {build}、未検証",
+    "buildTip": "ゲームの exe (sha256): {sha}",
     "buildUnknown": "ビルド不明",
     "game": "ゲーム",
     "profileTip": "読み込み中のプロファイル: 「設定」の「プロファイル」",
@@ -3026,6 +3028,7 @@
     "chain": {
       "build": "ビルド {build}",
       "buildVerified": "ビルド {build}、検証済み",
+      "buildNotVerified": "ビルド {build}、未検証",
       "game": "ゲーム",
       "kilnProxy": "Kiln プロキシ {version}",
       "proxy": "{kind} プロキシ",
