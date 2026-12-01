@@ -8,7 +8,7 @@
         checks catalogs (default: every file under sigdb/programs/): the allowed keys and shapes only, unique names,
         every contract recomputed; a server catalog of build 26430253 holds 817 programs, 197 of them client programs
         (flag 0x1, no update in the server exe), as the lab's directory row "find" counts them (27054986: 816 and 197;
-        its client 27054636: the same 816, every one with an update)
+        its client 27054636 and client hotfix 27063612: the same 816, every one with an update)
 
 How a dump finds the programs: world/RegisterProgram resolves from sigdb (tools/sigport); every call (E8) and tail
 jump (E9) to it in .text is a registration; the descriptor is the rdx of that call (a `lea rdx,[rip+X]` before it, or
@@ -57,10 +57,12 @@ HASH = re.compile(r"^0x[0-9a-f]{8}$")
 # Counts the lab's directory measured on these builds (06a lab row "find"); a check of their catalogs compares them.
 # Server 27054986 (d6037fd6...): kiln.world's directory row in its lab, "816 of the game's, 197 of them with no update".
 # Client 27054636 (9dc2f50d...) is that game build's client: the same 816, every one with an update (no client lab).
+# Client hotfix 27063612 (20f1d447...): 27054636's code moved, the same catalog but for exe_sha256.
 KNOWN = {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2": (817, 197),
          "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": (817, 0),
          "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": (816, 197),
-         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": (816, 0)}
+         "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": (816, 0),
+         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": (816, 0)}
 
 
 def fnv1a32(text):
