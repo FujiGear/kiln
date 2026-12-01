@@ -244,7 +244,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
                                  the two implementations were not compared".into());
             }
             let empty = ids::IdTable { side: inp.side.clone(), ..Default::default() };
-            let r = ids::check(prev.as_ref().unwrap_or(&empty), now, &aliases, &previous_aliases, inp.native_ids.as_ref());
+            let r = ids::check(prev.as_ref().unwrap_or(&empty), now, &aliases, &previous_aliases, inp.native_ids.as_ref(), &map);
             p.blockers.extend(r.problems.iter().take(20).map(|x| format!("ids: {x}")));
             if r.problems.len() > 20 {
                 p.blockers.push(format!("ids: {} more problems (aliases.json)", r.problems.len() - 20));
