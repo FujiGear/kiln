@@ -864,8 +864,8 @@ pub fn gate_cmd(inst: &Instance, o: &gate::GateOpts, baseline: bool) -> Result<i
     }
     let mut r = gate::run(inst, o)?;
     if baseline {
-        if !r.kiln_active || r.tests.values().any(|t| !t.summary) {
-            bail!("not recorded as baseline: Kiln inactive or a test without summary");
+        if let Some(why) = gate::baseline_refusal(&r) {
+            bail!("not recorded as baseline: {why}");
         }
         r.green = true;
         r.reasons.clear();

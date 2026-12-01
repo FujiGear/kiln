@@ -109,6 +109,17 @@ pub fn record_baseline(inst: &Instance, r: &GateResult) -> Result<()> {
     Ok(())
 }
 
+/// Why run `r` cannot become the baseline, or None: Kiln inactive, a test without summary, or a copy that did not stop
+/// cleanly (its capability table and kiln.log OFF lines may end before the world stopped, and every later gate would
+/// compare with them).
+pub fn baseline_refusal(r: &GateResult) -> Option<String> {
+    if !r.kiln_active || r.tests.values().any(|t| !t.summary) {
+        return Some("Kiln inactive or a test without summary".into());
+    }
+    r.reasons.iter().find(|w| w.starts_with(UNCLEAN_STOP))
+        .map(|w| format!("{w} (its capability table may end before the world stopped); run it again"))
+}
+
 /// The baseline's capability table at `path` for the sweep, only when it belongs to the baseline `base` (baseline.json):
 /// None when there is no baseline or it kept no table (recorded before kilnctl kept them, or by a kilnctl that does not,
 /// which leaves an older table behind), Err when baseline.json names one that is gone, unreadable or another exe's.
@@ -324,6 +335,10 @@ fn install_mod(built: &Path, dst: &Path) -> Result<()> {
 /// Folders of the copy emptied before it boots: its own logs and console, and the registry proof's lab files (a lab
 /// run of the instance's must never stand in for this one's).
 pub const COPY_CLEAN: &[&str] = &["kiln/logs", "kiln/control", "kiln/data/content/registry/proof"];
+
+/// The start of the reason a run gets when its copy did not stop cleanly: its capability table and kiln.log may end before
+/// the world stopped (caps.cpp writes the table a last time on the exit path), so such a run is no baseline.
+pub const UNCLEAN_STOP: &str = "the copy did not stop cleanly";
 
 /// Files of the copy removed before it boots: the instance's capability table (the sweep reads the copy's own).
 pub const COPY_REMOVE: &[&str] = &[capsweep::CAPS_REL];
@@ -544,7 +559,7 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     let base = load_baseline(inst);
     let (green, mut why) = verdict(&r, base.as_ref());
     if let Err(e) = &stopped {
-        why.push(format!("the copy did not stop cleanly: {e:#}"));
+        why.push(format!("{UNCLEAN_STOP}: {e:#}"));
     }
     std::fs::create_dir_all(results_dir(inst))?;
     let stem = format!("{}-{}", &sha[..12], util::stamp(SystemTime::now()));
@@ -654,6 +669,20 @@ mod tests {
         assert!(r.capabilities_file.is_none() && r.capabilities.is_none() && r.off_lines.is_empty());
         let back: GateResult = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert!(back.capabilities.is_none());
+    }
+
+    /// A run whose copy was killed is no baseline: its table may be from before the world stopped, and a later clean run
+    /// would show every row the world's stop turns pending as lowered.
+    #[test]
+    fn a_copy_that_did_not_stop_cleanly_is_no_baseline() {
+        let mut r = GateResult { kiln_active: true, reasons: vec!["self-test: 1 FAIL".into()], ..Default::default() };
+        assert!(baseline_refusal(&r).is_none(), "test results are judged by the baseline, not here");
+        r.reasons.push(format!("{UNCLEAN_STOP}: still running after 60 s, killed"));
+        let why = baseline_refusal(&r).unwrap();
+        assert!(why.starts_with(UNCLEAN_STOP) && why.ends_with("run it again"), "{why}");
+        r.reasons.clear();
+        r.kiln_active = false;
+        assert!(baseline_refusal(&r).unwrap().contains("Kiln inactive"));
     }
 
     /// The sweep compares only with the baseline's own table: a baseline.capabilities.json that baseline.json does not
