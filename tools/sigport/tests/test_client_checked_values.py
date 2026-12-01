@@ -37,7 +37,10 @@ FEATURES = (
     "stations.client_view",
 )
 # constant -> the probe whose pattern holds the code that fixes it (no displacement or immediate to capture)
-PINNED = {}
+PINNED = {
+    # 40: lea rax, [rdx + rdx*4]; lea r12, [rax*8], the only place the game's menu reader holds a subcategory's size
+    "content/ui.menu_sub_stride": "@content/CraftMenu.layout",
+}
 
 
 def load_doc():
