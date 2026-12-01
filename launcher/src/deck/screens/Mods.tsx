@@ -104,7 +104,7 @@ export default function Mods() {
   const live = useRef(mods);
   live.current = mods;
   const switchPicked = (on: boolean) => {
-    const r = mods.setAll(picked, on);
+    const r = mods.setAll(picked, on, "selected");
     setSelMenu(false);
     if (!r?.undo) return;
     const { plan, undo } = r;

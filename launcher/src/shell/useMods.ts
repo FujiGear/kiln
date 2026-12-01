@@ -5,12 +5,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import * as api from "../api/commands";
-import type { GameInstall, Profile, ProfileMod } from "../api/commands";
+import type { GameInstall, ModSet, Profile, ProfileMod } from "../api/commands";
 import { qk, useActiveProfile, useGameStatus, useLaunchState, useLibrary, useProfiles } from "../api/hooks";
 import { engineStatusKey } from "../components/EngineStatus";
 import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
-import { applyBulk, buildRows, bulkPlan, changeKey, countLine, defaultVersion, revertBulk, type BulkChange, type BulkPlan, type ModRow } from "./mods";
+import { applyBulk, buildRows, bulkPlan, changeKey, countLine, defaultVersion, keepModSet, restorePlan, revertBulk, type BulkChange, type BulkPlan, type ModRow, type ModSetAction } from "./mods";
 import { useRetained } from "./notices";
 import { t } from "../i18n";
 
@@ -19,7 +19,7 @@ import { t } from "../i18n";
 export const DEFAULT_PROFILE = "My mods";
 export const isDefaultProfile = (p: { id: string; name: string } | null | undefined) => !!p && (p.id === "my-mods" || p.name === DEFAULT_PROFILE);
 
-/** What "All on" / "All off" did, for its Undo. Every later edit of the profile, from any page, reaches the record
+/** What a bulk switch ("All on", "All off", the selection's, a restore of a mod set) did, for its Undo. Every later edit of the profile, from any page, reaches the record
  *  through the shared save queue (useProfileEdit's watchers): the mods it changed are `touched`, and the Undo leaves
  *  them as they are. A copy the queue did not save itself (another window, a refetch with news) or a failed save ends
  *  the Undo; so does another profile being loaded, and the backend's copy is read before it writes. */
@@ -99,26 +99,41 @@ export function useMods(game: GameInstall | null) {
   };
   /** Out of the loaded profile (the Library keeps it). */
   const drop = (r: ModRow) => { if (r.kind && r.entry) edit.remove(r.kind, r.id); };
-  /** "All on" / "All off" over `shown`: every switch that would change, as one edit (one save of the profile). */
-  const setAll = (shown: ModRow[], on: boolean): { plan: BulkPlan; undo: BulkUndo | null } | null => {
-    if (!profile) return null;
-    const plan = bulkPlan(shown, on);
-    if (!plan.change.length) return { plan, undo: null };
-    const change: Edit = (p) => applyBulk(p, plan.change);
+  /** A bulk switch: every change of `plan` as one edit (one save of the profile), which keeps the set it starts from as
+   *  the profile's newest mod set (keepModSet: "Restore the mod set from before …"). */
+  const applyPlan = (plan: BulkPlan, what: ModSetAction): BulkUndo | null => {
+    if (!profile || !plan.change.length) return null;
+    const at = new Date().toISOString();
+    const change: Edit = (p) => { keepModSet(p, what, at); applyBulk(p, plan.change); };
     edit.update(change);
     const rec: BulkUndo = { profileId: profile.id, profileName: profile.name, created: profile.created, changes: plan.change, edit: change, touched: new Set(), over: null };
     undos.add(rec);
-    return { plan, undo: rec };
+    return rec;
   };
-  /** Undoes setAll's changes in one save, from the list as it is now (call it on the mounted list's useMods). Leaves the
-   *  mods touched since; refuses when another profile is loaded, a save still runs, or the profile changed elsewhere:
-   *  the backend's copy must be the one the queue saved last. */
+  /** "All on" / "All off" over `shown` (scope: what `shown` is), and the selection's Switch on / Switch off. */
+  const setAll = (shown: ModRow[], on: boolean, scope: ModSetAction["scope"] = "all"): { plan: BulkPlan; undo: BulkUndo | null } | null => {
+    if (!profile) return null;
+    const plan = bulkPlan(shown, on);
+    return { plan, undo: applyPlan(plan, { action: on ? "on" : "off", scope, count: plan.change.length }) };
+  };
+  /** "Restore the mod set from before …": the profile as `set` had it (restorePlan), as a bulk switch of its own. */
+  const restoreSet = (set: ModSet): { plan: BulkPlan & { gone: number }; undo: BulkUndo | null } | null => {
+    if (!profile) return null;
+    const plan = restorePlan(profile, set);
+    return { plan, undo: applyPlan(plan, { action: "restore", scope: "all", count: plan.change.length }) };
+  };
+  /** Undoes a bulk switch's changes in one save, from the list as it is now (call it on the mounted list's useMods).
+   *  Leaves the mods touched since; waits for a save still running (the switch's own, often), then refuses when another
+   *  profile is loaded, that save failed, or the profile changed elsewhere: the backend's copy must be the one the
+   *  queue saved last. */
   const undoAll = async (rec: BulkUndo): Promise<UndoResult> => {
     const no = (why: string): UndoResult => ({ ok: false, why });
     if (rec.over) return no(rec.over);
     if (pid !== rec.profileId || !profile) return no(t("shell.useMods.notLoadedNow", { name: rec.profileName }));
-    const q = profileQueueState(rec.profileId);
-    if (!q.idle || edit.saving) return no(t("shell.useMods.stillSaving"));
+    if (!profileQueueState(rec.profileId).idle || edit.saving) {
+      if (!(await edit.flush())) return no(rec.over ?? t("shell.useMods.saveFailed"));
+    }
+    if (rec.over) return no(rec.over);
     let disk: Profile;
     try { disk = await api.profileGet(rec.profileId); } catch (e) { return no(api.toKilnError(e).message); }
     if (rec.over) return no(rec.over);
@@ -139,7 +154,7 @@ export function useMods(game: GameInstall | null) {
 
   const loading = lib.isLoading || active.isLoading || (!!pid && !profile && edit.query.isLoading);
   return {
-    rows, count, profile, profileId: pid, summary, installed, loading, edit, toggle, setVersion, drop, setAll, undoAll,
+    rows, count, profile, profileId: pid, summary, installed, loading, edit, toggle, setVersion, drop, setAll, restoreSet, undoAll,
     error: lib.error ?? edit.query.error ?? null, found, preview,
   };
 }

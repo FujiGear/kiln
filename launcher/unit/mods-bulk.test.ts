@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import type { LibraryEntry, ModKind, Profile, ProfileMod } from "../src/api/commands";
 import { emptyMods } from "../src/api/kinds";
-import { applyBulk, buildRows, bulkPlan, filterRows, revertBulk, type ModInputs } from "../src/shell/mods";
+import { applyBulk, buildRows, bulkPlan, filterRows, keepModSet, MOD_SETS_KEPT, modSetsOf, restorePlan, revertBulk, type ModInputs } from "../src/shell/mods";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
 const lib = (kind: ModKind, id: string, versions = ["1.0.0"]): LibraryEntry => ({
@@ -101,4 +101,46 @@ test("All on does not select a kept version when it is the only version left", (
   e.versions[0].kept = { kept: "2026-11-14T00:00:00Z", settings: [], settingsSize: 0 };
   const rows = buildRows(inputs({ library: [e], profile: profile({}) }));
   expect(bulkPlan(rows, true).change).toEqual([]);
+});
+
+// HadToRegister 12-01: All off by mistake, then All on, switched on the mods he kept off. The profile keeps the set from
+// before each bulk switch (keepModSet, in the switch's own edit), and "Restore the mod set from before …" puts it back.
+test("a bulk switch keeps the set it starts from; restoring it after All off and All on gives the player's set back", () => {
+  const { p, rows } = fixture();
+  const next = clone(p);
+  const off = bulkPlan(rows, false);
+  keepModSet(next, { action: "off", scope: "all", count: off.change.length }, "2026-12-01T16:47:00Z");
+  applyBulk(next, off.change);
+  const offRows = buildRows(inputs({ library: [lib("kiln", "a"), lib("kiln", "b"), lib("kiln", "c"), lib("eml", "d")], profile: next }));
+  const on = bulkPlan(offRows, true);
+  keepModSet(next, { action: "on", scope: "all", count: on.change.length }, "2026-12-01T16:48:00Z");
+  applyBulk(next, on.change);
+  expect(next.mods.kiln.map((m) => m.enabled)).toEqual([true, true, true]);
+  const sets = modSetsOf(next);
+  expect(sets.map((s) => [s.action, s.count])).toEqual([["on", 5], ["off", 1]]);
+  expect(sets[1]).toMatchObject({ on: ["kiln/a"], off: ["kiln/b", "eml/gone"] });
+  // before All off: a on; b and gone off; c and d (which All on added) off but still listed, with their versions
+  const plan = restorePlan(next, sets[1]);
+  expect(plan.gone).toBe(0);
+  applyBulk(next, plan.change);
+  expect(next.mods.kiln).toEqual([pm("a"), pm("b", false), { ...pm("c"), enabled: false }]);
+  expect(next.mods.eml).toEqual([pm("gone", false), { ...pm("d"), enabled: false }]);
+  // as it was: nothing more to change
+  expect(restorePlan(next, sets[1]).change).toEqual([]);
+});
+
+test("the profile keeps the newest few sets; a mod that was on and is no longer listed is counted, not invented", () => {
+  const p = profile({ kiln: [pm("a"), pm("b")] });
+  for (let i = 0; i < MOD_SETS_KEPT + 2; i++) keepModSet(p, { action: "off", scope: "shown", count: i }, `2026-12-01T16:${String(i).padStart(2, "0")}:00Z`);
+  expect(p.modSets!.map((s) => s.count)).toEqual([2, 3, 4, 5, 6]);
+  expect(modSetsOf(p)[0].count).toBe(6);
+  // b is removed since: the restore leaves it out and says how many
+  const set = modSetsOf(p)[0];
+  p.mods.kiln = [{ ...pm("a"), enabled: false }];
+  const plan = restorePlan(p, set);
+  expect(plan.gone).toBe(1);
+  expect(plan.change.map((c) => c.after)).toEqual([pm("a")]);
+  // a set another launcher wrote without a readable time is not offered
+  p.modSets = [{ at: "", action: "off" }, { at: "2026-12-01T16:47:00Z", action: "warp" }];
+  expect(modSetsOf(p).map((s) => s.action)).toEqual(["warp"]);
 });
