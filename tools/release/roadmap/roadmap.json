@@ -1,6 +1,42 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.8",
+      "date": "2026-12-01",
+      "title": "Item screens back, Patch #2 content, and a safe start without mods",
+      "summary": "Kiln's item screens and mod-opened chest screens work on the updated game client, Kiln knows Patch #2's new content, starting without mods warns and backs up your saves first, and bundled ShroudForge 1.8.2 no longer touches the game's files after an update. Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Safe start without mods",
+          "text": "Starting without mods says that a modded world loses what mods added when the game saves, and the launcher backs up your saves (with Kiln's world records) first.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Item screens on the updated client",
+          "text": "Item tooltips, details, slots, inventory panels, the confirm dialog and mod-opened chest screens work on the current game client.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Patch #2 content",
+          "text": "Kiln knows the new items, the new Scavengers and the new pet Pipsqueak.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "ShroudForge 1.8.2",
+          "text": "Bundled ShroudForge is updated to 1.8.2, stays off on a game build it has no profile for, and no longer rewrites the game's files without a startup mod.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.7",
       "date": "2026-12-01",
       "title": "Hotfix: ShroudForge's profile for the current client",
@@ -4944,44 +4980,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.32.8",
-      "status": "next",
-      "title": "Item screens back, Patch #2 content, and a safe start without mods",
-      "summary": "Kiln's item screens and mod-opened chest screens work on the updated game client, Kiln knows Patch #2's new content, starting without mods warns and backs up your saves first, and bundled ShroudForge 1.8.2 no longer touches the game's files after an update. Mod API 0.2.36, unchanged.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Safe start without mods",
-          "text": "Starting without mods says that a modded world loses what mods added when the game saves, and the launcher backs up your saves (with Kiln's world records) first.",
-          "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Item screens on the updated client",
-          "text": "Item tooltips, details, slots, inventory panels, the confirm dialog and mod-opened chest screens work on the current game client.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Patch #2 content",
-          "text": "Kiln knows the new items, the new Scavengers and the new pet Pipsqueak.",
-          "area": "core",
-          "gamePending": true
-        },
-        {
-          "title": "ShroudForge 1.8.2",
-          "text": "Bundled ShroudForge is updated to 1.8.2, stays off on a game build it has no profile for, and no longer rewrites the game's files without a startup mod.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33",
-      "status": "planned",
+      "status": "next",
       "title": "Attach, drive and move anything",
       "summary": "The engine pieces that make mounts and vehicles possible: attachments, player-driven creatures, movement modes with flight, animations from code, bodies of any shape and cameras per entity. Mods decide how their mounts behave.",
       "features": [
