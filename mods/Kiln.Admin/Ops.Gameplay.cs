@@ -17,12 +17,15 @@ internal interface IAdminZone : IDisposable
 /// <summary>Protection zones from the dashboard (kiln.gameplay). Zones are kept in kiln/data/kiln-admin/zones.json and
 /// re-added when Kiln.Admin loads, so they survive restarts and reloads. Since 0.2.0-dev.31.33 a zone may also say what
 /// it means for PvP (<c>pvp: "safe" | "arena"</c>, Ops.Pvp.cs), which hosts its interact/loot/transfer denies cover
-/// (<c>kinds</c>), and follow a base's box (<c>base</c>: an altar id; Ops.Bases.cs moves it when the base changes).</summary>
+/// (<c>kinds</c>), and follow a base's box (<c>base</c>: an altar id; Ops.Bases.cs moves it when the base changes). Since
+/// 0.2.0-dev.32.3 a zone of its own is a sphere (<c>shape: "sphere"</c>, centre and radius) or a box (<c>shape: "box"</c>,
+/// centre and <c>size</c>: the full length of each side), axis-aligned like a base's box.</summary>
 internal static partial class Ops
 {
     /// <summary>A zone as zones.json keeps it. X/Y/Z/Radius are the zone's centre and reach now: for a base zone the
     /// centre of the base's box and the half diagonal of its floor, updated when the base changes, so B3's raids
-    /// (<see cref="RaidTargetOf"/>) always aim at where the base is.</summary>
+    /// (<see cref="RaidTargetOf"/>) always aim at where the base is; for a box of its own (<see cref="Size"/>) its centre
+    /// and the half diagonal of its floor.</summary>
     private sealed record SavedZone(string Name, double X, double Y, double Z, double Radius, string[] Deny, ulong[] Owners,
         bool AllowAdmins)
     {
@@ -32,9 +35,14 @@ internal static partial class Ops
         public string? Pvp { get; init; }
         /// <summary>The altar id of the base whose box this zone follows, or null for a sphere.</summary>
         public string? Base { get; init; }
-        /// <summary>A base zone's box as last seen ([x, y, z]); null for a sphere.</summary>
+        /// <summary>A base zone's box as last seen ([x, y, z]); for a box of its own, its corners (centre ± Size / 2,
+        /// written so that an older Kiln.Admin keeps the zone on the same box); null for a sphere.</summary>
         public double[]? Min { get; init; }
         public double[]? Max { get; init; }
+        /// <summary>A box of its own: the full length of each side in metres ([x, y, z], each 1 to 4000) around X/Y/Z;
+        /// null for a sphere and a base zone (since 0.2.0-dev.32.3; written only for boxes, so a file without boxes is
+        /// written as an older Kiln.Admin writes it, and an older Kiln.Admin skips the field).</summary>
+        public double[]? Size { get; init; }
         /// <summary>Heals players inside by this percent of their maximum health every 2 s (1-25), or null (since
         /// 0.2.0-dev.32.1, Ops.ZoneEffects.cs; an older Kiln.Admin skips the field).</summary>
         public double? Heal { get; init; }
@@ -53,6 +61,12 @@ internal static partial class Ops
 
     /// <summary>The zone actions an admin can name (GameplayActions' names: the numbers and "All" are not accepted).</summary>
     internal static readonly string[] ZoneActionNames = ["build", "break", "terraform", "interact", "loot", "craft", "spawn", "transfer", "altar"];
+
+    /// <summary>The zone shapes zones_add takes (gameplay_status <c>zoneShapes</c>; since 0.2.0-dev.32.3).</summary>
+    internal static readonly string[] ZoneShapeNames = ["sphere", "box"];
+
+    /// <summary>The length of a box zone's side, in metres (a sphere's radius is 1 to 2000).</summary>
+    internal const double ZoneSideMin = 1, ZoneSideMax = 4000;
 
     /// <summary>The host kinds an admin can name (InteractionKinds).</summary>
     internal static readonly string[] ZoneKindNames = ["container", "door", "station", "altar", "bed", "switch", "portal", "npc", "creature", "other"];
@@ -74,7 +88,7 @@ internal static partial class Ops
         bridge.Register("zones_list", _ => ZonesJson());
         // {name, x, y, z, radius, deny?: [build, break, terraform, interact, loot, craft, spawn, transfer, altar], owners?: [steamId],
         //  allowAdmins?, kinds?: [container, door, ...], pvp?: "safe" | "arena" | null, base?: altar id (x/y/z/radius then optional),
-        //  heal?: 1-25 | null, calm?: bool}
+        //  heal?: 1-25 | null, calm?: bool, shape?: "sphere" | "box" | null, size?: {x, y, z} (a box: each side 1-4000 m)}
         bridge.Register("zones_add", req => ZonesAdd(req, log));
         bridge.Register("zones_remove", req => ZonesRemove(req, log));
     }
@@ -123,6 +137,14 @@ internal static partial class Ops
         };
         var heal = ZoneHealArg(req, had?.Heal, had is not null);
         var calm = ZoneCalmArg(req, had?.Calm ?? false, had is not null);
+        // shape left out (or null): the zone keeps its own (a new zone is a sphere); an older client never sends it, so a
+        // box stays a box when it saves the zone with the older fields
+        var shape = req["shape"] switch
+        {
+            null => null,
+            JsonValue v when v.TryGetValue<string>(out var s) && s is "sphere" or "box" => s,
+            _ => throw new AdminError("shape must be \"sphere\", \"box\" or null"),
+        };
         var keptBase = !req.ContainsKey("base") && had?.Base is not null;
         var altar = keptBase ? had!.Base : req["base"] switch
         {
@@ -132,7 +154,11 @@ internal static partial class Ops
             _ => throw new AdminError("base must be a Flame Altar's id (a GUID)"),
         };
         SavedZone saved;
-        if (altar is not null)
+        if (altar is not null && (shape == "sphere" || req["size"] is not null))
+            throw new AdminError($"zone '{name}' follows a base: its shape and size are the base's box (send base: null to give it a shape of its own)");
+        if (altar is null && (shape ?? (had?.Size is not null ? "box" : "sphere")) == "box")
+            saved = BoxZone(name, req, had, deny, owners, allowAdmins) with { Kinds = kinds, Pvp = pvp, Heal = heal, Calm = calm };
+        else if (altar is not null)
         {
             // a kept base that is not there now (not read yet, or its altar gone): the zone stays on its last box
             var box = BaseBoxOfAltar(altar) ?? (keptBase && had!.Min is { Length: 3 } mn && had.Max is { Length: 3 } mx
@@ -143,8 +169,9 @@ internal static partial class Ops
         }
         else
         {
-            // a centre or radius left out: the zone's (for a base zone turned into a sphere: its box's centre and reach,
-            // as zones_list showed them)
+            // a centre or radius left out: the zone's (for a base zone or a box turned into a sphere: its box's centre
+            // and reach, as zones_list showed them)
+            if (req["size"] is not null) throw new AdminError("size is for a box zone (shape \"box\")");
             var radius = Kept("radius") ? had!.Radius : Number(req, "radius");
             if (radius is < 1 or > 2000) throw new AdminError("radius must be 1 to 2000 metres");
             saved = new SavedZone(name, Kept("x") ? had!.X : Number(req, "x"), Kept("y") ? had!.Y : Number(req, "y"),
@@ -155,7 +182,9 @@ internal static partial class Ops
         Put(saved);
         SaveZones();
         PvpDirty = true;
-        var where = altar is not null ? $"on the base of altar {altar}" : $"radius {saved.Radius} m at ({saved.X:F0}, {saved.Y:F0}, {saved.Z:F0})";
+        var where = altar is not null ? $"on the base of altar {altar}"
+            : saved.Size is { } sz ? $"box {Sides(sz)} m at ({saved.X:F0}, {saved.Y:F0}, {saved.Z:F0})"
+            : $"radius {saved.Radius} m at ({saved.X:F0}, {saved.Y:F0}, {saved.Z:F0})";
         log.Info($"zone '{name}' set: {where}, deny {string.Join(",", deny)}, {owners.Length} owner(s)" +
             (kinds is null ? "" : $", kinds {string.Join(",", kinds)}") + (pvp is null ? "" : $", pvp {pvp}") +
             (heal is null ? "" : $", heals {heal}% every 2 s") + (calm ? ", calm" : ""));
@@ -181,6 +210,59 @@ internal static partial class Ops
         var r = Math.Max(1, Math.Sqrt((max.X - min.X) * (max.X - min.X) + (max.Z - min.Z) * (max.Z - min.Z)) / 2);
         return s with { X = cx, Y = (min.Y + max.Y) / 2, Z = cz, Radius = r, Min = [min.X, min.Y, min.Z], Max = [max.X, max.Y, max.Z] };
     }
+
+    /// <summary>zones_add for a box of its own (a new box, a box changed, or a sphere or base zone turned into a box).
+    /// The centre and the size are sent or kept: a sphere's centre, a box's centre and size, or, for a base zone that
+    /// leaves its base (<c>base: null</c>), where its base's box is. A radius is for a sphere: a client that knows only
+    /// radius (an older Kilnwarden, the Kiln Launcher) sends the box's own (zones_list's) back untouched, which passes;
+    /// any other radius is refused, so the box never quietly becomes a sphere or stays when its admin asked for a size.</summary>
+    private static SavedZone BoxZone(string name, JsonObject req, SavedZone? had, string[] deny, ulong[] owners, bool allowAdmins)
+    {
+        var own = had?.Size is { Length: 3 } ? had : null;
+        if (req["radius"] is { } r)
+        {
+            if (own is null) throw new AdminError("a box has a size per side, not a radius: send size {x, y, z} and leave radius out");
+            // zones_list and the JSON request both carry doubles: an untouched value round-trips exactly. A tolerance
+            // would accept a real radius edit and silently ignore it while applying the request's other changes.
+            if (!(r is JsonValue rv && rv.TryGetValue<double>(out var rd) && rd == own.Radius))
+                throw new AdminError($"zone '{name}' is a box ({Sides(own.Size!)} m): its size is set per side (size {{x, y, z}}, in a newer Kilnwarden), not with radius");
+        }
+        var size = req["size"] is { } n ? ZoneSizeArg(n)
+            : own is not null ? own.Size!
+            : had?.Min is { Length: 3 } mn && had.Max is { Length: 3 } mx ? [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]]
+            : throw new AdminError("a box zone needs size {x, y, z} (the full length of each side, 1 to 4000 metres)");
+        // A base's box has no per-side limit; a box of its own must also be readable on the next load.
+        if (!size.All(ValidSide))
+            throw new AdminError($"size must be {{x, y, z}}, each {ZoneSideMin} to {ZoneSideMax} metres (send an explicit size when leaving this base)");
+        bool Kept(string key) => had is not null && !req.ContainsKey(key);
+        return WithSize(new SavedZone(name, Kept("x") ? had!.X : Number(req, "x"), Kept("y") ? had!.Y : Number(req, "y"),
+            Kept("z") ? had!.Z : Number(req, "z"), 1, deny, owners, allowAdmins), size);
+    }
+
+    /// <summary>zones_add's <c>size</c>: {x, y, z}, each side 1 to 4000 metres.</summary>
+    private static double[] ZoneSizeArg(JsonNode n) =>
+        n is JsonObject o && Side(o, "x") is { } x && Side(o, "y") is { } y && Side(o, "z") is { } z ? [x, y, z]
+            : throw new AdminError($"size must be {{x, y, z}}, each {ZoneSideMin} to {ZoneSideMax} metres (the full length of each side)");
+
+    private static double? Side(JsonObject o, string key) =>
+        o[key] is JsonValue v && v.TryGetValue<double>(out var d) && ValidSide(d) ? d : null;
+
+    private static bool ValidSide(double d) => double.IsFinite(d) && d >= ZoneSideMin && d <= ZoneSideMax;
+
+    /// <summary>A box of its own around the zone's X/Y/Z: its size, its corners, and the half diagonal of its floor (the
+    /// raids' reach and the circle an older client draws), as <see cref="WithBox"/> gives a base zone.</summary>
+    private static SavedZone WithSize(SavedZone s, double[] size)
+    {
+        var (hx, hy, hz) = (size[0] / 2, size[1] / 2, size[2] / 2);
+        return s with
+        {
+            Size = [size[0], size[1], size[2]], Base = null,
+            Radius = Math.Max(1, Math.Sqrt(size[0] * size[0] + size[2] * size[2]) / 2),
+            Min = [s.X - hx, s.Y - hy, s.Z - hz], Max = [s.X + hx, s.Y + hy, s.Z + hz],
+        };
+    }
+
+    private static string Sides(double[] size) => string.Join(" x ", size.Select(d => d.ToString("0.##", CultureInfo.InvariantCulture)));
 
     /// <summary>Adds or replaces a zone. A zone that refuses nothing (a safe, arena, heal or calm zone with no denies) has
     /// no zone in Kiln.Gameplay, only its meaning here.</summary>
@@ -248,8 +330,10 @@ internal static partial class Ops
         return (safe, arena);
     }
 
+    /// <summary>Whether a position lies in a zone (PvP, heal and calm). Every box uses the same closed Min/Max bounds
+    /// sent to Kiln.Gameplay: subtracting the centre again can round a decimal-sized box's face outside.</summary>
     private static bool Inside(SavedZone s, WorldPosition p) => s.Min is { Length: 3 } mn && s.Max is { Length: 3 } mx
-        ? p.X >= mn[0] && p.Y >= mn[1] && p.Z >= mn[2] && p.X < mx[0] && p.Y < mx[1] && p.Z < mx[2]
+        ? p.X >= mn[0] && p.Y >= mn[1] && p.Z >= mn[2] && p.X <= mx[0] && p.Y <= mx[1] && p.Z <= mx[2]
         : p.DistanceTo(new WorldPosition(s.X, s.Y, s.Z)) <= s.Radius;
 
     private static ProtectionZone ToZone(SavedZone s)
@@ -328,7 +412,7 @@ internal static partial class Ops
             try
             {
                 if (s is null || string.IsNullOrWhiteSpace(s.Name)) throw new AdminError("a zone without a name");
-                Put(OlderDeny(s, log));
+                Put(Shaped(OlderDeny(s, log)));
             }
             catch (Exception e)
             {
@@ -372,6 +456,27 @@ internal static partial class Ops
             if ((bits & ZoneAction(name)) != 0) names.Add(name);
         log.Info($"zone '{s.Name}': deny {string.Join(",", s.Deny ?? [])} (an older zones.json) read as {string.Join(",", names)}");
         return s with { Deny = [.. names] };
+    }
+
+    /// <summary>A zone's shape as zones.json holds it. A box of its own (Size) must have three sides of 1 to 4000 m; its
+    /// corners and reach are worked out again from its centre and size. A Min/Max box without a base and without Size (a
+    /// file an older Kiln.Admin wrote again after this one made a box) is that same box, now a box of its own; any
+    /// other zone is as it was.</summary>
+    private static SavedZone Shaped(SavedZone s)
+    {
+        if (s.Size is not null)
+        {
+            if (s.Size is not { Length: 3 } sz || !sz.All(ValidSide))
+                throw new AdminError($"a box's Size must be three sides of {ZoneSideMin} to {ZoneSideMax} metres");
+            return WithSize(s, sz);
+        }
+        if (s.Base is null && s.Min is { Length: 3 } mn && s.Max is { Length: 3 } mx)
+        {
+            double[] size = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+            if (size.All(ValidSide))
+                return WithSize(s with { X = (mn[0] + mx[0]) / 2, Y = (mn[1] + mx[1]) / 2, Z = (mn[2] + mx[2]) / 2 }, size);
+        }
+        return s;
     }
 
     /// <summary>Keeps zones.json as it is now beside it (<c>zones.json.unreadable-&lt;UTC time&gt;</c>, as the creature
@@ -423,6 +528,10 @@ internal static partial class Ops
         ["shape"] = z.Saved.Min is not null ? "box" : "sphere",
         ["min"] = z.Saved.Min is { Length: 3 } mn ? Pos(new WorldPosition(mn[0], mn[1], mn[2])) : null,
         ["max"] = z.Saved.Max is { Length: 3 } mx ? Pos(new WorldPosition(mx[0], mx[1], mx[2])) : null,
+        // the full length of each side of any box (a base zone's: its box's); null for a sphere (since 0.2.0-dev.32.3)
+        ["size"] = z.Saved.Size is { Length: 3 } sz ? Pos(new WorldPosition(sz[0], sz[1], sz[2]))
+            : z.Saved.Min is { Length: 3 } bmn && z.Saved.Max is { Length: 3 } bmx
+            ? Pos(new WorldPosition(bmx[0] - bmn[0], bmx[1] - bmn[1], bmx[2] - bmn[2])) : null,
         ["heal"] = z.Saved.Heal,
         ["calm"] = z.Saved.Calm,
         ["calmActive"] = CalmState(z.Saved.Calm).Active,
@@ -431,8 +540,9 @@ internal static partial class Ops
 
     private static JsonObject GameplayState() => GameplayStateJson(Gameplay.Status);
 
-    /// <summary>gameplay_status: Kiln.Gameplay's counters, plus the zone effects this Kiln.Admin has (<c>zoneEffects</c>)
-    /// and whether calm works here (<c>calmActive</c>, <c>calmReason</c>).</summary>
+    /// <summary>gameplay_status: Kiln.Gameplay's counters, plus the zone effects this Kiln.Admin has (<c>zoneEffects</c>),
+    /// the zone shapes zones_add takes (<c>zoneShapes</c>, since 0.2.0-dev.32.3: a client offers a box only where "box" is
+    /// listed) and whether calm works here (<c>calmActive</c>, <c>calmReason</c>).</summary>
     internal static JsonObject GameplayStateJson(GameplayStatus? s)
     {
         var o = s is null ? new JsonObject { ["available"] = false } : new JsonObject
@@ -442,6 +552,7 @@ internal static partial class Ops
             ["canceled"] = s.Canceled, ["hookGroups"] = GameplayHookRows.Snapshot(),
         };
         o["zoneEffects"] = new JsonArray([.. ZoneEffectNames.Select(n => (JsonNode)n)]);
+        o["zoneShapes"] = new JsonArray([.. ZoneShapeNames.Select(n => (JsonNode)n)]);
         var (active, reason) = CalmState(true);
         o["calmActive"] = active;
         o["calmReason"] = reason;
