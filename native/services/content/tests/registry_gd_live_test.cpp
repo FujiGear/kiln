@@ -591,6 +591,38 @@ void storage_crafting_stock_live() {
     const int clears = g_bs.clears;
     registry_live_world_stop();
     check(g_bs.set.empty() && g_bs.clears == clears + 1, "a world's end clears the overlay");
+    // Registry.Reauthor installs a prepared turn through its own flush path, not apply_changes.
+    gd_world();
+    stage_gd({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    auto prepared_turn = [&](const std::string& edits, uint64_t previous) {
+        const std::string ir = registry::json{{"ir", 1}, {"mod", "change"}, {"stage", "alter"},
+                                               {"edits", registry::json::parse(edits)}}.dump();
+        uint64_t ticket = 0;
+        uint32_t stale = 0;
+        std::vector<std::pair<KilnOwner, uint64_t>> replaced;
+        if (previous) replaced.emplace_back(77, previous);
+        std::vector<RegistryLiveCall> calls;
+        if (edits != "[]") calls.push_back({77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, ir});
+        check(registry_live_prepare(calls, replaced, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale,
+              "prepare the crafting stock turn");
+        std::vector<RegistryLiveReply> replies;
+        std::vector<uint64_t> handles;
+        const KilnResult rc = registry_live_install_turn(ticket, 0, &replies, &handles, &stale);
+        const auto expected = calls.empty() ? RegistryLiveOutcome::Reverted : RegistryLiveOutcome::Applied;
+        check(rc == KILN_OK && !stale && !replies.empty() && replies[0].outcome == expected,
+              "land the crafting stock turn: rc=" + std::to_string(rc) + ", stale=" + std::to_string(stale) +
+                  (replies.empty() ? ", no reply" : ", outcome=" + std::to_string(static_cast<uint32_t>(replies[0].outcome)) +
+                                                       ", reason=" + replies[0].reason));
+        return handles.empty() ? 0 : handles[0];
+    };
+    const uint64_t turn = prepared_turn(cs_edits, 0);
+    check(g_bs.set.size() == 2 && g_bs.set[chest] == 1 && g_bs.set[magic] == 0,
+          "a prepared crafting stock turn reaches kiln-items after its flush");
+    prepared_turn("[]", turn);
+    check(g_bs.set.empty(), "a prepared replacement that drops crafting stock clears kiln-items");
+    registry_live_world_stop();
     g_base_stock_api = &base_stock_service;
     g_base_stock_cell = &heap_tool_wear_cell;
     g_base_stock.clear();

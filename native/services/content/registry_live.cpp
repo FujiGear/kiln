@@ -5571,6 +5571,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // mirror following the game's records): a re-authored pass may move an ability's moment or change a buff
     gd_section_written();
     tool_wear_written();  // G11b: items.toolWear's cells to kiln.items, as after apply_changes' flush
+    base_stock_written();  // storage.craftingStock's cells must reach kiln-items on prepared turns too
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
     for (const PlanCall& c : p->calls)
