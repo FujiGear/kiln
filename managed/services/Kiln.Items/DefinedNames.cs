@@ -93,8 +93,41 @@ internal static class DefinedNames
         return Volatile.Read(ref _guids) is { } f ? f(id) : null;
     }
 
+    /// <summary>Tests: what Kiln.Content would answer for a new item's root base.</summary>
+    internal static Func<uint, uint?>? RootBaseOverride;
+
+    private static Func<uint, uint?>? _roots;
+    private static int _rootsTried;
+
+    /// <summary>A new item's root base, the game item at the end of its BaseOn chain (Kiln.Content's
+    /// <c>ContentNames.RootBaseOf</c>, since 0.2.0-dev.32.9: ShownItems shows a copy of a building tool as itself), or null.
+    /// Never waits.</summary>
+    public static uint? RootBaseOf(uint id)
+    {
+        if (RootBaseOverride is { } o) return o(id);
+        if (Interlocked.Exchange(ref _rootsTried, 1) == 0)
+        {
+            try
+            {
+                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("RootBaseOf",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    [typeof(uint)]);
+                if (m != null) Volatile.Write(ref _roots, m.CreateDelegate<Func<uint, uint?>>());
+            }
+            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
+                                           or MemberAccessException)
+            {
+                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: new items' root bases are not available: {e.Message}");
+            }
+        }
+        return Volatile.Read(ref _roots) is { } f ? f(id) : null;
+    }
+
     internal static void ResetForTests()
     {
+        RootBaseOverride = null;
+        _roots = null;
+        _rootsTried = 0;
         GuidOverride = null;
         _guids = null;
         _guidsTried = 0;

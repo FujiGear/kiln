@@ -148,7 +148,9 @@ public static unsafe partial class Items
     /// brush last picked with it (the Construction Hammer's slot holds e.g. "Single Terrain Block"), and the game names and
     /// draws that slot as the tool, by the item's flags (<see cref="ItemInfo.ShownAs"/>): a blueprint as the Construction
     /// Hammer, an Overgrowth brush as the Overgrowth Tool, a Decay shape as the Decay Tool, a Sparkworks item as the Sparkworks
-    /// Tool, a villager as the Summoning Staff. <see cref="InventorySlot.DisplayName"/> (and Kiln.Players'
+    /// Tool, a villager as the Summoning Staff. A kiln.content copy of such a tool is shown as itself where the game would show
+    /// it as its root base (a copy of the Construction Hammer; since 0.2.0-dev.32.9, as Kiln's client hooks show it in the game's
+    /// own screens). <see cref="InventorySlot.DisplayName"/> (and Kiln.Players'
     /// <c>PlayerItem.DisplayName</c>) name this item, <see cref="InventorySlot.ShownItem"/> is it; its name by id is
     /// <c>Items.DisplayName(Items.ShownAs(item))</c>, its icon <c>ui.ItemIconAsShown(item)</c>. <see cref="DisplayName(ItemId)"/>,
     /// <see cref="ItemInfo.DisplayName"/>, <see cref="DisplayNameIn"/>, <see cref="Description"/> and the registries' entries
