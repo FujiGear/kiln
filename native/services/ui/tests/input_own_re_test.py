@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Offline checks of the game input paths kiln.ui.input relies on (docs/re/input-ownership.md, 0.2.0-dev.31.13); no game
 process. kiln.ui.input adds no game hook of its own (no sigdb entry): it keeps an owned press's release from the game
-through kiln.ui's window subclass, its hook on the game's GetRawInputData import slot and its XInputGetState hook. With
+through kiln.ui's window subclass, its hook on the game's GetRawInputData import slot and its XInput hooks. With
 the client exe installed (KILN_CLIENT_EXE, or Steam's default folder; read as a file, never run) and on 26430625
 (5d9ef2f1), this checks that those are the game's only ways to learn a key or button went up or is held:
 
@@ -108,7 +108,7 @@ check(img[0xFA37F7:0xFA37FC] == b'\xba\x03\x00\x00\x10' and img[0xFA38E0:0xFA38E
 
 check(imp.get('dinput8.dll', {}).get('DirectInput8Create') is not None, 'DINPUT8!DirectInput8Create is imported (pads kiln.ui does not see)')
 for s in (b'XInput1_4.dll\0', b'XInput1_3.dll\0', b'XInput9_1_0.dll\0', b'XInputGetState\0'):
-    check(s in raw, f'{s[:-1].decode()} is a string: XInput loads by name (kiln.ui hooks its XInputGetState)')
+    check(s in raw, f'{s[:-1].decode()} is a string: XInput loads by name (kiln.ui hooks XInputGetStateEx and XInputGetState)')
 
 # the normalized input dispatch (XHL "Observe normalized controller input", "Route an overlay's controller release")
 check(img[0x85C35A:0x85C35F] == bytes.fromhex('488d542420') and call_target(0x85C35F) == 0xEC2B30,

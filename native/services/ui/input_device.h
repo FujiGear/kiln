@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: the device the player used last, the controller glyph family, and the pad as Kiln's screens navigate with it
 // (0.2.0-dev.32.2, the game-look UI's controller lane). Plain logic: input.cpp feeds it from the window's messages and raw
-// records and from the game's XInputGetState polls, and fills kiln.ui.widgets' input snapshot (KilnUiWidgetsInput,
+// records and from the game's XInput polls, and fills kiln.ui.widgets' input snapshot (KilnUiWidgetsInput,
 // kiln_ui_widgets.h) from it once per overlay frame; tests/input_device_test.cpp checks it on the host.
 //  - Last device: keyboard and mouse until a controller is used. A controller counts as used when one of its buttons or
 //    triggers goes down or a stick goes past half its travel: rising edges only, so a button held while the mouse moves
