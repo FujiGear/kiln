@@ -170,5 +170,15 @@ internal static class CommandIndexNetwork
         truncated |= cut;
         return entry;
     }
-    internal static void ResetForTests() { Clear(); lock (Gate) Rates.Clear(); LocalState = ReadLocalState; }
+    internal static void ResetForTests()
+    {
+        Clear();
+        lock (Gate)
+        {
+            Rates.Clear();
+            _channel?.Dispose();  // a test's loopback engine: the next one opens its own
+            _channel = null;
+        }
+        LocalState = ReadLocalState;
+    }
 }
