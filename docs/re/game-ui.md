@@ -472,9 +472,14 @@ With XHL-Core 2.1.0 (as a chain DLL):
   game's look instead.
 - Buttons inside the game's crafting panel (next to "Craft"): the recipe detail layout `0xc75580` / `0xc79ec0` was not
   mapped; Kiln's panels sit beside the menu.
-- Gamepad: the game loads XInput at run time (XInput1_4 / 1_3 / 9_1_0, `XInputGetState` by name) **[dis]** (strings).
-  Kiln hooks that export after it loads: while Kiln has the input the game gets an idle pad and ImGui gets the pad
-  (navigation; B = Escape). **[hyp]** until tried with a pad; native entries use the game's own pad navigation.
+- Gamepad: the game loads XInput at run time (XInput1_4, else 1_3, else 9_1_0) and polls `XInputGetStateEx`, ordinal
+  100; it takes `XInputGetState` by name only where ordinal 100 is missing (`GetProcAddress(m, 100)` at 0x140fd481d,
+  the name at 0x140fd4838, on the installed client sha256 `20f1d447…`, 2026-12-01) **[dis]**. Windows' and Wine's
+  xinput1_4 and 1_3 both export ordinal 100, so the game never polled the `XInputGetState` Kiln hooked until
+  0.2.0-dev.32.8: a pad's B reached the game behind Kiln's menu (it closed the pause menu under it) and Kiln never saw
+  it. Kiln now hooks both exports in each XInput library that loads: while Kiln has the input the game gets an idle pad
+  and ImGui gets the pad (navigation; B = Escape); a button held as Kiln lets go stays hidden from the game until let
+  go. **[hyp]** until tried with a pad in the game; native entries use the game's own pad navigation.
 - (answered at run time: the tabbed menu stays HUD screen 4 on every tab; M opens the map as 5.)
 
 ## Runtime (GE-Proton11-11, 1920x1280)

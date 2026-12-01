@@ -43,7 +43,7 @@ button (the stuck-press guard). XHL's Blueprint reference does the same three th
 
 | Evidence | Value | Meaning |
 | --- | --- | --- |
-| Strings `XInput1_4.dll`, `XInput1_3.dll`, `XInput9_1_0.dll`, `XInputGetState`, `XInputSetState`, `XInputGetCapabilities` | one each | XInput loaded at run time (`LoadLibrary*` + `GetProcAddress` imports): kiln.ui's inline hook on `XInputGetState` sees every poll (`input_hook_xinput`) |
+| Strings `XInput1_4.dll`, `XInput1_3.dll`, `XInput9_1_0.dll`, `XInputGetState`, `XInputSetState`, `XInputGetCapabilities` | one each | XInput loaded at run time (`LoadLibrary*` + `GetProcAddress` imports). The game polls `XInputGetStateEx` (ordinal 100, asked for first) and `XInputGetState` only without it; since 0.2.0-dev.32.8 kiln.ui's inline hooks on both, in each XInput DLL that loads, see every poll (`input_hook_xinput`; before, only `XInputGetState` was hooked and the game's polls went past it) |
 | Import `DINPUT8.dll!DirectInput8Create` | IAT `0x13CF148` | a DirectInput backend |
 | Strings `SetupDiGetClassDevsW`, `SetupDiEnumDeviceInfo`, `SetupDiGetDeviceRegistryPropertyW`, `SetupDiGetDevicePropertyW`, `SetupDiGetDeviceInterfaceDetailW` | | device enumeration next to DirectInput (likely the usual filter that keeps XInput pads out of DirectInput; not traced) |
 | Raw input `dwType == RIM_TYPEHID` handled at `0xFA3941` | | HID game controllers also through raw input |
