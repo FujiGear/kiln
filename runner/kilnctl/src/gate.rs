@@ -66,7 +66,7 @@ pub struct GateResult {
     /// The capability sweep against the baseline's table (capsweep.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<capsweep::Sweep>,
-    /// kiln.log lines of Kiln and its services saying OFF (masked), for the next gate's comparison.
+    /// kiln.log lines of Kiln and its services saying OFF (from the source tag on, as printed), for the next gate's comparison.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off_lines: Vec<String>,
 }
@@ -659,7 +659,7 @@ mod tests {
         assert!(why.unwrap().contains("another exe (eeeeeeeeeeee)"), "a stale table is no evidence");
         let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, off), &null, &[], &["[service:x] level guard OFF".into()]);
         let why = why.unwrap();
-        assert!(why.contains("content.level_guard (off)") && why.contains("kiln.log: 1 OFF line(s)"), "{why}");
+        assert!(why.contains("content.level_guard (off)") && why.contains("kiln.log: 1 OFF(s)"), "{why}");
         assert_eq!(s.log_off[0].line, "[service:x] level guard OFF");
         let (s, why) = capability_sweep(&sha, caps("f", on), caps(&sha, on), &null, &["[service:x] level guard OFF".into()], &["[service:x] level guard OFF".into()]);
         assert!(why.is_none() && s.log_off.is_empty(), "a line both builds print is no change");

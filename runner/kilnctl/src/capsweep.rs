@@ -58,15 +58,17 @@ fn rank(state: &str) -> u8 {
 }
 
 /// Digit runs to '#', `0x<hex>` to `0x#`: a build number, a count or an offset in a reason is no change of the reason.
+/// Masking a masked text changes nothing (a baseline may keep masked kiln.log lines).
 pub fn mask(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
+    let hexish = |c: &u8| c.is_ascii_hexdigit() || *c == b'#';
     while i < b.len() {
-        if b[i] == b'0' && matches!(b.get(i + 1), Some(b'x' | b'X')) && b.get(i + 2).is_some_and(u8::is_ascii_hexdigit) {
+        if b[i] == b'0' && matches!(b.get(i + 1), Some(b'x' | b'X')) && b.get(i + 2).is_some_and(hexish) {
             out.push_str("0x#");
             i += 2;
-            while i < b.len() && b[i].is_ascii_hexdigit() {
+            while i < b.len() && hexish(&b[i]) {
                 i += 1;
             }
         } else if b[i].is_ascii_digit() {
@@ -290,19 +292,24 @@ pub struct Sweep {
     pub unexplained: usize,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
-    /// kiln.log lines saying OFF that only the new build's gate printed (digits masked): services that switch a part off
-    /// while its row still says available, as kiln.content's level guard and kiln.items' options did on 12-01. Each fails
-    /// unless the record explains it (the rows' matching); lines both builds print are not listed. Until rows come from the
-    /// check that gates their code (option C part a).
+    /// The OFFs in kiln.log that only the new build's gate printed: services that switch a part off while its row still
+    /// says available, as kiln.content's level guard and kiln.items' options did on 12-01. Each OFF of a line is its own
+    /// entry and fails unless the record explains it (the rows' matching, by the name in brackets right after the OFF);
+    /// an OFF the baseline printed too (same tag, same words before it, digits masked) is not listed. Until rows come
+    /// from the check that gates their code (option C part a).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log_off: Vec<LogOff>,
 }
 
-/// One kiln.log OFF line only the new build printed.
+/// One OFF in kiln.log only the new build printed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogOff {
+    /// the whole line, from its source tag on
     pub line: String,
+    /// the tag and the clause of the line that says this OFF (`[service:kiln-content.dll] level guard OFF (content.level_guard)`)
+    #[serde(default)]
+    pub part: String,
     /// None: unexplained, and the gate is red
     pub explained_by: Option<String>,
 }
@@ -316,14 +323,22 @@ impl Sweep {
         self.changes.iter().filter(|c| c.blocking())
     }
 
-    /// The new build's OFF lines the baseline's log did not have, each with the record's word for it (`unexplained` counts
-    /// the unexplained ones too).
+    /// The new build's OFFs the baseline's log did not have, each with the record's word for it (`unexplained` counts the
+    /// unexplained ones too). Per OFF, not per line: one held name on kiln.content's resolve line must not pass another
+    /// OFF on the same line.
     pub fn add_log_off(&mut self, base: &[String], new: &[String], record: &Value) {
         let ex = Explanations::from_record(record);
-        for line in new_log_off(base, new) {
-            let explained_by = ex.explain("", &line);
-            self.unexplained += usize::from(explained_by.is_none());
-            self.log_off.push(LogOff { line, explained_by });
+        let known: BTreeSet<(String, String)> = base.iter().flat_map(|l| off_parts(l)).map(|p| p.key).collect();
+        let mut listed = BTreeSet::new();
+        for line in new {
+            for p in off_parts(line) {
+                if known.contains(&p.key) || !listed.insert(p.key.clone()) {
+                    continue;
+                }
+                let explained_by = ex.explain(p.name.as_deref().unwrap_or(""), &p.text);
+                self.unexplained += usize::from(explained_by.is_none());
+                self.log_off.push(LogOff { line: line.clone(), part: p.text, explained_by });
+            }
         }
     }
 
@@ -335,10 +350,10 @@ impl Sweep {
             out.push(format!("capabilities: {} row(s) changed against the baseline and the build record does not say why (a hold \
                               or a feature off): {}", names.len(), names.join(", ")));
         }
-        let lines: Vec<&str> = self.log_off.iter().filter(|l| l.explained_by.is_none()).map(|l| l.line.as_str()).collect();
-        if !lines.is_empty() {
-            out.push(format!("kiln.log: {} OFF line(s) only on this build and the build record does not say why: {}", lines.len(),
-                lines.join(" | ")));
+        let parts: Vec<&str> = self.log_off.iter().filter(|l| l.explained_by.is_none()).map(|l| l.part.as_str()).collect();
+        if !parts.is_empty() {
+            out.push(format!("kiln.log: {} OFF(s) only on this build and the build record does not say why: {}", parts.len(),
+                parts.join(" | ")));
         }
         (!out.is_empty()).then(|| out.join("; "))
     }
@@ -362,13 +377,13 @@ impl Sweep {
             out.push(format!("  FAIL {}", c.line()));
         }
         for l in self.log_off.iter().filter(|l| l.explained_by.is_none()) {
-            out.push(format!("  FAIL kiln.log, only on this build: {}", l.line));
+            out.push(format!("  FAIL kiln.log, only on this build: {}", l.part));
         }
         for c in self.changes.iter().filter(|c| !c.blocking()) {
             out.push(format!("  info {}", c.line()));
         }
         for l in self.log_off.iter().filter(|l| l.explained_by.is_some()) {
-            out.push(format!("  info kiln.log, only on this build: {}; {}", l.line, l.explained_by.as_deref().unwrap_or("")));
+            out.push(format!("  info kiln.log, only on this build: {}; {}", l.part, l.explained_by.as_deref().unwrap_or("")));
         }
         out
     }
@@ -424,7 +439,8 @@ pub fn sweep(base: &Snapshot, new: &Snapshot, record: &Value) -> Sweep {
     }
 }
 
-/// kiln.log lines of Kiln and its services (not mods') that say a part is OFF, timestamp stripped, digits and hex masked.
+/// kiln.log lines of Kiln and its services (not mods') that say a part is OFF, from the source tag on (timestamp
+/// stripped). Kept as printed: the comparison masks digits itself (`off_parts`), the record's names stay readable.
 pub fn log_off_lines(text: &str) -> Vec<String> {
     let mut out = BTreeSet::new();
     for line in text.lines() {
@@ -435,17 +451,69 @@ pub fn log_off_lines(text: &str) -> Vec<String> {
         if rest.starts_with("[mod:") || !(rest.starts_with("[service:") || rest.starts_with("[kiln]") || rest.starts_with("[plugin:") || rest.starts_with("[early:")) {
             continue;
         }
-        if rest.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "OFF") {
-            out.insert(mask(rest));
+        if off_word(rest).is_some() {
+            out.insert(rest.to_string());
         }
     }
     out.into_iter().collect()
 }
 
-/// The new build's OFF lines the baseline's log did not have.
-pub fn new_log_off(base: &[String], new: &[String]) -> Vec<String> {
-    let known: BTreeSet<&String> = base.iter().collect();
-    new.iter().filter(|l| !known.contains(l)).cloned().collect()
+/// Byte offset of the first word OFF in `s` (not inside a longer word such as OFFSET).
+fn off_word(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut from = 0;
+    while let Some(i) = s[from..].find("OFF").map(|i| i + from) {
+        let j = i + 3;
+        if (i == 0 || !b[i - 1].is_ascii_alphanumeric()) && (j >= b.len() || !b[j].is_ascii_alphanumeric()) {
+            return Some(i);
+        }
+        from = j;
+    }
+    None
+}
+
+/// One OFF of a kiln.log line: a clause of it (split at `,` and `;` outside brackets) that says OFF. One line can hold
+/// several (kiln.content's resolve line, kiln.rules' hooks line), and each is judged on its own.
+#[derive(Debug, Clone, PartialEq)]
+struct OffPart {
+    /// what the comparison matches, digits masked: the line's source tag and the clause's text before its OFF
+    /// (`[service:kiln-content.dll]`, `level guard`), so a service that starts naming its feature is no new OFF
+    key: (String, String),
+    /// the tag and the clause as printed
+    text: String,
+    /// the name in brackets right after that OFF (`OFF (content.level_guard)`), when it is one
+    name: Option<String>,
+}
+
+fn off_parts(line: &str) -> Vec<OffPart> {
+    let line = line.trim();
+    let (tag, msg) = match line.find(']') {
+        Some(i) if line.starts_with('[') => (&line[..=i], &line[i + 1..]),
+        _ => ("", line),
+    };
+    let mut clauses = Vec::new();
+    let (mut depth, mut start) = (0usize, 0);
+    for (i, c) in msg.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' | ';' if depth == 0 => {
+                clauses.push(&msg[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    clauses.push(&msg[start..]);
+    let mut out = Vec::new();
+    for c in clauses {
+        let c = c.trim();
+        let Some(at) = off_word(c) else { continue };
+        let name = c[at + 3..].trim_start().strip_prefix('(').and_then(|r| r.split_once(')')).map(|(n, _)| n.trim())
+            .filter(|n| cap_name(n)).map(str::to_string);
+        out.push(OffPart { key: (mask(tag), mask(c[..at].trim())), text: format!("{tag} {c}").trim().to_string(), name });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -651,23 +719,60 @@ mod tests {
 [I 08:36:40.000] [mod:items-test] items-test: OFF switch other\n";
         let (o, n) = (log_off_lines(old), log_off_lines(new));
         assert_eq!(o.len(), 1, "{o:?}");
-        let only = new_log_off(&o, &n);
-        assert_eq!(only.len(), 3, "{only:?}");
-        assert!(only[0].starts_with("[service:kiln-content.dll] resolved: items on (map +0x#)") && only[0].ends_with("level guard OFF"), "{only:?}");
-        assert!(only.iter().any(|l| l.ends_with("OFF (items.pide_options)")) && only.iter().any(|l| l.ends_with("OFF (gems.sockets)")));
+        assert_eq!(n.len(), 4, "kept as printed, the mod's line left out: {n:?}");
         // each fails unless the record explains it; a capability-row hold matches like a feature hold
         let mut s = Sweep { compared: true, ..Default::default() };
         s.add_log_off(&o, &n, &json!({"holds": [{"capability": "items.pide_options", "reason": "wait for the ItemInfo port"}],
                                       "features": {"gems.sockets": false}}));
+        let parts: Vec<&str> = s.log_off.iter().map(|l| l.part.as_str()).collect();
+        assert_eq!(parts, vec![
+            "[service:kiln-content.dll] level guard OFF",
+            "[service:kiln-items.dll] gear options at creation (KILN_ITEMS_UNLOCK, KILN_ITEMS_GEM_SLOT): OFF (items.pide_options)",
+            "[service:kiln-items.dll] gem sockets on any gear (GEM_SLOT_ANY, DYE, DURABILITY, gemSlotOverride, socket_roll): OFF (gems.sockets)",
+        ], "only the new OFFs; kiln.rules' OFFs were on the baseline too");
+        assert!(s.log_off[0].line.starts_with("[service:kiln-content.dll] resolved: items on (map +0x38)"), "{:?}", s.log_off[0]);
         assert_eq!(s.unexplained, 1, "{:?}", s.log_off);
         let red = s.reason().unwrap();
-        assert!(red.starts_with("kiln.log: 1 OFF line(s)") && red.contains("level guard OFF") && !red.contains("pide"), "{red}");
+        assert!(red.starts_with("kiln.log: 1 OFF(s)") && red.contains("level guard OFF") && !red.contains("pide"), "{red}");
         let text = s.lines().join("\n");
-        assert!(text.contains("FAIL kiln.log, only on this build: [service:kiln-content.dll]"), "{text}");
+        assert!(text.contains("FAIL kiln.log, only on this build: [service:kiln-content.dll] level guard OFF"), "{text}");
         assert!(text.contains("OFF (items.pide_options); held in the build record (items.pide_options: wait for the ItemInfo port)"), "{text}");
         assert!(text.contains("OFF (gems.sockets); off in the build record (gems.sockets)"), "{text}");
         let mut none = Sweep { compared: true, ..Default::default() };
         none.add_log_off(&o, &o, &Value::Null);
         assert!(none.log_off.is_empty() && none.reason().is_none(), "lines on both builds are not listed");
+    }
+
+    /// kiln.content's resolve line names every OFF (content.cpp since 0.2.0-dev.32.5) on one line: a hold of one of them
+    /// must not pass another. An OFF the baseline printed already (there without its name) is not new; kiln.rules'
+    /// unnamed OFFs (`placement OFF (collider OFF, reported OFF)`) are one each, and nothing but a fix explains them.
+    #[test]
+    fn each_off_on_a_line_needs_its_own_explanation() {
+        let old = vec![
+            "[service:kiln-content.dll] resolved: reflection on, items OFF (map +0x38, loading flag +0x40), recipes on (map +0x50), drop tables on, stack guard available, level guard available".to_string(),
+            "[service:kiln-rules.dll] hooks: flight on, placement on (collider on, reported on), player compass OFF, near OFF/OFF".to_string(),
+        ];
+        let new = vec![
+            "[service:kiln-content.dll] resolved: reflection on, items OFF (content.items) (map +0x48, loading flag +0x50), recipes OFF (content.recipes) (map +0x60), drop tables on, stack guard available, level guard OFF (content.level_guard)".to_string(),
+            "[service:kiln-rules.dll] hooks: flight on, placement OFF (collider OFF, reported OFF), player compass OFF, near OFF/OFF".to_string(),
+        ];
+        let rec = json!({"holds": [{"feature": "content.level_guard", "reason": "waits for the ItemInfo port"}]});
+        let mut s = Sweep { compared: true, ..Default::default() };
+        s.add_log_off(&old, &new, &rec);
+        let got: Vec<(&str, bool)> = s.log_off.iter().map(|l| (l.part.as_str(), l.explained_by.is_some())).collect();
+        assert_eq!(got, vec![
+            ("[service:kiln-content.dll] recipes OFF (content.recipes) (map +0x60)", false),
+            ("[service:kiln-content.dll] level guard OFF (content.level_guard)", true),
+            ("[service:kiln-rules.dll] placement OFF (collider OFF, reported OFF)", false),
+        ]);
+        assert_eq!(s.unexplained, 2);
+        let red = s.reason().unwrap();
+        assert!(red.contains("recipes OFF (content.recipes)") && red.contains("placement OFF") && !red.contains("level guard"), "{red}");
+        // a baseline kept masked (written before lines were kept as printed) compares the same
+        let masked: Vec<String> = old.iter().map(|l| mask(l)).collect();
+        let mut m = Sweep { compared: true, ..Default::default() };
+        m.add_log_off(&masked, &new, &rec);
+        assert_eq!(m.log_off, s.log_off);
+        assert_eq!(mask(&mask("+0x1b0 v0.2")), mask("+0x1b0 v0.2"));
     }
 }
