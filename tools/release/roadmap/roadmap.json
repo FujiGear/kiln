@@ -4758,7 +4758,7 @@
       "version": "0.2.0-dev.32.3",
       "status": "next",
       "title": "Mods' own menu sections, villagers who follow and box zones",
-      "summary": "Mods can add their own sections to Kiln's menu, its settings rows are more compact, villagers of mods such as Living Legends follow you out of bed, over bridges and into other bases, zones can be boxes, a whole modpack drops onto a server, and the launcher shows which config.txt your EML, XHL and ShroudForge mods really use. Mod API 0.2.36; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
+      "summary": "Mods can add their own sections to Kiln's menu, its settings rows are more compact, villagers of mods such as Living Legends follow you out of bed, over bridges and into other bases, zones can be boxes, a whole modpack drops onto a server, mods can open a chest's, a station's or a Flame Altar's screen after the server's check, and the launcher shows which config.txt your EML, XHL and ShroudForge mods really use. Mod API 0.2.36; Kiln provides the framework for pet, taming and NPC dialogue mods, not those gameplay features by itself.",
       "patch": true,
       "features": [
         {
@@ -4770,6 +4770,12 @@
         {
           "title": "Mod API 0.2.36",
           "text": "Mods made with this dev kit need this Kiln: buff grants that end at a rejoin and report their end, places read at world start, villager follow and hold options. Mods made for older Kiln keep working. Thanks Marshall (Living Legends).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Chests, stations and Flame Altars opened by a mod",
+          "text": "Mods can open a storage chest's, a production station's or a Flame Altar's own screen for you, only after the server checks with the game's rules that you could open it yourself. Thanks Jace (EMBER #14d).",
           "area": "api",
           "gamePending": true
         },
