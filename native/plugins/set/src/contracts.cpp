@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // From Shrouded Engine Tweaks 0.2.0 runtime/contracts.cpp, Copyright (c) 2026 Cacaida, MIT
 // (licenses/ShroudedEngineTweaks-LICENSE.txt). The catalog patterns, anchors, fields and notes are SET's reverse
-// engineering. Kiln also lists the dedicated build for combat_xp after a unique scan and a headless in-process probe
-// of its field/block/return rules (the original's no-resource path); hit remains client-only without gameplay proof.
+// engineering. Kiln also lists dedicated-server builds for combat_xp after a unique scan and a headless in-process probe
+// of its field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then
+// kiln-set-labprobe + setxplab); hit remains client-only without gameplay proof.
 // Kiln's changes: an entry names the typed return-change link Kiln has for it
 // (hk::AfterThunk), and anchors are compared with live memory through kiln.hooks (hk::matchAt).
 #include "contracts.h"
@@ -97,6 +98,9 @@ contracts::Status checkEntry(uintptr_t base, uint32_t build, const contracts::En
 // Each entry comes with the RE that verified it (docs/architecture.md, Interception rules).
 const std::vector<contracts::Entry>& contracts::catalog() {
     // Pattern and anchors are the same on every listed build. Anchors: the two reads of argument 2, and the last ret.
+    // Server builds (Kiln's): 1793791038 = 26430253 (RVA 0x937270), 1796113531 = 27054986 (RVA 0x948570; the same
+    // code: only its three rip-relative constants moved, and they load the same 1.0, 0.5, 0.5; one direct caller, the
+    // same call site).
     static const char* xp = "4C 8B 54 24 28 0F 28 E2 4D 8B 42 20 4D 85 C0 75 03 33 C0 C3 80 7A 04 00 74 04 8B 02 EB 02 "
                             "8B C1 F3 0F 10 1D ?? ?? ?? ?? 0F 57 C9 F3 41 0F 10 90 A4 00 00 00";
     static const std::vector<Anchor> xpAnchors = {{0x14, "80 7A 04 00"}, {0x1A, "8B 02"}, {0xEC, "C3 CC"}};
@@ -112,7 +116,8 @@ const std::vector<contracts::Entry>& contracts::catalog() {
         // the function returns rax, but the caller keeps eax and stores it as a dword, so 64-bit values would wrap.
         {"combat_xp", {"u32", "skip", "f32", "u32", "skip"}, "u32", Args | Fields | Block | After,
          {{1, "level", 0, "u32", true}, {1, "isSet", 4, "bool", true}},
-         {{1792148057, xp, xpAnchors}, {1792507660, xp, xpAnchors}, {1793791052, xp, xpAnchors}, {1793791038, xp, xpAnchors}},
+         {{1792148057, xp, xpAnchors}, {1792507660, xp, xpAnchors}, {1793791052, xp, xpAnchors}, {1793791038, xp, xpAnchors},
+          {1796113531, xp, xpAnchors}},
          "combat XP for one player and one kill: (player level, the victim's optional level, the victim's "
          "ExperienceSource.xpMod, players sharing, context). Leaf without calls, locks or writes. Its only caller (combat_experience_source) passes "
          "argument 2 as a slot in its own frame, rewritten before every call and not read after it. Block: nothing "

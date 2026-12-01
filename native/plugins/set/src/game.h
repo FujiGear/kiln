@@ -153,8 +153,9 @@ std::string_view nameText(const Entry& e);
 }  // namespace res
 
 // Game builds (the exe's link time stamp, GetGameBuild()) this runtime was checked on: the three client builds SET
-// 0.2.0 lists (runtime/game.h kTestedBuilds), and the dedicated server build Kiln's lab runs kiln-set on.
-inline constexpr uint32_t kTestedBuilds[] = {1792148057, 1792507660, 1793791052, 1793791038};
+// 0.2.0 lists (runtime/game.h kTestedBuilds), and the dedicated server builds Kiln's lab runs kiln-set on (26430253:
+// 1793791038, 27054986: 1796113531; docs/kiln/set.md "Lab tests").
+inline constexpr uint32_t kTestedBuilds[] = {1792148057, 1792507660, 1793791052, 1793791038, 1796113531};
 inline bool testedBuild(uint32_t build) {
     for (uint32_t b : kTestedBuilds)
         if (b == build) return true;
