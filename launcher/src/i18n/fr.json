@@ -1915,6 +1915,25 @@
       "allOn": "Tout activer ({count})",
       "shownOff": "Affichés désactivés ({count})",
       "allOff": "Tout désactiver ({count})",
+      "moreActions": "Autres actions de la liste",
+      "setSelOn": "Activer ({count})",
+      "setSelOff": "Désactiver ({count})",
+      "setRestore": "Restaurer",
+      "setOther": "un changement groupé",
+      "restoreSet": "Restaurer les mods d’avant « {action} » à {time}",
+      "restoreSetHint": {
+        "one": "Remet {count} mod comme il était alors.",
+        "other": "Remet {count} mods comme ils étaient alors."
+      },
+      "restoreSetSame": "Tes mods sont déjà activés et désactivés comme alors.",
+      "restored": {
+        "one": "Mods d’avant restaurés : {count} changement",
+        "other": "Mods d’avant restaurés : {count} changements"
+      },
+      "restoreGone": {
+        "one": "{count} mod activé alors n’est plus dans ta liste.",
+        "other": "{count} mods activés alors ne sont plus dans ta liste."
+      },
       "checkUpdatesHint": "Cherche des versions plus récentes de vos mods. Un avis et un lien : rien n'est téléchargé ni installé.",
       "checking": "Vérification…",
       "checkUpdates": "Rechercher des mises à jour",
@@ -4554,6 +4573,7 @@
     "useMods": {
       "notLoadedNow": "{name} n'est plus le profil chargé",
       "stillSaving": "le profil est encore en cours d'enregistrement",
+      "saveFailed": "l’enregistrement d’avant a échoué",
       "changedElsewhere": "{name} a changé ailleurs entre-temps",
       "undoneAlready": "c'était déjà annulé"
     },

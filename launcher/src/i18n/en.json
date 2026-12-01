@@ -2508,6 +2508,25 @@
       "allOn": "All on ({count})",
       "shownOff": "Shown off ({count})",
       "allOff": "All off ({count})",
+      "moreActions": "More list actions",
+      "setSelOn": "Switch on ({count})",
+      "setSelOff": "Switch off ({count})",
+      "setRestore": "Restore",
+      "setOther": "a bulk switch",
+      "restoreSet": "Restore the mod set from before “{action}” at {time}",
+      "restoreSetHint": {
+        "one": "Switches {count} mod back to how it was then.",
+        "other": "Switches {count} mods back to how they were then."
+      },
+      "restoreSetSame": "Your mods are on and off as they were then.",
+      "restored": {
+        "one": "Restored the earlier mod set: {count} switch changed",
+        "other": "Restored the earlier mod set: {count} switches changed"
+      },
+      "restoreGone": {
+        "one": "{count} mod that was on then is no longer in your list.",
+        "other": "{count} mods that were on then are no longer in your list."
+      },
       "checkUpdatesHint": "Looks for newer versions of your mods. A notice and a link: nothing is downloaded or installed.",
       "checking": "Checking…",
       "checkUpdates": "Check for updates",
@@ -5746,6 +5765,7 @@
     "useMods": {
       "notLoadedNow": "{name} is not the loaded profile now",
       "stillSaving": "the profile is still being saved",
+      "saveFailed": "the save before it failed",
       "changedElsewhere": "{name} changed elsewhere since",
       "undoneAlready": "it was undone already"
     },

@@ -14,6 +14,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** A rule above this item (a group of its own: the danger at the end). */
   sep?: boolean;
+  /** What it does, in a sentence (the item's tooltip). */
+  title?: string;
 }
 
 export function Menu({ label, icon, items, align = "right", variant, size }: { label: string; icon: ReactNode; items: MenuItem[]; align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize }) {
@@ -90,7 +92,7 @@ export function Menu({ label, icon, items, align = "right", variant, size }: { l
           {items.map((it, i) => (
             <Fragment key={i}>
               {it.sep && i > 0 && <div className="k-menu-sep" role="separator" />}
-              <button type="button" role="menuitem" className={"k-menu-item" + (it.danger ? " danger" : "")} disabled={it.disabled}
+              <button type="button" role="menuitem" className={"k-menu-item" + (it.danger ? " danger" : "")} disabled={it.disabled} title={it.title}
                 onClick={() => { setOpen(false); it.onSelect(); }}>
                 {it.icon}{it.label}
               </button>

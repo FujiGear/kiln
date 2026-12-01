@@ -1884,6 +1884,22 @@
       "allOn": "すべてオン ({count})",
       "shownOff": "表示中をオフ ({count})",
       "allOff": "すべてオフ ({count})",
+      "moreActions": "リストのその他の操作",
+      "setSelOn": "オンにする ({count})",
+      "setSelOff": "オフにする ({count})",
+      "setRestore": "復元",
+      "setOther": "一括切り替え",
+      "restoreSet": "{time} の「{action}」の前のモッド構成に戻す",
+      "restoreSetHint": {
+        "other": "{count} 個のモッドを当時の状態に戻します。"
+      },
+      "restoreSetSame": "モッドのオン・オフはすでに当時と同じです。",
+      "restored": {
+        "other": "以前のモッド構成に戻しました: {count} 個を切り替え"
+      },
+      "restoreGone": {
+        "other": "当時オンだったモッドのうち {count} 個はもうリストにありません。"
+      },
       "checkUpdatesHint": "モッドの新しいバージョンを探します。お知らせとリンクを表示するだけで、ダウンロードやインストールはしません。",
       "checking": "確認中…",
       "checkUpdates": "更新を確認",
@@ -4464,6 +4480,7 @@
     "useMods": {
       "notLoadedNow": "{name} は現在読み込み中のプロファイルではありません",
       "stillSaving": "プロファイルはまだ保存中です",
+      "saveFailed": "その前の保存に失敗しました",
       "changedElsewhere": "その後 {name} が別の場所で変更されました",
       "undoneAlready": "すでに元に戻されています"
     },

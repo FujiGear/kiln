@@ -148,17 +148,29 @@ text is about Kiln's own kind it says "Kiln mods".
   touched), as it is while a game runs (`game_running`). The admin web Configs page (a running server, `admin/pages/
   AdminConfigsPage.tsx`) does not share the component and is unchanged.
 - **Above the list**: Filter (words in the name or id) and Kind (when more than one kind is present), shown with more
-  than six rows; Notes (N) when the last activation said something about mod folders (below); Load order, Engines,
-  Catalog (Nexus builds), Add mods (the file dialog: zip, 7z, rar and DLL files, `shell/modFiles.ts`; folders are
-  dropped; on Linux one glob per extension in every letter case, `*.[zZ][iI][pP]`, since its dialogs match
-  case-sensitively; the drop anywhere and the Catalog stay). "All on (N)" and "All off (N)" (or "Shown on/off" while the filter
-  or Kind narrows the list) switch every row shown whose own switch would change, N of them, as one profile save;
-  game-folder rows have no switch and are left out (the button's title and the toast say how many and why), and the
-  toast's Undo puts back what they changed, leaving every mod changed since on any page (`bulkPlan`, `applyBulk`,
-  `revertBulk` in `shell/mods.ts`; the record in `shell/useMods.ts`, fed by the shared save queue's watchers in
-  `pages/profiles/useProfileEdit.ts`). The Undo runs on the list as it is when pressed
-  and says it cannot when another profile is loaded, a save still runs, or the profile changed elsewhere (the
-  backend's generation is read first). With no mod at all the list says how to add one. The list scrolls inside the page.
+  than six rows; then the actions, one group on one line: Check for updates, Load order, Engines, Catalog (Nexus builds),
+  Notes (N) when the last activation said something about mod folders (below), Last adds, Add mods (the file dialog:
+  zip, 7z, rar and DLL files, `shell/modFiles.ts`; folders are dropped; on Linux one glob per extension in every letter
+  case, `*.[zZ][iI][pP]`, since its dialogs match case-sensitively; the drop anywhere and the Catalog stay), and the
+  list's More menu ("…", "More list actions"). The links never wrap one by one: what does not fit beside the rest goes
+  into the More menu, Catalog first, then Engines, Check for updates and Load order; Add mods never does (`useBarFit` in
+  `pages/mods/MainList.tsx`). "All on (N)" and "All off (N)" (or "Shown on/off" while the filter or Kind narrows the
+  list) are only in the More menu, never a single click beside another action (HadToRegister 12-01: "All off (35)"
+  wrapped right above "Add mods" and one misclick switched every mod off). They switch every row shown whose own switch
+  would change, N of them, as one profile save; game-folder rows have no switch and are left out (the item's title and
+  the toast say how many and why). The Undo shows at once, right under the bar ("Switched 35 mods off · Undo ·
+  Dismiss") and in a toast, for 20 s or until the next bulk switch; it puts back what the switch changed, leaving every
+  mod changed since on any page (`bulkPlan`, `applyBulk`, `revertBulk` in `shell/mods.ts`; the record in
+  `shell/useMods.ts`, fed by the shared save queue's watchers in `pages/profiles/useProfileEdit.ts`). The Undo runs on
+  the list as it is when pressed; it waits for a save still running (the switch's own), then says it cannot when
+  another profile is loaded, that save failed, or the profile changed elsewhere (the backend's generation is read first).
+  Every bulk switch (All on, All off, the selection's Switch on / off, a restore) also keeps the profile's on/off set
+  from right before it in the profile (`modSets` in `meta.json`, the newest five, `keepModSet`), in the same save; the
+  More menu offers the newest three as "Restore the mod set from before “All off (35)” at 4:47 pm", after another bulk
+  switch and after a restart. A restore switches every listed mod as the set had it (on when it was on, off otherwise:
+  a mod listed only since stays listed, off, with its version and settings); a mod that was on and is no longer listed
+  cannot come back, and the toast counts it (`restorePlan`). A restore is a bulk switch too, with its own Undo and set.
+  With no mod at all the list says how to add one. The list scrolls inside the page.
 - **Several mods at once** (`shell/selection.ts`): a box at the start of every row (seen on hover and focus, always
   once a row is selected); Shift+click selects the run from the last clicked row, Ctrl+A every row shown (the filter and
   Kind applied: the set All on / All off acts on), Escape none, Space or Enter on a box toggles it (Shift+Space: a

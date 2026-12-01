@@ -18,6 +18,15 @@ const profileMods = async (page: Page, id = "ember-run") => (await api<{ mods: M
 const list = (page: Page) => page.locator(".k-hero").getByRole("list", { name: "Mods" });
 const row = (page: Page, name: string) => list(page).getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 const say = (page: Page) => page.locator(".k-hero .k-hero-say");
+/** The list's More menu, opened: All on, All off and the restores live there (HadToRegister 12-01). */
+async function more(page: Page) {
+  await page.locator(".k-hero .k-mods-bar").getByRole("button", { name: "More list actions" }).click();
+  const menu = page.getByRole("menu");
+  await menu.waitFor();
+  return menu;
+}
+/** One of the More menu's items, the menu opened for it. */
+const bulkItem = async (page: Page, name: string | RegExp) => (await more(page)).getByRole("menuitem", { name });
 
 test("the main screen lists every mod of every kind, and the count covers them all", async ({ page }) => {
   await desktop(page);
@@ -122,17 +131,19 @@ test("the list filters by name and by kind", async ({ page }) => {
 test("All on and All off act on the rows shown, save the profile once, say what they left out, and Undo puts back what they changed", async ({ page }) => {
   await desktop(page);
   await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
-  const bar = page.locator(".k-hero .k-mods-bar");
-  // the whole list: the counts are what would change
-  await expect(bar.getByRole("button", { name: /^All on \(\d+\)$/ })).toBeEnabled();
-  await expect(bar.getByRole("button", { name: /^All off \(\d+\)$/ })).toBeEnabled();
+  // the whole list: the counts are what would change; neither is a button on the bar itself
+  await expect(page.locator(".k-hero .k-mods-bar").getByRole("button", { name: /^All (on|off)/ })).toHaveCount(0);
+  const menu = await more(page);
+  await expect(menu.getByRole("menuitem", { name: /^All on \(\d+\)$/ })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: /^All off \(\d+\)$/ })).toBeEnabled();
+  await page.keyboard.press("Escape");
   // narrowed to one kind: only those
   await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Native" });
   const before = await profileMods(page);
   const on = before.native.filter((m) => m.enabled).length;
   expect(on).toBeGreaterThan(1);
   const gen = (await api<{ generation: number }>(page, "profileGet", "ember-run")).generation;
-  const off = bar.getByRole("button", { name: `Shown off (${on})` });
+  const off = await bulkItem(page, `Shown off (${on})`);
   await expect(off).toHaveAttribute("title", new RegExp(`^Switches off ${on} mods of the 4 the filter shows`));
   await off.click();
   const done = page.locator(".k-toast").filter({ hasText: `Switched ${on} mods off` });
@@ -143,7 +154,8 @@ test("All on and All off act on the rows shown, save the profile once, say what 
   const after = await profileMods(page);
   expect({ ...after, native: [] }).toEqual({ ...before, native: [] });
   expect(after.native.map((m) => m.id)).toEqual(before.native.map((m) => m.id));
-  await expect(bar.getByRole("button", { name: "Shown off (0)" })).toBeDisabled();
+  await expect(await bulkItem(page, "Shown off (0)")).toBeDisabled();
+  await page.keyboard.press("Escape");
   // Undo: back as it was, in one more save
   await done.getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await profileMods(page)).native).toEqual(before.native);
@@ -152,17 +164,16 @@ test("All on and All off act on the rows shown, save the profile once, say what 
   await expect(page.locator(".k-toast").filter({ hasText: "Undo kept later changes" })).toHaveCount(0);
   // a game-folder mod has no switch: All on leaves it out and says so
   await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "SET" });
-  const setOn = bar.getByRole("button", { name: /^Shown on \(\d+\)$/ });
+  const setOn = await bulkItem(page, /^Shown on \(\d+\)$/);
   await expect(setOn).toHaveAttribute("title", /can't be switched: in the game folder, it has no switch\.$/);
 });
 
 test("Undo of All on leaves a mod the player switched since, even back to the same state, and counts only that one", async ({ page }) => {
   await desktop(page);
   await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
-  const bar = page.locator(".k-hero .k-mods-bar");
   await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Enshwick" });
   expect((await profileMods(page)).enshwick).toEqual([]);
-  await bar.getByRole("button", { name: "Shown on (1)" }).click();
+  await (await bulkItem(page, "Shown on (1)")).click();
   const done = page.locator(".k-toast").filter({ hasText: "Switched 1 mod on" });
   await expect(done).toBeVisible({ timeout: 10_000 });
   const sw = row(page, "Lanterns").getByRole("switch", { name: "Lanterns" });
@@ -183,7 +194,7 @@ test("Undo of All off says it cannot when another profile was loaded since, and 
   await desktop(page);
   await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
   await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Native" });
-  await page.locator(".k-hero .k-mods-bar").getByRole("button", { name: /^Shown off \(\d+\)$/ }).click();
+  await (await bulkItem(page, /^Shown off \(\d+\)$/)).click();
   const done = page.locator(".k-toast").filter({ hasText: /^Switched \d+ mods off/ });
   await expect(done).toBeVisible({ timeout: 10_000 });
   await expect.poll(async () => (await profileMods(page)).native.filter((m) => m.enabled).length).toBe(0);
@@ -205,7 +216,7 @@ test("Undo of All off says it cannot when the profile changed elsewhere since", 
   await desktop(page);
   await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
   await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Native" });
-  await page.locator(".k-hero .k-mods-bar").getByRole("button", { name: /^Shown off \(\d+\)$/ }).click();
+  await (await bulkItem(page, /^Shown off \(\d+\)$/)).click();
   const done = page.locator(".k-toast").filter({ hasText: /^Switched \d+ mods off/ });
   await expect(done).toBeVisible({ timeout: 10_000 });
   await expect.poll(async () => (await profileMods(page)).native.filter((m) => m.enabled).length).toBe(0);
@@ -243,7 +254,7 @@ test("Undo of All off leaves a mod switched on another page while the save ran",
   const on = (await profileMods(page)).native.filter((m) => m.enabled).map((m) => m.id);
   expect(on).toContain("fps-unlock");
   await page.evaluate(() => (window as unknown as Mock).__kilnMock.planCommand("profile_save", { gate: "bulk-save" }));
-  await page.locator(".k-hero .k-mods-bar").getByRole("button", { name: /^Shown off \(\d+\)$/ }).click();
+  await (await bulkItem(page, /^Shown off \(\d+\)$/)).click();
   const done = page.locator(".k-toast").filter({ hasText: /^Switched \d+ mods off/ });
   await expect(done).toBeVisible({ timeout: 10_000 });
   expect((await queue()).idle).toBe(false); // the action's save is held
