@@ -59,7 +59,30 @@ static bool names(const HitEntities& e, uint32_t id) {
     return id && (e.target == id || e.part == id || e.attacker == id || e.source == id);
 }
 
+// The game's repeat rule and the hits kiln.combat holds (kiln#174 zone ticks).
+static void repeats() {
+    Rec tick(kDoll, 0, kArea, kPlayer, 0xABC), next(kDoll, 0, kArea, kPlayer, 0xABC), other(kOther, 0, kArea, kPlayer, 0xABC),
+        weak(kWeakSpot, kOther, kArea, kPlayer, 0xABC), swing(kDoll, 0, kSwing, kPlayer, 0xDEF);
+    constexpr int64_t kIgnore = 0x14D;  // HitOffsets::ignore_consecutive
+    tick.b[kIgnore] = next.b[kIgnore] = other.b[kIgnore] = weak.b[kIgnore] = 1;
+    auto none = [](uint32_t, uint32_t) { return false; };
+    CHECK(!consecutive_repeat(next.b, kIgnore, none));
+    PendingImpacts held;
+    CHECK(held.empty());
+    held.add(swing.b, kIgnore);  // not repeatable: never counts
+    CHECK(held.empty());
+    held.add(tick.b, kIgnore);  // the zone's tick, held for EntityHurtEvent
+    auto pending = [&](uint32_t imp, uint32_t e) { return held.contains(imp, e); };
+    CHECK(consecutive_repeat(next.b, kIgnore, pending));    // the zone's next call on the doll: a repeat
+    CHECK(!consecutive_repeat(other.b, kIgnore, pending));  // another target of the zone: no repeat
+    PendingImpacts w;
+    w.add(weak.b, kIgnore);  // a weak spot's hit counts for its creature (the root target) too
+    CHECK(w.contains(0xABC, kOther) && w.contains(0xABC, kWeakSpot) && !w.contains(0xDEF, kOther));
+    std::printf("repeats: done\n");
+}
+
 int main() {
+    repeats();
     HoldFilter f;
     const Rec doll(100, 100, 7, 7), weakspot(101, 100, 7, 7), other(200, 200, 7, 7), byDoll(200, 200, 100, 100), nothing(0, 0, 0, 0);
     // off (the default, and count 0): every hit is held

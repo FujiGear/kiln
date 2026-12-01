@@ -1,0 +1,112 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.combat.damage (kiln#174): the end of the game's damage computation inside the Impact native applyDamage (0xb04d0e7a). Four mid sites in that one function (raw sum, hit sum, before the target factors, final sum) and the frame slots and registers they read; statically qualified on servers 27054986 / 26430253 and clients 26430625 / 27054636 / 27063612 by native/services/combat/tests/damage_sigdb_test.py (evidence: docs/re/combat.md 'Damage computation'). Registers are part of the patterns: a build that reallocates them fails the pattern and only combat.damage_calc goes off. disp8 holes (vec_a, raw, attack_mod_off) are signed rbp displacements: the service sign-extends them.",
+  "symbols": {
+    "combat/ApplyDamage": {
+      "comment": "The applyDamage native (Result* fn(Result* out, Slice<u32>* args, NativeCtx* ctx)); scope anchor, not hooked. Prologue: rbp = entry rsp - 0x708, ctx spilled to [entry rsp + 0x18] = [rbp + 0x720] for the whole call.",
+      "find": [
+        { "pattern": "48 8B C4 4C 89 40 18 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 F8 F8 FF FF 48 81 EC C8 07 00 00 48 8B 1A 45 33 ED 4D 8B 08 49 8B F0 4D 8B 40 08 41 BE 18 00 00 00" }
+      ]
+    },
+    "combat/DamageRaw": {
+      "comment": "Mid site after the raw sum (ucomiss xmm7,xmm9): eax = round(|heal| - sum) of the Damage config, [rbp+vec_b] = the config vector (13 floats, absolute) before StatScale/WeaponScale/AttackMod.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "48 8D 8D {combat/dmg.vec_b:d32} E8 ?? ?? ?? ?? 41 0F 2E F9 89 45 {combat/dmg.raw:d8} C6 44 24 ?? 00 C6 44 24 ?? 00 C6 44 24 ?? 00", "offset": 12 }
+      ]
+    },
+    "@combat/DamageRaw.attack_mod": {
+      "comment": "The AttackMod step: [rbp+attack_mod_off] byte != 0 when the argument is not connected, [rbp+attack_mod] its float*.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "80 7D {combat/dmg.attack_mod_off:d8} 00 75 ?? 48 8B 45 {combat/dmg.attack_mod:d8} F3 0F 10 00 0F 2E C6 7A ?? 74 ?? 45 84 C9 75 ?? 0F 28 D8 4C 8D 85 {combat/dmg.vec_b:d32} 48 8D 95 ?? ?? ?? ?? 48 8D 4C 24 ?? E8" }
+      ]
+    },
+    "combat/DamageHit": {
+      "comment": "Mid site after the hit sum (cmp byte [rsp+?],0): eax = hit sum, [rbp+vec_a] = hit vector (base plus every percent bonus), [rbp+vec_b] = base vector (what a crit multiplies). The pattern runs on through the crit roll: comiss xmm11 (crit chance) with the roll, the healing test [rbp+healing], movaps xmm3,xmm13 (crit factor) and Step(A, B). xmm14 / xmm15 (weapon / stat scale) are written only before DamageRaw.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "48 8D 4D {combat/dmg.vec_a:d8} E8 {combat/DamageSum:rel32} 80 7C 24 ?? 00 89 45 ?? 0F 84 ?? ?? ?? ?? 48 8B 85 {combat/dmg.ctx:d32} 48 8B 48 30 48 8B 09 E8 ?? ?? ?? ?? 8B D0 48 8B CB 48 C1 E1 20 48 0B D1 48 8D 4C 24 ?? E8 ?? ?? ?? ?? 8B 54 24 ?? 0F 57 C0 0F B7 C2 44 69 C0 69 90 00 00 C1 EA 10 44 03 C2 8B 54 24 ?? 0F B7 C2 69 C0 50 46 00 00 C1 EA 10 44 89 44 24 ?? 41 C1 E0 10 03 C2 89 44 24 ?? 41 03 C0 F3 48 0F 2A C0 F3 0F 59 05 ?? ?? ?? ?? F3 41 0F 58 C1 44 0F 2F D8 0F 82 ?? ?? ?? ?? 80 BD {combat/dmg.healing:d32} 00 0F 85 ?? ?? ?? ?? 41 0F 28 DD 4C 8D 85 {combat/dmg.vec_b:d32} 48 8D 55 {combat/dmg.vec_a:d8} 48 8D 4C 24 ?? E8 {combat/DamageStep:rel32}", "offset": 9 }
+      ]
+    },
+    "@combat/DamageHit.crit": {
+      "comment": "The crit byte: set when a type the crit changed is not negated by the target; read into HitEvent flag 8 when the record is built.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "E8 ?? ?? ?? ?? 41 0F 2E C1 7A ?? 74 ?? 80 4C 24 {combat/dmg.crit:d8} 01" }
+      ]
+    },
+    "@combat/DamageHit.category": {
+      "comment": "sil holds the attack category mask (the category modifiers test its bits; the record takes it at +0xDF).",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "40 0F B6 C6 A8 08 74 ?? 4C 8B 85 ?? ?? ?? ?? 4D 85 C0 74 ?? 4C 8B CF 48 8D 95 {combat/dmg.vec_b:d32} 48 8D 4D {combat/dmg.vec_a:d8} E8 ?? ?? ?? ?? 40 0F B6 C6" }
+      ]
+    },
+    "combat/DamageTarget": {
+      "comment": "Mid site before the target's susceptibility and armour (every path after the crit and backstab steps joins here): [rbp+vec_a] = hit + crit + backstab increments.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "48 8B 45 ?? 48 85 C0 74 ?? 4C 8B C8 48 89 7C 24 20 4C 8D 44 24 ?? 48 8D 54 24 ?? 48 8D 4D {combat/dmg.vec_a:d8} E8 ?? ?? ?? ?? 0F 10 45 {combat/dmg.vec_a:d8} 48 8B 95 ?? ?? ?? ?? 48 8B 5D ?? 0F 10 4D ?? 0F 11 85 {combat/dmg.vec_b:d32}" }
+      ]
+    },
+    "@combat/DamageHit.player": {
+      "comment": "The player's DamageMod branch tests (rootSource - 1) <= this immediate. It supplies IsPlayerAttacker without a compiled-in entity ceiling.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "3D {combat/dmg.player_limit:d32} 77 ?? 45 84 C9 75 ?? F3 0F 10 45 C0 0F 2E C6" }
+      ]
+    },
+    "@combat/DamageHit.scales": {
+      "comment": "The actual stat and weapon scales passed to Step are xmm15 and xmm14. Both must still be these registers, not merely the same applyDamage prologue.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "41 0F 28 DF 4C 8D 85 {combat/dmg.vec_b:d32} 48 8D 95 {combat/dmg.vec_b:d32} 48 8D 4C 24 ?? E8 ?? ?? ?? ?? F3 0F 10 BD ?? ?? ?? ?? 44 0F 2E F6 7A ?? 74 ?? 41 0F 28 DE" }
+      ]
+    },
+    "combat/DamageQueued": {
+      "comment": "Allocation-return handoff for an ordinary entity hit: rax is the actual pending slot (or NULL); rbp is this applyDamage frame. Bind its primary-pool index before later pool growth. A 14-byte fallback detour has no interior branch entry here.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "40 38 7C 24 50 0F 84 ?? ?? ?? ?? 49 8B 8C 24 10 01 00 00 33 D2 E8 ?? ?? ?? ?? 4C 8B C0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B C8", "offset": 26 }
+      ]
+    },
+    "combat/DamageQueuedFallback": {
+      "comment": "Allocation-return handoff for applyDamage's alternate entity-target path; same rax slot / rbp frame contract. No-allocation paths skip both handoffs.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "40 38 7C 24 ?? 0F 84 ?? ?? ?? ?? 48 8B 5D E0 48 85 DB 0F 84 ?? ?? ?? ?? 49 8B 8C 24 10 01 00 00 33 D2 E8 ?? ?? ?? ?? 4C 8B C0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B C8", "offset": 39 }
+      ]
+    },
+    "combat/DamageFinal": {
+      "comment": "Mid site after the final sum, before the game uses it (xor edx,edx; cmp [rsp+immune],dl): eax = final health change (writable), [rbp+vec_a] = final vector, [rbp+vec_b] = the vector after susceptibility (copied before armour), [rsp+immune] != 0 forces 0.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "48 8D 4D {combat/dmg.vec_a:d8} E8 ?? ?? ?? ?? 33 D2 38 54 24 {combat/dmg.immune:d8} 8B CA 0F 44 C8 89 4C 24 ?? 85 C9 75 ?? 8B 44 24 ?? B9 01 00 00 00 39 55 {combat/dmg.raw:d8} 0F B6 C0 0F 45 C1", "offset": 9 }
+      ]
+    },
+    "@combat/DamageFinal.ctx": {
+      "comment": "The record takes the impact id from NativeCtx + ctx_impact ([rbp+ctx] = the native's ctx).",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "48 8B 85 {combat/dmg.ctx:d32} 48 89 8D ?? ?? ?? ?? 48 8B 4D ?? 66 0F 7F 85 ?? ?? ?? ?? 8B 40 {combat/dmg.ctx_impact:d8} 89 85" }
+      ]
+    },
+    "@combat/DamageFinal.regs": {
+      "comment": "The record takes rootSource from r12d and target from r15d (unchanged since before DamageHit), the program id from NativeCtx + ctx_program.",
+      "find": [
+        { "scope": { "symbol": "combat/ApplyDamage", "size": 12288 }, "pattern": "44 89 A5 ?? ?? ?? ?? 4C 8B 65 ?? 44 89 BD ?? ?? ?? ?? 48 8B 08 8B 45 ?? 89 85 ?? ?? ?? ?? 8B 45 ?? 89 85 ?? ?? ?? ?? 48 8B 85 {combat/dmg.ctx:d32} 48 89 8D ?? ?? ?? ?? 49 8B CC 8B 40 {combat/dmg.ctx_program:d8} 89 85" }
+      ]
+    }
+  },
+  "constants": {
+    "combat/dmg.player_limit": {},
+    "combat/dmg.vec_a": { "min_votes": 2 },
+    "combat/dmg.vec_b": { "min_votes": 2 },
+    "combat/dmg.raw": { "min_votes": 2 },
+    "combat/dmg.attack_mod": {},
+    "combat/dmg.attack_mod_off": {},
+    "combat/dmg.healing": {},
+    "combat/dmg.crit": {},
+    "combat/dmg.immune": {},
+    "combat/dmg.ctx": { "min_votes": 2 },
+    "combat/dmg.ctx_impact": {},
+    "combat/dmg.ctx_program": {}
+  },
+  "features": {
+    "combat.damage_calc": {
+      "symbols": ["combat/ApplyDamage", "combat/DamageRaw", "combat/DamageHit", "combat/DamageTarget", "combat/DamageFinal", "combat/DamageQueued", "combat/DamageQueuedFallback", "combat/DamageSum", "combat/DamageStep",
+        "@combat/DamageRaw.attack_mod", "@combat/DamageHit.scales", "@combat/DamageHit.player", "@combat/DamageHit.crit", "@combat/DamageHit.category", "@combat/DamageFinal.ctx", "@combat/DamageFinal.regs"],
+      "constants": ["combat/dmg.player_limit", "combat/dmg.vec_a", "combat/dmg.vec_b", "combat/dmg.raw", "combat/dmg.attack_mod", "combat/dmg.attack_mod_off", "combat/dmg.healing", "combat/dmg.crit", "combat/dmg.immune", "combat/dmg.ctx", "combat/dmg.ctx_impact", "combat/dmg.ctx_program"]
+    }
+  }
+}

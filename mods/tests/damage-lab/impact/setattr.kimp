@@ -1,0 +1,21 @@
+.kimp 1
+; damage-lab (kiln#174, lab servers only): sets one attribute of the root (the lab's bot player) to a value, through the
+; game's setAttribute: the lab's bonuses (Melee/Magic damage mods), crit damage (CritDamageMod_Adder) and crit chance.
+; Assemble: python3 tools/impact/impact.py asm mods/tests/damage-lab/impact/setattr.kimp -o mods/tests/damage-lab/assets/setattr.bin
+program de73a0df-6174-4760-8cbe-ad05ab4104d5
+stack 256
+streams none
+
+var $attr      AttributeReference config "dmglab.Attr"
+var $value     float32 config "dmglab.Value" = 1.0
+var $entity    ecs.EntityId
+
+code:
+        ecall getRoot($entity)
+        pop
+        ecall setAttribute($attr, $entity, $value)
+        pop
+        halt
+
+shutdown:
+        halt

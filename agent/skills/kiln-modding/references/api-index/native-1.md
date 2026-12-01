@@ -272,6 +272,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.attribute_set_by` @144 `0.2.33`
 - kiln_combat.h `KilnCombatApi.attribute_add_by` @152 `0.2.33`
 
+## services/kiln_combat_damage.h — service `kiln.combat.damage`
+### KilnCombatDamageApi — 32 bytes
+- kiln_combat_damage.h `KilnCombatDamageApi.set_dispatcher` @8 `upcoming` — tick.
+- kiln_combat_damage.h `KilnCombatDamageApi.status` @16 `upcoming` — any thread.
+- kiln_combat_damage.h `KilnCombatDamageApi.event_parts` @24 `upcoming` — tick.
+
 ## services/kiln_combat_hostility.h — service `kiln.combat.hostility`
 ### KilnCombatHostilityApi — 72 bytes
 - kiln_combat_hostility.h `KilnCombatHostilityApi.set_group` @8 `0.2.30` — Puts 'player' (1..1023) in 'owner''s group 'group' (1..KILN_HOSTILITY_MAX_GROUP); 0 clears it.

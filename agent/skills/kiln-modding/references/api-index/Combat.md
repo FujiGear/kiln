@@ -75,6 +75,7 @@
 - `static IsInvulnerable(EntityId entity) -> bool` — Kiln god mode is on for the entity (`Combat.SetInvulnerable`, any mod).
 - `static IsSheltered(EntityId entity) -> bool` `0.2.34` — The player is sheltered now (`Combat.Shelter`, any mod).
 - `static Kill(EntityId target, EntityId attacker = default(EntityId), DamageOptions? options = null) -> Task<HitResult>` — Kills `target` with a hit of exactly its current health (a killing blow; kill credit for `attacker`).
+- `static OnDamageCalculated(DamageCalculationHandler handler, int priority = 0) -> IDisposable` `upcoming` — Runs `handler` once for every hit that lands, with the parts the game's damage computation built it from...
 - `static SetHealth(EntityId entity, int value) -> int` — Sets current health (clamped to 0..max) silently.
 - `static SetInvulnerable(EntityId entity, bool on = true) -> void` — God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction either), and...
 - `static Shelter(EntityId player) -> IDisposable` `0.2.34` — Makes a player no one's target until the returned handle is disposed: no hit of a creature that is not on the...
@@ -128,6 +129,52 @@ enum: Game, Kiln, Other
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
 
+## DamageAmounts `upcoming` — Read-only whole health points per damage type, after mitigation and handler edits.
+- `this[DamageType type] { get; } -> int` — Points of one type; 0 for a value outside the enum.
+- `Total { get; } -> int` — The sum of all types and `DamageAmounts.Unattributed`; exactly the current amount, or 0 when canceled.
+- `Unattributed { get; } -> int` — Points without known type proportions (Kiln true damage, an older runtime, or a zero engine vector changed to a...
+
+## DamageCalculation `upcoming` — One hit at the end of the game's damage computation (`Combat.OnDamageCalculated`): every part the game built it from, and the two things a handler may change...
+- `Amount { get; set; } -> int` — The health points the hit changes, positive: damage, or health restored for a healing hit.
+- `AttackCategoryMask { get; } -> uint` — The game's attack category mask after its own adjustments: bit n is the game's AttackCategory n (Melee 0, Ranged 1...
+- `Attacker { get; } -> EntityId` — The hit's root attacker: the player behind a swing, a projectile or a spell's zone; the creature for a creature's...
+- `AttackMod { get; } -> float` — The call's AttackMod: a melee combo's factor (a hammer's x1 / x1.3 / x2 over its three hits, a greatsword's x1 / x1...
+- `BackstabBonus(DamageType type) -> float` — The backstab bonus (DamageModBackstab), or a visceral attack's sneak or merciless bonus, on one type...
+- `Base { get; } -> DamageVector` — Raw x `DamageCalculation.StatScale` x `DamageCalculation.WeaponScale` x `DamageCalculation.AttackMod`: the part a...
+- `Bonus(DamageType type) -> float` — The percent bonuses the game added on one type, together: (`DamageCalculation.Hit` - `DamageCalculation.Base`) /...
+- `Crit { get; set; } -> bool` — The hit's critical flag (what clients show as a critical number).
+- `CritChance { get; } -> float` — What the game compared its crit roll with: CritChance plus the attack category's and the soaked target's adders...
+- `CritFactor { get; } -> float` — The attacker's critical damage factor (CritDamageMod, plus CritDamageMod_Vs_Soaked on a soaked target).
+- `DamageByType { get; } -> DamageAmounts` — Whole points per type for the current `DamageCalculation.Amount`, using `DamageCalculation.Final`'s post-mitigation...
+- `Final { get; } -> DamageVector` — The engine's fractional post-armour values, before handlers and the block/immune/visceral overrides.
+- `GameAmount { get; } -> int` — What the hit applies when no handler changes it (positive): the sum of `DamageCalculation.Final`, 0 when the target...
+- `GameCrit { get; } -> bool` — The game's crit: its roll landed and changed a type the target does not negate.
+- `HasPreTarget { get; } -> bool` — `DamageCalculation.PreTarget` was read (false only when Kiln's links went in during this very hit: then it equals...
+- `HasRaw { get; } -> bool` — `DamageCalculation.Raw` and `DamageCalculation.AttackMod` were read (false only when Kiln's links went in during...
+- `HealthChange { get; set; } -> int` — The health change itself, as the game counts it: negative for damage, positive for healing.
+- `static HealthChangeOf(DamageVector values) -> int` — The game's sum of a vector: |Healing| - `DamageVector.Damage`, rounded half away from zero (negative for damage), as...
+- `Hit { get; } -> DamageVector` — Base plus every percent bonus: the ordinary hit before the crit and the target.
+- `HitAmount { get; } -> int` — The game's amount of `DamageCalculation.Hit`: the ordinary hit before crit and target (positive).
+- `ImpactId { get; } -> uint` — The game's impact instance: one swing, projectile or zone.
+- `IsBackstab { get; } -> bool` — A hit from behind: the game added its backstab bonus (DamageModBackstab, `DamageCalculation.BackstabBonus`) into...
+- `IsBlocked { get; } -> bool` — The target blocked the hit: the game applies no health change (`DamageCalculation.GameAmount` 0); the target pays...
+- `IsHealing { get; } -> bool` — A healing hit: `DamageCalculation.Amount` is health restored.
+- `IsPlayerAttacker { get; } -> bool` — The root attacker is a player.
+- `IsVisceral { get; } -> bool` — A visceral attack: the game added its sneak or merciless bonus (DamageModSneak, DamageModMerciless...
+- `PreTarget { get; } -> DamageVector` — Hit plus the crit increment (when `DamageCalculation.GameCrit`) and the backstab, sneak or merciless increment: what...
+- `ProgramId { get; } -> uint` — The Impact program that made the hit (FNV-1a-32 of its GUID).
+- `Raw { get; } -> DamageVector` — The call's damage config: the weapon's or spell's power times its type distribution.
+- `RawAmount { get; } -> int` — The game's amount of `DamageCalculation.Raw` (health points, positive).
+- `StatScale { get; } -> float` — 1 + the hit's damage-scale attribute (Strength, Intelligence, ...) times the balancing table's damage per point; 1...
+- `Susceptible { get; } -> DamageVector` — PreTarget times the target's damage susceptibility per type.
+- `Target { get; } -> EntityId` — The entity hit.
+- `TargetFactor(DamageType type) -> float` — What the target did to one type: `DamageCalculation.Final` / `DamageCalculation.PreTarget` (its susceptibility and...
+- `TargetImmune { get; } -> bool` — The game makes the target immune to this hit: it takes 0 whatever `DamageCalculation.Amount` says.
+- `WeaponScale { get; } -> float` — The attacker's attribute the hit's weapon category names; 1 without.
+
+## DamageCalculationHandler `upcoming` — A handler of `Combat.OnDamageCalculated`: reads the parts of one hit and may change its `DamageCalculation.Amount` and `DamageCalculation.Crit`.
+- `Invoke(ref DamageCalculation hit) -> void`
+
 ## DamageOptions — Options for `Combat.Damage`.
 - `Aggro { get; init; } -> float` — Threat for enemy AI (the game's own hits use about 1).
 - `AsGameHit { get; init; } -> bool` — Treat the hit like one the engine produced: no synchronous `EntityHurtEvent`; it is held and reported in the next...
@@ -138,6 +185,33 @@ enum: Game, Kiln, Other
 - `Reaction { get; init; } -> HitReaction` — Stagger of the target (none by default).
 - `Silent { get; init; } -> bool` — No HitEvent: health changes, but no reaction, no damage number for clients, no kill credit for this hit (a player...
 - `Source { get; init; } -> EntityId` — The direct source entity (weapon, projectile); default: the attacker.
+
+## DamageType `upcoming` — The game's damage types, in the order of its DamageSetup (and of `DamageVector`).
+enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Stone, Metal, Explosion
+
+## DamageTypes `upcoming` — The `DamageType` values and their names.
+- `static All { get; } -> IReadOnlyList<DamageType>` — Every damage type, in the game's order.
+- `const Count = 13 -> int` — How many damage types the game has (13).
+- `static DisplayNameOf(DamageType type) -> string` — The type's readable name ("Cut", "Fire", "Lightning"); never null: a value outside the enum reads "Damage type n".
+
+## DamageVector `upcoming` — One value per `DamageType`: one stage of a hit's computation in `DamageCalculation`.
+- `DamageVector()` — A vector from 13 values in the game's type order (missing values are 0, extra ones are ignored).
+- `DamageVector(ReadOnlySpan<float> values)` — A vector from 13 values in the game's type order (missing values are 0, extra ones are ignored).
+- `Blunt { get; } -> float` — The value of `DamageType.Blunt`.
+- `Cut { get; } -> float` — The value of `DamageType.Cut`.
+- `Damage { get; } -> float` — The sum of every type but `DamageType.Healing`: what the game subtracts from health.
+- `Explosion { get; } -> float` — The value of `DamageType.Explosion`.
+- `Fire { get; } -> float` — The value of `DamageType.Fire`.
+- `Fog { get; } -> float` — The value of `DamageType.Fog`.
+- `Healing { get; } -> float` — The value of `DamageType.Healing`.
+- `Ice { get; } -> float` — The value of `DamageType.Ice`.
+- `Lightning { get; } -> float` — The value of `DamageType.Lightning`.
+- `Metal { get; } -> float` — The value of `DamageType.Metal`.
+- `Pierce { get; } -> float` — The value of `DamageType.Pierce`.
+- `Poison { get; } -> float` — The value of `DamageType.Poison`.
+- `Stone { get; } -> float` — The value of `DamageType.Stone`.
+- `this[DamageType type] { get; } -> float` — The value of one type (0 for a value outside the enum).
+- `Wood { get; } -> float` — The value of `DamageType.Wood`.
 
 ## EntityDamagedEvent — A hit changed an entity's health (after the fact; observe only).
 - `Amount { get; } -> int` — Health lost (positive) or gained (negative).
@@ -205,6 +279,7 @@ enum: Game, Kiln, Other
 - `Cause { get; } -> HealCause` — What heals the entity: a healing hit, `Combat.Heal`, natural regeneration or an effect that adds health directly.
 
 ## EntityHurtEvent — An entity is about to take damage from a hit (Forge: LivingAttackEvent + LivingHurtEvent + LivingDamageEvent in one).
+- `DamageByType { get; } -> DamageAmounts` `upcoming` — Read-only whole damage points per type, using the engine's post-armour proportions and largest-remainder rounding...
 - `Lethal { get; } -> bool` — The original amount would kill the target (cancel or lower it to keep the target alive).
 
 ## EntityKnockbackEvent — A hit is about to push an entity back or make it stagger (Forge: LivingKnockBackEvent).

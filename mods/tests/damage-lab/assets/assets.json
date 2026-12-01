@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "entries": [
+    { "kind": "resource", "guid": "8335754f-d159-4fa5-9df1-c48da0ee399a", "type": "keen::ImpactProgram", "part": 0, "mode": "new", "file": "hit.bin" },
+    { "kind": "resource", "guid": "de73a0df-6174-4760-8cbe-ad05ab4104d5", "type": "keen::ImpactProgram", "part": 0, "mode": "new", "file": "setattr.bin" }
+  ]
+}

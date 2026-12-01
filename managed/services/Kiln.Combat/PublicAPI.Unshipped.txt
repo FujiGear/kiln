@@ -1,1 +1,90 @@
 #nullable enable
+const Kiln.DamageTypes.Count = 13 -> int
+Kiln.DamageAmounts
+Kiln.DamageAmounts.DamageAmounts() -> void
+Kiln.DamageAmounts.this[Kiln.DamageType type].get -> int
+Kiln.DamageAmounts.Total.get -> int
+Kiln.DamageAmounts.Unattributed.get -> int
+Kiln.DamageCalculation
+Kiln.DamageCalculation.DamageByType.get -> Kiln.DamageAmounts
+Kiln.EntityHurtEvent.DamageByType.get -> Kiln.DamageAmounts
+Kiln.DamageCalculation.Amount.get -> int
+Kiln.DamageCalculation.Amount.set -> void
+Kiln.DamageCalculation.AttackCategoryMask.get -> uint
+Kiln.DamageCalculation.AttackMod.get -> float
+Kiln.DamageCalculation.Attacker.get -> Kiln.EntityId
+Kiln.DamageCalculation.BackstabBonus(Kiln.DamageType type) -> float
+Kiln.DamageCalculation.Base.get -> Kiln.DamageVector
+Kiln.DamageCalculation.Bonus(Kiln.DamageType type) -> float
+Kiln.DamageCalculation.Crit.get -> bool
+Kiln.DamageCalculation.Crit.set -> void
+Kiln.DamageCalculation.CritChance.get -> float
+Kiln.DamageCalculation.CritFactor.get -> float
+Kiln.DamageCalculation.DamageCalculation() -> void
+Kiln.DamageCalculation.Final.get -> Kiln.DamageVector
+Kiln.DamageCalculation.GameAmount.get -> int
+Kiln.DamageCalculation.GameCrit.get -> bool
+Kiln.DamageCalculation.HasPreTarget.get -> bool
+Kiln.DamageCalculation.HasRaw.get -> bool
+Kiln.DamageCalculation.HealthChange.get -> int
+Kiln.DamageCalculation.HealthChange.set -> void
+Kiln.DamageCalculation.Hit.get -> Kiln.DamageVector
+Kiln.DamageCalculation.HitAmount.get -> int
+Kiln.DamageCalculation.ImpactId.get -> uint
+Kiln.DamageCalculation.IsBackstab.get -> bool
+Kiln.DamageCalculation.IsBlocked.get -> bool
+Kiln.DamageCalculation.IsHealing.get -> bool
+Kiln.DamageCalculation.IsPlayerAttacker.get -> bool
+Kiln.DamageCalculation.IsVisceral.get -> bool
+Kiln.DamageCalculation.PreTarget.get -> Kiln.DamageVector
+Kiln.DamageCalculation.ProgramId.get -> uint
+Kiln.DamageCalculation.Raw.get -> Kiln.DamageVector
+Kiln.DamageCalculation.RawAmount.get -> int
+Kiln.DamageCalculation.StatScale.get -> float
+Kiln.DamageCalculation.Susceptible.get -> Kiln.DamageVector
+Kiln.DamageCalculation.Target.get -> Kiln.EntityId
+Kiln.DamageCalculation.TargetFactor(Kiln.DamageType type) -> float
+Kiln.DamageCalculation.TargetImmune.get -> bool
+Kiln.DamageCalculation.WeaponScale.get -> float
+Kiln.DamageCalculationHandler
+Kiln.DamageType
+Kiln.DamageType.Blunt = 2 -> Kiln.DamageType
+Kiln.DamageType.Cut = 0 -> Kiln.DamageType
+Kiln.DamageType.Explosion = 12 -> Kiln.DamageType
+Kiln.DamageType.Fire = 3 -> Kiln.DamageType
+Kiln.DamageType.Fog = 5 -> Kiln.DamageType
+Kiln.DamageType.Healing = 7 -> Kiln.DamageType
+Kiln.DamageType.Ice = 4 -> Kiln.DamageType
+Kiln.DamageType.Lightning = 6 -> Kiln.DamageType
+Kiln.DamageType.Metal = 11 -> Kiln.DamageType
+Kiln.DamageType.Pierce = 1 -> Kiln.DamageType
+Kiln.DamageType.Poison = 8 -> Kiln.DamageType
+Kiln.DamageType.Stone = 10 -> Kiln.DamageType
+Kiln.DamageType.Wood = 9 -> Kiln.DamageType
+Kiln.DamageTypes
+Kiln.DamageVector
+Kiln.DamageVector.Blunt.get -> float
+Kiln.DamageVector.Cut.get -> float
+Kiln.DamageVector.Damage.get -> float
+Kiln.DamageVector.DamageVector() -> void
+Kiln.DamageVector.DamageVector(System.ReadOnlySpan<float> values) -> void
+Kiln.DamageVector.Explosion.get -> float
+Kiln.DamageVector.Fire.get -> float
+Kiln.DamageVector.Fog.get -> float
+Kiln.DamageVector.Healing.get -> float
+Kiln.DamageVector.Ice.get -> float
+Kiln.DamageVector.Lightning.get -> float
+Kiln.DamageVector.Metal.get -> float
+Kiln.DamageVector.Pierce.get -> float
+Kiln.DamageVector.Poison.get -> float
+Kiln.DamageVector.Stone.get -> float
+Kiln.DamageVector.this[Kiln.DamageType type].get -> float
+Kiln.DamageVector.Wood.get -> float
+override Kiln.DamageAmounts.ToString() -> string!
+override Kiln.DamageCalculation.ToString() -> string!
+override Kiln.DamageVector.ToString() -> string!
+static Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler! handler, int priority = 0) -> System.IDisposable!
+static Kiln.DamageCalculation.HealthChangeOf(Kiln.DamageVector values) -> int
+static Kiln.DamageTypes.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.DamageType>!
+static Kiln.DamageTypes.DisplayNameOf(Kiln.DamageType type) -> string!
+virtual Kiln.DamageCalculationHandler.Invoke(ref Kiln.DamageCalculation hit) -> void

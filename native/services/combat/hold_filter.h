@@ -43,6 +43,44 @@ inline uint64_t hit_group(const uint8_t* rec) {
     return (static_cast<uint64_t>(rt ? rt : t) << 32) | imp;
 }
 
+// The conclusion's repeat test (docs/re/combat.md, "The hit pipeline"): a hit with ignoreConsecutive set (the record's
+// byte at `ignore_off`: combat_internal.h HitOffsets::ignore_consecutive) whose impact already hit its target or its root
+// target is skipped by the game. already_hit(impact, entity) is the game's alreadyHit on the ImpactSystem. A zone spell
+// calls applyDamage on each target in it several times a step; only the calls after its timer cleared the impact's hit
+// set are no repeats (its ticks).
+template <class AlreadyHit>
+inline bool consecutive_repeat(const uint8_t* rec, int64_t ignore_off, AlreadyHit&& already_hit) {
+    if (!rec[ignore_off]) return false;
+    uint32_t t = 0, rt = 0, imp = 0;
+    std::memcpy(&t, rec + kHitTarget, 4);
+    std::memcpy(&rt, rec + kHitRootTarget, 4);
+    std::memcpy(&imp, rec + kHitImpact, 4);
+    return already_hit(imp, t) || (rt && already_hit(imp, rt));
+}
+
+// The repeatable hits kiln.combat still holds or is about to put back (one step late): their impact counts as having hit
+// their target (and root target), as it would have in the game's own step. Without it a zone's next call, made while its
+// tick waits for EntityHurtEvent, is no repeat yet; once the held tick lands in the same conclusion it is one, and the
+// game keeps one of the two by size (docs/kiln/services/combat.md "Zone ticks").
+class PendingImpacts {
+public:
+    void add(const uint8_t* rec, int64_t ignore_off) {
+        if (!rec[ignore_off]) return;
+        uint32_t t = 0, rt = 0, imp = 0;
+        std::memcpy(&t, rec + kHitTarget, 4);
+        std::memcpy(&rt, rec + kHitRootTarget, 4);
+        std::memcpy(&imp, rec + kHitImpact, 4);
+        keys_.insert(key(imp, t));
+        if (rt) keys_.insert(key(imp, rt));
+    }
+    bool contains(uint32_t impact, uint32_t entity) const { return keys_.count(key(impact, entity)) != 0; }
+    bool empty() const { return keys_.empty(); }
+
+private:
+    static uint64_t key(uint32_t impact, uint32_t entity) { return (static_cast<uint64_t>(impact) << 32) | entity; }
+    std::unordered_set<uint64_t> keys_;
+};
+
 class HoldFilter {
 public:
     static constexpr uint32_t kMax = 4096;

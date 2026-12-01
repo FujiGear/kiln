@@ -24,6 +24,7 @@ internal static class ServiceNames
         "kiln.client.crosshair",
         "kiln.client.game_input",
         "kiln.combat",
+        "kiln.combat.damage",
         "kiln.combat.hostility",
         "kiln.combat.shelter",
         "kiln.combat.speed",

@@ -67,3 +67,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here
 "$out/shelter-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/shelter_test.cpp" -o "$out/shelter-test-tsan"
 "$out/shelter-test-tsan"
+# kiln.combat.damage (0.2.0-dev.32.9, kiln#174): applyDamage's four sites over a fake frame, the record the dispatcher gets,
+# what it may change (eax, the crit byte) and what is never touched; ASan/UBSan
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/damage_test.cpp" -o "$out/damage-test"
+"$out/damage-test"

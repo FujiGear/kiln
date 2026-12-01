@@ -181,6 +181,7 @@ internal static partial class KilnApis
         "M:Kiln.Combat.GetHealth(Kiln.EntityId)", // Combat.GetHealth(EntityId): via Combat.TryGetHealth(EntityId, out Health)
         "M:Kiln.Combat.Heal(Kiln.EntityId,System.Int32)", // Combat.Heal(EntityId, int): Services.RequireTickThread
         "M:Kiln.Combat.Kill(Kiln.EntityId,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Kill(EntityId, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
+        "M:Kiln.Combat.OnDamageCalculated(Kiln.DamageCalculationHandler,System.Int32)", // Combat.OnDamageCalculated(DamageCalculationHandler, int): Services.RequireTickThread
         "M:Kiln.Combat.SetHealth(Kiln.EntityId,System.Int32)", // Combat.SetHealth(EntityId, int): Services.RequireTickThread
         "M:Kiln.Combat.SetInvulnerable(Kiln.EntityId,System.Boolean)", // Combat.SetInvulnerable(EntityId, bool): Services.RequireTickThread
         "M:Kiln.Combat.Shelter(Kiln.EntityId)", // Combat.Shelter(EntityId): Services.RequireTickThread

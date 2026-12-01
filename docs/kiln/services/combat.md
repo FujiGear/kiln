@@ -14,6 +14,7 @@ killing blow, hit reaction, damage number on clients, kill credit / XP for the a
 | Test mod | `mods/tests/combat-test/` (player-free) |
 | Evidence | `docs/re/combat.md` |
 | Action speed | `kiln.combat.speed` (`kiln_action_speed.h`), `native/services/combat/action_speed.cpp`, `sigdb/symbols/{server,client}.d/combat-speed.json`, `Kiln.ActionSpeed`; evidence `docs/re/action-speed.md` ([below](#action-speed)) |
+| Damage calculation | `kiln.combat.damage` (`kiln_combat_damage.h`), `native/services/combat/damage.cpp` / `damage_core.h`, `sigdb/symbols/server.d/combat-damage.json` (shared with the client), `Combat.OnDamageCalculated`; evidence `docs/re/combat.md` "Damage computation" ([below](#damage-calculation)) |
 | Player against player | `kiln.combat.hostility` (`kiln_combat_hostility.h`), `native/services/combat/hostility.cpp` / `hostility_core.h`, `sigdb/symbols/server.d/combat-pvp.json` (shared with the client), `Kiln.PlayerHostility`; evidence `docs/re/admin-protect.md` ([below](#player-against-player)) |
 
 Fails soft: the service is always published; a part that does not resolve on a build makes its functions return
@@ -660,3 +661,114 @@ else if (!inside) { calm?.Dispose(); calm = null; }          // ends this hold o
   it landed, no tick landed, and the debuff ran out. kiln.abilities logged the attachment at the hold (`attachment 1: native
   0x91f30b26, Before, ...`) and again at the later one after the 30 s let-go. Not seen: a real enemy's area attack aimed at
   someone else, a real lingering pool an enemy left, and a hosted game.
+
+## Damage calculation
+
+Since 0.2.0-dev.32.9 (kiln#174). `Abilities.OnDamage` runs before the game computes a hit (it can scale `AttackMod` or the
+damage config), `EntityHurtEvent` after (one finished number). `Combat.OnDamageCalculated` gives the parts the game's
+damage computation built the hit from, once for every hit that lands, with the final amount and crit flag writable. A
+mod applies its own formula there: change the order of the parts, make them add or multiply, cap them, add new ones.
+
+```csharp
+// every percent bonus multiplies with a crit: crit = hit x crit damage, the target's factors kept
+Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+{
+    if (!hit.GameCrit || hit.IsHealing || hit.IsBlocked || hit.TargetImmune || hit.IsVisceral) return;
+    var total = 0f;
+    foreach (var t in DamageTypes.All)
+        total += (hit.Hit[t] * hit.CritFactor + hit.Base[t] * hit.BackstabBonus(t)) * hit.TargetFactor(t);
+    hit.Amount = (int)MathF.Round(total, MidpointRounding.AwayFromZero);
+});
+```
+
+- **What the game computes** (the Impact native applyDamage, every hit: weapon swings, projectiles, explosions, creature
+  attacks and the ticks of zone spells such as Blizzard), per damage type (`DamageType`, the game's DamageSetup order: Cut,
+  Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Stone, Metal, Explosion), each stage a `DamageVector`:
+
+  | Stage | Value |
+  |---|---|
+  | `Raw` | the call's damage config: the weapon's or spell's power times its type distribution |
+  | `Base` | Raw x `StatScale` (1 + the damage-scale attribute's points x the balancing table's damage per point) x `WeaponScale` (the attacker's attribute the weapon category names) x `AttackMod`: the part a crit multiplies |
+  | `Hit` | Base + every percent bonus, each added as (bonus - 1) x Base: DamageMod (players), the Melee, Ranged or Magic DamageMod of the attack's category and its per-type parts, ToolDamageMod (wood, stone, metal), the skill-shot bonus, DamageModAgainst (melee, ranged or mage enemies, flying, a faction). `HitAmount` is its sum |
+  | `PreTarget` | Hit + (`CritFactor` - 1) x Base when the crit roll landed, + the backstab, sneak or merciless increment |
+  | `Susceptible` | PreTarget x the target's DamageSusceptibility (Physical or Magical, and the type's own) |
+  | `Final` | after the target's armour (a fraction, then armour points per type, not below 0); `GameAmount` is its sum |
+
+  So a hit is Σ over types: raw x StatScale x WeaponScale x AttackMod x (crit + bonus + backstab), with crit 1 or
+  `CritFactor`. What multiplies with the crit: the main stat (`StatScale`), the weapon category's attribute (`WeaponScale`:
+  Warrior's Path, Barbarian's Path, Titan Edge, Wand Mastery) and `AttackMod` (a melee combo's factor: a hammer's x1 /
+  x1.3 / x2, a greatsword's x1 / x1 / x1.5). What is added next to it: the attribute groups the code adds, DamageMod,
+  Melee/Ranged/MagicDamageMod and their per-type parts (Slasher, Brute, Iceman, Arsonist, and Mage Apprentice, which feeds
+  MagicDamageMod although it reads as a weapon bonus), DamageModAgainst, and the backstab (+10 %) or a visceral attack's
+  sneak / merciless bonus (`BackstabBonus(type)`, `IsBackstab`, `IsVisceral`). The split follows the attribute a skill
+  feeds, not its description (cykel-far's runs A-P, confirmed in the code). With added bonuses, a crit is worth less than
+  `CritFactor` times the hit. Sums are `|Healing| - Damage`, rounded
+  half away from zero (`DamageCalculation.HealthChangeOf`). `Bonus(type)` is a type's percent bonuses together
+  ((Hit - Base) / Base), `CritChance` what the roll was compared with, `GameCrit` whether it landed on a type the target
+  does not negate, `TargetFactor(type)` Final / PreTarget for one type (1 when the type had no damage).
+- **Once per hit that lands.** The game computes a hit in applyDamage, pushes it as a pending hit, and its hit conclusion
+  applies the step's pending hits: one per target and impact (the largest), and none that repeats an impact that already
+  hit the target (a zone spell such as Blizzard computes each target in it several times a step; only its ticks, about
+  two a second, land). Kiln reads the parts in applyDamage and calls the handler in the conclusion, for the hit it will
+  apply, before kiln.combat holds hits for `EntityHurtEvent`; the decision goes into every pending hit of that target and
+  impact.
+- **What a handler changes.** `Amount` (positive health points; `HealthChange` is the same value signed as the game counts
+  it: negative for damage) and `Crit` (the hit's critical flag: what clients show as a critical number). Both start at the
+  game's; nothing changed = the game's result byte for byte. `EntityHurtEvent`, `EntityDamagedEvent` and the target's
+  health follow the new values (the game's aggro and ineffective marks stay as it computed them). A target the game makes
+  immune (`TargetImmune`) takes 0 whatever `Amount` says. A hit the target blocked comes with `IsBlocked` and a
+  `GameAmount` of 0 (the vectors still show what it would have done); a handler may give it an amount.
+- **Final per type.** `Final` is the engine's fractional post-susceptibility, post-armour vector, before handlers and
+  before the game's block, immune and visceral-kill overrides. Its signed sum is rounded half away from zero into the
+  ordinary game amount; it does **not** itself sum to a blocked/immune 0, a visceral kill's whole health, or an edited
+  amount. It is never rewritten by a handler. `DamageCalculation.DamageByType` gives the current whole points instead,
+  using Final's proportions. `EntityHurtEvent.DamageByType` carries the same proportions across the one-step hold,
+  including Blizzard ticks, and follows hurt handlers' `Amount` edits and cancellation. Both are read-only
+  `DamageAmounts` (`[DamageType]`, `Total`, `Unattributed`): positive, finite Final entries are scaled to Amount, floored,
+  then the remaining points go to the largest fractional remainders; ties use DamageType order. Thus 129 from equal
+  Cut/Ice proportions is Cut 65 + Ice 64; 130 is 65 + 65. Integer storage makes the sum exact, even above float's exact
+  range. Healing reads as Healing, immune/canceled hits as 0. Unknown proportions (Kiln true damage, a hook unavailable
+  on that build, or a zero engine vector changed to a nonzero amount) go to `Unattributed`, never a guessed weapon ratio.
+  The total includes Unattributed. These are a pending hit's points, not actual health lost after overkill or a later
+  guard/cancellation. Scaling preserves the observed mitigation proportions; it does not re-run flat armour for a larger
+  hypothetical hit. The sample keeps that observed ratio, keeps backstab additive, and leaves block and visceral kills
+  alone. Event-only subscribers enable native capture too, without calling managed code on the conclusion worker.
+
+- **Several mods** chain by priority (highest first, then the order they were added). Each sees what the one before left in
+  `Amount` and `Crit`; the vectors and the `Game*` values stay the game's. A handler that throws is skipped for that hit and
+  logged three times; the chain goes on.
+- **Threads.** The handler runs synchronously on the thread that runs the game's hit conclusion (a worker of the server
+  world's step), before the game applies the step's hits: keep it short, no blocking, no tick-thread API (queue with
+  `Context.Scheduler.Post`). `OnDamageCalculated` itself is called on the tick thread; dispose its handle to stop, or it
+  ends when the mod unloads.
+- **Not seen:** `Combat.Damage` / `Kill` (Kiln's own true damage), falls, drowning, regeneration (no hit), and calls the
+  game stops before computing (player against player off). An `EntityHurtEvent` handler that cancels the hit afterwards
+  has the last word. Server worlds: a dedicated server, or a client that hosts its own game (single player and a hosted
+  co-op world run the server world in the client: the hook works there too, statically qualified on clients 26430625,
+  27054636 and 27063612); on a joined client the handler is kept and never called.
+- **Zone ticks in `EntityHurtEvent`** (fixed with it): until 0.2.0-dev.32.8 only a zone spell's first tick raised an
+  `EntityHurtEvent`; the later ones lowered health unreported. kiln.combat held each pending hit a step and judged the
+  game's repeat rule in the next Pre, then put the hit back; after the zone's timer cleared the impact's hits in between,
+  the conclusion applied it. Repeats are now judged in their own step (left to the game) and a held hit that a Pre finds
+  to be a repeat is dropped as the game would have, so every tick that lands is reported once.
+- **Matching the hit's events.** `ImpactId` and `Target` are the hit's own: the `EntityHurtEvent` of the same hit carries
+  them, with the amount the handlers set. So a mod that wants the base or the crit factor in its hurt handler takes them
+  here; per-type amounts are also available directly as `EntityHurtEvent.DamageByType`.
+- **Capability** `combat.damage_calc` (kiln-combat.dll at its load): off with the reason when the build's applyDamage does
+  not match (sigdb), or with a kiln-combat.dll older than 0.2.0-dev.32.9. kiln.log: `damage: applyDamage sites resolved
+  (frame: ...)` at boot, `damage: links in: ...` with the first handler or hurt-event subscriber (six kiln.hooks mid links inside applyDamage,
+  installed then and never before; with neither subscriber the links stay idle), a dispatcher fault or a call over 0.2 ms (the first few).
+- **C table** `kiln.combat.damage` v1 (`native/core/abi/services/kiln_combat_damage.h`): `set_dispatcher(fn, user)` (tick;
+  one dispatcher, Kiln.Combat's), `event_parts(eventId, out, count)` (tick; available during the combat listener call only), and `status` (`available`, `installed`, `dispatcher`, counters `computed`, `dispatched`,
+  `repeats`, `unmatched`,
+  `amount_changed`, `crit_changed`, `partial`, `faults`, `slow`, and `detail`). The dispatcher gets a `KilnDamageHit` (384
+  bytes) per hit that lands: the six vectors, the scales, crit chance and factor, the game's sums and crit flag, in/out
+  `amount` and `crit`. kiln.combat's conclusion hook calls `land_step` first (the step's fresh pending list).
+- **Per build** (sigdb feature `combat.damage_calc`): applyDamage, its four frame-read sites and two allocation-return handoffs (after the raw sum, after the hit
+  sum, before the target, after the final sum; then `DamageQueued` / `DamageQueuedFallback`), the frame slots they read and the registers (fixed in the patterns: a
+  build that reallocates them turns only this feature off). Qualified statically on servers 27054986 and 26430253 and
+  clients 26430625, 27054636 and 27063612 (`native/services/combat/tests/damage_sigdb_test.py`).
+- **Tests.** Host: `native/services/combat/tests/run.sh` (`damage_test.cpp`: the four sites over a fake frame, what is
+  written back and what never is). Managed: `managed/tests/Kiln.Contract.Tests/DamageCalculationTests.cs` (fake table:
+  parts, the chain, a throwing handler, unload, the joined client, the capability; kiln#174's Blizzard numbers). Lab:
+  `mods/tests/damage-lab` (`/dmg run`, typed by a lab bot; lab servers only). Sample: `mods/samples/CritMultiplies`.

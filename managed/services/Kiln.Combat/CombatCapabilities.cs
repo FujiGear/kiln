@@ -68,6 +68,7 @@ internal static class CombatStartup
         SpeedCaps.Rows.Ensure();
         HostilityCaps.Rows.Ensure();  // player against player (since 0.2.0-dev.31.33): combat.pvp, combat.pvp.masks
         ShelterCaps.Rows.Ensure();    // Combat.Shelter (0.2.0-dev.32.1): combat.shelter, lowered without its table
+        DamageCaps.Rows.Ensure();     // Combat.OnDamageCalculated (0.2.0-dev.32.9): combat.damage_calc, lowered without its table
         try
         {
             ActionSpeedRelay.Start();

@@ -181,11 +181,27 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 /// </remarks>
 public sealed class EntityHurtEvent : PendingHitEvent
 {
-    internal EntityHurtEvent(in CombatNative.Event e) : base(e) => Lethal = e.Lethal != 0;
+    private readonly DamageVector _damageParts;
+
+    internal EntityHurtEvent(in CombatNative.Event e) : this(e, DamageNative.Parts(e.Id)) { }
+
+    internal EntityHurtEvent(in CombatNative.Event e, DamageVector damageParts) : base(e)
+    {
+        Lethal = e.Lethal != 0;
+        _damageParts = damageParts;
+    }
 
     internal EntityHurtEvent(EntityId target, EntityId attacker, EntityId source, int amount, int healthBefore, int healthMax, bool isPlayer)
         : base(target, attacker, source, amount, healthBefore, healthMax, isPlayer) =>
         Lethal = healthBefore > 0 && amount >= healthBefore;
+
+    /// <summary>Read-only whole damage points per type, using the engine's post-armour proportions and
+    /// largest-remainder rounding (<see cref="DamageAmounts"/>). The total equals <see cref="PendingHitEvent.Amount"/>
+    /// after calculation handlers and this event's amount edits; canceled events read 0. Zone ticks included. Unknown
+    /// proportions (Kiln true damage or an unavailable damage-calculation hook) are <see cref="DamageAmounts.Unattributed"/>,
+    /// never guessed from a weapon. This is the pending hit's amount, not health actually lost after overkill or other
+    /// later hit guards. Since 0.2.0-dev.32.9.</summary>
+    public DamageAmounts DamageByType => DamageAmounts.Scale(_damageParts, Canceled ? 0 : Amount);
 
     /// <summary>The original amount would kill the target (cancel or lower it to keep the target alive).</summary>
     public bool Lethal { get; }

@@ -806,6 +806,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.caps | unavailable | `kiln.caps` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.characters | unavailable | `kiln.characters` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.client | unavailable | `kiln.client` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.combat.damage | unavailable | `kiln.combat.damage` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.combat.hostility | unavailable | `kiln.combat.hostility` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.combat.shelter | unavailable | `kiln.combat.shelter` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.combat.speed | unavailable | `kiln.combat.speed` | no fake: the service finds no native table, so its own Available is false and its row says offline |
