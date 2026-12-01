@@ -463,7 +463,7 @@ class Porter:
                 for prior in reversed(insns[max(0, k - 8):k]):
                     if prior['branch'] or prior['m'] in ('call', 'ret', 'jmp'):
                         break
-                    if prior['o'].split(',')[0] in ('rcx', 'ecx', 'cx', 'cl'):
+                    if prior['o'].split(',')[0] in ('rcx', 'ecx', 'cx', 'cl', 'ch'):
                         load = prior
                         break
                 if (load is None or load['m'] != 'mov' or not re.fullmatch(r'rcx, qword ptr \[r\w+ \+ 0x[0-9a-f]+\]', load['o']) or

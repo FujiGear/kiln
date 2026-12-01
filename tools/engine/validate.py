@@ -102,6 +102,9 @@ SCENE_QUERY = ('48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 48 8D 99 {lock:d32}
 # The reflected resource type of the ItemRegistry service a world context creates and keeps (its factory is the one
 # function holding the type's hash; the world context stores the service it returns at contextItemRegistryOffset).
 ITEM_REGISTRY = 'keen::ItemRegistryResource'
+# The client's active-context constructor: its result is kept in mainActiveContextOffset. A client also creates the
+# dedicated-server context (another caller of the ItemRegistry factory); that context's layout does not prove this one.
+CLIENT_CONTEXT = 'E8 {context:rel32} 48 8B 8F {other:d32} 48 89 87 {active:d32}'
 
 
 def fnv1a32(text):
@@ -141,11 +144,23 @@ def calls_to(text, text_va, target):
 
 def rcx_loads_before(text, text_va, call, window=24):
     """The displacement of the nearest `mov rcx, qword ptr [r64 + d32]` that ends at most `window` bytes before a call
-    (None without one): the object the call is given."""
+    (None without one): the object the call is given. Decode the suffix to prove the argument reaches the call without
+    a register clobber or a control-flow boundary; a nearby load alone is not proof."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    md.detail = True
     k = call - text_va
     for j in range(k - 7, max(k - window - 1, -1), -1):
         b = text[j:j + 3]
         if b[0] in (0x48, 0x49) and b[1] == 0x8B and 0x88 <= b[2] <= 0x8F and b[2] != 0x8C:
+            suffix = list(md.disasm(bytes(text[j:k]), text_va + j))
+            if not suffix or suffix[-1].address + suffix[-1].size != call:
+                return None
+            for ins in suffix[1:]:
+                if (any(ins.group(g) for g in (capstone.CS_GRP_JUMP, capstone.CS_GRP_CALL, capstone.CS_GRP_RET,
+                                              capstone.CS_GRP_IRET, capstone.CS_GRP_INT)) or
+                        any(ins.reg_name(r) in ('rcx', 'ecx', 'cx', 'cl', 'ch') for r in ins.regs_access()[1])):
+                    return None
             return struct.unpack_from('<I', text, j + 3)[0]
     return None
 
@@ -207,9 +222,16 @@ def scene_checks(profile, text, text_va, starts):
         at = k + 1
     checks.append((len(factories) == 1, 'the %s factory found once by its type hash 0x%08x (%d)' % (ITEM_REGISTRY, h, len(factories))))
     if len(factories) == 1:
-        stores = sorted({d for d in (rax_stores_after(text, text_va, c) for c in calls_to(text, text_va, next(iter(factories))))
-                         if d is not None})
-        ok = res['contextItemRegistryOffset'] in stores
+        calls = calls_to(text, text_va, next(iter(factories)))
+        if profile['target'] == 'enshrouded.exe':
+            contexts = {v['context'] for _, v in find(text, text_va, CLIENT_CONTEXT)
+                        if v['active'] == res['mainActiveContextOffset'] and v['context'] in starts}
+            checks.append((len(contexts) == 1, "the client's active-context constructor found once by its result's store (%d)" % len(contexts)))
+            # The .pdata start owning the service creation must be that constructor, not a different context's.
+            calls = [c for c in calls if bisect.bisect_right(begins, c) > 0 and
+                     begins[bisect.bisect_right(begins, c) - 1] in contexts] if len(contexts) == 1 else []
+        stores = sorted({d for d in (rax_stores_after(text, text_va, c) for c in calls) if d is not None})
+        ok = stores == [res['contextItemRegistryOffset']]
         checks.append((ok, 'resourceLayout.contextItemRegistryOffset %d = a world context\'s store of the service the factory '
                        'returns (context + %s)' % (res['contextItemRegistryOffset'], stores)))
         if ok:

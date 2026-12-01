@@ -53,7 +53,9 @@ Since client 27054636 it also reads the Scene's fields out of the Scene's ready-
 pointer, count and stride, the entry's 16-byte UUID, its state and the ready state), on a client the Scene the client
 passes to that query (`clientSceneOwnerOffset`), and `resourceLayout.contextItemRegistryOffset` out of the world
 contexts' stores of the ItemRegistry service their factory returns (the one function holding the hash of
-`keen::ItemRegistryResource`). Every exact build passes with 21 (server) or 22 (client) of the 29 fields shown by code.
+`keen::ItemRegistryResource`). On a client only the constructor whose result is stored in `mainActiveContextOffset`
+proves that layout: the client's exe also creates a dedicated-server context with a different ItemRegistry offset.
+Every exact build passes with 21 (server) or 22 (client) of the 29 fields shown by code.
 The rest are listed with what confirms them at run time (`RUNTIME_ONLY`): the generation (no function reads it alone),
 the registry owner offset (every view checks the entity manager's owner word against it), the Scene list's capacity and
 the entry's context (every view resolves them twice), the two bounds, which of the definition's 16-byte fields is the
