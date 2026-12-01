@@ -306,8 +306,53 @@ built with the plugin's `/EHa`: this thread's stack only, read-only/no-access/gu
 crash, protection never lifted). These checks do not verify client rendering.
 
 ## Lab tests
+### Listing a server build for `combat_xp`
+A game build joins `combat_xp`'s build list in `contracts.cpp` only after both checks below pass on it, and the builds
+already listed still pass them. The tools are in `native/plugins/set/tests/lab/`:
+
+1. **Static**: `python3 -I native/plugins/set/tests/lab/combat_xp_static.py <old server exe> <new server exe> [<client exe>]`
+   reads the pattern and anchors from `contracts.cpp` and checks each exe without running it: one match in `.text`, the
+   anchors, a leaf body (no call, no jump out, no memory write), one direct caller and no function pointer taken. It
+   compares the bodies with each rip-relative constant replaced by the bytes it loads and branch targets written
+   relative to the entry, and the call sites the same way. Its last line is the verdict.
+2. **Lab**: a lab-only native plugin calls the game's own function while a Lua mod registers kiln-set's real rules on
+   the catalog target, so field writes, blocking, argument changes and the return-change (after) link run on the actual
+   function through the actual kiln.hooks entry hook and raw link. `native/build.sh kiln-set-labprobe` builds
+   `kiln-set-labprobe.dll` (`xp_probe.cpp`) into `$KILN_OUT/cmake/bin/tests/set-lab/`, outside `bin/plugins`, so
+   `tools/deploy-server.sh` never ships it. With Kiln deployed into a stopped lab, `tests/lab/stage.sh <lab dir> <dll>
+   [--settest]` puts the plugin into `kiln/plugins/`, its marker `kiln/control/set-labprobe.lab` (without it the plugin
+   does nothing) and the Lua mod `setxplab` into `shrouded_engine_tweaks/mods/` (`--settest` adds the conformance mod
+   below). It refuses a plugin whose pattern differs from `contracts.cpp`'s. Start the lab, wait for `setxplab done:` in
+   `kiln/logs/kiln.log`, stop it, then `python3 -I native/plugins/set/tests/lab/check.py <kiln.log> --build <stamp>
+   --rva <entry>` gives the verdict. Never stage it into a player's install or the live server.
+   On a build that is not listed yet, `combat_xp` is off, so the lab runs the kiln-set that lists it (the candidate).
+
+The plugin calls the function on the server's tick thread with buffers of its own, three times per round: **R** a
+resource context (player level 10, victim level 20, xpMod 1, one player: the function computes 350 XP), **Z** a zeroed
+context (the no-resource path: the original returns 0 without reading anything else) and **H** R with the victim on
+the heap (the catalog's `level` field is "on the stack" only, so a field rule must leave it alone). Each result is the
+return value and the victim's level after the call. The rounds, in order:
+
+| Round (setxplab's rule) | R | Z | H |
+|---|---|---|---|
+| No rules | 350 / 20 | 0 / 20 | 350 / 20 |
+| `after = {{add = "$bonus"}}`, bonus 17 | 367 / 20 | 17 / 20 | 367 / 20 |
+| `Hooks.param` bonus 31 | 381 / 20 | 31 / 20 | 381 / 20 |
+| `set = {{arg = 2, field = "level", add = 5}}` | 475 / 25 | 0 / 25 | 350 / 20 |
+| `set = {{arg = 3, mul = 2}}` (xpMod) | 700 / 20 | 0 / 20 | 700 / 20 |
+| `block = 41` | 41 / 20 | 41 / 20 | 41 / 20 |
+| `when = {{arg = 2, field = "level", ge = 21}}`, `block = 7` | 350 / 20 | 0 / 20 | 350 / 20 |
+| All rules removed (the raw link stays, passive) | 350 / 20 | 0 / 20 | 350 / 20 |
+
+setxplab also checks `GetVersion()`, `GetGameBuild()`, `Features()` (`game_build`, `combat_xp` available, `hit` not
+available on a server), `Settings.define` clamping and the read-only `settings.json`, and that kiln.hooks' code state
+of the entry is the exe's own bytes before the first rule and Kiln's detour from then on. This proves the server
+adapter's call, field, block and return mechanics on the actual function, **not** XP awarded to a player.
+
+### Earlier lab
 The disposable headless `d24-set` lab, on server build 1793791038 with the merged current-main sources, reported
-**12 PASS, 0 FAIL** on both its first boot and restart. A small lab-only native companion called the uniquely resolved
+**12 PASS, 0 FAIL** on both its first boot and restart. A small lab-only native companion (not kept; the plugin above
+replaces it) called the uniquely resolved
 `combat_xp` leaf with a zeroed, no-resource context (the original returns zero without gameplay effects). A Lua mod
 registered the actual rules through kiln-set and checked these results through the real kiln.hooks mid/raw chain:
 
