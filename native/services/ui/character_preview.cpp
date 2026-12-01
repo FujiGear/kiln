@@ -173,8 +173,8 @@ bool preview_inputs_install(const KilnApi* api, KilnOwner owner) {
     if (!preview_constant(api, "preview/play.prefix", &layout.prefix) || !preview_constant(api, "preview/play.prefix_mask", &layout.prefix_mask) ||
         !preview_constant(api, "preview/play.selection_mask", &layout.selection_mask) || !preview_constant(api, "preview/play.hair_color", &layout.hair_color) ||
         !preview_constant(api, "preview/play.beard_color", &layout.beard_color) || !preview_constant(api, "preview/play.setup", &layout.setup) ||
-        !preview_constant(api, "preview/play.readable_bytes", &layout.bytes) ||
         !preview_constant(api, "preview/play.prefix_bytes", &prefix_bytes)) return false;
+    layout.bytes = kpreview::layout_end(layout);  // the part of the play data read: this build's offsets decide it
     if (prefix_bytes != kpreview::kPrefixBytes || !kpreview::valid_input_layout(layout)) return site_missing("the UI play-data layout");
     g_cap_sites = true;  // so far: the backend's own names come next (preview_backend_resolve)
     if (!g_preview_predicate_hook && !g_preview_predicate_hook.install(api, owner, site, &hk_preview_predicate, label)) {

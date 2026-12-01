@@ -55,6 +55,20 @@ static void inputs_contract() {
     };
     CHECK(!kpreview::copy_inputs(play.data(), layout.bytes, layout, 2, &inputs, fault));
     CHECK(inputs.sequence == 0 && inputs.prefix.front() == 0 && inputs.prefix.back() == 0);
+    // the readable prefix is the end of the last field read, from the build's own offsets (play data fields +8 on 27054636)
+    CHECK(kpreview::layout_end(layout) == 0x1134);
+    kpreview::InputLayout moved;
+    moved.prefix = 0x8c8; moved.prefix_mask = 0x1134; moved.selection_mask = 0x1138;
+    moved.hair_color = 0x111c; moved.beard_color = 0x1120; moved.setup = 0x1108;
+    moved.bytes = kpreview::layout_end(moved);
+    CHECK(moved.bytes == 0x113c && kpreview::valid_input_layout(moved));
+    std::vector<uint8_t> moved_play(moved.bytes, 0);
+    const uint32_t selection = 0x5678;
+    std::memcpy(moved_play.data() + moved.selection_mask, &selection, sizeof selection);
+    CHECK(kpreview::copy_inputs(moved_play.data(), moved.bytes, moved, 3, &inputs, copy) && inputs.selection_mask == 0x5678);
+    auto far = moved; far.prefix = UINT32_MAX;
+    far.bytes = kpreview::layout_end(far);
+    CHECK(far.bytes == 0 && !kpreview::valid_input_layout(far));
     CHECK(kpreview::force_result(0, 0xfedcba9876543200ull) == 0xfedcba9876543200ull);
     CHECK(kpreview::force_result(0, 0xfedcba9876543201ull) == 0xfedcba9876543201ull);
     CHECK(kpreview::force_result(1, 0xfedcba9876543200ull) == 0xfedcba9876543201ull);
@@ -294,7 +308,7 @@ int main() {
     static unsigned installs = 0, lookups = 0;
     static std::vector<uint8_t> play(0x1134, 0);
     static uint8_t* current_play = play.data();
-    static uint32_t readable_bytes = 0x1134;
+    static uint32_t prefix_bytes = 0x840;
     client.header = {sizeof client, 1};
     client.state = [](KilnClientState* out) -> KilnResult { *out = client_state; return KILN_OK; };
     hooks.header = {sizeof hooks, 2};
@@ -322,7 +336,7 @@ int main() {
         const std::pair<const char*, uint32_t> values[] = {
             {"preview/play.prefix", 0x8c0}, {"preview/play.prefix_mask", 0x112c}, {"preview/play.selection_mask", 0x1130},
             {"preview/play.hair_color", 0x1114}, {"preview/play.beard_color", 0x1118}, {"preview/play.setup", 0x1100},
-            {"preview/play.readable_bytes", readable_bytes}, {"preview/play.prefix_bytes", 0x840}};
+            {"preview/play.prefix_bytes", prefix_bytes}};  // no readable size: the offsets give it (layout_end)
         for (const auto& [key, value] : values) if (std::strcmp(name.ptr, key) == 0) { *out = value; return KILN_OK; }
         return KILN_ERR_NOT_FOUND;
     };
@@ -366,10 +380,10 @@ int main() {
 
     // No rendering backend: the ONLY installed hook is the producer-local result at +0x97, never the predicate.
     feature_enabled = true;
-    readable_bytes = 1;
+    prefix_bytes = 0x841;
     kui::preview_ready(&host, 99);
     CHECK(installs == 0); // a qualified feature without a safe layout still cannot install
-    readable_bytes = 0x1134;
+    prefix_bytes = 0x840;
     kui::preview_ready(&host, 99);
     CHECK(installs == 1 && installed_site == 0x140388ef7ull && installed_site != 0x1412219f0ull);
     CHECK(mid_callback && mid_user);
