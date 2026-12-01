@@ -86,31 +86,44 @@ pub fn mask(s: &str) -> String {
 /// What the build record says is off on purpose.
 #[derive(Debug, Clone, Default)]
 pub struct Explanations {
-    /// `holds: [{feature, reason} | {capability, reason}]` (lane gc-holds), as (name, reason)
+    /// `holds: [{feature, reason} | {capability, reason}]` (sigport.md "Holds"), as (name, reason as the core shows it)
     pub holds: Vec<(String, String)>,
-    /// features the record has off (`false`, or the words off / held)
+    /// features the record has `false`
     pub off: Vec<String>,
 }
 
+/// kiln.caps' name rule (caps.cpp name_ok, gates.cpp capability_name): 1 to 96 bytes of `[A-Za-z0-9._/-]`. The core
+/// ignores a hold of any other name, so it explains nothing either.
+fn cap_name(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 96 && n.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'/' | b'-'))
+}
+
+/// The core's reason for a hold that gives none (native/core/src/config.cpp build_holds).
+const NO_REASON: &str = "Kiln keeps it off on this game build (its build record gives no reason)";
+
 impl Explanations {
-    /// From a build record; anything missing or of another shape is simply no explanation.
+    /// From a build record; anything missing or of another shape is simply no explanation. Never looser than the core
+    /// (config.cpp build_holds): a name it would ignore explains nothing, and the shapes it takes with a warning (a bare
+    /// string, an entry with both keys) explain nothing here, so the gate stays red until the record is written right.
     pub fn from_record(record: &Value) -> Self {
         let mut e = Explanations::default();
         for h in record.get("holds").and_then(Value::as_array).into_iter().flatten() {
-            // {feature, reason} names a sigdb feature, {capability, reason} a capability row (gc-holds' format: exactly
-            // one of the two); matched alike. Any other shape explains nothing.
+            // {feature, reason} names a sigdb feature, {capability, reason} a capability row (exactly one of the two);
+            // matched alike. Any other shape explains nothing.
             let (f, c) = (h.get("feature").and_then(Value::as_str), h.get("capability").and_then(Value::as_str));
             let f = match (f, c) {
                 (Some(f), None) | (None, Some(f)) => f,
                 _ => continue,
             };
-            let why = h.get("reason").and_then(Value::as_str).unwrap_or("");
-            if !f.trim().is_empty() {
-                e.holds.push((f.trim().to_string(), why.trim().to_string()));
+            if !cap_name(f) {
+                continue;
             }
+            // as the core shows it: the reason as written, or its default when there is none
+            let why = h.get("reason").and_then(Value::as_str).filter(|r| !r.trim().is_empty()).unwrap_or(NO_REASON);
+            e.holds.push((f.to_string(), why.to_string()));
         }
         for (f, v) in record.get("features").and_then(Value::as_object).into_iter().flatten() {
-            if v == &Value::Bool(false) || matches!(v.as_str(), Some("off" | "held")) {
+            if v == &Value::Bool(false) && cap_name(f) {
                 e.off.push(f.clone());
             }
         }
@@ -125,7 +138,7 @@ impl Explanations {
     pub fn explain(&self, name: &str, text: &str) -> Option<String> {
         for (f, why) in &self.holds {
             if f == name || needs(text, f) || text.contains(&format!("{HELD_TEXT}{why}{HELD_TAIL}")) {
-                return Some(if why.is_empty() { format!("held in the build record ({f})") } else { format!("held in the build record ({f}: {why})") });
+                return Some(format!("held in the build record ({f}: {why})"));
             }
         }
         for f in &self.off {
@@ -522,16 +535,23 @@ mod tests {
 
     #[test]
     fn the_record_is_read_defensively() {
+        // names the core ignores (caps' name rule: no blank, no space, at most 96 bytes) explain nothing either
         for r in [json!(null), json!({}), json!({"holds": null}), json!({"holds": "x"}), json!({"holds": [1, "x.y", {"reason": "r"}, {"feature": ""}, {"feature": 3}, {"feature": "a", "capability": "b"}]}),
-                  json!({"features": []}), json!({"features": {"x": true, "y": "static"}})] {
+                  json!({"holds": [{"feature": " items.gear", "reason": "r"}, {"capability": "a b"}, {"feature": "x".repeat(97)}]}),
+                  json!({"features": []}), json!({"features": {"x": true, "y": "static", "z": "off", "w": "held", "": false, "a b": false}})] {
             let e = Explanations::from_record(&r);
             assert!(e.holds.is_empty() && e.off.is_empty(), "{r}: {e:?}");
         }
-        let e = Explanations::from_record(&json!({"holds": [{"feature": "tools.actions"}, {"feature": "gems.craft"}, {"capability": "gate.ai_target", "reason": "r"}],
+        let e = Explanations::from_record(&json!({"holds": [{"feature": "tools.actions"}, {"feature": "gems.craft", "reason": "  "}, {"capability": "gate.ai_target", "reason": "r "}],
                                                   "features": {"a.b": false, "c": "off"}}));
-        assert_eq!(e.holds, vec![("tools.actions".to_string(), String::new()), ("gems.craft".to_string(), String::new()),
-                                 ("gate.ai_target".to_string(), "r".to_string())]);
-        assert_eq!(e.off, vec!["a.b".to_string(), "c".to_string()]);
+        // the reason as the core shows it: as written, or the core's default when there is none
+        assert_eq!(e.holds, vec![("tools.actions".to_string(), NO_REASON.to_string()), ("gems.craft".to_string(), NO_REASON.to_string()),
+                                 ("gate.ai_target".to_string(), "r ".to_string())]);
+        assert_eq!(e.off, vec!["a.b".to_string()]);
+        assert!(e.explain("y", &format!("needs q: game test pending: {NO_REASON} (held on this game build)")).is_some());
+        assert!(e.explain("y", "game test pending: r (held on this game build)").is_none(), "the reason as written, 'r '");
+        // nothing explains a log OFF part without a name, whatever the record has
+        assert!(Explanations::from_record(&json!({"features": {"": false}})).explain("", "level guard OFF").is_none());
         assert!(e.explain("tools.actions", "").is_some() && e.explain("a.b", "").is_some(), "the row itself");
         assert!(e.explain("tools.actions.add", "").is_none() && e.explain("a.b/c", "").is_none(), "the core holds exact names, no children");
         assert!(e.explain("gems.sources", "needs gems.craft: symbol @gems/GemAction.calls").is_some(), "a row that needs it");
