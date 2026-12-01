@@ -176,6 +176,63 @@ public sealed class VillagerCombatTests
             VillagerCombatCaps.Decide(VillagerCombatCaps.Checks("kiln.combat.villagers is not loaded", false, VillagerHolds.SkipWorker, active, 1)).Reason);
     }
 
+    [Fact]
+    public void Concurrent_combat_reports_write_changes_in_the_order_they_are_remembered()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var newerStarted = new ManualResetEventSlim();
+        var cancellation = TestContext.Current.CancellationToken;
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var log = new VillagerCombatLog((_, text) =>
+        {
+            if (text.StartsWith("villagers.combat: on ", StringComparison.Ordinal))
+            {
+                entered.Set();
+                release.Wait(5000, cancellation);
+            }
+            lines.Enqueue(text);
+        });
+        var active = (VillagerBrainsNative.Active, "active");
+        var on = VillagerCombatCaps.Checks("", true, VillagerHolds.SkipWorker, active, 1);
+        var off = VillagerCombatCaps.Checks("", true, 0, active, 1);
+        int Tell(VillagerCombatCaps.Check[] checks)
+        {
+            var (state, reason, text) = VillagerCombatCaps.Decide(checks);
+            return log.Tell(checks, state, reason, text, "dedicated server");
+        }
+        var older = new Thread(() => Tell(on));
+        var newer = new Thread(() =>
+        {
+            newerStarted.Set();
+            Tell(off);
+        });
+        older.Start();
+        try
+        {
+            Assert.True(entered.Wait(5000, cancellation));
+            newer.Start();
+            Assert.True(newerStarted.Wait(5000, cancellation));
+            // A blocked backend write must not let a later report overtake it. With the race, the newer report finishes
+            // here, then the older "on" is written last, and another identical "off" poll cannot correct kiln.log.
+            newer.Join(250);
+        }
+        finally
+        {
+            release.Set();
+            older.Join(5000);
+            if (newer.ThreadState != ThreadState.Unstarted) newer.Join(5000);
+        }
+        Assert.False(older.IsAlive);
+        Assert.False(newer.IsAlive);
+        Assert.Equal(0, Tell(off));  // the repeated state stays silent
+        Parallel.For(0, 256, _ => Tell(off));  // so do concurrent polls of the same state
+        var written = lines.ToArray();
+        Assert.Equal(3, written.Length);
+        Assert.StartsWith("villagers.combat: on ", written[0]);
+        Assert.StartsWith("villagers.combat: off ", written[^1]);
+    }
+
     private sealed class FakePort : VillagerDowning.IPort
     {
         public bool Armed { get; set; } = true;

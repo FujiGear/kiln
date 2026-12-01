@@ -361,9 +361,10 @@ internal sealed class VillagerCombatLog(Action<LogLevel, string> write)
                 : $"villagers.combat: off ({side}; {reason} at the {at}): {text}";
             if (!Said("", verdict))
                 lines.Add((state != CapabilityState.Available && bodies ? LogLevel.Warn : LogLevel.Info, verdict));
+            // Keep emission in the cache's order: a slower report must not write an old verdict after a newer one.
+            foreach (var (level, line) in lines) write(level, line);
+            return lines.Count;
         }
-        foreach (var (level, line) in lines) write(level, line);
-        return lines.Count;
     }
 
     // True when this line is the one last said for the key, else it becomes that line
