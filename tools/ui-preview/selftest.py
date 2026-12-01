@@ -190,7 +190,10 @@ def main():
                ni=("panel", "list", "sparse"), state="not implemented", contains=("NOTHING GATED", "NOT GATED"))
         expect("not implemented, --require its owner", over_regions(plate, {"panel"}, flat), 1, {"panel": "not implemented"},
                ni=("panel",), state="partial", extra=("--require", "T1"), contains=("NOT GATED",))
-        expect("--require an owner no region has", plate, 1, ok3, extra=("--require", "T9"))
+        expect("--require an owner no region of these plates has requires nothing", plate, 0, ok3, extra=("--require", "T9"),
+               contains=("no region of these plates has this owner",))
+        expect("--require several owners, one of them on no plate here", over_regions(plate, {"panel"}, flat), 1,
+               {"panel": "not implemented"}, ni=("panel",), state="partial", extra=("--require", "T1,T9"))
         expect("--require an owner, all implemented", plate, 0, ok3, extra=("--require", "T1,T2"))
         # "accept": a decided difference is ACCEPTED (scored, the reason shown, counted apart), never a pass or a failure
         why = "the sheet pads its sample box"

@@ -16,7 +16,8 @@ Two scores per region (plates.json says which rectangles, and the limits):
   (the plate shifted 3 px keeps 0.8-0.9, softer anti-aliasing 0.93, the text gone with the frames kept 0.25-0.65).
 A region is judged against its limits only when its scene drew it with existing code; a region the scene marked "not
 implemented" is reported with its scores as a baseline and never fails, but the report says how many regions were not
-gated, and --require OWNER makes a region of that owner that is not implemented a failure. A region plates.json marks
+gated, and --require OWNER makes a region of that owner that is not implemented a failure (on the plates being run; a
+plate without a region of that owner requires nothing of it). A region plates.json marks
 "accept": "<reason>" (a known, decided difference from the plate) is reported as ACCEPTED with its scores and the reason:
 never a pass, never a failure, counted on its own in the result line; --require counts it as implemented.
 "accept_placeholders": "<reason>" does the same only in a run with the placeholders (no game data): a difference the
@@ -433,11 +434,14 @@ def main():
     results = [compare_plate(cfg, p, a.renders, plates_dir, a.renders, a.run_id) for p in plates]
     failing = [f"{r['id']}:{x['name']}" for r in results for x in r["regions"] if x["verdict"] == "FAIL"]
     failing += [f"{r['id']}:{'scene failed' if r['state'] == 'failed' else r['state']}" for r in results if r["state"] not in DRAWN]
+    # --require OWNER: every region OF that owner on the plates being run is implemented (judged) or accepted; plates without
+    # one of its regions have nothing to require (one run over all plates passes every lane's owner)
     required = {o.strip() for o in ",".join(a.require).split(",") if o.strip()}
+    unowned = []
     for owner in sorted(required):
         mine = [(r["id"], x) for r in results for x in r["regions"] if x["owner"] == owner]
         if not any(reg.get("owner") == owner for p in plates for reg in p["regions"]):
-            failing.append(f"--require {owner}: no region of these plates has this owner")
+            unowned.append(owner)
         failing += [f"{pid}:{x['name']} not implemented (--require {owner})" for pid, x in mine if x["verdict"] == "not implemented"]
     report(results, a.renders, failing)
     for r in results:
@@ -448,6 +452,8 @@ def main():
     no_widgets = [r["id"] for r in results if r.get("widgets") is False]
     if no_widgets:
         print(f"kiln.ui.widgets NOT LINKED (widgets: false) on {', '.join(no_widgets)}: its regions are n/i")
+    if unowned:
+        print(f"--require {', '.join(unowned)}: no region of these plates has this owner (nothing required of it here)")
     print(f"report: {os.path.join(a.renders, 'report.md')}")
     print("visual gate: " + summary(results, failing))
     return 1 if failing and not a.report_only else 0
