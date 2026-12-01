@@ -82,7 +82,10 @@ public sealed class OneHandedSpeed : Mod
 Heavy Hitter and Swift Blades are not speed multipliers in the game. The weapons' own combo data has an earlier hand-over
 to the next swing for each of them (the swing and its hit keep their time), so a mod that copies one with `ActionSpeed`
 gets close, not equal: on a greatsword, `ActionSpeed` 1.10 makes a three-swing combo 2.783 s where Heavy Hitter makes it
-2.733 s (1.12 gives 2.733 s); on a one-handed sword 1.15 and Swift Blades both give 1.667 s. Details:
+2.733 s (1.12 gives 2.733 s); on a one-handed sword 1.15 and Swift Blades both give 1.667 s.
+`ActionSpeed.GameComboSpeedOf(player, weapon).Factor` reads what the player's own nodes do to that weapon's combo in the
+game's data (1.1098 for Heavy Hitter on a greatsword, 1 without a speed node), so a mod can leave its copy off where the
+player has the original. Details:
 [../services/combat.md](../services/combat.md#the-games-own-speed-skills-heavy-hitter-swift-blades).
 
 ## What happens in the game

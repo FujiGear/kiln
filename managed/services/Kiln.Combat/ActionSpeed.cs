@@ -191,6 +191,28 @@ public static class ActionSpeed
     [AnyThread]
     public static double GetEffective(EntityId player, ActionKind kind, WeaponCategory category) => ActionSpeedState.Get(player, kind, category);
 
+    // ---- the game's own combo speed (since 0.2.0-dev.32.9, kiln#172) ----
+
+    /// <summary>How much the player's unlocked skill nodes speed up <paramref name="weapon"/>'s light-attack combo in the
+    /// game's own data (Heavy Hitter on a greatsword: 1.1098), or null when the item has no light-attack combo or the read is
+    /// not available here (<see cref="ActionSpeedStatus.Reason"/>). A mod that copies a game speed skill can show the
+    /// game's number and skip its own multiplier where the player has the original node. Server or host, tick thread.</summary>
+    /// <remarks>Since Kiln 0.2.0-dev.32.9. The game's speed skills are earlier combo hand-overs in the weapon's sequences, not
+    /// a factor: this follows the combo as the game plays it with the attack held (docs/kiln/services/combat.md, "The game's
+    /// own speed skills").</remarks>
+    /// <param name="player">The player (its unlocked nodes: <c>Progression.UnlockedNodes</c>).</param>
+    /// <param name="weapon">The weapon.</param>
+    [TickThreadOnly]
+    public static GameComboSpeed? GameComboSpeedOf(EntityId player, ItemId weapon) => ActionSpeedCombo.Of(player, weapon);
+
+    /// <summary>The same for any set of skill nodes (skill node ids, unlocked or not): what those nodes would do to the
+    /// weapon's combo. Tick thread.</summary>
+    /// <param name="weapon">The weapon.</param>
+    /// <param name="skillNodes">Skill node ids taken as unlocked; none: the default combo (factor 1).</param>
+    [TickThreadOnly]
+    public static GameComboSpeed? GameComboSpeedWith(ItemId weapon, IEnumerable<uint> skillNodes) =>
+        ActionSpeedCombo.With(weapon, skillNodes);
+
     /// <summary>An effective value changed (any side).</summary>
     /// <remarks>Raised on the thread that changed it: the server's tick thread, or a joined client's main thread when the
     /// server's rates arrive. A handler goes when its mod unloads.</remarks>

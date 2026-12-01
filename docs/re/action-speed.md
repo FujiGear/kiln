@@ -127,6 +127,14 @@ game's data; there is no rounding difference in Kiln and no phase the clock miss
   to the step (`speed_test` `combo_timing`). The one-handed match is a coincidence of totals.
 - **So:** a uniform multiplier cannot equal a node link by link. On the greatsword chain 1.12 gives Heavy Hitter's 164
   steps; on the one-handed chain 1.15 gives Swift Blades' 100. Not verified in a game beyond cykel-far's runs.
+- **Kiln's read of it** (since 0.2.0-dev.32.9, `combo_core.h`, `combo_speed`): the item's opener is its first
+  `ItemInfo.sequences` entry triggered by Primary with no requirement and no skill gate; each link's events are read from
+  the ActorSequenceResource (sub-sequence 0, `BlobArray<BlobVariant<SequenceEvent>>`, a variant `{u32 type hash, s32
+  offset from the offset field, u32 size}`), the SetActionOportunity variants picked by the type's hash; the selection
+  above with the input held; the chain ends when a sequence repeats. Factor = the default time per attack over the
+  player's. On the real data: greatsword + Heavy Hitter 3.032 / 2.732 s = 1.1098, one-handed sword + Swift Blades 1.900 /
+  1.660 s = 1.1446 (`speed_test` `combo_read`, the bytes extracted with tools/kfc). The greatsword's opportunities are the
+  same in server 26430253's data. **[data] [dis]**
 
 ## Weapon classes (since 0.2.0-dev.32.9; static + data, server 27054986 and 26430253 / client 26430625 reflection)
 

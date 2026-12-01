@@ -335,6 +335,16 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionWeaponClass, category) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionWeaponClass, items) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionWeaponClass, name) == 12);
+    assert!(core::mem::size_of::<crate::services::kiln_action_speed::KilnActionComboSpeed>() == 72);
+    assert!(core::mem::align_of::<crate::services::kiln_action_speed::KilnActionComboSpeed>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, links) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, default_links) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, skill_count) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, default_ns) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, chain_ns) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, factor) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionComboSpeed, skills) == 40);
     assert!(core::mem::size_of::<crate::services::kiln_action_speed::KilnActionClassRate>() == 12);
     assert!(core::mem::align_of::<crate::services::kiln_action_speed::KilnActionClassRate>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionClassRate, entity) == 0);
@@ -357,7 +367,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedStatus, bow_scaled) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedStatus, unmarked) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedStatus, detail) == 72);
-    assert!(core::mem::size_of::<crate::services::kiln_action_speed::KilnActionSpeedApi>() == 64);
+    assert!(core::mem::size_of::<crate::services::kiln_action_speed::KilnActionSpeedApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_action_speed::KilnActionSpeedApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedApi, set_rates) == 8);
@@ -367,6 +377,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedApi, set_class_rates) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedApi, weapon_classes) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedApi, set_weapon_classes) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_action_speed::KilnActionSpeedApi, combo_speed) == 64);
     assert!(core::mem::size_of::<crate::services::kiln_assets::KilnAssetKey>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_assets::KilnAssetKey>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_assets::KilnAssetKey, guid) == 0);

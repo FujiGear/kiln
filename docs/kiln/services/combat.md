@@ -341,7 +341,7 @@ multipliers for melee, bow and tool actions. Players see nothing new until a mod
 
 | Layer | What |
 |---|---|
-| C table | `kiln.combat.speed` v1 (`native/core/abi/services/kiln_action_speed.h`): `set_rates` (the whole effective table), `status`, `item_kinds`, `set_item_kinds`; since 0.2.0-dev.32.9 (appended) `set_class_rates`, `weapon_classes`, `set_weapon_classes` |
+| C table | `kiln.combat.speed` v1 (`native/core/abi/services/kiln_action_speed.h`): `set_rates` (the whole effective table), `status`, `item_kinds`, `set_item_kinds`; since 0.2.0-dev.32.9 (appended) `set_class_rates`, `weapon_classes`, `set_weapon_classes`, `combo_speed` |
 | Native | `native/services/combat/action_speed.cpp` (links, wraps, items), `speed_core.h` (the logic, host-tested by `tests/speed_test.cpp`) and the melee sampler's `sampler_core.h` / `sampler_bind.h` / `sampler_seh.cpp` (host-tested by `tests/sampler_test.cpp`, ASan/UBSan and TSan), in kiln-combat.dll |
 | Symbols | `sigdb/symbols/server.d/combat-speed.json`, `client.d/combat-speed.json` (features `combat.action_speed`, `combat.action_speed.client`, `combat.bow_timing`, `combat.melee_sampling`); checks `tools/sigport/tests/test_combat_speed.py` |
 | Managed | `Kiln.ActionSpeed` in Kiln.Combat (`ActionSpeed.cs`, `ActionSpeedState.cs`, `ActionSpeedRelay.cs`, `ActionSpeedCaps.cs`; since 0.2.0-dev.32.9 `WeaponCategory.cs`, `ActionSpeedClasses.cs`); tests `managed/tests/Kiln.Contract.Tests/ActionSpeedTests.cs` |
@@ -409,6 +409,23 @@ default one wins. The swing itself and its hit stay at the game's time; `ActionS
 "+10%" / "+15%" is its tooltip value. Measured and reproduced to the step (60 steps a second): greatsword combo 3.033 s,
 Heavy Hitter 2.733 s, `ActionSpeed` 1.10 2.783 s, 1.12 2.733 s; one-handed 1.900 s, Swift Blades and 1.15 both 1.667 s.
 Evidence: [../../re/action-speed.md](../../re/action-speed.md) ("Skill speed nodes and the greatsword gap").
+
+**Reading it (since 0.2.0-dev.32.9):** `ActionSpeed.GameComboSpeedOf(player, weapon)` follows the weapon's light-attack
+combo in the game's own data, once without any skill node and once with the player's unlocked ones, the way the game
+plays it with the attack held (the first registered opportunity wins), and answers a `GameComboSpeed`: `Factor` (the
+default time per attack over the player's: Heavy Hitter on a greatsword 1.1098, Swift Blades on a one-handed sword 1.1446,
+1 when no node of the player's changes it), the swings (`Links`, `DefaultLinks`), the combo times (`DefaultCombo`,
+`Combo`) and the nodes whose hand-overs it took (`SkillNodes`, `SkillNames`). `GameComboSpeedWith(weapon, nodes)` asks the
+same for any node ids. Null when the item has no light-attack combo (tools, bows) or the read is not available here.
+Server or host, tick thread. A mod that copies a game skill can show the game's number and leave its own multiplier off
+where the player has the original node:
+```csharp
+var game = ActionSpeed.GameComboSpeedOf(player, weapon);
+if (game is { Factor: > 1.0 }) ActionSpeed.Clear(player, ActionKind.Melee);   // the game's own node already speeds it up
+else ActionSpeed.Set(player, ActionKind.Melee, 1.12);
+```
+Native: `combo_speed(item, nodes, count, KilnActionComboSpeed*)` in `kiln.combat.speed` (appended); every offset, size and
+number from kiln.types by name, the resources through kiln.assets (`combo_core.h`, host-tested on the real data).
 
 ### What Kiln scales
 For a classified action of a player, together:

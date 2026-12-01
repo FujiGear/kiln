@@ -43,6 +43,7 @@
 #include "kiln_hook.hpp"
 #include "sampler_bind.h"
 #include "speed_core.h"
+#include "combo_core.h"
 #include "weapon_class.h"
 #include "services/kiln_action_speed.h"
 #include "services/kiln_assets.h"
@@ -422,6 +423,7 @@ void log_census(uint64_t step) {
 
 // ---- weapon classes: the game's data (kiln.assets resources, kiln.types layouts and names) ----
 namespace wclass = kc::wclass;
+namespace combo = kc::combo;
 bool field_path(const char* type, const char* path, int64_t* out);  // below: the routes' reflection walk
 
 bool type_of(const char* name, KilnTypeInfo* out) {
@@ -441,12 +443,9 @@ std::vector<KilnAssetKey> keys_of(uint32_t type) {
     return keys;
 }
 
-// A resource's bytes: the zero-copy view where kiln.assets has it, else a copy into `buf`.
+// A resource's bytes, copied into `buf` (kiln.assets' resource_read: a resource the game moved or dropped meanwhile is
+// not found instead of a fault).
 bool bytes_of(const KilnAssetKey& key, std::vector<uint8_t>& buf, const uint8_t** data, size_t* len) {
-    if (g_assets->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && g_assets->resource_data) {
-        const void* p = nullptr;
-        if (g_assets->resource_data(&key, &p, len) == KILN_OK && p) return *data = static_cast<const uint8_t*>(p), true;
-    }
     size_t need = 0;
     g_assets->resource_read(&key, nullptr, 0, &need);
     if (!need || need > (8u << 20)) return false;
@@ -454,6 +453,124 @@ bool bytes_of(const KilnAssetKey& key, std::vector<uint8_t>& buf, const uint8_t*
     if (g_assets->resource_read(&key, buf.data(), buf.size(), &need) != KILN_OK || need != buf.size()) return false;
     *data = buf.data(), *len = buf.size();
     return true;
+}
+
+// ---- the game's own combo speed (combo_core.h): item GUIDs, layouts from kiln.types ----
+std::mutex g_combo_mu;
+std::unordered_map<uint32_t, KilnAssetKey> g_item_keys;  // item id -> its ItemInfo key (filled by the class scan, or lazily)
+bool g_item_keys_full = false;
+
+void remember_item(const KilnAssetKey& k) {
+    std::lock_guard lock(g_combo_mu);
+    g_item_keys[wclass::fnv1a(k.guid, 16)] = k;
+}
+
+struct ComboLayouts {
+    bool ok = false;
+    std::string why;
+    combo::ItemLayout item;
+    combo::SeqLayout seq;
+    uint32_t item_type = 0, seq_type = 0;
+    uint16_t primary = 0;
+};
+
+bool enum_value(const char* type, const char* name, int64_t* out) {
+    const KilnType* t = g_types && g_types->type_by_name ? g_types->type_by_name(KilnStr{type, std::strlen(type)}) : nullptr;
+    KilnTypeInfo info{};
+    if (!t || !type_of(type, &info) || info.kind != KILN_TYPE_ENUM) return false;
+    for (uint32_t i = 0; i < info.field_count; ++i) {
+        KilnStr n{};
+        int64_t v = 0;
+        if (g_types->type_enum(t, i, &n, &v) == KILN_OK && std::string_view(n.ptr, n.len) == name) return *out = v, true;
+    }
+    return false;
+}
+
+// Every offset, size, hash and number the read needs, by name from the game's reflection (once).
+const ComboLayouts& combo_layouts() {
+    static ComboLayouts L;
+    static bool tried = false;
+    std::lock_guard lock(g_combo_mu);
+    if (tried) return L;
+    tried = true;
+    if (!g_types || !g_types->type_enum) return L.why = "kiln.types is not available", L;
+    if (!g_assets || !g_assets->resource_read) return L.why = "kiln.assets is not available", L;
+    KilnTypeInfo item{}, iseq{}, sres{}, ssub{}, opp{};
+    int64_t v[16];
+    int64_t primary = -1;
+    const char* IS = "keen::ItemSequence";
+    const char* SO = "keen::actor::SetActionOportunity";
+    const bool found =
+        type_of("keen::ItemInfo", &item) && type_of(IS, &iseq) && type_of("keen::actor::ActorSequenceResource", &sres) &&
+        type_of("keen::actor::ActorSubSequenceResource", &ssub) && type_of(SO, &opp) &&
+        field_path("keen::ItemInfo", "sequences", &v[0]) && field_path(IS, "sequence", &v[1]) && field_path(IS, "triggeredBy", &v[2]) &&
+        field_path(IS, "requirements", &v[3]) && field_path(IS, "requiredSkill", &v[4]) && field_path(IS, "forbiddenSkill", &v[5]) &&
+        field_path("keen::actor::ActorSequenceResource", "subSequences", &v[6]) &&
+        field_path("keen::actor::ActorSubSequenceResource", "events", &v[7]) && field_path(SO, "time", &v[8]) &&
+        field_path(SO, "triggeredBy", &v[9]) && field_path(SO, "requiredSkill", &v[10]) && field_path(SO, "forbiddenSkill", &v[11]) &&
+        field_path(SO, "followUpTime", &v[12]) && field_path(SO, "override", &v[13]) && field_path(SO, "followUp", &v[14]) &&
+        enum_value("keen::actor::ActionSequenceTrigger", "Primary", &primary);
+    if (!found) return L.why = "the game's reflection has no item sequences or combo opportunities in this shape", L;
+    for (int i = 0; i < 15; ++i)
+        if (v[i] < 0 || v[i] > 0x10000) return L.why = "a reflected offset is out of range", L;
+    if (primary < 0 || primary > 0xFFFF) return L.why = "ActionSequenceTrigger.Primary is out of range", L;
+    auto u = [&](int i) { return static_cast<uint32_t>(v[i]); };
+    L.item = combo::ItemLayout{u(0), iseq.type_size, u(1), u(2), u(3), u(4), u(5)};
+    L.seq.subs = u(6), L.seq.sub_elem = ssub.type_size, L.seq.events = u(7), L.seq.event_type = opp.hash, L.seq.event_size = opp.type_size;
+    L.seq.time = u(8), L.seq.trigger = u(9), L.seq.required = u(10), L.seq.forbidden = u(11), L.seq.follow_time = u(12);
+    L.seq.override_ = u(13), L.seq.follow_up = u(14);
+    L.item_type = item.hash, L.seq_type = sres.hash, L.primary = static_cast<uint16_t>(primary);
+    L.ok = true;
+    return L;
+}
+
+bool item_key(uint32_t item, KilnAssetKey* out, uint32_t item_type) {
+    {
+        std::lock_guard lock(g_combo_mu);
+        if (auto it = g_item_keys.find(item); it != g_item_keys.end()) return *out = it->second, true;
+        if (g_item_keys_full) return false;
+    }
+    for (const KilnAssetKey& k : keys_of(item_type))
+        if (k.part == 0) remember_item(k);
+    std::lock_guard lock(g_combo_mu);
+    g_item_keys_full = true;
+    if (auto it = g_item_keys.find(item); it != g_item_keys.end()) return *out = it->second, true;
+    return false;
+}
+
+KilnResult KILN_CALL t_combo_speed(uint32_t item, const uint32_t* nodes, uint32_t count, KilnActionComboSpeed* out) {
+    if (!out || out->size < sizeof(KilnActionComboSpeed) || (count && !nodes) || count > 1024) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t), 0, sizeof *out - sizeof(uint32_t));
+    const ComboLayouts& L = combo_layouts();
+    if (!L.ok) return KILN_ERR_UNAVAILABLE;
+    KilnAssetKey key{};
+    if (!item_key(item, &key, L.item_type)) return KILN_ERR_NOT_FOUND;
+    std::vector<uint8_t> buf;
+    const uint8_t* d = nullptr;
+    size_t n = 0;
+    combo::Guid start;
+    if (!bytes_of(key, buf, &d, &n) || !combo::opener(d, n, L.item, L.primary, &start)) return KILN_ERR_NOT_FOUND;
+    auto events_of = [&](const combo::Guid& g, std::vector<combo::Opportunity>* ops) {
+        KilnAssetKey k{};
+        std::memcpy(k.guid, g.b, 16);
+        k.type = L.seq_type;
+        std::vector<uint8_t> sb;
+        const uint8_t* sd = nullptr;
+        size_t sn = 0;
+        return bytes_of(k, sb, &sd, &sn) && combo::opportunities(sd, sn, L.seq, ops);
+    };
+    const std::vector<uint32_t> given(nodes, nodes + count);
+    const combo::Chain def = combo::follow(start, L.primary, [](uint32_t) { return false; }, events_of);
+    const combo::Chain with = combo::follow(start, L.primary, [&](uint32_t x) { return std::find(given.begin(), given.end(), x) != given.end(); }, events_of);
+    if (!def.links) return KILN_ERR_NOT_FOUND;
+    out->links = with.links, out->default_links = def.links, out->default_ns = def.total_ns, out->chain_ns = with.total_ns;
+    out->factor = combo::factor(def, with);
+    for (uint32_t s : with.skills) {
+        bool dup = false;
+        for (uint32_t i = 0; i < out->skill_count && !dup; ++i) dup = out->skills[i] == s;
+        if (!dup && out->skill_count < KILN_ACTION_COMBO_SKILLS) out->skills[out->skill_count++] = s;
+    }
+    return KILN_OK;
 }
 
 // The game's weapon classes and every item's class. false (with `why`) when a piece is missing: the kinds still work.
@@ -503,7 +620,9 @@ bool read_classes(std::unordered_map<uint32_t, uint8_t>* item_class, std::vector
     for (const KilnAssetKey& k : keys_of(info.hash)) {
         const uint8_t* d = nullptr;
         size_t n = 0;
-        if (k.part != 0 || !bytes_of(k, buf, &d, &n)) continue;
+        if (k.part != 0) continue;
+        remember_item(k);
+        if (!bytes_of(k, buf, &d, &n)) continue;
         ++read;
         if (const uint8_t kl = wclass::class_of_item(d, n, static_cast<uint32_t>(ref), found)) (*item_class)[wclass::fnv1a(k.guid, 16)] = kl;
     }
@@ -686,7 +805,7 @@ KilnResult KILN_CALL t_set_weapon_classes(const KilnActionWeaponClass* classes, 
 
 const KilnActionSpeedApi kTable = {
     {sizeof(KilnActionSpeedApi), KILN_ACTION_SPEED_VERSION}, &t_set_rates, &t_status, &t_item_kinds, &t_set_item_kinds,
-    &t_set_class_rates, &t_weapon_classes, &t_set_weapon_classes,
+    &t_set_class_rates, &t_weapon_classes, &t_set_weapon_classes, &t_combo_speed,
 };
 
 bool sym(const char* name, uintptr_t* out) { return g_api->symbol(KilnStr{name, std::strlen(name)}, out) == KILN_OK && *out; }

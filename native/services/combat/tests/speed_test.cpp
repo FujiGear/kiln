@@ -18,6 +18,7 @@
 #include "../sampler_core.h"
 #include "../speed_core.h"
 #include "../weapon_class.h"
+#include "../combo_core.h"
 
 using namespace kc::speed;
 
@@ -850,11 +851,22 @@ static void put_guid(uint8_t* at, uint32_t seed) {
     for (int i = 0; i < 16; ++i) at[i] = static_cast<uint8_t>(seed * 31 + i * 7 + 1);
 }
 
+static std::vector<kc::wclass::Category>& cats_unused() {
+    static std::vector<kc::wclass::Category> v;
+    return v;
+}
+static std::string& why_unused() {
+    static std::string s;
+    return s;
+}
+
 static void class_parser() {
     using namespace kc::wclass;
     // synthetic: root {u64 pad; BlobArray categories at +0x10}, then 3 entries of 88 bytes
+    // the layout of server 27054986's reflection (WeaponCategoryResource 88 bytes, guid +0, categoryType +0x54): test data
     RegistryLayout L;
-    L.categories = 0x10;
+    L.categories = 0x10, L.elem_size = 88, L.guid = 0, L.type = 0x54;
+    CHECK(!parse_categories(std::vector<uint8_t>(64).data(), 64, RegistryLayout{}, &cats_unused(), &why_unused()));  // zeros: refused
     std::vector<uint8_t> b(0x18 + 3 * 88, 0);
     const int32_t rel = 0x18 - 0x10;
     const uint32_t n = 3;
@@ -896,7 +908,7 @@ static void class_parser() {
         std::ifstream f(path, std::ios::binary);
         const std::vector<uint8_t> real((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         RegistryLayout R;
-        R.categories = 0x10;
+        R.categories = 0x10, R.elem_size = 88, R.guid = 0, R.type = 0x54;
         CHECK(parse_categories(real.data(), real.size(), R, &cats, &why));
         CHECK(cats.size() == 16);
         bool great = false, one = false;
@@ -906,6 +918,108 @@ static void class_parser() {
         }
         CHECK(great && one);
         std::printf("speed: the item registry resource has %zu weapon categories\n", cats.size());
+    }
+}
+
+// ---- the game's own combo speed (combo_core.h, since 0.2.0-dev.32.9, kiln#172) ----
+static std::vector<uint8_t> read_file(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+static kc::combo::Guid guid_of(const char* text) {
+    // "9121c278-846e-41da-abab-fada409f1bb4" to the game's byte order (.NET Guid.ToByteArray: the first three groups
+    // little-endian)
+    unsigned v[16];
+    std::sscanf(text, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", &v[0], &v[1], &v[2], &v[3], &v[4],
+                &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15]);
+    const int order[16] = {3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15};
+    kc::combo::Guid g;
+    for (int i = 0; i < 16; ++i) g.b[i] = static_cast<uint8_t>(v[order[i]]);
+    return g;
+}
+
+static void combo_read() {
+    using namespace kc::combo;
+    constexpr uint16_t kPrimaryTrig = 1, kHeavyTrig = 4;
+    constexpr uint32_t kNode = 0xC9513401u, kOther = 0x11111111u;
+    // three synthetic links: A -> B -> C -> A, a skill gives earlier hand-overs; B lists the default first (it wins)
+    Guid A, B, C;
+    A.b[0] = 1, B.b[0] = 2, C.b[0] = 3;
+    auto op = [](int64_t t, uint16_t trig, uint32_t req, int64_t follow, Guid to, bool ov = false) {
+        Opportunity o;
+        o.time = t * 1'000'000, o.trigger = trig, o.required = req, o.follow_time = follow * 1'000'000, o.follow_up = to, o.override_ = ov;
+        return o;
+    };
+    std::vector<Opportunity> a = {op(233, 7, 0, 766, Guid{}), op(250, kPrimaryTrig, kNode, 716, B), op(250, kPrimaryTrig, 0, 816, B),
+                                  op(816, kPrimaryTrig, 0, 850, C, true)};
+    std::vector<Opportunity> b = {op(400, kHeavyTrig, 0, 900, A), op(400, kPrimaryTrig, 0, 900, C), op(400, kPrimaryTrig, kNode, 816, C)};
+    std::vector<Opportunity> c = {op(683, kPrimaryTrig, kOther, 1116, B, true), op(683, kPrimaryTrig, kNode, 1116, A), op(683, kPrimaryTrig, 0, 1316, A)};
+    auto events_of = [&](const Guid& g, std::vector<Opportunity>* out) {
+        if (g == A) return *out = a, true;
+        if (g == B) return *out = b, true;
+        if (g == C) return *out = c, true;
+        return false;
+    };
+    const Unlocked none = [](uint32_t) { return false; };
+    const Unlocked node = [](uint32_t n) { return n == kNode; };
+    const Chain def = follow(A, kPrimaryTrig, none, events_of), with = follow(A, kPrimaryTrig, node, events_of);
+    CHECK(def.links == 3 && def.total_ns == (816 + 900 + 1316) * 1'000'000LL && def.skills.empty());
+    CHECK(with.links == 3 && with.total_ns == (716 + 900 + 1116) * 1'000'000LL);  // B's skill opportunity is shadowed
+    CHECK(with.skills.size() == 2 && with.skills[0] == kNode);
+    CHECK(std::abs(factor(def, with) - 3032.0 / 2732.0) < 1e-12 && factor(def, def) == 1.0);
+    // the evade window (no follow-up) and the late override never decide; an unknown sequence ends the chain
+    CHECK(choose(a, 7, none) == nullptr);
+    const Chain cut = follow(A, kPrimaryTrig, none, [&](const Guid& g, std::vector<Opportunity>* out) { return g == A ? (*out = a, true) : false; });
+    CHECK(cut.links == 1 && factor(def, Chain{}) == 0.0);
+    // a forbidden node skips its opportunity
+    std::vector<Opportunity> f = {op(100, kPrimaryTrig, 0, 500, B)};
+    f[0].forbidden = kNode;
+    CHECK(choose(f, kPrimaryTrig, node) == nullptr && choose(f, kPrimaryTrig, none) != nullptr);
+    // zero layouts are refused
+    std::vector<uint8_t> junk(256, 0);
+    std::vector<Opportunity> got;
+    Guid g;
+    CHECK(!opportunities(junk.data(), junk.size(), SeqLayout{}, &got) && !opener(junk.data(), junk.size(), ItemLayout{}, 1, &g));
+
+    // the real data (server 27054986, extracted with tools/kfc into KILN_COMBO_DIR: <guid>.item / <guid>.seq). The layouts
+    // are that build's reflection (test data): ItemInfo.sequences +0x548, ItemSequence 236 bytes (sequence +4, triggeredBy
+    // +0x14, requirements +0x16, requiredSkill +0x18, forbiddenSkill +0x28); ActorSequenceResource.subSequences +0x10 of
+    // 72-byte ActorSubSequenceResources (events +0); SetActionOportunity 0xF6C3E0B8, 216 bytes (time +0, triggeredBy +0x60,
+    // requiredSkill +0x64, forbiddenSkill +0x74, followUpTime +0x88, override +0xA0, followUp +0xA8)
+    const char* dir = std::getenv("KILN_COMBO_DIR");
+    if (!dir) return;
+    ItemLayout IL;
+    IL.sequences = 0x548, IL.elem = 236, IL.sequence = 4, IL.trigger = 0x14, IL.requirements = 0x16, IL.required = 0x18, IL.forbidden = 0x28;
+    SeqLayout SL;
+    SL.subs = 0x10, SL.sub_elem = 72, SL.events = 0, SL.event_type = 0xF6C3E0B8u, SL.event_size = 216;
+    SL.time = 0, SL.trigger = 0x60, SL.required = 0x64, SL.forbidden = 0x74, SL.follow_time = 0x88, SL.override_ = 0xA0, SL.follow_up = 0xA8;
+    auto seq_name = [](const Guid& g) {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", g.b[3], g.b[2], g.b[1], g.b[0],
+                      g.b[5], g.b[4], g.b[7], g.b[6], g.b[8], g.b[9], g.b[10], g.b[11], g.b[12], g.b[13], g.b[14], g.b[15]);
+        return std::string(buf);
+    };
+    auto real_events = [&](const Guid& g, std::vector<Opportunity>* out) {
+        const auto bytes = read_file(std::string(dir) + "/" + seq_name(g) + ".seq");
+        return !bytes.empty() && opportunities(bytes.data(), bytes.size(), SL, out);
+    };
+    struct Case { const char* item; uint32_t node; double want; const char* opener; };
+    const Case cases[] = {
+        {"06c1c72d-e5e8-4e4f-a43f-5712aed7535b", 0xC9513401u, 3032.0 / 2732.0, "9121c278-846e-41da-abab-fada409f1bb4"},  // greatsword, Heavy Hitter
+        {"60678d98-c0a0-4c4c-8ece-606024c6cf62", 0x958028F4u, 1900.0 / 1660.0, "23542042-4376-4ded-afc9-5d99cfd95aff"},  // 1H sword, Swift Blades
+    };
+    for (const Case& k : cases) {
+        const auto item = read_file(std::string(dir) + "/" + k.item + ".item");
+        Guid start;
+        CHECK(opener(item.data(), item.size(), IL, kPrimaryTrig, &start) && start == guid_of(k.opener));
+        const uint32_t n = k.node;
+        const Chain d = follow(start, kPrimaryTrig, none, real_events);
+        const Chain p = follow(start, kPrimaryTrig, [n](uint32_t x) { return x == n; }, real_events);
+        CHECK(d.links == 3 && p.links == 3 && !p.skills.empty() && p.skills[0] == n);
+        CHECK(std::abs(factor(d, p) - k.want) < 1e-9);
+        std::printf("speed: combo of %s: %u links, %.3f s a combo, %.3f s with node 0x%08x: factor %.4f\n", k.item, d.links,
+                    static_cast<double>(d.total_ns) / 1e9, static_cast<double>(p.total_ns) / 1e9, n, factor(d, p));
     }
 }
 
@@ -924,6 +1038,7 @@ int main() {
     combo_timing();
     weapon_classes();
     class_parser();
+    combo_read();
     if (g_fail) {
         std::printf("speed: %d check(s) failed\n", g_fail);
         return 1;

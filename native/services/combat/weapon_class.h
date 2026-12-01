@@ -12,8 +12,8 @@
 //    HitEvent carries).
 //  - keen::ItemInfo.weaponCategoryReference = the category's GUID (16 bytes; all zero: no category).
 // A class's Kiln id is 1 + its categoryType value (0 = none), so it fits KilnActionItemKind.reserved[0]; its name is the
-// enum value's name from the game's reflection ("GreatSword"). Offsets and sizes come from kiln.types at run time; the
-// defaults below are only the shape the parser expects when a caller passes none.
+// enum value's name from the game's reflection ("GreatSword"). Offsets and sizes come from kiln.types at run time
+// (action_speed.cpp read_classes); a layout left at its zero defaults is refused.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -38,11 +38,12 @@ inline uint32_t guid_id(const uint8_t* guid) {
     return 0;
 }
 
+// Every member from kiln.types (field offsets by name, the element's type size).
 struct RegistryLayout {
     uint32_t categories = 0;  // ItemRegistryResource.weaponCategories (a BlobArray: s32 offset from the field, u32 count)
-    uint32_t elem_size = 88;  // WeaponCategoryResource
+    uint32_t elem_size = 0;   // the size of WeaponCategoryResource
     uint32_t guid = 0;        // WeaponCategoryResource.guid (16 bytes)
-    uint32_t type = 0x54;     // WeaponCategoryResource.weaponCategory.categoryType (u8)
+    uint32_t type = 0;        // WeaponCategoryResource.weaponCategory.categoryType (u8)
 };
 
 struct Category {
@@ -55,7 +56,8 @@ struct Category {
 // type is out of Kiln's range, or two entries share an id or a type (a shape this parser does not know).
 inline bool parse_categories(const uint8_t* d, size_t n, const RegistryLayout& L, std::vector<Category>* out, std::string* why) {
     out->clear();
-    if (L.elem_size < 17 || L.guid + 16 > L.elem_size || L.type >= L.elem_size) return *why = "the category layout is not usable", false;
+    if (L.elem_size < 17 || L.guid + 16 > L.elem_size || L.type >= L.elem_size || (L.type >= L.guid && L.type < L.guid + 16))
+        return *why = "the category layout is not usable", false;
     if (static_cast<size_t>(L.categories) + 8 > n) return *why = "the category array is outside the resource", false;
     int32_t rel = 0;
     uint32_t count = 0;

@@ -102,6 +102,19 @@ typedef struct KilnActionWeaponClass {
     char name[32];        /* the game's keen::WeaponCategoryType name ("GreatSword"), NUL-terminated */
 } KilnActionWeaponClass;
 
+/* What combo_speed answers (since 0.2.0-dev.32.9). */
+#define KILN_ACTION_COMBO_SKILLS 8u
+typedef struct KilnActionComboSpeed {
+    uint32_t size;          /* in: sizeof(KilnActionComboSpeed) */
+    uint32_t links;         /* the chain's links with the given nodes (until a sequence repeats, at most 8) */
+    uint32_t default_links; /* the same with no node unlocked */
+    uint32_t skill_count;   /* distinct given nodes whose opportunity the chain took (the first KILN_ACTION_COMBO_SKILLS) */
+    int64_t default_ns;     /* the default chain's hand-over times added up (sequence ns) */
+    int64_t chain_ns;       /* with the given nodes */
+    double factor;          /* (default_ns / default_links) / (chain_ns / links): 1 = no given node shortens it */
+    uint32_t skills[KILN_ACTION_COMBO_SKILLS];
+} KilnActionComboSpeed;
+
 /* One class rate (since 0.2.0-dev.32.9): entity 0 = every player (the class's default), else a player 1..1023. */
 typedef struct KilnActionClassRate {
     KilnEntity entity;
@@ -155,6 +168,16 @@ typedef struct KilnActionSpeedApi {
     /* A guest: the server's classes (count <= KILN_ACTION_CLASSES; ids 1..32, each once). Ignored where the game's data
      * was read (a host or a server). */
     KilnResult(KILN_CALL* set_weapon_classes)(const KilnActionWeaponClass* classes, uint32_t count);
+
+    /* ---- the game's own combo speed: appended since 0.2.0-dev.32.9 (version stays 1). Check header.size ----
+     * How much skill nodes shorten an item's light-attack combo in the game's own data (kiln#172: the game's speed skills,
+     * Heavy Hitter and Swift Blades, are earlier combo hand-overs gated by the node, not a factor): the item's opener (its
+     * first Primary sequence with no requirement and no skill gate), then each link's SetActionOportunity for Primary as
+     * the game takes it with the input held (the first registered wins), until a sequence repeats; once with no node
+     * unlocked, once with `nodes` (skill node ids) unlocked. Tick thread (it reads the game's resources).
+     * KILN_ERR_NOT_FOUND: no such item, or it has no light-attack chain; KILN_ERR_UNAVAILABLE: kiln.assets or the
+     * reflection of these types is missing (the status' detail says which). */
+    KilnResult(KILN_CALL* combo_speed)(uint32_t item, const uint32_t* nodes, uint32_t count, KilnActionComboSpeed* out);
 } KilnActionSpeedApi;
 
 /* set_class_rates' row limit: a default and 64 players for each of the 32 classes. */

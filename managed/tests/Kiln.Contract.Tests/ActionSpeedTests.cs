@@ -469,6 +469,27 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
         return 0;
     }
 
+    private static readonly List<(uint Item, uint[] Nodes)> ComboAsked = [];
+
+    // the game's combo data of one weapon, as kiln.combat.speed answers for it (greatsword 0x52: Heavy Hitter's numbers)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeComboSpeed(uint item, uint* nodes, uint count, SpeedNative.ComboSpeed* out_)
+    {
+        var given = new uint[count];
+        for (var i = 0; i < count; i++) given[i] = nodes[i];
+        ComboAsked.Add((item, given));
+        if (item != 0x52) return 6;  // KILN_ERR_NOT_FOUND: no light-attack combo
+        var hh = given.Contains(0xC9513401u);
+        out_->Links = 3;
+        out_->DefaultLinks = 3;
+        out_->DefaultNs = 3_032_000_000;
+        out_->ChainNs = hh ? 2_732_000_000 : 3_032_000_000;
+        out_->Factor = hh ? 3032.0 / 2732.0 : 1.0;
+        out_->SkillCount = hh ? 1u : 0u;
+        out_->Skills[0] = hh ? 0xC9513401u : 0;
+        return 0;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeSetWeaponClasses(SpeedNative.WeaponClassInfo* c, uint count)
     {
@@ -477,6 +498,7 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
     }
 
     private readonly ModContext _other;
+    private SpeedNative.Table* _table;
     private bool _joined, _hosting;
     private static readonly EntityId P1 = new(1), P2 = new(2);
     private static readonly WeaponCategory OneHand = new("OneHandSword"), Great = new("GreatSword"), Bow = new("RangedBow");
@@ -502,6 +524,9 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
         t->SetClassRates = &FakeSetClassRates;
         t->WeaponClasses = &FakeWeaponClasses;
         t->SetWeaponClasses = &FakeSetWeaponClasses;
+        t->ComboSpeed = &FakeComboSpeed;
+        ComboAsked.Clear();
+        _table = t;
         Serve("kiln.combat.speed", t, typeof(SpeedNative), "_t");
         ActionSpeedState.Reset();
         ActionSpeedClasses.Reset();
@@ -710,6 +735,33 @@ public sealed unsafe class ActionSpeedClassTests : FakeTableTest
             var br = new NetReader(many.WrittenSpan);
             ActionSpeedRelay.DecodeClasses(ref br);
         });
+    }
+
+    [Fact]
+    public void The_game_s_combo_speed_is_read_for_a_player_s_nodes_or_any_nodes()
+    {
+        // what the native read answers, passed on: Heavy Hitter's earlier hand-overs on the greatsword
+        var with = ActionSpeed.GameComboSpeedWith(new ItemId(0x52), [0xC9513401u, 0xC9513401u, 0u]);
+        Assert.NotNull(with);
+        Assert.Equal(3032.0 / 2732.0, with!.Factor, 9);
+        Assert.Equal((3, 3), (with.Links, with.DefaultLinks));
+        Assert.Equal(TimeSpan.FromSeconds(3.032), with.DefaultCombo);
+        Assert.Equal(TimeSpan.FromSeconds(2.732), with.Combo);
+        Assert.Equal([0xC9513401u], with.SkillNodes);
+        Assert.Single(with.SkillNames);
+        Assert.False(string.IsNullOrEmpty(with.SkillNames[0]));
+        Assert.Equal([0xC9513401u], ComboAsked[^1].Nodes);  // 0 and repeats are not passed
+        Assert.Equal(1.0, ActionSpeed.GameComboSpeedWith(new ItemId(0x52), [])!.Factor);
+        // a player's own unlocked nodes (Kiln.Players' progression)
+        Swap(typeof(ActionSpeedCombo), nameof(ActionSpeedCombo.UnlockedNodes), (Func<EntityId, IReadOnlyList<uint>>)(p => p == P1 ? [0x958028F4u, 0xC9513401u] : []));
+        Assert.Equal(3032.0 / 2732.0, ActionSpeed.GameComboSpeedOf(P1, new ItemId(0x52))!.Factor, 9);
+        Assert.Equal(1.0, ActionSpeed.GameComboSpeedOf(P2, new ItemId(0x52))!.Factor);
+        Assert.Throws<ArgumentException>(() => ActionSpeed.GameComboSpeedOf(new EntityId(5000), new ItemId(0x52)));
+        // no light-attack combo (a tool, a bow), or a kiln-combat.dll without the read: null
+        Assert.Null(ActionSpeed.GameComboSpeedWith(new ItemId(0x54), []));
+        _table->Header.Size = (uint)(sizeof(SpeedNative.Table) - sizeof(nint));
+        Assert.Null(ActionSpeed.GameComboSpeedWith(new ItemId(0x52), []));
+        Assert.True(SpeedNative.HasClasses(_table));  // the class members are there still
     }
 
     [Fact]

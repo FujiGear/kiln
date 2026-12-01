@@ -5,6 +5,7 @@ use crate::*;
 pub const KILN_ACTION_BOW: i32 = 1;
 pub const KILN_ACTION_CLASSES: u32 = 32;
 pub const KILN_ACTION_CLASS_RATES_MAX: u32 = 2080;
+pub const KILN_ACTION_COMBO_SKILLS: u32 = 8;
 pub const KILN_ACTION_KINDS: i32 = 3;
 pub const KILN_ACTION_MELEE: i32 = 0;
 pub const KILN_ACTION_SPEED_MAX: f32 = 10.0;
@@ -50,6 +51,19 @@ pub struct KilnActionWeaponClass {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnActionComboSpeed {
+    pub size: u32,
+    pub links: u32,
+    pub default_links: u32,
+    pub skill_count: u32,
+    pub default_ns: i64,
+    pub chain_ns: i64,
+    pub factor: f64,
+    pub skills: [u32; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnActionClassRate {
     pub entity: KilnEntity,
     pub weapon_class: u8,
@@ -87,4 +101,5 @@ pub struct KilnActionSpeedApi {
     pub set_class_rates: Option<unsafe extern "C" fn(*const KilnActionClassRate, u32) -> KilnResult>,
     pub weapon_classes: Option<unsafe extern "C" fn(*mut KilnActionWeaponClass, u32, *mut u32) -> KilnResult>,
     pub set_weapon_classes: Option<unsafe extern "C" fn(*const KilnActionWeaponClass, u32) -> KilnResult>,
+    pub combo_speed: Option<unsafe extern "C" fn(u32, *const u32, u32, *mut KilnActionComboSpeed) -> KilnResult>,
 }
