@@ -66,7 +66,12 @@ public sealed partial class SettingsTestMod : Mod
         await Steps(2);
 
         var status = Settings.Status;
-        Check(status.Count >= 38, "catalog", $"{status.Count} settings from the game's reflection");
+        // the catalog is the running build's GameSettings (38 settings on 26430253, 37 on 27054986, which removed
+        // fishingDifficulty): every reflected field listed, nothing else
+        var reflected = GameTypes.Find("keen::ecs::GameSettings")?.Fields.Select(f => f.Name).ToHashSet();
+        var listed = Settings.All.Select(s => s.Name).ToList();
+        Check(reflected != null && status.Count >= 30 && status.Count == reflected.Count && listed.All(reflected.Contains),
+              "catalog", $"{status.Count} settings from the game's reflection ({reflected?.Count} GameSettings fields on this build)");
         Check(status.VerifiedSingleton, "singleton", "the instance's block is the world's ecs::GameSettings singleton");
         Check(status.ResendsToPlayers, "resend.known", "the game's send flag is known on this build");
         Log.Info($"settings-test: status {status}");

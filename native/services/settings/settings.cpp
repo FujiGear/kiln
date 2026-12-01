@@ -326,12 +326,19 @@ void build_catalog(const Reflected& R) {
         }
         g_settings.push_back(std::move(s));
     }
+    // A setting Kiln knows that this build's GameSettings does not have is absent here, as if Kiln did not know it: not
+    // listed, not settable (unknown name), no row in any settings UI. A game update removes settings (27054986 removed
+    // fishingDifficulty), so this is said once, as information.
+    std::string absent;
     for (uint32_t i = 0; i < known_count(); ++i) {
         const Known* k = known_at(i);
         bool found = false;
         for (const Setting& s : g_settings) found = found || s.name == k->name;
-        if (!found) logf(KILN_LOG_WARN, "settings: %s is not in this game build's GameSettings", k->name);
+        if (!found) absent += std::string(absent.empty() ? "" : ", ") + k->name;
     }
+    if (!absent.empty())
+        logf(KILN_LOG_INFO, "settings: not on this game build (its GameSettings has no such field), so absent here: %s",
+             absent.c_str());
 }
 
 // dev.32: the game's own range of each setting from Kiln's difficulty registry (bounds.h). The game keeps a world's Custom value
