@@ -137,6 +137,43 @@ void make_sequence(uint32_t id, std::vector<std::vector<int>> tracks) {
     sequences[id] = std::move(b);
 }
 
+// A sequence of `tracks` tracks of one OpenHudScreen event each: 22 in all but the last, `last` there (a walk that stops
+// early never sees it).
+void make_long_sequence(uint32_t id, uint32_t tracks, int last) {
+    const size_t track0 = 0x40, events0 = track0 + tracks * 0x48 + 0x40, payload0 = events0 + tracks * 12 + 0x40;
+    std::vector<uint8_t> b(payload0 + tracks * 0x80 + 0x100, 0);
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); };
+    put32(0x10, static_cast<uint32_t>(track0 - 0x10));
+    put32(0x14, tracks);
+    for (uint32_t k = 0; k < tracks; ++k) {
+        const size_t t = track0 + k * 0x48, ev = events0 + k * 12, pay = payload0 + k * 0x80;
+        put32(t, static_cast<uint32_t>(ev - t));
+        put32(t + 4, 1);
+        put32(ev, 0x30f29e01u);
+        put32(ev + 4, static_cast<uint32_t>(pay - (ev + 4)));
+        b[pay + 0x60] = static_cast<uint8_t>(k + 1 == tracks ? last : 22);
+    }
+    sequences[id] = std::move(b);
+}
+// One track of `events` OpenHudScreen events: 22 in all but the last, `last` there.
+void make_long_track(uint32_t id, uint32_t events, int last) {
+    const size_t track0 = 0x40, events0 = 0x100, payload0 = events0 + events * 12 + 0x40;
+    std::vector<uint8_t> b(payload0 + 0x100, 0);
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); };
+    put32(0x10, static_cast<uint32_t>(track0 - 0x10));
+    put32(0x14, 1);
+    put32(track0, static_cast<uint32_t>(events0 - track0));
+    put32(track0 + 4, events);
+    for (uint32_t j = 0; j < events; ++j) {
+        const size_t ev = events0 + j * 12;
+        put32(ev, 0x30f29e01u);
+        put32(ev + 4, static_cast<uint32_t>(payload0 + (j + 1 == events ? 0x80 : 0) - (ev + 4)));
+    }
+    b[payload0 + 0x60] = 22;
+    b[payload0 + 0x80 + 0x60] = static_cast<uint8_t>(last);
+    sequences[id] = std::move(b);
+}
+
 KilnOwner owner(KilnOwner o) {
     alive.insert(o);
     return o;
@@ -537,6 +574,13 @@ void ec_refusals() {
          [] { std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 0xc, &kSeqLoot, 4); }, kChest, CHEST,
          KILN_UI_ENTITY_SCREEN_WHY_NOT_OFFERED, "21"},
         {"no server world", [] { have_world = false; }, kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "world"},
+        // review-es2: a sequence longer than the walk's bound is refused, never judged on the part walked
+        {"more tracks than the walk takes (the last opens 21)",
+         [] { make_long_sequence(0x777, kTracksMax + 1, 21); std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 8, "\x77\x07\0\0", 4); },
+         kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "could not be read"},
+        {"more events in a track than the walk takes (the last opens 21)",
+         [] { make_long_track(0x778, kEventsMax + 1, 21); std::memcpy(comps[{0x78ee0f23u, kChest}].data() + 8, "\x78\x07\0\0", 4); },
+         kChest, CHEST, KILN_UI_ENTITY_SCREEN_WHY_NOT_CONFIRMED, "could not be read"},
     };
     for (const auto& c : cases) {
         setup();

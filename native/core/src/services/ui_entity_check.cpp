@@ -58,7 +58,8 @@ constexpr uint32_t kTrackStride = 0x48, kEventStride = 12;  // a sequence's trac
 constexpr uint32_t kOpenHudType = 0x30f29e01, kOpenHudScreen = 0x60;  // the OpenHudScreen event; its screen byte
 constexpr uint8_t kSparkOut = 0x1e, kRefusedOut = 6;                  // the candidate test's refusals
 constexpr int64_t kBuffEnable = 0x64, kDaytimeEnable = 0xa0;          // the helpers' own enable flags (their bodies)
-constexpr uint32_t kTracksMax = 64, kEventsMax = 4096;                 // bounds of the walk (data is never trusted)
+// bounds of the walk (data is never trusted): a longer sequence is refused, never judged on the part walked
+constexpr uint32_t kTracksMax = 64, kEventsMax = 4096;
 constexpr uint8_t kHudChest = 22, kHudFactory = 28, kHudAltar = 12;
 
 struct Measured {
@@ -257,22 +258,25 @@ struct Verdict {
 };
 Verdict no(uint32_t why, std::string reason) { return {why, std::move(reason)}; }
 
-// The OpenHudScreen screens of every track of the sequence `res` (false: unreadable data).
+// The OpenHudScreen screens of every track of the sequence `res` (false: unreadable data, or longer than the walk's
+// bounds: an event past them could open another screen).
 bool screens_of(uintptr_t res, std::vector<uint8_t>* out) {
     int32_t rel = 0;
     uint32_t count = 0;
     if (!rd(res + static_cast<uintptr_t>(g_l.tracks()), &rel) || !rd(res + static_cast<uintptr_t>(g_l.count()), &count))
         return false;
     if (!rel || !count) return true;
+    if (count > kTracksMax) return false;
     const uintptr_t tracks = res + static_cast<uintptr_t>(g_l.tracks()) + static_cast<intptr_t>(rel);
-    for (uint32_t k = 0; k < std::min(count, kTracksMax); ++k) {
+    for (uint32_t k = 0; k < count; ++k) {
         const uintptr_t track = tracks + static_cast<uintptr_t>(k) * kTrackStride;
         int32_t erel = 0;
         uint32_t n = 0;
         if (!rd(track, &erel) || !rd(track + 4, &n)) return false;
         if (!erel || !n) continue;
+        if (n > kEventsMax) return false;
         const uintptr_t events = track + static_cast<intptr_t>(erel);
-        for (uint32_t j = 0; j < std::min(n, kEventsMax); ++j) {
+        for (uint32_t j = 0; j < n; ++j) {
             const uintptr_t ev = events + static_cast<uintptr_t>(j) * kEventStride;
             uint32_t type = 0;
             int32_t prel = 0;
