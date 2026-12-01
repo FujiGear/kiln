@@ -4732,9 +4732,12 @@ fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind
             let root = crate::own_loaders::of_kind(&loaders, ModKind::Eml)
                 .filter(|l| l.delivery == crate::own_loaders::Delivery::Placed).map(|l| l.root(game));
             match (root, &library) {
-                // kiln-eml runs the Library entry
-                (None, Some(dir)) => Some(LiveFolder { dir: dir.clone(), owner: ConfigOwner::Library, root: library_root(dir).to_path_buf(),
-                    defaults: Some(dir.clone()) }),
+                // kiln-eml runs the Library entry, or in Copy mode the game's copy of it (as read-only: the next
+                // activation copies the Library entry there again)
+                (None, Some(dir)) => Some(match copy_mode_folder(game, ModKind::Eml, &m.id) {
+                    Some(copy) => LiveFolder { dir: copy, owner: ConfigOwner::Library, root: game.to_path_buf(), defaults: Some(dir.clone()) },
+                    None => LiveFolder { dir: dir.clone(), owner: ConfigOwner::Library, root: library_root(dir).to_path_buf(), defaults: Some(dir.clone()) },
+                }),
                 (Some(root), Some(src)) => {
                     let dst = root.join(&m.id);
                     let id = manifest_id_raw(src);
@@ -4748,6 +4751,21 @@ fn live_folder(dirs: &DataDirs, profile: &crate::profile::Profile, kind: ModKind
         }
         _ => None,
     })
+}
+
+/// In Copy mode (the game's `kiln/profile.json` says so) the folder under `<game>/kiln/profiles/` the game's profile
+/// names for the entry `id` of `kind`, where the plugin reads it instead of the Library entry. None in any other mode, or
+/// when the profile names another place.
+fn copy_mode_folder(game: &Path, kind: ModKind, id: &str) -> Option<PathBuf> {
+    let f = crate::profile::read_game_profile(game).ok().flatten().filter(|f| f.path_mode == Some(crate::game::PathMode::Copy))?;
+    let rel = f.mods.folders(kind).into_iter().flatten().find(|x| x.id == id)?.path.trim().to_string();
+    if rel.is_empty() || Path::new(&rel).is_absolute() || crate::winpath::is_absolute_game_path(&rel) { return None; }
+    let mut dir = game.join(crate::paths::game::KILN);
+    for part in rel.split(['\\', '/']).filter(|c| !c.is_empty() && *c != ".") {
+        if part == ".." { return None; }
+        dir.push(part);
+    }
+    (dir.starts_with(game.join(crate::paths::game::COPY_PROFILES)) && !dir.is_symlink() && dir.is_dir()).then_some(dir)
 }
 
 /// The live config files of the profile entry `id` of `kind` ([`LiveConfig`]), for [`EngineSettings::configs`]: each

@@ -2431,3 +2431,22 @@ fn a_plain_eml_mod_shows_its_library_file_as_live_and_read_only() {
     // a mod without a config file has no card; neither has a kind without config files
     assert!(kiln_manage::engine_mods::live_configs(&d.dirs, &p, ModKind::Set, "quick-stack-range", Some(&d.g.path)).unwrap().is_empty());
 }
+
+/// In Copy mode kiln-eml reads the game's copy of a plain EML mod (`kiln/profiles/<profile>/eml/...`), not the Library
+/// entry: that copy is the live file, read-only as the Library's (the next activation copies the Library entry again).
+#[test]
+fn in_copy_mode_a_plain_eml_mods_live_file_is_the_games_copy() {
+    let t = tmp("copy-config");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let mut g = game_with_z(&t.0);
+    g.path_mode = PathMode::Copy;
+    let z = zip(&t, "mod-at-root", "mod-at-root");
+    kiln_manage::quick::add_with(&dirs, &g, &[z], false, &mut NoProgress).unwrap();
+    let p = profile::get(&dirs, "my-mods").unwrap();
+    let c = kiln_manage::engine_mods::live_configs(&dirs, &p, ModKind::Eml, "quick-stack-range", Some(&g.path)).unwrap();
+    assert_eq!(c.len(), 1, "{c:?}");
+    let copies = g.path.join("kiln/profiles/my-mods/eml");
+    assert!(Path::new(&c[0].live).starts_with(&copies) && Path::new(&c[0].live).is_file(), "{c:?}");
+    assert!(c[0].library.as_deref().is_some_and(|l| l.contains("/data/library/eml/")), "{c:?}");
+    assert_eq!((c[0].owner, c[0].differs), (kiln_manage::engine_mods::ConfigOwner::Library, false));
+}
