@@ -61,10 +61,10 @@ internal static unsafe class ShellScenes
         ["keys-many-max"] = new(1920, 1080, PlatesSystemPages.KeysMany) { UiScale = 1.5f, TextScale = 1.4f },
         // the mod UI kit's sample (0.2.0-dev.32.9, docs/kiln/modding/ui-kit.md): a mod's own screen drawn only with public API
         // (UiKit and the widget set) to look like Kiln's pages; a search with no match (the empty state), a controller (the
-        // focus fill on the third row) and the largest Kiln size and text scale
+        // focus fill on the third row) and the largest Kiln size and text scale (the screen kept inside the display)
         ["ui-kit"] = new(1920, 1080, r => KitSample.Scene(r)),
         ["ui-kit-empty"] = new(1920, 1080, r => KitSample.Scene(r, "obsidian")),
-        ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 4)) { Input = "xbox" },
+        ["ui-kit-controller"] = new(1920, 1080, r => KitSample.Scene(r, downs: 2)) { Input = "xbox" },
         ["ui-kit-max"] = new(1920, 1080, r => KitSample.Scene(r)) { UiScale = 1.5f, TextScale = 1.4f },
     };
 

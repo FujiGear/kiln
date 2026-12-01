@@ -53,7 +53,7 @@ internal static unsafe class KitSample
 
     private static readonly UiHint[] Hints =
     [
-        new(UiHintAction.Previous, ""), new(UiHintAction.Next, "Tabs"), new(UiHintAction.Search, "Search"), new(UiHintAction.Alt, "Pin"),
+        new(UiHintAction.Previous, ""), new(UiHintAction.Next, "Tabs"), new(UiHintAction.Search, "Search"), new(UiHintAction.Alt, "Pin", "P"),
         new(UiHintAction.Confirm, "Take"), new(UiHintAction.Back, "Close"),
     ];
 
@@ -63,6 +63,7 @@ internal static unsafe class KitSample
     {
         private readonly UiKit _kit = new();
         private readonly UiScrollList _list = new() { Selected = 0 };
+        private bool _focusRow = true;  // the selected row takes the focus when the screen opens (Kiln's lists do)
         private int _tab, _sort;
         private bool _keep = true;
         public string Search = "";
@@ -87,7 +88,7 @@ internal static unsafe class KitSample
             if (!ui.BeginGamePanel("##ledger.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale)) return;
             try
             {
-                k.BookHead(book, "Altar Ledger", rows.Length == 1 ? "1 stack" : $"{rows.Length} stacks");
+                k.BookHead(book, "Your stock", rows.Length == 1 ? "1 stack" : $"{rows.Length} stacks");
                 var (search, list, foot) = k.BookLayout(book);
                 // under the search line, tabs as on Kiln's Mods page (47 units, the list 57 lower)
                 ui.PlaceNextWidget(search.X, list.Y, search.X + search.Width, list.Y + k.U(47));
@@ -119,6 +120,11 @@ internal static unsafe class KitSample
                                 Title = s.Name, Subtitle = s.Where, Trailing = s.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
                                 Badge = s.Badge, Tone = s.Tone, Icon = UiGameLook.ArtAt(s.Icon)?.Image,
                             };
+                            if (_focusRow && i == _list.Selected)
+                            {
+                                ui.FocusKeyboardHere();
+                                _focusRow = false;
+                            }
                             if (ui.ListRow("##ledger.row" + i, row, new UiWidgetOptions { Selected = i == _list.Selected })) _list.Selected = i;
                         }
                         _list.End();

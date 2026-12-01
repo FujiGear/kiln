@@ -57,7 +57,10 @@ button or a navigation key shows it; moving or clicking the mouse hides it). In 
 page matches the pages around it.
 
 Sizes in the kit are UI units: pixels at 1920x1080, times `k.Scale` on screen (`k.U(units)` converts). Positions are
-screen pixels. `k.ContentArea` is the space left in the window at the cursor.
+screen pixels. `k.ContentArea` is the space left in the window at the cursor: lay your page out in it rather than in fixed
+numbers, because the room changes. Since 0.2.0-dev.32.9 Kiln keeps a screen's `Width` and `Height` inside the display, so
+a screen sized for 1080p (1560 x 860, say) still fits at the player's largest Kiln size (150 %), where the display is only
+1280 x 720 units; the page then gets that room.
 
 ## A page: the book and the inspector
 
