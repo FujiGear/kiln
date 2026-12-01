@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+// The text of Kiln's question on a game build it has not verified (boot.cpp ask_unverified_build, a Yes/No MessageBoxW
+// before any mod loads): the owner's question as written (0.2.0-dev.32.6), then what No does to a modded world
+// (0.2.0-dev.32.8, idle-dataloss). With mods off the game has no template for the blocks and items mods added to a world,
+// drops them as it loads and makes that final when it saves. No backup can be made here: the question comes at the
+// game's start, from Steam's Play button too, so the text says that only a launcher start backs the saves up first
+// (kiln_manage::launch::without_mods; the launcher's Continue answers this question for its own start). Pure, no
+// Windows: native/core/tests/test-unverified-prompt.sh checks it on the host.
+#include <string>
+#include <string_view>
+
+namespace kiln {
+
+inline std::string unverified_prompt_text(std::string_view sha256) {
+    std::string text = "This game version is not verified by Kiln yet (build ";
+    text.append(sha256.substr(0, 8));
+    text += "). Saves may not be safe and things may not work right. Continue with mods anyway?\n\n"
+            "Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves. "
+            "Only a start from Kiln's launcher backs up your saves first.";
+    return text;
+}
+
+}  // namespace kiln

@@ -46,9 +46,10 @@ fn modes_write_play_once_backup_on_change_and_open_steam() {
     let d = playonce::decide_detail(&bytes, kiln_manage::util::now_unix(), false, true);
     assert_eq!(d.status, PlayOnceStatus::Vanilla);
     assert_eq!(d.flag.unwrap().nonce, v.nonce.clone().unwrap());
-    // no-mods has the same (empty) fingerprint as vanilla: no new backup
+    // no-mods has the same (empty) fingerprint as vanilla, and still backs up (0.2.0-dev.32.8): a start without Kiln's
+    // mods always does (tests/launch_without_mods.rs)
     let n = launch::play_with(&dirs, &inst, &req(LaunchMode::NoMods), Some(&saves), &opener).unwrap();
-    assert!(n.backup.is_none());
+    assert_eq!(n.backup.and_then(|b| b.without_mods), Some(kiln_manage::saves::WithoutMods::NoMods));
     // skip_backup and mode once without a profile
     assert!(launch::play_with(&dirs, &inst, &LaunchRequest { mode: LaunchMode::Profile, profile_id: None, skip_backup: true, unverified_build: None },
         Some(&saves), &opener).unwrap().backup.is_none());

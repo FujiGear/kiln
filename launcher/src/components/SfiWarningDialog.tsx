@@ -9,6 +9,7 @@ import { Banner, Button, Modal } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
 import { useT } from "../i18n";
 import { advisoryText, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
+import { WithoutModsNote } from "./WithoutModsNote";
 
 function Body({ p, round }: { p: Preflight; round: number }) {
   const t = useT();
@@ -48,9 +49,16 @@ function Body({ p, round }: { p: Preflight; round: number }) {
   );
 }
 
-function BuildWarning({ build }: { build: string }) {
+/** The unverified-build question (Cancel starts nothing; Continue starts with mods), with what a start without mods does
+ *  to a modded world (0.2.0-dev.32.8). */
+export function BuildWarning({ build }: { build: string }) {
   const t = useT();
-  return <p data-testid="unverified-build-warning">{t("gameStart.unknownBuild", { hash: build })} {t("gameStart.continueUnverified")}</p>;
+  return (
+    <>
+      <p data-testid="unverified-build-warning">{t("gameStart.unknownBuild", { hash: build })} {t("gameStart.continueUnverified")}</p>
+      <WithoutModsNote className="k-hint" />
+    </>
+  );
 }
 
 /** The desktop dialog (mounted once in the shell). */

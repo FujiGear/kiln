@@ -33,6 +33,7 @@
 #include "staged.h"
 #include "stop_facts.h"
 #include "tick.h"
+#include "unverified_prompt.h"
 #include "services/hooks_internal.h"
 #include "services/service.h"
 
@@ -194,9 +195,9 @@ void start_proxy_chain_after_failure() noexcept {
     }
 }
 
+// The owner's question, then what No does to a modded world and where a backup comes from (unverified_prompt.h).
 bool ask_unverified_build(const std::string& sha256) {
-    const auto text = to_wide("This game version is not verified by Kiln yet (build " + sha256.substr(0, 8) +
-                              "). Saves may not be safe and things may not work right. Continue with mods anyway?");
+    const auto text = to_wide(unverified_prompt_text(sha256));
     return MessageBoxW(nullptr, text.c_str(), L"Kiln",
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST) == IDYES;
 }

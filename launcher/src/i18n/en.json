@@ -4835,7 +4835,9 @@
       "launch": "before launch",
       "modpack": "modpack",
       "manual": "manual",
-      "restore": "before restore"
+      "restore": "before restore",
+      "withoutMods": "before a start without mods",
+      "unverified": "before an unverified start"
     },
     "title": "Backups",
     "when": "When",
@@ -4850,7 +4852,7 @@
     "unavailable": "Backups unavailable",
     "label": "Save backups",
     "none": "No backups",
-    "noneHint": "Kiln backs up before a launch with different mods.",
+    "noneHint": "Kiln backs up before a launch with different mods and before every start without mods.",
     "restoreAsk": "Restore this backup?",
     "restoreMessage": "Your current saves are backed up first. Steam Cloud may then ask which copy to keep: pick {local}.",
     "local": "local",
@@ -6162,6 +6164,8 @@
     "unknownBuild": "This game version is not verified by Kiln yet. Saves may not be safe and things may not work right.",
     "unknownBuildTitle": "Unverified game version",
     "continueUnverified": "Continue with mods anyway?",
+    "withoutModsLoss": "Starting without mods: blocks and items that mods added to a modded world are deleted when the game saves.",
+    "withoutModsBackup": "Kiln backs up your saves first. To get them back: Saves, Backups, Restore.",
     "continue": "Continue",
     "policyAsk": "Ask on unverified builds",
     "policyVerified": "Verified builds only",

@@ -3683,7 +3683,9 @@
       "launch": "prima dell'avvio",
       "modpack": "modpack",
       "manual": "manuale",
-      "restore": "prima del ripristino"
+      "restore": "prima del ripristino",
+      "withoutMods": "prima di un avvio senza mod",
+      "unverified": "prima di un avvio non verificato"
     },
     "title": "Backup",
     "when": "Quando",
@@ -3698,7 +3700,7 @@
     "unavailable": "Backup non disponibili",
     "label": "Backup dei salvataggi",
     "none": "Nessun backup",
-    "noneHint": "Kiln fa un backup prima di un avvio con mod diverse.",
+    "noneHint": "Kiln fa un backup prima di un avvio con mod diverse e prima di ogni avvio senza mod.",
     "restoreAsk": "Ripristinare questo backup?",
     "restoreMessage": "Prima viene fatto il backup dei salvataggi attuali. Steam Cloud potrebbe poi chiederti quale copia tenere: scegli {local}.",
     "local": "locale",
@@ -4949,6 +4951,8 @@
     "unknownBuild": "Kiln non ha ancora verificato questa versione del gioco. I salvataggi potrebbero essere a rischio e alcune funzioni potrebbero non funzionare.",
     "unknownBuildTitle": "Versione del gioco non verificata",
     "continueUnverified": "Continuare comunque con le mod?",
+    "withoutModsLoss": "Avvio senza mod: i blocchi e gli oggetti che le mod hanno aggiunto a un mondo moddato vengono eliminati quando il gioco salva.",
+    "withoutModsBackup": "Kiln fa prima un backup dei salvataggi. Per recuperarli: Salvataggi, Backup, Ripristina.",
     "continue": "Continua",
     "policyAsk": "Chiedi per le versioni non verificate",
     "policyVerified": "Solo versioni verificate",

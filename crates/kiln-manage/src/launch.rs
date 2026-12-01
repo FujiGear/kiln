@@ -1,7 +1,7 @@
 //! Starting the game through Steam (`steam://rungameid/<app>`; never Steam's config) or directly (`crate::direct`: a
 //! folder no Steam library knows), with the launch flow of contracts.md: refuse while running, play-once for vanilla /
-//! no-mods / once, save backup when the mod-set fingerprint changed, open the URI or start the exe, then watch for the
-//! process and state/boot.json.
+//! no-mods / once, save backup when the mod-set fingerprint changed or Kiln's mods will be off ([`without_mods`]), open
+//! the URI or start the exe, then watch for the process and state/boot.json.
 
 use crate::game::GameInstall;
 use crate::paths::DataDirs;
@@ -303,6 +303,31 @@ pub fn launch_fingerprint(dirs: &DataDirs, install: &GameInstall, request: &Laun
     })
 }
 
+/// (0.2.0-dev.32.8) Whether this start runs without Kiln's mods, or may: Vanilla and without mods; a start with mods
+/// (modes profile and once) on a game build the installed Kiln has no verified record for, when the policy of the
+/// client's side is `verified-only` (Kiln stays idle) or `ask` without the player's Continue for this exe in the request
+/// (the game asks, and its No starts without mods). A world loaded then loses the Kiln blocks and items in it at its next
+/// save, so such a start always backs up first ([`start`]). None: Kiln's mods load (a verified build, policy `any`, the
+/// player's Continue), or Kiln's build records are not in the game (no Kiln that could idle).
+pub fn without_mods(install: &GameInstall, request: &LaunchRequest) -> Option<crate::saves::WithoutMods> {
+    use crate::config::BuildPolicy;
+    use crate::saves::WithoutMods;
+    match request.mode {
+        LaunchMode::Vanilla => return Some(WithoutMods::Vanilla),
+        LaunchMode::NoMods => return Some(WithoutMods::NoMods),
+        LaunchMode::Profile | LaunchMode::Once => {}
+    }
+    // the records of the Kiln in the game (what the core decides by), never the runtime the launcher would install
+    let build = crate::direct::build_check(install, || None).filter(|b| !b.known)?;
+    match build.policy {
+        BuildPolicy::VerifiedOnly => Some(WithoutMods::Unverified),
+        BuildPolicy::Ask if request.unverified_build.as_deref().is_none_or(|s| !s.eq_ignore_ascii_case(&build.sha256)) => {
+            Some(WithoutMods::Ask)
+        }
+        BuildPolicy::Ask | BuildPolicy::Any => None,
+    }
+}
+
 /// The launch flow (contracts.md 7) through Steam with explicit save folders (None: the install's) and URI opener.
 pub fn play_with(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                  opener: &dyn Fn(&str) -> Result<()>) -> Result<LaunchResult> {
@@ -495,16 +520,20 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
             })?)
         }
     };
-    // 2. a save backup when the mod set changes
+    // 2. a save backup when the mod set changes, and (0.2.0-dev.32.8) before every start without Kiln's mods, whatever the
+    // last one was: a world loaded then loses its Kiln blocks and items at its next save (a Steam Play start with mods
+    // between two Vanilla starts is not in last-launch.json). With Kiln's own records of the worlds, so a restore brings
+    // their Kiln content back too.
     let last = last_launch(dirs, install).ok().flatten();
+    let without = without_mods(install, request);
     let mut backup = None;
-    if !request.skip_backup && last.as_ref().is_none_or(|l| l.fingerprint != fingerprint) {
+    if !request.skip_backup && (without.is_some() || last.as_ref().is_none_or(|l| l.fingerprint != fingerprint)) {
         let dirs_list = match saves {
-            Some(s) => s.to_vec(),
-            None => crate::saves::save_dirs(install).unwrap_or_default(),
+            Some(s) => crate::saves::with_kiln_world_dirs(install, s),
+            None => crate::saves::backup_dirs(install).unwrap_or_default(),
         };
         if !dirs_list.is_empty() {
-            match crate::saves::backup_from(dirs, install, &dirs_list, crate::saves::BackupReason::Launch, None, Some(&fingerprint)) {
+            match crate::saves::backup_before_start(dirs, install, &dirs_list, Some(&fingerprint), without) {
                 Ok(b) => backup = Some(b),
                 Err(e) => {
                     let _ = crate::playonce::clear(&install.path);

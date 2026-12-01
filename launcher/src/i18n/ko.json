@@ -3618,7 +3618,9 @@
       "launch": "실행 전",
       "modpack": "모드팩",
       "manual": "수동",
-      "restore": "복원 전"
+      "restore": "복원 전",
+      "withoutMods": "모드 없이 실행 전",
+      "unverified": "검증되지 않은 실행 전"
     },
     "title": "백업",
     "when": "시각",
@@ -3633,7 +3635,7 @@
     "unavailable": "백업을 쓸 수 없음",
     "label": "세이브 백업",
     "none": "백업 없음",
-    "noneHint": "다른 모드로 실행하기 전에 Kiln이 백업합니다.",
+    "noneHint": "다른 모드로 실행하기 전과 모드 없이 실행하기 전마다 Kiln이 백업합니다.",
     "restoreAsk": "이 백업을 복원할까요?",
     "restoreMessage": "현재 세이브를 먼저 백업합니다. 그 뒤 Steam 클라우드가 어느 사본을 유지할지 물으면 {local}을(를) 고르세요.",
     "local": "로컬",
@@ -4855,6 +4857,8 @@
     "unknownBuild": "Kiln에서 아직 이 게임 버전을 검증하지 않았습니다. 저장 데이터가 손상되거나 일부 기능이 제대로 작동하지 않을 수 있습니다.",
     "unknownBuildTitle": "검증되지 않은 게임 버전",
     "continueUnverified": "그래도 모드를 사용하여 계속할까요?",
+    "withoutModsLoss": "모드 없이 시작하면, 모드가 적용된 월드에 모드가 추가한 블록과 아이템은 게임이 저장할 때 삭제됩니다.",
+    "withoutModsBackup": "Kiln이 먼저 세이브를 백업합니다. 되돌리려면: 세이브, 백업, 복원.",
     "continue": "계속",
     "policyAsk": "검증되지 않은 빌드에서 묻기",
     "policyVerified": "검증된 빌드만 허용",

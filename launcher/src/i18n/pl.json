@@ -3813,7 +3813,9 @@
       "launch": "przed uruchomieniem",
       "modpack": "modpack",
       "manual": "ręcznie",
-      "restore": "przed przywróceniem"
+      "restore": "przed przywróceniem",
+      "withoutMods": "przed uruchomieniem bez modów",
+      "unverified": "przed niezweryfikowanym uruchomieniem"
     },
     "title": "Kopie zapasowe",
     "when": "Kiedy",
@@ -3828,7 +3830,7 @@
     "unavailable": "Kopie zapasowe niedostępne",
     "label": "Kopie zapisów",
     "none": "Brak kopii",
-    "noneHint": "Kiln robi kopię przed uruchomieniem z innymi modami.",
+    "noneHint": "Kiln robi kopię przed uruchomieniem z innymi modami i przed każdym uruchomieniem bez modów.",
     "restoreAsk": "Przywrócić tę kopię?",
     "restoreMessage": "Najpierw zostanie zrobiona kopia twoich obecnych zapisów. Steam Cloud może potem zapytać, którą wersję zachować: wybierz {local}.",
     "local": "lokalną",
@@ -5137,6 +5139,8 @@
     "unknownBuild": "Kiln nie zweryfikował jeszcze tej wersji gry. Zapisy gry mogą być zagrożone, a niektóre funkcje mogą działać nieprawidłowo.",
     "unknownBuildTitle": "Niezweryfikowana wersja gry",
     "continueUnverified": "Mimo to kontynuować z modami?",
+    "withoutModsLoss": "Start bez modów: bloki i przedmioty, które mody dodały do świata z modami, zostaną usunięte, gdy gra zapisze stan.",
+    "withoutModsBackup": "Kiln najpierw robi kopię twoich zapisów. Aby je odzyskać: Zapisy, Kopie zapasowe, Przywróć.",
     "continue": "Kontynuuj",
     "policyAsk": "Pytaj przy niezweryfikowanych wersjach",
     "policyVerified": "Tylko zweryfikowane wersje",
