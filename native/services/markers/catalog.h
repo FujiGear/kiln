@@ -96,7 +96,9 @@ struct BuildPair {
     const char* catalog_sha256;
 };
 const BuildPair* pair_of_client(std::string_view exe_sha256);
-const BuildPair* pair_of_server(std::string_view exe_sha256);
+// A server build can pair with several client builds (a client hotfix of the same game build): with client_exe_sha256 the
+// row of that client, without it the first row of the server.
+const BuildPair* pair_of_server(std::string_view exe_sha256, std::string_view client_exe_sha256 = {});
 
 // The process's catalog: the first one read (or, on a server, accepted) is kept for the life of the process.
 class CatalogHolder {
