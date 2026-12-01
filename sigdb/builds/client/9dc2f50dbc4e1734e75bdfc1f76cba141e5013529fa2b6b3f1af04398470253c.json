@@ -50,7 +50,7 @@
     }
   ],
   "declared": {
-    "symbols": 1531,
+    "symbols": 1533,
     "constants": 1482,
     "features": 352
   },
@@ -1058,6 +1058,7 @@
     "settings/WorldSettingsCustom": "0xe03bb0",
     "settings/WorldSettingsStore": "0xe41b90",
     "settings/WorldSlotIdValid": "0xec5110",
+    "settings/WorldSlotLoaded": "0xe066b0",
     "settings/WorldSlotResolve": "0xe34330",
     "skills/IsUnlocked": "0xec5080",
     "skills/LevelsValid": "0xee78b0",
@@ -2372,7 +2373,7 @@
     "settings/save2.world_slot": "0x7024b",
     "settings/save2.world_slot_set": "0x7024d",
     "settings/slot.dirty": "0x4",
-    "settings/slot.loaded_max": "0x6",
+    "settings/slot.loaded_max": "0x7",
     "settings/slot.loaded_min": "0x2",
     "settings/slot.name": "0x58",
     "settings/slot.preset": "0xc0",
@@ -6304,6 +6305,7 @@
         "@settings/WorldSaveRequest.fields": "static",
         "@settings/WorldSettingsCustom.fields": "static",
         "@settings/WorldSlotIdValid.fields": "static",
+        "@settings/WorldSlotLoaded.fields": "static",
         "@settings/WorldSlotRename.fields": "static",
         "@settings/WorldSlotResolve.fields": "static",
         "settings/DaytimeSetDurations": "static",
@@ -6312,6 +6314,7 @@
         "settings/WorldSettingsCustom": "static",
         "settings/WorldSettingsStore": "static",
         "settings/WorldSlotIdValid": "static",
+        "settings/WorldSlotLoaded": "static",
         "settings/WorldSlotResolve": "static"
       },
       "constants": {

@@ -30,7 +30,7 @@ Record (`0x170` bytes):
 
 | Offset | Field | Evidence |
 |---|---|---|
-| `+0x00` | u8 state: 0 empty, 2 loaded (clean), **4 changed** (the save system writes the slot), 6 delete; 2..6 count as loaded (`0xDEA1B0`'s table) | `0xE23B83` / `0xE1523E` / `0xE23485` set 4 after a change; `0xE28284` sets 2 when it takes the record; `0xDDCD08` sets 6 |
+| `+0x00` | u8 state: 0 empty, 2 loaded (clean), **4 changed** (the save system writes the slot), 6 delete; 2..6 count as loaded (`0xDEA1B0`'s table; 27054636 adds a loaded state 7: 2..7, `0xE066B0`) | `0xE23B83` / `0xE1523E` / `0xE23485` set 4 after a change; `0xE28284` sets 2 when it takes the record; `0xDDCD08` sets 6 |
 | `+0x58` | the world's name: `{char* data, u64 length, u64 capacity, grow fn}` | rename (app message 0x18) `0xE151E0`: `lea rcx,[rbx+0x58]` then the string assign `0x2AE910`, then state 4 |
 | `+0xC0` | u8 `gameSettingsPreset` (0 Default … 4 Custom) | getter `0xDE77B0` (`movzx eax, byte [rbx+0xC0]` at `0xDE77F2`) |
 | `+0xC8` | u64 (written by `0xE23430`, then state 4) | not needed here |
@@ -179,7 +179,8 @@ The record store and the slot pump worked; two later steps of the game put the o
 | settings/WorldSettingsCustom | `0xDE7750` | rel32 from `EnsureHostGameSettings`' Custom branch (`preset.custom` 4); second votes for `save2.world_slot(_set)`, `slot.settings` |
 | @settings/WorldSlotRename.fields | in `0xE151E0` | `slot.name` `0x58`, a second vote for `slot.dirty` |
 | @settings/InstanceInit.fields | in `0xE4F4B0` | `instance.slot` `0x1754` (next to a second vote for `instance.settings` `0x1758`), `instance.save2` `0x1C8` |
-| slot.settings_size 144, slot.loaded_min 2, slot.loaded_max 6 | fixed | the store's nine moves; `0xDEA1B0`'s table |
+| slot.settings_size 144, slot.loaded_min 2 | fixed | the store's nine moves; `0xDEA1B0`'s table |
+| slot.loaded_max (6 on 26430625, 7 on 27054636) | captured: `@settings/WorldSlotLoaded.fields` (`cmp eax, max` of `settings/WorldSlotLoaded`, WorldSettingsCustom's call) | `0xDEA1B0` / `0xE066B0`'s table: true for 2..max |
 | @settings/WorldSave.fields | in `0xE1B550` | `save2.loaded_slot` `0xB7297` (`0xE1B8D3`), `save2.loaded_preset` `0xB7358` with a second vote for `preset.custom` 4 (`0xE1BA8F`), `save2.loaded_settings` `0xB7370` (`0xE1BB00`) |
 | @settings/WorldSaveRequest.fields | in `0xE24720` | `save2.world_job` `0xB7290`, anchored on the request's command 2 (`0xE24783`) |
 
