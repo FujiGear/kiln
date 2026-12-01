@@ -18,6 +18,7 @@ public sealed class BuffGrantTests
         public readonly Dictionary<ModContext, Action> Retired = [];
         public bool Pending;  // Renew's impact has not applied the buff yet
         public bool RefuseRenew;
+        public bool RefuseRemove;
         public TaskCompletionSource<BuffRemoveResult>? PendingRemoval;
         public bool Tick = true;  // on the tick thread
         public readonly HashSet<uint> Unknown = [];  // ids the game's buff table does not have
@@ -45,6 +46,7 @@ public sealed class BuffGrantTests
         {
             Calls.Add("remove");
             if (PendingRemoval != null) return PendingRemoval.Task;
+            if (RefuseRemove) return Task.FromResult(new BuffRemoveResult(t, id, false, "removal refused"));
             var had = Ends.Remove((t, id));
             return Task.FromResult(new BuffRemoveResult(t, id, had, had ? null : Abilities.NotRemovedText));
         }
@@ -430,6 +432,34 @@ public sealed class BuffGrantTests
         Assert.Equal(["renew 540 s"], g.Calls);
         Assert.Equal(g.Now + 540_000, g.EndOf(back, Aura));
         Assert.Empty(g.Stored);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void FailedRejoinCleanupKeepsTheNoteAndRetries(bool shorten, bool pending)
+    {
+        var (g, l, _, _) = Setup();
+        var keep = shorten ? 540_000 : 0;
+        g.Stored = [new RejoinNote(Hero, Aura, keep, "living-legends", DateTime.UtcNow)];
+        g.Ends[(Player, Aura)] = g.Now + 7_000_000;
+        g.RefuseRenew = shorten;
+        g.RefuseRemove = !shorten;
+        if (pending) g.PendingRemoval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        l.Sweep();
+        if (pending)
+        {
+            g.PendingRemoval!.SetResult(new BuffRemoveResult(Player, Aura, false, "removal refused"));
+            l.Sweep();
+        }
+        Assert.Single(g.Stored);
+        Assert.Contains(g.Calls, c => c.StartsWith("warn ", StringComparison.Ordinal));
+        g.RefuseRemove = g.RefuseRenew = false;
+        g.PendingRemoval = null;
+        l.Sweep();
+        Assert.Empty(g.Stored);
+        Assert.Equal(shorten ? g.Now + keep : null, g.EndOf(Player, Aura));
     }
 
     [Fact]

@@ -656,8 +656,8 @@ internal sealed class BuffGrants
                 if (r.Cleaning is { } c)
                 {
                     if (!c.IsCompleted) continue;
-                    Cleaned(r, c);
-                    changed |= _rejoins.Remove(k);
+                    r.Cleaning = null;
+                    if (Cleaned(r, c)) changed |= _rejoins.Remove(k);
                     continue;
                 }
                 if (r.SeenMs < 0) r.SeenMs = now;
@@ -686,17 +686,20 @@ internal sealed class BuffGrants
                     r.Cleaning = cleaning;
                     continue;
                 }
-                if (cleaning is not null) Cleaned(r, cleaning);
-                changed |= _rejoins.Remove(k);
+                if (cleaning is null || Cleaned(r, cleaning)) changed |= _rejoins.Remove(k);
             }
         if (changed) SaveRejoins();
     }
 
-    private void Cleaned(Rejoin r, Task cleaning)
+    private bool Cleaned(Rejoin r, Task cleaning)
     {
-        if (cleaning.IsFaulted || cleaning.IsCanceled)
-            _game.Warn($"buff 0x{r.Note.BuffId:x8} that came back with character {r.Note.Character} at the join (a grant of " +
-                       $"{r.Note.Mod ?? "kiln"} that ends at the next join) was not taken off: {cleaning.Exception?.GetBaseException().Message ?? "canceled"}");
+        string? why = cleaning.IsFaulted || cleaning.IsCanceled
+            ? cleaning.Exception?.GetBaseException().Message ?? "canceled"
+            : cleaning is Task<BuffRemoveResult> removed && !removed.Result.Ok ? removed.Result.Reason ?? "removal refused" : null;
+        if (why is null) return true;
+        _game.Warn($"buff 0x{r.Note.BuffId:x8} that came back with character {r.Note.Character} at the join (a grant of " +
+                   $"{r.Note.Mod ?? "kiln"} that ends at the next join) was not taken off; the note is kept for another try: {why}");
+        return false;
     }
 }
 
