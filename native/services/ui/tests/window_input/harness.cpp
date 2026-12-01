@@ -86,6 +86,7 @@ void set_error(const char* fmt, ...) {
     ++g_errors;
 }
 uint64_t now_ms() { return GetTickCount64(); }
+void theme_set_pad_family(uint32_t) {}  // theme.cpp (kiln.ui.theme's CURRENT pad glyphs; input_replay calls it)
 KilnHandle next_handle() {
     static std::atomic<KilnHandle> h{1};
     return h++;
