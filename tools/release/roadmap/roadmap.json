@@ -1,6 +1,22 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.32.7",
+      "date": "2026-12-01",
+      "title": "Hotfix: ShroudForge's profile for the current client",
+      "summary": "A hotfix for 0.2.0-dev.32.6: Kiln's bundled ShroudForge gets its profile for the current game client (build 27063612). Mod API 0.2.36, unchanged.",
+      "patch": true,
+      "features": [
+        {
+          "title": "ShroudForge on the current client",
+          "text": "Kiln's bundled ShroudForge has a profile for client build 27063612, so it no longer searches for one at every start and its in-game features work there.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.32.6",
       "date": "2026-12-01",
       "title": "Kiln on the second client update, and a choice on unverified versions",
