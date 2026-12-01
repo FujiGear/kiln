@@ -1014,14 +1014,14 @@ class Repository(unittest.TestCase):
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_r3c_storage_and_skill_values(self):
-        """dev.32 R3c: storage (crafting stock at the start, area deposits at once, water read-only), experimental 0.1.0, no entry
-        operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (writable since G6b)."""
+        """dev.32 R3c: storage (crafting stock live since 0.2.0-dev.32.3, area deposits at once, water read-only), experimental
+        0.1.1, no entry operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (writable since G6b)."""
         m = rg.load(REPO)
         st = m.registries["storage"]
-        self.assertEqual(st.version, "0.1.0")
+        self.assertEqual(st.version, "0.1.1")
         rows = {r.path: r for r in st.rows}
         self.assertEqual({p: (r.applies, r.spec.get("readOnly", False), r.spec.get("joinedClient")) for p, r in rows.items()},
-                         {"craftingStock": ("restart", False, "restart"), "areaDeposit": ("now", False, "now"), "water": ("restart", True, "serverOnly")})
+                         {"craftingStock": ("now", False, "now"), "areaDeposit": ("now", False, "now"), "water": ("restart", True, "serverOnly")})
         e = st.doc["entry"]
         self.assertFalse(e["add"] or e["remove"])
         self.assertTrue(e.get("addDoc") and e.get("removeDoc"))
