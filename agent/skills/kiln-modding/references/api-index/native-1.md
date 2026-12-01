@@ -273,9 +273,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.attribute_add_by` @152 `0.2.33`
 
 ## services/kiln_combat_damage.h — service `kiln.combat.damage`
-### KilnCombatDamageApi — 24 bytes
+### KilnCombatDamageApi — 32 bytes
 - kiln_combat_damage.h `KilnCombatDamageApi.set_dispatcher` @8 `upcoming` — tick.
 - kiln_combat_damage.h `KilnCombatDamageApi.status` @16 `upcoming` — any thread.
+- kiln_combat_damage.h `KilnCombatDamageApi.event_parts` @24 `upcoming` — tick.
 
 ## services/kiln_combat_hostility.h — service `kiln.combat.hostility`
 ### KilnCombatHostilityApi — 72 bytes

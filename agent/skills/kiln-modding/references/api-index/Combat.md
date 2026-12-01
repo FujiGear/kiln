@@ -129,6 +129,11 @@ enum: Game, Kiln, Other
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
 
+## DamageAmounts `upcoming` — Read-only whole health points per damage type, after mitigation and handler edits.
+- `this[DamageType type] { get; } -> int` — Points of one type; 0 for a value outside the enum.
+- `Total { get; } -> int` — The sum of all types and `DamageAmounts.Unattributed`; exactly the current amount, or 0 when canceled.
+- `Unattributed { get; } -> int` — Points without known type proportions (Kiln true damage, an older runtime, or a zero engine vector changed to a...
+
 ## DamageCalculation `upcoming` — One hit at the end of the game's damage computation (`Combat.OnDamageCalculated`): every part the game built it from, and the two things a handler may change...
 - `Amount { get; set; } -> int` — The health points the hit changes, positive: damage, or health restored for a healing hit.
 - `AttackCategoryMask { get; } -> uint` — The game's attack category mask after its own adjustments: bit n is the game's AttackCategory n (Melee 0, Ranged 1...
@@ -140,7 +145,8 @@ enum: Game, Kiln, Other
 - `Crit { get; set; } -> bool` — The hit's critical flag (what clients show as a critical number).
 - `CritChance { get; } -> float` — What the game compared its crit roll with: CritChance plus the attack category's and the soaked target's adders...
 - `CritFactor { get; } -> float` — The attacker's critical damage factor (CritDamageMod, plus CritDamageMod_Vs_Soaked on a soaked target).
-- `Final { get; } -> DamageVector` — After the target's armour: the values the game sums into `DamageCalculation.GameAmount`.
+- `DamageByType { get; } -> DamageAmounts` — Whole points per type for the current `DamageCalculation.Amount`, using `DamageCalculation.Final`'s post-mitigation...
+- `Final { get; } -> DamageVector` — The engine's fractional post-armour values, before handlers and the block/immune/visceral overrides.
 - `GameAmount { get; } -> int` — What the hit applies when no handler changes it (positive): the sum of `DamageCalculation.Final`, 0 when the target...
 - `GameCrit { get; } -> bool` — The game's crit: its roll landed and changed a type the target does not negate.
 - `HasPreTarget { get; } -> bool` — `DamageCalculation.PreTarget` was read (false only when Kiln's links went in during this very hit: then it equals...
@@ -273,6 +279,7 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `Cause { get; } -> HealCause` — What heals the entity: a healing hit, `Combat.Heal`, natural regeneration or an effect that adds health directly.
 
 ## EntityHurtEvent — An entity is about to take damage from a hit (Forge: LivingAttackEvent + LivingHurtEvent + LivingDamageEvent in one).
+- `DamageByType { get; } -> DamageAmounts` `upcoming` — Read-only whole damage points per type, using the engine's post-armour proportions and largest-remainder rounding...
 - `Lethal { get; } -> bool` — The original amount would kill the target (cancel or lower it to keep the target alive).
 
 ## EntityKnockbackEvent — A hit is about to push an entity back or make it stagger (Forge: LivingKnockBackEvent).
