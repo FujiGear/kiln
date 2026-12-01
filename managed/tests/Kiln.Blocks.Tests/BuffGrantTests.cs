@@ -544,6 +544,48 @@ public sealed class BuffGrantTests
     }
 
     [Fact]
+    public void TheNotesFileSkipsCorruptEntriesWithoutLosingValidNotes()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-rejoin-" + Guid.NewGuid().ToString("N"));
+        var path = RejoinFile.PathOf(dir);
+        try
+        {
+            var note = new RejoinNote(Hero, Aura, 540_000, "living-legends", DateTime.UtcNow);
+            RejoinFile.Save(path, [note]);
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"notes\": [", "\"notes\": [null, {} ,"));
+            Assert.Equal(note, Assert.Single(RejoinFile.Load(path)));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void LoadingOversizedNotesKeepsOnlyTheNewest4096()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-rejoin-" + Guid.NewGuid().ToString("N"));
+        var path = RejoinFile.PathOf(dir);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var notes = Enumerable.Range(1, BuffGrants.MaxRejoinNotes + 1).Select(i => new
+            {
+                character = Hero, buff = $"0x{i:x8}", keepMs = 0, mod = "living-legends", noted = DateTime.UnixEpoch.AddSeconds(i),
+            });
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { format = 1, notes }));
+            var loaded = RejoinFile.Load(path);
+            Assert.Equal(BuffGrants.MaxRejoinNotes, loaded.Count);
+            Assert.DoesNotContain(loaded, n => n.BuffId == 1);
+            Assert.Contains(loaded, n => n.BuffId == BuffGrants.MaxRejoinNotes + 1);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void IsBuffSavedReadsTheGamesBuffTable()
     {
         var saved = new Dictionary<uint, bool> { [Aura] = true, [0x0e0e0001u] = false };

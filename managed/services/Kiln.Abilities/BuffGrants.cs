@@ -771,7 +771,7 @@ internal static class RejoinFile
 
     private sealed record FileDto(
         [property: JsonPropertyName("format")] int Format,
-        [property: JsonPropertyName("notes")] List<Dto> Notes);
+        [property: JsonPropertyName("notes")] List<Dto?> Notes);
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
@@ -782,10 +782,11 @@ internal static class RejoinFile
         if (dto is not { Format: 1, Notes: { } notes }) return [];
         var list = new List<RejoinNote>(notes.Count);
         foreach (var n in notes)
-            if (n.Buff is { Length: 10 } b && b.StartsWith("0x", StringComparison.Ordinal) &&
-                uint.TryParse(b.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var id))
+            if (n is { Character: var character, KeepMs: >= 0, Buff: { Length: 10 } b } && character != Guid.Empty &&
+                b.StartsWith("0x", StringComparison.Ordinal) &&
+                uint.TryParse(b.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var id) && id != 0)
                 list.Add(new RejoinNote(n.Character, id, n.KeepMs, n.Mod, n.Noted));
-        return list;
+        return list.OrderByDescending(n => n.Noted).DistinctBy(n => (n.Character, n.BuffId)).Take(BuffGrants.MaxRejoinNotes).ToList();
     }
 
     internal static void Save(string path, IReadOnlyList<RejoinNote> notes)
