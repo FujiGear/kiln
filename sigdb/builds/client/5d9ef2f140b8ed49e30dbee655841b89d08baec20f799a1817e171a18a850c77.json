@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1454,
-    "constants": 1446,
-    "features": 343
+    "symbols": 1459,
+    "constants": 1449,
+    "features": 344
   },
   "features": {
     "abilities.attributes": true,
@@ -279,6 +279,7 @@
     "stations.fill_ui": true,
     "stations.output_sources": true,
     "stations.read": true,
+    "stations.stock_overlay": true,
     "stations.stock_ui": true,
     "steam.achievement_guard": true,
     "survivors.assignment.layout": true,
@@ -1028,6 +1029,8 @@
     "speed/SeqClock": "0x21a83f",
     "speed/SeqServerRet": "0x21a6ee",
     "speed/SlotToWorld": "0xf80010",
+    "stations/AddToBaseStock": "0x471220",
+    "stations/AreaDepositStockRet": "0x4132de",
     "stations/AutoTransferAction": "0x2c6b30",
     "stations/AutoTransferItem": "0x3f7950",
     "stations/AutoTransferRecipe": "0x3f7ab0",
@@ -2390,6 +2393,8 @@
     "stations/cfi.workshop": "0x4",
     "stations/consumed.crafting_action": "0x44",
     "stations/craft.outputs_only": "0x10",
+    "stations/deposit.view": "0x60",
+    "stations/deposit.view_count": "0x68",
     "stations/factory.missing": "0x62",
     "stations/factory.next_recipe": "0x28",
     "stations/factory.next_selections": "0x2c",
@@ -2407,6 +2412,7 @@
     "stations/play.clock": "0x0",
     "stations/recipe.duration": "0x38",
     "stations/recipe.water_charges": "0x98",
+    "stations/registry.tpl_components": "0x30",
     "stations/settings.factory_speed": "0x3c",
     "stations/stack.item": "0x10",
     "stations/stack.size": "0x18",
@@ -6285,6 +6291,7 @@
       "date": "2026-11-16",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@stations/AddToBaseStock.fields": "static",
         "@stations/AutoTransferAction.calls": "static",
         "@stations/AutoTransferAction.item": "static",
         "@stations/AutoTransferRecipe.take": "static",
@@ -6295,7 +6302,11 @@
         "@stations/FactoryStationUpdate.timing": "static",
         "@stations/FindInputCategory.fields": "static",
         "@stations/PlayerCrafting.dispatch": "static",
+        "@stations/RebuildBaseStock.calls": "static",
         "@stations/ResolveInput.calls": "static",
+        "@stations/TemplateComponentMap": "static",
+        "stations/AddToBaseStock": "static",
+        "stations/AreaDepositStockRet": "static",
         "stations/AutoTransferAction": "static",
         "stations/AutoTransferItem": "static",
         "stations/AutoTransferRecipe": "static",
@@ -6331,6 +6342,8 @@
         "stations/categories.values": "static",
         "stations/consumed.crafting_action": "static",
         "stations/craft.outputs_only": "static",
+        "stations/deposit.view": "static",
+        "stations/deposit.view_count": "static",
         "stations/factory.missing": "static",
         "stations/factory.next_recipe": "static",
         "stations/factory.next_selections": "static",
@@ -6346,6 +6359,7 @@
         "stations/permission.stock": "static",
         "stations/recipe.duration": "static",
         "stations/recipe.water_charges": "static",
+        "stations/registry.tpl_components": "static",
         "stations/settings.factory_speed": "static",
         "stations/stack.item": "static",
         "stations/stack.size": "static",
@@ -6361,7 +6375,8 @@
         "stations.fill": "static",
         "stations.fill_items": "static",
         "stations.output_sources": "static",
-        "stations.read": "static"
+        "stations.read": "static",
+        "stations.stock_overlay": "static"
       }
     },
     "stations-client-view": {

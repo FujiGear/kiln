@@ -31,6 +31,7 @@ Capabilities (sigdb features, `server.d/stations.json`, the client's hosted worl
 | `stations.fill_items` | the server runs a production station row's per-ingredient "+1" / "+n" (the game's item transfer) as Kiln's item fill when only the player's fill-opted links cover it ([Fills from linked sources](#fills-from-linked-sources), `server.d/stations.json`, since 0.2.0-dev.31.16); off with `stations.fill` |
 | `stations.fill_ui` | a Kiln client's station screen offers its "+1" / "+10" fill when only those outputs can cover it ([The station screen's fill button](#the-station-screens-fill-button), `client.d/stations-fill-ui.json`, since 0.2.0-dev.29.19); its hook goes in only once a Kiln server's craft-stock snapshot is on. A vanilla client has none |
 | `stations.client_view` | `ClientStations` (since 0.2.0-dev.31.13, mod API 0.2.22): a game client's own station cache, read-only, also on a joined client ([On a joined client: the client's own station view](#on-a-joined-client-the-clients-own-station-view), `client.d/stations-client-view.json`). Off on a dedicated server, on a build sigdb does not qualify, after a fault |
+| `stations.stock_overlay` | Kiln-internal, no mod API (since 0.2.0-dev.32.3): the live overlay of the bases' crafting stock lists the storage registry's `craftingStock` will apply after the start through ([Crafting stock after the start](#crafting-stock-after-the-start)); lowered (`faulted`) when another module patched the code it needs or a hook could not go in |
 
 Where: the server world, on its tick thread: a dedicated server, or a game client while it hosts. A client that joined
 another's world has no server world: `Stations.Available` is false there and every call throws `KilnUnavailableException`. What the
@@ -311,6 +312,26 @@ and once kiln.stations' managed side has started (the first use of `Stations`, `
 opts stations in should touch `Stations` in `OnLoad`, for example `Stations.OutputSources()` or an event subscription).
 A station removed, or a mod no longer loaded, lends nothing (the record waits for the mod's return). The native set is
 per session (`kiln_stations.h`: `set_output_source`, `output_sources`).
+
+## Crafting stock after the start
+
+**Since 0.2.0-dev.32.3 (Kiln-internal, no mod API yet).** Whether a placed container is a base's crafting stock is fixed
+when the entity is created, from its template as the world loaded it, so a template edited after the start changes no
+placed container (the storage registry's `craftingStock` is `restart`). The game rebuilds each base's crafting stock list
+every frame, though, and every reader takes it as it stands. kiln-items' overlay edits that list right after each rebuild,
+in every world of the process (the server world, a hosting player's own world): placed containers of a template taken out
+leave it, placed containers of a template made crafting stock join it through the game's own add, which places them by
+the base's zone; no container is listed twice, and no list grows past 4096 entries (the limit of Kiln's craft payment).
+A value equal to what the world's template already holds changes nothing, so a start-time edit that the boot path applied
+never doubles. A container the overlay adds **takes no area deposits**: the game's area deposit reads the crafting stock
+component of every container it sees without checking it is there, so its view is cut back to the game's own entries
+(and `Bases.Storage(deposit: true)`, `FindRoomFor` and `CollectToBase` follow the game's rule: no template value, no
+deposits). Nothing is written to a template, a component or the save. Its values come through the Kiln-internal table
+`kiln.internal.basestock` v1 (`native/services/items/basestock_internal.h`); the registry binder that hands it
+`craftingStock` edits made after the start is the next step of the same wave. Capability `stations.stock_overlay`; the
+game's facts: [docs/re/stations.md](../../re/stations.md) 16.1. Where another module patched the code it needs
+(Cross-Base Storage's list rewrite, Unified Tweaks Live's hook inside BaseStockForPlayer), the overlay stands down with one
+kiln.log line and no value applies.
 
 ## Ordinary chests
 
@@ -649,6 +670,9 @@ line naming the function, its state (`FOREIGN` / `UNKNOWN`), the first differing
   unlearn check and the Flame Altar's reskill check; the respec tree's Rune row is checked apart and keeps the game's
   count alone.
 - Fills run inside Kiln's own program through the game's `AutoTransferRecipe`; nothing of the game's is patched.
+- The crafting stock overlay (since 0.2.0-dev.32.3): RebuildBaseStock, AddToBaseStock, BaseStockForPlayer and the area
+  deposit's call, checked before its hooks go in and every 256 steps after; a foreign patch there stands it down
+  ([Crafting stock after the start](#crafting-stock-after-the-start)).
 
 ### Dyes from the same links
 
@@ -1160,6 +1184,11 @@ native slot for them.
 
 ## Changelog
 
+- **0.2.0-dev.32.3:** `Bases.Storage(deposit: true)`, `FindRoomFor` and `CollectToBase` follow the game's area deposit
+  rule: a container takes deposits only when its template's `canReceiveAreaDeposit` is true, and a player's switch can only
+  turn them off (before, a switch set on counted, and an unknown template value counted as on). Kiln-internal: the live
+  crafting-stock overlay ([Crafting stock after the start](#crafting-stock-after-the-start), capability
+  `stations.stock_overlay`).
 - **0.2.0-dev.31.18 (GitHub #150):** `CraftSourceOptions.Respec`: the skill tree's unlearn and the Flame Altar's skill
   reset count and pay their Runes from the player's respec links after the bag and the base's Magic chests, all or
   nothing, with a Kiln client's respec snapshot for its two respec screens; the free reset stays free; capability

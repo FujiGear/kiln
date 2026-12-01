@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MIT
+// kiln.stations' live crafting-stock overlay (0.2.0-dev.32.3, cstock-live step 1): the logic without game memory, for
+// basestock.cpp (the game side) and the host test tests/basestock_test.cpp. Evidence: out/research/rcstock/ANSWER.md and
+// docs/re/stations.md section 16.1.
+//
+// The game rebuilds each base's crafting-stock list (list A: the ids of every entity whose archetype holds
+// InventoryCraftingStock, placed by position through AddToBaseStock) every frame, and every reader takes that list as it
+// stands. A template's crafting stock set after boot (kiln.internal.basestock) is applied there, right after the rebuild:
+//  - plan(): per world, a value makes an overlay entry only when it differs from the world's own component (the template
+//    info's component set): a template that holds it and is set false goes to `remove`, one that lacks it and is set true to
+//    `add`; every other value (unchanged, or a template the world does not have) makes none;
+//  - run(): the pass after the rebuild. Each base's list A loses the entities of `remove` templates (compact(), in place,
+//    the order kept); the base's own count after that is the game's (Mark::game). Then each cached entity of an `add`
+//    template that is still alive with that template and not listed yet goes through the game's AddToBaseStock: it lands
+//    in the base whose zone holds it (0x1f: none), after the game's entries; AddToBaseStock never checks for a duplicate,
+//    so the pass does. A list that cannot grow (0x27) ends the pass as it ends the game's rebuild. An add that leaves a list
+//    longer than kMaxList (4096, the craft adapter's limit) is taken back: the overlay never makes a list Kiln's own
+//    payment would leave to the game;
+//  - guard_count(): the area deposit reads every entry's InventoryCraftingStock without a null check, so its view of a list
+//    the pass added to is cut back to the game's entries (Kiln's come last). A container the overlay adds takes no area
+//    deposits.
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <utility>
+#include <vector>
+
+#include "kiln_api.h"
+#include "services/kiln_hooks.h"
+
+namespace kitems::basestock {
+
+constexpr uint64_t kMaxList = 4096;   // stations_logic.h kMaxCraftStock: a longer list A is left to the game by Kiln's payment
+constexpr uint64_t kCacheEvery = 30;  // steps between rebuilds of the added templates' entity cache (about 0.5 s)
+constexpr uint32_t kMaxValues = 1024; // templates holding a value at once (the storage registry has some 600 entries)
+constexpr uint32_t kMaxBases = 16;    // KILN_STATIONS_MAX_BASES, the game's own limit
+constexpr uint32_t kMaxCached = 8192; // entities of added templates one world's cache holds
+constexpr size_t kRecordSize = 0x40;  // the collector's record AddToBaseStock reads: u32 id, pad, CurrentTransform (56 bytes)
+constexpr uint32_t kComponentBits = 640;  // the template info's component set: 0x50 bytes
+// AddToBaseStock's error byte
+constexpr uint8_t kAdded = 0, kNoBase = 0x1f, kListFull = 0x27;
+
+struct Guid {
+    uint8_t b[16];
+};
+inline bool operator==(const Guid& a, const Guid& b) { return std::memcmp(a.b, b.b, 16) == 0; }
+inline bool operator<(const Guid& a, const Guid& b) { return std::memcmp(a.b, b.b, 16) < 0; }
+inline bool guid_zero(const Guid& g) {
+    for (uint8_t x : g.b)
+        if (x) return false;
+    return true;
+}
+
+// ---- kiln.internal.basestock's values: per template, the effective crafting stock (0 / 1) ----
+class Values {
+public:
+    // -1 drops the template's value; an unchanged value changes nothing (the version stays)
+    KilnResult set(const Guid& g, int32_t value) {
+        if (guid_zero(g) || value < -1 || value > 1) return KILN_ERR_INVALID_ARGUMENT;
+        const auto it = m_.find(g);
+        if (value < 0) {
+            if (it == m_.end()) return KILN_OK;
+            m_.erase(it);
+            ++version_;
+            return KILN_OK;
+        }
+        if (it != m_.end()) {
+            if (it->second != value) it->second = static_cast<int8_t>(value), ++version_;
+            return KILN_OK;
+        }
+        if (m_.size() >= kMaxValues) return KILN_ERR_BUFFER_TOO_SMALL;
+        m_.emplace(g, static_cast<int8_t>(value));
+        ++version_;
+        return KILN_OK;
+    }
+    void clear() {
+        if (m_.empty()) return;
+        m_.clear();
+        ++version_;
+    }
+    uint64_t version() const { return version_; }
+    size_t size() const { return m_.size(); }
+    std::vector<std::pair<Guid, int8_t>> list() const { return {m_.begin(), m_.end()}; }  // sorted by the GUID's bytes
+
+private:
+    std::map<Guid, int8_t> m_;
+    uint64_t version_ = 0;
+};
+
+// ---- one world's overlay entries ----
+// What a world's template says: found (the world has it), its template info, whether its component set holds
+// InventoryCraftingStock (the bit the world's entities of it are created with).
+struct Facts {
+    bool found = false;
+    uintptr_t info = 0;
+    bool has = false;
+};
+struct Sets {
+    std::vector<uintptr_t> add, remove;  // template infos, sorted and unique
+    uint32_t unknown = 0;                // values of templates this world does not have
+    uint32_t unchanged = 0;              // values equal to the world's own component (no entry)
+    bool empty() const { return add.empty() && remove.empty(); }
+    bool adds(uintptr_t t) const { return t && std::binary_search(add.begin(), add.end(), t); }
+    bool removes(uintptr_t t) const { return t && std::binary_search(remove.begin(), remove.end(), t); }
+};
+inline void sort_unique(std::vector<uintptr_t>* v) {
+    std::sort(v->begin(), v->end());
+    v->erase(std::unique(v->begin(), v->end()), v->end());
+}
+// resolve(guid) -> Facts, for this world
+template <class Resolve>
+Sets plan(const std::vector<std::pair<Guid, int8_t>>& values, Resolve resolve) {
+    Sets s;
+    for (const auto& [g, v] : values) {
+        if (v < 0) continue;
+        const Facts f = resolve(g);
+        if (!f.found || !f.info) {
+            ++s.unknown;
+            continue;
+        }
+        if ((v != 0) == f.has) {
+            ++s.unchanged;
+            continue;
+        }
+        (v ? s.add : s.remove).push_back(f.info);
+    }
+    sort_unique(&s.add);
+    sort_unique(&s.remove);
+    return s;
+}
+
+// ---- list A ----
+// Drops, in place and in order, the ids whose template is a `remove` one; an id whose template cannot be read stays (the
+// game listed it). Returns the new count.
+template <class TemplateOf>
+uint64_t compact(uint32_t* ids, uint64_t n, const Sets& s, TemplateOf template_of) {
+    if (s.remove.empty()) return n;
+    uint64_t w = 0;
+    for (uint64_t r = 0; r < n; ++r) {
+        const uint32_t id = ids[r];
+        if (s.removes(template_of(id))) continue;
+        if (w != r) ids[w] = id;
+        ++w;
+    }
+    return w;
+}
+// An add that leaves a list longer than this is taken back (Kiln's craft adapter leaves a longer list to the game).
+inline bool within_limit(uint64_t count_after) { return count_after <= kMaxList; }
+
+// ---- the area deposit's guard ----
+// One base's list A after the pass: where its ids are (the list may have grown into a new array), the game's own count and
+// the count with Kiln's entries (which come last).
+struct Mark {
+    uint64_t list = 0, game = 0, total = 0;
+};
+// The count the area deposit may see of the view {ptr, count} BaseStockForPlayer handed it: a list the pass added to is cut
+// back to the game's entries; any other view (the game's refusal, another module's list) is left as it is.
+inline uint64_t guard_count(uint64_t ptr, uint64_t count, const Mark* marks, uint32_t n) {
+    if (!ptr || !marks) return count;
+    for (uint32_t i = 0; i < n; ++i)
+        if (marks[i].list == ptr) return marks[i].total > marks[i].game ? std::min(count, marks[i].game) : count;
+    return count;
+}
+
+// ---- the stand-down: code another module patched ----
+// One dependency's code state as kiln.hooks' code_state answered it (rc, state).
+struct Dep {
+    const char* name;
+    uint32_t state;
+    KilnResult rc;
+};
+// The first dependency whose live code is neither the exe file's nor kiln.hooks' own (another module's hook or patch, e.g.
+// Cross-Base Storage's or Unified Tweaks Live's), or could not be read: -1 when there is none.
+inline int first_refused(const Dep* deps, uint32_t n) {
+    for (uint32_t i = 0; i < n; ++i)
+        if (deps[i].rc != KILN_OK || (deps[i].state != KILN_CODE_ORIGINAL && deps[i].state != KILN_CODE_MANAGED))
+            return static_cast<int>(i);
+    return -1;
+}
+
+// ---- the entity cache's cadence: rebuilt when a set changed, and every kCacheEvery steps ----
+inline bool cache_due(uint64_t step, uint64_t last, bool dirty) {
+    return dirty || last == 0 || step < last || step - last >= kCacheEvery;
+}
+
+// ---- the pass after the game's rebuild ----
+struct Pass {
+    uint32_t removed = 0;     // ids taken off list A (templates taken out)
+    uint32_t added = 0;       // ids appended (templates made crafting stock)
+    uint32_t duplicates = 0;  // cached ids already listed (the game's own, or added before in this pass)
+    uint32_t stale = 0;       // cached ids gone, or of a template no longer added
+    uint32_t outside = 0;     // in no base (AddToBaseStock's 0x1f)
+    uint32_t limited = 0;     // adds taken back: the list would pass kMaxList
+    bool full = false;        // a list could not grow (0x27): the pass stopped there
+    bool long_list = false;   // the game's own list of a base is longer than kMaxList
+};
+// Env: uint32_t bases(); bool list(i, uint32_t** ids, uint64_t* n); void set_count(i, n); void game_count(i, n) (the base's
+// own count once its removals are done: the caller's marks if the pass stops on a fault); uintptr_t template_of(id);
+// bool record(id, uint8_t rec[kRecordSize]); uint8_t add(const uint8_t* rec) (AddToBaseStock's error byte).
+// marks: kMaxBases entries; *nmarks: the bases read.
+template <class Env>
+Pass run(Env& env, const Sets& s, const std::vector<uint32_t>& cache, Mark* marks, uint32_t* nmarks) {
+    Pass p;
+    *nmarks = 0;
+    const uint32_t nb = std::min(env.bases(), kMaxBases);
+    uint64_t game[kMaxBases] = {};
+    std::vector<uint32_t> listed;
+    for (uint32_t i = 0; i < nb; ++i) {
+        uint32_t* ids = nullptr;
+        uint64_t n = 0;
+        if (!env.list(i, &ids, &n) || (n && !ids)) return p;  // unreadable: the game's lists stay as they are
+        if (n > kMaxList) p.long_list = true;
+        const uint64_t kept = compact(ids, n, s, [&](uint32_t id) { return env.template_of(id); });
+        if (kept != n) {
+            env.set_count(i, kept);
+            p.removed += static_cast<uint32_t>(n - kept);
+        }
+        game[i] = kept;
+        env.game_count(i, kept);
+        if (!s.add.empty()) listed.insert(listed.end(), ids, ids + kept);
+    }
+    if (!s.add.empty() && !cache.empty()) {
+        std::sort(listed.begin(), listed.end());
+        uint8_t rec[kRecordSize];
+        for (uint32_t id : cache) {
+            const auto at = std::lower_bound(listed.begin(), listed.end(), id);
+            if (at != listed.end() && *at == id) {
+                ++p.duplicates;
+                continue;
+            }
+            if (!s.adds(env.template_of(id)) || !env.record(id, rec)) {
+                ++p.stale;
+                continue;
+            }
+            uint64_t before[kMaxBases] = {};
+            for (uint32_t i = 0; i < nb; ++i) {
+                uint32_t* ids = nullptr;
+                env.list(i, &ids, &before[i]);
+            }
+            const uint8_t err = env.add(rec);
+            if (err == kListFull) {
+                p.full = true;
+                break;
+            }
+            if (err != kAdded) {
+                ++p.outside;
+                continue;
+            }
+            bool kept = false;
+            for (uint32_t i = 0; i < nb; ++i) {
+                uint32_t* ids = nullptr;
+                uint64_t n = 0;
+                env.list(i, &ids, &n);
+                if (n == before[i]) continue;
+                if (within_limit(n)) {
+                    kept = true;
+                } else {
+                    env.set_count(i, before[i]);  // taken back: the id went last
+                    ++p.limited;
+                }
+                break;
+            }
+            if (!kept) continue;
+            ++p.added;
+            listed.insert(std::lower_bound(listed.begin(), listed.end(), id), id);
+        }
+    }
+    for (uint32_t i = 0; i < nb; ++i) {
+        uint32_t* ids = nullptr;
+        uint64_t n = 0;
+        env.list(i, &ids, &n);
+        marks[i] = Mark{reinterpret_cast<uint64_t>(ids), game[i], n};
+    }
+    *nmarks = nb;
+    return p;
+}
+
+}  // namespace kitems::basestock
