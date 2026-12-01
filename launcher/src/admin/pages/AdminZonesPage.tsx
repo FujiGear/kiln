@@ -239,8 +239,10 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
       {f.base && extended && full ? null : <>
       {extended ? (
         <Field label={t("admin.zones.shape.label")}>
-          {/* switching keeps the other shape's values: the radius while it is a box, the sides while it is a sphere */}
-          <ZoneShapeTiles value={f.shape ?? "sphere"} boxes={boxes} onChange={(shape) => set({ shape, size: f.size ?? boxFromRadius(Number(f.radius)) })} />
+          {/* switching keeps the other shape's values: the radius while it is a box (brought into a sphere's 1 to 2000 m:
+              a large box's listed radius, half its floor's diagonal, may be more), the sides while it is a sphere */}
+          <ZoneShapeTiles value={f.shape ?? "sphere"} boxes={boxes} onChange={(shape) => set({ shape, size: f.size ?? boxFromRadius(Number(f.radius)),
+            ...(shape === "sphere" && Number(f.radius) > 2000 ? { radius: "2000" } : {}) })} />
         </Field>
       ) : null}
       {extended && boxes && f.shape === "box" && f.size ? (
