@@ -110,6 +110,7 @@ struct BootInfo {
 // boot.cpp's proxy handshake state (kiln_boot_with_chain sets it; start_proxy_chain reads it)
 bool g_booted = false;
 bool g_chain_started = false;
+bool g_chain_allowed = true;
 PrepareChainFn g_prepare_chain = nullptr;
 const KilnBootInfo* g_proxy_boot_info = nullptr;
 void take_boot_info(const KilnBootInfo*) {}
@@ -178,7 +179,9 @@ void apply_early() { calls.push_back("compat early"); maybe_throw("compat early"
 namespace progress_state {
 std::string utc_now_ms() { return "now"; }
 void begin(const std::string&, const char*, double, const std::string&, const std::vector<std::string>&) {}
-void step(const char*, std::string_view = {}, std::string_view = {}, uint64_t = 0, uint64_t = 0) {}
+void step(const char*, std::string_view label = {}, std::string_view = {}, uint64_t = 0, uint64_t = 0) {
+    if (label == "Checking build-record holds") maybe_throw("after answer");
+}
 void idle(const std::string&) {}
 void failed(std::string_view) { calls.push_back("progress failed"); }
 }  // namespace progress_state
@@ -253,6 +256,7 @@ void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, b
     kiln::g_boot_info.play_once = g_no_mods ? KILN_PLAY_ONCE_NO_MODS : KILN_PLAY_ONCE_NONE;
     kiln::g_booted = false;
     kiln::g_chain_started = false;
+    kiln::g_chain_allowed = true;
     kiln::g_prepare_chain = record_chain;
     kiln::launch::reset_for_tests();
 }
@@ -316,11 +320,11 @@ void run_case(const char* name, bool image_ok, bool verified, bool policy_any, b
 // KILN_ERR_INTERNAL, and the chain asked for exactly once. `before`: the stage comes before boot()'s chain step, so the
 // chain loads after the error, allowed (the proxy's own rules, play-once no-mods among them, still apply). `declined`:
 // an unverified ask client whose player said No (the chain skipped) then fails: nothing loads after all.
-void run_failure(const char* stage, bool before, bool other = false, bool declined = false, bool native_never = false) {
+void run_failure(const char* stage, bool before, bool other = false, bool declined = false, bool native_never = false, bool opted_out = false) {
     const std::string name = std::string("boot throws at ") + stage + (other ? " (not a std::exception)" : "") +
                              (declined ? " after a declined prompt" : "") + (native_never ? ", native.policy never" : "");
     if (declined) reset(true, false, false, false, true, false, false, false);
-    else reset(true, true, false, false, false, false, false, false);
+    else reset(true, !opted_out, false, false, false, false, false, false);
     g_native_never = native_never;
     g_throw_at = stage;
     g_throw_other = other;
@@ -333,7 +337,7 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
     check(at("throw at " + std::string(stage)) < calls.size(), name + ": the stub threw: " + seen);
     check(count("chain allowed") + count("chain skipped") == 1, name + ": the chain is asked for exactly once: " + seen);
     check(at("progress failed") < calls.size(), name + ": progress.json says failed: " + seen);
-    if (declined) {
+    if (declined || opted_out) {
         check(count("chain skipped") == 1 && count("chain allowed") == 0, name + ": the declined start loads no chain: " + seen);
     } else if (before) {
         check(at("throw at " + std::string(stage)) < at("boot failed") && at("boot failed") < at("chain allowed") &&
@@ -378,6 +382,10 @@ int main() {
     run_failure("compat early", false);
     run_failure("discover", false, true);
     run_failure("compat early", false, false, /*declined=*/true);
+    run_failure("holds", true, false, /*declined=*/true);
+    run_failure("holds", true, true, /*declined=*/true);
+    run_failure("after answer", true, false, /*declined=*/true);
+    run_failure("holds", true, false, false, false, /*opted_out=*/true);
     run_failure("gates", true, false, false, /*native_never=*/true);
     std::printf("launch boot order: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

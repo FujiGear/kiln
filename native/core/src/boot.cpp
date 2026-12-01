@@ -77,6 +77,7 @@ namespace {
 
 bool g_booted = false;
 bool g_chain_started = false;  // start_proxy_chain ran (once per start, whatever it decided)
+bool g_chain_allowed = true;   // preserve the build decision even if boot throws before starting the chain
 PrepareChainFn g_prepare_chain = nullptr;
 const KilnBootInfo* g_proxy_boot_info = nullptr;
 KilnBootInfo g_boot_info{};
@@ -161,8 +162,8 @@ void start_proxy_chain(bool allowed) {
 void start_proxy_chain_after_failure() noexcept {
     if (g_chain_started) return;
     try {
-        KLOG_W("boot: Kiln's boot failed before the chained DLLs were loaded; loading them now (Kiln stays off)");
-        start_proxy_chain(true);
+        KLOG_W("boot: Kiln's boot failed before the chained DLL step; preserving the build decision (Kiln stays off)");
+        start_proxy_chain(g_chain_allowed);
     } catch (...) {
     }
 }
@@ -703,15 +704,18 @@ void boot() {
     const bool ask = config().policy == BuildPolicy::Ask;
     const bool no_mods = g_boot_info.play_once == KILN_PLAY_ONCE_NO_MODS;
     bool allow_mods = verified || config().policy == BuildPolicy::Any;
+    g_chain_allowed = allow_mods;  // an opt-out or an unanswered question stays idle if the decision step throws
     if (!allow_mods && ask) {
         if (side == KILN_SIDE_SERVER) allow_mods = true;
         else if (!no_mods && launcher_yes) allow_mods = true;
         else if (!no_mods) {
             progress_state::step("native-early", "Waiting for your answer in Kiln's dialog");
             allow_mods = ask_unverified_build(image().sha256);
+            g_chain_allowed = allow_mods;  // before progress reporting (which may itself fail)
             progress_state::step("native-early", "Checking build-record holds");
         }
     }
+    g_chain_allowed = allow_mods;
     f.unverified_allowed = !verified && allow_mods;
     if (f.unverified_allowed) {
         allow_unverified_session();
