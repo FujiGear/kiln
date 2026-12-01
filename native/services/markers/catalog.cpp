@@ -224,6 +224,11 @@ constexpr BuildPair kPairs[] = {
     // server Steam 26430253, client Steam 26430625 (dossier header); 43 catalog rows, 37 with the map surface
     {"f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
      "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
+    // server Steam 27054986, client Steam 27054636 (game update 2026-12-01): the client's catalog read from a copy of its
+    // archive (tests/catalog_offline.cpp), 43 rows, 37 with the map surface, the same digest as the pair above
+    // kiln-game-value: kept: this table is the build pair's only home until the dev.28 plan's G4 record and tool exist (gc-engine, 12-01; the owner's call to keep or drop)
+    {"d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605", "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+     "a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"},
 };
 }  // namespace
 
