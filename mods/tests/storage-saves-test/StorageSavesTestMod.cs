@@ -10,7 +10,8 @@
 //   B (the five Magic chests out of crafting stock, the ordinary T1 chest in, no areaDeposit edit): the world loaded with
 //     both chests and every recorded Magic chest at its place holding what it held; the stock lists follow the section; the
 //     ordinary chest takes no area deposits until a mod says so; whether a chest made crafting stock, saved or placed now,
-//     has the per-chest deposit switch, and whether a player's switch on it works. The stop saves this world.
+//     has the per-chest deposit switch, and that a player's switch set on does not give it deposits (the game's rule: the
+//     switch only turns them off; 0.2.0-dev.32.3). The stop saves this world.
 //   C (no section again): every chest still holds what it held, the stock lists are the game's again, and what became of
 //     the per-chest switches. Removes what it placed.
 // "storage-saves-test: PASS/FAIL/INFO ..." and "storage-saves-test: SUMMARY <phase> <pass> passed, <fail> failed" in kiln.log.
@@ -248,8 +249,10 @@ public sealed class StorageSavesTestMod : Mod
             var set = await World.WriteField(chest, Dyn, "canReceiveAreaDepositOverrideIsSet", true);
             var on = await World.WriteField(chest, Dyn, "canReceiveAreaDepositOverride", true);
             await Steps(5);
-            Check(set.Ok && on.Ok && StockOf(chest, deposit: true).Contains(chest),
-                  $"a player's own deposit switch on it works: set on, it takes area deposits ({set.Status} {on.Status}, {Hex(chest)})");
+            // 0.2.0-dev.32.3: the game's area deposit takes from a container only when its template's canReceiveAreaDeposit is
+            // true; a player's switch can only turn deposits off (docs/re/stations.md section 16). Kiln follows that rule.
+            Check(set.Ok && on.Ok && !StockOf(chest, deposit: true).Contains(chest),
+                  $"a player's own deposit switch set on does not turn them on (its template's value is off) ({set.Status} {on.Status}, {Hex(chest)})");
         }
         state["phase"] = "B";
         state["magicDynB"] = Hex(magic);

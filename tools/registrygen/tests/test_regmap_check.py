@@ -906,6 +906,51 @@ class TemplateRoots(unittest.TestCase):
         s["fields"]["herds"]["min"], s["fields"]["herds"]["max"], s["fields"]["herds"]["ops"] = 0, 1, "number"
         self.assertTrue(any("beasts.herds" in e and "bool" in e for e in errs(rows, s)), errs(rows, s))
 
+    # 0.2.0-dev.32.3 (cstock-live step 2, storage.craftingStock): "live": "baseStock" lets a boot hasComponent row serve a now
+    # field: the boot back-end writes the start's value (the join compares it), a value after the start goes through kiln-items'
+    # crafting stock overlay; no joinedClient restart (regmap.cpp check_routing's one exception). The explicit key, like the
+    # implicit table, is restricted to storage.craftingStock, never an unrelated boot hasComponent row.
+    def test_a_live_overlay_is_restricted_to_its_registered_boot_row(self):
+        beasts = copy.deepcopy(BEASTS)
+        beasts["fields"]["herds"] = {"type": "bool", "applies": "now", "ops": "set", "joinedClient": "serverOnly"}
+        rows = copy.deepcopy(BEAST_ROWS)
+        rows["herds"] = {"paths": ["Herd"], "conv": "hasComponent", "needs": ["Level"], "read": "now", "backend": "boot",
+                         "live": "baseStock", "clientNeeds": True}
+
+        def errs(rows, schema=beasts):
+            global BEASTS
+            keep = BEASTS
+            BEASTS = schema
+            try:
+                return self.run_beasts(rows).errors
+            finally:
+                BEASTS = keep
+        e = errs(rows)
+        self.assertTrue(any("beasts.herds" in x and "live names a Kiln overlay" in x for x in e), e)
+        self.assertTrue(any("beasts.herds" in x and "only after a restart" in x for x in e), e)
+        self.assertIsNone(rc.row_live("beasts", "herds", rows["herds"]))
+        bad = copy.deepcopy(rows)
+        del bad["herds"]["live"]                                  # without the overlay: a boot row of a now field, joined
+        e = errs(bad)
+        self.assertTrue(any("beasts.herds" in x and "only after a restart" in x for x in e), e)
+        self.assertTrue(any("beasts.herds" in x and "joinedClient" in x for x in e), e)
+        bad = copy.deepcopy(rows)
+        bad["herds"]["live"] = "toolWear"                         # the one overlay there is
+        self.assertTrue(any("beasts.herds" in x and "live names a Kiln overlay" in x for x in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["level"] = dict(bad["level"], live="baseStock")       # a hasComponent row's only
+        self.assertTrue(any("beasts.level" in x and "live names a Kiln overlay" in x for x in errs(bad)), errs(bad))
+        # storage.craftingStock's committed row has its overlay from the table until the next proof of regmap/common names it
+        # (a regmap/common edit turns every row of the proven records off)
+        boot = {"paths": ["InventoryCraftingStock"], "conv": "hasComponent", "read": "restart", "backend": "boot"}
+        self.assertEqual(rc.row_live("storage", "craftingStock", boot), "baseStock")
+        self.assertEqual(rc.row_live("storage", "craftingStock", dict(boot, live="baseStock")), "baseStock")
+        self.assertIsNone(rc.row_live("storage", "water", dict(boot, live="baseStock")))
+        self.assertIsNone(rc.row_live("storage", "craftingStock", dict(boot, backend="none")))
+        self.assertIsNone(rc.row_live("storage", "water", boot))
+        common = json.loads((REPO / "regmap" / "common" / "storage.json").read_text())
+        self.assertEqual(rc.row_live("storage", "craftingStock", common["rows"]["craftingStock"]), "baseStock")
+
     def test_template_traits_name_schema_traits_and_component_types(self):
         global BEASTS
         keep = BEASTS

@@ -622,7 +622,24 @@ typedef struct KilnStationsApi {
      * row. Not authority: the server pays from the bag and the Magic chests first, then the links, all or nothing. Any
      * thread. KILN_ERR_INVALID_ARGUMENT: on over 1, count over the limit, rows null with count set, an item 0. */
     KilnResult(KILN_CALL* set_respec_stock)(uint32_t on, const KilnStationStack* rows, uint32_t count);
+    /* ---- the bases' crafting stock after the start, since 0.2.0-dev.32.3 (storage.craftingStock live; capability
+     * stations.stock_overlay; header.size tells whether this is here) ---- */
+    /* A server (or a hosting player's game): the templates the server world's crafting stock overlay makes crafting stock
+     * (add) and takes out (remove) now, each a 16-byte template GUID in the game's byte order, at most
+     * KILN_STATIONS_MAX_BASE_STOCK each. *add_n and *remove_n are the full counts; KILN_ERR_BUFFER_TOO_SMALL when a capacity is
+     * short (nothing written then). Both 0 while no value applies, or where the overlay is off. Any thread. Kiln.Blocks sends
+     * them to Kiln clients (kiln:craftstock) at their join and on a change. */
+    KilnResult(KILN_CALL* base_stock_lists)(uint8_t* add, uint32_t add_cap, uint32_t* add_n, uint8_t* remove, uint32_t remove_cap,
+                                            uint32_t* remove_n);
+    /* A joined Kiln client: the server's lists (replacing the last ones; 0 and 0 clears them). The client's own overlay applies
+     * them to its own world's bases after each of its rebuilds, against its own templates (a template its own start already
+     * made crafting stock makes no entry); a GUID in both lists is left out. Not authority: the server's crafts and fills
+     * take from the server's lists. A hosting player's own world follows the server world in process: never call it there.
+     * Any thread. KILN_ERR_INVALID_ARGUMENT: a count over KILN_STATIONS_MAX_BASE_STOCK, a null list with a count. */
+    KilnResult(KILN_CALL* set_base_stock_lists)(const uint8_t* add, uint32_t add_n, const uint8_t* remove, uint32_t remove_n);
 } KilnStationsApi;
+
+#define KILN_STATIONS_MAX_BASE_STOCK 1024u /* templates per list of base_stock_lists / set_base_stock_lists */
 
 /* KilnStationCollect.flags. Bits 16 and up, so a result's flags never read as a request flag (KILN_STATION_DRY_RUN). */
 enum {
@@ -637,8 +654,9 @@ enum {
  * transaction, as Items.Move; component watchers see kiln.items as the writer), in the station's slot order:
  *  - into `to`: any inventory holder but the station (a chest, a player's bag: a player's equipped and action-bar slots
  *    are never filled, as Items.Move);
- *  - TO_BASE: the base's Magic chests that take deposits (the DynamicInventoryCraftingStock override when set, else the
- *    template's canReceiveAreaDeposit), a chest that holds the item with room first, then one with a free slot, each
+ *  - TO_BASE: the base's Magic chests that take deposits (the game's area deposit rule since 0.2.0-dev.32.3: the template's
+ *    canReceiveAreaDeposit must be true, and a set DynamicInventoryCraftingStock override can only switch deposits off; a
+ *    template without the value takes none), a chest that holds the item with room first, then one with a free slot, each
  *    group in the base's order. A stack that one chest takes only in part goes on into the next chest.
  * The result is a KilnStationResult with action COLLECT and flags = this request's flags: DONE every stack moved whole,
  * PARTIAL some items moved and a stack is not finished (or a move faulted after earlier stacks moved: the message says

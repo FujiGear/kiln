@@ -95,7 +95,8 @@ palm, date palm). `InventoryCraftingStock {bool canReceiveAreaDeposit}`, overrid
 canReceiveAreaDepositOverride`). By the programs' access lists, `area_deposit_trigger` (S update `0x88a50`) reads the
 template's `InventoryCraftingStock` and the entity's `DynamicInventoryCraftingStock`, and `inventory_actions` (S
 `0x1a5af0`, a player's inventory input) writes the latter: the per-chest deposit switch is taken to be that write [refl],
-not seen in a game. Templates with `FuelCraftingStock` (13):
+not seen in a game. The deposit takes from an entity only when the template byte is true **and** the override is not set
+to off (S `0x1b2f04`..`0x1b2f2c`, C `0x413364`..`0x41338c`, section 16): the override can switch deposits off, never on. Templates with `FuelCraftingStock` (13):
 wells (`Prop_NPC_Water_Well_a/b/c`, desert/wetland wells) and the two water barrels.
 
 Ordinary chests (`Prop_Decoration_T1_Storage_24`, …) have no `InventoryCraftingStock`: **the game's fill never uses them**,
@@ -1402,8 +1403,13 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
     component (the list stays sorted by type name), and of the two chests placed in the base the game's base stock list
     (Kiln.Blocks `Bases.Storage`, RebuildBaseStock's list A) holds the ordinary chest and not the Tier 2 Magic chest; with
     `areaDeposit` true the ordinary chest's switch is on and `Bases.Storage(deposit: true)` lists it. **[dis][kiln][lab]**
+    Since 0.2.0-dev.32.3 the field is `now`: the start's values still go through the templates this way, and a value composed
+    after the start goes through kiln-items' list overlay (16.1; kiln.content's `bind_base_stock`, the regmap row's live overlay
+    `baseStock`).
   - *Area deposit* is a byte of template-only data, read through the template at every deposit (and by the inventory screen):
-    `now`. The bytes are the ones kiln.gamedata's `templates` section holds, so the live back-end writes it there (the same
+    `now`. The deposit takes from an entity only when that byte is true and the entity's override is not set to off
+    (`cmp byte [template], 0` at S `0x1b2f04` / C `0x413364`, then the override's two bytes at S `0x1b2f20`..`0x1b2f2c` /
+    C `0x413380`..`0x41338c`): a player's switch can turn deposits off, never on. **[dis]** (0.2.0-dev.32.3, cstock-live.) The bytes are the ones kiln.gamedata's `templates` section holds, so the live back-end writes it there (the same
     store kind as the creatures registry); a template that does not hold the component has no value. **[dis][kiln]**
   - *Water* (`FuelCraftingStock`): read-only. Wells are not containers (no inventory), so this registry gives no write of it.
 - **Reach.** A crafting stock container counts for the base whose zone holds its position (1.2: `AddToBaseStock` by
@@ -1425,7 +1431,9 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
     server log shows nothing but the vanilla lines), both chests stand where they stood and keep their items, the Magic chest is
     out of the base's stock and has no switch any more (`none`), the saved ordinary chest is in the stock, takes no area deposits
     (the component is zeroed) and has the switch (`0000`), and so has one placed then; a write of "override, on" to it (`0101`)
-    puts it in `Bases.Storage(deposit: true)`: a player's own switch works on a container made crafting stock;
+    put it in `Bases.Storage(deposit: true)` under the rule Kiln had then. **Correction (0.2.0-dev.32.3):** the game's own
+    deposit would still skip it, its template byte being false (the override only switches deposits off, above); since
+    0.2.0-dev.32.3 `Bases.Storage(deposit: true)`, `FindRoomFor` and `CollectToBase` follow the game's rule and leave it out;
   - start C (no section again): the world saved in B loads, both chests keep their items, the stock lists are the game's again;
     the Magic chest has the switch again but at `0000` (the `0100` written in A is gone: the save B wrote had no such component
     for it), so it takes area deposits by its template again; the ordinary chest's `0101` is gone with its component.
@@ -1438,3 +1446,76 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
 - **Older paths.** A resource patch's `copyComponents: {"InventoryCraftingStock": <Magic chest>}` (EMBER's area deposit;
   resource-patches.md) gives the same component with the Magic chest's `canReceiveAreaDeposit` true; `addComponents` gives it
   zeroed (false), as the registry's `craftingStock` does. Both are older writers below the registry.
+
+### 16.1 Crafting stock after the start: the live overlay (0.2.0-dev.32.3, cstock-live step 1) [dis][sig]
+
+Static reads of server 26430253 (`f0d824be…`) and client 26430625 (`5d9ef2f1…`), no game run; the research is
+out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x140000000.
+
+- **Why a template write is never seen.** An entity is crafting stock when its archetype holds `InventoryCraftingStock`. The
+  archetype is the template info's component set (TemplateInfo `+0x28`, 640 bits; RegisterTemplateInfo sets template and
+  dynamic components alike, S `0x6676a3` / `0x66775e`) ORed with a spawn's extras, fixed when the entity is created; the world
+  builds its template infos once, at its first ECS step, and a forced re-register only adds bits. So `craftingStock` edits
+  present at resources-ready keep the boot path (`restart`, above), and edits after it need another route.
+- **The route: list A, every frame.** `RebuildBaseStock(sys, storage)` (S `0x208590`, C `0x46fde0`; .pdata `0x18b` bytes each)
+  runs every frame (server: PlayerBasesSystemServer's update, S `0x20bfc5`; client world C `0x4734fb`; a hosting client's
+  server world C `0x4736c5`). It zeroes each base's two counts (`sys+0x38+i*0x130`, `+0x60`), asks the archetype collector
+  (S `0x650000`, C `0x9b4170`) for every entity holding the hash at S `0xbe8c40` (`0xe41a0d1f`, InventoryCraftingStock),
+  and passes each `{u32 id, pad, CurrentTransform}` record (0x40 bytes) to **`AddToBaseStock(out, sys, record, water)`**
+  (S `0x209b20`, C `0x471220`; .pdata `0x174`): the first base whose zone holds the position (`i64` 32.32 fixed point at
+  `+8`, `+0x10`, `+0x18`; S `0x2063a0` per base) gets the id appended to list A (`+0x30`, water 0) or list B (`+0x58`);
+  error 0 added, `0x1f` in no base, `0x27` the list could not grow (the rebuild stops there). It never checks for a
+  duplicate. Every reader takes list A as it stands (BaseStockForPlayer hands out a view, section 1.2).
+- **The overlay.** kiln-items (basestock.cpp, sigdb feature `stations.stock_overlay`) keeps, per template GUID, the effective
+  crafting stock it is given (kiln.internal.basestock v1, basestock_internal.h; step 2's storage binder gives it the registry's
+  values). Per world, a value makes an entry only when it differs from that world's own component (the template info's bit at
+  InventoryCraftingStock's type index: `ComponentMapFind(registry + 0x30, hash)`, the template-component map
+  GetTemplateComponent uses (S `0x64fafd`), else the dynamic map `+0x88`, as the collector does, S `0x64fdce` / `0x64fde4`).
+  A post-hook on RebuildBaseStock then, after the game's rebuild: drops from each list A the ids whose entity record's
+  template info (`EntityRecord+0x28`, through the storage's entity map) is a removed one, in place, order kept; and appends
+  each cached entity of an added template (cached by one walk of the entity map when a set changed and every 30 steps) that is
+  still alive with that template and not listed yet, through the game's own AddToBaseStock with water 0, so the game's reach
+  rule decides the base. An add that would leave a list longer than 4096 entries (Kiln's craft payment leaves a longer list to
+  the game, section 10.1) is taken back. Nothing is written to a template, a component or the save; the next frame's
+  rebuild starts from the game's own lists again.
+- **The area deposit's guard.** `area_deposit_trigger` (S `0x88a50`, C `0x276ba0`) calls the deposit core (S `0x1b2a70`,
+  C `0x412ed0`; calls S `0x88ea1`, C `0x276ff1`). The core: `lea rdx,[rbp+0x60]` (the view `{list A, count, list B, count}`,
+  zeroed first), `call BaseStockForPlayer` (S `0x1b2e79`, C `0x4132d9`), then reads list A at `[rbp+0x60]` and its count at
+  `[rbp+0x68]` (S `0x1b2ea4`) and, per id, `cmp byte [InventoryCraftingStock], 0` on the template accessor's result with no
+  null test (S `0x1b2f04`, C `0x413364`), then the override `mov rax,[rax]; cmp byte [rax],0; je; cmp byte [rax+1],0; je skip`
+  (S `0x1b2f20`, C `0x413380`). An id whose archetype lacks the component would make that an access violation. Kiln's mid
+  hook at the call's return (`stations/AreaDepositStockRet`, S `0x1b2e7e`, C `0x4132de`; the first instruction there,
+  `xor r12b,r12b`, is whole) sets the view's count back to the game's own entries of that base whenever the overlay added to
+  it (its entries come last). So a container the overlay adds takes no area deposits, and the unchecked reads never see it.
+  The guard goes in before the post-hook.
+- **Stand-down.** Before the hooks go in, and every 256 steps while they are in, kiln.hooks' code-state check covers
+  RebuildBaseStock and AddToBaseStock (whole functions), BaseStockForPlayer (Unified Tweaks Live hooks inside it, C
+  `0x46fb65`) and the deposit's call (from the view's lea, the return - 0x60, `0x9d` bytes: the pattern's own range). The
+  functions' lengths come from the loaded image's own .pdata at resolve (the primary RUNTIME_FUNCTION and the contiguous
+  fragments chained to it: `0x18b`, `0x174`, `0x174` on both pinned builds); a missing entry, an extent shorter than the
+  function's sigdb patterns reach (`0xde`, `0x14a`, `0xbc`), or a deposit range outside one function stands the overlay
+  down with the reason (since 0.2.0-dev.32.3 follow-up A; step 1 had the three lengths fixed). Another module's bytes in
+  RebuildBaseStock or AddToBaseStock (Cross-Base Storage rewriting the lists) stand the overlay down with the capability row's
+  reason, and no value applies. **Follow-up B** (research 4.3): the guard's own dependencies apart. Another module's bytes in
+  BaseStockForPlayer (Unified Tweaks Live) or at the deposit's call, its sigdb feature `stations.stock_overlay_guard` off, its
+  range outside one function or its hook refused leave the overlay on for **removals only**: templates taken out still apply,
+  templates made crafting stock make no entry (kiln.internal.basestock's status `REMOVALS_ONLY` with the reason; the storage
+  binder refuses such an edit per entry), and the pass never adds without the guard's hook in. A fault in the pass stands
+  everything down; a fault in the guard leaves removals only. The marks the guard reads stay until that world's next rebuild.
+  Once every world's added tail has been rebuilt away or its world stopped, the disabled feature's hook links are revoked
+  (both links in stand-down, only the guard in removals-only mode). Until then the guard must stay active for those tails;
+  kiln.hooks retains the physical detours and continuations, as for every revoked link. The host
+  `tests/basestock_runtime_test.cpp` exercises this cleanup across both worlds and a stop without another frame.
+- **sigdb** (`server.d/stations.json`, the client uses it unchanged): `stations/AddToBaseStock`, `@stations/AddToBaseStock.fields`,
+  `@stations/RebuildBaseStock.calls`, `stations/AreaDepositStockRet` (constants `stations/deposit.view` 0x60,
+  `stations/deposit.view_count` 0x68), `@stations/TemplateComponentMap` (`stations/registry.tpl_components` 0x30). The new
+  patterns write the shared offsets as fixed bytes and capture no shared name, so a changed build disables this feature alone;
+  the deposit call's target is checked by kiln-items at resolve. `native/services/items/tests/basestock_sigdb_test.py` checks
+  every address above, the hash, the two unchecked reads, the .pdata extents, and that a changed byte at each site turns only
+  this feature off; `tests/basestock_test.cpp` runs the pass on a fake bases system.
+- **Kiln clients** (step 3): the server sends the add and remove lists by template GUID (Kiln.Blocks `BaseStockNet`,
+  message 12 on `kiln:craftstock`) at a join and on a change; a joined client's kiln-items plans them against its own world's
+  template table (each world has its own) and runs the same post-hook and guard on its own `RebuildBaseStock` (C `0x46fde0`,
+  C `0x4734fb`) and area deposit (C `0x4132de`); a hosting client's client world plans the process's own values.
+- **Not seen in a game yet** (step 4 is the lab): the pass on the dedicated server, the guard under a real area deposit,
+  a hosting client's two worlds, and whether a joined client's counts can include an added chest ([hyp], ANSWER.md section 3).

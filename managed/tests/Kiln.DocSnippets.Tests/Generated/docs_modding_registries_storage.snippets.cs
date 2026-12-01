@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_storage_1
 {
-#line 70 "docs/kiln/modding/registries/storage.md"
+#line 77 "docs/kiln/modding/registries/storage.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class ChestStock : Mod
 {
@@ -14,7 +14,7 @@ public sealed class ChestStock : Mod
         Kiln.Registry.Registries.For(context).Alter(stage =>
         {
             var chest = stage.Storage["game:prop_decoration_t1_storage_24"];
-            chest.CraftingStock = true;                         // restart field: GameStart only
+            chest.CraftingStock = true;                         // GameStart: in the templates (WorldLoad: Kiln's list)
             if (chest.CraftingStock) chest.AreaDeposit = true;  // a container without crafting stock has no switch
         });
     }

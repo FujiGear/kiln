@@ -232,6 +232,9 @@ internal static unsafe class StationsNative
         public delegate* unmanaged[Cdecl]<uint> FillFlags;
         // ---- the skill tree's respec from linked sources (GitHub #150, 0.2.0-dev.31.18). Header.Size tells whether it is here. ----
         public delegate* unmanaged[Cdecl]<uint, Stack*, uint, int> SetRespecStock;
+        // ---- the crafting stock overlay's lists for Kiln clients (0.2.0-dev.32.3). Header.Size tells whether they are here. ----
+        public delegate* unmanaged[Cdecl]<byte*, uint, uint*, byte*, uint, uint*, int> BaseStockLists;
+        public delegate* unmanaged[Cdecl]<byte*, uint, byte*, uint, int> SetBaseStockLists;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -251,6 +254,8 @@ internal static unsafe class StationsNative
     public const uint StockAll = 1, StockLocks = 2, StockFills = 4, StockBuilding = 8, StockRespec = 16;
     /// <summary>KILN_STATIONS_MAX_RESPEC_STOCK (GitHub #150).</summary>
     public const int MaxRespecStock = 16;
+    /// <summary>KILN_STATIONS_MAX_BASE_STOCK: templates per list of the crafting stock overlay's lists (0.2.0-dev.32.3).</summary>
+    public const int MaxBaseStock = 1024;
     /// <summary>KILN_STATIONS_MAX_LOCK_STOCK / KILN_STATIONS_MAX_LOCK_ASKS.</summary>
     public const int MaxLockStock = 256, MaxLockAsks = 16;
 
@@ -306,6 +311,8 @@ internal static unsafe class StationsNative
     public static readonly int TableItemFills = TableBuild + sizeof(nint);
     /// <summary>The table size through <see cref="Table.SetRespecStock"/>: the skill respec from linked sources (GitHub #150).</summary>
     public static readonly int TableRespec = TableItemFills + sizeof(nint);
+    /// <summary>The table size through <see cref="Table.SetBaseStockLists"/>: the crafting stock overlay's lists (0.2.0-dev.32.3).</summary>
+    public static readonly int TableBaseStock = TableRespec + 2 * sizeof(nint);
     /// <summary>The plan's size before 0.2.0-dev.29.17 (no <see cref="Plan.Outputs"/>).</summary>
     public static readonly int PlanV1 = sizeof(Plan) - 3 * MaxInputs * sizeof(uint);
     /// <summary>The plan's size with outputs and without <see cref="Plan.Chests"/>.</summary>

@@ -39,6 +39,22 @@ FLOATS = (K_F32, K_F64)
 BITMASKS = (K_BM8, K_BM16, K_BM32, K_BM64)
 ARRAYS = (K_STATIC_ARRAY, K_BLOB_ARRAY)
 READ_RANK = {"now": 0, "worldLoad": 1, "restart": 2}
+# 0.2.0-dev.32.3 (cstock-live step 2): the Kiln overlays a boot row may name ("live"): a value set after the start reaches the game
+# through a Kiln service (kiln-items' crafting-stock overlay); regmap.h kLiveOverlays
+LIVE_OVERLAYS = ("baseStock",)
+# The rows that have their overlay without naming it (regmap.h kLiveOverlayRows): regmap/common is bound to its lab proof
+# (regmapDigest), so storage.craftingStock's row gains its "live" key with the next proof of regmap/common.
+LIVE_OVERLAY_ROWS = {("storage", "craftingStock"): "baseStock"}
+
+
+def row_live(registry, field, row):
+    """The Kiln overlay a row's later values go through: its "live" key, else the table's for a boot hasComponent row."""
+    registered = LIVE_OVERLAY_ROWS.get((registry, field))
+    if row.get("conv") != "hasComponent" or row.get("backend") != "boot":
+        return None
+    if "live" in row:
+        return registered if row["live"] == registered else None
+    return registered
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks",
          "toolWear")
@@ -781,7 +797,10 @@ def check(root, db):
             joined = spec.spec.get("joinedClient")
             local = spec.spec.get("side", "both") == "client" and joined == "localOnly"
             in_join = row.get("backend") in ("boot", "hook") and bool(row.get("clientNeeds"))
-            if in_join and joined != "restart" and not local:
+            # 0.2.0-dev.32.3 (cstock-live step 2): a boot row with a live overlay ("live": "baseStock") keeps its start value in
+            # the join and takes a later value through the overlay: no joinedClient restart (regmap.cpp check_routing's exception)
+            overlay = row_live(name, f, row) in LIVE_OVERLAYS and row.get("backend") == "boot"
+            if in_join and joined != "restart" and not local and not overlay:
                 res.errors.append(f"{name}.{f}: a client-needed boot value takes part in the join's registry part, but the schema's "
                                   f"joinedClient is {joined or 'unknown'} (restart: a joining client needs the same value)")
             elif joined == "restart" and not in_join:
@@ -874,12 +893,13 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                     errs.append(f"{q}: the game's read time is not traced: the schema ships the cautious applies (worldLoad or restart), not now")
             elif read not in READ_RANK:
                 errs.append(f"{q}: read is now, worldLoad, restart or unknown")
-            elif READ_RANK[read] > READ_RANK[spec_row.applies]:
+            elif READ_RANK[read] > READ_RANK[spec_row.applies] and not (row_live(name, path, row) in LIVE_OVERLAYS and backend == "boot"):
+                # (a live overlay's row: its own read is the template's at the start; the overlay applies a later value now)
                 errs.append(f"{q}: the schema promises it applies {spec_row.applies} but the game reads it at {read} only")
             if spec_row.read_only:
                 if backend != "none":
                     errs.append(f"{q}: a read-only field has no back-end (backend none)")
-            elif backend == "boot" and spec_row.applies != "restart":
+            elif backend == "boot" and spec_row.applies != "restart" and not (row_live(name, path, row) in LIVE_OVERLAYS):
                 errs.append(f"{q}: a boot back-end write acts only after a restart, the schema says {spec_row.applies}")
             elif backend == "live" and spec_row.applies == "restart":
                 errs.append(f"{q}: a restart field goes through the boot back-end (before the game reads it)")
@@ -925,6 +945,9 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                     errs.append(f"{q}: a numRange ref row has one path, the number")
                 elif backend != "none":
                     errs.append(f"{q}: a numRange ref row is read-only (backend none)")
+            # 0.2.0-dev.32.3 (cstock-live step 2): "live" names a Kiln overlay of a boot hasComponent row (regmap.cpp load_common)
+            if "live" in row and row_live(name, path, row) not in LIVE_OVERLAYS:
+                errs.append(f"{q}: live names a Kiln overlay (baseStock) of its registered boot hasComponent row (storage.craftingStock)")
             # dev.32: the native loader (regmap.cpp load_common) turns such a row off; fail it here first
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")
