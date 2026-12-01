@@ -55,6 +55,32 @@ constexpr DWORD kFailedProofMs = 30'000;
 std::atomic<uint64_t> drawn_presents{0};
 HANDLE drawn_timer = nullptr, failed_timer = nullptr;
 uint64_t presents_at_drawn = 0, presents_at_failed = 0;
+// ---- The game stalled after the overlay's first frame (Stage::stalled, since 0.2.0-dev.32.8) ----
+// The owner's start, 2026-12-01: the overlay drew and presented its first frame, then the game froze in Wine/Xwayland's
+// swapchain (vkAcquireNextImageKHR returning VK_TIMEOUT; the same freeze with Kiln not loaded), and the player killed it.
+// The record read "the overlay's first draw", so two such kills locked the overlay off. What the guard can know: the
+// overlay's first frame was presented (drawn_proof runs only after it), how many frames the game presented through Kiln's
+// hooks in each watched window, and whether any of Kiln's drawing began (draws_begun, counted in overlay_guard_first_draw
+// before the overlay's own work) or is running (vk_drawing) in it. A window of kDrawnProofMs without a single frame
+// presented and no draw of Kiln's begun or running is a stall of the game's own: the record moves to Stage::stalled, and
+// a process that ends there (killed, or crashed while frozen) counts as no overlay failure at the next start
+// (overlay_guard::begin). A slow window is no stall: each of its frames went through Kiln's present hook (Kiln's frame
+// cap, the work before the overlay, the window's input), and a death there may be Kiln's. The overlay's next draw puts
+// the record back at Stage::drawing before its work begins, so a crash in Kiln's drawing after the stall still counts;
+// so does the next window with frames in it (the game presents again, through Kiln's hook), at its end. A game that dies
+// in a window with frames (quickly after the first frame, or while loading slowly) or while the overlay draws still
+// counts as before, and so does a real crash loop: two deaths at the first draw lock.
+// What it cannot tell: a hang of Kiln's own outside draw() reads as the game's stall too: Kiln's GPU work that hangs
+// the device after its submit (the game's later presents never come), or the game's present call stuck in Kiln's hook
+// before the draw (a subscriber's work before the overlay, the wait for Kiln's lock). Nor does a death in the present
+// that ends the stall, before that window's end, count. kiln.log says which case it judged.
+// draws_begun and stall_marked pair up (seq_cst both sides): drawn_proof sets stall_marked, then reads draws_begun;
+// overlay_guard_first_draw adds to draws_begun, then reads stall_marked. A draw that drawn_proof did not see begin
+// therefore sees the mark, and takes mu to put the stage back before any of its work.
+std::atomic<uint64_t> draws_begun{0};
+std::atomic<bool> stall_marked{false};
+uint64_t draws_at_window = 0;  // draws_begun at the start of drawn_proof's current window (under mu)
+bool stall_said = false, stall_left_said = false, stall_resumed_said = false;
 // what: the step that failed ("read", "write", "replace", ...); code: its Win32 error, 0 when there is none.
 void error(const char* what = "update", unsigned long code = 0) {
     error_unresolved = true;
@@ -212,15 +238,45 @@ VOID CALLBACK drawn_proof(PVOID, BOOLEAN) {
         if (!active || record.phase != overlay_guard::Phase::trying || failed_timer) return stop_timer(drawn_timer);
         const uint64_t now = vk_presents(), presented = now - presents_at_drawn;
         if (presented < kIdleProofPresents) {
-            if (!drawn_slow_said) {
+            presents_at_drawn = now;  // the next window
+            bool stalled = record.stage == overlay_guard::Stage::stalled;
+            if (record.stage == overlay_guard::Stage::drawing && presented == 0) {
+                // the mark first, then the count: a draw this read misses sees the mark (overlay_guard_first_draw)
+                stall_marked.store(true);
+                stalled = draws_begun.load() == draws_at_window && !vk_drawing();
+                if (stalled) {
+                    record.stage = overlay_guard::Stage::stalled;
+                    save();
+                } else {
+                    stall_marked.store(false);
+                }
+            } else if (stalled && presented) {
+                // the game presents again: Kiln's present hook runs on its frames (the frame cap, the work before the
+                // overlay), so from here a death counts as one at the overlay's draw again
+                stalled = false;
+                record.stage = overlay_guard::Stage::drawing;
+                stall_marked.store(false);
+                save();
+                if (!stall_resumed_said) {
+                    stall_resumed_said = true;
+                    logf(KILN_LOG_INFO, "ui: overlay crash guard: the game presents frames again after its stall (%llu in the last %u s); if it closes now, before the start counts as fine, that counts against the overlay again",
+                         static_cast<unsigned long long>(presented), unsigned(kDrawnProofMs / 1000));
+                }
+            }
+            draws_at_window = draws_begun.load();
+            if (stalled && !stall_said) {
+                stall_said = true;
+                logf(KILN_LOG_WARN, "ui: overlay crash guard: the game has stalled: no frame presented in the last %u s after Kiln's overlay presented its first frame, and Kiln's overlay was not drawing; if the game is closed or ends while it is stuck, that is not counted against Kiln's overlay",
+                     unsigned(kDrawnProofMs / 1000));
+            } else if (!stalled && !drawn_slow_said) {
                 drawn_slow_said = true;
                 logf(KILN_LOG_INFO, "ui: overlay crash guard: only %llu frames presented in %u s since the overlay's first frame; the start is still being watched",
                      static_cast<unsigned long long>(presented), unsigned(kDrawnProofMs / 1000));
             }
-            presents_at_drawn = now;  // the next window
             return;
         }
         stop_timer(drawn_timer);
+        stall_marked.store(false);
         record = overlay_guard::finish(record);
         active = false;
         save();
@@ -429,6 +485,19 @@ bool overlay_guard_start() noexcept {
             logf(KILN_LOG_INFO, record.wrapper_retry
                 ? "ui: overlay crash guard: graphics wrappers changed again before an overlay frame succeeded; keeping earlier startup failures"
                 : "ui: overlay crash guard: graphics wrappers changed or the guard was updated; allowing one fresh startup attempt");
+        if (record.phase == overlay_guard::Phase::trying && record.stage == overlay_guard::Stage::stalled) {
+            // overlay_guard::begin counts it as no failure; say which case the guard judged. Whether this start draws is
+            // said by the lines after it (a switch, Streamline or OptiScaler may still keep the drawing off).
+            std::string why = "ui: overlay crash guard: during the last start the game stalled after Kiln's overlay had presented "
+                              "its first frame (no frame for 20 s or more) and then closed without a normal exit; Kiln's overlay "
+                              "was not drawing then, so it is not counted as an overlay failure and does not turn the overlay's "
+                              "drawing off";
+            // begin keeps the history unless the graphics wrappers changed (the line above says so then)
+            if (record.failures && (record.modules == wrapper_set || record.wrapper_retry))
+                why += std::string("; the earlier interrupted overlay start (stage: ") + overlay_guard::stage_name(record.failed_stage) +
+                       ") still counts";
+            logf(KILN_LOG_INFO, "%s", why.c_str());
+        }
         auto start = overlay_guard::begin(record, wrapper_set);
         apply_mode(start.off);
         record = start.record;
@@ -485,6 +554,7 @@ void overlay_guard_stage(overlay_guard::Stage stage) noexcept {
         if (stage == overlay_guard::Stage::frame) {
             record = overlay_guard::finish(record);
             active = false;
+            stall_marked.store(false);
             logf(KILN_LOG_INFO, "ui: overlay crash guard complete: %llu frames presented with the overlay drawn",
                  static_cast<unsigned long long>(kDrawnFrames));
         } else if (stage == overlay_guard::Stage::swapchain && !idle_timer) {
@@ -498,9 +568,21 @@ void overlay_guard_stage(overlay_guard::Stage stage) noexcept {
     } catch (...) { error(); }
 }
 void overlay_guard_first_draw() noexcept {
-    if (draw_seen.load(std::memory_order_relaxed)) return;  // every later draw: one atomic read
+    // every later draw: one atomic add and two atomic reads (the stall mark: drawn_proof)
+    draws_begun.fetch_add(1);
+    if (draw_seen.load(std::memory_order_relaxed) && !stall_marked.load()) return;
     try {
         std::lock_guard<std::mutex> lock(mu);
+        if (stall_marked.exchange(false) && active && record.phase == overlay_guard::Phase::trying &&
+            record.stage == overlay_guard::Stage::stalled) {
+            // Kiln's overlay draws again after the game's stall: from here a death is one at the overlay's draw again
+            record.stage = overlay_guard::Stage::drawing;
+            save();
+            if (!stall_left_said) {
+                stall_left_said = true;
+                logf(KILN_LOG_INFO, "ui: overlay crash guard: Kiln's overlay draws again after the game's stall; if the game closes now, before the start counts as fine, that counts against the overlay again");
+            }
+        }
         if (draw_seen.exchange(true) || !active) return;
         if (record.phase == overlay_guard::Phase::trying && record.stage < overlay_guard::Stage::drawing) {
             // still watched after its swapchain: from now on a death is one at the overlay's first draw (it counts towards
@@ -546,6 +628,7 @@ void overlay_guard_drawn() noexcept {
         std::lock_guard<std::mutex> lock(mu);
         if (!active || record.phase != overlay_guard::Phase::trying || drawn_timer) return;
         presents_at_drawn = vk_presents();
+        draws_at_window = draws_begun.load();
         if (!CreateTimerQueueTimer(&drawn_timer, nullptr, &drawn_proof, nullptr, kDrawnProofMs, kDrawnProofMs, WT_EXECUTEDEFAULT)) {
             drawn_timer = nullptr;
             logf(KILN_LOG_WARN, "ui: overlay crash guard: no timer; the start counts as fine after %llu drawn frames",
@@ -568,6 +651,11 @@ void overlay_guard_failed() noexcept {
             save();
         } else if (!active || record.phase != overlay_guard::Phase::trying) {
             return;  // a guarded or locked record, or no guard for this start
+        } else if (record.stage == overlay_guard::Stage::stalled) {
+            // the overlay's own work failed (outside a draw: ImGui's backend, check_vk): no longer the game's stall alone
+            record.stage = overlay_guard::Stage::drawing;
+            stall_marked.store(false);
+            save();
         }
         presents_at_failed = vk_presents();
         if (!CreateTimerQueueTimer(&failed_timer, nullptr, &failed_proof, nullptr, kFailedProofMs, kFailedProofMs, WT_EXECUTEDEFAULT)) {
