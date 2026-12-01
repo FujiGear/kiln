@@ -291,6 +291,8 @@ pub fn run() {
             commands::engines::engine_status,
             commands::engines::engine_own_folders,
             commands::engines::engine_adopt_folder,
+            commands::engines::engine_config_default,
+            commands::engines::engine_config_restore,
             commands::engines::eml_backup,
             commands::engines::eml_restore,
             commands::engines::eml_data_plan,

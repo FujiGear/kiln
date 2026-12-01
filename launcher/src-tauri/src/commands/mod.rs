@@ -230,6 +230,8 @@ pub const NAMES: &[&str] = &[
     "engine_status",
     "engine_own_folders",
     "engine_adopt_folder",
+    "engine_config_default",
+    "engine_config_restore",
     "eml_backup",
     "eml_restore",
     "eml_data_plan",
