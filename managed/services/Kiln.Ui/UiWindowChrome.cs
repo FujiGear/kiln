@@ -129,9 +129,9 @@ internal static unsafe class UiWindowChrome
     /// 0.2.0-dev.32.1: the classic game look, at the display's DPI, without the frame (<see cref="UiDraw.PushWindowLook"/>).</summary>
     internal static bool NewLookFor(ModContext? owner) => UiBackdrop.ForOwner(owner);
 
-    /// <summary>The redesign's look reaches this window or screen: <see cref="NewLookFor"/> its owner, and it did not ask for the
-    /// classic look (<see cref="UiWindowOptions.ClassicLook"/>, <see cref="UiScreenOptions.ClassicLook"/>): then it is drawn as an
-    /// older mod's.</summary>
+    /// <summary>The redesign's look reaches this window or screen: <see cref="NewLookFor(ModContext?)"/> its owner, and it did not
+    /// ask for the classic look (<see cref="UiWindowOptions.ClassicLook"/>, <see cref="UiScreenOptions.ClassicLook"/>): then it is
+    /// drawn as an older mod's.</summary>
     internal static bool NewLookFor(ModContext? owner, bool classic) => !classic && NewLookFor(owner);
 
     /// <summary>A window or screen of <paramref name="owner"/> with these looks wears the frame here: the game look, a window the

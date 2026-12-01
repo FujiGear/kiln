@@ -39,10 +39,11 @@ internal static unsafe class PlatesChrome
         float x = c.ScreenX, y = c.ScreenY, x1 = c.ScreenX + c.AvailWidth;
         var t = UiGameLook.Tokens;
         // the mod's art: a stand-in (the plate shows the mod's own altar picture)
-        ui.NineSlice(UiGameLook.Art(UiArt.SoftGlow), x + 8 * s, y + 4 * s, x + 110 * s, y + 100 * s, t[UiToken.Ember].WithAlpha(0x50),
-            options: new UiNineSliceOptions { Stretch = true });
-        ui.NineSlice(UiGameLook.Art(UiArt.Diamond), x + 42 * s, y + 30 * s, x + 76 * s, y + 70 * s, t[UiToken.Trim],
-            options: new UiNineSliceOptions { Stretch = true });
+        if (UiGameLook.Art(UiArt.SoftGlow) is { } glow)
+            ui.NineSlice(glow, x + 8 * s, y + 4 * s, x + 110 * s, y + 100 * s, t[UiToken.Ember].WithAlpha(0x50),
+                options: new UiNineSliceOptions { Stretch = true });
+        if (UiGameLook.Art(UiArt.Diamond) is { } diamond)
+            ui.NineSlice(diamond, x + 42 * s, y + 30 * s, x + 76 * s, y + 70 * s, t[UiToken.Trim], options: new UiNineSliceOptions { Stretch = true });
         Centered(ui, x + 137 * s, y + 33 * s, "Flame Altars", GameTextStyle.UiScreenTitle, 42);
         Centered(ui, x + 137 * s, y + 75 * s, "Embervale · Altar ledger", GameTextStyle.UiSecondary, 22);
         // the section caption, its rule and the count (B1's divider)
