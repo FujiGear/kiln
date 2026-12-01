@@ -233,6 +233,85 @@ public sealed class VillagerCombatTests
         Assert.StartsWith("villagers.combat: off ", written[^1]);
     }
 
+    [Fact]
+    public unsafe void Combat_log_side_follows_the_current_world_not_the_session_counter()
+    {
+        var previousBackend = Backend.Current;
+        var previousMods = ModsBackend.Current;
+        var previousPhase = Lifecycle.Phase;
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var session = typeof(Lifecycle).GetField("_serverSession", flags)!;
+        var previousSession = session.GetValue(null);
+        var side = typeof(VillagerCombatCaps).GetMethod("Side", flags)!;
+        string Label() => (string)side.Invoke(null, null)!;
+        // Kiln.World's native table is not visible to this test assembly; use its real layout, not a copied ABI.
+        var native = typeof(World).Assembly.GetType("Kiln.WorldNative")!;
+        var tableType = native.GetNestedType("Table")!;
+        var tableSize = System.Runtime.InteropServices.Marshal.SizeOf(tableType);
+        var table = System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)tableSize);
+        ((ServiceHeader*)table)->Size = (uint)tableSize;
+        ((ServiceHeader*)table)->Version = 1;
+        var worldOffset = (int)System.Runtime.InteropServices.Marshal.OffsetOf(tableType, "ServerWorld");
+        *(nint*)((byte*)table + worldOffset) = (nint)(delegate* unmanaged[Cdecl]<nuint>)&CombatLogServerWorld;
+        var reset = native.GetMethod("Reset", flags)!;
+        void ResetWorld() => reset.Invoke(null, null);
+        var fake = new LogSideBackend((nint)table);
+        try
+        {
+            Backend.Current = fake;
+            ModsBackend.Current = fake;
+            ResetWorld();
+            // LoadMods raises the session counter even on a client in the menu; it is not a live-world flag.
+            Lifecycle.Phase = ServerPhase.Booting;
+            Lifecycle.Phase = ServerPhase.Idle;
+            Assert.NotEqual(0, Lifecycle.ServerSession);
+            _combatLogWorld = 0;
+            Assert.Equal("client without a server world", Label());
+            _combatLogWorld = 1;
+            Lifecycle.Phase = ServerPhase.Running;
+            Assert.Equal("self-hosted world", Label());
+            _combatLogWorld = 0;
+            Lifecycle.Phase = ServerPhase.Idle;
+            Assert.Equal("client without a server world", Label());  // left hosting, now in the menu or joining a server
+            fake.Side = ModSide.Server;
+            _combatLogWorld = 1;
+            Assert.Equal("dedicated server", Label());
+            _combatLogWorld = 0;
+            Assert.Equal("dedicated server, no world yet", Label());
+        }
+        finally
+        {
+            _combatLogWorld = 0;
+            Backend.Current = previousBackend;
+            ModsBackend.Current = previousMods;
+            Lifecycle.Phase = previousPhase;
+            session.SetValue(null, previousSession);
+            ResetWorld();
+            System.Runtime.InteropServices.NativeMemory.Free(table);
+        }
+    }
+
+    private static nuint _combatLogWorld;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static nuint CombatLogServerWorld() => _combatLogWorld;
+
+    private sealed class LogSideBackend(nint world) : IKilnBackend, IModsBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => name == "kiln.world" ? world : 0;
+        public IReadOnlyList<ModEntry> All => [];
+        public ModSide Side { get; set; } = ModSide.Client;
+        public ModEntry? Get(string id) => null;
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
     private sealed class FakePort : VillagerDowning.IPort
     {
         public bool Armed { get; set; } = true;

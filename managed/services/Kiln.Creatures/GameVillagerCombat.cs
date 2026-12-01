@@ -290,14 +290,19 @@ internal static unsafe class VillagerCombatCaps
         return state == CapabilityState.Available ? null : text;
     }
 
-    // The world side of this process, for kiln.log
-    private static string Side() => (Mods.Side, Lifecycle.ServerSession != 0) switch
+    // The current world side, for kiln.log only: ServerSession counts past worlds (and the client's initial mod load).
+    private static string Side()
     {
-        (ModSide.Client, true) => "self-hosted world",
-        (ModSide.Client, false) => "client without a server world",
-        (_, true) => "dedicated server",
-        _ => "dedicated server, no world yet",
-    };
+        var t = WorldNative.T;
+        var world = t != null && t->ServerWorld != null && t->ServerWorld() != 0;
+        return (Mods.Side, world) switch
+        {
+            (ModSide.Client, true) => "self-hosted world",
+            (ModSide.Client, false) => "client without a server world",
+            (_, true) => "dedicated server",
+            _ => "dedicated server, no world yet",
+        };
+    }
 
     /// <summary>The four checks over what the services say (every one asked, so kiln.log names each refusal):
     /// <paramref name="guardWhy"/> VillagerGuard.Why, <paramref name="guardTable"/> kiln.combat.villagers is here,
