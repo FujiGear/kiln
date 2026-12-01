@@ -6,7 +6,8 @@
 // its refusal exit and 0x1e for the building spark; the press's helpers are fakes answering per lock; the sequence
 // registry holds sequences built in the game's layout (self-relative tracks of 0x48 bytes, events of 12, OpenHudScreen
 // payloads with the screen at +0x60). Checked: availability and its refusals (another build, the feature, a symbol, a
-// twin, a constant, the client's evidence, the core's readers, a refused hook), the install order on the tick, the
+// twin, a constant, the client's evidence, the core's readers, a refused hook), each measured build with its own
+// values (server 26430253 and 27054986: the player slot and the iterator block moved), the install order on the tick, the
 // arguments, the yes, every refusal and its order, the bounded wait, faults turning it off, one done per check on the
 // tick, revoked owners. Run by test-ui-values.sh (ASan/UBSan, host compiler).
 #include <cstdio>
@@ -35,8 +36,26 @@ int failures = 0, passes = 0;
     } while (0)
 
 using namespace kiln::entitycheck;
-constexpr const char* kServer = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";
+constexpr const char* kServer = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";      // 26430253
+constexpr const char* kServerNew = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";  // 27054986
 constexpr const char* kClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+// What sigdb resolves on each measured build (ui_entity_check_sigdb_test.py checks these against the exes): the query
+// update's player slot, permission byte and iterator block (the raw disp8 of lea rdx,[rbp+block]) moved in 27054986.
+std::map<std::string, int64_t> measured_on(const std::string& build) {
+    std::map<std::string, int64_t> v = {
+        {"ui/entity_check.player", 0xf90},       {"ui/entity_check.perm", 0xf88},
+        {"ui/entity_check.block", 0xa0},         {"ui/entity_check.offer_offered", 0x2d},
+        {"ui/entity_check.offer_override", 0xc}, {"ui/entity_check.offer_default", 0x8},
+        {"ui/entity_check.lock_item", 0x10},     {"ui/entity_check.dyn_used", 0x1},
+        {"ui/entity_check.lock_permission", 0x14}, {"ui/entity_check.toggle_extinguished", 0x10},
+        {"ui/entity_check.lock_water", 0x19},    {"ui/entity_check.lock_success", 0xe0},
+        {"ui/entity_check.seq_tracks", 0x10},    {"ui/entity_check.seq_count", 0x14}};
+    if (build == kServerNew) {
+        v["ui/entity_check.player"] = 0xf98;
+        v["ui/entity_check.block"] = 0xe0;
+    }
+    return v;
+}
 constexpr uint32_t CHEST = KILN_UI_ENTITY_SCREEN_STORAGE_CHEST, FACTORY = KILN_UI_ENTITY_SCREEN_FACTORY,
                    ALTAR = KILN_UI_ENTITY_SCREEN_FLAME_ALTAR;
 constexpr uint32_t kPlayer = 3, kOtherPlayer = 4, kChest = 5000, kStation = 5001, kAltar = 5002, kLoot = 5003;
@@ -94,6 +113,7 @@ std::vector<Call> candidate_calls;
 std::vector<uintptr_t> infos_seen;
 uint8_t frame[0x2000];  // the query update's frame; rbp = frame + 0x100
 constexpr uintptr_t kRbp = 0x100;
+uint32_t player_slot = 0xf90;  // where this build's query update keeps the iterated player's id (rbp-relative)
 uintptr_t rbp() { return reinterpret_cast<uintptr_t>(frame) + kRbp; }
 
 struct Got {
@@ -295,8 +315,8 @@ void setup() {
                {"ui/EntityCheckDaytimeLockCall", DAY}, {"ui/EntityCheckPermissionsCall", PERMS},
                {"ui/EntityCheckGuidToSeqCall", GUID}, {"ui/EntityCheckCandidateCallee", CAND},
                {"ui/EntityCheckGeometryExit", REFUSAL}};
-    constants.clear();
-    for (const Measured& m : kFields) constants[m.name] = m.value;
+    constants = measured_on(kServer);
+    player_slot = 0xf90;
     mids.clear();
     tick_fn = nullptr;
     alive.clear();
@@ -345,7 +365,7 @@ void tick() {
 }
 // The game's query update iterates `player`: its hook after the permission byte.
 void query(uint32_t player = kPlayer, uint8_t perm = 0x3f) {
-    std::memcpy(frame + kRbp + 0xf90, &player, 4);
+    std::memcpy(frame + kRbp + player_slot, &player, 4);
     frame[kRbp + 0xf88] = perm;
     KilnRegisters r{};
     r.rbp = rbp();
@@ -514,6 +534,65 @@ void ec_yes() {
     step(kOtherPlayer);
     CHECK(ended(f, KILN_UI_ENTITY_SCREEN_WHY_NONE) && ended(al, KILN_UI_ENTITY_SCREEN_WHY_NONE),
           "entity check yes: a factory (28) and an altar (12), both in the same step");
+}
+
+// Server 27054986 (d6037fd6): measured too, with its own query frame (the player's id at rbp+0xf98, the iterator block
+// at rbp-0x20); every value is its own build's, never another's.
+void ec_builds() {
+    setup();
+    sha = kServerNew;
+    constants = measured_on(kServerNew);
+    player_slot = 0xf98;
+    CHECK(prepared(), "entity check builds: server 27054986 with its own measured values is available ('%s')",
+          status_now().reason);
+    const uint32_t stale = kOtherPlayer;  // what 26430253's player slot holds on 27054986: not the iterated player
+    std::memcpy(frame + kRbp + 0xf90, &stale, 4);
+    const uint64_t a = ask(owner(1), kChest, CHEST);
+    query(kPlayer, 0x2a);
+    CHECK(candidate_calls.size() == 1 && candidate_calls[0].block == rbp() - 0x20 &&
+              candidate_calls[0].target == kChest && candidate_calls[0].perm == 0x2a,
+          "entity check builds: on 27054986 the query hook reads the player at rbp+0xf98 and the permission byte at "
+          "rbp+0xf88, and calls the game's test with that update's block rbp-0x20 (the raw disp8 0xe0, sign-extended)");
+    tick();
+    CHECK(ended(a, KILN_UI_ENTITY_SCREEN_WHY_NONE), "entity check builds: on 27054986 a chest every rule passes -> NONE");
+    // 26430253's block is rbp-0x60 (0xa0)
+    setup();
+    prepared();
+    ask(owner(1), kChest, CHEST);
+    query(kPlayer);
+    CHECK(candidate_calls.size() == 1 && candidate_calls[0].block == rbp() - 0x60,
+          "entity check builds: on 26430253 the block is rbp-0x60 (the raw disp8 0xa0, sign-extended)");
+    struct Case {
+        const char* name;
+        std::function<void()> make;
+        const char* part;
+    };
+    const Case cases[] = {
+        {"27054986 with 26430253's player slot",
+         [] { sha = kServerNew; constants = measured_on(kServerNew); constants["ui/entity_check.player"] = 0xf90; },
+         "ui/entity_check.player"},
+        {"27054986 with 26430253's block",
+         [] { sha = kServerNew; constants = measured_on(kServerNew); constants["ui/entity_check.block"] = 0xa0; },
+         "ui/entity_check.block"},
+        {"26430253 with 27054986's block", [] { constants["ui/entity_check.block"] = 0xe0; }, "ui/entity_check.block"},
+        {"26430253 with 27054986's player slot", [] { constants["ui/entity_check.player"] = 0xf98; },
+         "ui/entity_check.player"},
+        {"no block", [] { constants.erase("ui/entity_check.block"); }, "ui/entity_check.block"},
+        {"a hosting client of 27054986's code (not measured)",
+         [] { client = true; sha = kServerNew; constants = measured_on(kServerNew);
+              constants["ui/entity_check.open_hud"] = 0x30f29e01; constants["ui/entity_check.open_hud_screen"] = 0x60; },
+         "measured"},
+    };
+    for (const auto& c : cases) {
+        setup();
+        c.make();
+        const KilnUiEntityCheckStatus s = status_now();
+        uint64_t id = 7;
+        const KilnResult rc = table()->check(owner(1), kPlayer, kChest, CHEST, &on_done, nullptr, &id);
+        tick();
+        CHECK(s.available == 0 && std::strstr(s.reason, c.part) && rc == KILN_ERR_UNAVAILABLE && id == 0 && mids.empty(),
+              "entity check builds: %s -> unavailable ('%s'), nothing hooked", c.name, s.reason);
+    }
 }
 
 struct Refusal {
@@ -712,6 +791,7 @@ int main() {
     ec_unavailable();
     ec_arguments();
     ec_yes();
+    ec_builds();
     ec_refusals();
     ec_wait_fault_delivery();
     std::printf("%d passed, %d failed\n", passes, failures);

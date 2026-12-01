@@ -4,8 +4,8 @@
 // in the game's interaction query; nothing is written; DESIGN 8.1 G15)
 // kiln.ui.entitycheck v1 (abi/services/kiln_ui_entity_check.h, since 0.2.0-dev.32.3): the production environment of
 // ui_entity_check.cpp. Published on a dedicated server and on a game client (which hosts single player and co-op worlds
-// with the same server-world code); the measured builds are the logic's (ui_entity_check.cpp: kMeasuredServer,
-// kMeasuredClient). GetComponent (dynamic components) and GetTemplateComponent (template data) are the core's sigdb
+// with the same server-world code); the measured builds and their values are the logic's (ui_entity_check.cpp:
+// kBuilds). GetComponent (dynamic components) and GetTemplateComponent (template data) are the core's sigdb
 // names; the server world and its singletons come from KilnApi.
 #include <cstring>
 

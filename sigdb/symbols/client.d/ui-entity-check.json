@@ -60,6 +60,7 @@
       "constants": [
         "ui/entity_check.player",
         "ui/entity_check.perm",
+        "ui/entity_check.block",
         "ui/entity_check.offer_offered",
         "ui/entity_check.offer_override",
         "ui/entity_check.offer_default",
