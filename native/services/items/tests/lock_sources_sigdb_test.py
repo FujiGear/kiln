@@ -8,7 +8,12 @@ result, r14 the InteractionLock, [rsp+0x58] the context), interaction_attempt's 
 the transaction, [rsp+0x58] PayMaterial's result, r14 the guest, rsi the lock, the Consume test after it), the locked
 prompt's count (locks/client.UiLockCountRet, client only), the prompt's requirement row and its own bag count that
 decides the row's colour (locks/client.LockRowCount, client only), the InteractionLock offsets the patterns capture, and that a
-changed byte at each call turns the feature off (a changed requirement row only that symbol: the line is display only)."""
+changed byte at each call turns the feature off (a changed requirement row only that symbol: the line is display only).
+
+--new-client / --new-server (client 27054636, 9dc2f50d; server 27054986, d6037fd6): game update 27054986 / 27054636 moved
+the payment's result (rsp+0x58 -> 0x50) and transaction (rbp+0x230 -> 0x1f0), the locked prompt's count (rbp+0x620 ->
+0x6a0) and the requirement row's amount (+0xdc -> 0xde); each is captured per build (locks/paid.*, locks/client.ui_*,
+locks/client.row_*) and must equal the operand the game's own instructions use, on every build given."""
 import argparse
 import copy
 import hashlib
@@ -25,6 +30,17 @@ from sigdb_check import Resolver
 checks = 0
 CLIENT = '5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77'
 SERVER = 'f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2'
+NEW_CLIENT = '9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c'  # 27054636
+NEW_SERVER = 'd6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605'  # 27054986
+# per build: LockPaid's return, PayMaterial's result / left / transaction; on clients UiLockCountRet's return, its result /
+# count, LockRowCount and the row record's item / amount
+FRAMES = {
+    CLIENT: {'paid': (0x2a7efe, 0x58, 0x60, 0x230), 'ui': (0x2bc483, 0x620, 0x628), 'row': (0xbf73be, 0xd8, 0xdc)},
+    SERVER: {'paid': (0xa536e, 0x58, 0x60, 0x230)},
+    NEW_CLIENT: {'paid': (0x2aabe3, 0x50, 0x58, 0x1f0), 'ui': (0x2bf2b8, 0x6a0, 0x6a8), 'row': (0xc01e0c, 0xd8, 0xde)},
+    NEW_SERVER: {'paid': (0xa6cf3, 0x50, 0x58, 0x1f0)},
+}
+STATIONS = ROOT / 'native/services/items/stations.cpp'
 
 
 def check(ok, text):
@@ -51,11 +67,69 @@ def rel(raw, at):
     return at + 5 + struct.unpack_from('<i', raw, at + 1)[0]
 
 
+def disasm(raw, lo, hi):
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    return list(md.disasm(bytes(raw[lo:hi]), lo))
+
+
+def frames(path, side):
+    """The captured frame offsets equal the operands of the game's own instructions on this build."""
+    sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    want = FRAMES[sha]
+    image = Image(path)
+    parts = {name: doc for name, doc, _ in compose(side)}
+    lock = parts['lock-sources.json']
+    found, consts, _ = Resolver(image, {'symbols': copy.deepcopy(lock['symbols']), 'constants': copy.deepcopy(lock['constants']),
+                                        'features': {}}).run()
+    raw, b = image.img, sha[:8]
+    paid, result, left, tx = want['paid']
+    check(found['locks/LockPaid']['ok'] and found['locks/LockPaid']['rva'] == paid, f'{b}: locks/LockPaid = {paid:#x}')
+    check((consts['locks/paid.result']['value'], consts['locks/paid.left']['value'], consts['locks/paid.tx']['value']) ==
+          (result, left, tx), f'{b}: PayMaterial result rsp+{result:#x}, left rsp+{left:#x}, transaction rbp+{tx:#x} captured')
+    ops = {(i.mnemonic, i.op_str) for i in disasm(raw, paid - 0x1c, paid + 16)}
+    check(('lea', f'rdx, [rbp + {tx:#x}]') in ops and ('lea', f'rcx, [rsp + {result:#x}]') in ops and
+          ('cmp', f'byte ptr [rsp + {result:#x}], 0') in ops and ('cmp', f'dword ptr [rsp + {left:#x}], 0') in ops,
+          f'{b}: the payment passes rbp+{tx:#x} and rsp+{result:#x} and tests error and left there')
+    if 'ui' in want:
+        ui, uresult, ucount = want['ui']
+        check(found['locks/client.UiLockCountRet']['ok'] and found['locks/client.UiLockCountRet']['rva'] == ui,
+              f'{b}: locks/client.UiLockCountRet = {ui:#x}')
+        check((consts['locks/client.ui_result']['value'], consts['locks/client.ui_count']['value']) == (uresult, ucount),
+              f'{b}: the locked prompt\'s result rbp+{uresult:#x}, count rbp+{ucount:#x} captured')
+        ops = {(i.mnemonic, i.op_str) for i in disasm(raw, ui - 0x40, ui + 0x30)}
+        check(('lea', f'rcx, [rbp + {uresult:#x}]') in ops and ('cmp', f'byte ptr [rbp + {uresult:#x}], 0') in ops and
+              ('cmp', f'dword ptr [rbp + {ucount:#x}], eax') in ops, f'{b}: the prompt counts into rbp+{uresult:#x}')
+    if 'row' in want:
+        row, item, amount = want['row']
+        check(found['locks/client.LockRowCount']['ok'] and found['locks/client.LockRowCount']['rva'] == row,
+              f'{b}: locks/client.LockRowCount = {row:#x}')
+        check((consts['locks/client.row_item']['value'], consts['locks/client.row_amount']['value']) == (item, amount),
+              f'{b}: the row record\'s item +{item:#x}, amount +{amount:#x} captured')
+        first = disasm(raw, row, row + 8)[0]
+        check(first.mnemonic == 'movzx' and first.op_str.endswith(f'word ptr [r14 + {amount:#x}]'),
+              f'{b}: the row reads its amount from r14+{amount:#x} ({first.op_str})')
+        check(('mov', f'r11d, dword ptr [r14 + {item:#x}]') in {(i.mnemonic, i.op_str) for i in disasm(raw, row - 0x3f, row - 0x38)},
+              f'{b}: the row reads its item from r14+{item:#x}')
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('--client', required=True)
     args.add_argument('--server', required=True)
+    args.add_argument('--new-client', help='client 27054636 (9dc2f50d)')
+    args.add_argument('--new-server', help='server 27054986 (d6037fd6)')
     args = args.parse_args()
+    # the handlers read every frame offset from the build's captures (g_lock_frame), none compiled in
+    src = STATIONS.read_text()
+    for fn, bad in (('void hk_lock_ui(', '0x620'), ('void lock_paid_impl(', '0x58'), ('void lock_paid_impl(', '0x230'),
+                    ('void lock_row_impl(', '0xdc')):
+        body = src[src.index(fn):]
+        body = body[:body.index('\n}\n')]
+        check(bad not in body and 'g_lock_frame.' in body, f'{fn[5:-1]} reads no compiled {bad}')
+    for path, side in ((args.client, 'client'), (args.server, 'server'), (args.new_client, 'client'), (args.new_server, 'server')):
+        if path:
+            frames(path, side)
     client, server = Path(args.client), Path(args.server)
     check(hashlib.sha256(client.read_bytes()).hexdigest() == CLIENT, 'qualified client identity (26430625)')
     check(hashlib.sha256(server.read_bytes()).hexdigest() == SERVER, 'qualified dedicated identity (26430253)')

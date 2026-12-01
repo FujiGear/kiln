@@ -132,10 +132,16 @@ KilnResult KILN_CALL symbol(KilnStr name,uintptr_t* out) {
     *out = it->second;
     return KILN_OK;
 }
+// sigdb's captures on client 27054636 (the frame offsets lock_resolve reads into g_lock_frame)
+std::map<std::string,int64_t> constants = {
+    {"locks/lock.item",0x10},{"locks/lock.amount",0x16},{"locks/lock.mask",0x18},
+    {"locks/paid.result",0x50},{"locks/paid.left",0x58},{"locks/paid.tx",0x1f0},
+    {"locks/client.ui_result",0x6a0},{"locks/client.ui_count",0x6a8},{"locks/client.row_item",0xd8},{"locks/client.row_amount",0xde}};
 KilnResult KILN_CALL constant(KilnStr name,int64_t* out) {
-    const std::string s(name.ptr, name.len);
-    *out = s == "locks/lock.item" ? 0x10 : s == "locks/lock.amount" ? 0x16 : s == "locks/lock.mask" ? 0x18 : -1;
-    return *out < 0 ? KILN_ERR_NOT_FOUND : KILN_OK;
+    const auto it = constants.find(std::string(name.ptr, name.len));
+    if (it == constants.end()) return KILN_ERR_NOT_FOUND;
+    *out = it->second;
+    return KILN_OK;
 }
 bool KILN_CALL feature(KilnStr name) { return std::string_view(name.ptr, name.len) == "items.lock_sources"; }
 void put_call(size_t at, uintptr_t to) {  // an E8 at code + at calling `to`
@@ -155,6 +161,9 @@ int main() {
     G.read=G.craft_ok=G.registered_ok=G.outputs_ok=true;G.pay=&pay;
     E.get_component=&component;E.job_storage=&job_storage;H_FACTORY=99;
     g_lock_feat=true;g_lock_row_feat=true;g_lock_current=&current_entity;  // as lock_resolve on a client with both prompt sites
+    // the frame offsets lock_resolve captures per build (sigdb locks/paid.*, locks/client.ui_*, locks/client.row_*): client
+    // 27054636 / server 27054986's, which moved every one of them (26430625: 0x58/0x60/0x230, 0x620/0x628, 0xd8/0xdc)
+    g_lock_frame={0x50,0x58,0x1f0,0x6a0,0x6a8,0xd8,0xde};
     for (LogLimit* l : {&g_log_lock_check,&g_log_lock_pay,&g_log_lock_stand,&g_log_lock_snap,&g_log_lock_prompt}) l->budget=100000;
     // the bases system: player 1's BasicPlayerInfos record (id 1, login 0, CanAccessInventories)
     uint8_t infos[0xa0*2]={};wr(infos,0,uint32_t{1});infos[0x9d]=2;
@@ -232,19 +241,20 @@ int main() {
     CHECK(eval(0)==3 && logged("the client world's lock check of item 0x00000007 (player 0) counts the linked sources"));
     CHECK(eval(5)==5);
     {   // the locked prompt (client only): raised the same way, never a log line
-        static uint8_t ui[0x700]={};  // rbp+0x620: the prompt's count result
+        static uint8_t ui[0x700]={};  // rbp+0x6a0: the prompt's count result (+0x6a8 the count), 27054636
         KilnRegisters r{};r.rbp=reinterpret_cast<uintptr_t>(ui);r.rdi=reinterpret_cast<uintptr_t>(lock);
-        ui[0x620]=0;wr<uint32_t>(ui,0x628,1);logs.clear();
+        ui[0x6a0]=0;wr<uint32_t>(ui,0x6a8,1);wr<uint32_t>(ui,0x628,0x77);logs.clear();
         hk_lock_ui(r);
-        CHECK(rd<uint32_t>(ui,0x628)==4 && logs.empty());
-        snap[1]={PICK,0};t_set_lock_stock(1,snap,2);wr<uint32_t>(ui,0x628,1);hk_lock_ui(r);
-        CHECK(rd<uint32_t>(ui,0x628)==1);  // a row of 0: the links hold none
+        CHECK(rd<uint32_t>(ui,0x6a8)==4 && logs.empty());
+        CHECK(rd<uint32_t>(ui,0x628)==0x77);  // 26430625's slot (another local on 27054636) untouched
+        snap[1]={PICK,0};t_set_lock_stock(1,snap,2);wr<uint32_t>(ui,0x6a8,1);hk_lock_ui(r);
+        CHECK(rd<uint32_t>(ui,0x6a8)==1);  // a row of 0: the links hold none
     }
     {   // the prompt's requirement line ("Required: Lockpick", the HUD, client only): the HUD's own count of the item in
         // the bag decides the line's colour (met = count >= max(amount, 1)); raised from the snapshot the same way, and the
         // prompt's state logged once per change, not every frame (GitHub #147 follow-up)
-        static uint8_t rec[0x100]={};  // r14: the prompt record (player_ui's +0x2bc0): item +0xd8, amount u16 +0xdc
-        wr(rec,0xd8,PICK);wr<uint16_t>(rec,0xdc,2);
+        static uint8_t rec[0x100]={};  // r14: the prompt record (player_ui's +0x2bc0): item +0xd8, amount u16 +0xde (27054636)
+        wr(rec,0xd8,PICK);wr<uint16_t>(rec,0xde,2);wr<uint16_t>(rec,0xdc,0x99);  // +0xdc: 26430625's amount, another field here
         constexpr uint64_t HIGH=0xdead00000000ull;  // r8's upper half: left alone unless the count changes
         auto row=[&](uint32_t bag) {
             KilnRegisters r{};r.r14=reinterpret_cast<uintptr_t>(rec);r.r8=HIGH|bag;hk_lock_row(r);return r.r8;
@@ -253,10 +263,10 @@ int main() {
         CHECK(row(0)==3 && logged("the lock prompt's requirement line counts the linked sources: item 0x00000007, bag 0 + linked 3, needs 2"));
         logs.clear();CHECK(row(0)==3 && row(1)==4 && logs.empty());  // every frame: no new line while the state holds
         CHECK(row(2)==(HIGH|2) && logs.empty());                      // the bag covers it: the game's count
-        wr<uint16_t>(rec,0xdc,0);CHECK(row(0)==3);                     // amount 0: the line still wants 1
-        wr<uint16_t>(rec,0xdc,5);logs.clear();
+        wr<uint16_t>(rec,0xde,0);CHECK(row(0)==3);                     // amount 0: the line still wants 1
+        wr<uint16_t>(rec,0xde,5);logs.clear();
         CHECK(row(1)==(HIGH|1) && logged("the lock prompt's requirement line counts the bag only: item 0x00000007, short count (bag 1, linked 3, needs 5)"));
-        wr<uint16_t>(rec,0xdc,2);
+        wr<uint16_t>(rec,0xde,2);
         // a prompt shown before its row arrives: the item is asked for, and the frame after the row arrives counts it
         wr(rec,0xd8,uint32_t{11});logs.clear();
         CHECK(row(0)==(HIGH|0) && logged("item 0x0000000b, no snapshot row for the item yet"));
@@ -295,9 +305,9 @@ int main() {
     uint32_t guest=PLAYER;
     auto paid=[&](uint32_t bag_left,uint8_t error=0) {
         KilnRegisters r{};r.rsp=reinterpret_cast<uintptr_t>(pstack);r.rbp=reinterpret_cast<uintptr_t>(pframe);
-        fixture::expected_tx=pframe+0x230;  // rbp+0x230: interaction_attempt's transaction
+        fixture::expected_tx=pframe+0x1f0;  // rbp+0x1f0: interaction_attempt's transaction (27054986 / 27054636)
         r.r14=reinterpret_cast<uintptr_t>(&guest);r.rsi=reinterpret_cast<uintptr_t>(lock);
-        uint8_t* out=pstack+0x58;std::memset(out,0,12);out[0]=error;wr(out,8,bag_left);
+        uint8_t* out=pstack+0x50;std::memset(out,0,12);out[0]=error;wr(out,8,bag_left);
         logs.clear();fixture::taken.clear();fixture::wrong_tx=false;
         lock_paid_impl(r);return rd<uint32_t>(out,8);
     };
@@ -397,13 +407,32 @@ int main() {
                    {"gems/PayMaterial", pay_fn}, {"world/CurrentEntityId", reinterpret_cast<uintptr_t>(&current_entity)},
                    {"locks/client.UiLockCountRet", C + 0x25}, {"locks/client.LockRowCount", 0x140bf73be}};
         api.symbol = &symbol; api.feature = &feature; api.constant = &constant; E.component_map_find = &map_find;
-        lowered.clear(); logs.clear(); g_lock = {};
+        lowered.clear(); logs.clear(); g_lock = {}; g_lock_frame = {};
         lock_resolve();
         CHECK(g_lock_feat && g_lock_row_feat && g_lock.ui_ret == C + 0x25 && g_lock.row == 0x140bf73be && lowered.empty());
+        // the frame offsets come from the build's captures, never compiled in (27054636's here)
+        CHECK(g_lock_frame.paid_result == 0x50 && g_lock_frame.paid_left == 0x58 && g_lock_frame.paid_tx == 0x1f0 &&
+              g_lock_frame.ui_result == 0x6a0 && g_lock_frame.ui_count == 0x6a8 && g_lock_frame.row_item == 0xd8 &&
+              g_lock_frame.row_amount == 0xde);
+        // a build whose result's count is not 8 past its error, or without a capture, refuses the feature
+        for (const char* bad : {"locks/paid.left", "locks/client.ui_count", "locks/paid.tx"}) {
+            const int64_t keep = constants[bad];
+            constants[bad] = std::string(bad) == "locks/paid.tx" ? 0 : keep + 4;
+            g_lock = {}; lowered.clear();
+            lock_resolve();
+            CHECK(!g_lock_feat && lowered["items.lock_sources"] == KILN_CAP_REASON_SYMBOL_MISSING);
+            constants[bad] = keep;
+        }
+        // the row's record offsets missing: only the line keeps the game's count
+        constants.erase("locks/client.row_amount"); g_lock = {}; lowered.clear(); logs.clear();
+        lock_resolve();
+        CHECK(g_lock_feat && !g_lock_row_feat && lowered.empty() && logged("or its record offsets"));
+        constants["locks/client.row_amount"] = 0xde;
         symbols.erase("locks/client.LockRowCount"); g_lock = {};
         lock_resolve();
         CHECK(g_lock_feat && !g_lock_row_feat && !g_lock.row && lowered.empty() &&
-              logged("the lock prompt's requirement line keeps the game's count (the bag only): locks/client.LockRowCount did not resolve"));
+              logged("the lock prompt's requirement line keeps the game's count (the bag only): locks/client.LockRowCount or its "
+                     "record offsets (locks/client.row_item, row_amount) did not resolve"));
         symbols.erase("locks/client.UiLockCountRet"); g_lock = {}; lowered.clear();
         lock_resolve();  // the locked prompt's site stays required, as since 31.12
         CHECK(!g_lock_feat && !g_lock_row_feat && lowered["items.lock_sources"] == KILN_CAP_REASON_SYMBOL_MISSING);

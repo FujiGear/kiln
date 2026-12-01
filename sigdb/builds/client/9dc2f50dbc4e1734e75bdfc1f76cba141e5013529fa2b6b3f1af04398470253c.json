@@ -9,7 +9,7 @@
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
   "declared": {
     "symbols": 1529,
-    "constants": 1477,
+    "constants": 1484,
     "features": 352
   },
   "features": {
@@ -1841,9 +1841,16 @@
     "items/world.program_stride": "0x1f30",
     "limits/altars.cap": "0x10",
     "limits/altars.table": "0x1b8",
+    "locks/client.row_amount": "0xde",
+    "locks/client.row_item": "0xd8",
+    "locks/client.ui_count": "0x6a8",
+    "locks/client.ui_result": "0x6a0",
     "locks/lock.amount": "0x16",
     "locks/lock.item": "0x10",
     "locks/lock.mask": "0x18",
+    "locks/paid.left": "0x58",
+    "locks/paid.result": "0x50",
+    "locks/paid.tx": "0x1f0",
     "map/centering.scope": "0x60",
     "map/view.cursor": "0x28",
     "map/view.pan": "0x1d0",
@@ -5358,9 +5365,16 @@
         "locks/client.UiLockCountRet": "static"
       },
       "constants": {
+        "locks/client.row_amount": "static",
+        "locks/client.row_item": "static",
+        "locks/client.ui_count": "static",
+        "locks/client.ui_result": "static",
         "locks/lock.amount": "static",
         "locks/lock.item": "static",
-        "locks/lock.mask": "static"
+        "locks/lock.mask": "static",
+        "locks/paid.left": "static",
+        "locks/paid.result": "static",
+        "locks/paid.tx": "static"
       },
       "features": {
         "items.lock_sources": "static"
