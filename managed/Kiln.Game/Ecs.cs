@@ -42,7 +42,10 @@ public static partial class Ecs
     {
         value = default;
         RequireWorld("Ecs.TryGet");
-        return global::Kiln.EcsSupport.Usable(typeof(T), T.QualifiedName) && global::Kiln.World.TryRead(entity, T.Name, out value);
+        if (!global::Kiln.EcsSupport.Usable(typeof(T), T.QualifiedName) || !global::Kiln.World.TryRead(entity, T.Name, out value))
+            return false;
+        global::Kiln.EcsAliases.Apply(entity, ref value);  // a build's alias that reads the template where the game does
+        return true;
     }
 
     /// <summary>The component, or null when the entity does not have it or <typeparamref name="T"/> is not supported

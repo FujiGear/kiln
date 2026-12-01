@@ -28,6 +28,9 @@ value or an address. The schema (1):
            list leaves out); the first-use check compares them with the game's live type table like every other type
   types:   { "<reference qualified name>": entry }
   entry:   as (the build's component the struct reads), why (one line), fields { "<old field>": "<path in as>" },
+           fallback { template: "<qualified name>", when: "<path in as>" } (optional: where the game itself reads the
+           entity's template value of `template` instead of `as` when the `when` field is zero, a read does too; the
+           template type has the same fields as `as`),
            refused: "<reason>" (the whole type) or { "<field, method or enum value>": "<reason>" }, where the member
            "*" stands for every member of the type the stamp check refuses that the entry does not name (renumbered
            enum values: a mod has the old numbers compiled in)
@@ -49,7 +52,8 @@ import typegen  # noqa: E402
 GenError = typegen.GenError
 ALIAS_DIR = os.path.join(ROOT, "sigdb", "typealias")
 TOP_KEYS = {"schema", "side", "exe_sha256", "from", "storage", "types"}
-ENTRY_KEYS = {"as", "why", "fields", "refused"}
+ENTRY_KEYS = {"as", "why", "fields", "fallback", "refused"}
+FALLBACK_KEYS = {"template", "when"}
 PATH = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 DRAFT = "draft: "
 
@@ -82,6 +86,7 @@ class Entry:
         self.fields = {}       # old field -> (path, offset, leaf qualified name)
         self.refused_type = None
         self.refused = {}      # member -> reason
+        self.fallback = None   # (template qualified name, template short name, when path, when offset, when size)
 
 
 class Aliases:
@@ -136,6 +141,9 @@ class Aliases:
         s = f"alias {e.qn}\nfrom {self.ref.d['exe_sha256']}\nstorage {e.storage} {self.storage_layout(e.storage):016x}\n"
         for name, (path, off, leaf) in e.fields.items():
             s += f"field {name} {off} {path} {leaf} {self.m.layout(leaf):016x}\n"
+        if e.fallback:
+            tq, _, wpath, woff, wsize = e.fallback
+            s += f"fallback {tq} {self.m.layout(tq):016x} when {wpath} {woff} {wsize}\n"
         return typegen.fnv1a64(s)
 
 
@@ -305,6 +313,31 @@ def load(path, model, ref_model=None):
             for x, y in zip(spans, spans[1:]):
                 if y[0] < x[1]:
                     bad(at, f"fields {x[2]} and {y[2]} overlap in {s}")
+            if "fallback" in v:
+                fb = v["fallback"]
+                if not isinstance(fb, dict) or set(fb) != FALLBACK_KEYS:
+                    bad(f"{at}.fallback", "is {template, when}")
+                tq = fb["template"]
+                tt = model.by.get(tq) if isinstance(tq, str) else None
+                if tt is None or tt["kind"] != typegen.K_STRUCT:
+                    bad(f"{at}.fallback.template", f"{tq!r} is not a struct of the build's dump")
+                if typegen.fnv1a32("keen::ecs::" + tt["name"]) != int(tt["hash"], 16):
+                    bad(f"{at}.fallback.template", f"kiln.world finds a component by the hash of keen::ecs::{tt['name']}")
+                mine = [(f["name"], f["offset"], f["type"]) for f, _ in a.flat(s)]
+                theirs = [(f["name"], f["offset"], f["type"]) for f, _ in model.flat[tq]]
+                if tt["size"] != st["size"] or mine != theirs:
+                    bad(f"{at}.fallback.template", f"{tq} is not laid out as {s} (the fallback reads the same struct from "
+                                                   f"the template): {theirs} against {mine}")
+                if not isinstance(fb["when"], str) or not PATH.match(fb["when"]):
+                    bad(f"{at}.fallback.when", f"{fb['when']!r} is not a dotted field path")
+                try:
+                    woff, wleaf = a.resolve(s, fb["when"])
+                except GenError as ex:
+                    bad(f"{at}.fallback.when", str(ex))
+                wsize = model.by[wleaf]["size"]
+                if wsize > 8:
+                    bad(f"{at}.fallback.when", f"{fb['when']} is {wsize} bytes; a zero test takes a field of up to 8")
+                e.fallback = (tq, tt["name"], fb["when"], woff, wsize)
             for f, _ in ref_model.flat[qn]:
                 if f["name"] not in e.fields and f["name"] not in e.refused and "*" not in e.refused:
                     bad(at, f"{qn}.{f['name']} is neither aliased nor refused (an aliased struct accounts for every field)")
@@ -315,8 +348,8 @@ def load(path, model, ref_model=None):
                     refs = [f["type"] for f in t.get("fields", [])] + ([t["inner"]] if "inner" in t else [])
                     if mine in refs and t["qualifiedName"] != mine:
                         bad(at, f"{t['qualifiedName']} names {mine}, which the alias would replace")
-        elif "why" in v or "fields" in v:
-            bad(at, "why and fields belong to an alias (as)")
+        elif "why" in v or "fields" in v or "fallback" in v:
+            bad(at, "why, fields and fallback belong to an alias (as)")
         if e.storage is None and e.refused_type is None and not e.refused:
             bad(at, "says nothing (no alias, no refusal)")
         a.entries[qn] = e

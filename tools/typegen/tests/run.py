@@ -680,6 +680,32 @@ def test_aliases_refuse_a_path_a_kind_or_a_storage_that_does_not_hold():
                   hash=f"0x{typegen.fnv1a32('keen::ecs::RuntimeDrop'):08X}"), "is in the dump already")
 
 
+def test_aliases_a_fallback_reads_the_template_where_the_game_does():
+    import aliases
+    t = alias_table()
+    t["types"]["keen::ecs::Drop"]["fallback"] = {"template": "keen::ecs::RuntimeDrop", "when": "data.itemId"}
+    m, rm, p, _ = alias_models(t, "aliases-fallback")
+    a = aliases.load(p, m, rm)
+    assert a.entries["keen::ecs::Drop"].fallback == ("keen::ecs::RuntimeDrop", "RuntimeDrop", "data.itemId", 0, 4)
+    plain = aliases.load(alias_models(None, "aliases-fallback-plain")[2], m, rm)
+    assert a.compat_layout(a.entries["keen::ecs::Drop"]) != plain.compat_layout(plain.entries["keen::ecs::Drop"])
+    m.aliases = a
+    types_cs = m.emit()[0]
+    assert 'into[typeof(Ecs.Drop)] = new("RuntimeDrop", "keen::ecs::RuntimeDrop", 0, 4);' in types_cs, types_cs[-600:]
+    assert "internal static partial class EcsAliases" in types_cs
+    m.aliases = plain
+    assert "EcsAliases" not in m.emit()[0], "no fallback, no EcsAliases part"
+    def holder(t):
+        t["types"]["keen::ecs::Drop"]["fallback"] = {"template": "keen::ecs::Holder", "when": "data.itemId"}
+    alias_refused("fallback-layout", holder, "is not laid out as keen::ecs::DynamicRuntimeDrop")
+    def when(t):
+        t["types"]["keen::ecs::Drop"]["fallback"] = {"template": "keen::ecs::RuntimeDrop", "when": "data.nope"}
+    alias_refused("fallback-when", when, "has no field nope")
+    def lone(t):
+        t["types"]["keen::ecs::Gone"]["fallback"] = {"template": "keen::ecs::RuntimeDrop", "when": "data.itemId"}
+    alias_refused("fallback-alone", lone, "belong to an alias")
+
+
 def test_aliases_coverage_names_what_the_table_leaves_out():
     import aliases
     t = alias_table()
@@ -756,6 +782,10 @@ def test_generate_auto_applies_the_committed_table_of_27054986():
     for member in ("item", "level"):
         assert any(l.startswith(f"R\tKiln.Ecs+PickupItem\t{member}\t") for l in table.split("\n")), member
     assert "aliases" in so, so
+    # a template pickup holds item id 0 in its own DynamicRuntimePickupItem (lab dev32-tcompat-probe): the read takes the
+    # template's RuntimePickupItem then, as the game's pickup helper does (docs/re/gameplay.md)
+    cs = open(os.path.join(out, "Kiln.Game.Ecs.g.cs"), encoding="utf-8").read()
+    assert 'into[typeof(Ecs.PickupItem)] = new("RuntimePickupItem", "keen::ecs::RuntimePickupItem", 0, 4);' in cs
 
 
 # --- verified-build inventory failures must not publish a partial set of variants ------------------------------------

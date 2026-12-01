@@ -258,7 +258,14 @@ internal static class EcsSupport
         var gen = _gen.Value;
         if (gen is null) return "this Kiln.Game has no layout data (the resource Kiln.Game.types is missing or unreadable)";
         string? why;
-        lock (_gate) why = LayoutCheck.WhyNot(gen, qn, Live(), () => _exe.Value.GetAwaiter().GetResult(), _memo);
+        lock (_gate)
+        {
+            why = LayoutCheck.WhyNot(gen, qn, Live(), () => _exe.Value.GetAwaiter().GetResult(), _memo);
+            // an alias that falls back to the template reads that type too (docs/kiln/typegen.md §7)
+            if (why is null && EcsAliases.Of(type) is { } f &&
+                LayoutCheck.WhyNot(gen, f.TemplateQn, Live(), () => _exe.Value.GetAwaiter().GetResult(), _memo) is { } t)
+                why = $"its template fallback {f.TemplateQn}: {t}";
+        }
         return why ?? (legacy is null ? null : LayoutCheck.LegacyWhyNot(gen, legacy, qn));
     });
 
@@ -316,6 +323,10 @@ internal static class EcsWorldWrites
 #pragma warning disable CA2255  // a library's module initializer: the hook must be set before a generated type is first used
     [ModuleInitializer]
 #pragma warning restore CA2255
-    internal static void Init() => WorldWrites.LayoutWhyNot = static (type, qualifiedName) =>
-        EcsSupport.Usable(type, qualifiedName) ? null : EcsSupport.WhyNot(type, qualifiedName);
+    internal static void Init()
+    {
+        WorldWrites.LayoutWhyNot = static (type, qualifiedName) =>
+            EcsSupport.Usable(type, qualifiedName) ? null : EcsSupport.WhyNot(type, qualifiedName);
+        WorldWrites.UpdateWhyNot = EcsAliases.UpdateWhyNot;
+    }
 }

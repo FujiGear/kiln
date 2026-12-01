@@ -176,6 +176,37 @@ public class CompatAliasTests
 
     [Theory]
     [MemberData(nameof(NewBuilds))]
+    public void A_template_pickup_is_read_from_its_template_and_Update_is_refused_with_the_reason(string variant, string build)
+    {
+        // lab dev32-tcompat-probe: a pickup placed from a template (LootPickup_Ammo_ArrowT0_Wood) holds zeros in its own
+        // DynamicRuntimePickupItem; the game's pickup helper then reads the template's RuntimePickupItem, and so does
+        // Ecs.TryGet<Ecs.PickupItem> on these builds (EcsAliases, generated from the table's "fallback")
+        var (fallbacks, update) = With(variant, (game, _) =>
+        {
+            var aliases = game.GetType("Kiln.EcsAliases", throwOnError: true)!;
+            var all = (System.Collections.IDictionary)aliases.GetProperty("All", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            var rows = all.Keys.Cast<Type>().Select(k => $"{k.FullName} -> {all[k]}").ToList();
+            var pickup = game.GetType("Kiln.Ecs+PickupItem", throwOnError: true)!;
+            var why = (string?)aliases.GetMethod("UpdateWhyNot", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [pickup]);
+            return (rows, why);
+        });
+        Assert.Equal(["Kiln.Ecs+PickupItem -> Fallback { Template = RuntimePickupItem, TemplateQn = keen::ecs::RuntimePickupItem, When = 0, WhenSize = 4 }"], fallbacks);
+        Assert.Equal("Kiln.Ecs+PickupItem falls back to the entity's template value of keen::ecs::RuntimePickupItem on this game build " +
+                     "where its own component holds zero, which World.Update cannot see: read it with Ecs.TryGet and write it whole with World.Write", update);
+        _ = build;
+    }
+
+    [Fact]
+    public void The_default_Kiln_Game_has_no_alias_and_no_fallback()
+    {
+        Assert.Empty(EcsAliases.All);
+        Assert.Null(EcsAliases.UpdateWhyNot(typeof(Ecs.PickupItem)));
+        Assert.Equal("PickupItem", Ecs.PickupItem.Name);
+        Assert.DoesNotContain("\nR\t", GameLayoutStamps.Table, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(NewBuilds))]
     public void Kiln_Auto_Loots_stamp_passes_on_the_new_builds(string variant, string build)
     {
         // the stamp Kiln Auto Loot builds with (its 0.2.17 typed reads: PickupItem itemId, rarity, pickupAmount and

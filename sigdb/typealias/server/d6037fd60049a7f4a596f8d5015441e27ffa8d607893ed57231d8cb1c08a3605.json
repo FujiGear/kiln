@@ -74,11 +74,15 @@
   },
   "keen::ecs::PickupItem": {
    "as": "keen::ecs::DynamicRuntimePickupItem",
-   "why": "a live pickup's item moved from PickupItem (template data now: no live entity carries it) to the pickup's own DynamicRuntimePickupItem.data (PickupItemData)",
+   "why": "a live pickup's item moved from PickupItem (template data now: no live entity carries it) to the pickup's own DynamicRuntimePickupItem.data (PickupItemData), or, where that holds item id 0 (a pickup placed from a template), to its template's RuntimePickupItem.data, as the game's pickup helper reads it",
    "fields": {
     "itemId": "data.itemId",
     "rarity": "data.rarity",
     "pickupAmount": "data.pickupAmount"
+   },
+   "fallback": {
+    "template": "keen::ecs::RuntimePickupItem",
+    "when": "data.itemId"
    },
    "refused": {
     "item": "a pickup's item reference is template data on this build (keen::ecs::PickupItem.item, which no live entity carries): use PickupItem.itemId, or the entity's template (Spawn.Inspect(entity)?.Template)",

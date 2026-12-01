@@ -636,7 +636,7 @@ class Model:
                 f"\n"
                 f"public static partial class {r}\n"
                 f"{{\n")
-        types_cs = head + "\n".join(body) + "}\n"
+        types_cs = head + "\n".join(body) + "}\n" + self._emit_fallbacks()
         arrays_cs = head + "\n".join(arrays) + "}\n"
         ntypes = len(table)
         # a refusal line (R) follows its type's line: sorted by the C# name, then types before refusals, then member
@@ -765,6 +765,20 @@ class Model:
                 + "".join(fields) + wrapper + attr +
                 f"    }}\n")
 
+    def _emit_fallbacks(self):
+        """The fallback reads of the build's aliases (the hand-written part is managed/Kiln.Game/EcsAliases.cs): nothing
+        when no alias has one, so a Kiln.Game without them is the text it always was."""
+        rows = [e for e in (self.aliases.entries.values() if self.aliases else []) if e.fallback]
+        if not rows:
+            return ""
+        lines = "".join(f"        into[typeof({self.root}.{e.cs})] = new(\"{e.fallback[1]}\", \"{e.fallback[0]}\", "
+                        f"{e.fallback[3]}, {e.fallback[4]});  // {e.storage}.{e.fallback[2]} zero: the template's\n"
+                        for e in sorted(rows, key=lambda e: e.cs))
+        return ("\n/// <summary>The fallback reads of this build's aliases (docs/kiln/typegen.md §7).</summary>\n"
+                "internal static partial class EcsAliases\n{\n"
+                "    static partial void Fallbacks(global::System.Collections.Generic.Dictionary<global::System.Type, Fallback> into)\n"
+                "    {\n" + lines + "    }\n}\n")
+
     def _emit_compat(self, e, table):
         """The struct of an alias (docs/kiln/typegen.md §7): the reference build's type, by its C# name and with the old
         fields a mod binds to (name and C# type as in the reference), laid over the build's component e.storage at
@@ -791,6 +805,9 @@ class Model:
         table.append("\t".join(["S", f"Kiln.{r}+{cs}", f"{lay:016x}", e.storage, str(st["size"]), role] + members))
         what = {"component": "an ECS component", "event": "an ECS event", "struct": "a game struct"}[role]
         gone = f" Not here (refused, see the layout table): {', '.join(refused)}." if refused else ""
+        if e.fallback:
+            gone += (f" Where {e.fallback[2]} is zero the typed read takes the entity's template value of "
+                     f"<c>{esc(e.fallback[0])}</c> instead, as the game does.")
         return (f"    /// <summary><c>{esc(e.qn)}</c> ({what}) as mods built against {ref.d['side']} "
                 f"{ref.d['exe_sha256'][:8]} see it, over this build's <c>{esc(e.storage)}</c> ({st['size']} bytes): "
                 f"{esc(e.why)}.{gone} An alias of sigdb/typealias (docs/kiln/typegen.md §7).</summary>\n"
