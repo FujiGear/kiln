@@ -1262,6 +1262,7 @@
   },
   "conflictspage": {
     "before_kiln": "Valore di prima di Kiln",
+    "unnamed_key": "Voce senza nome di {map}",
     "unattributed": {
       "shroudforge": "Il passaggio all'avvio di una mod ShroudForge (Kiln non è riuscito a capire quale)",
       "eml": "Il passaggio all'avvio di una mod EML (Kiln non è riuscito a capire quale)",

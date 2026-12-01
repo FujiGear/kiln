@@ -1099,6 +1099,7 @@
     "show_raw": "# Show raw ID",
     "hide_raw": "Hide raw ID",
     "before_kiln": "Value from before Kiln",
+    "unnamed_key": "Unnamed entry of {map}",
     "unattributed": {
       "shroudforge": "A ShroudForge mod's start-up pass (Kiln could not tell which one)",
       "eml": "An EML mod's start-up pass (Kiln could not tell which one)",

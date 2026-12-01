@@ -818,6 +818,65 @@ public sealed class ConflictsModelTests
         Assert.DoesNotContain("nattributed", ConflictsModel.Name("kiln-other-hosted:unattributed", Names), StringComparison.Ordinal);
     }
 
+    // dev.32 R2d (report.cpp): a raw map key's own chain is a field row with "rawMap": true and the key as its field; a named
+    // field one writer named by a key carries the key on that writer and on its conflict line ("rawMap": "configs.0x...")
+    private const string RawMapReport = """
+    {
+      "format": 1,
+      "fields": [
+        { "registry": "buffs", "id": "game:buff_burn", "field": "configs.0x765574f2", "rawMap": true, "displayName": "Burning",
+          "applies": "now", "result": 3, "winner": "stack-plus",
+          "writers": [ { "kind": "registry", "mod": "big-stacks", "value": 2 }, { "kind": "registry", "mod": "stack-plus", "value": 3 } ] },
+        { "registry": "buffs", "id": "game:buff_frost", "field": "configs.0x33333333", "rawMap": true, "result": "0xfe2ff8bc",
+          "writers": [ { "kind": "registry", "mod": "big-stacks", "value": 1 }, { "kind": "registry", "mod": "stack-plus", "value": "0xfe2ff8bc" } ] },
+        { "registry": "buffs", "id": "game:buff_burn", "field": "magnitude", "displayName": "Burning", "result": 5, "winner": "stack-plus",
+          "writers": [ { "kind": "registry", "mod": "big-stacks", "value": 4 },
+                       { "kind": "registry", "mod": "stack-plus", "rawMap": "configs.0xfe2ff8bc", "value": 5 } ] }
+      ],
+      "conflicts": [
+        { "field": "buffs[game:buff_burn].configs.0x765574f2", "kind": "overridden", "winner": "stack-plus", "loser": "big-stacks",
+          "certainty": "certain", "text": "buffs[game:buff_burn].configs.0x765574f2: stack-plus sets 3 over big-stacks's 2 (the later one wins)" },
+        { "field": "buffs[game:buff_burn].magnitude", "kind": "overridden", "winner": "stack-plus", "loser": "big-stacks", "certainty": "certain",
+          "rawMap": "configs.0xfe2ff8bc", "text": "buffs[game:buff_burn].magnitude and configs.0xfe2ff8bc are one place: stack-plus wins" }
+      ]
+    }
+    """;
+
+    private static readonly System.Text.RegularExpressions.Regex HexKey = new(@"0x[\da-fA-F]{6,}");
+
+    [Fact]
+    public void ARawMapKeyReadsInWordsAndItsKeyOnlyInTheRawView()
+    {
+        var r = ConflictsModel.Read(RawMapReport, Names)!;
+        Assert.Equal(3, r.Count);
+        // the entry's name and the key in words; the record's place keeps the key for the raw-ID view
+        Assert.Equal("Burning · Unnamed entry of Configs", r[0].Title);
+        Assert.Equal("buffs[game:buff_burn].configs.0x765574f2", r[0].Raw);
+        Assert.Contains("0x765574f2", r[0].Detail, StringComparison.Ordinal);
+        Assert.Equal("Buff frost · Unnamed entry of Configs", r[1].Title);  // no display name: the id in words
+        Assert.Equal("Buffs", r[1].Area);
+        Assert.Equal("Burning · Magnitude", r[2].Title);
+        // nothing the page shows outside the raw view names a key: the card, the history, the value, the reason
+        foreach (var rec in r)
+        {
+            string[] shown = [rec.Area, rec.Title, rec.ModsLine, rec.Result, rec.Why, .. rec.Changes.SelectMany(c => new[] { c.Who, c.Value })];
+            Assert.All(shown, s => Assert.DoesNotMatch(HexKey, s));
+        }
+    }
+
+    [Fact]
+    public void AKeyReadsInWordsWhereverItIsAField()
+    {
+        Assert.Equal("Unnamed entry of Configs", ConflictsModel.FieldWords("configs.0x765574F2"));
+        Assert.Equal("Unnamed entry of Stats · configs", ConflictsModel.FieldWords("stats.configs.0x765574f2"));
+        Assert.Equal("Altars per flame level", ConflictsModel.FieldWords("altarsPerFlameLevel"));
+        // a live row with a key (no "rawMap" there): in words too
+        var live = ConflictsModel.Read("""
+            { "format": 1, "fields": [], "instance": [ { "registry": "buffs", "field": "configs.0x765574f2", "writers": [ { "who": "regen" }, { "who": "god-mode" } ] } ] }
+            """, Names)!;
+        Assert.Equal("Unnamed entry of Configs", Assert.Single(live).Title);
+    }
+
     [Fact]
     public void NotAReportIsNull() => Assert.Null(ConflictsModel.Read("not json", Names));
 
@@ -829,6 +888,13 @@ public sealed class ConflictsModelTests
         Assert.Equal("1, 2, 3", V("[1, 2, 3]"));
         Assert.Contains("21", V("[32, 33, 35, 37, 39, 41, 42, 43, 44, 45, 46, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47]"), StringComparison.Ordinal);
         Assert.Equal("2 fields", V("""{"a": 1, "b": 2}"""));
+        // a reference's value names an entry: its name in words, never the Kiln id (that is the raw view's); a hex value is hidden
+        Assert.Equal("Workbench", V("\"game:workbench\""));
+        Assert.Equal("Wood logs, Stone", V("""["game:wood_logs", "big-stacks:stone"]"""));
+        Assert.Equal("BuffStackType_Add", V("\"BuffStackType_Add\""));
+        Assert.Equal("12:30", V("\"12:30\""));
+        Assert.Equal("Note: kept", V("\"Note: kept\""));
+        Assert.DoesNotContain("fe2ff8bc", V("\"0xfe2ff8bc\""), StringComparison.Ordinal);
     }
 }
 

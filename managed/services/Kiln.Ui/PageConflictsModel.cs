@@ -134,7 +134,8 @@ internal static class ConflictsModel
         Func<string, string?> modName)
     {
         if (f.ValueKind != JsonValueKind.Object) return null;
-        // the raw tier (an Advanced member path, a raw map key) names no player-facing field
+        // an Advanced member path (the raw tier) names no player-facing field; a raw map key's own chain ("rawMap", dev.32 R2d)
+        // is listed with its key in words (FieldWords), the key itself only in the raw-ID view (Raw)
         if (f.TryGetProperty("raw", out var raw) && raw.ValueKind == JsonValueKind.True) return null;
         if (Str(f, "registry") is not { Length: > 0 } registry || Str(f, "id") is not { Length: > 0 } id || Str(f, "field") is not { Length: > 0 } field)
             return null;
@@ -287,9 +288,11 @@ internal static class ConflictsModel
     }
 
     /// <summary>A field path in words: "altarsPerFlameLevel" -> "Altars per flame level"; "entries[3].chance" -> "Entries 4 ·
-    /// chance".</summary>
+    /// chance"; a raw map key (registry.json "rawMap", dev.32 R2d: "configs.0x765574f2") -> "Unnamed entry of Configs" (the key
+    /// is no name: the raw-ID view has it).</summary>
     public static string FieldWords(string field)
     {
+        if (KeyMap(field) is { } map) return KilnText.T("conflictspage.unnamed_key", ("map", FieldWords(map)));
         var parts = field.Split('.', StringSplitOptions.RemoveEmptyEntries);
         var words = new List<string>(parts.Length);
         foreach (var p in parts)
@@ -310,7 +313,19 @@ internal static class ConflictsModel
         return string.Join(" · ", words);
     }
 
-    /// <summary>A report value in words: a number, a word, On / Off, a short list, or how many values a long one has.</summary>
+    // a raw map key's field ("configs.0x765574f2", report.cpp is_map_key: the map's path, a dot, "0x" and 8 hex digits): the
+    // map's path, else null. Any key reads so, also on a row without "rawMap" (an older report, a live row)
+    private static string? KeyMap(string field)
+    {
+        var dot = field.LastIndexOf('.');
+        if (dot <= 0 || field.Length - dot - 1 != 10 || field[dot + 1] != '0' || (field[dot + 2] | 0x20) != 'x') return null;
+        for (var i = dot + 3; i < field.Length; i++)
+            if (!char.IsAsciiHexDigit(field[i])) return null;
+        return field[..dot];
+    }
+
+    /// <summary>A report value in words: a number, a word, On / Off, an entry a reference names (by its name in words, as a
+    /// record's title names an entry), a short list, or how many values a long one has.</summary>
     public static string Value(JsonElement v)
     {
         switch (v.ValueKind)
@@ -318,7 +333,8 @@ internal static class ConflictsModel
             case JsonValueKind.Number:
                 return v.TryGetDouble(out var d) ? Num(d) : v.GetRawText();
             case JsonValueKind.String:
-                return Clean(v.GetString() ?? "");
+                var s = v.GetString() ?? "";
+                return EntryId(s) ? TextFit.Humanize(s) : Clean(s);
             case JsonValueKind.True:
                 return KilnText.T("conflictspage.on");
             case JsonValueKind.False:
@@ -339,6 +355,23 @@ internal static class ConflictsModel
             default:
                 return "";
         }
+    }
+
+    // a Kiln entry id, the value of a reference ("game:workbench"; declared.cpp entry_id_ok: "<mod or game>:<name>", lower case),
+    // with a letter in its name so a value such as "12:30" stays as it is
+    private static bool EntryId(string s)
+    {
+        var colon = s.IndexOf(':');
+        if (colon <= 0 || colon + 1 >= s.Length || s.Length > 256 || !(char.IsAsciiLetterLower(s[0]) || char.IsAsciiDigit(s[0]))) return false;
+        var letter = false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (i == colon) continue;
+            var c = s[i];
+            if (!(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '_' or '.' or '-')) return false;
+            letter |= i > colon && char.IsAsciiLetterLower(c);
+        }
+        return letter;
     }
 
     private static string Num(double d) =>

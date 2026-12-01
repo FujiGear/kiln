@@ -1254,6 +1254,7 @@
   },
   "conflictspage": {
     "before_kiln": "Kiln 之前的值",
+    "unnamed_key": "{map} 中未命名的条目",
     "unattributed": {
       "shroudforge": "某个 ShroudForge 模组的启动时处理（Kiln 无法确定是哪一个）",
       "eml": "某个 EML 模组的启动时处理（Kiln 无法确定是哪一个）",
