@@ -58,10 +58,18 @@ void baseline_cases() {
     apply_registry_files(files);
     expect(at<uint32_t>(0x41000) == 14, "reload retains the explicit Add override after removing later stages");
 }
-void recipe_baseline_case() {
+// recipes.unlock is a client-only field (side client, joinedClient localOnly): the server's record of an added recipe never
+// has it (the server leaves the field alone), a game client's has it beside the fields both sides own.
+void recipe_baseline_case(const std::string& side) {
     world(); g_files.clear(); const auto files = files_of({{"a", "a/content/recipe.json"}});
     g_files["a/content/recipe.json"] = R"({"registry":{"add":[{"registry":"recipes","entry":"add","id":"a:recipe","like":"game:plank_recipe","fields":{"duration":4}}],"alter":[{"registry":"recipes","select":"a:recipe","field":"duration","op":{"mul":2}}]}})";
-    stage(files); RegistryLive in = *g.in;
+    stage(files);
+    if (side == "client") {  // as registry_live_transactions_test's fresh_client_live
+        auto client = std::make_shared<registry::map::RegMap>(*g.in->regmap);
+        client->side = "client";
+        g.in->regmap = std::move(client);
+    }
+    RegistryLive in = *g.in;
     in.added_guid = [](const auto&, const auto&) { return "12345678-1234-5678-9123-123456789abc"; };
     in.pin_definition = [](const auto&, const auto&, auto*) { return true; };
     in.define_entry = [](const auto&, const auto&, auto*) { return true; };
@@ -77,12 +85,14 @@ void recipe_baseline_case() {
     g.in->record_entry = [&](const auto& ref, const auto& fields) { if (ref.registry == "recipes") recorded = fields; };
     registry_live_world_begin(); apply_registry_files(files);
     expect(at<int64_t>(0x43000) == 8'000'000'000ll, "recipe relative edits apply once over the explicit Add constructor");
-    expect(recorded.value("duration", 0.0) == 8 && recorded.contains("inputs") && recorded.contains("outputs") && recorded.contains("unlock"),
-           "recipe save/sync fields include effective constructor-owned values and stable references");
+    expect(recorded.value("duration", 0.0) == 8 && recorded.contains("inputs") && recorded.contains("outputs"),
+           ("recipe save/sync fields include effective constructor-owned values and stable references (" + side + ")").c_str());
+    expect(recorded.contains("unlock") == (side == "client"),
+           ("recipe save/sync fields follow the client-only unlock: on the client's record only (" + side + ")").c_str());
     g_files["a/content/recipe.json"] = R"({"registry":{"add":[{"registry":"recipes","entry":"add","id":"a:recipe","like":"game:plank_recipe","fields":{"duration":4}}]}})";
     apply_registry_files(files);
     expect(at<int64_t>(0x43000) == 4'000'000'000ll && recorded.value("duration", 0.0) == 4,
-           "recipe reload restores both native and exported Add-only baselines");
+           ("recipe reload restores both native and exported Add-only baselines (" + side + ")").c_str());
 }
 void lazy_case() {
     world(); stage({}); RegistryLive lazy = *g.in;
@@ -275,7 +285,7 @@ int main(int argc, char** argv) {
     if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errors)) return 2;
     const std::string which = argc > 1 ? argv[1] : "all";
     if (which == "all" || which == "baseline") baseline_cases();
-    if (which == "all" || which == "recipe") recipe_baseline_case();
+    if (which == "all" || which == "recipe") recipe_baseline_case("server"), recipe_baseline_case("client");
     if (which == "all" || which == "lazy") lazy_case();
     if (which == "all" || which == "drop") drop_case();
     if (which == "all" || which == "declared") declared_case();  // review-gate-g13 R9, R10
