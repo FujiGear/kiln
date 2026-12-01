@@ -18,8 +18,10 @@ undone when the mod stops; a function built with `load()` belongs to the mod tha
 window, a bug report dialog, `debugLog`. The release zip (`shrouded_engine_tweaks_0.2.0.zip`), its layout
 (`powrprof.dll` plus `shrouded_engine_tweaks\`) and the mod layout are unchanged, except that a mod's
 `settings.json` now appears in its folder. The sections below describe 0.1.1 unless they say 0.2.0. The current
-headless server probe checked 0.2.0 settings/features and the actual `combat_xp` entry/after chain (12 PASS on each
-of two boots); no real client or player XP/damage observation was run. See [current lab evidence](../kiln/set.md#lab-tests).
+headless server probe (`native/plugins/set/tests/lab`) checked 0.2.0 settings/features and the actual `combat_xp`
+entry, field, block and after chain on servers 26430253 and 27054986 (29 PASS on each; the first probe, on 26430253
+only, 12 PASS on each of two boots); no real client or player XP/damage observation was run. See
+[current lab evidence](../kiln/set.md#lab-tests).
 
 The safety review of commit `4116d90` fetched upstream `master` through GitHub and compared `runtime/game.cpp`
 (blob `b7db32c4592e4d12bb08bb5a6bdcd88b9312ab63`), `lua_api.cpp`
@@ -54,7 +56,7 @@ is described in the linked lab evidence; it did not rerun the entire historical 
 | `Hooks.rule` on a catalog target (0.2.0): fields, `block` | `Hooks.Mid` early return | guarded field copies; the documented mid-hook early return | host tests + actual server `combat_xp` leaf probe; real damage/client pending |
 | `Hooks.rule` `after` (0.2.0) | a raw detour | a typed kiln.hooks raw link for `combat_xp` | server leaf: original 0 → 17, live param → 31, remove → 0; player XP/client pending |
 | `Hooks.param`, `Hooks.list` (0.2.0) | - | SET code, atomics | host tests; live param also checked on the actual server leaf |
-| Catalog `combat_xp`, `hit` (0.2.0) | Kiln.Combat, Kiln.Progression (their own hooks) | SET's entries; anchors checked on live memory | both uniquely scanned on server 1793791038; XP enabled after behavioral probe, hit stays client-only |
+| Catalog `combat_xp`, `hit` (0.2.0) | Kiln.Combat, Kiln.Progression (their own hooks) | SET's entries; anchors checked on live memory | both uniquely scanned on server 1793791038; XP enabled there and on 1796113531 (server 27054986) after the static check and the lab probe, hit stays client-only |
 | `Features()` (0.2.0) | service presence | SET's ids from Kiln's services, three Kiln ids | host tests + current headless server probe |
 | `Settings.define` (0.2.0) | mod config (`Config<T>`) | SET code; sandboxed file and native SET tools page | host tests exercise real widgets → typed store → next-tick onChange, deduplication and reload revisions; clamp/save/restart lab; client drawing unchecked |
 | Undo of `Res` changes when a mod stops (0.2.0) | `ReflectedResource.Restore`, overrides | write log keyed by resource and offset | host tests |
@@ -172,7 +174,7 @@ checks. A wired API or a tested view-model does not prove a window rendered or a
 | Systems and profiling | `GameSystems.All/SetEnabled/Profile/Stats` | implemented; only two leaf systems may be disabled; owner cleanup |
 | Events by type name | `GameEvents.Each/Post` | implemented; stream availability still matters; the assembled dev.20 probe superseded WP15's 2 stream failures |
 | Hooks, tick and lifecycle | `Kiln.Hooks`, `Context.Tick`, world events | implemented |
-| Rules (0.2.0): arguments, fields, block, after; catalog; params and lists | `Kiln.Hooks` mid and raw links | host tests + actual server XP leaf probe; XP additionally enabled on 1793791038, hit client-only; real-player behavior pending |
+| Rules (0.2.0): arguments, fields, block, after; catalog; params and lists | `Kiln.Hooks` mid and raw links | host tests + actual server XP leaf probe; XP additionally enabled on 1793791038 and 1796113531, hit client-only; real-player behavior pending |
 | `Features()`, `Settings.define`, undo of `Res` changes (0.2.0) | services, mod config, overrides | host tests; features/settings also checked across headless lab restart |
 | Mod Settings, Entities, Compatibility windows, bug report (0.2.0) | native SET tools | implemented with documented inspector/reporting bounds; real client unchecked |
 | Keys and draw | `KeyBindings`, `Ui.Window`, `UiDraw` | implemented; client checks pending |

@@ -178,17 +178,19 @@ mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-s
     target that allows it. It is installed with the first such rule and stays.
 - **Catalog targets `combat_xp` and `hit`**: SET's signatures and field declarations, checked at startup (build,
   unique pattern, anchors). SET lists client builds 1792148057, 1792507660 and 1793791052. Kiln additionally enables
-  `combat_xp` on dedicated-server build 1793791038: its pattern resolves uniquely at RVA `0x937270`, its anchors match,
-  and the headless lab exercised field writes, blocking and the typed return/after link on the actual game function.
-  `hit` also resolves uniquely on that server (RVA `0x190fb0`), but has no server damage-behavior proof, so it stays
-  **client-only**. On other builds the target stays off: `Hooks.rule` returns nil with a yellow line, as on SET.
+  `combat_xp` on the dedicated-server builds 1793791038 (server 26430253, RVA `0x937270`) and 1796113531 (server
+  27054986, RVA `0x948570`): on each the pattern resolves uniquely, the anchors match, and the headless lab exercised
+  field writes, blocking and the typed return/after link on the actual game function (see [Lab tests](#lab-tests)).
+  `hit` also resolves uniquely on server 26430253 (RVA `0x190fb0`), but has no server damage-behavior proof, so it
+  stays **client-only** (on 27054986 its third anchor differs too). On other builds the target stays off:
+  `Hooks.rule` returns nil with a yellow line, as on SET.
   `kiln.log` has a `[set] Catalog:` line per target. Return/after rules remain enabled for `combat_xp`, including the
   upstream client builds; actual player XP awards and client-side after behavior still need a real-client observation.
 - **`Features()`**: SET's ids with Kiln's state.
 
   | Id | On Kiln |
   |---|---|
-  | `game_build` | compatible on SET's three client builds and on the server build 1793791038 (Kiln's lab) |
+  | `game_build` | compatible on SET's three client builds and on the server builds 1793791038 and 1796113531 (Kiln's lab) |
   | `resources` | kiln.assets is there. The game's data is checked on a world's thread (the first step of a world you host, or the first `Features()` there); until then, as in the main menu, it counts as available and SET tools show "not checked yet". `Res` itself needs a world's thread |
   | `english_names` | always (item and template names; other tags need the client text catalog) |
   | `game_options`, `field_of_view` | never: "Not available on Kiln" |
@@ -255,7 +257,8 @@ are not presented as complete upstream overlay parity.
 - A rule's field write never lifts page protection. SET's does not either. Rule condition/change/after lists,
   entity-id lists and build lists must be contiguous arrays; malformed entries are errors, not silently dropped
   conditions. Numeric operands and live parameters must be finite.
-- `GetGameBuild()` is the exe's link time stamp, as in SET (server 26430253: 1793791038). `GetVersion()` is "0.2.0".
+- `GetGameBuild()` is the exe's link time stamp, as in SET (server 26430253: 1793791038, server 27054986:
+  1796113531). `GetVersion()` is "0.2.0".
 - The launcher inventories the Library-owned files in each placed copy separately from runtime/player files.
   Added files and changed SET `settings.json` survive reapply and updates. On disable/removal they are retained under
   `kiln/kept-mod-files/set/<id>/` and restored when that mod is placed again; activation returns a `keptFiles` result
@@ -348,6 +351,17 @@ setxplab also checks `GetVersion()`, `GetGameBuild()`, `Features()` (`game_build
 available on a server), `Settings.define` clamping and the read-only `settings.json`, and that kiln.hooks' code state
 of the entry is the exe's own bytes before the first rule and Kiln's detour from then on. This proves the server
 adapter's call, field, block and return mechanics on the actual function, **not** XP awarded to a player.
+
+**Results (2026-12-01, Kiln built from one tree, every DLL stamped alike, policy verified-only, the lab base save, one
+boot each, both exit code 0).** Static: the verdict holds on server 26430253 (link stamp 1793791038, RVA `0x937270`),
+server 27054986 (1796113531, `0x948570`) and client 26430625 (1793791052, `0xe90130`). The bodies differ only in the
+three rip displacements of their constants, which load the same 1.0, 0.5 and 0.5 on all three; each has one direct
+caller, whose call site differs only in callees that moved. Lab: **29 PASS, 0 FAIL on both servers**, every round as
+in the table above, the entry the exe's bytes before the first rule and kiln.hooks' detour from then on, kiln-set's
+`[set] Catalog: combat_xp checked out` and `hit off (Untested build)` on both. `settest` ran alongside: 39 PASS, 0 FAIL
+on 26430253; 37 PASS, 2 FAIL on 27054986, both failures its own `Hooks.observe` sample, whose pattern it lists for
+1793791038 only. The lab ran the kiln-set that lists 1796113531 (the candidate); the one before it kept `combat_xp`
+off there ("Untested build") and reported `game_build` as not tested.
 
 ### Earlier lab
 The disposable headless `d24-set` lab, on server build 1793791038 with the merged current-main sources, reported
