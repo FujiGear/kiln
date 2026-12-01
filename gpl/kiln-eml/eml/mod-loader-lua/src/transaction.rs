@@ -188,14 +188,42 @@ fn in_use_code(e: &io::Error) -> Option<i32> {
 #[derive(Debug)]
 pub struct InUse {
     /// The file another program has open: the source of the copy or rename, or the target a copy's temp goes over
-    /// ([`replace_retrying`]) (its name only; the paths are in kiln.log). In a copy, a temp of Kiln's own that a scanner
-    /// opened right after it was written shows as the source too.
+    /// ([`replace_retrying`]) (its name only; the paths are in kiln.log). With `into`, the source of a copy that was made
+    /// and only its move into place was refused.
     pub file: String,
+    /// GitHub #171: the folder a copy of `file` was moved into when that move was what stayed refused ([`MoveRefused`]):
+    /// the folder or the new copy was in use, not `file`.
+    pub into: Option<String>,
     source: io::Error,
 }
 impl std::fmt::Display for InUse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "another program has {} open (the game still closing, an antivirus or a backup); try again in a moment", self.file)
+        match &self.into {
+            None => write!(f, "another program has {} open (the game still closing, an antivirus or a backup); try again in a moment", self.file),
+            Some(folder) => write!(f, "the copy of {} could not be moved into {folder}: the folder or the copy was in use (an antivirus, \
+                                       a backup or a file indexer); try again in a moment", self.file),
+        }
+    }
+}
+
+/// kiln-eml (GitHub #171): the rename of a copy's temp into place, refused with a sharing or lock violation (the system's
+/// error inside). The copy had read its source whole by then: what was in use is the folder the copy goes into (Kiln's
+/// own stage hold on Windows 10 until 0.2.0-dev.32.4) or the temp itself (a scanner that opened it). The copy's tries
+/// ([`retry_held`]) say so instead of naming the source.
+#[derive(Debug)]
+struct MoveRefused(io::Error);
+impl std::fmt::Display for MoveRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(f) }
+}
+impl std::error::Error for MoveRefused {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.0) }
+}
+/// `error` without a [`MoveRefused`] around it, and whether it had one.
+fn move_refused(error: io::Error) -> (io::Error, bool) {
+    if !error.get_ref().is_some_and(|e| e.is::<MoveRefused>()) { return (error, false); }
+    match error.into_inner().map(|e| e.downcast::<MoveRefused>()) {
+        Some(Ok(refused)) => (refused.0, true),
+        _ => unreachable!("a MoveRefused was checked above"),
     }
 }
 impl std::error::Error for InUse {
@@ -253,8 +281,9 @@ pub(crate) fn rename_retrying(src: &Path, dst: &Path) -> io::Result<()> {
 /// pauses of [`IN_USE_WAITS`] while another program holds the target, then [`InUse`] naming it. Windows refuses a rename
 /// over a file another program has open as access denied (5), which is also the answer to a real permission problem (a
 /// read-only file, an ACL): a 5 counts only when [`target_held`] says the target is held, everything else fails at once
-/// with the system's words. A sharing violation (32) on the rename is the temp's own (a scanner that opened it): it goes
-/// to the copy's own tries ([`copy_retrying`]), which start the copy again.
+/// with the system's words. A sharing violation (32) on the rename is the temp's own (a scanner that opened it) or the
+/// folder's (GitHub #171): it goes to the copy's own tries ([`copy_retrying`]), which start the copy again and name the
+/// move, not the source ([`MoveRefused`]).
 fn replace_retrying(tmp: &Path, dst: &Path) -> io::Result<()> {
     let mut tries = 0usize;
     retry_held(dst, tmp, dst, || {
@@ -288,26 +317,36 @@ fn retry_in_use(src: &Path, dst: &Path, step: impl FnMut() -> io::Result<()>, pa
 }
 
 /// The tries of [`retry_in_use`]: `step` again after each pause while `code_of` says its error is a file another program
-/// holds (`held`, named in the logs and the [`InUse`] message), then [`InUse`]; any other error returns at once.
+/// holds (`held`, named in the logs and the [`InUse`] message), then [`InUse`]; any other error returns at once. A copy's
+/// move into place that was refused ([`MoveRefused`]) is said as that: the copy of `held` into `dst`'s folder.
 fn retry_held(held: &Path, src: &Path, dst: &Path, mut step: impl FnMut() -> io::Result<()>, code_of: impl Fn(&io::Error) -> Option<i32>,
               mut pause: impl FnMut(Duration)) -> io::Result<()> {
     let name = |p: &Path| p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let folder = || dst.parent().map_or_else(String::new, name);
+    let what = |moved: bool| if moved { format!("Moving the copy of {} into {}", name(held), folder()) } else { name(held) };
     let mut waited = Duration::ZERO;
+    let mut moved = false;
     for n in 0..=IN_USE_WAITS.len() {
-        let error = match step() {
+        let failed = match step() {
             Ok(()) => {
                 if n > 0 {
-                    tracing::info!("{} was in use by another program; it went through on try {} of {}, after {:.1} s",
-                        name(held), n + 1, IN_USE_WAITS.len() + 1, waited.as_secs_f64());
+                    let held_up = if moved { "was refused at first" } else { "was in use by another program" };
+                    tracing::info!("{} {held_up}; it went through on try {} of {}, after {:.1} s",
+                        what(moved), n + 1, IN_USE_WAITS.len() + 1, waited.as_secs_f64());
                 }
                 return Ok(());
             }
             Err(e) => e,
         };
+        let (error, was_moved) = move_refused(failed);
+        moved = was_moved;
         let Some(code) = code_of(&error) else { return Err(error) };
         match IN_USE_WAITS.get(n) {
             Some(&next) => {
-                if n == 0 {
+                if n == 0 && moved {
+                    tracing::info!("{} was refused (os error {code}): the folder or the copy is in use; trying again for up to {:.1} s",
+                        what(true), IN_USE_WAITS.iter().sum::<Duration>().as_secs_f64());
+                } else if n == 0 {
                     tracing::info!("{} is in use by another program (os error {code}); trying again for up to {:.1} s",
                         name(held), IN_USE_WAITS.iter().sum::<Duration>().as_secs_f64());
                 }
@@ -315,9 +354,11 @@ fn retry_held(held: &Path, src: &Path, dst: &Path, mut step: impl FnMut() -> io:
                 waited += next;
             }
             None => {
-                tracing::warn!("{} stayed in use by another program through {} tries over {:.1} s (os error {code}: {error}); \
-                                {} to {} was not done", name(held), n + 1, waited.as_secs_f64(), src.display(), dst.display());
-                return Err(io::Error::new(io::ErrorKind::ResourceBusy, InUse { file: name(held), source: error }));
+                let why = if moved { "stayed refused (the folder or the copy in use)" } else { "stayed in use by another program" };
+                tracing::warn!("{} {why} through {} tries over {:.1} s (os error {code}: {error}); {} to {} was not done",
+                    what(moved), n + 1, waited.as_secs_f64(), src.display(), dst.display());
+                let into = moved.then(folder);
+                return Err(io::Error::new(io::ErrorKind::ResourceBusy, InUse { file: name(held), into, source: error }));
             }
         }
     }
@@ -339,8 +380,12 @@ fn copy_via_temp(src: &Path, dst: &Path, own_record: bool) -> io::Result<()> {
         drop(f);
         failpoint!("temp.written", dst);
         // kiln-eml (0.2.0-dev.31.25 review): a target another program holds (a restore over the live enshrouded.kfc of a
-        // game still closing) is waited for as a held source is; a real permission problem fails at once
-        replace_retrying(&tmp, dst)?;
+        // game still closing) is waited for as a held source is; a real permission problem fails at once. A sharing or
+        // lock violation of the move itself is the folder's or the temp's, not the source's (GitHub #171): MoveRefused.
+        replace_retrying(&tmp, dst).map_err(|e| match in_use_code(&e) {
+            Some(_) => io::Error::new(io::ErrorKind::ResourceBusy, MoveRefused(e)),
+            None => e,
+        })?;
         failpoint!("temp.replaced", dst);
         Ok(())
     })();
@@ -1563,6 +1608,43 @@ pub(crate) mod tests {
         assert!(stage.is_dir(), "the directory swapped in at the stage's path was removed");
         assert!(PathBuf::from(format!("{}-moved", stage.display())).is_dir(), "the moved stage itself is kept, unheld");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// GitHub #171: a copy whose move into place is refused with a sharing violation (the folder or the new copy in use)
+    /// is tried again as a held source is, and said as that move, not as its source in use.
+    #[test]
+    fn a_copy_whose_move_into_place_is_refused_names_the_move_not_its_source() {
+        thread_local! { static MOVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+        let game = game_with_backup("move-refused");
+        let stage = game.join(".kiln-eml-stage-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+        fs::create_dir(&stage).unwrap();
+        WAITED.with(|t| t.set(Duration::ZERO));
+        IN_USE_WAIT.with(|w| w.set(Some(|d| WAITED.with(|t| t.set(t.get() + d)))));
+        // refused twice, then it goes through
+        MOVES.with(|m| m.set(0));
+        IN_USE_REPLACE.with(|r| r.set(Some(|_, _| MOVES.with(|m| { m.set(m.get() + 1); (m.get() < 3).then_some(32) }))));
+        stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join(VANILLA_HEADER)).unwrap();
+        assert_eq!(fs::read(stage.join(VANILLA_HEADER)).unwrap(), b"vanilla header");
+        assert_eq!(WAITED.with(|t| t.get()), IN_USE_WAITS[0] + IN_USE_WAITS[1]);
+        // refused at every try: the copy's six tries, then the move is named, with the system's error inside
+        WAITED.with(|t| t.set(Duration::ZERO));
+        IN_USE_REPLACE.with(|r| r.set(Some(|_, _| Some(32))));
+        let e = stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join("g.kfc")).unwrap_err();
+        assert_eq!(e.to_string(), "the copy of enshrouded.kfc.bak could not be moved into .kiln-eml-stage-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0: \
+                                   the folder or the copy was in use (an antivirus, a backup or a file indexer); try again in a moment");
+        assert!(!e.to_string().contains("another program has enshrouded.kfc.bak open"));
+        let source = std::error::Error::source(e.get_ref().unwrap()).unwrap().downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.raw_os_error(), Some(32), "{source}");
+        assert_eq!(WAITED.with(|t| t.get()), IN_USE_WAITS.iter().sum::<Duration>());
+        assert!(in_use(&anyhow::Error::new(e)).is_some_and(|m| m.starts_with("the copy of enshrouded.kfc.bak could not be moved")));
+        assert!(!stage.join("g.kfc").exists());
+        assert!(temps_left(&stage).is_empty(), "{:?}", temps_left(&stage));
+        // a source in use is still said as before
+        IN_USE_REPLACE.with(|r| r.set(None));
+        IN_USE_COPY.with(|c| c.set(Some(|_, _, _| Some(32))));
+        assert_eq!(stage_copy(&game.join("enshrouded.kfc.bak"), &stage.join("g.kfc")).unwrap_err().to_string(), PLAIN);
+        IN_USE_COPY.with(|c| c.set(None));
+        fs::remove_dir_all(game).unwrap();
     }
     #[test]
     fn killed_resource_temp_has_durable_cleanup_proof_before_any_copy() {

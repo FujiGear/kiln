@@ -631,7 +631,12 @@ the live `enshrouded.kfc` of a game still closing), is refused `Access is denied
 program holds that target. Since the 0.2.0-dev.31.25 review such a 5 is tried again with the same pauses, but only when
 the target, opened for deletion with every sharing allowed, answers a sharing or lock violation (it is held); then the
 reason names it (`another program has enshrouded.kfc open ...`). A real permission problem (a read-only file, an ACL)
-opens or is refused otherwise, and fails at once with the system's words. A backup seal mismatch means the vanilla pair cannot be trusted: verify the game
+opens or is refused otherwise, and fails at once with the system's words. A sharing or lock violation on a copy's own
+last step, its temp renamed into place, is not about the source, which was read whole by then: it is the folder's or
+the new copy's. It is tried again the same way, then said as `the copy of enshrouded.kfc.bak could not be moved into
+<folder>: the folder or the copy was in use (an antivirus, a backup or a file indexer); try again in a moment`
+(0.2.0-dev.32.4, GitHub #171: on native Windows 10 Kiln's own hold on its stage folder refused that rename until then,
+and the reason blamed `enshrouded.kfc.bak`). A backup seal mismatch means the vanilla pair cannot be trusted: verify the game
 files in Steam, then start through Kiln again. The same recovery applies when another tool changed the game data.
 A ShroudForge writer refusal carries its own lock or handoff explanation; let that writer finish before retrying.
 - `kiln.log`, owner `early:kiln-eml.dll`: EML's info, warning and error lines as `[eml] ...`, one line per failed or
