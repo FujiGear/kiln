@@ -276,6 +276,20 @@ fn backup_rejects_a_kiln_directory_linked_outside_the_game() {
 }
 
 #[test]
+fn repeated_modless_starts_keep_the_original_recovery_backup() {
+    let fx = fixture("prune-recovery");
+    let original = play(&fx, &req(LaunchMode::Vanilla)).backup.unwrap();
+    put(&fx.saves[0].path.join("3ad85aea"), b"world already saved without mods");
+    for _ in 0..saves::KEEP + 2 { play(&fx, &req(LaunchMode::Vanilla)); }
+    let all = saves::backups(&fx.dirs, &fx.inst).unwrap();
+    assert!(all.iter().any(|b| b.id == original.id), "pruning deleted the only pre-damage backup");
+    assert_eq!(all.len(), saves::KEEP, "the pinned backup counts toward the automatic limit");
+    // Explicit deletion is still the player's choice; pruning then pins the oldest remaining recovery copy.
+    saves::delete(&fx.dirs, &fx.inst, &original.id).unwrap();
+    assert!(!saves::backups(&fx.dirs, &fx.inst).unwrap().iter().any(|b| b.id == original.id));
+}
+
+#[test]
 fn failed_backup_refuses_start_and_skip_backup_still_wins() {
     let fx = fixture("backup-failure");
     play(&fx, &req(LaunchMode::Profile));

@@ -1320,7 +1320,10 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    are refused. Restore first makes its pre-restore backup, stages and verifies every file, and retains originals by
    rename until all replacements succeed; an ordinary copy/rename failure rolls back the whole operation. A rollback
    I/O failure reports that recovery is needed and names the pre-restore backup; remaining originals are retained.
-   Backup, pruning, deletion and restore share an exclusive lock. KEEP (10 automatic backups) is unchanged.
+   Backup, pruning, deletion and restore share an exclusive lock. KEEP is still 10 automatic backups, including the
+   protected pre-restore backup and the oldest backup marked `withoutMods`. That oldest recovery copy stays until the
+   player explicitly deletes it: later starts without mods may only back up the already-damaged world, not replace its
+   one pre-damage recovery copy. Manual backups remain outside KEEP.
 4. Through Steam (the default for Steam's own copy): open `steam://rungameid/1203620` (xdg-open / ShellExecute). Never
    write Steam's config. Directly (dev.29.17; the default for a folder no Steam library knows, `GameInstall.source`
    `manual` and `library` null, else the player's `start` in the install record): the launcher starts the folder's

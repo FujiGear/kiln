@@ -430,15 +430,18 @@ fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     Ok(())
 }
 
-/// Deletes automatic backups beyond KEEP (oldest first); manual ones and `protect` stay.
+/// Keep at most KEEP automatic backups, including protected copies. The oldest pre-mods-off snapshot may be the
+/// only one made before the game saved the damage: pin it until the player explicitly deletes it. Newer modless
+/// launches must not age that recovery copy out. Manual backups are never pruned.
 fn prune(dirs: &DataDirs, install: &GameInstall, protect: Option<&str>) -> Result<()> {
     let auto: Vec<(PathBuf, BackupManifest)> =
         all_backups(dirs, install).into_iter().filter(|(_, m)| m.backup.reason != BackupReason::Manual).collect();
-    for (dir, m) in auto.into_iter().skip(KEEP) {
-        if Some(m.backup.id.as_str()) == protect {
-            continue;
-        }
-        std::fs::remove_dir_all(&dir)?;
+    let recovery = auto.iter().rev().find(|(_, m)| m.backup.without_mods.is_some()).map(|(_, m)| m.backup.id.clone());
+    let protected = |m: &BackupManifest| Some(m.backup.id.as_str()) == protect || recovery.as_deref() == Some(m.backup.id.as_str());
+    let mut kept = auto.iter().filter(|(_, m)| protected(m)).count();
+    for (dir, m) in auto {
+        if protected(&m) { continue; }
+        if kept < KEEP { kept += 1; } else { std::fs::remove_dir_all(&dir)?; }
     }
     Ok(())
 }
