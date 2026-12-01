@@ -243,9 +243,14 @@ class Porter:
         self.report = report
         self.new = json.loads(json.dumps(report.get('candidateProfile') or report['partialProfile']))
         self.evidence = []
+        # what the rebase proved: a completion rule never overrides it with another value
+        self.proved = {f['path']: f['after'] for f in report.get('evidence', {}).get('fields', [])
+                       if isinstance(f, dict) and 'path' in f and 'after' in f}
 
     def put(self, path, value, rule, **facts):
         before = pointer_get(self.old, path)
+        if path in self.proved and self.proved[path] != value:
+            raise PortError('%s: %s gives %r, the rebase proved %r' % (path, rule, value, self.proved[path]))
         pointer_set(self.new, path, value)
         self.evidence.append(dict({'path': path, 'before': before, 'after': value, 'rule': rule}, **facts))
 

@@ -111,6 +111,14 @@ class Rules(unittest.TestCase):
             self.porter({}).run([{'path': '/ecsReadLayout/executionEntityManagerOffset', 'reason': 'x'}])
         self.assertIn('no rule completes it', str(caught.exception))
 
+    def test_a_rule_never_overrides_what_the_rebase_proved(self):
+        table, items = self.consumers((0x1000, 0x2c00, 1.0))
+        porter = self.porter(table)
+        porter.proved['/ecsReadLayout/executionEntityManagerOffset'] = 0x1000
+        with self.assertRaises(p.PortError) as caught:
+            porter.consumers('/ecsReadLayout/executionEntityManagerOffset', 0x1000, items)
+        self.assertIn('the rebase proved', str(caught.exception))
+
     def test_a_procedure_needs_the_matcher_to_agree(self):
         porter = self.porter({})
         porter.old['systemDependencyLayout'] = {'recordBuilderRva': 0x100}
