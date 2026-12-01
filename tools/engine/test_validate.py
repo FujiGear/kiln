@@ -282,12 +282,18 @@ class SceneText:
             load = hexb('48 8B 89') + d32(val['owner']) if owner_load else hexb('48 8B 4F 28 90 90 90')
             here = TEXT_VA + len(self.blob) + len(load) + 5
             self.blob += load + hexb('0F 29 44 24 40 E8') + struct.pack('<i', self.query[0] - (here + 5)) + PAD
-        factory = TEXT_VA + len(self.blob)
+        self.factory = factory = TEXT_VA + len(self.blob)
         if 'factory' not in skip:
             self.starts.add(factory)
             self.blob += hexb('48 83 EC 28 BA') + d32(v.fnv1a32(v.ITEM_REGISTRY)) + hexb('48 83 C4 28 C3') + PAD
         call = TEXT_VA + len(self.blob)
+        self.starts.add(call)
         self.blob += b'\xe8' + struct.pack('<i', factory - (call + 5)) + hexb('49 89 87') + d32(val['registry']) + PAD
+        if profile['target'] == 'enshrouded.exe' and 'context' not in skip:
+            owner = TEXT_VA + len(self.blob)
+            self.starts.add(owner)
+            self.blob += (b'\xe8' + struct.pack('<i', call - (owner + 5)) + hexb('48 8B 8F') + d32(0x80) +
+                          hexb('48 89 87') + d32(profile['resourceLayout']['mainActiveContextOffset']) + PAD)
 
 
 def scene_run(profile, text):
@@ -342,6 +348,23 @@ class SceneChecks(unittest.TestCase):
             text.blob[k - 5:k] = between
             failed = failures(scene_run(p, text)[0])
             self.assertTrue(any("client's Scene" in line for line in failed), (between.hex(), failed))
+
+    def test_a_different_contexts_item_registry_is_not_the_clients_active_context(self):
+        p = PROFILES['client']
+        text = SceneText(p)
+        factory = text.factory
+        call = TEXT_VA + len(text.blob)
+        text.blob += b'\xe8' + struct.pack('<i', factory - (call + 5)) + hexb('48 89 87') + d32(472) + PAD
+        wrong = copy.deepcopy(p)
+        wrong['resourceLayout']['contextItemRegistryOffset'] = 472
+        failed = failures(scene_run(wrong, text)[0])
+        self.assertTrue(any('contextItemRegistryOffset' in line for line in failed), failed)
+
+    def test_a_missing_active_context_constructor_refuses_the_client_registry(self):
+        p = PROFILES['client']
+        failed = failures(scene_run(p, SceneText(p, skip=('context',)))[0])
+        self.assertTrue(any('active-context constructor' in line for line in failed), failed)
+        self.assertTrue(any('contextItemRegistryOffset' in line for line in failed), failed)
 
     def test_the_uuid_must_be_16_bytes(self):
         p = PROFILES['server']

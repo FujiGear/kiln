@@ -68,7 +68,7 @@ compare the two leaf by leaf and take ShroudForge's.
   before its active context (`mainActiveContextOffset` 4707552 -> 4721392) and the world context before its ItemRegistry
   service (`contextItemRegistryOffset` 15904 -> 15984); the GameSettings contract's four addresses and 15 other
   function, data and vtable addresses. port.py needed three rules more for this client (the Scene query, the client's
-  Scene, the ItemRegistry store) and the tuple rule's stack-slot exclusion. validate.py passes on the exact exe (95
+  Scene, the ItemRegistry store) and the tuple rule's stack-slot exclusion. validate.py passes on the exact exe (96
   checks; 22 of 29 `ecsReadLayout` fields read from code); the three attribute-program interpreters are the same code
   but for relocations. Profile fork commit 59d12b5e on branch kiln-dev32.4-client (from kiln-dev32.4 3075807a, local,
   not pushed), evidence `docs/evidence/runtime/2026-12-01-port-client-27054636.en.md` there. Static only: Kiln has no

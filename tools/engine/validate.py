@@ -102,6 +102,9 @@ SCENE_QUERY = ('48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 48 8D 99 {lock:d32}
 # The reflected resource type of the ItemRegistry service a world context creates and keeps (its factory is the one
 # function holding the type's hash; the world context stores the service it returns at contextItemRegistryOffset).
 ITEM_REGISTRY = 'keen::ItemRegistryResource'
+# The client's active-context constructor: its result is kept in mainActiveContextOffset. A client also creates the
+# dedicated-server context (another caller of the ItemRegistry factory); that context's layout does not prove this one.
+CLIENT_CONTEXT = 'E8 {context:rel32} 48 8B 8F {other:d32} 48 89 87 {active:d32}'
 
 
 def fnv1a32(text):
@@ -219,9 +222,16 @@ def scene_checks(profile, text, text_va, starts):
         at = k + 1
     checks.append((len(factories) == 1, 'the %s factory found once by its type hash 0x%08x (%d)' % (ITEM_REGISTRY, h, len(factories))))
     if len(factories) == 1:
-        stores = sorted({d for d in (rax_stores_after(text, text_va, c) for c in calls_to(text, text_va, next(iter(factories))))
-                         if d is not None})
-        ok = res['contextItemRegistryOffset'] in stores
+        calls = calls_to(text, text_va, next(iter(factories)))
+        if profile['target'] == 'enshrouded.exe':
+            contexts = {v['context'] for _, v in find(text, text_va, CLIENT_CONTEXT)
+                        if v['active'] == res['mainActiveContextOffset'] and v['context'] in starts}
+            checks.append((len(contexts) == 1, "the client's active-context constructor found once by its result's store (%d)" % len(contexts)))
+            # The .pdata start owning the service creation must be that constructor, not a different context's.
+            calls = [c for c in calls if bisect.bisect_right(begins, c) > 0 and
+                     begins[bisect.bisect_right(begins, c) - 1] in contexts] if len(contexts) == 1 else []
+        stores = sorted({d for d in (rax_stores_after(text, text_va, c) for c in calls) if d is not None})
+        ok = stores == [res['contextItemRegistryOffset']]
         checks.append((ok, 'resourceLayout.contextItemRegistryOffset %d = a world context\'s store of the service the factory '
                        'returns (context + %s)' % (res['contextItemRegistryOffset'], stores)))
         if ok:
