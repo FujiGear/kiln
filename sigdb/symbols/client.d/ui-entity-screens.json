@@ -7,7 +7,10 @@
       "comment": "Client 26430625 RVA 0x2b8430 (pdata 0x2b8430..0x2bee4c with chained chunks; scope size 0x6a1c): the game's player-UI update void(iterator), once per iterated entity (the outer loop reloads rsi = that entity's play data from the iterator's component at rbp+0x220). Independent anchor of ui.entity_screens (ui.values' PlayerUiUpdate names the same entry; neither depends on the other). Not a fallback RVA.",
       "find": [
         {
-          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 ?? ?? ?? ?? B8"
+          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 38 2A FD FF B8 C8 D6 02 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 C8 03 00 00 48 8D 55 70 48 8B F9 E8 ?? ?? ?? ?? 41 B8 C8 03 00 00 48 8D 55 70 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 60 69 00 00"
+        },
+        {
+          "pattern": "48 89 4C 24 08 55 57 48 8D AC 24 18 2A FD FF B8 E8 D6 02 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 E8 03 00 00 48 8D 55 70 48 8B F9 E8 ?? ?? ?? ?? 41 B8 E8 03 00 00 48 8D 55 70 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84 C0 69 00 00"
         }
       ]
     },
@@ -19,8 +22,16 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "48 8D 95 C0 05 00 00 49 8B CC E8 {ui/EntityScreenIterEntity:rel32} 45 33 C9 8B 08 48 8B 44 24 78 39 08 75 ?? 48 8B 45 88 8B 00 89 86 {ui/entity_screens.target:d32} 44 89 8E {ui/entity_screens.workshop:d32}",
+          "pattern": "48 8D 95 D0 05 00 00 49 8B CC E8 {ui/EntityScreenIterEntity:rel32} 45 33 C9 8B 08 48 8B 45 80 39 08 75 14 48 8B 44 24 70 8B 00 89 86 {ui/entity_screens.target:d32} 44 89 8E {ui/entity_screens.workshop:d32}",
           "offset": 35
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 35,
+          "pattern": "48 8D 95 C0 05 00 00 49 8B CC E8 {ui/EntityScreenIterEntity:rel32} 45 33 C9 8B 08 48 8B 44 24 78 39 08 75 13 48 8B 45 88 8B 00 89 86 {ui/entity_screens.target:d32} 44 89 8E {ui/entity_screens.workshop:d32}"
         }
       ]
     },
@@ -32,8 +43,16 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 ?? 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32}",
+          "pattern": "48 8D 95 70 05 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 45 80 39 08 75 1C 48 8B 44 24 70 48 8B CE 48 8B 55 90 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 03 93 F6 00",
           "offset": 39
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 39,
+          "pattern": "48 8D 95 40 06 00 00 49 8B CE E8 {ui/EntityScreenIterEntity:rel32} 8B 08 48 8B 44 24 78 39 08 75 1B 48 8B 45 88 48 8B CE 48 8B 55 80 8B 00 89 86 {ui/entity_screens.target:d32} 0F B6 12 E8 20 54 F9 00"
         }
       ]
     },
@@ -45,8 +64,16 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "3B D0 0F 82 ?? ?? ?? ?? 44 0F B6 B5 ?? ?? ?? ?? 48",
+          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 E8 D5 02 00 48 8B 95 A0 01 00 00 48 8D 8E 60 1E 00 00 E8 5B A5 F6 00",
           "offset": 16
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 16,
+          "pattern": "3B D0 0F 82 54 FF FF FF 44 0F B6 B5 08 D6 02 00 48 8B 95 A8 01 00 00 48 8D 8E 60 1E 00 00 E8 E8 66 F9 00"
         }
       ]
     },
@@ -71,14 +98,29 @@
             "symbol": "ui/EntityScreenUpdate",
             "size": 27164
           },
-          "pattern": "4C 8B 85 ?? ?? ?? ?? E8 {ui/EntityScreenComponent:rel32} 48 8B 08 48 89 8D ?? ?? ?? ?? 48 85 C9 0F 84 ?? ?? ?? ?? 8B 41 {ui/entity_screens.workshop_id:d8} 89 86 {ui/entity_screens.workshop:d32}",
+          "pattern": "4C 8B 85 A0 02 00 00 E8 {ui/EntityScreenComponent:rel32} 48 8B 08 48 89 8D E8 D5 02 00 48 85 C9 0F 84 04 01 00 00 8B 41 {ui/entity_screens.workshop_id:d8} 89 86 {ui/entity_screens.workshop:d32}",
           "offset": 31
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "offset": 31,
+          "pattern": "4C 8B 85 B0 02 00 00 E8 {ui/EntityScreenComponent:rel32} 48 8B 08 48 89 8D 08 D6 02 00 48 85 C9 0F 84 06 01 00 00 8B 41 {ui/entity_screens.workshop_id:d8} 89 86 {ui/entity_screens.workshop:d32}"
         }
       ]
     },
     "ui/EntityScreenKeep": {
       "comment": "Update +0x2651 (0x2baa81): target maintenance after the read: play.target = 0 on HudScreen 1 (InGame), 0x30 and the screens ClosesTarget (0x1221c10) maps to true (29, 31, 32, 33, 36, 37; not 25 or 27); else when Exists (0x9a9360: a storage-map lookup, no position or distance) says the entity is gone. No distance test.",
       "find": [
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenUpdate",
+            "size": 27164
+          },
+          "pattern": "0F B6 8E {ui/entity_screens.hud:d32} 80 F9 01 0F 84 46 02 00 00 80 F9 30 0F 84 3D 02 00 00 E8 {ui/EntityScreenClosesTarget:rel32} 84 C0 0F 85 30 02 00 00 83 BE {ui/entity_screens.target:d32} 00 48 8B 9D E0 D5 02 00 0F 84 29 02 00 00 8B 96 {ui/entity_screens.target:d32} 48 8B CB E8 {ui/EntityScreenExists:rel32} 84 C0 75 0B 89 BE {ui/entity_screens.target:d32}"
+        },
         {
           "scope": {
             "symbol": "ui/EntityScreenUpdate",
@@ -93,6 +135,9 @@
       "find": [
         {
           "pattern": "44 0F B6 91 {ui/entity_screens.hud:d32} 4C 8B C1 44 0F B6 CA 45 3A CA 0F 84 8C 00 00 00 41 80 F9 02 72 61 41 8B D2 83 EA 1D 74 14 83 EA 04 74 0F 83 EA 01 74 2D 83 EA 0E 74 05 83 FA 01 75 3D 48 8D 91 90 2D 00 00 41 8B C9 83 E9 1D 74 2E 83 E9 04 74 29 83 E9 01 74 18 83 E9 0E 74 1F 83 F9 01 EB 11 48 8D 91 90 2D 00 00 83 3A 00 75 0E EB D6 83 3A 00 74 07 45 88 90 D9 1C 00 00 45 88 88 {ui/entity_screens.hud:d32} C3 0F B6 81 D9 1C 00 00 84 C0 74 09 41 3A C2 74 04 3C 01 75 04 41 0F B6 C1 88 81 {ui/entity_screens.hud:d32} C6 81 D9 1C 00 00 00 C3"
+        },
+        {
+          "pattern": "8D 42 FE 4C 8B C9 3C 33 77 2E 48 8D 0D ?? ?? ?? ?? 0F B6 C2 0F B6 84 01 ?? ?? ?? ?? 44 8B 84 81 ?? ?? ?? ?? 4C 03 C1 41 FF E0 41 8B 41 10 41 39 41 0C 0F 85 A0 00 00 00 45 0F B6 91 {ui/entity_screens.hud:d32} 41 3A D2 0F 84 8F 00 00 00 80 FA 02 72 63 41 8B CA 83 E9 1D 74 14 83 E9 04 74 0F 83 E9 01 74 2D 83 E9 0E 74 05 83 F9 01 75 3F 4D 8D 81 90 2D 00 00 0F B6 CA 83 E9 1D 74 30 83 E9 04 74 2B 83 E9 01 74 19 83 E9 0E 74 21 83 F9 01 EB 13 4D 8D 81 90 2D 00 00 41 83 38 00 75 0F EB D5 41 83 38 00 74 07 45 88 91 D9 1C 00 00 41 88 91 {ui/entity_screens.hud:d32} C3 41 0F B6 81 D9 1C 00 00 84 C0 74 09 41 3A C2 74 04 3C 01 75 03 0F B6 C2 41 88 81 {ui/entity_screens.hud:d32} 41 C6 81 D9 1C 00 00 00 C3"
         }
       ]
     },
@@ -100,7 +145,10 @@
       "comment": "Client RVA 0xbe87d0 (scope size 0x18e4, up to its jump tables): the HUD screen dispatcher (type, mode), called by PlayStateUi each UI frame with the HUD screen. Independent anchor; no hook.",
       "find": [
         {
-          "pattern": "89 54 24 10 88 4C 24 08 55 53 56 57"
+          "pattern": "89 54 24 10 88 4C 24 08 55 53 56 57 41 54 41 56 41 57 48 8D AC 24 F0 EE FF FF B8 10 12 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 8B FA 44 0F B6 F1 4C 8B B8 D0 00 00 00 49 8B 37"
+        },
+        {
+          "pattern": "89 54 24 10 88 4C 24 08 55 53 56 57 41 54 41 56 41 57 48 8D AC 24 E0 EE FF FF B8 20 12 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 8B FA 44 0F B6 F9 4C 8B B0 D0 00 00 00 49 8B 36"
         }
       ]
     },
@@ -112,7 +160,14 @@
             "symbol": "ui/EntityScreenDispatch",
             "size": 6372
           },
-          "pattern": "8D 43 FE 83 F8 2C"
+          "pattern": "8D 43 FE 83 F8 2C 0F 87 34 02 00 00 48 8D 15 72 6B 41 FF 48 98 0F B6 84 02 D8 A0 BE 00 8B 8C 82 B4 A0 BE 00 48 03 CA FF E1"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "8D 43 FE 83 F8 2C 0F 87 81 02 00 00 48 8D 15 8B C3 40 FF 48 98 0F B6 84 02 CC 4A BF 00 8B 8C 82 A8 4A BF 00 48 03 CA FF E1"
         }
       ]
     },
@@ -125,6 +180,13 @@
             "size": 6372
           },
           "pattern": "4C 8B 05 {ui/EntityScreenUiApp:rel32} 48 8B C7 49 8B 90 D0 00 00 00 48 8B 0A 48 85 C9 74 04 48 8B 41 38 39 B8 {ui/entity_screens.target:d32} 0F 84 89 00 00 00 44 8B 88 {ui/entity_screens.workshop:d32} 45 85 C9 74 7D"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "4C 8B 05 {ui/EntityScreenUiApp:rel32} 4C 8B D7 4D 8B 88 D0 00 00 00 49 8B 11 48 85 D2 74 04 4C 8B 52 38 48 85 F6 49 8D 86 ?? ?? ?? ?? 41 BB ?? ?? ?? ?? 41 8B CB 48 0F 45 C8 48 83 39 04 75 08 C6 45 5A 01 40 88 7D 70 48 8B C7 48 85 D2 74 04 48 8B 42 38 39 B8 {ui/entity_screens.target:d32} 0F 84 ?? ?? ?? ?? 39 B8 {ui/entity_screens.workshop:d32} 0F 84 ?? ?? ?? ??"
         }
       ]
     },
@@ -136,7 +198,15 @@
             "symbol": "ui/EntityScreenDispatch",
             "size": 6372
           },
-          "pattern": "C6 85 78 11 00 00 01 8B 15 ?? ?? ?? ?? 48 8B 8D 78 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
+          "pattern": "C6 85 68 11 00 00 01 44 89 8D 6C 11 00 00 8B 15 ?? ?? ?? ?? 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32} E9 65 01 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "offset": 13,
+          "pattern": "41 8B 82 {ui/entity_screens.workshop:d32} 89 85 7C 11 00 00 C6 85 78 11 00 00 01 8B 15 ?? ?? ?? ?? 48 8B 8D 78 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
         }
       ]
     },
@@ -172,7 +242,14 @@
             "symbol": "ui/EntityScreenDispatch",
             "size": 6372
           },
-          "pattern": "89 95 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 01 48 8B 8D ?? ?? ?? ?? E8 {ui/EntityScreenCraftingMenu:rel32}"
+          "pattern": "89 95 6C 11 00 00 8B 15 ?? ?? ?? ?? C6 85 68 11 00 00 01 48 8B 8D 68 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityScreenDispatch",
+            "size": 6372
+          },
+          "pattern": "89 95 7C 11 00 00 8B 15 ?? ?? ?? ?? C6 85 78 11 00 00 01 48 8B 8D 78 11 00 00 E8 {ui/EntityScreenCraftingMenu:rel32}"
         }
       ]
     },
@@ -180,7 +257,10 @@
       "comment": "ChestWindow(mode) (C 0xb9d0f0): draws HUD 22 (mode 0), 41 (1) and 28 (2) from PlayStateUi. Independent anchor of ui.entity_screens.chest; not a fallback RVA.",
       "find": [
         {
-          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 ?? 48"
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 57 48 8D AC 24 B0 97 FF FF B8 50 69 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 15 ?? ?? ?? ?? 45 33 DB 0F B6 F1 49 8B 82 D0 00 00 00 4C 8B 08 4D 85 C9 75 0F"
+        },
+        {
+          "pattern": "88 4C 24 08 55 53 56 57 41 54 41 55 41 56 48 8D AC 24 C0 97 FF FF B8 40 69 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 1D ?? ?? ?? ?? 45 33 F6 0F B6 F1 49 8B 83 D0 00 00 00 4C 8B 08 4D 85 C9 75 0F"
         }
       ]
     },
@@ -193,6 +273,13 @@
             "size": 7600
           },
           "pattern": "4D 8B 79 38 4D 8B EF 41 8B 9F {ui/entity_chest.target:d32} 49 8B 8D {ui/entity_chest.count:d32} 49 8B C3 4C 89 7C 24 70 48 85 C9 74 1C 4D 8B AD {ui/entity_chest.models:d32} 41 39 5D 00 74 12 48 FF C0 49 81 C5 {ui/entity_chest.stride:d32} 48 3B C1 72 EB 4D 8B EB 4D 85 C9 75 0C 8B 04 25 18 00 00 00 4D 8B E3 EB 0E 4D 8B 61 38 4C 89 7C 24 70 41 8B 44 24 {ui/entity_chest.entity:d8} 4D 8B 84 24 {ui/entity_chest.count:d32} 49 8B CB 4D 85 C0 74 1D 4D 8B A4 24 {ui/entity_chest.models:d32} 41 39 04 24 74 12 48 FF C1 49 81 C4 {ui/entity_chest.stride:d32} 49 3B C8 72 EB 4D 8B E3 49 8B BF 70 2C 00 00 40 80 FE 01 75 09 48 8B C7 48 C1 E8 20 EB 06 4D 85 ED 0F 95 C0 84 C0 0F 84 {ui/EntityChestModelsExit:rel32} 4D 85 E4 0F 84 {ui/EntityChestModelsExit:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7600
+          },
+          "pattern": "4D 8B 51 38 4D 8B EA 41 8B BA {ui/entity_chest.target:d32} 49 8B 8D {ui/entity_chest.count:d32} 49 8B C6 4C 89 54 24 50 48 85 C9 74 1C 4D 8B AD {ui/entity_chest.models:d32} 41 39 7D 00 74 12 48 FF C0 49 81 C5 {ui/entity_chest.stride:d32} 48 3B C1 72 EB 4D 8B EE 4D 85 C9 75 0C 8B 04 25 20 00 00 00 4D 8B E6 EB 0E 4D 8B 61 38 4C 89 54 24 50 41 8B 44 24 {ui/entity_chest.entity:d8} 4D 8B 84 24 {ui/entity_chest.count:d32} 49 8B CE 4D 85 C0 74 1D 4D 8B A4 24 {ui/entity_chest.models:d32} 41 39 04 24 74 12 48 FF C1 49 81 C4 {ui/entity_chest.stride:d32} 49 3B C8 72 EB 4D 8B E6 49 8B 9A 70 2C 00 00 40 80 FE 01 75 09 48 8B C3 48 C1 E8 20 EB 06 4D 85 ED 0F 95 C0 84 C0 0F 84 {ui/EntityChestModelsExit:rel32} 4D 85 E4 0F 84 {ui/EntityChestModelsExit:rel32}"
         }
       ]
     },
@@ -204,7 +291,14 @@
             "symbol": "ui/EntityChestWindow",
             "size": 7648
           },
-          "pattern": "B2 01 49 8B ?? E8 {ui/EntityChestToggle:rel32} EB"
+          "pattern": "B2 01 49 8B CA E8 {ui/EntityChestToggle:rel32} EB E2"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7648
+          },
+          "pattern": "B2 01 49 8B CB E8 {ui/EntityChestToggle:rel32} EB E2"
         }
       ]
     },
@@ -225,6 +319,13 @@
             "size": 7600
           },
           "pattern": "49 8B C3 4D 85 C9 74 04 49 8B 41 38 48 8B 80 {ui/entity_factory.row:d32} 48 89 45 80 40 80 FE 02 75 09 48 85 C0 0F 84 {ui/EntityFactoryRowExit:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7600
+          },
+          "pattern": "4C 89 BC 24 ?? ?? ?? ?? 4D 8B FE 4D 85 C9 74 04 4D 8B 79 38 4D 8B BF {ui/entity_factory.row:d32} 4C 89 7D 00 40 80 FE 02 75 09 4D 85 FF 0F 84 {ui/EntityFactoryRowExit:rel32}"
         }
       ]
     },
@@ -236,7 +337,14 @@
             "symbol": "ui/EntityChestWindow",
             "size": 7648
           },
-          "pattern": "48 81 C4 ?? ?? ?? ?? 41 ?? 41 5D"
+          "pattern": "48 81 C4 ?? ?? ?? ?? 41 5F 41 5D 41 5C 5F 5E 5B 5D C3 B2 01"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityChestWindow",
+            "size": 7648
+          },
+          "pattern": "4C 8B BC 24 ?? ?? ?? ?? 48 81 C4 ?? ?? ?? ?? 41 5E 41 5D 41 5C 5F 5E 5B 5D C3 B2 01"
         }
       ]
     },
@@ -244,7 +352,10 @@
       "comment": "player_ui +0x4fd2 (C 0x2bd402): the player's base: play+base_valid set only when the local player stands in a base (cleared every update at +0x4ecb), its GUID at +0x82c; then play+row = 0 and, only with base_valid, FactoryInfoFind(info, &guid, play.target) -> play+row. So a factory screen has its row only inside the station's base: Kiln refuses a factory request without base_valid before asking.",
       "find": [
         {
-          "pattern": "80 BE {ui/entity_factory.base_valid:d32} 00 0F 10 00 0F 11 86 ?? ?? ?? ?? 75 ?? C6 86 {ui/entity_factory.base_valid:d32} 01 48 8B BD ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8B 9D ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D ?? 8B 10 E8 ?? ?? ?? ?? 0F B6 08 D0 E9 80 E1 01 88 8E ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 89 86 ?? ?? ?? ?? 33 DB 48 89 9E {ui/entity_factory.row:d32} 0F 10 86 ?? ?? ?? ?? 38 9E {ui/entity_factory.base_valid:d32} 74 ?? 44 8B 86 50 2C 00 00 48 8D 54 24 40 48 8B 8D ?? ?? ?? ?? 0F 29 44 24 40 E8 {ui/EntityFactoryFind:rel32} 48 85 C0 74 ?? 48 89 86 {ui/entity_factory.row:d32}"
+          "pattern": "80 BE {ui/entity_factory.base_valid:d32} 00 0F 10 00 0F 11 86 2C 08 00 00 75 07 C6 86 {ui/entity_factory.base_valid:d32} 01 48 8B BD E0 D5 02 00 48 8D 95 38 05 00 00 48 8B 9D 58 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D 98 8B 10 E8 ?? ?? ?? ?? 0F B6 08 D0 E9 80 E1 01 88 8E E0 B7 44 00 48 8B 8D 60 01 00 00 E8 ?? ?? ?? ?? 48 89 86 D8 B7 44 00 33 DB 48 89 9E {ui/entity_factory.row:d32} 0F 10 86 2C 08 00 00 38 9E {ui/entity_factory.base_valid:d32} 74 29 44 8B 86 50 2C 00 00 48 8D 54 24 40 48 8B 8D 60 01 00 00 0F 29 44 24 40 E8 {ui/EntityFactoryFind:rel32} 48 85 C0 74 07 48 89 86 {ui/entity_factory.row:d32}"
+        },
+        {
+          "pattern": "80 BE {ui/entity_factory.base_valid:d32} 00 0F 10 00 0F 11 86 34 08 00 00 75 07 C6 86 {ui/entity_factory.base_valid:d32} 01 48 8B BD 00 D6 02 00 48 8D 95 C8 06 00 00 48 8B 9D 60 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 4D A0 8B 10 E8 ?? ?? ?? ?? 0F B6 08 D0 E9 80 E1 01 88 8E B0 ED 44 00 48 8B 8D 68 01 00 00 E8 ?? ?? ?? ?? 48 89 86 A8 ED 44 00 33 DB 48 89 9E {ui/entity_factory.row:d32} 0F 10 86 34 08 00 00 38 9E {ui/entity_factory.base_valid:d32} 74 29 44 8B 86 50 2C 00 00 48 8D 54 24 40 48 8B 8D 68 01 00 00 0F 29 44 24 40 E8 {ui/EntityFactoryFind:rel32} 48 85 C0 74 07 48 89 86 {ui/entity_factory.row:d32}"
         }
       ]
     },
@@ -252,7 +363,10 @@
       "comment": "The Flame Altar UI (C 0xbc3f70), called every UI frame from PlayStateUi; it gates itself on HUD 11..17. Independent anchor of ui.entity_screens.altar.",
       "find": [
         {
-          "pattern": "40 55 53 56 57 48 8D AC 24 E8 F3 FF"
+          "pattern": "40 55 53 56 41 56 48 8D AC 24 E8 F3 FF FF 48 81 EC 18 0D 00 00 48 8B 1D ?? ?? ?? ?? 33 F6 48 8B 83 D0 00 00 00 4C 8B 30 4D 85 F6 75 05 44 8B F6 EB 04 4D 8B 76 38"
+        },
+        {
+          "pattern": "40 55 53 56 57 48 8D AC 24 E8 F3 FF FF 48 81 EC 18 0D 00 00 48 8B 1D ?? ?? ?? ?? 33 FF 48 8B 83 D0 00 00 00 48 8B 30 48 85 F6 75 04 8B F7 EB 04 48 8B 76 38"
         }
       ]
     },
@@ -264,7 +378,14 @@
             "symbol": "ui/EntityAltarUi",
             "size": 11984
           },
-          "pattern": "0F B6 8E {ui/entity_altar.hud:d32} 80 F9 0C 74 ?? 8D 41 F3 3C 04 76 ?? 80 F9 0B 0F 85 ?? ?? ?? ?? 40 38 BE {ui/entity_altar.level:d32} 0F 84 {ui/EntityAltarGateExit:rel32} 40 38 BE {ui/entity_altar.base:d32} 0F 84 {ui/EntityAltarGateExit:rel32}"
+          "pattern": "41 0F B6 8E {ui/entity_altar.hud:d32} 80 F9 0C 74 10 8D 41 F3 3C 04 76 09 80 F9 0B 0F 85 ?? ?? ?? ?? 41 38 B6 {ui/entity_altar.level:d32} 0F 84 {ui/EntityAltarGateExit:rel32} 41 38 B6 {ui/entity_altar.base:d32} 0F 84 {ui/EntityAltarGateExit:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/EntityAltarUi",
+            "size": 11984
+          },
+          "pattern": "0F B6 8E {ui/entity_altar.hud:d32} 80 F9 0C 74 10 8D 41 F3 3C 04 76 09 80 F9 0B 0F 85 ?? ?? ?? ?? 40 38 BE {ui/entity_altar.level:d32} 0F 84 {ui/EntityAltarGateExit:rel32} 40 38 BE {ui/entity_altar.base:d32} 0F 84 {ui/EntityAltarGateExit:rel32}"
         }
       ]
     },
@@ -291,6 +412,9 @@
     "ui/EntityViewCall": {
       "comment": "player_ui +0x2626 (C 0x2baa56): the player-UI update's own permission byte for its iterated (local) player: IterEntity, then PlayerPermissions(&[rbp+0x2d5f0], id, [rbp+0x158] = its BasicPlayerInfos sys_read slot), the byte it hands to its inventory model builds (C 0x2babb4); right before the target maintenance (+0x2651). Capture site of ui/EntityViewPermissionsCall: Kiln calls the function the game calls here, with the same kind of arguments.",
       "find": [
+        {
+          "pattern": "48 8B 8D E0 D5 02 00 48 8D 95 54 06 00 00 48 8B 9D 58 01 00 00 E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D F0 D5 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32} 0F B6 8E D8 1C 00 00 80 F9 01"
+        },
         {
           "pattern": "48 8B BD 00 D6 02 00 48 8D 95 5C 06 00 00 48 8B 9D 60 01 00 00 48 8B CF E8 ?? ?? ?? ?? 4C 8B C3 48 8D 8D 10 D6 02 00 8B 10 E8 {ui/EntityViewPermissionsCall:rel32}"
         }
@@ -394,10 +518,32 @@
       ],
       "qualification": {
         "side": "client",
-        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "kiln.ui.entityscreens (ui_native_entity_screens.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.entity_screens anchors and the measured field values, even under permissive pattern policy (same rule as ui.confirm); ui_entity_screens_sigdb_test.py checks the two agree. No runtime behaviour (near or far entities, streaming, server acceptance of crafts) is claimed by static analysis."
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_screens.target": 11344,
+              "ui/entity_screens.workshop": 11848,
+              "ui/entity_screens.hud": 7384,
+              "ui/entity_screens.entity": 24,
+              "ui/entity_screens.workshop_id": 12
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_screens.target": 11344,
+              "ui/entity_screens.workshop": 11848,
+              "ui/entity_screens.hud": 7384,
+              "ui/entity_screens.entity": 32,
+              "ui/entity_screens.workshop_id": 12
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens (ui_native_entity_screens.cpp, kMeasuredClient) requires this exact client SHA as well as all ui.entity_screens anchors and the measured field values, even under permissive pattern policy (same rule as ui.confirm); ui_entity_screens_sigdb_test.py checks the two agree. No runtime behaviour (near or far entities, streaming, server acceptance of crafts) is claimed by static analysis."
       }
     },
     "ui.entity_screens.chest": {
@@ -419,10 +565,32 @@
       ],
       "qualification": {
         "side": "client",
-        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "kiln.ui.entityscreens opens a storage chest (HUD 22) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_chest.target": 11344,
+              "ui/entity_chest.models": 12384,
+              "ui/entity_chest.count": 12392,
+              "ui/entity_chest.stride": 36720,
+              "ui/entity_chest.entity": 24
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_chest.target": 11344,
+              "ui/entity_chest.models": 12384,
+              "ui/entity_chest.count": 12392,
+              "ui/entity_chest.stride": 36720,
+              "ui/entity_chest.entity": 32
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a storage chest (HUD 22) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
       }
     },
     "ui.entity_screens.factory": {
@@ -439,10 +607,26 @@
       ],
       "qualification": {
         "side": "client",
-        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "kiln.ui.entityscreens opens a factory (HUD 28, with ui.entity_screens.chest) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_factory.row": 11456,
+              "ui/entity_factory.base_valid": 2108
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_factory.row": 11456,
+              "ui/entity_factory.base_valid": 2116
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a factory (HUD 28, with ui.entity_screens.chest) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
       }
     },
     "ui.entity_screens.altar": {
@@ -460,10 +644,28 @@
       ],
       "qualification": {
         "side": "client",
-        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/entity_altar.hud": 7384,
+              "ui/entity_altar.level": 11436,
+              "ui/entity_altar.base": 11368
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/entity_altar.hud": 7384,
+              "ui/entity_altar.level": 11440,
+              "ui/entity_altar.base": 11368
+            }
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
       }
     },
     "ui.entity_screens.view": {
@@ -475,10 +677,35 @@
       "constants": [],
       "qualification": {
         "side": "client",
-        "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
-        "steam_build": 26430625,
         "level": "static",
-        "runtime_requirement": "kiln.ui.entityscreens opens a chest, factory or Flame Altar only with this feature resolved on this exact client SHA (and the server's yes): at the open it checks the press rules the client sees itself (ClientInteractionOffer.isOffered +8, the InteractionLock template's requiredItem +0x10 and requiredPermission +0x14, ClientInteractionLock.itemUsed +0, PlayerPermissions with the client's BasicPlayerInfos). ui_entity_screens_v2_sigdb_test.py checks the layouts against the reflection catalog, the program catalog (player_ui reads them) and the adapter."
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          }
+        ],
+        "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a chest, factory or Flame Altar only with this feature resolved on this exact client SHA (and the server's yes): at the open it checks the press rules the client sees itself (ClientInteractionOffer.isOffered +8, the InteractionLock template's requiredItem +0x10 and requiredPermission +0x14, ClientInteractionLock.itemUsed +0, PlayerPermissions with the client's BasicPlayerInfos). ui_entity_screens_v2_sigdb_test.py checks the layouts against the reflection catalog, the program catalog (player_ui reads them) and the adapter."
+      }
+    },
+    "ui.entity_screens.view_item": {
+      "symbols": [
+        "ui/EntityViewCall"
+      ],
+      "constants": [],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          }
+        ],
+        "runtime_requirement": "The client's own item-used state of a lock: keen::ecs::ClientInteractionLock {itemUsed +0} (FNV 0xf4158d17), which player_ui reads on client 26430625 (program catalog other_read). Client 27054636 has no ClientInteractionLock (reflection; player_ui reads DynamicInteractionLock instead): not listed, so kiln.ui.entityscreens refuses a lock that needs an item there without a lookup (stricter than the game alone). A build is listed only once its client state of a lock's item is measured."
       }
     }
   }

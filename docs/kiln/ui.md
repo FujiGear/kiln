@@ -2450,7 +2450,10 @@ catch (KilnUnavailableException e)
   `Ui.EntityScreenUnavailableReason(screen)` why not. The first read schedules Kiln's one hook (in the game's player-UI
   update) for the next post-frame UI tick; it never patches on the caller's thread. Native: kiln-core's
   `kiln.ui.entityscreens` v1 (`native/core/abi/services/kiln_ui_entity_screens.h`,
-  `native/core/src/services/ui_native_entity_screens.cpp`), on the client build it was measured on (26430625) only.
+  `native/core/src/services/ui_native_entity_screens.cpp`), on the client builds it was measured on (26430625 and,
+  since 0.2.0-dev.32.6, 27054636; the builds and each one's values are the sigdb qualification, data checked by
+  `sigdb::qualified`) only. On 27054636 a chest, factory or altar whose lock needs an item stays closed (`Locked`): that
+  build has no client copy of a lock's item state (`ClientInteractionLock`), and Kiln does not guess.
   Elsewhere `Ui.OpenEntityScreen` throws `KilnUnavailableException` (a `NotSupportedException`) with kiln-core's reason;
   check `Capabilities.Is(Ui.EntityScreensCapability)` or catch it (as above).
 - **The entity.** An entity id of this client's world: on a host (single player, co-op host) the same id as the server
@@ -2541,12 +2544,13 @@ catch (KilnUnavailableException e)
   covers whatever screen they come from. A server that wants to refuse more must refuse the actions themselves.
 - **Native.** Client: `kiln.ui.entityscreens` v2 (its `link` and `answer`, Kiln.Ui's). Server: kiln-core's
   `kiln.ui.entitycheck` v1 (`native/core/abi/services/kiln_ui_entity_check.h`), on server builds 26430253 and
-  27054986 (since 0.2.0-dev.32.4) and client build 26430625 (hosting) only; on any other build every question is
-  answered `NotConfirmed` with the reason, so nothing opens. Evidence: `docs/re/game-ui.md` "Entity screens v2"
-  (section 6: 27054986).
+  27054986 (since 0.2.0-dev.32.4) and client builds 26430625 and 27054636 (hosting; 27054636 since 0.2.0-dev.32.6)
+  only: the builds and the values measured on each are the sigdb qualification of `ui.entity_check` (data, checked by
+  `sigdb::qualified`); on any other build every question is answered `NotConfirmed` with the reason, so nothing opens.
+  Evidence: `docs/re/game-ui.md` "Entity screens v2" (section 6: 27054986, section 7: client 27054636).
 
-Not verified in a real game yet (static analysis of client 26430625 and servers 26430253 and 27054986, and host tests
-only):
+Not verified in a real game yet (static analysis of clients 26430625 and 27054636 and servers 26430253 and 27054986,
+and host tests only):
 - an NPC's and a station's crafting screen opened by a mod, standing at them;
 - a chest's, a factory's and an altar's screen opened by a mod after the server's yes, on a dedicated server and as a
   host, near and far; the server's answer time;

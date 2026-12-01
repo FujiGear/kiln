@@ -5,8 +5,8 @@ on explicit read-only PE copies of both game executables.
 
     python3 -I native/services/ui/tests/ui_entity_check_sigdb_test.py --client <client.exe> --server <server.exe>
 
---server is either measured server build: 26430253 (f0d824be) or 27054986 (d6037fd6); --client is client 26430625
-(5d9ef2f1). Requires Capstone. No game code is run and no file is mutated. kiln.ui.entitycheck (ui_entity_check.cpp and
+--server is either measured server build: 26430253 (f0d824be) or 27054986 (d6037fd6); --client is either measured
+client build: 26430625 (5d9ef2f1) or 27054636 (9dc2f50d, server 27054986's code). Requires Capstone. No game code is run and no file is mutated. kiln.ui.entitycheck (ui_entity_check.cpp and
 its service) calls the game's own target-selection test from a mid hook in the game's query update and stops it before
 its geometry with a second mid hook; it copies the press's lock rules, calling the press's helpers; it decodes the
 press's sequence for the screen it opens. Checked here, on the server exe and the client exe (which hosts worlds with
@@ -47,9 +47,13 @@ from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "ui.entity_check"
 CSHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"     # client 26430625
+C2SHA = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c"    # client 27054636
 SSHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"     # server 26430253
 S2SHA = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605"    # server 27054986
 SERVER_BUILDS = {SSHA: 26430253, S2SHA: 27054986}
+CLIENT_BUILDS = {CSHA: 26430625, C2SHA: 27054636}
+# the code generation of each exe: client 26430625 carries server 26430253's code, client 27054636 server 27054986's
+GENERATION = {CSHA: 1, SSHA: 1, C2SHA: 2, S2SHA: 2}
 
 # The resolved names of each exe. NAMES have a pattern of their own; CAPTURED come from another anchor's rel32 hole.
 NAMES = {
@@ -65,6 +69,12 @@ NAMES = {
            "ui/EntityCheckLockRules": 0xB0AEC, "ui/EntityCheckLockWater": 0xB0BCB, "ui/EntityCheckLockSuccess": 0xB0C33,
            "ui/EntityCheckBuffLock": 0xA3C70, "ui/EntityCheckToggleLock": 0xA3D10, "ui/EntityCheckDaytimeLock": 0xA3D40,
            "ui/EntityCheckPermissions": 0x163040, "ui/EntityCheckGuidToSeq": 0x40720},
+    C2SHA: {"ui/EntityCheckQuery": 0x2AD020, "ui/EntityCheckQueryHook": 0x2AD1DD, "ui/EntityCheckCandidateCall": 0x2AD713,
+            "ui/EntityCheckCandidate": 0x2A81F0, "ui/EntityCheckGeometry": 0x2A8694, "ui/EntityCheckRefusal": 0x2A8B5A,
+            "ui/EntityCheckTracks": 0x2A84E3, "ui/EntityCheckLock": 0x2C8120, "ui/EntityCheckLockOffer": 0x2C827D,
+            "ui/EntityCheckLockRules": 0x2C836C, "ui/EntityCheckLockWater": 0x2C844B, "ui/EntityCheckLockSuccess": 0x2C84B3,
+            "ui/EntityCheckBuffLock": 0x2A9100, "ui/EntityCheckToggleLock": 0x2A91A0, "ui/EntityCheckDaytimeLock": 0x2A91D0,
+            "ui/EntityCheckPermissions": 0x3BD4E0, "ui/EntityCheckGuidToSeq": 0x225870, "ui/EntityCheckOpenHud": 0x267BB0},
     S2SHA: {"ui/EntityCheckQuery": 0xA9130, "ui/EntityCheckQueryHook": 0xA92ED, "ui/EntityCheckCandidateCall": 0xA9823,
             "ui/EntityCheckCandidate": 0xA46E0, "ui/EntityCheckGeometry": 0xA4B84, "ui/EntityCheckRefusal": 0xA504A,
             "ui/EntityCheckTracks": 0xA49D3, "ui/EntityCheckLock": 0xB2250, "ui/EntityCheckLockOffer": 0xB23AD,
@@ -79,6 +89,9 @@ CAPTURED = {
     SSHA: {"ui/EntityCheckIterEntity": 0x65B870, "ui/EntityCheckDaytimeRange": 0x949EB0,
            "ui/EntityCheckDaytimeDay": 0x949EF0, "ui/EntityCheckDaytimeNight": 0x94BEE0,
            "ui/EntityCheckSequence": 0x9327C0},
+    C2SHA: {"ui/EntityCheckIterEntity": 0x9C6120, "ui/EntityCheckDaytimeRange": 0xEC2770,
+            "ui/EntityCheckDaytimeDay": 0xEC27B0, "ui/EntityCheckDaytimeNight": 0xEC47A0,
+            "ui/EntityCheckSequence": 0xEAB050},
     S2SHA: {"ui/EntityCheckIterEntity": 0x65F480, "ui/EntityCheckDaytimeRange": 0x95B2E0,
             "ui/EntityCheckDaytimeDay": 0x95B320, "ui/EntityCheckDaytimeNight": 0x95D310,
             "ui/EntityCheckSequence": 0x943AB0},
@@ -96,7 +109,7 @@ for _sha, _names in CAPTURED.items():
     _names.update({twin: NAMES[_sha][body] for twin, body in TWINS.items()})
 CLIENT_ONLY = {"ui/EntityCheckOpenHud"}
 # The strategy each exe's code matches, where a symbol has one per code shape (find[1]: server 27054986's).
-STRATEGY = {name: {CSHA: 0, SSHA: 0, S2SHA: 1}
+STRATEGY = {name: {CSHA: 0, SSHA: 0, S2SHA: 1, C2SHA: 1}
             for name in ("ui/EntityCheckQueryHook", "ui/EntityCheckCandidateCall", "ui/EntityCheckGeometry")}
 _COMMON = {"ui/entity_check.perm": 0xF88, "ui/entity_check.offer_offered": 0x2D,
            "ui/entity_check.offer_override": 0xC, "ui/entity_check.offer_default": 0x8,
@@ -107,7 +120,8 @@ _COMMON = {"ui/entity_check.perm": 0xF88, "ui/entity_check.offer_offered": 0x2D,
 # ui/entity_check.block: the raw disp8 of lea rdx,[rbp+block] (0xa0 = -0x60, 0xe0 = -0x20)
 CONSTANTS = {CSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check.block": 0xA0},
              SSHA: {**_COMMON, "ui/entity_check.player": 0xF90, "ui/entity_check.block": 0xA0},
-             S2SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0}}
+             S2SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0},
+             C2SHA: {**_COMMON, "ui/entity_check.player": 0xF98, "ui/entity_check.block": 0xE0}}
 CLIENT_CONSTANTS = {"ui/entity_check.open_hud": 0x30F29E01, "ui/entity_check.open_hud_screen": 0x60}
 UNSCOPED = {"ui/EntityCheckQuery", "ui/EntityCheckCandidate", "ui/EntityCheckLock", "ui/EntityCheckBuffLock",
             "ui/EntityCheckToggleLock", "ui/EntityCheckDaytimeLock", "ui/EntityCheckPermissions",
@@ -121,15 +135,18 @@ _OLD = {"query_size": 0xB4B, "cand_size": 0x9A3, "lock_size": 0x4CF, "block": -0
         "join": 0x4A4, "geometry": 0x4AC, "refusal": 0x94A, "range_call": 0x4F3,
         "geometry_first": (("lea", "rcx, [rsp + 0x50]"), ("mov", "rax, qword ptr [rbp + 0x170]"), ("mov", "r9d, esi")),
         "geometry_len": 15}
-LAYOUT = {CSHA: dict(_OLD, event_walk=0x217680), SSHA: dict(_OLD, event_walk=0x34620, daytime_slot=0x408),
-          S2SHA: {"query_size": 0xBB6, "cand_size": 0x9C3, "lock_size": 0x4CF, "block": -0x20, "player": 0xF98,
-                  "hook": 0x1BD, "hook_regs": ("xmm13", "xmm14", "xmm15"),
-                  "infos": (0x18F, "rbx, qword ptr [rbp + 0xb8]"), "iter_lea": 0x181, "iter_call": 0x196,
-                  "perm_lea": 0x19E, "perm_call": 0x1A7, "fill_lea": (0x2F, 0x41),
-                  "join": 0x4A4, "geometry": 0x4A4, "refusal": 0x96A, "range_call": 0x50F, "root_call": 0x4BB,
-                  "geometry_first": (("mov", "r8, qword ptr [r12 + 0x148]"), ("mov", "r9d, esi"),
-                                     ("mov", "rdx, qword ptr [r12 + 0x128]")),
-                  "geometry_len": 19, "event_walk": 0x35450, "daytime_slot": 0x418}}
+_NEW = {"query_size": 0xBB6, "cand_size": 0x9C3, "lock_size": 0x4CF, "block": -0x20, "player": 0xF98,
+        "hook": 0x1BD, "hook_regs": ("xmm13", "xmm14", "xmm15"),
+        "infos": (0x18F, "rbx, qword ptr [rbp + 0xb8]"), "iter_lea": 0x181, "iter_call": 0x196,
+        "perm_lea": 0x19E, "perm_call": 0x1A7, "fill_lea": (0x2F, 0x41),
+        "join": 0x4A4, "geometry": 0x4A4, "refusal": 0x96A, "range_call": 0x50F, "root_call": 0x4BB,
+        "geometry_first": (("mov", "r8, qword ptr [r12 + 0x148]"), ("mov", "r9d, esi"),
+                           ("mov", "rdx, qword ptr [r12 + 0x128]")),
+        "geometry_len": 19}
+# the event walk and the client's track function (actor_client_play's sequence track) of each exe
+LAYOUT = {CSHA: dict(_OLD, event_walk=0x217680, track=0xE8B790), SSHA: dict(_OLD, event_walk=0x34620, daytime_slot=0x408),
+          S2SHA: dict(_NEW, event_walk=0x35450, daytime_slot=0x418),
+          C2SHA: dict(_NEW, event_walk=0x219AF0, track=0xEAB160, daytime_slot=0x418)}
 COMPONENTS = ("InteractionOfferRuntime", "InteractionLock", "DynamicInteractionLock", "BuffContainer",
               "ServerToggleState", "DynamicIsInWaterCheck")
 HELPER_SIZES = (("ui/EntityCheckBuffLock", 0x91), ("ui/EntityCheckToggleLock", 0x22), ("ui/EntityCheckDaytimeLock", 0x92),
@@ -192,7 +209,7 @@ def cases(client, server):
             cls.md.detail = True
 
         def known(self):
-            if self.sha["c"] != CSHA or self.sha["s"] not in SERVER_BUILDS:
+            if self.sha["c"] not in CLIENT_BUILDS or self.sha["s"] not in SERVER_BUILDS:
                 self.skipTest("not a measured pair of exes (test_pinned_images says which)")
 
         def rva(self, side, name):
@@ -246,7 +263,7 @@ def cases(client, server):
         # ---- resolution ----
 
         def test_pinned_images(self):
-            self.assertEqual(self.sha["c"], CSHA, "the client exe is client 26430625")
+            self.assertIn(self.sha["c"], CLIENT_BUILDS, "the client exe is client 26430625 or 27054636")
             self.assertIn(self.sha["s"], SERVER_BUILDS, "the server exe is server 26430253 or 27054986")
 
         def test_resolution_is_unique_and_function_scoped(self):
@@ -310,14 +327,33 @@ def cases(client, server):
                              set(base["features"][FEATURE]["constants"]))
 
         def test_measured_build_qualification(self):
+            # The measured builds are data (sigdb::qualified, since 0.2.0-dev.32.6): each entry names its exe and every
+            # value measured there; the adapter compiles in no build and no value.
             server = json.loads((ROOT / "sigdb/symbols/server.d/ui-entity-check.json").read_text())
             gate = server["features"][FEATURE]["qualification"]
             self.assertEqual((gate["side"], gate["level"]), ("server", "static"))
             self.assertEqual(qualified(gate), [SSHA, S2SHA])
             self.assertEqual([b["steam_build"] for b in gate["builds"]], [SERVER_BUILDS[SSHA], SERVER_BUILDS[S2SHA]])
+            for b in gate["builds"]:
+                with self.subTest(server=b["steam_build"]):
+                    self.assertEqual(b["constants"], CONSTANTS[b["exe_sha256"]])
             gate = self.frag["c"]["features"][FEATURE]["qualification"]
-            self.assertEqual((gate["side"], gate["level"], qualified(gate)), ("client", "static", [CSHA]))
+            self.assertEqual((gate["side"], gate["level"], qualified(gate)), ("client", "static", [CSHA, C2SHA]))
+            self.assertEqual([b["steam_build"] for b in gate["builds"]], [CLIENT_BUILDS[CSHA], CLIENT_BUILDS[C2SHA]])
+            for b in gate["builds"]:
+                with self.subTest(client=b["steam_build"]):
+                    self.assertEqual(b["constants"], {**CONSTANTS[b["exe_sha256"]], **CLIENT_CONSTANTS})
             self.assertIn(self.sha["s"], qualified(self.frag["s"]["features"][FEATURE]["qualification"]))
+            self.assertIn(self.sha["c"], qualified(gate))
+            # the entry of the exes under test is what they resolve to
+            for side in "cs":
+                if not self.res[side][2].get(FEATURE):
+                    continue
+                entry = next(b for b in self.frag[side]["features"][FEATURE]["qualification"]["builds"]
+                             if b["exe_sha256"] == self.sha[side])
+                for name, value in entry["constants"].items():
+                    with self.subTest(side=side, constant=name):
+                        self.assertEqual(self.res[side][1][name]["value"], value)
 
         def test_no_other_capability_depends_on_these_anchors(self):
             mine = set(CLIENT_CONSTANTS) | CLIENT_ONLY | set(TWINS)
@@ -346,17 +382,20 @@ def cases(client, server):
             ec, es = (self.code("c", c + lc["refusal"], 0x17), self.code("s", s + ls["refusal"], 0x17))
             epi_c, epi_s = (ec[c + lc["refusal"] + 0x12].operands[0].imm, es[s + ls["refusal"] + 0x12].operands[0].imm)
             self.assertEqual(self.norm("c", epi_c, 0x26), self.norm("s", epi_s, 0x26))
-            if self.sha["s"] == SSHA:  # 26430253: the whole test, the lock check and the query update as the client's
+            if GENERATION[self.sha["s"]] == GENERATION[self.sha["c"]]:
+                # the same generation (26430625 / 26430253, 27054636 / 27054986): the whole test, the lock check and
+                # the query update as the client's
                 for name, size in (("ui/EntityCheckCandidate", "cand_size"), ("ui/EntityCheckLock", "lock_size"),
                                    ("ui/EntityCheckQuery", "query_size")):
                     with self.subTest(name=name):
                         self.assertEqual(self.norm("c", self.rva("c", name), lc[size]),
                                          self.norm("s", self.rva("s", name), ls[size]))
                 return
-            # 27054986: the lock check is the same but for the press's program slots ([rsi + 0x3b8...]: two systems
-            # more); the query update is other code (its hook site and frame are checked below)
-            a = self.norm("c", self.rva("c", "ui/EntityCheckLock"), lc["lock_size"])
-            b = self.norm("s", self.rva("s", "ui/EntityCheckLock"), ls["lock_size"])
+            # across generations: the lock check is the same but for the press's program slots ([rsi + 0x3b8...]: two
+            # systems more since 27054986); the query update is other code (its hook site and frame are checked below)
+            old, new = ("c", "s") if GENERATION[self.sha["c"]] == 1 else ("s", "c")
+            a = self.norm(old, self.rva(old, "ui/EntityCheckLock"), self.lay(old)["lock_size"])
+            b = self.norm(new, self.rva(new, "ui/EntityCheckLock"), self.lay(new)["lock_size"])
             self.assertEqual([i.split(" ")[0] for i in a], [i.split(" ")[0] for i in b])
             slot = re.compile(r"\[rsi \+ 0x([0-9a-f]+)\]")
             moved = []
@@ -668,20 +707,29 @@ def cases(client, server):
             self.at(code, case + 0x42, "mov", "r8d, 0x18")
             self.at(code, case + 0xDC, "movzx", "eax, byte ptr [rsi]")
             self.at(code, case + 0xDF, "mov", "byte ptr [rbx + 0x10], al")
-            types = json.loads((ROOT / "sigdb/types/client" / f"{CSHA}.json").read_text())
-            by = {t["qualifiedName"]: t for t in types["types"] if isinstance(t, dict) and "qualifiedName" in t}
-            ev = by["keen::ecs::OpenHudScreenEvent"]
-            self.assertEqual((ev["hash"], ev["size"]), ("0xFE6077FC", 24))
-            self.assertEqual({f["name"]: f["offset"] for f in ev["fields"]}["screen"], 0x10)
-            screens = {v["name"]: v["value"] for v in by["keen::HudScreenType"]["values"]}
-            self.assertEqual((screens["StorageChest"], screens["FactoryCrafting"], screens["FlameAltar"]), (22, 28, 12))
-            # the track the actor plays (C 0xe8b790): sequence +0x10 self-relative tracks, +0x14 count, stride 0x48
-            tr = self.code("c", 0xE8B790, 0x5F)
-            self.at(tr, 0xE8B7B9, "mov", "eax, dword ptr [rax + 0x14]")
-            self.at(tr, 0xE8B7C1, "movsxd", "rax, dword ptr [r8 + 0x10]")
-            self.at(tr, 0xE8B7DD, "lea", "rcx, [r8 + rax]")
-            self.at(tr, 0xE8B7E1, "lea", "rax, [rdx + rdx*8]")
-            self.at(tr, 0xE8B7E5, "lea", "rax, [rcx + rax*8]")
+            dump = ROOT / "sigdb/types/client" / f"{self.sha['c']}.json"
+            if dump.is_file():  # the client's layout dump (sigdb/types; 27054636's lands with its typedump commit)
+                types = json.loads(dump.read_text())
+                by = {t["qualifiedName"]: t for t in types["types"] if isinstance(t, dict) and "qualifiedName" in t}
+                ev = by["keen::ecs::OpenHudScreenEvent"]
+                self.assertEqual((ev["hash"], ev["size"]), ("0xFE6077FC", 24))
+                self.assertEqual({f["name"]: f["offset"] for f in ev["fields"]}["screen"], 0x10)
+                screens = {v["name"]: v["value"] for v in by["keen::HudScreenType"]["values"]}
+                self.assertEqual((screens["StorageChest"], screens["FactoryCrafting"], screens["FlameAltar"]),
+                                 (22, 28, 12))
+            else:
+                print(f"NOTE no sigdb/types/client/{self.sha['c'][:8]}.json in this tree: the reflection part is "
+                      "checked where the dump is", flush=True)
+            # the track the actor plays (C 0xe8b790, C2 0xeab160): sequence +0x10 self-relative tracks, +0x14 count,
+            # stride 0x48
+            t = self.lay("c")["track"]
+            tr = self.code("c", t, 0x5F)
+            self.at(tr, t + 0x29, "mov", "eax, dword ptr [rax + 0x14]")
+            self.at(tr, t + 0x31, "movsxd", "rax, dword ptr [r8 + 0x10]")
+            self.at(tr, t + 0x4D, "lea", "rcx, [r8 + rax]")
+            self.at(tr, t + 0x51, "lea", "rax, [rdx + rdx*8]")
+            self.at(tr, t + 0x55, "lea", "rax, [rcx + rax*8]")
+            self.at(tr, t + 0xB, "call", hex(self.rva("c", "ui/EntityCheckSequence")))
             # the event walk (C 0x217680, S 0x34620, S2 0x35450, the same code): track +0 self-relative events, +4 count,
             # stride 12, event +0 type, +4 self-relative payload
             self.known()
@@ -784,32 +832,28 @@ def cases(client, server):
                 self.skipTest("kiln.ui.entitycheck is not in this tree yet (step 1: anchors only)")
             text = logic.read_text(encoding="utf-8")
             source = src.read_text(encoding="utf-8") + text
-            self.assertEqual(sorted(set(re.findall(r'"([0-9a-f]{64})"', source))), sorted({CSHA, SSHA, S2SHA}))
+            # no build and no measured value is compiled in: the measured builds are the qualification's data
+            self.assertEqual(re.findall(r'"([0-9a-f]{64})"', source), [], "no exe SHA in the adapter")
+            self.assertNotIn("kBuilds", text)
+            self.assertIn("env().qualified(kFeature, &q)", text)
+            self.assertIn("e.qualified = [](const char* f, std::string* why) { return sigdb::qualified(f, why); };", source)
             named = set(re.findall(r'"(ui/[A-Za-z0-9_.]+)"', source))
             consts = set(CONSTANTS[SSHA])
-            self.assertEqual(set(CONSTANTS[S2SHA]), consts)
-            self.assertEqual(set(CONSTANTS[CSHA]), consts)
+            for sha in (S2SHA, CSHA, C2SHA):
+                self.assertEqual(set(CONSTANTS[sha]), consts)
             self.assertEqual(named, {"ui/EntityCheckQueryHook", "ui/EntityCheckCandidate", "ui/EntityCheckGeometry",
                                      "ui/EntityCheckRefusal", "ui/EntityCheckBuffLock", "ui/EntityCheckToggleLock",
                                      "ui/EntityCheckDaytimeLock", "ui/EntityCheckPermissions", "ui/EntityCheckGuidToSeq",
-                                     "ui/EntityCheckSequence"} | set(TWINS) | consts | set(CLIENT_CONSTANTS))
-            # every measured build's row: its own values, every field once, client or server as measured
-            table = re.search(r"constexpr Build kBuilds\[\] = \{(.*?)\n\};", text, re.S)
-            self.assertTrue(table, "kBuilds")
-            rows = re.split(r'\{"([0-9a-f]{64})", (true|false),', table.group(1))[1:]
-            self.assertEqual(len(rows), 3 * 3)
-            seen = {}
-            for sha, client_row, body in zip(rows[0::3], rows[1::3], rows[2::3]):
-                with self.subTest(build=sha[:8]):
-                    self.assertEqual(client_row == "true", sha == CSHA)
-                    values = re.findall(r'\{"(ui/entity_check\.[a-z_]+)", (0x[0-9a-f]+)\}', body)
-                    self.assertEqual([n for n, _ in values], list(re.findall(
-                        r'"(ui/entity_check\.[a-z_]+)"', re.search(r"kFieldNames\[\] = \{(.*?)\};", text, re.S).group(1))))
-                    self.assertEqual({n: int(v, 16) for n, v in values}, CONSTANTS[sha])
-                    seen[sha] = True
-            self.assertEqual(set(seen), {CSHA, SSHA, S2SHA})
-            for name, value in re.findall(r'\{"(ui/entity_check\.open_hud[a-z_]*)", (0x[0-9a-f]+)\}', text):
-                self.assertEqual(int(value, 16), CLIENT_CONSTANTS[name])
+                                     "ui/EntityCheckSequence"} | set(TWINS) | consts)
+            # every field the adapter reads has a measured value in every build's entry (else qualified() could not
+            # tell another build's value apart)
+            fields = re.findall(r'"(ui/entity_check\.[a-z_]+)"', re.search(r"kFieldNames\[\] = \{(.*?)\};", text, re.S).group(1))
+            self.assertEqual(set(fields), consts)
+            for frag in ("server.d", "client.d"):
+                gate = json.loads((ROOT / f"sigdb/symbols/{frag}/ui-entity-check.json").read_text())["features"][FEATURE]
+                for b in gate["qualification"]["builds"]:
+                    with self.subTest(fragment=frag, build=b["steam_build"]):
+                        self.assertLessEqual(consts, set(b["constants"]))
             # the block is the raw disp8, sign-extended
             self.assertRegex(text, r"block\(\) const \{ return static_cast<int8_t>\(static_cast<uint8_t>\(f\[2\]\)\); \}")
             self.assertEqual(re.findall(r'"(ui/entity_check\.[a-z_]+)"', re.search(
@@ -830,7 +874,7 @@ def cases(client, server):
             availability = re.search(r"\* Availability: (.*?)\n \*/", header, re.S)
             self.assertTrue(availability, "the header's Availability paragraph")
             self.assertEqual(sorted(set(re.findall(r"\b2\d{7}\b", availability.group(1)))),
-                             sorted({str(b) for b in SERVER_BUILDS.values()} | {"26430625"}))
+                             sorted({str(b) for b in SERVER_BUILDS.values()} | {str(b) for b in CLIENT_BUILDS.values()}))
 
     return EntityCheckSigdbTest
 

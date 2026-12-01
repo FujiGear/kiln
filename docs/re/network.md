@@ -306,6 +306,17 @@ Marks: **[dump]** read from a crash dump, **[log]** real logs, **[dis]** read in
 - `0x987910`'s other callers: `0x990645` is the hosted server's writer, with a template it read from a live entity. `0x96256d` is an update that carries a GUID, which is only reached once the
   reader has found the entity (`0x96235e` returns early otherwise), so its template is known. Not guarded.
 
+- Client 27054636 (`9dc2f50d`, 0.2.0-dev.32.6; server 27054986 has the same reader) **[dis]**: the reader now tests the
+  template it found (C2 `0x968438..0x968443`) and drops a miss on its own branch (C2 `0x968400`: the line
+  `[ecs%c] Could not find entity template '%k' while processing a replication message. Are the game files corrupted?`
+  and an empty result), so a missing template no longer reaches `net/CreateTemplateCall` (C2 `0x96848a`, r14 always a
+  `TemplateInfo` there) and no longer crashes the client. The GUID moved from `xmm6` to the frame (`[rbp+0x10]`), the
+  entity and parent to `rbp+0x3cc0`, `rbp+0x3cd0`. The guard's shape is pinned by `@net.create_guard_shape` (the GUID in
+  `xmm6`, a miss falling into the call with r14 = 0): it fails on 27054636, so `net.client_guard` stays off there (kiln.log
+  says the game drops such creates itself; no line names the server mod) instead of reading `xmm6`. Porting it means a
+  hook on the game's miss branch to learn the dropped ids (children) and name the template. `markers.anchors.client`
+  reads only the frame there and resolves on both clients.
+
 | What follows a dropped create | What happens |
 |---|---|
 | Later updates | the update reader `0x962260` looks the entity up first and returns empty on a miss (`0x96235e`). Discarded before `processMessage`, so its `Entity %,u not found` line doesn't fill the log |

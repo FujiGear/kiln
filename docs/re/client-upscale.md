@@ -129,6 +129,17 @@ What phase B's swap relies on (sigdb `client.d/upscale.json`, proven on 26430625
 - The game's DLSS execute (command `0x2c`) already has NVIDIA's library record its compute work into the same command
   buffer in the middle of the stream, so foreign compute state there is something the game's later commands live with.
 
+Client 27054636 (`9dc2f50d`, 0.2.0-dev.32.6; static, nothing run): PassRecord (`0x11c020`) gained a third upscaler kind
+(state 3: its own branch, the state's `+0x18` context and `+0x2a` flag, command `0x2e`); FSR 3 stays state 1 and DLSS
+state 2, and the input struct and the upscaler state swapped registers (r15 / r13). The FSR branch is the same 151
+instructions but for that swap (the same input offsets `+0x10`..`+0xA0`, the same description stores); Fsr3Dispatch
+(`0x83710`), Fsr3Create (`0x823e0`), FlushBarriers (`0x49940`), ResolveHandle (`0x1056d40`) are the same code; the
+chunk allocator (`0xfe8b40`) differs only in its own allocator field. The executor's bound is `0x30` (two command types
+more), still below Kiln's `0xF0`. Every captured layout value is the same. sigport's client port had cut PassRecord's
+pattern to 12 bytes and pinned the DLSS anchors to the third upscaler's branch (command `0x2e`; the same writer code):
+`client.d/upscale.json` now has one strategy per code shape for PassRecord and the DLSS flush, write and resolve
+anchors (the DLSS branch, command `0x2c`), and one common pattern for the format byte.
+
 ## Latency
 The client has no Reflex or Anti-Lag code and sets no latency markers (see "What the game ships"), so there is
 nothing honest to read. Kiln shows no latency number.

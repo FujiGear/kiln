@@ -7,9 +7,11 @@
 // registry holds sequences built in the game's layout (self-relative tracks of 0x48 bytes, events of 12, OpenHudScreen
 // payloads with the screen at +0x60). Checked: availability and its refusals (another build, the feature, a symbol, a
 // twin, a constant, the client's evidence, the core's readers, a refused hook), each measured build with its own
-// values (server 26430253 and 27054986: the player slot and the iterator block moved), the install order on the tick, the
+// values (server 26430253 and 27054986, and hosting clients 26430625 and 27054636: the player slot and the iterator
+// block moved; the builds and values are the sigdb qualification's data, sigdb::qualified faked here), the install order on the tick, the
 // arguments, the yes, every refusal and its order, the bounded wait, faults turning it off, one done per check on the
 // tick, revoked owners. Run by test-ui-values.sh (ASan/UBSan, host compiler).
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -38,9 +40,11 @@ int failures = 0, passes = 0;
 using namespace kiln::entitycheck;
 constexpr const char* kServer = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2";      // 26430253
 constexpr const char* kServerNew = "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605";  // 27054986
-constexpr const char* kClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
+constexpr const char* kClient = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";     // 26430625
+constexpr const char* kClientNew = "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c";  // 27054636
 // What sigdb resolves on each measured build (ui_entity_check_sigdb_test.py checks these against the exes): the query
-// update's player slot, permission byte and iterator block (the raw disp8 of lea rdx,[rbp+block]) moved in 27054986.
+// update's player slot, permission byte and iterator block (the raw disp8 of lea rdx,[rbp+block]) moved in 27054986
+// (and client 27054636, which carries its code).
 std::map<std::string, int64_t> measured_on(const std::string& build) {
     std::map<std::string, int64_t> v = {
         {"ui/entity_check.player", 0xf90},       {"ui/entity_check.perm", 0xf88},
@@ -50,9 +54,13 @@ std::map<std::string, int64_t> measured_on(const std::string& build) {
         {"ui/entity_check.lock_permission", 0x14}, {"ui/entity_check.toggle_extinguished", 0x10},
         {"ui/entity_check.lock_water", 0x19},    {"ui/entity_check.lock_success", 0xe0},
         {"ui/entity_check.seq_tracks", 0x10},    {"ui/entity_check.seq_count", 0x14}};
-    if (build == kServerNew) {
+    if (build == kServerNew || build == kClientNew) {
         v["ui/entity_check.player"] = 0xf98;
         v["ui/entity_check.block"] = 0xe0;
+    }
+    if (build == kClient || build == kClientNew) {  // the client's own evidence of the screen a sequence opens
+        v["ui/entity_check.open_hud"] = 0x30f29e01;
+        v["ui/entity_check.open_hud_screen"] = 0x60;
     }
     return v;
 }
@@ -199,11 +207,33 @@ KilnOwner owner(KilnOwner o) {
     return o;
 }
 
+// sigdb::qualified as the core answers it over the definitions' data (sigdb_problem_test.cpp tests the core's): the
+// side's measured builds (server.d/ui-entity-check.json, client.d/... for a hosting client), each with its own values.
+bool fake_qualified(const char* f, std::string* why) {
+    if (std::string(f) != "ui.entity_check") return *why = std::string(f) + " names no build it was measured on", false;
+    const std::vector<std::string> builds = client ? std::vector<std::string>{kClient, kClientNew}
+                                                   : std::vector<std::string>{kServer, kServerNew};
+    if (std::find(builds.begin(), builds.end(), sha) == builds.end())
+        return *why = client ? "ui.entity_check is measured on game builds 26430625, 27054636 only; this game is another build"
+                             : "ui.entity_check is measured on game builds 26430253, 27054986 only; this game is another build",
+               false;
+    for (const auto& [n, want] : measured_on(sha)) {
+        const auto it = constants.find(n);
+        if (it == constants.end()) return *why = n + " did not resolve", false;
+        if (it->second != want) {
+            char text[96];
+            std::snprintf(text, sizeof text, " is %#llx, not the %#llx measured on this build",
+                          static_cast<unsigned long long>(it->second), static_cast<unsigned long long>(want));
+            return *why = n + text, false;
+        }
+    }
+    return true;
+}
+
 void wire_fakes() {
     CheckEnv& e = env();
     e = CheckEnv{};
-    e.image_is = [](const char* s) { return s && sha == s; };
-    e.client_side = [] { return client; };
+    e.qualified = [](const char* f, std::string* why) { return fake_qualified(f, why); };
     e.feature_open = [](const char* n) { return open_features.count(n) != 0; };
     e.symbol = [](const char* n, uintptr_t* out) {
         auto it = symbols.find(n);
@@ -555,6 +585,21 @@ void ec_builds() {
           "rbp+0xf88, and calls the game's test with that update's block rbp-0x20 (the raw disp8 0xe0, sign-extended)");
     tick();
     CHECK(ended(a, KILN_UI_ENTITY_SCREEN_WHY_NONE), "entity check builds: on 27054986 a chest every rule passes -> NONE");
+    // client 27054636 (hosting): server 27054986's code, so its values; the client's evidence as on 26430625
+    setup();
+    client = true;
+    sha = kClientNew;
+    constants = measured_on(kClientNew);
+    player_slot = 0xf98;
+    CHECK(prepared(), "entity check builds: a hosting client 27054636 with its own measured values is available ('%s')",
+          status_now().reason);
+    std::memcpy(frame + kRbp + 0xf90, &stale, 4);
+    const uint64_t c2 = ask(owner(1), kChest, CHEST);
+    query(kPlayer, 0x2b);
+    CHECK(candidate_calls.size() == 1 && candidate_calls[0].block == rbp() - 0x20 && candidate_calls[0].perm == 0x2b,
+          "entity check builds: on client 27054636 the hook reads the player at rbp+0xf98 and passes the block rbp-0x20");
+    tick();
+    CHECK(ended(c2, KILN_UI_ENTITY_SCREEN_WHY_NONE), "entity check builds: on client 27054636 a chest every rule passes -> NONE");
     // 26430253's block is rbp-0x60 (0xa0)
     setup();
     prepared();
@@ -578,6 +623,18 @@ void ec_builds() {
         {"26430253 with 27054986's player slot", [] { constants["ui/entity_check.player"] = 0xf98; },
          "ui/entity_check.player"},
         {"no block", [] { constants.erase("ui/entity_check.block"); }, "ui/entity_check.block"},
+        {"client 27054636 with 26430625's player slot",
+         [] { client = true; sha = kClientNew; constants = measured_on(kClientNew); constants["ui/entity_check.player"] = 0xf90; },
+         "ui/entity_check.player"},
+        {"client 27054636 with 26430625's block",
+         [] { client = true; sha = kClientNew; constants = measured_on(kClientNew); constants["ui/entity_check.block"] = 0xa0; },
+         "ui/entity_check.block"},
+        {"client 26430625 with 27054636's player slot",
+         [] { client = true; sha = kClient; constants = measured_on(kClient); constants["ui/entity_check.player"] = 0xf98; },
+         "ui/entity_check.player"},
+        {"client 27054636 without the client's evidence",
+         [] { client = true; sha = kClientNew; constants = measured_on(kClientNew); constants.erase("ui/entity_check.open_hud"); },
+         "open_hud"},
         {"a hosting client of 27054986's code (not measured)",
          [] { client = true; sha = kServerNew; constants = measured_on(kServerNew);
               constants["ui/entity_check.open_hud"] = 0x30f29e01; constants["ui/entity_check.open_hud_screen"] = 0x60; },

@@ -14,8 +14,8 @@
 namespace kiln::entitycheck {
 
 struct CheckEnv {
-    bool (*image_is)(const char* sha256) = nullptr;  // the running exe's SHA-256
-    bool (*client_side)() = nullptr;                 // a game client (hosts worlds) rather than a dedicated server
+    // sigdb::qualified: the running build is one the feature was measured on, every measured value its own (else why)
+    bool (*qualified)(const char* feature, std::string* why) = nullptr;
     bool (*feature_open)(const char* name) = nullptr;
     bool (*symbol)(const char* name, uintptr_t* out) = nullptr;
     bool (*constant)(const char* name, int64_t* out) = nullptr;
