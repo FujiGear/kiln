@@ -7687,6 +7687,8 @@ static Kiln.Places.AllAt(Kiln.WorldPosition position) -> System.Collections.Gene
 static Kiln.Places.At(Kiln.WorldPosition position) -> Kiln.Place?
 static Kiln.Places.Available.get -> bool
 static Kiln.Places.Nearest(Kiln.WorldPosition position, double maxDistance = 1000) -> Kiln.Place?
+static Kiln.Places.Ready.get -> bool
+static Kiln.Places.WhenReady.get -> System.Threading.Tasks.Task<bool>!
 static Kiln.PlayerStateRef.implicit operator Kiln.PlayerStateRef(Kiln.PlayerStateId state) -> Kiln.PlayerStateRef
 static Kiln.PlayerStateRef.implicit operator Kiln.PlayerStateRef(string! name) -> Kiln.PlayerStateRef
 static Kiln.PlayerStateRef.operator !=(Kiln.PlayerStateRef left, Kiln.PlayerStateRef right) -> bool
