@@ -67,6 +67,7 @@ public sealed class SkillsTestMod : Mod
             var player = await MakePlayer();
             if (!player.IsNone)
             {
+                await TestGameRequestRoundTrip(player);
                 await TestShadowGamePath(player);
                 await TestProgressionShadow(player);
                 await TestEmberWard(player);
@@ -221,6 +222,42 @@ public sealed class SkillsTestMod : Mod
         for (var i = 0; i < 256; i++)
             if (BitConverter.ToUInt32(b, 4 + i * 4) == id) return true;
         return false;
+    }
+
+    // GameTree.GameRequest on a native node of the game's own list (kiln#175): unlock, reset, unlock again, each through the
+    // game's input handler (PlayerInput.fromClient.unlockSkillAction), on whatever build the lab runs. The request's layout comes
+    // from the build's reflection: PlayerInput is 1472 bytes on server 26430253 and 1480 on 27054986 (a 1472 compiled in
+    // refused every request there).
+    private async Task TestGameRequestRoundTrip(EntityId p)
+    {
+        var native = GameTree.Definitions.FirstOrDefault(d => d.State == "in-tree" && !GameTree.ShadowNodes.Contains(d.Id) &&
+            d.Name.StartsWith("skilltest_bulk_", StringComparison.Ordinal) && GameTree.Query(p, d.Id) is { Unlocked: false, Reachable: true });
+        if (native is null)
+        {
+            Fail("game request round trip: no free native node reachable from a root");
+            return;
+        }
+        Info($"game request round trip on {native.Name} (0x{native.Id:x8}, index {native.Index}): PlayerInput {World.ComponentSize(p, "PlayerInput")} B, " +
+             $"ServerConsumedPlayerInput {World.ComponentSize(p, "ServerConsumedPlayerInput")} B, PlayerState {World.ComponentSize(p, "PlayerState")} B");
+        GameTree.GameRequest(p, 3);  // the join check waits for skill-point knowledge a player-template entity never has
+        await Steps(1);
+        var ok = GameTree.GameRequest(p, 0, native.Id);
+        Check(ok, $"round trip: the unlock request is taken on this build ({InputState(p)})");
+        await Steps(3);
+        Check(InSave(p, native.Id) && GameTree.Query(p, native.Id)?.Unlocked == true,
+            $"round trip: the game's input handler unlocked {native.Name} (in UnlockedSkillNodes, IsUnlocked true): {InputState(p)}");
+        ok = GameTree.GameRequest(p, 2);
+        Check(ok, "round trip: the reset request is taken");
+        await Steps(3);
+        Check(!InSave(p, native.Id) && GameTree.Query(p, native.Id)?.Unlocked == false,
+            $"round trip: the game's reset cleared it (nothing spent: free): {InputState(p)}");
+        ok = GameTree.GameRequest(p, 0, native.Id);
+        await Steps(3);
+        Check(ok && InSave(p, native.Id) && GameTree.Query(p, native.Id)?.Unlocked == true,
+            $"round trip: unlocked again after the reset: {InputState(p)}");
+        GameTree.GameRequest(p, 2);
+        await Steps(3);
+        Check(!InSave(p, native.Id), $"round trip: reset again for the next checks: {InputState(p)}");
     }
 
     private async Task TestShadowGamePath(EntityId p)
