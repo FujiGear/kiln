@@ -72,8 +72,8 @@ public:
     size_t holding() const { return holds_.size(); }
     // since 0.2.0-dev.32.3: the flags hold takes on this build (kHoldFlags, without kKeepHomeFlags when routines.keep_home
     // is off), and the keep-home tails left by released holds
-    void set_hold_flags(uint32_t flags) { hold_flags_ = flags & kHoldFlags; }
-    uint32_t hold_flags_taken() const { return hold_flags_; }
+    void set_hold_flags(uint32_t flags) { hold_flags_.store(flags & kHoldFlags, std::memory_order_relaxed); }
+    uint32_t hold_flags_taken() const { return hold_flags_.load(std::memory_order_relaxed); }
     bool tailing(uint32_t npc_id) const { return tails_.count(npc_id) != 0; }
     size_t tails() const { return tails_.size(); }
 
@@ -149,7 +149,7 @@ private:
         std::unique_ptr<Runtime> runtime;
     };
     std::map<uint32_t, Tail> tails_;
-    uint32_t hold_flags_ = kHoldFlags;
+    std::atomic<uint32_t> hold_flags_{kHoldFlags};  // queried on any thread; a context mismatch lowers it in Post
     // runtimes of released holds that a published list may still name (freed two Pres later)
     std::vector<std::unique_ptr<Runtime>> retired_holds_, retired_holds_older_;
 

@@ -119,7 +119,7 @@ void Book::revoke_owner(KilnOwner owner) {
 }
 
 KilnResult Book::hold(KilnOwner owner, uint32_t npc_id, uint32_t flags) {
-    if (!owner || !npc_id || (flags & ~hold_flags_)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !npc_id || (flags & ~hold_flags_taken())) return KILN_ERR_INVALID_ARGUMENT;
     // since 0.2.0-dev.32.3: a passive hold decides nothing and only keeps the home
     if ((flags & KILN_ROUTINES_HOLD_PASSIVE) && flags != (KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME))
         return KILN_ERR_INVALID_ARGUMENT;

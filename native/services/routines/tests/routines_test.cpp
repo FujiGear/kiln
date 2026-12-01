@@ -842,9 +842,33 @@ void test_event_overflow_keeps_the_newest() {
     CHECK(rt.state == TaskState::Started && rt.invocation == 12);
 }
 
+// hold_flags() is an any-thread query; Post can lower KEEP_HOME/PASSIVE after a context mismatch.
+void test_hold_flags_threads() {
+    Engine e;
+    Book book(e);
+    std::atomic<bool> go{false};
+    bool valid = true;
+    std::thread reader([&] {
+        while (!go.load(std::memory_order_acquire)) {}
+        for (int i = 0; i < 100000; ++i) {
+            const uint32_t flags = book.hold_flags_taken();
+            if (flags != kHoldFlags && flags != (kHoldFlags & ~kKeepHomeFlags)) valid = false;
+        }
+    });
+    std::thread writer([&] {
+        go.store(true, std::memory_order_release);
+        for (int i = 0; i < 100000; ++i)
+            book.set_hold_flags(i % 2 ? kHoldFlags : kHoldFlags & ~kKeepHomeFlags);
+    });
+    reader.join();
+    writer.join();
+    CHECK(valid);
+}
+
 // Each villager on its own thread, many steps; the list is published again between the steps, as Pre does.
 void test_threads() {
     constexpr int kVillagers = 8, kSteps = 300;
+    test_hold_flags_threads();
     World w;
     std::vector<std::unique_ptr<Villager>> all;
     std::vector<Runtime*> rts;
@@ -1606,6 +1630,35 @@ void test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone() {
     CHECK(rt.tail_done);
 }
 
+void test_keep_home_threads() {
+    constexpr int kVillagers = 8, kSteps = 100;
+    World w;
+    std::vector<std::unique_ptr<Villager>> villagers;
+    for (int i = 0; i < kVillagers; ++i) {
+        auto& v = *villagers.emplace_back(std::make_unique<Villager>(100 + i));
+        v.trackers(true);
+        v.set_home(3229.0f, 834.5f, 2062.4f);
+        if (i % 3 == 0) w.tail(v);
+        else w.hold(v, false, 1, KILN_ROUTINES_HOLD_KEEP_HOME | (i % 3 == 1 ? KILN_ROUTINES_HOLD_PASSIVE :
+                    KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM));
+    }
+    for (int step = 0; step < kSteps; ++step) {
+        w.pre();
+        std::vector<std::thread> jobs;
+        for (auto& v : villagers) jobs.emplace_back([&, x = v.get()] {
+            // The game's adoption write and Kiln's restore execute on the same owning worker. Different villagers'
+            // record pointers, trackers, snapshots and runtime/tail bookkeeping must stay independent.
+            t_marked = x;
+            x->state() = native::Idle;
+            x->script = &adoption_update;
+            w.engine.on_worker(x->ctx);
+        });
+        for (auto& job : jobs) job.join();  // Post is after the game's worker barrier
+        for (auto& v : villagers) CHECK(v->home_is(3229.0f, 834.5f, 2062.4f));
+    }
+    CHECK_EQ(w.engine.stats.homes_kept.load(), static_cast<uint64_t>(kVillagers) * kSteps);
+}
+
 void test_passive_keep_home_hold_decides_nothing() {
     // a Stay's hold: PASSIVE | KEEP_HOME. The game (or his routine) decides, his sleep check is the game's, his home is kept
     World w;
@@ -1688,6 +1741,7 @@ void test_state();  // state_test part, below
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "threads")) {
         test_threads();
+        test_keep_home_threads();
         std::printf("kiln.routines (threads): %d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -1730,6 +1784,7 @@ int main(int argc, char** argv) {
     test_keep_home_off_without_the_flag_the_layout_or_the_record();
     test_keep_home_tail_lets_the_game_decide_and_ends_when_left_alone();
     test_passive_keep_home_hold_decides_nothing();
+    test_keep_home_threads();
     test_counter_log();
     test_threads();
     test_state();
