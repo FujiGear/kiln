@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A mod-like library compiled against the Kiln.Game the SDK ships (the default dump, server f0d824be), using
+       Ecs.PickupItem.itemId, rarity and pickupAmount as Kiln Auto Loot 0.2.17 does. CompatAliasTests stamps it with the
+       SDK task and runs it against the Kiln.Game variants of the builds of game svn 1313305, whose alias tables
+       (sigdb/typealias) lay the old PickupItem over DynamicRuntimePickupItem. Kiln.Game is a compile reference only. -->
+  <PropertyGroup>
+    <AssemblyName>PickupMod</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../../Kiln.Game/Kiln.Game.csproj" Private="false" />
+  </ItemGroup>
+</Project>

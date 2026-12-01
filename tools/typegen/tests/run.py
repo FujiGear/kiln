@@ -565,6 +565,199 @@ def test_legacy_mode_needs_two_arguments():
     assert rc == 2 and "typegen.py" in so
 
 
+# --- per-build alias tables (tools/typegen/aliases.py, sigdb/typealias; docs/kiln/typegen.md §7) ---------------------
+# A made-up pair: the reference build (exe ...0a) has the component Drop {itemId, item, level, rarity, amount}, the tag
+# component Gone and the enum Mode {A, B, C}; the new build (exe ...0b) moved Drop's per-entity item into
+# DynamicRuntimeDrop {data: DropData}, keeps a template-only Drop of 20 bytes, removed Gone and inserted Mode.New at 1.
+
+REF_SHA, NEW_SHA = "0" * 63 + "a", "0" * 63 + "b"
+
+
+def _t(qn, kind, size, align, **kw):
+    t = {"name": typegen.qname_tail(qn), "qualifiedName": qn, "hash": f"0x{typegen.fnv1a32(qn):08X}", "kind": kind,
+         "size": size, "align": align}
+    t.update(kw)
+    return t
+
+
+def _prims():
+    return [_t("keen::uint8", 2, 1, 1), _t("keen::uint16", 4, 2, 2), _t("keen::uint32", 6, 4, 4),
+            _t("keen::Guid", 29, 16, 4), _t("keen::HashKey32", 18, 4, 4, fields=[{"name": "value", "offset": 0, "type": "keen::uint32"}]),
+            _t("keen::ItemKey", 17, 4, 4, inner="keen::HashKey32"), _t("keen::ecs::Component", 18, 1, 1, fields=[]),
+            _t("keen::Rarity", 12, 1, 1, inner="keen::uint8", values=[{"name": "Common", "value": 0}, {"name": "Rare", "value": 1}])]
+
+
+def alias_dumps():
+    ref = {"schema": 2, "side": "server", "exe_sha256": REF_SHA, "events": [],
+           "components": ["keen::ecs::Component", "keen::ecs::Drop", "keen::ecs::Gone"],
+           "types": _prims() + [
+               _t("keen::Mode", 12, 1, 1, inner="keen::uint8", values=[{"name": "A", "value": 0}, {"name": "B", "value": 1}, {"name": "C", "value": 2}]),
+               _t("keen::ecs::Gone", 18, 1, 1, inner="keen::ecs::Component", fields=[]),
+               _t("keen::ecs::Holder", 18, 4, 4, fields=[{"name": "mode", "offset": 0, "type": "keen::Mode"}]),
+               _t("keen::ecs::Drop", 18, 28, 4, inner="keen::ecs::Component", fields=[
+                   {"name": "itemId", "offset": 0, "type": "keen::ItemKey"}, {"name": "item", "offset": 4, "type": "keen::Guid"},
+                   {"name": "level", "offset": 20, "type": "keen::uint32"}, {"name": "rarity", "offset": 24, "type": "keen::Rarity"},
+                   {"name": "amount", "offset": 26, "type": "keen::uint16"}])]}
+    new = {"schema": 2, "side": "server", "exe_sha256": NEW_SHA, "events": [],
+           "components": ["keen::ecs::Component", "keen::ecs::Drop", "keen::ecs::RuntimeDrop"],
+           "types": _prims() + [
+               _t("keen::Mode", 12, 1, 1, inner="keen::uint8", values=[{"name": "A", "value": 0}, {"name": "New", "value": 1}, {"name": "B", "value": 2}, {"name": "C", "value": 3}]),
+               _t("keen::ecs::Holder", 18, 4, 4, fields=[{"name": "mode", "offset": 0, "type": "keen::Mode"}]),
+               _t("keen::ecs::Drop", 18, 20, 4, inner="keen::ecs::Component", fields=[
+                   {"name": "item", "offset": 0, "type": "keen::Guid"}, {"name": "level", "offset": 16, "type": "keen::uint8"},
+                   {"name": "rarity", "offset": 17, "type": "keen::Rarity"}, {"name": "amount", "offset": 18, "type": "keen::uint16"}]),
+               _t("keen::ecs::DropData", 18, 8, 4, fields=[
+                   {"name": "itemId", "offset": 0, "type": "keen::ItemKey"}, {"name": "level", "offset": 4, "type": "keen::uint8"},
+                   {"name": "rarity", "offset": 5, "type": "keen::Rarity"}, {"name": "amount", "offset": 6, "type": "keen::uint16"}]),
+               _t("keen::ecs::RuntimeDrop", 18, 8, 4, inner="keen::ecs::Component", fields=[{"name": "data", "offset": 0, "type": "keen::ecs::DropData"}])]}
+    for d in (ref, new):
+        d["types"].sort(key=lambda t: t["qualifiedName"])
+    return ref, new
+
+
+def alias_table():
+    return {"schema": 1, "side": "server", "exe_sha256": NEW_SHA, "from": REF_SHA,
+            "storage": [_t("keen::ecs::DynamicRuntimeDrop", 18, 8, 4, fields=[{"name": "data", "offset": 0, "type": "keen::ecs::DropData"}])],
+            "types": {
+                "keen::ecs::Drop": {"as": "keen::ecs::DynamicRuntimeDrop", "why": "the per-entity item moved to DynamicRuntimeDrop.data",
+                                    "fields": {"itemId": "data.itemId", "rarity": "data.rarity", "amount": "data.amount"},
+                                    "refused": {"item": "template data on this build", "level": "one byte now (data.level)"}},
+                "keen::ecs::Gone": {"refused": "removed by the game; nothing replaces it"},
+                "keen::Mode": {"refused": {"*": "renumbered: New was inserted at 1"}}}}
+
+
+def alias_models(table=None, name="aliases"):
+    """(build model, reference model, path of the table) for the made-up pair, the table written into WORK."""
+    import aliases
+    ref, new = alias_dumps()
+    rp, np_ = write_dump(name + "-ref", ref), write_dump(name + "-new", new)
+    rm, m = typegen.Model(typegen.load_dump(rp), "Ecs"), typegen.Model(typegen.load_dump(np_), "Ecs")
+    p = os.path.join(WORK, name + "-table.json")
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(alias_table() if table is None else table, f, indent=1)
+    return m, rm, p, aliases
+
+
+def test_aliases_the_made_up_table_passes_and_covers_the_inventory():
+    m, rm, p, aliases = alias_models()
+    a = aliases.load(p, m, rm)
+    rows = aliases.inventory(rm, m)
+    kinds = sorted({r[0] for r in rows})
+    assert kinds == ["member-gone", "member-retyped", "type-gone", "value-changed"], rows
+    assert aliases.coverage(a) == [], aliases.coverage(a)
+    assert a.entries["keen::ecs::Drop"].fields == {"itemId": ("data.itemId", 0, "keen::ItemKey"),
+                                                  "rarity": ("data.rarity", 5, "keen::Rarity"),
+                                                  "amount": ("data.amount", 6, "keen::uint16")}
+
+
+def alias_refused(name, mutate, needle):
+    import aliases
+    t = alias_table()
+    mutate(t)
+    m, rm, p, _ = alias_models(t, "aliases-" + name)
+    try:
+        aliases.load(p, m, rm)
+    except typegen.GenError as e:
+        assert needle in str(e), f"{name}: {e}"
+        return
+    raise AssertionError(f"{name}: the table was accepted")
+
+
+def test_aliases_refuse_a_path_a_kind_or_a_storage_that_does_not_hold():
+    alias_refused("path", lambda t: t["types"]["keen::ecs::Drop"]["fields"].update(itemId="data.nope"), "has no field nope")
+    def level(t):
+        e = t["types"]["keen::ecs::Drop"]
+        e["refused"].pop("level")
+        e["fields"]["level"] = "data.level"
+    alias_refused("kind", level, "not the same kind and bytes")
+    alias_refused("account", lambda t: t["types"]["keen::ecs::Drop"]["refused"].pop("item"), "neither aliased nor refused")
+    alias_refused("hash", lambda t: t["storage"][0].update(hash="0x00000001"), "is not FNV-1a-32")
+    alias_refused("exe", lambda t: t.update(exe_sha256="0" * 63 + "c"), "is the table of server")
+    alias_refused("member", lambda t: t["types"]["keen::ecs::Gone"].update(refused={"nope": "x"}), "has no field, method or value nope")
+    alias_refused("tab", lambda t: t["types"]["keen::ecs::Gone"].update(refused="two\tparts"), "one non-empty line")
+    alias_refused("key", lambda t: t["types"]["keen::ecs::Gone"].update(note="x"), "key outside an entry")
+    alias_refused("storage-in-dump", lambda t: t["storage"][0].update(qualifiedName="keen::ecs::RuntimeDrop", name="RuntimeDrop",
+                  hash=f"0x{typegen.fnv1a32('keen::ecs::RuntimeDrop'):08X}"), "is in the dump already")
+
+
+def test_aliases_coverage_names_what_the_table_leaves_out():
+    import aliases
+    t = alias_table()
+    del t["types"]["keen::ecs::Gone"]
+    m, rm, p, _ = alias_models(t, "aliases-gap")
+    gaps = aliases.coverage(aliases.load(p, m, rm))
+    assert [(k, q) for k, q, _, _ in gaps] == [("type-gone", "keen::ecs::Gone")], gaps
+
+
+def test_aliases_draft_refuses_every_row_and_keeps_a_reviewed_entry():
+    import aliases
+    m, rm, p, _ = alias_models(None, "aliases-draft")
+    d = aliases.draft(rm, m, keep=p)
+    assert d["types"]["keen::ecs::Drop"]["fields"]["itemId"] == "data.itemId"
+    assert d["types"]["keen::ecs::Gone"]["refused"] == "removed by the game; nothing replaces it"
+    fresh = aliases.draft(rm, m)
+    assert fresh["types"]["keen::ecs::Gone"]["refused"].startswith(aliases.DRAFT)
+    assert fresh["types"]["keen::Mode"]["refused"]["B"].startswith(aliases.DRAFT)
+
+
+def test_generate_with_an_alias_table_emits_the_old_struct_over_the_storage():
+    import aliases
+    m, rm, p, _ = alias_models(None, "aliases-gen")
+    m.aliases = aliases.load(p, m, rm)
+    types_cs, _, table, types = m.emit()
+    rows = [l.split("\t") for l in table.split("\n")[2:] if l]
+    drop = next(r for r in rows if r[0] == "S" and r[1] == "Kiln.Ecs+Drop")
+    assert drop[3:] == ["keen::ecs::DynamicRuntimeDrop", "8", "component", "itemId@0:Ecs.HashKey32",
+                        "rarity@5:Ecs.Rarity", "amount@6:ushort"], drop
+    assert drop[2] != f"{rm.layout('keen::ecs::Drop'):016x}"
+    refusals = sorted((r[1], r[2], r[3]) for r in rows if r[0] == "R")
+    assert refusals == [("Kiln.Ecs+Drop", "item", "template data on this build"),
+                        ("Kiln.Ecs+Drop", "level", "one byte now (data.level)"),
+                        ("Kiln.Ecs+Gone", "-", "removed by the game; nothing replaces it"),
+                        ("Kiln.Ecs+Mode", "*", "renumbered: New was inserted at 1")], refusals
+    header = table.split("\n")[1].split("\t")
+    assert f"types={sum(1 for r in rows if r[0] != 'R')}" in header and "refusals=4" in header and f"aliases={REF_SHA}" in header
+    assert 'public static readonly string Name = "DynamicRuntimeDrop";' in types_cs
+    assert "public partial struct Drop : IGameComponent<Drop>" in types_cs
+    assert "[FieldOffset(5)] public Ecs.Rarity rarity;" in types_cs
+    assert "public byte level;" not in types_cs.split("partial struct Drop ")[1].split("    }\n")[0]
+    assert "keen::ecs::DynamicRuntimeDrop\t18\t8\t" in types, "the storage type is in Kiln.Game.types for the first-use check"
+    # the build's own 20-byte Drop is gone from the C# (its name is the old shape's now), the rest is there
+    assert types_cs.count("partial struct Drop ") == 1 and "partial struct RuntimeDrop " in types_cs
+
+
+def test_generate_without_a_table_does_not_change_its_output():
+    m, rm, p, _ = alias_models(None, "aliases-none")
+    a = m.emit()
+    m2 = typegen.Model(typegen.load_dump(os.path.join(WORK, "aliases-none-new.json")), "Ecs")
+    assert m2.emit() == a and "\nR\t" not in a[2]
+
+
+def test_aliases_the_committed_tables_pass_the_strict_check():
+    import aliases
+    tables = aliases.committed()
+    names = {os.path.basename(os.path.dirname(t)) + "/" + os.path.basename(t)[:8] for t in tables}
+    # every verified build whose layouts differ from the SDK's reference dump has one (server 27054986, clients
+    # 27054636 and 27063612)
+    assert {"server/d6037fd6", "client/9dc2f50d", "client/20f1d447"} <= names, names
+    probs = [p for t in tables for p in aliases.check_file(t, strict=True)]
+    assert probs == [], "\n".join(probs)
+
+
+def test_generate_auto_applies_the_committed_table_of_27054986():
+    out = work("aliases-27054986")
+    dump = os.path.join(ROOT, "sigdb", "types", "server", "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605.json")
+    rc, so, se = run("generate", "--dump", dump, "--out", out, "--no-legacy", "--aliases", "auto")
+    assert rc == 0, se
+    table = open(os.path.join(out, "Kiln.Game.layouts"), encoding="utf-8").read()
+    line = next(l for l in table.split("\n") if l.startswith("S\tKiln.Ecs+PickupItem\t")).split("\t")
+    assert line[3:] == ["keen::ecs::DynamicRuntimePickupItem", "8", "component", "itemId@0:Ecs.HashKey32",
+                        "rarity@5:Ecs.ItemRarity", "pickupAmount@6:ushort"], line
+    for member in ("item", "level"):
+        assert any(l.startswith(f"R\tKiln.Ecs+PickupItem\t{member}\t") for l in table.split("\n")), member
+    assert "aliases" in so, so
+
+
 # --- verified-build inventory failures must not publish a partial set of variants ------------------------------------
 
 def build_game_case(name, corrupt=None, verified=True):

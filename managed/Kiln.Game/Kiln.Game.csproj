@@ -13,7 +13,9 @@
        name: the variant gets intermediate and output folders of its own, so several dumps build side by side),
        KilnLocalGameTypes (a file that replaces the legacy part), KilnGamePrograms (the program catalog of the typed
        program views Kiln.Ecs.Programs.*, for Kiln.Systems' Systems.Wrap<T>; default "auto": the committed catalog of the
-       dump's exe, sigdb/programs/<side>/<sha256>.json, and no views when there is none; tests pass a made-up one). -->
+       dump's exe, sigdb/programs/<side>/<sha256>.json, and no views when there is none; tests pass a made-up one),
+       KilnGameAliases (the build's alias table, docs/kiln/typegen.md §7; default "auto": the committed table of the dump's
+       exe, sigdb/typealias/<side>/<sha256>.json, and none when there is none, as for the default dump itself; "none"). -->
   <PropertyGroup>
     <RootNamespace>Kiln.GameTypes</RootNamespace>
     <AssemblyName>Kiln.Game</AssemblyName>
@@ -25,6 +27,7 @@
     <KilnGameDump Condition="'$(KilnGameDump)' == ''">$(MSBuildThisFileDirectory)../../sigdb/types/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json</KilnGameDump>
     <KilnPython Condition="'$(KilnPython)' == ''">python3</KilnPython>
     <KilnGamePrograms Condition="'$(KilnGamePrograms)' == ''">auto</KilnGamePrograms>
+    <KilnGameAliases Condition="'$(KilnGameAliases)' == ''">auto</KilnGameAliases>
     <!-- The generator's root class (its root option). Ecs.cs and the tests name it too (docs/kiln/typegen.md §3). -->
     <KilnGameRoot>Ecs</KilnGameRoot>
     <_KilnTypegen>$(MSBuildThisFileDirectory)../../tools/typegen/typegen.py</_KilnTypegen>
@@ -41,17 +44,21 @@
     <!-- Alias api as well: the class Kiln.GameTypes in Kiln.Api can only be named as api::Kiln.GameTypes here, where the
          legacy namespace Kiln.GameTypes hides it (EcsLayoutCheck.cs). -->
     <ProjectReference Include="../Kiln.Api/Kiln.Api.csproj" Private="false" Aliases="global,api"
-                      GlobalPropertiesToRemove="KilnGameDump;KilnGameVariant;KilnPython;KilnLocalGameTypes;KilnGamePrograms" />
+                      GlobalPropertiesToRemove="KilnGameDump;KilnGameVariant;KilnPython;KilnLocalGameTypes;KilnGamePrograms;KilnGameAliases" />
     <ProjectReference Include="../services/Kiln.World/Kiln.World.csproj" Private="false"
-                      GlobalPropertiesToRemove="KilnGameDump;KilnGameVariant;KilnPython;KilnLocalGameTypes;KilnGamePrograms" />
+                      GlobalPropertiesToRemove="KilnGameDump;KilnGameVariant;KilnPython;KilnLocalGameTypes;KilnGamePrograms;KilnGameAliases" />
     <!-- the typed program views (Ecs.Programs.*) are Kiln.Systems' IGameProgram<T> over its EntityView -->
     <ProjectReference Include="../services/Kiln.Systems/Kiln.Systems.csproj" Private="false"
-                      GlobalPropertiesToRemove="KilnGameDump;KilnGameVariant;KilnPython;KilnLocalGameTypes;KilnGamePrograms" />
+                      GlobalPropertiesToRemove="KilnGameDump;KilnGameVariant;KilnPython;KilnLocalGameTypes;KilnGamePrograms;KilnGameAliases" />
     <InternalsVisibleTo Include="Kiln.Game.Tests" />
     <_KilnGenInput Include="$(KilnGameDump);$(_KilnTypegen);$(MSBuildProjectFullPath)" />
     <_KilnGenInput Include="$(KilnGamePrograms)" Condition="'$(KilnGamePrograms)' != 'auto'" />
     <!-- auto: every committed catalog (the dump's own is among them; a new one rebuilds) and the catalog code -->
     <_KilnGenInput Include="$(MSBuildThisFileDirectory)../../sigdb/programs/**/*.json;$(MSBuildThisFileDirectory)../../tools/typegen/catalog.py" Condition="'$(KilnGamePrograms)' == 'auto'" />
+    <!-- the alias tables, the reference dumps they name and their code (a new or changed table rebuilds) -->
+    <_KilnGenInput Include="$(MSBuildThisFileDirectory)../../tools/typegen/aliases.py" />
+    <_KilnGenInput Include="$(KilnGameAliases)" Condition="'$(KilnGameAliases)' != 'auto' and '$(KilnGameAliases)' != 'none'" />
+    <_KilnGenInput Include="$(MSBuildThisFileDirectory)../../sigdb/typealias/**/*.json;$(MSBuildThisFileDirectory)../../sigdb/types/**/*.json" Condition="'$(KilnGameAliases)' == 'auto'" />
   </ItemGroup>
 
   <Target Name="_KilnGameTypesPaths">
@@ -82,13 +89,13 @@
     </Exec>
     <Error Condition="'$(_KilnPythonExit)' != '0'"
            Text="Kiln.Game needs python3 (3.8 or newer) to generate its game types, and '$(KilnPython)' did not run it: install python3 or pass -p:KilnPython=&lt;interpreter&gt;." />
-    <Exec Command="&quot;$(KilnPython)&quot; &quot;$(_KilnTypegen)&quot; generate --dump &quot;$(KilnGameDump)&quot; --out &quot;$(_KilnGenDir)&quot; --root $(KilnGameRoot) $(_KilnGenArgs)"
+    <Exec Command="&quot;$(KilnPython)&quot; &quot;$(_KilnTypegen)&quot; generate --dump &quot;$(KilnGameDump)&quot; --out &quot;$(_KilnGenDir)&quot; --root $(KilnGameRoot) $(_KilnGenArgs) --aliases &quot;$(KilnGameAliases)&quot;"
           IgnoreExitCode="true" EchoOff="true" CustomErrorRegularExpression="^typegen: error:"
           IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="high">
       <Output TaskParameter="ExitCode" PropertyName="_KilnGenExit" />
     </Exec>
     <Error Condition="'$(_KilnGenExit)' != '0'" Text="Kiln.Game: tools/typegen/typegen.py failed on '$(KilnGameDump)' (exit $(_KilnGenExit))." />
-    <Exec Command="&quot;$(KilnPython)&quot; &quot;$(_KilnTypegen)&quot; programs --catalog &quot;$(KilnGamePrograms)&quot; --dump &quot;$(KilnGameDump)&quot; --out &quot;$(_KilnGenDir)&quot; --root $(KilnGameRoot)"
+    <Exec Command="&quot;$(KilnPython)&quot; &quot;$(_KilnTypegen)&quot; programs --catalog &quot;$(KilnGamePrograms)&quot; --dump &quot;$(KilnGameDump)&quot; --out &quot;$(_KilnGenDir)&quot; --root $(KilnGameRoot) --aliases &quot;$(KilnGameAliases)&quot;"
           IgnoreExitCode="true" EchoOff="true" CustomErrorRegularExpression="^typegen: error:"
           IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="high">
       <Output TaskParameter="ExitCode" PropertyName="_KilnProgExit" />

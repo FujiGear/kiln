@@ -266,4 +266,66 @@ public class GameLayoutStampsTests
             """), out reason));
         Assert.StartsWith("Lanterns.dll: Kiln.Ecs+NetworkHealth.health changed from int to uint", reason, StringComparison.Ordinal);
     }
+
+    // --- the refusal lines of a build's alias table (docs/kiln/typegen.md §7) -----------------------------------------
+    // A variant whose build moved Drop's per-entity item into DynamicRuntimeDrop: the old struct over the new component,
+    // and the table's reasons for what has no equivalent (a field, a whole type, every renumbered value of an enum).
+    const string AliasTable =
+        "// kiln-typegen: generated at build time from a game layout dump. Never commit this file.\n" +
+        "kiln.game.layouts\t1\tside=server\texe_sha256=00000000000000000000000000000000000000000000000000000000000000bb\troot=Ecs\ttypes=2" +
+        "\taliases=00000000000000000000000000000000000000000000000000000000000000aa\trefusals=4\tset=3333333333333333\n" +
+        "S\tKiln.Ecs+Drop\t00000000000000f1\tkeen::ecs::DynamicRuntimeDrop\t8\tcomponent\titemId@0:Ecs.HashKey32\trarity@5:Ecs.Rarity\tamount@6:ushort\n" +
+        "R\tKiln.Ecs+Drop\titem\ttemplate data on this build: use Drop.itemId\n" +
+        "R\tKiln.Ecs+Drop\tlevel\tone byte now (data.level)\n" +
+        "R\tKiln.Ecs+Gone\t-\tremoved by the game; nothing replaces it\n" +
+        "E\tKiln.Ecs+Mode\t00000000000000f2\tkeen::Mode\t1\tbyte\tA=0\tNew=1\tB=2\tC=3\n" +
+        "R\tKiln.Ecs+Mode\t*\trenumbered: New was inserted at 1\n";
+
+    static bool AliasCheck(string types, out string? reason) => GameLayoutStamps.Check(Stamp(types), AliasTable, out reason);
+
+    [Fact]
+    public void An_aliased_struct_passes_with_the_fields_it_maps()
+    {
+        Assert.True(AliasCheck("""
+            "Kiln.Ecs+Drop": { "layout": "00000000000000a9", "role": "component", "attribute": null,
+                               "fields": { "itemId": "Ecs.HashKey32", "rarity": "Ecs.Rarity", "amount": "ushort" } }
+            """, out var reason), reason);
+    }
+
+    [Fact]
+    public void A_member_the_alias_table_refuses_is_refused_with_its_reason()
+    {
+        Assert.False(AliasCheck("""
+            "Kiln.Ecs+Drop": { "layout": "00000000000000a9", "fields": { "itemId": "Ecs.HashKey32", "item": "Ecs.GameGuid" } }
+            """, out var reason));
+        Assert.Equal("Lanterns.dll: Kiln.Ecs+Drop.item (Ecs.GameGuid) is gone in this Kiln.Game (server 00000000): template data on " +
+                     "this build: use Drop.itemId", reason);
+        Assert.False(AliasCheck("""
+            "Kiln.Ecs+Gone": { "layout": "00000000000000a8", "fields": {} }
+            """, out reason));
+        Assert.Equal("Lanterns.dll: Kiln.Ecs+Gone is not in this Kiln.Game (server 00000000): removed by the game; nothing replaces it", reason);
+        Assert.False(AliasCheck("""
+            "Kiln.Ecs+Mode": { "layout": "00000000000000a7", "values": { "A": 0, "B": 1, "C": 2 } }
+            """, out reason));
+        Assert.Equal("Lanterns.dll: Kiln.Ecs+Mode.B changed from 1 to 2 in this Kiln.Game (server 00000000): renumbered: New was " +
+                     "inserted at 1", reason);
+        Assert.False(AliasCheck("""
+            "Kiln.Ecs+Mode": { "layout": "00000000000000a7", "values": { "Z": 9 } }
+            """, out reason));
+        Assert.Equal("Lanterns.dll: Kiln.Ecs+Mode.Z (= 9) is gone in this Kiln.Game (server 00000000): renumbered: New was inserted at 1", reason);
+        // a member the table does not name keeps the plain reason
+        Assert.False(AliasCheck("""
+            "Kiln.Ecs+Drop": { "layout": "00000000000000a9", "fields": { "flicker": "uint" } }
+            """, out reason));
+        Assert.Equal("Lanterns.dll: Kiln.Ecs+Drop.flicker (uint) is gone in this Kiln.Game (server 00000000)", reason);
+    }
+
+    [Fact]
+    public void A_refusal_line_that_is_not_four_columns_makes_the_table_unreadable()
+    {
+        Assert.False(GameLayoutStamps.Check(Stamp("""
+            "Kiln.Ecs+Drop": { "layout": "00000000000000a9", "fields": {} }
+            """), AliasTable + "R\tKiln.Ecs+Drop\tonly-three\n", out var reason));
+        Assert.Equal("Lanterns.dll: this Kiln.Game's layout table is unreadable: bad line: R\tKiln.Ecs+Drop\tonly-three", reason);
+    }
 }

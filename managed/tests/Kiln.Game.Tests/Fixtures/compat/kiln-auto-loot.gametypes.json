@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "assembly": "KilnAutoLoot.dll",
+  "mvid": "39e3baaf-1594-47e7-8439-6acaf3c64130",
+  "layoutSet": "d95d13bee4e2d784",
+  "types": {
+    "Kiln.Ecs+DisableColliderModeChanges": {
+      "layout": "f216224411d60782",
+      "role": "component",
+      "attribute": null,
+      "fields": {}
+    },
+    "Kiln.Ecs+EntityId": {
+      "layout": "8e512d2d7b296a53",
+      "role": "struct",
+      "attribute": null,
+      "fields": {
+        "id": "uint"
+      }
+    },
+    "Kiln.Ecs+HashKey32": {
+      "layout": "f24f4ce566418098",
+      "role": "struct",
+      "attribute": null,
+      "fields": {
+        "op_Implicit": "uint"
+      }
+    },
+    "Kiln.Ecs+InteractionOfferRuntime": {
+      "layout": "9075845aca54fe50",
+      "role": "component",
+      "attribute": null,
+      "fields": {
+        "isDisabled": "bool",
+        "offerId": "uint"
+      }
+    },
+    "Kiln.Ecs+Inventory": {
+      "layout": "f8ab9b3a8ee91b2a",
+      "role": "component",
+      "attribute": null,
+      "fields": {}
+    },
+    "Kiln.Ecs+ItemRarity": {
+      "layout": "5b40917758a9963a",
+      "values": {
+        "Common": 0,
+        "Uncommon": 1,
+        "Rare": 2,
+        "Epic": 3,
+        "Legendary": 4
+      }
+    },
+    "Kiln.Ecs+PickupItem": {
+      "layout": "2f4ac9a303adcfce",
+      "role": "component",
+      "attribute": null,
+      "fields": {
+        "itemId": "Ecs.HashKey32",
+        "pickupAmount": "ushort",
+        "rarity": "Ecs.ItemRarity"
+      }
+    },
+    "Kiln.Ecs+SlotSelection": {
+      "layout": "4487e0f747ba17dc",
+      "role": "component",
+      "attribute": null,
+      "fields": {
+        "actionbarEntityIds": "Ecs.StaticArray2<Ecs.EntityId>"
+      }
+    }
+  }
+}

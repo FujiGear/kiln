@@ -13,7 +13,10 @@ whole component and event closure (nested in one static class, `Kiln.Ecs` by def
 dump, and the layout table that Kiln.Game embeds. Kiln.Game.csproj runs it at build time (docs/kiln/typegen.md §3):
 
     python3 tools/typegen/typegen.py generate --dump sigdb/types/server/<sha>.json --out <dir> [--root Ecs]
-                                              [--legacy-obsolete | --no-legacy]
+                                              [--legacy-obsolete | --no-legacy] [--aliases auto|<table>|none]
+
+--aliases applies the build's alias table (tools/typegen/aliases.py, sigdb/typealias/<side>/<sha>.json; §7 of the doc):
+the old shape of a type the build moved, over the component that holds its data now, and refusal lines with reasons.
 
 Programs mode: typed views of the game's ECS programs (Kiln.Ecs.Programs.*, for Kiln.Systems' Systems.Wrap<T>) from
 the program catalog of the dump's exe (sigdb/programs/<side>/<sha>.json, tools/typegen/catalog.py; 'auto' finds it,
@@ -367,6 +370,7 @@ class Model:
         self.wrappers = 0
         self.attributes = 0
         self.flattened = 0
+        self.aliases = None   # tools/typegen/aliases.py: the build's alias table, applied by emit() (docs/kiln/typegen.md §7)
         for q in sorted(self.components):
             t = self.by[q]
             if fnv1a32("keen::ecs::" + t["name"]) != int(t["hash"], 16):
@@ -586,9 +590,15 @@ class Model:
     def emit(self):
         r = self.root
         body, table = [], []
-        order = sorted((t for t in self.d["types"] if t["qualifiedName"] in self.names),
-                       key=lambda t: self.names[t["qualifiedName"]])
-        for t in order:
+        replaced = self.aliases.replaced() if self.aliases else set()
+        compat = {e.cs: e for e in self.aliases.entries.values() if e.storage} if self.aliases else {}
+        order = sorted([(self.names[t["qualifiedName"]], t) for t in self.d["types"]
+                        if t["qualifiedName"] in self.names and self.names[t["qualifiedName"]] not in replaced]
+                       + [(cs, None) for cs in compat], key=lambda x: x[0])
+        for cs, t in order:
+            if t is None:
+                body.append(self._emit_compat(compat[cs], table))
+                continue
             k = t["kind"]
             if k == K_STRUCT:
                 body.append(self._emit_struct(t, table))
@@ -596,6 +606,13 @@ class Model:
                 body.append(self._emit_enum(t, table))
             else:
                 body.append(self._emit_mask(t, table))
+        refusals = []
+        if self.aliases:
+            for e in self.aliases.entries.values():
+                if e.refused_type is not None:
+                    refusals.append("\t".join(["R", f"Kiln.{r}+{e.cs}", "-", e.refused_type]))
+                for member, why in sorted(e.refused.items()):
+                    refusals.append("\t".join(["R", f"Kiln.{r}+{e.cs}", member, why]))
         arrays = []
         for n in sorted(self.arrays):
             arrays.append(
@@ -621,16 +638,21 @@ class Model:
                 f"{{\n")
         types_cs = head + "\n".join(body) + "}\n"
         arrays_cs = head + "\n".join(arrays) + "}\n"
-        table.sort(key=lambda line: line.split("\t", 2)[1])
+        ntypes = len(table)
+        # a refusal line (R) follows its type's line: sorted by the C# name, then types before refusals, then member
+        table += refusals
+        table.sort(key=lambda line: (line.split("\t", 2)[1], line[0] == "R", line.split("\t", 3)[2] if line[0] == "R" else ""))
         tbody = "".join(line + "\n" for line in table)
+        extra = (f"\taliases={self.aliases.ref.d['exe_sha256']}\trefusals={len(refusals)}" if self.aliases else "")
         header = (f"kiln.game.layouts\t1\tside={self.d['side']}\texe_sha256={self.d['exe_sha256']}\troot={r}"
-                  f"\ttypes={len(table)}\tset={fnv1a64(tbody):016x}\n")
+                  f"\ttypes={ntypes}{extra}\tset={fnv1a64(tbody):016x}\n")
         return types_cs, arrays_cs, MARKER + "\n" + header + tbody, self.types_text()
 
     def types_text(self):
         """Kiln.Game.types: every type of the dump, for the first-use check against the live type table (§4)."""
         lines = []
-        for t in sorted(self.d["types"], key=lambda t: t["qualifiedName"]):
+        storage = list(self.aliases.storage.values()) if self.aliases else []
+        for t in sorted(self.d["types"] + storage, key=lambda t: t["qualifiedName"]):
             parts = [t["qualifiedName"], str(t["kind"]), str(t["size"]), t["hash"], t.get("inner", "-")]
             if t["kind"] == K_STRUCT:
                 parts += [f"{f['name']}@{f['offset']}:{f['type']}" for f in t["fields"]]
@@ -743,6 +765,56 @@ class Model:
                 + "".join(fields) + wrapper + attr +
                 f"    }}\n")
 
+    def _emit_compat(self, e, table):
+        """The struct of an alias (docs/kiln/typegen.md §7): the reference build's type, by its C# name and with the old
+        fields a mod binds to (name and C# type as in the reference), laid over the build's component e.storage at
+        the offsets of their paths. Its static Name, Hash, QualifiedName and Size are the storage component's, so the
+        typed reads and writes and the first-use check go to the component the build keeps that data in."""
+        r, a = self.root, self.aliases
+        ref = a.ref
+        rt, st = ref.by[e.qn], a.type(e.storage)
+        cs = e.cs
+        role = ref.role(e.qn)
+        iface = {"component": "IGameComponent", "event": "IGameEvent"}.get(role, "IGameStruct")
+        fields, members = [], []
+        for f, _ in ref.flat[e.qn]:
+            if f["name"] not in e.fields:
+                continue
+            path, off, leaf = e.fields[f["name"]]
+            ft, _ = self.field_type(leaf)
+            fields.append(f"        /// <summary><c>{f['name']}</c>: <c>{esc(f['type'])}</c> as in the reference build, here "
+                          f"<c>{esc(e.storage)}</c>.<c>{path}</c>.</summary>\n"
+                          f"        [FieldOffset({off})] public {ft} {cs_id(f['name'])};\n")
+            members.append(f"{f['name']}@{off}:{ft}")
+        lay = a.compat_layout(e)
+        refused = sorted({f["name"] for f, _ in ref.flat[e.qn]} - set(e.fields))
+        table.append("\t".join(["S", f"Kiln.{r}+{cs}", f"{lay:016x}", e.storage, str(st["size"]), role] + members))
+        what = {"component": "an ECS component", "event": "an ECS event", "struct": "a game struct"}[role]
+        gone = f" Not here (refused, see the layout table): {', '.join(refused)}." if refused else ""
+        return (f"    /// <summary><c>{esc(e.qn)}</c> ({what}) as mods built against {ref.d['side']} "
+                f"{ref.d['exe_sha256'][:8]} see it, over this build's <c>{esc(e.storage)}</c> ({st['size']} bytes): "
+                f"{esc(e.why)}.{gone} An alias of sigdb/typealias (docs/kiln/typegen.md §7).</summary>\n"
+                f"    [StructLayout(LayoutKind.Explicit, Size = {st['size']})]\n"
+                f"    public partial struct {cs} : {iface}<{cs}>\n"
+                f"    {{\n"
+                f"        /// <summary>The engine's type hash of the storage component: FNV-1a-32 of <see cref=\"QualifiedName\"/>.</summary>\n"
+                f"        public static readonly uint Hash = 0x{int(st['hash'], 16):08X}u;\n"
+                f"        /// <summary>The storage component's short name, the one kiln.world uses.</summary>\n"
+                f"        public static readonly string Name = \"{st['name']}\";\n"
+                f"        /// <summary>The storage component's qualified name.</summary>\n"
+                f"        public static readonly string QualifiedName = \"{e.storage}\";\n"
+                f"        /// <summary>The size in bytes (the storage component's).</summary>\n"
+                f"        public static readonly int Size = {st['size']};\n"
+                f"        /// <summary>The layout hash of the alias (docs/kiln/typegen.md §7).</summary>\n"
+                f"        public static readonly ulong Layout = 0x{lay:016X}ul;\n"
+                f"        static uint IGameStruct<{cs}>.Hash => Hash;\n"
+                f"        static string IGameStruct<{cs}>.Name => Name;\n"
+                f"        static string IGameStruct<{cs}>.QualifiedName => QualifiedName;\n"
+                f"        static int IGameStruct<{cs}>.Size => Size;\n"
+                f"        static ulong IGameStruct<{cs}>.Layout => Layout;\n"
+                + "".join(fields) +
+                f"    }}\n")
+
     def _emit_enum(self, t, table):
         qn, r = t["qualifiedName"], self.root
         cs = self.names[qn]
@@ -785,7 +857,16 @@ class Model:
                 f"{sum(c for k, c in kinds.items() if k >= 20)} leaves; {len(self.components)} components, "
                 f"{len(self.events)} events; {nfields} fields ({self.flattened} from bases), {self.wrappers} wrappers, "
                 f"{self.attributes} attribute views, "
-                f"{len(self.arrays)} inline-array lengths; {raw} raw buffers" + (f" ({reasons})" if raw else ""))
+                f"{len(self.arrays)} inline-array lengths; {raw} raw buffers" + (f" ({reasons})" if raw else "")
+                + (self.aliases_summary() if self.aliases else ""))
+
+    def aliases_summary(self):
+        a = self.aliases
+        n = sum(1 for e in a.entries.values() if e.storage)
+        refused = sum((1 if e.refused_type else 0) + len(e.refused) for e in a.entries.values())
+        return (f"; aliases {os.path.basename(a.path)} (from {a.ref.d['side']} {a.ref.d['exe_sha256'][:8]}): "
+                f"{n} aliased type(s) over {', '.join(sorted(set(e.storage for e in a.entries.values() if e.storage)))}, "
+                f"{refused} refusal(s)")
 
 
 def esc(s):
@@ -813,6 +894,17 @@ OUTPUTS = ("Kiln.Game.Ecs.g.cs", "Kiln.Game.Arrays.g.cs", "Kiln.Game.Legacy.g.cs
            "Kiln.Game.types")
 
 
+def apply_aliases(m, arg):
+    """Loads the alias table `arg` names ('none', 'auto' or a path) into the model (docs/kiln/typegen.md §7)."""
+    if arg in (None, "", "none"):
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import aliases  # noqa: E402  (tools/typegen/aliases.py)
+    path = aliases.find_aliases(m.d) if arg == "auto" else arg
+    if path is not None:
+        m.aliases = aliases.load(path, m)
+
+
 def generate(argv):
     import argparse
     ap = argparse.ArgumentParser(prog="typegen.py generate", description="Generate Kiln.Game from a schema-2 dump.")
@@ -822,9 +914,13 @@ def generate(argv):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--legacy-obsolete", action="store_true", help="mark the nine dev.24 types [Obsolete]")
     g.add_argument("--no-legacy", action="store_true", help="write no legacy part (it comes from elsewhere)")
+    ap.add_argument("--aliases", default="none",
+                    help="the build's alias table (sigdb/typealias/<side>/<sha>.json), 'auto' (the committed one of the "
+                         "dump's exe, none when there is none) or 'none' (default)")
     a = ap.parse_args(argv)
     try:
         m = Model(load_dump(a.dump), a.root)
+        apply_aliases(m, a.aliases)
         types_cs, arrays_cs, table, types = m.emit()
         legacy = "" if a.no_legacy else legacy_from_v2(m, a.legacy_obsolete)
     except GenError as e:
@@ -885,9 +981,11 @@ def programs(argv):
     ap.add_argument("--dump", required=True, help="the schema-2 dump the components come from")
     ap.add_argument("--out", required=True, help="the directory to write into")
     ap.add_argument("--root", default="Ecs", help="the root class of the generated types (default Ecs)")
+    ap.add_argument("--aliases", default="none", help="as for generate: a type an alias replaces gets no typed slot")
     a = ap.parse_args(argv)
     try:
         m = Model(load_dump(a.dump), a.root)
+        apply_aliases(m, a.aliases)
         path = find_catalog(m.d) if a.catalog == "auto" else a.catalog
         text, n, skipped = programs_text(m, path)
     except GenError as e:
@@ -944,6 +1042,7 @@ def programs_text(m, path):
         return head + "    }\n}\n", 0, 0
     doc, cat = load_catalog(path, m.d)
     out, idents, skipped = [], {}, 0
+    replaced = m.aliases.replaced() if m.aliases else set()
     for p in doc["programs"]:
         name, lists = p["name"], p["lists"]
         if any(k in lists for k in NO_VIEW_LISTS):
@@ -957,7 +1056,7 @@ def programs_text(m, path):
         for lst, lid, writable, optional in VIEW_LISTS:
             for i, comp in enumerate(lists.get(lst, [])):
                 qn = "keen::ecs::" + comp
-                if qn not in m.components:
+                if qn not in m.components or m.names[qn] in replaced:  # an alias's old shape has its C# name now
                     missing.append(comp)
                     continue
                 t = m.by[qn]

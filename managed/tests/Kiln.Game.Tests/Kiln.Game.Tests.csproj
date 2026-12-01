@@ -88,6 +88,8 @@
     <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" />
     <ProjectReference Include="Fixtures/stamp/StampMod/StampMod.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" KilnStampFixture="true" />
     <ProjectReference Include="Fixtures/stamp/EnumMetadata/EnumMetadata.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" KilnEnumFixture="true" />
+    <!-- compat: a mod compiled against the default Kiln.Game, run against the alias variants (CompatAliasTests) -->
+    <ProjectReference Include="Fixtures/compat/PickupMod/PickupMod.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" KilnCompatFixture="true" />
   </ItemGroup>
   <Target Name="_KilnStampFixtures" AfterTargets="Build">
     <PropertyGroup>
@@ -126,6 +128,10 @@
       <Output TaskParameter="TargetOutputs" ItemName="_KilnEnumMod" />
     </MSBuild>
     <Copy SourceFiles="@(_KilnEnumMod)" DestinationFolder="$(OutDir)stamp/EnumMetadata" SkipUnchangedFiles="true" />
+    <MSBuild Projects="@(ProjectReference)" Targets="GetTargetPath" Condition="'%(ProjectReference.KilnCompatFixture)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_KilnCompatMod" />
+    </MSBuild>
+    <Copy SourceFiles="@(_KilnCompatMod)" DestinationFolder="$(OutDir)compat/PickupMod" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

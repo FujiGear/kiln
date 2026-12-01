@@ -280,6 +280,7 @@ public sealed class KilnGameTypes : Microsoft.Build.Utilities.Task
                     header = true;
                     continue;
                 }
+                if (p[0] == "R") continue;  // a refusal line of a build's alias table (docs/kiln/typegen.md §7): no type
                 if (p.Length < 6 || p[0] is not ("S" or "E" or "F"))
                 {
                     error = "bad line: " + (line.Length > 80 ? line[..80] : line);
