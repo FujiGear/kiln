@@ -294,4 +294,16 @@ public sealed unsafe class UiBackdropTests : IDisposable
         UiBackdrop.Frame(false);
         Assert.False(KilnShell.DimsItself(legacyPage: true));   // closed: nothing
     }
+
+    [Fact]
+    public void TheShellAsksForTheBackdropWhileItShowsButNotOverTheGamesErrorPopup()
+    {
+        Assert.True(KilnShell.AsksBackdrop(MenuHost.Standalone, default, visible: false));
+        Assert.True(KilnShell.AsksBackdrop(MenuHost.GamePage, default, visible: true));
+        Assert.True(KilnShell.AsksBackdrop(MenuHost.None, default, visible: true));    // its closing motion
+        Assert.False(KilnShell.AsksBackdrop(MenuHost.None, default, visible: false));  // closed: let go
+        // the game's error popup over its main-menu page: the shell draws nothing and the player answers the game's dialog,
+        // which the blur and dim would cover
+        Assert.False(KilnShell.AsksBackdrop(MenuHost.GamePage, default(MenuPageView) with { ErrorPopup = true }, visible: true));
+    }
 }
