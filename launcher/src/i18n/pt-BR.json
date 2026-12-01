@@ -1915,6 +1915,25 @@
       "allOn": "Ativar todos ({count})",
       "shownOff": "Desativar mostrados ({count})",
       "allOff": "Desativar todos ({count})",
+      "moreActions": "Mais ações da lista",
+      "setSelOn": "Ativar ({count})",
+      "setSelOff": "Desativar ({count})",
+      "setRestore": "Restaurar",
+      "setOther": "uma mudança em massa",
+      "restoreSet": "Restaurar os mods de antes de “{action}” às {time}",
+      "restoreSetHint": {
+        "one": "Deixa {count} mod como estava na época.",
+        "other": "Deixa {count} mods como estavam na época."
+      },
+      "restoreSetSame": "Seus mods já estão ativados e desativados como na época.",
+      "restored": {
+        "one": "Mods anteriores restaurados: {count} mudança",
+        "other": "Mods anteriores restaurados: {count} mudanças"
+      },
+      "restoreGone": {
+        "one": "{count} mod que estava ativado não está mais na sua lista.",
+        "other": "{count} mods que estavam ativados não estão mais na sua lista."
+      },
       "checkUpdatesHint": "Procura versões mais novas dos seus mods. Um aviso e um link: nada é baixado nem instalado.",
       "checking": "Verificando…",
       "checkUpdates": "Procurar atualizações",
@@ -4554,6 +4573,7 @@
     "useMods": {
       "notLoadedNow": "{name} não é mais o perfil carregado",
       "stillSaving": "o perfil ainda está sendo salvo",
+      "saveFailed": "o salvamento anterior falhou",
       "changedElsewhere": "{name} mudou em outro lugar desde então",
       "undoneAlready": "já foi desfeito"
     },

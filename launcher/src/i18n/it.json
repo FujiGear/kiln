@@ -1915,6 +1915,25 @@
       "allOn": "Accendi tutte ({count})",
       "shownOff": "Spegni mostrate ({count})",
       "allOff": "Spegni tutte ({count})",
+      "moreActions": "Altre azioni dell’elenco",
+      "setSelOn": "Accendi ({count})",
+      "setSelOff": "Spegni ({count})",
+      "setRestore": "Ripristina",
+      "setOther": "una modifica in blocco",
+      "restoreSet": "Ripristina le mod di prima di «{action}» alle {time}",
+      "restoreSetHint": {
+        "one": "Rimette {count} mod com’era allora.",
+        "other": "Rimette {count} mod com’erano allora."
+      },
+      "restoreSetSame": "Le tue mod sono già accese e spente come allora.",
+      "restored": {
+        "one": "Mod di prima ripristinate: {count} modifica",
+        "other": "Mod di prima ripristinate: {count} modifiche"
+      },
+      "restoreGone": {
+        "one": "{count} mod accesa allora non è più nel tuo elenco.",
+        "other": "{count} mod accese allora non sono più nel tuo elenco."
+      },
       "checkUpdatesHint": "Cerca versioni più recenti delle tue mod. Un avviso e un link: non viene scaricato né installato nulla.",
       "checking": "Controllo…",
       "checkUpdates": "Cerca aggiornamenti",
@@ -4554,6 +4573,7 @@
     "useMods": {
       "notLoadedNow": "{name} ora non è il profilo caricato",
       "stillSaving": "il profilo è ancora in salvataggio",
+      "saveFailed": "il salvataggio precedente non è riuscito",
       "changedElsewhere": "{name} è cambiato altrove nel frattempo",
       "undoneAlready": "è già stato annullato"
     },

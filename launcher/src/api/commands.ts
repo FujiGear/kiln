@@ -582,6 +582,25 @@ export interface Profile {
   server: BoundServer | null;
   /** Native mod ids whose dllmain DLLs load after Kiln and ShroudForge (chain.ini [late]); absent when none. */
   late?: string[];
+  /** The last few mod sets from before a bulk switch, oldest first (kiln_manage::profile::ModSet, at most
+   *  MOD_SETS_KEPT): "Restore the mod set from before …". Absent when none; a copy of the profile starts without. */
+  modSets?: ModSet[];
+}
+/** The mods that were on and off right before a bulk switch, as "<kind>/<id>". */
+export interface ModSet {
+  /** When (RFC 3339). */
+  at: string;
+  /** What changed the set right after: a bulk switch on or off, or an earlier set put back. Another launcher may
+   *  write another word. */
+  action: "on" | "off" | "restore" | (string & {});
+  /** What the switch covered: every mod, the filtered rows, the selection ("" or absent: not said). */
+  scope?: "all" | "shown" | "selected" | (string & {});
+  /** How many switches it changed. */
+  count?: number;
+  /** The listed mods that were on. */
+  on?: string[];
+  /** The listed mods that were off. */
+  off?: string[];
 }
 export interface ProfileSummary {
   id: ProfileId;

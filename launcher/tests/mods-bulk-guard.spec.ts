@@ -1,0 +1,176 @@
+// All on / All off on the main list (HadToRegister 12-01: "All off (35)" wrapped right above "Add mods", one misclick
+// switched every mod off, and the Undo came too late, after "All on" had switched on the mods he kept off): the bulk
+// switches live only in the list's More menu, the bar's links never wrap one by one (what does not fit goes into the
+// menu, Add mods never), the Undo shows at once right under the bar and only there (HadToRegister 12-01: no toast, its
+// button beside Undo is "OK"), it waits for the switch's own save, another profile loaded ends it, and the
+// profile keeps the set from before each bulk switch, so "Restore the mod set from before …" works after another bulk
+// switch and after a restart. Browser mock (src/api/mock.ts): "Ember run" loaded, 12 mods on, 15 off.
+import { expect, test, type Page } from "@playwright/test";
+
+async function desktop(page: Page, route = "/") {
+  await page.goto(`/#${route}`);
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+}
+const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
+  page.evaluate(async ([f, a]) => {
+    const m = (await import("/src/api/commands.ts")) as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>;
+    return m[f as string](...(a as unknown[]));
+  }, [fn, args] as const) as Promise<T>;
+type Mods = Record<string, { id: string; enabled: boolean }[]>;
+type Prof = { generation: number; mods: Mods; modSets?: { action: string; scope?: string; count?: number; on?: string[]; off?: string[] }[] };
+const profile = (page: Page) => api<Prof>(page, "profileGet", "ember-run");
+/** Every listed mod that is on, as "<kind>/<id>". */
+const onSet = (mods: Mods) => Object.entries(mods).flatMap(([k, l]) => l.filter((m) => m.enabled).map((m) => `${k}/${m.id}`)).sort();
+const say = (page: Page) => page.locator(".k-hero .k-hero-say");
+const bar = (page: Page) => page.locator(".k-hero .k-mods-bar");
+async function more(page: Page) {
+  await bar(page).getByRole("button", { name: "More list actions" }).click();
+  const menu = page.getByRole("menu");
+  await menu.waitFor();
+  return menu;
+}
+const item = async (page: Page, name: string | RegExp) => (await more(page)).getByRole("menuitem", { name });
+
+test("All on and All off are in the More menu only, and the bar's actions stay on one line at any width", async ({ page }) => {
+  for (const width of [1360, 900]) {
+    await page.setViewportSize({ width, height: 860 });
+    await desktop(page);
+    await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+    await expect(bar(page).getByRole("button", { name: /^(All|Shown) (on|off)/ })).toHaveCount(0);
+    // the actions group: one line (every action at the same height), Add mods and More at its end
+    const tops = await page.locator(".k-hero .k-mods-acts > *").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+    expect(Math.max(...tops) - Math.min(...tops), `width ${width}: ${tops}`).toBeLessThanOrEqual(3);
+    const names = await page.locator(".k-hero .k-mods-acts").evaluate((el) => [...el.children].map((c) => c.textContent || c.querySelector("[aria-label]")?.getAttribute("aria-label")));
+    expect(names.slice(-2), `width ${width}`).toEqual(["Add mods", "More list actions"]);
+    const menu = await more(page);
+    await expect(menu.getByRole("menuitem", { name: "All on (11)" })).toBeEnabled();
+    await expect(menu.getByRole("menuitem", { name: "All off (11)" })).toBeEnabled();
+    // what did not fit on the bar is in the menu, and only then
+    const inline = await bar(page).getByRole("link", { name: "Catalog", exact: true }).count();
+    await expect(menu.getByRole("menuitem", { name: "Catalog", exact: true })).toHaveCount(inline ? 0 : 1);
+    if (width === 1360) expect(inline).toBe(1);
+    else expect(inline).toBe(0);
+    await page.keyboard.press("Escape");
+  }
+  // from the menu, Catalog still goes to the Catalog
+  await (await item(page, "Catalog")).click();
+  await expect(page).toHaveURL(/#\/catalog/);
+});
+
+test("All off's Undo shows at once under the bar (no toast), waits for the switch's own save, and puts every mod back", async ({ page }) => {
+  type Mock = { __kilnMock: { planCommand: (c: string, p: unknown) => void; openGate: (g: string) => void } };
+  await desktop(page);
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  const before = await profile(page);
+  // the save of All off is held: the Undo is there anyway, and pressing it waits for that save instead of refusing
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.planCommand("profile_save", { gate: "bulk-save" }));
+  await (await item(page, "All off (11)")).click();
+  const strip = page.locator(".k-hero .k-mods-undo");
+  await expect(strip).toContainText("Switched 11 mods off", { timeout: 1_000 });
+  // the strip is the one place: no toast says it again or offers another Undo
+  await expect(page.locator(".k-toast").filter({ hasText: "Switched 11 mods off" })).toHaveCount(0);
+  await strip.getByRole("button", { name: "Undo" }).click();
+  // pressed: the strip goes
+  await expect(strip).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.openGate("bulk-save"));
+  await expect.poll(async () => onSet((await profile(page)).mods), { timeout: 15_000 }).toEqual(onSet(before.mods));
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./);
+  await expect(page.locator(".k-toast").filter({ hasText: "Can't undo that" })).toHaveCount(0);
+  // one save for the switch (with its mod set), one for the Undo
+  const after = await profile(page);
+  expect(after.generation).toBe(before.generation + 2);
+  expect(after.modSets?.map((s) => [s.action, s.scope, s.count])).toEqual([["off", "all", 11]]);
+  expect(after.modSets?.[0].on?.slice().sort()).toEqual(onSet(before.mods));
+});
+
+test("after All off and then All on, and a restart, the More menu restores the set from before All off", async ({ page }) => {
+  await desktop(page);
+  await page.evaluate(() => sessionStorage.setItem("kiln.mock.persist", "1"));
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  const before = await profile(page);
+  const wasOn = onSet(before.mods);
+  // HadToRegister's evening: All off by mistake, then All on to get them back (which also switched on what was off)
+  await (await item(page, "All off (11)")).click();
+  await expect.poll(async () => onSet((await profile(page)).mods)).toEqual([]);
+  await (await item(page, /^All on \(\d+\)$/)).click();
+  await expect.poll(async () => onSet((await profile(page)).mods).length).toBeGreaterThan(wasOn.length);
+  // the launcher closed and opened again
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(say(page)).not.toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  const menu = await more(page);
+  const restores = menu.getByRole("menuitem", { name: /^Restore the mod set from before/ });
+  await expect(restores).toHaveCount(2);
+  // newest first: before All on, then before All off, each with its time
+  await expect(restores.nth(0)).toHaveText(/^Restore the mod set from before “All on \(\d+\)” at \d{1,2}:\d{2}/);
+  await expect(restores.nth(1)).toHaveText(/^Restore the mod set from before “All off \(11\)” at \d{1,2}:\d{2}/);
+  await restores.nth(1).click();
+  await expect.poll(async () => onSet((await profile(page)).mods)).toEqual(wasOn);
+  await expect(say(page)).toHaveText(/^12 mods on, /);
+  // the restore is a bulk switch too: it has its Undo, and its own entry
+  const strip = page.locator(".k-hero .k-mods-undo");
+  await expect(strip).toContainText(/^Restored the earlier mod set: \d+ switches changed/);
+  const sets = (await profile(page)).modSets ?? [];
+  expect(sets.map((s) => s.action)).toEqual(["off", "on", "restore"]);
+  // the set from before All off is the one now: restoring it again has nothing to change
+  const again = (await more(page)).getByRole("menuitem", { name: /^Restore the mod set from before “All off \(11\)”/ });
+  await expect(again).toBeDisabled();
+  await expect(again).toHaveAttribute("title", "Your mods are on and off as they were then.");
+  await page.keyboard.press("Escape");
+  // Undo of the restore: back to everything on
+  await strip.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => onSet((await profile(page)).mods).length).toBeGreaterThan(wasOn.length);
+});
+
+test("the Undo under the bar has OK, and loading another profile ends it, even with the first one loaded again", async ({ page }) => {
+  await desktop(page);
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  await (await item(page, "All off (11)")).click();
+  const strip = page.locator(".k-hero .k-mods-undo");
+  await expect(strip.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await expect.poll(async () => onSet((await profile(page)).mods)).toEqual([]);
+  await expect(say(page)).not.toHaveText(/^12 mods on/);
+  const off = await profile(page);
+  const offSay = await say(page).textContent();
+  // Vanilla plus loaded, then Ember run again, all within the Undo's time
+  await page.evaluate(() => { location.hash = "#/settings/mods"; });
+  const sec = page.getByRole("region", { name: "Profiles" });
+  for (const name of ["Vanilla plus", "Ember run"]) {
+    await sec.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "Load" }).click();
+    await expect(sec.getByRole("listitem").filter({ hasText: name })).toContainText("Loaded", { timeout: 10_000 });
+  }
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(say(page)).toHaveText(offSay ?? "", { timeout: 10_000 });
+  // the strip, the one place with the Undo, stays gone with Ember run loaded again, and nothing was written
+  await expect(strip).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  expect((await profile(page)).generation).toBe(off.generation);
+});
+
+test("the More menu takes the keyboard: the first item that can act gets focus, the arrows move, Escape goes back", async ({ page }) => {
+  await desktop(page);
+  await expect(say(page)).toHaveText(/^12 mods on, 15 off\./, { timeout: 10_000 });
+  const gen = (await profile(page)).generation;
+  await (await item(page, /^All on \(\d+\)$/)).click();
+  await expect.poll(async () => (await profile(page)).generation).toBe(gen + 1);
+  // every mod on: All on (0) is first and disabled, so All off takes the focus
+  const trigger = bar(page).getByRole("button", { name: "More list actions" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "More list actions" });
+  await expect(menu.getByRole("menuitem", { name: "All on (0)" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: /^All off \(\d+\)$/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: /^Restore the mod set from before “All on/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: /^All off \(\d+\)$/ })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("menuitem", { name: /^Restore the mod set/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});

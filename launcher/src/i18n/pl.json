@@ -1977,6 +1977,31 @@
       "allOn": "Wszystkie wł. ({count})",
       "shownOff": "Widoczne wył. ({count})",
       "allOff": "Wszystkie wył. ({count})",
+      "moreActions": "Więcej działań listy",
+      "setSelOn": "Włącz ({count})",
+      "setSelOff": "Wyłącz ({count})",
+      "setRestore": "Przywróć",
+      "setOther": "zmiany zbiorczej",
+      "restoreSet": "Przywróć mody sprzed „{action}” z {time}",
+      "restoreSetHint": {
+        "one": "Ustawia {count} mod tak jak wtedy.",
+        "few": "Ustawia {count} mody tak jak wtedy.",
+        "many": "Ustawia {count} modów tak jak wtedy.",
+        "other": "Ustawia {count} modów tak jak wtedy."
+      },
+      "restoreSetSame": "Twoje mody są włączone i wyłączone tak jak wtedy.",
+      "restored": {
+        "one": "Przywrócono wcześniejsze mody: {count} zmiana",
+        "few": "Przywrócono wcześniejsze mody: {count} zmiany",
+        "many": "Przywrócono wcześniejsze mody: {count} zmian",
+        "other": "Przywrócono wcześniejsze mody: {count} zmian"
+      },
+      "restoreGone": {
+        "one": "{count} mod włączony wtedy nie jest już na liście.",
+        "few": "{count} mody włączone wtedy nie są już na liście.",
+        "many": "{count} modów włączonych wtedy nie ma już na liście.",
+        "other": "{count} modów włączonych wtedy nie ma już na liście."
+      },
       "checkUpdatesHint": "Szuka nowszych wersji twoich modów. Powiadomienie i link: nic nie jest pobierane ani instalowane.",
       "checking": "Sprawdzanie…",
       "checkUpdates": "Sprawdź aktualizacje",
@@ -4734,6 +4759,7 @@
     "useMods": {
       "notLoadedNow": "{name} nie jest teraz wczytanym profilem",
       "stillSaving": "profil wciąż się zapisuje",
+      "saveFailed": "wcześniejszy zapis się nie udał",
       "changedElsewhere": "{name} zmienił się od tamtej pory gdzie indziej",
       "undoneAlready": "już to cofnięto"
     },

@@ -1,18 +1,23 @@
 // The main screen's list of every mod (shell/mods.ts): a switch, the name, the kind, the version, one short note when
 // there is something to say, and a menu with what the profile tabs and the Library page offered for the mod (settings,
 // configs, the version, its folder, remove). A mod found in the game folder is a row with its state and its fix, no
-// switch. Above the list: the filter (with many mods), Notes (what the last activation said about mod folders, when it
-// said something), Load order, Engines and Add mods. It scrolls inside the page.
+// switch. Above the list: the filter (with many mods), then Check for updates, Load order, Engines, Catalog, Notes (what
+// the last activation said about mod folders, when it said something), Last adds, Add mods, and the list's "More" menu.
+// All on and All off live only in that menu (HadToRegister 12-01: "All off (35)" wrapped right above "Add mods" and one
+// misclick switched every mod off), with "Restore the mod set from before …" for the profile's last bulk switches
+// (shell/mods.ts keepModSet). The links never wrap one by one: what does not fit goes into the menu, Add mods never.
+// A bulk switch's Undo shows at once under the bar, and only there (HadToRegister 12-01). It scrolls inside the page.
 import { SfSelfHostedNotice } from "../../components/SfSelfHostedNotice";
 import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MoreHorizontal } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import * as api from "../../api/commands";
-import type { AddReport, GameInstall, ModKind } from "../../api/commands";
+import type { AddReport, GameInstall, ModKind, ModSet } from "../../api/commands";
 import { qk, useNexusEnabled } from "../../api/hooks";
+import { onProfileSwitch } from "../../api/oneActivation";
 import { KIND_NAME, KIND_SHORT, KIND_TONE, SETTINGS_KINDS } from "../../api/kinds";
 import { EngineSettingsModal } from "../../components/EngineSettings";
 import { FolderNotesButton } from "../../components/FolderNotes";
@@ -22,28 +27,102 @@ import { cookAgain } from "../../shell/cook";
 import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
-import { bulkPlan, filterRows, kindsOf, type ModRow } from "../../shell/mods";
+import { bulkPlan, filterRows, kindsOf, modSetsOf, restorePlan, type BulkPlan, type ModRow } from "../../shell/mods";
 import { notifyAdd } from "../../shell/notices";
 import { checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import { notRemovableText, removable, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget } from "../../shell/removeMod";
 import { canReplaceDll, replacementLabel } from "../../shell/replaceDll";
 import { otherVersions, rollBack, rollbackTargets } from "../../shell/rollback";
 import { NONE, all as selectAll, ownerOf, pick as pickSelected, pruneSelection, range as selectRange, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
-import type { useMods } from "../../shell/useMods";
+import type { BulkUndo, useMods } from "../../shell/useMods";
 import { withDropin } from "../profiles/dropins";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 
 /** More rows than this: the filter shows. */
 const FILTER_FROM = 6;
 
 type Mods = ReturnType<typeof useMods>;
-/** How long the toast with a bulk action's Undo stays: longer than a plain toast's 8 s, since a player may first look
- *  at what changed (another page, the game folder notes) before deciding to undo many switches. */
+/** How long a bulk action's Undo stays under the bar: longer than a plain toast's 8 s, since a player may first look at
+ *  what changed (another page, the game folder notes) before deciding to undo many switches. */
 const BULK_UNDO_MS = 20_000;
 /** The mounted list (one at a time): what a bulk action's Undo acts through. */
 let liveList: { mods: Mods } | null = null;
+/** How many "Restore the mod set from before …" entries the More menu offers (the profile keeps MOD_SETS_KEPT). */
+const RESTORE_SHOWN = 3;
+
+/** The last bulk switch, for the Undo under the bar: kept outside the list (like the selection), so the list shown
+ *  again within its time (back from another page, a start's bar) has it too. No toast: the strip is the one place it
+ *  says what the switch did (and what it left out) and offers its Undo (HadToRegister 12-01). */
+interface LastBulk { rec: BulkUndo; text: string; detail?: string }
+let lastBulk: LastBulk | null = null;
+const lastBulkSubs = new Set<() => void>();
+function setLastBulk(next: LastBulk | null) {
+  lastBulk = next;
+  lastBulkSubs.forEach((f) => f());
+}
+const subscribeLastBulk = (f: () => void) => { lastBulkSubs.add(f); return () => { lastBulkSubs.delete(f); }; };
+// another profile loaded in its game: the Undo under the bar goes (shell/useMods.ts ends the record too), also when the
+// first profile is loaded again within its time
+onProfileSwitch((gameId, profileId) => {
+  if (lastBulk && lastBulk.rec.gameId === gameId && (profileId === undefined || lastBulk.rec.profileId !== profileId)) setLastBulk(null);
+});
+/** Undo of a bulk switch, from under the bar: the strip goes, and the list as it is now undoes it. */
+async function undoBulk(rec: BulkUndo, t: ReturnType<typeof useT>) {
+  if (lastBulk?.rec === rec) setLastBulk(null);
+  const res = liveList ? await liveList.mods.undoAll(rec) : { ok: false as const, why: t("mods.list.listNotOpen") };
+  if (!res.ok) toast.info(t("mods.list.cantUndo"), t("mods.list.cantUndoDetail", { why: `${res.why[0].toUpperCase()}${res.why.slice(1)}` }));
+  else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
+}
+
+/** The bar's links that may go into the More menu when the bar is narrow, the first kept longest. */
+type BarLink = "order" | "updates" | "engines" | "catalog";
+const KEEP_ORDER: BarLink[] = ["order", "updates", "engines", "catalog"];
+const BAR_ORDER: BarLink[] = ["updates", "order", "engines", "catalog"];
+
+/** How many of `links` (KEEP_ORDER) fit beside the bar's other actions: the actions group shows them on its line, never
+ *  wrapped one by one, and the rest go into the More menu. `acts`: the group (its children are what it shows); `measure`:
+ *  every link, hidden, by name (data-link), for the width of the next one to come back. Checked after every render and
+ *  when the bar's width changes; a resize that changes nothing renders nothing (only a changed count does). */
+function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, links: BarLink[]): number {
+  const [fit, setFit] = useState(links.length);
+  const n = Math.min(fit, links.length);
+  // one step (a link fewer or one more) from the count this render shows; the next render takes the next step
+  const step = useRef(() => {});
+  step.current = () => {
+    const b = bar.current, a = acts.current, m = measure.current;
+    if (!b || !a || !m) return;
+    const style = getComputedStyle(a);
+    const gap = parseFloat(style.columnGap) || 0;
+    const kids = [...a.children].filter((k) => (k as HTMLElement).offsetParent !== null) as HTMLElement[];
+    const used = kids.reduce((w, k) => w + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1);
+    const bs = getComputedStyle(b);
+    const line = b.clientWidth - (parseFloat(bs.paddingLeft) || 0) - (parseFloat(bs.paddingRight) || 0);
+    if (used > a.clientWidth + 0.5 && n > 0) setFit(n - 1);
+    else if (n < links.length) {
+      const next = m.querySelector<HTMLElement>(`[data-link="${links[n]}"]`);
+      // the group on a line of its own when it has to: the whole bar's width is its room
+      if (next && used + gap + next.getBoundingClientRect().width <= line - 0.5) setFit(n + 1);
+    }
+  };
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // the width only: the bar's own height changes when its groups wrap, which a step just did
+    let width = -1;
+    const watch = new ResizeObserver((seen) => {
+      const w = seen[seen.length - 1]?.contentRect.width ?? -1;
+      if (w === width) return;
+      width = w;
+      step.current();
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [bar]);
+  useLayoutEffect(() => step.current());
+  return n;
+}
 
 export function MainList({ game, mods, running }: { game: GameInstall; mods: Mods; running: boolean }) {
   const t = useT();
@@ -102,7 +181,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const check = useRemoveCheck(rm, pid);
 
   useEffect(() => { setText(params.get("filter") ?? ""); }, [params]);
-  // All on / All off: the rows shown now (the filter narrows them), one save, Undo in the toast
+  // All on / All off: the rows shown now (the filter narrows them), one save, Undo under the bar
   const filtered = shown.length !== mods.rows.length;
   const planOn = bulkPlan(shown, true);
   const planOff = bulkPlan(shown, false);
@@ -118,7 +197,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         : (filtered ? t("mods.list.everyOffFiltered") : t("mods.list.everyOffAll"));
     return p.left.length ? `${what} ${t("mods.list.cantSwitch", { count: p.left.length, why: [...new Set(p.left.map((l) => l.why))].join("; ") })}` : what;
   };
-  // the toast's Undo runs on the list as it is when pressed (its profile, its save queue), never on this render's copy
+  // the Undo runs on the list as it is when pressed (its profile, its save queue), never on this render's copy
   const here = useRef({ mods });
   here.current.mods = mods;
   useEffect(() => {
@@ -126,20 +205,31 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     liveList = me;
     return () => { if (liveList === me) liveList = null; };
   }, []);
+  /** A bulk switch done: what it did and its Undo at once, under the bar, for BULK_UNDO_MS or until the next one. */
+  const offerUndo = (undo: BulkUndo, text: string, detail?: string) => {
+    const mine: LastBulk = { rec: undo, text, detail };
+    setLastBulk(mine);
+    setTimeout(() => { if (lastBulk === mine) setLastBulk(null); }, BULK_UNDO_MS);
+  };
   /** All on / All off, and the selection's Switch on / Switch off: the same plan, one save, the same Undo. */
-  const switchRows = (rows: ModRow[], on: boolean) => {
-    const r = mods.setAll(rows, on);
+  const switchRows = (rows: ModRow[], on: boolean, scope: "all" | "shown" | "selected") => {
+    const r = mods.setAll(rows, on, scope);
     if (!r?.undo) return;
     const { plan, undo } = r;
     const n = plan.change.length;
     const left = plan.left.length ? t("mods.list.leftOut", { count: plan.left.length, why: [...new Set(plan.left.map((l) => l.why))].join("; ") }) : undefined;
-    toast.ok(on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), left, { actions: [{ label: t("common.undo"), onClick: async () => {
-      const res = liveList ? await liveList.mods.undoAll(undo) : { ok: false as const, why: t("mods.list.listNotOpen") };
-      if (!res.ok) toast.info(t("mods.list.cantUndo"), t("mods.list.cantUndoDetail", { why: `${res.why[0].toUpperCase()}${res.why.slice(1)}` }));
-      else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
-    } }], ms: BULK_UNDO_MS });
+    offerUndo(undo, on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), left);
   };
-  const setAll = (on: boolean) => switchRows(shown, on);
+  const setAll = (on: boolean) => switchRows(shown, on, filtered ? "shown" : "all");
+  /** "Restore the mod set from before …" (the More menu). */
+  const restore = (set: ModSet) => {
+    const r = mods.restoreSet(set);
+    if (!r?.undo) return;
+    const gone = r.plan.gone ? t("mods.list.restoreGone", { count: r.plan.gone }) : undefined;
+    offerUndo(r.undo, t("mods.list.restored", { count: r.plan.change.length }), gone);
+  };
+  const bulk = useSyncExternalStore(subscribeLastBulk, () => lastBulk);
+  const undoHere = bulk && pid && bulk.rec.gameId === game.id && bulk.rec.profileId === pid && !bulk.rec.over ? bulk : null;
 
   // ---- the selection (shell/selection.ts): one loaded profile's in one game, kept outside the list, so a hidden list
   // (a start's bar) gets it back; another profile loaded meanwhile (or one made again under the same id) has none ----
@@ -259,43 +349,95 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ];
   };
 
+  // ---- the bar: links that fit, the rest and the bulk switches in the More menu ----
+  const navigate = useNavigate();
+  const barEl = useRef<HTMLDivElement>(null);
+  const actsEl = useRef<HTMLDivElement>(null);
+  const measureEl = useRef<HTMLDivElement>(null);
+  const links = KEEP_ORDER.filter((l) => (l === "updates" ? mods.rows.length > 0 : l === "catalog" ? nexus : true));
+  const fit = useBarFit(barEl, actsEl, measureEl, links);
+  const inline = links.slice(0, fit);
+  const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
+    : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
+  const runUpdates = () => { setChecking(true); void checkNow(qc).finally(() => setChecking(false)); };
+  const to: Record<Exclude<BarLink, "updates">, string> = { order: "/mods/order", engines: "/mods/engines", catalog: "/catalog" };
+  const barLink = (l: BarLink): ReactNode => l === "updates"
+    ? <button type="button" className="k-link" disabled={checking} title={t("mods.list.checkUpdatesHint")} onClick={runUpdates}>{linkText(l)}</button>
+    : <Link className="k-link" to={to[l]}>{linkText(l)}</Link>;
+  const sets = modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
+  const setName = (s: ModSet): string => {
+    const n = s.count ?? 0;
+    if (s.action === "restore") return t("mods.list.setRestore");
+    if (s.action !== "on" && s.action !== "off") return t("mods.list.setOther");
+    const on = s.action === "on";
+    if (s.scope === "shown") return on ? t("mods.list.shownOn", { count: n }) : t("mods.list.shownOff", { count: n });
+    if (s.scope === "selected") return on ? t("mods.list.setSelOn", { count: n }) : t("mods.list.setSelOff", { count: n });
+    return on ? t("mods.list.allOn", { count: n }) : t("mods.list.allOff", { count: n });
+  };
+  const setWhen = (iso: string): string => {
+    const at = new Date(iso);
+    const today = at.toDateString() === new Date().toDateString();
+    return today ? at.toLocaleTimeString(formatLocale(), { hour: "numeric", minute: "2-digit" })
+      : at.toLocaleString(formatLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  };
+  const restoreItem = (s: ModSet, first: boolean): MenuItem => {
+    const p: (BulkPlan & { gone: number }) | null = mods.profile ? restorePlan(mods.profile, s) : null;
+    return {
+      label: t("mods.list.restoreSet", { action: setName(s), time: setWhen(s.at) }), sep: first, disabled: !loaded || !p?.change.length,
+      title: !loaded ? t("mods.list.loadProfileFirst") : p?.change.length ? t("mods.list.restoreSetHint", { count: p.change.length }) : t("mods.list.restoreSetSame"),
+      onSelect: () => restore(s),
+    };
+  };
+  const bulkItems: MenuItem[] = mods.rows.length > 0 && !mods.error ? [
+    { label: filtered ? t("mods.list.shownOn", { count: planOn.change.length }) : t("mods.list.allOn", { count: planOn.change.length }), sep: true,
+      disabled: !loaded || !planOn.change.length, title: bulkTitle(true), onSelect: () => setAll(true) },
+    { label: filtered ? t("mods.list.shownOff", { count: planOff.change.length }) : t("mods.list.allOff", { count: planOff.change.length }),
+      disabled: !loaded || !planOff.change.length, title: bulkTitle(false), onSelect: () => setAll(false) },
+  ] : [];
+  const moreItems: MenuItem[] = [
+    ...links.filter((l) => !inline.includes(l)).sort((a, b) => BAR_ORDER.indexOf(a) - BAR_ORDER.indexOf(b)).map((l): MenuItem => (l === "updates"
+      ? { label: linkText(l), disabled: checking, title: t("mods.list.checkUpdatesHint"), onSelect: runUpdates }
+      : { label: linkText(l), onSelect: () => navigate(to[l]) })),
+    ...bulkItems,
+    ...(mods.error ? [] : sets.map((s, i) => restoreItem(s, i === 0))),
+  ];
+
   const foundStart = shown.findIndex((r) => r.found);
   return (
     <div className={"k-mods" + (mods.rows.length ? "" : " empty") + (selecting ? " selecting" : "")} onKeyDown={keys}>
       <SfSelfHostedNotice profile={mods.profile} found={mods.found.data} />
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} />
-      <div className="k-mods-bar">
+      <div ref={barEl} className="k-mods-bar">
         {many && (
-          <>
+          <div className="k-mods-find">
             <WellInput label={t("mods.list.filter")} compact value={text} onChange={(e) => setText(e.target.value)} onClear={() => setText("")} wellStyle={{ flex: "1 1 130px", maxWidth: 250 }}
               note={text || kind ? `${shown.length}/${mods.rows.length}` : undefined} />
             {kinds.length > 1 && (
               <Select aria-label={t("mods.list.kind")} className="k-mods-kind" value={kind} onChange={(v) => setKind(v as ModKind | "")}
                 options={[{ value: "", label: t("mods.list.everyKind") }, ...kinds.map((k) => ({ value: k, label: KIND_SHORT[k] }))]} />
             )}
-          </>
+          </div>
         )}
-        {mods.rows.length > 0 && !mods.error && (
-          <>
-            <button type="button" className="k-link" disabled={!loaded || !planOn.change.length} title={bulkTitle(true)} onClick={() => setAll(true)}>
-              {filtered ? t("mods.list.shownOn", { count: planOn.change.length }) : t("mods.list.allOn", { count: planOn.change.length })}
-            </button>
-            <button type="button" className="k-link" disabled={!loaded || !planOff.change.length} title={bulkTitle(false)} onClick={() => setAll(false)}>
-              {filtered ? t("mods.list.shownOff", { count: planOff.change.length }) : t("mods.list.allOff", { count: planOff.change.length })}
-            </button>
-          </>
-        )}
-        <span className="k-spacer" />
-        {mods.rows.length > 0 && <button type="button" className="k-link" disabled={checking} title={t("mods.list.checkUpdatesHint")}
-          onClick={() => { setChecking(true); void checkNow(qc).finally(() => setChecking(false)); }}>{checking ? t("mods.list.checking") : t("mods.list.checkUpdates")}</button>}
-        <FolderNotesButton gameId={game.id} />
-        <RecentAddsButton />
-        <Link className="k-link" to="/mods/order">{t("mods.tabs.order")}</Link>
-        <Link className="k-link" to="/mods/engines">{t("mods.tabs.engines")}</Link>
-        {nexus && <Link className="k-link" to="/catalog">{t("mods.list.catalog")}</Link>}
-        <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
+        <div ref={actsEl} className="k-mods-acts">
+          {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
+          <FolderNotesButton gameId={game.id} />
+          <RecentAddsButton />
+          <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
+          {moreItems.length > 0 && <Menu label={t("mods.list.moreActions")} icon={<MoreHorizontal />} size="s" items={moreItems} />}
+        </div>
+        <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
+          {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}
+        </div>
       </div>
+      {undoHere && (
+        <div className="k-mods-undo" role="status">
+          <span className="k-mods-undo-text">{undoHere.text}</span>
+          {undoHere.detail && <span className="k-hint">{undoHere.detail}</span>}
+          <button type="button" className="k-link" onClick={() => void undoBulk(undoHere.rec, t)}>{t("common.undo")}</button>
+          <button type="button" className="k-link k-mods-undo-close" onClick={() => setLastBulk(null)}>{t("common.ok")}</button>
+        </div>
+      )}
       <Modal open={!!replaceConfirm} title={t("mods.list.replaceDllConfirm")} onClose={() => setReplaceConfirm(null)}
         footer={<><Button variant="ghost" onClick={() => setReplaceConfirm(null)}>{t("common.cancel")}</Button><Button onClick={() => {
           const pending = replaceConfirm; setReplaceConfirm(null); void pending?.run();
@@ -303,8 +445,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       {selecting && (
         <div className="k-mods-selbar" role="toolbar" aria-label={t("mods.list.selectedMods")}>
           <span className="k-mods-selbar-count" aria-live="polite">{t("mods.list.selectedCount", { count: picked.length })}</span>
-          <button type="button" className="k-link" disabled={!loaded || !selOn.change.length} title={selTitle(true)} onClick={() => switchRows(picked, true)}>{t("mods.list.switchOn")}</button>
-          <button type="button" className="k-link" disabled={!loaded || !selOff.change.length} title={selTitle(false)} onClick={() => switchRows(picked, false)}>{t("mods.list.switchOff")}</button>
+          <button type="button" className="k-link" disabled={!loaded || !selOn.change.length} title={selTitle(true)} onClick={() => switchRows(picked, true, "selected")}>{t("mods.list.switchOn")}</button>
+          <button type="button" className="k-link" disabled={!loaded || !selOff.change.length} title={selTitle(false)} onClick={() => switchRows(picked, false, "selected")}>{t("mods.list.switchOff")}</button>
           <button type="button" className="k-link k-tone-err" disabled={running || !toRemove.length} title={removeTitle} onClick={() => setRemoving(toRemove)}>{t("mods.list.removeMenu")}</button>
           <button type="button" className="k-link" onClick={clearSel} title="Esc">{t("mods.list.clear")}</button>
           {selNote && <span className="k-hint">{selNote}</span>}

@@ -208,8 +208,19 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods { flex: 1 1 0; min-height: 132px; display: flex; flex-direction: column; border-radius: var(--k-radius-m);
   background: linear-gradient(rgba(14, 9, 7, .78), rgba(10, 7, 5, .7)); box-shadow: inset 0 0 0 1px var(--k-line), 0 10px 30px rgba(0, 0, 0, .35); }
 .k-mods.empty { flex: 0 0 auto; min-height: 0; }
-.k-mods-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px 8px 10px; border-bottom: 1px solid var(--k-line); }
+.k-mods-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px 8px 10px; border-bottom: 1px solid var(--k-line); }
 .k-mods-bar .k-link { font-size: 16.5px; white-space: nowrap; }
+/* the filter and the kind: one group; the actions: another, on one line (a link that does not fit goes into More) */
+.k-mods-find { display: flex; align-items: center; gap: 6px 14px; flex: 1 1 260px; max-width: 380px; min-width: 0; }
+.k-mods-acts { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px 14px; }
+.k-mods-acts > * { flex: none; }
+.k-mods-measure { position: absolute; left: 0; top: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; display: flex; gap: 14px; white-space: nowrap; }
+/* a bulk switch's Undo, at once, right under the bar it was made from */
+.k-mods-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
+  background: rgba(255, 190, 90, .1); animation: k-fade .12s ease-out; }
+.k-mods-undo-text { font-family: var(--k-font-label); font-weight: 500; color: var(--k-gold-300); }
+.k-mods-undo .k-link { font-size: 16.5px; white-space: nowrap; }
+.k-mods-undo-close { margin-left: auto; color: var(--k-text-2); }
 .k-mods-kind { width: auto; height: 32px; font-size: 15px; flex: none; }
 .k-mods-list { list-style: none; margin: 0; padding: 4px 0; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   scrollbar-color: var(--k-line-strong) transparent; }

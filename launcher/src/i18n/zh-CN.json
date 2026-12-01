@@ -1885,6 +1885,22 @@
       "allOn": "全部启用（{count}）",
       "shownOff": "停用筛选项（{count}）",
       "allOff": "全部停用（{count}）",
+      "moreActions": "列表的更多操作",
+      "setSelOn": "启用（{count}）",
+      "setSelOff": "停用（{count}）",
+      "setRestore": "恢复",
+      "setOther": "批量切换",
+      "restoreSet": "恢复到 {time}「{action}」之前的模组组合",
+      "restoreSetHint": {
+        "other": "将 {count} 个模组恢复为当时的状态。"
+      },
+      "restoreSetSame": "模组的启用状态已与当时相同。",
+      "restored": {
+        "other": "已恢复之前的模组组合：切换了 {count} 个"
+      },
+      "restoreGone": {
+        "other": "当时启用的模组中有 {count} 个已不在列表中。"
+      },
       "checkUpdatesHint": "检查模组是否有新版本。仅显示通知和链接，不会下载或安装。",
       "checking": "正在检查…",
       "checkUpdates": "检查更新",
@@ -4916,6 +4932,7 @@
     "useMods": {
       "notLoadedNow": "当前加载的配置方案已不再是 {name}",
       "stillSaving": "配置方案仍在保存",
+      "saveFailed": "之前的保存失败了",
       "changedElsewhere": "{name} 已在别处被修改",
       "undoneAlready": "此前已撤销"
     },

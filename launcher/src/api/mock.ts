@@ -1642,6 +1642,9 @@ const handlers: Record<string, Handler> = {
     if (cur.created !== p.created) reject("conflict", `profile ${p.id} was deleted and made again meanwhile; this change was for the deleted one, reload it`);
     if (cur.generation !== p.generation) reject("conflict", "The profile changed elsewhere. Reload it.");
     const next = { ...clone(p), generation: p.generation + 1, updated: now() };
+    // kiln_manage::profile::save keeps the newest MOD_SETS_KEPT (5) mod sets
+    if (next.modSets && next.modSets.length > 5) next.modSets = next.modSets.slice(-5);
+    if (next.modSets && !next.modSets.length) delete next.modSets;
     profiles.set(p.id, next);
     reapplyWhereActive(p.id, rendered(next) !== rendered(cur));
     return clone(next);

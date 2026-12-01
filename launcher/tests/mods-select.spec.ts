@@ -115,7 +115,8 @@ test("Switch off for a selection, with Undo; Escape clears it", async ({ page })
   await box(page, "FPS Unlock").click();
   await box(page, "Creative Mode").click();
   await selbar(page).getByRole("button", { name: "Switch off" }).click();
-  const done = page.locator(".k-toast").filter({ hasText: "Switched 2 mods off" });
+  // its Undo is under the bar, the one place (HadToRegister 12-01: no toast)
+  const done = page.locator(".k-hero .k-mods-undo").filter({ hasText: "Switched 2 mods off" });
   await expect(done).toBeVisible();
   await expect.poll(async () => (await profileMods(page)).native.filter((m) => m.enabled).map((m) => m.id).sort()).toEqual(on.filter((id) => !["fps-unlock", "creative-mode"].includes(id)).sort());
   await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
@@ -232,7 +233,7 @@ test("a selection made in one profile is gone once another is loaded; Switch off
   await box(page, "Weather Plus").click();
   await expect(selbar(page)).toContainText("1 selected");
   await selbar(page).getByRole("button", { name: "Switch off" }).click();
-  await expect(page.locator(".k-toast").filter({ hasText: "Switched 1 mod off" })).toBeVisible();
+  await expect(page.locator(".k-hero .k-mods-undo").filter({ hasText: "Switched 1 mod off" })).toBeVisible();
   await expect.poll(async () => (await api<{ mods: Mods }>(page, "profileGet", "vanilla-plus")).mods.kiln)
     .toEqual(before.kiln.map((m) => (m.id === "weather-plus" ? { ...m, enabled: false } : m)));
   // back to Ember run: what was selected there before is not there any more either

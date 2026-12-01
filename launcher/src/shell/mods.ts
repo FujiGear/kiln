@@ -4,7 +4,7 @@ import { stopIds } from "./stoppedStart";
 // folder that the launcher did not place (kiln_manage::found). A row is on when its mod is in the loaded profile and
 // enabled; a game-folder row has no switch (only its state and fix). One short note per row, only when there is
 // something to say. Pure: shell/useMods.ts reads the queries and the edits.
-import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModKind, NativePlanEntry, Profile, ProfileMod, ResolvePreview, RetainedPlacement } from "../api/commands";
+import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModKind, ModSet, NativePlanEntry, Profile, ProfileMod, ResolvePreview, RetainedPlacement } from "../api/commands";
 import { MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
 import { t } from "../i18n";
 
@@ -390,6 +390,46 @@ export function revertBulk(p: Profile, changes: BulkChange[], touched: ReadonlyS
     p.mods[c.kind] = list;
   }
   return kept;
+}
+
+/** How many mod sets a profile keeps (kiln_manage::profile::MOD_SETS_KEPT). */
+export const MOD_SETS_KEPT = 5;
+
+/** What a bulk switch says about itself in the mod set kept from before it. */
+export interface ModSetAction { action: "on" | "off" | "restore"; scope: "all" | "shown" | "selected"; count: number }
+
+/** Keeps the profile's on/off set as it is now (before a bulk switch changes it) as its newest mod set, at `at`; the
+ *  oldest go beyond MOD_SETS_KEPT. Run inside the switch's own edit, on the copy it changes: the set is exactly the
+ *  one the switch started from, and both are saved together. */
+export function keepModSet(p: Profile, what: ModSetAction, at: string): void {
+  const on: string[] = [], off: string[] = [];
+  for (const kind of MOD_KINDS) for (const m of p.mods[kind] ?? []) (m.enabled ? on : off).push(`${kind}/${m.id}`);
+  const sets = [...(p.modSets ?? []), { at, action: what.action, scope: what.scope, count: what.count, on, off }];
+  p.modSets = sets.slice(-MOD_SETS_KEPT);
+}
+
+/** The profile's mod sets, newest first, that can be read (a time and lists). */
+export function modSetsOf(p: Profile | null | undefined): ModSet[] {
+  return [...(p?.modSets ?? [])].filter((s) => s && typeof s.at === "string" && !Number.isNaN(Date.parse(s.at))).reverse();
+}
+
+/** "Restore the mod set from before …": every mod the profile lists goes back to how the set had it: on when it was
+ *  on, off otherwise (a mod listed only since, All on's additions included, goes off and stays listed, with its
+ *  version and settings). A mod that was on and that the profile no longer lists cannot come back: `gone` counts it. */
+export function restorePlan(p: Profile, set: ModSet): BulkPlan & { gone: number } {
+  const was = new Set(set.on ?? []);
+  const plan: BulkPlan & { gone: number } = { change: [], left: [], gone: 0 };
+  const listed = new Set<string>();
+  for (const kind of MOD_KINDS) {
+    for (const m of p.mods[kind] ?? []) {
+      const key = `${kind}/${m.id}`;
+      listed.add(key);
+      const on = was.has(key);
+      if (m.enabled !== on) plan.change.push({ kind, before: m, after: { ...m, enabled: on } });
+    }
+  }
+  plan.gone = [...was].filter((k) => !listed.has(k)).length;
+  return plan;
 }
 
 /** The filter: words in the name or id, and one kind ("" every kind). */

@@ -1496,6 +1496,7 @@ pub fn profile_view(file: &ProfileFile) -> crate::profile::Profile {
         data_dir: Default::default(),
         server: file.server.clone(),
         late: Vec::new(),
+        mod_sets: Vec::new(),
     }
 }
 

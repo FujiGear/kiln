@@ -1,7 +1,7 @@
 // A small dropdown menu: a trigger button and a list of actions. Right-click anywhere on a row that holds a menu opens
 // that menu at the pointer (useRowContextMenu, mounted once in the shell): every row with a "More" menu has the same
 // actions on its right click.
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconButton, type ButtonSize, type ButtonVariant } from "./Button";
 import { COVERED } from "./Modal";
@@ -14,6 +14,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** A rule above this item (a group of its own: the danger at the end). */
   sep?: boolean;
+  /** What it does, in a sentence (the item's tooltip). */
+  title?: string;
 }
 
 export function Menu({ label, icon, items, align = "right", variant, size }: { label: string; icon: ReactNode; items: MenuItem[]; align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize }) {
@@ -27,7 +29,12 @@ export function Menu({ label, icon, items, align = "right", variant, size }: { l
       const at = e.target as Node;
       if (!ref.current?.contains(at) && !list.current?.contains(at)) setOpen(false);
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // closed from the keyboard inside the list: back to the trigger (the list is on the body, focus would be lost)
+      if (list.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>("button")?.focus();
+      setOpen(false);
+    };
     const gone = () => setOpen(false);
     // Only scrolling an ancestor moves the trigger away from this fixed popover. Scrolling the list itself or an
     // unrelated pane (including the toaster's automatic scroll) must not dismiss an action under the pointer.
@@ -44,7 +51,9 @@ export function Menu({ label, icon, items, align = "right", variant, size }: { l
     // a dialog that opens over the page takes a menu left open there with it (ui/Modal.tsx useCoverPage)
     window.addEventListener(COVERED, gone);
     window.addEventListener("scroll", scrolled, true);
-    list.current?.querySelector<HTMLElement>(".k-menu-item")?.focus();
+    // the first item that can act: a disabled one cannot take focus, and the keyboard would stay on the trigger, with the
+    // list (on the body) out of its Tab order
+    list.current?.querySelector<HTMLElement>(".k-menu-item:not(:disabled)")?.focus();
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", esc);
@@ -82,15 +91,26 @@ export function Menu({ label, icon, items, align = "right", variant, size }: { l
     }
     setOpen((o) => !o);
   };
+  // a menu's keys: the arrows, Home and End move between the items that can act
+  const move = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = [...(list.current?.querySelectorAll<HTMLElement>(".k-menu-item:not(:disabled)") ?? [])];
+    if (!items.length) return;
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const to = e.key === "ArrowDown" ? (at + 1) % items.length : e.key === "ArrowUp" ? (at <= 0 ? items.length - 1 : at - 1)
+      : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    items[to].focus();
+  };
   return (
     <div ref={ref} style={{ position: "relative" }} data-k-menu="">
       <IconButton label={label} icon={icon} variant={variant} size={size} onClick={toggle} aria-haspopup="menu" aria-expanded={open} />
       {open && createPortal(
-        <div ref={list} className="k-popover" role="menu" style={place}>
+        <div ref={list} className="k-popover" role="menu" aria-label={label} style={place} onKeyDown={move}>
           {items.map((it, i) => (
             <Fragment key={i}>
               {it.sep && i > 0 && <div className="k-menu-sep" role="separator" />}
-              <button type="button" role="menuitem" className={"k-menu-item" + (it.danger ? " danger" : "")} disabled={it.disabled}
+              <button type="button" role="menuitem" className={"k-menu-item" + (it.danger ? " danger" : "")} disabled={it.disabled} title={it.title}
                 onClick={() => { setOpen(false); it.onSelect(); }}>
                 {it.icon}{it.label}
               </button>

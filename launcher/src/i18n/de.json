@@ -1915,6 +1915,25 @@
       "allOn": "Alle an ({count})",
       "shownOff": "Gezeigte aus ({count})",
       "allOff": "Alle aus ({count})",
+      "moreActions": "Weitere Listenaktionen",
+      "setSelOn": "Einschalten ({count})",
+      "setSelOff": "Ausschalten ({count})",
+      "setRestore": "Wiederherstellen",
+      "setOther": "einer Sammelschaltung",
+      "restoreSet": "Mod-Auswahl von vor „{action}“ um {time} wiederherstellen",
+      "restoreSetHint": {
+        "one": "Schaltet {count} Mod wieder so wie damals.",
+        "other": "Schaltet {count} Mods wieder so wie damals."
+      },
+      "restoreSetSame": "Deine Mods sind so an und aus wie damals.",
+      "restored": {
+        "one": "Frühere Mod-Auswahl wiederhergestellt: {count} Schalter geändert",
+        "other": "Frühere Mod-Auswahl wiederhergestellt: {count} Schalter geändert"
+      },
+      "restoreGone": {
+        "one": "{count} Mod, der damals an war, ist nicht mehr in deiner Liste.",
+        "other": "{count} Mods, die damals an waren, sind nicht mehr in deiner Liste."
+      },
       "checkUpdatesHint": "Sucht nach neueren Versionen deiner Mods. Ein Hinweis und ein Link: nichts wird heruntergeladen oder installiert.",
       "checking": "Wird geprüft…",
       "checkUpdates": "Nach Updates suchen",
@@ -4554,6 +4573,7 @@
     "useMods": {
       "notLoadedNow": "{name} ist jetzt nicht das geladene Profil",
       "stillSaving": "das Profil wird noch gespeichert",
+      "saveFailed": "das Speichern davor ist fehlgeschlagen",
       "changedElsewhere": "{name} wurde seitdem anderswo geändert",
       "undoneAlready": "es wurde schon rückgängig gemacht"
     },
