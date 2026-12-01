@@ -157,21 +157,35 @@ internal static unsafe class KitSample
                     k.Paragraph(x0, y0, x1 - x0, "Pick a stack to see where it is stored.", GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 4, lineGap: 1.36f);
                     return;
                 }
-                var y = k.InspectorTop(info, s.Icon, "Stored stack", s.Name);
+                var top = k.InspectorTop(info, s.Icon, "Stored stack", s.Name);
                 var bottom = k.InspectorFootBottom(info);
                 var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
-                y += k.Paragraph(x0, y, x1 - x0, "Kept across your bound chests. Take a stack to your backpack, or pin it to keep it in view.",
-                    GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 3, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
-                y = k.Divider(x0, x1, y, "In your chests", s.Where.Contains('·') ? s.Where[(s.Where.IndexOf('·') + 2)..] : "1 chest");
-                y = k.Pair(x0, x1, y, "Total", s.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture));
-                y = k.Pair(x0, x1, y, "Nearest chest", s.Where.Split(" · ")[0] + " · 12 m");
-                y = k.Pair(x0, x1, y, "State", s.Badge ?? "Stocked", s.Tone == UiTone.Warn ? UiToken.Warn : UiToken.Ok);
-                k.At(x0, y + k.U(18));
-                ui.Toggle("Keep this stack stocked##ledger.keep", ref _keep);
+                // the body scrolls between the head and the foot (Kiln's Commands detail): a child region, the kit's rail
+                var bodyBottom = bottom - bh - k.U(16);
+                k.At(x0, top);
+                if (ui.BeginChild("##ledger.detail", x1 - x0 + k.U(14), Math.Max(k.U(40), bodyBottom - top), UiChildFlags.NavFlattened,
+                        UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar))
+                {
+                    var c = ui.Cursor;
+                    float bx0 = c.WindowX, bx1 = c.WindowX + c.WindowWidth - k.U(14), y = c.WindowY - c.ScrollY;
+                    y += k.Paragraph(bx0, y, bx1 - bx0, "Kept across your bound chests. Take a stack to your backpack, or pin it to keep it in view.",
+                        GameTextStyle.UiBody, 24, UiToken.Sub, lineGap: 1.36f) + k.U(UiKit.SectionGapUnits);
+                    y = k.Divider(bx0, bx1, y, "In your chests", s.Where.Contains('·') ? s.Where[(s.Where.IndexOf('·') + 2)..] : "1 chest");
+                    y = k.Pair(bx0, bx1, y, "Total", s.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture));
+                    y = k.Pair(bx0, bx1, y, "Nearest chest", s.Where.Split(" · ")[0] + " · 12 m");
+                    y = k.Pair(bx0, bx1, y, "State", s.Badge ?? "Stocked", s.Tone == UiTone.Warn ? UiToken.Warn : UiToken.Ok);
+                    k.At(bx0, y + k.U(18));
+                    ui.Toggle("Keep this stack stocked##ledger.keep", ref _keep);
+                    var after = ui.Cursor;
+                    k.ScrollRail(bx1 + k.U(8), c.WindowY + k.U(6), c.WindowY + c.WindowHeight - k.U(6), after.ScrollY, after.ScrollMaxY);
+                }
+                ui.EndChild();
                 // the foot: the main action in gold, a secondary stone beside it
                 string take = "Take a stack", pin = "Pin";
                 float Bw(string l) => k.Measure(l, GameTextStyle.UiButton).Width + k.U(2 * k.Tokens.Metric(UiMetric.ButtonEdge) + 16);
                 float tw = Math.Max(Bw(take), k.U(170)), pw = Math.Max(Bw(pin), k.U(140)), gap = k.U(12);
+                var room = x1 - x0 - gap;  // a narrow inspector (the largest Kiln size): both give way, the main action keeps its share
+                if (tw + pw > room) (tw, pw) = (room * tw / (tw + pw), room * pw / (tw + pw));
                 ui.PlaceNextWidget(x1 - pw - gap - tw, bottom - bh, x1 - pw - gap, bottom);
                 ui.ActionButton(take + "##ledger.take", UiButtonKind.Primary);
                 ui.PlaceNextWidget(x1 - pw, bottom - bh, x1, bottom);
