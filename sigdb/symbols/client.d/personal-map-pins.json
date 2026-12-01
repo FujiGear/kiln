@@ -11,7 +11,7 @@
       "comment": "Client-only local UI dispatcher case, C 0x85d177: obtain the current character registry, then create or remove locally (not a server message). The rel32 targets scope the complete function guards below; shared engine copies alone do not qualify a server. Guards argument order including stack colour/StringView, and both mutation branches. No hook.",
       "find": [
         {
-          "pattern": "48 8B 8F E0 D4 47 00 48 85 C9 0F 84 9B 13 00 00 E8 {pins/RegistryTarget:rel32} 4C 8B D0 48 85 C0 0F 84 8A 13 00 00 80 7E 28 00 74 43 44 8B 4E 24 48 8D 44 24 40 48 89 44 24 28 48 8D 4E 2A 0F B6 46 29 4C 8D 46 08 48 89 4C 24 40 49 8B D2 0F B7 89 00 04 00 00 48 89 4C 24 48 48 8D 8D F8 00 00 00 88 44 24 20 E8 {pins/CreateTarget:rel32} E9 41 13 00 00 8B 56 20 49 8B CA E8 {pins/RemoveTarget:rel32} E9 31 13 00 00"
+          "pattern": "48 8B 8F ?? ?? ?? ?? 48 85 C9 0F 84 ?? ?? ?? ?? E8 {pins/RegistryTarget:rel32} 4C 8B D0 48 85 C0 0F 84 ?? ?? ?? ?? 80 7E 28 00 74 ?? 44 8B 4E 24 48 8D 44 24 40 48 89 44 24 28 48 8D 4E 2A 0F B6 46 29 4C 8D 46 08 48 89 4C 24 40 49 8B D2 0F B7 89 00 04 00 00 48 89 4C 24 48 48 8D 8D ?? ?? ?? ?? 88 44 24 20 E8 {pins/CreateTarget:rel32} E9 ?? ?? ?? ?? 8B 56 20 49 8B CA E8 {pins/RemoveTarget:rel32}"
         }
       ]
     },
@@ -19,7 +19,7 @@
       "comment": "Client-only custom_map_markers_ui entry, C 0x3087f0: generation-gated copier obtains this registry list. Captures both tiny getter targets instead of treating their shared/nonunique bodies as client evidence.",
       "find": [
         {
-          "pattern": "40 53 55 57 48 83 EC 60 41 B8 18 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 8B 6C 24 40 48 8B 7C 24 48 48 8B CD E8 {pins/GenerationTarget:rel32} 3B 87 F8 E9 36 00 0F 84 A3 01 00 00 4C 89 7C 24 50 48 8B CD 45 33 FF 89 87 F8 E9 36 00 4C 89 BF 30 6A 39 00 E8 {pins/ListHeaderTarget:rel32} 48 8B 18 48 85 DB 0F 84 75 01 00 00"
+          "pattern": "40 53 55 57 48 83 EC 60 41 B8 18 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 8B 6C 24 40 48 8B 7C 24 48 48 8B CD E8 {pins/GenerationTarget:rel32} 3B 87 ?? ?? ?? ?? 0F 84 ?? ?? ?? ?? 4C 89 7C 24 50 48 8B CD 45 33 FF 89 87 ?? ?? ?? ?? 4C 89 BF ?? ?? ?? ?? E8 {pins/ListHeaderTarget:rel32}"
         }
       ]
     },
