@@ -7,48 +7,6 @@
   "steam_build": 27054636,
   "verified": true,
   "note": "0.2.0-dev.32.5: static port only (no client lab); features off on this build are listed in the record",
-  "holds": [
-    {
-      "feature": "ui.gemforge.inspect",
-      "reason": "Kiln has not re-checked the game's Gem Forge screen on this game version yet: mods cannot read it"
-    },
-    {
-      "feature": "ui.inventory.panels",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mod panels beside them stay hidden"
-    },
-    {
-      "feature": "ui.item_detail",
-      "reason": "Kiln has not re-checked the game's item details panel on this game version yet: mods cannot add to it"
-    },
-    {
-      "feature": "ui.slots.click",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mods cannot react to slot clicks"
-    },
-    {
-      "feature": "ui.slots.inspect",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mods cannot read the slots on screen"
-    },
-    {
-      "feature": "ui.slots.tint",
-      "reason": "Kiln has not re-checked the game's inventory screens on this game version yet: mods cannot tint slots"
-    },
-    {
-      "feature": "ui.tooltip.lines",
-      "reason": "Kiln has not re-checked the game's item tooltips on this game version yet: mods cannot add tooltip lines"
-    },
-    {
-      "feature": "ui.tooltip.values",
-      "reason": "Kiln has not re-checked the game's item tooltips on this game version yet: mods cannot change the values they show"
-    },
-    {
-      "feature": "ui.values.slot",
-      "reason": "Kiln has not re-checked the game's inventory slot bars on this game version yet: mods cannot change them"
-    },
-    {
-      "feature": "ui.values.tooltip_lines",
-      "reason": "Kiln has not re-checked the game's item tooltips on this game version yet: mods cannot read or extend their detail lines"
-    }
-  ],
   "declared": {
     "symbols": 1539,
     "constants": 1478,
