@@ -101,6 +101,48 @@ class WorldSaveDefinitions(unittest.TestCase):
         self.assertIn("settings.live", doc.get("features", {}))
 
 
+
+# The slot-loaded predicate (WorldSettingsCustom's first call): movzx eax, byte [rcx]; cmp eax, <max>; ja <assert>; then a
+# jump table whose entries for states loaded_min..max return true. Game update 27054636 added the loaded state 7
+# (cmp eax, 6 -> 7), so settings/slot.loaded_max is captured per build, never fixed. sha -> (predicate, max).
+LOADED_BUILDS = {
+    SHA: (0xDEA1B0, 6),
+    "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": (0xE066B0, 7),  # client 27054636
+}
+
+
+class SlotLoadedRange(unittest.TestCase):
+    def test_the_upper_bound_is_captured(self):
+        doc = json.loads(FRAGMENT.read_text())
+        self.assertNotIn("value", doc["constants"]["settings/slot.loaded_max"])
+        self.assertEqual(2, doc["constants"]["settings/slot.loaded_min"]["value"])
+        self.assertIn("@settings/WorldSlotLoaded.fields", doc["symbols"])
+
+    def test_the_range_is_the_predicates_on_each_build(self):
+        exes = [p for p in os.environ.get("KILN_SETTINGS_CLIENT_EXES", "").split(os.pathsep) if p]
+        if not exes:
+            self.skipTest("set KILN_SETTINGS_CLIENT_EXES to client 26430625 / 27054636 copies")
+        for exe in exes:
+            sha = hashlib.sha256(Path(exe).read_bytes()).hexdigest()
+            fn, top = LOADED_BUILDS[sha]
+            with self.subTest(build=sha[:8]):
+                image = Image(exe)
+                syms, consts, features = Resolver(image, merged(ROOT / "sigdb/symbols/client.json")).run()
+                self.assertTrue(features.get(FEATURE))
+                self.assertEqual(fn, syms["settings/WorldSlotLoaded"]["rva"])
+                self.assertEqual(top, consts["settings/slot.loaded_max"]["value"])
+                low = consts["settings/slot.loaded_min"]["value"]
+                raw = image.img
+                self.assertEqual(bytes.fromhex("48 83 EC 28 0F B6 01 83 F8") + bytes([top]) + b"\x77", raw[fn:fn + 11])
+                self.assertEqual(bytes.fromhex("48 8D 15"), raw[fn + 0xC:fn + 0xF])
+                self.assertEqual(bytes.fromhex("8B 8C 82"), raw[fn + 0x13:fn + 0x16])
+                table = fn + 0x13 + struct.unpack_from("<i", raw, fn + 0xF)[0]  # lea rdx, [rip + x]: the image base
+                disp = struct.unpack_from("<i", raw, fn + 0x16)[0]               # mov ecx, [rdx + rax*4 + disp]
+                for state in range(top + 1):
+                    target = table + struct.unpack_from("<i", raw, table + disp + 4 * state)[0]
+                    returns = raw[target:target + 2]
+                    self.assertEqual(b"\xb0\x01" if low <= state <= top else b"\x32\xc0", returns, f"state {state}")
+
 class WorldSaveSignatures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
