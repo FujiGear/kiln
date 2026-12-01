@@ -251,7 +251,8 @@ the aliases carried from the tree's record of that exe). Commit `regmap-client-<
 archive as `--new-exe` and `--archive`: 506 of 527 rows ok, 21 unproven (26430625's 20 and fishingDifficulty, unmapped on
 the server build), the client offline proof 50 of 54 client-local rows. The first mirror of a client exe the tree has no
 record of carries no alias pins (kilnctl hands regmap_check only that exe's own record): 26430625's record has 81
-template pins, 27054636's none.
+template pins, 27054636's none. Client hotfix 27063612 (`20f1d447`, the same game build) is mirrored the same way
+from the same server record: every row and reason as on 27054636 (the two client exes give the same reflection).
 
 **Id tables kept per build.** kilnctl keeps one id table per game build in a maintainer folder, `$KILN_REGMAP_IDS`
 (default `~/.local/state/kiln/regmap-ids/<side>/ids-<side>-<exe sha256>.json`, beside each proven build's values export
