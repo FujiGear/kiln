@@ -7501,7 +7501,7 @@
           "size": 112
         }
       },
-      "sha256": "cdf695e03e6dba5fc03051e89977f98b163a98f7eb1b932877fc7d11839171bb"
+      "sha256": "8e494aa388aa1f9164c8a28711ff060f59baf27063fe002ba56e60ef1aa21f03"
     },
     "native/core/abi/services/kiln_rules.h": {
       "function_macros": [],
@@ -8361,6 +8361,7 @@
             "base_count": 16,
             "base_of": 32,
             "base_stock": 64,
+            "base_stock_lists": 328,
             "base_stock_with_stations": 208,
             "base_storage": 48,
             "base_water": 56,
@@ -8382,6 +8383,7 @@
             "recipe": 88,
             "recipe_inputs": 96,
             "remove_source": 256,
+            "set_base_stock_lists": 336,
             "set_build_stock": 304,
             "set_craft_stock": 216,
             "set_dye_stock": 280,
@@ -8397,7 +8399,7 @@
             "watch": 152,
             "workshop_recipes": 120
           },
-          "size": 328
+          "size": 344
         },
         "KilnStationsStatus": {
           "align": 4,
@@ -8420,7 +8422,7 @@
           "size": 188
         }
       },
-      "sha256": "06da9a763a0e23d09f9ab0b6959bf48e54732fe1526b4fc4d9d56b8c8aea4f38"
+      "sha256": "282bda67fb4cb4c4b38ff93f39fe1a9568e4b3ba7cff6c3e33986cb05b2fe14b"
     },
     "native/core/abi/services/kiln_stations_client.h": {
       "function_macros": [],
@@ -12251,7 +12253,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "3ffb7b07e43dc0db94f20b6e9c3c597b03c825ea8cc641f536e13810542c24bb",
+    "src/layout.rs": "b718bea5765d8563f84cd5eee28cd74c8a1c1b586c3bffa84f219cf15af9393e",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "eabbed4139cda72164326e598f892bd5c26b518900d6e858cd6a6633b4a9bdac",
@@ -12322,7 +12324,7 @@
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
     "src/services/kiln_render.rs": "e6110acc8ed5bdf2a1d7ccf45ba1961bafa48cee555a23212aaeaccae5f3b9da",
     "src/services/kiln_repl.rs": "944f080e9d7dcd2348087aaf8f46b3bba795dfd91d26e2998f7ebf027163347d",
-    "src/services/kiln_routines.rs": "1586c308428a106cbb89a29488eae534e363f1433802154b0e32a1af9e9b83a4",
+    "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
     "src/services/kiln_rules.rs": "bf3a78614774e0ac59515e025fde2ed1ff4f1ce6dd25a7c928c4c1ccdea26522",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
@@ -12330,7 +12332,7 @@
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
     "src/services/kiln_spawn.rs": "081613791cb5aa1d7f8643c828d45d9772d7651019eea4f4b390947b3018c14e",
     "src/services/kiln_station_menus.rs": "f9755639d612efc6c34785105f36e6798337387dfe8a642b78ca413a1e70cac8",
-    "src/services/kiln_stations.rs": "509e5f0e4ce3ef3009304eefef401f3af8b2935d2004a4b44a9363857861b9ee",
+    "src/services/kiln_stations.rs": "3c5fcef80acafb122cb5adb0eedb0bdce33fe381a389a8c1ba15943a41d8a89d",
     "src/services/kiln_stations_client.rs": "de710dc230986c0b606b9594a313660301616c2e4dfde3fdbcd80fbfd6c4eb4b",
     "src/services/kiln_steamguard.rs": "f14ecec92f945c2b34f4682c216940187797b8db81a8de652fcba6ddb61f072c",
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
