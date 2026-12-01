@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { LibraryEntry, LibraryRef, ModKind, ProfileMod } from "../api/commands";
+import { useT, type TFunction } from "../i18n";
 import kilnEmblem from "../assets/mod-icons/default-kiln.png";
 import shroudforgeEmblem from "../assets/mod-icons/default-shroudforge.png";
 import emlEmblem from "../assets/mod-icons/default-eml.png";
@@ -49,4 +50,35 @@ export function ModIcon({ kind, entry }: { kind: ModKind | null; entry: LibraryR
   });
   const src = own.data ?? EMBLEMS[emblemOf(kind)];
   return <img className="k-mod-icon" src={src} alt="" aria-hidden draggable={false} data-default={own.data ? undefined : emblemOf(kind)} />;
+}
+
+/** The attributes of a mod's icon as its on/off switch (IconSwitch): a switch named by the mod, "Turn off {name}" or "Turn
+ *  on {name}" on hover and focus (or `title`, e.g. why it cannot be switched now), a click or Space / Enter (a button's
+ *  own keys) asking for the other state. */
+export function iconSwitchProps({ on, name, disabled, title, onChange, t }:
+  { on: boolean; name: string; disabled?: boolean; title?: string; onChange: (on: boolean) => void; t: TFunction }) {
+  return {
+    type: "button" as const,
+    role: "switch",
+    "aria-checked": on,
+    "aria-label": name,
+    className: "k-mod-switch" + (on ? " on" : " off"),
+    title: title ?? (on ? t("mods.list.iconTurnOff", { name }) : t("mods.list.iconTurnOn", { name })),
+    disabled,
+    onClick: () => onChange(!on),
+  };
+}
+
+/** A mod's icon as its on/off switch (the main list and the load order, owner 12-01 on HadToRegister's ask: the icon is the
+ *  switch, the flame column is gone). On: the icon in full colour, backlit by a soft ember glow, with a small lit dot. Off:
+ *  no glow, the icon greyed and dimmed, with a small struck-through ring: the state never rests on colour alone. */
+export function IconSwitch({ kind, entry, ...rest }: { kind: ModKind | null; entry: LibraryRef | null; on: boolean; name: string; disabled?: boolean;
+  title?: string; onChange: (on: boolean) => void }) {
+  const t = useT();
+  return (
+    <button {...iconSwitchProps({ ...rest, t })}>
+      <ModIcon kind={kind} entry={entry} />
+      <span className="k-mod-switch-mark" aria-hidden />
+    </button>
+  );
 }

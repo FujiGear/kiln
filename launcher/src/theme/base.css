@@ -213,7 +213,7 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods-kind { width: auto; height: 32px; font-size: 15px; flex: none; }
 .k-mods-list { list-style: none; margin: 0; padding: 4px 0; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   scrollbar-color: var(--k-line-strong) transparent; }
-.k-mod { display: grid; grid-template-columns: 22px 36px 32px minmax(0, 1fr) 104px 74px 30px; align-items: center; gap: 0 8px; min-height: 42px; padding: 2px 8px 2px 4px; }
+.k-mod { display: grid; grid-template-columns: 22px 40px minmax(0, 1fr) 104px 74px 30px; align-items: center; gap: 0 8px; min-height: 42px; padding: 2px 8px 2px 4px; }
 /* the selection box: seen on hover and on focus, always once a row is selected (.k-mods.selecting) */
 .k-mod-check { width: 20px; height: 20px; padding: 0; border: 1.6px solid var(--k-text-3); border-radius: 4px; background: transparent; color: var(--k-ink, #1a0f08);
   display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
@@ -254,6 +254,30 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mod.first-found { margin-top: 6px; border-top: 1px solid var(--k-line); padding-top: 8px; }
 /* the mod's icon (shell/modIcons.tsx): its own 256 px master or its engine's default emblem, drawn at 32 px */
 .k-mod-icon { width: 32px; height: 32px; object-fit: contain; justify-self: center; user-select: none; }
+/* the icon is the mod's on/off switch (shell/modIcons.tsx IconSwitch; owner 12-01, HadToRegister: no flame column). On: backlit
+   by a soft ember glow (it eases in as the mod is switched on) and a small lit dot. Off: no glow, greyed and dimmed, and a
+   small struck-through ring: a shape, not only a colour. A mod in the game folder: its icon alone (no switch). */
+.k-mod-switch { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px;
+  background: transparent; cursor: pointer; justify-self: center; isolation: isolate; }
+.k-mod-switch.found { cursor: default; }
+.k-mod-switch::before { content: ""; position: absolute; inset: -5px; z-index: -1; border-radius: 50%; opacity: 0; transform: scale(.7);
+  background: radial-gradient(circle, rgba(255, 143, 69, .6) 0%, rgba(255, 106, 26, .3) 45%, rgba(255, 106, 26, 0) 70%);
+  transition: opacity .28s ease-out, transform .28s ease-out; pointer-events: none; }
+.k-mod-switch.on::before { opacity: 1; transform: scale(1); }
+.k-mod-switch .k-mod-icon { transition: filter .2s, opacity .2s; }
+.k-mod-switch.on .k-mod-icon { filter: drop-shadow(0 0 3px rgba(255, 160, 90, .55)); }
+.k-mod-switch.off .k-mod-icon { filter: grayscale(1) brightness(.75); opacity: .55; }
+.k-mod-switch:hover:not(:disabled) { background: rgba(255, 150, 80, .1); }
+.k-mod-switch.off:hover:not(:disabled) .k-mod-icon { opacity: .8; }
+.k-mod-switch:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 1px; }
+.k-mod-switch:disabled { cursor: not-allowed; }
+.k-mod-switch-mark { position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; pointer-events: none; }
+.k-mod-switch.on .k-mod-switch-mark { background: var(--k-ember-400); border: 1.5px solid var(--k-gold-400); box-shadow: 0 0 5px rgba(255, 106, 26, .9); }
+.k-mod-switch.off .k-mod-switch-mark { background: var(--k-bg-1, #14100c); border: 1.5px solid var(--k-text-2); }
+.k-mod-switch.off .k-mod-switch-mark::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 1.5px; margin-left: -.75px;
+  background: var(--k-text-2); transform: rotate(45deg); }
+/* the software and flat renderers (.k-flame's rule): no blur on every lit icon */
+.k-app[data-render="software"] .k-mod-switch.on .k-mod-icon, .k-app[data-render="flat"] .k-mod-switch.on .k-mod-icon { filter: none; }
 .k-mod-text { display: flex; flex-direction: column; min-width: 0; gap: 0; }
 .k-mod-name { font-size: 17.5px; line-height: 1.25; color: var(--k-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .2s; }
 .k-mod.on .k-mod-name, .k-mod.found .k-mod-name { color: var(--k-text-0); }

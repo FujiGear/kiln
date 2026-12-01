@@ -11,9 +11,10 @@ import * as api from "../../api/commands";
 import type { ModKind, NativePhase, ResolvePreview, RunSide } from "../../api/commands";
 import { qk, useActiveProfile, useGame } from "../../api/hooks";
 import { KIND_NAME, KIND_PLUGIN, KIND_SHORT, KIND_TONE, MOD_KINDS, NOT_RUNNING_KINDS } from "../../api/kinds";
+import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { fromGameFolder, type ModRow } from "../../shell/mods";
 import { useMods } from "../../shell/useMods";
-import { Badge, Button, FlameToggle, Menu, Segmented, Skeleton, errorText } from "../../ui";
+import { Badge, Button, Menu, Segmented, Skeleton, errorText } from "../../ui";
 import { ProfileAside, useActivation, useOpenSettings } from "../profiles/ProfileLayout";
 import { rich, t, useT } from "../../i18n";
 
@@ -88,7 +89,8 @@ export default function LoadOrder() {
   const row = (r: ModRow, num?: number, note?: string): ReactNode => (
     <li key={r.key} className={"k-mod k-order-mod" + (r.on ? " on" : "")} data-kind={r.kind ?? undefined}>
       <span className="k-order-n" aria-hidden>{num ?? ""}</span>
-      {r.found ? <span className="k-mod-place" aria-hidden title={t("mods.list.inGameFolder")} /> : <FlameToggle asSwitch on={r.on} label={r.name} onChange={(v) => mods.toggle(r, v)} />}
+      {r.found ? <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
+        : <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={r.name} onChange={(v) => mods.toggle(r, v)} />}
       <span className="k-mod-text">
         <span className="k-mod-name" title={r.id}>{r.name}</span>
         {note && <span className="k-mod-note"><span title={note}>{note}</span></span>}
